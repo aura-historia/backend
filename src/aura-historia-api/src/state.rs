@@ -63,6 +63,7 @@ use party_service::use_cases::commands::create_party::CreatePartyUseCase;
 use party_service::use_cases::commands::delete_party::DeletePartyUseCase;
 use party_service::use_cases::commands::update_party::UpdatePartyUseCase;
 use party_service::use_cases::queries::get_party::GetPartyUseCase;
+use party_service::use_cases::queries::list_managed_parties::ListManagedPartiesUseCase;
 use party_service::use_cases::queries::list_party_location_managers::ListPartyLocationManagersUseCase;
 use party_service::use_cases::queries::search_parties::SearchPartiesUseCase;
 use product_listing_service::ports::shopify_webhook_verifier::ShopifyWebhookVerifier;
@@ -1242,6 +1243,8 @@ impl PartnershipsState {
 #[derive(Clone)]
 pub struct PartyLocationsState {
     pub(crate) list_managers: Arc<dyn ListPartyLocationManagersUseCase>,
+    /// The caller's own managed Parties (`GET /v1/me/parties`).
+    pub(crate) list_managed: Arc<dyn ListManagedPartiesUseCase>,
     pub(crate) discovery: Option<Arc<dyn party_service::discovery::DiscoverPartyLocationsUseCase>>,
     pub(crate) create:
         Arc<dyn party_service::use_cases::party_locations::CreatePartyLocationUseCase>,
@@ -1270,6 +1273,7 @@ impl PartyLocationsState {
         get: Arc<dyn party_service::use_cases::party_locations::GetPartyLocationUseCase>,
         list: Arc<dyn party_service::use_cases::party_locations::ListPartyLocationsUseCase>,
         list_managers: Arc<dyn ListPartyLocationManagersUseCase>,
+        list_managed: Arc<dyn ListManagedPartiesUseCase>,
         authenticator: Arc<dyn TokenAuthenticator>,
     ) -> Self {
         Self {
@@ -1281,6 +1285,7 @@ impl PartyLocationsState {
             get,
             list,
             list_managers,
+            list_managed,
             authenticator,
         }
     }

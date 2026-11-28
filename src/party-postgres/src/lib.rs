@@ -2,6 +2,7 @@ mod mapping;
 mod readers;
 mod repositories;
 
+pub use readers::SqlxManagedPartyReaderFactory;
 pub use readers::SqlxPartyLocationManagerReaderFactory;
 pub use readers::SqlxPartyPartnershipReaderFactory;
 pub use readers::SqlxPartySearchReaderFactory;

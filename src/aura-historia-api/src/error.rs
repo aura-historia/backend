@@ -3544,6 +3544,36 @@ impl IntoResponse for ApiError {
     }
 }
 
+impl From<party_service::use_cases::queries::list_managed_parties::ListManagedPartiesError>
+    for ApiError
+{
+    fn from(
+        error: party_service::use_cases::queries::list_managed_parties::ListManagedPartiesError,
+    ) -> Self {
+        use party_service::use_cases::queries::list_managed_parties::ListManagedPartiesError as E;
+        match error {
+            E::AuthenticatedActorRequired => ApiError::unauthorized(INVALID_CREDENTIALS)
+                .with_header_field("Authorization")
+                .with_detail("Bearer token is required."),
+            E::Forbidden => {
+                ApiError::forbidden(FORBIDDEN).with_detail("Operation is not permitted.")
+            }
+            E::InvalidPageSize => {
+                ApiError::bad_request(BAD_QUERY_PARAMETER_VALUE).with_query_field("size")
+            }
+            E::CursorScopeMismatch => {
+                ApiError::bad_request(BAD_QUERY_PARAMETER_VALUE).with_query_field("after")
+            }
+            E::TemporarilyUnavailable { .. } | E::Transaction(_) => {
+                ApiError::service_unavailable(PARTY_TEMPORARILY_UNAVAILABLE)
+                    .with_detail("Managed Parties are temporarily unavailable.")
+            }
+            E::InvalidReadModel { .. } => ApiError::internal_server_error(PARTY_INTERNAL_ERROR)
+                .with_detail("Managed Parties failed internally."),
+        }
+    }
+}
+
 impl From<party_service::use_cases::party_locations::PartyLocationError> for ApiError {
     fn from(error: party_service::use_cases::party_locations::PartyLocationError) -> Self {
         use party_service::use_cases::party_locations::PartyLocationError as E;
