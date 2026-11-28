@@ -46,6 +46,11 @@ pub enum ScraperError {
     #[error("URL is not a product page while scraping '{url}': {details}")]
     NotProductPage { url: Url, details: String },
 
+    /// The page of a captured listing answered an empty document, which no schema fits and no
+    /// removal evidence shows (`docs/crawler/extraction-and-review.md#empty-documents`).
+    #[error("page answered an empty document while scraping '{url}'")]
+    EmptyDocument { url: Url },
+
     /// The product URL redirects to a product URL its ListingSource stores under its own row, so
     /// the URL is that page's duplicate (`docs/crawler/networking.md#duplicate-targets`).
     #[error("redirects to '{destination}', a product URL of its ListingSource")]

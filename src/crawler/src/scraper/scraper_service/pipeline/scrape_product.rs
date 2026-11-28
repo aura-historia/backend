@@ -654,15 +654,19 @@ impl ScraperServiceImpl {
         // Obtained schemas are known only after awaits, so they are extracted from a second parse.
         let extracted = match cached_extraction {
             Some(extracted) => extracted,
-            None => ExtractedSchemaSet::parse_and_extract(
-                self.obtain_schemas(
-                    fetched_page,
-                    request.product_url_pattern.as_ref(),
-                    request.mode,
+            None => {
+                self.keep_empty_document_out_of_authoring(fetched_page)
+                    .await?;
+                ExtractedSchemaSet::parse_and_extract(
+                    self.obtain_schemas(
+                        fetched_page,
+                        request.product_url_pattern.as_ref(),
+                        request.mode,
+                    )
+                    .await?,
+                    &page.html,
                 )
-                .await?,
-                &page.html,
-            ),
+            }
         };
         let stored = PageFingerprints::of(&extracted)?;
 
@@ -739,7 +743,8 @@ impl ScraperServiceImpl {
     /// Selects the best-ranked plausible cached schema for the page in `page` from what `extracted`
     /// extracted, or authors a fresh one when none applies. Returns the extracted schema set the
     /// selection used with the selection. A page a redirect took outside the product URL pattern
-    /// that every cached schema fails on is a removed listing.
+    /// that every cached schema fails on is a removed listing, and an empty document authors
+    /// nothing.
     ///
     /// Scraping continues while a product-schema review is pending, so its approval can replace the
     /// live schemas after `schemas` was read. A page that failed the stale list is therefore
@@ -771,6 +776,7 @@ impl ScraperServiceImpl {
                 }
                 return Err(redirect_to_non_product_page(page));
             }
+            self.keep_empty_document_out_of_authoring(page).await?;
             let ctx = page.with_existing_schemas(extracted.product_schemas());
             self.wait_instead_of_authoring(&ctx).await?;
             if let Some(live) = self
