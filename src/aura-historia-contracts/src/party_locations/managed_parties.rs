@@ -62,15 +62,11 @@ impl From<ManagedPartyAccess> for ManagedPartyAccessData {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedPartyData {
-    #[schemars(schema_with = "party_id_schema")]
+    #[schemars(schema_with = "crate::wire::schema::party_id")]
     party_id: PartyId,
     name: String,
     #[schemars(length(min = 1, max = 2))]
     access: Vec<ManagedPartyAccessData>,
-}
-
-fn party_id_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    crate::wire::schema::object_id(PartyId::PREFIX)
 }
 
 impl From<ManagedParty> for ManagedPartyData {

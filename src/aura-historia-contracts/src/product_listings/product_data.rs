@@ -170,6 +170,9 @@ struct NotificationUserStateData {
 #[serde(rename_all = "camelCase")]
 struct SearchFilterUserStateData {
     matched: bool,
+    /// Deprecated: always `false`. No plan hides saved-search matches; the field stays until
+    /// clients stop reading it.
+    #[schemars(extend("deprecated" = true))]
     hidden: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "crate::wire::schema::optional_user_search_filter_id")]
@@ -692,7 +695,7 @@ impl From<SearchFilterUserState> for SearchFilterUserStateData {
     fn from(state: SearchFilterUserState) -> Self {
         Self {
             matched: state.matched,
-            hidden: state.hidden,
+            hidden: false,
             user_search_filter_id: state.user_search_filter_id,
             user_search_filter_name: state.user_search_filter_name,
             match_feedback: state.match_feedback,
@@ -853,6 +856,25 @@ mod tests {
         );
         assert!(value.get("sourceAuctionId").is_none());
         assert!(value.get("version").is_none());
+    }
+
+    #[test]
+    fn should_serialize_deprecated_hidden_flag_as_false() -> Result<(), serde_json::Error> {
+        let data = SearchFilterUserStateData::from(SearchFilterUserState {
+            matched: true,
+            ..Default::default()
+        });
+        let schema = serde_json::to_value(schemars::schema_for!(SearchFilterUserStateData))?;
+
+        assert_eq!(
+            Some(&serde_json::Value::Bool(false)),
+            serde_json::to_value(data)?.get("hidden")
+        );
+        assert_eq!(
+            Some(&serde_json::Value::Bool(true)),
+            schema.pointer("/properties/hidden/deprecated")
+        );
+        Ok(())
     }
 
     #[test]

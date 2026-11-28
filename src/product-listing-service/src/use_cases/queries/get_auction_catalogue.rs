@@ -5,7 +5,7 @@ use crate::{
     },
     use_cases::{
         PersonalizedProductListingDetailsView, ProductListingDetailsWithUserState,
-        present_product_details, redact_hidden_product,
+        present_product_details,
     },
     user_state::ProductListingUserStateDisclosure,
 };
@@ -238,24 +238,11 @@ where
                 .transpose()?
                 .or(current_snapshot.as_ref())
                 .ok_or(GetAuctionCatalogueError::PricingFxSnapshotMissing)?;
-            let mut view =
-                present_product_details(factual, snapshot, currency).map_err(|source| {
-                    GetAuctionCatalogueError::PricingPresentationFailed {
-                        source: box_error(source),
-                    }
-                })?;
-            if view
-                .user_state
-                .as_ref()
-                .is_some_and(|state| state.search_filter.hidden)
-            {
-                redact_hidden_product(&mut view.item).map_err(|error| {
-                    GetAuctionCatalogueError::PricingPresentationFailed {
-                        source: box_error(error),
-                    }
-                })?;
-            }
-            Ok(view)
+            present_product_details(factual, snapshot, currency).map_err(|source| {
+                GetAuctionCatalogueError::PricingPresentationFailed {
+                    source: box_error(source),
+                }
+            })
         })
         .collect::<Result<Vec<_>, GetAuctionCatalogueError>>()?;
     Ok((items, current_snapshot))
@@ -565,12 +552,10 @@ mod tests {
             .show_unassessed_or_sensitive_content = true;
         user_state.watchlist.watching = true;
         user_state.search_filter.matched = true;
-        for (capabilities, hidden, expected) in [
-            (vec![], false, None),
-            (vec![], true, None),
+        for (capabilities, expected) in [
+            (vec![], None),
             (
                 vec![CredentialCapability::WatchlistRead],
-                true,
                 Some(ProductListingUserStateView {
                     watchlist: Some(user_state.watchlist),
                     ..Default::default()
@@ -579,10 +564,8 @@ mod tests {
         ] {
             let user_id = user_core::user_id::UserId::new();
             let auction_id = AuctionId::new();
-            let mut state = user_state.clone();
-            state.search_filter.hidden = hidden;
             let catalogue = FakeCatalogue {
-                items: Mutex::new(vec![catalogue_item(state, &image_url)?]),
+                items: Mutex::new(vec![catalogue_item(user_state.clone(), &image_url)?]),
                 user_ids: Mutex::new(Vec::new()),
             };
             let handler = GetAuctionCatalogueHandler::new(
@@ -623,12 +606,7 @@ mod tests {
             );
             let item = &page.items[0];
             assert_eq!(expected, item.user_state);
-            if hidden {
-                assert_eq!(None, item.item.product_listing_title_slug_id);
-                assert!(item.item.images.is_empty());
-            } else {
-                assert_eq!(Some(image_url.clone()), item.item.images[0].url.clone());
-            }
+            assert_eq!(Some(image_url.clone()), item.item.images[0].url.clone());
         }
         Ok(())
     }

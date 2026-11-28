@@ -102,11 +102,6 @@ pub enum GetSimilarProductListingsError {
 
     #[error("product user state is missing")]
     ProductListingUserStateMissing,
-    #[error("hidden product summary could not be constructed")]
-    HiddenProductListingSummaryInvalid {
-        #[source]
-        source: BoxError,
-    },
     #[error("product content assessment query failed")]
     ContentAssessmentQueryFailed {
         #[source]
@@ -355,9 +350,6 @@ impl From<ProductListingSummaryPersonalizationError> for GetSimilarProductListin
             ProductListingSummaryPersonalizationError::UserStateMissing { .. } => {
                 Self::ProductListingUserStateMissing
             }
-            ProductListingSummaryPersonalizationError::HiddenProductListingSummaryInvalid {
-                source,
-            } => Self::HiddenProductListingSummaryInvalid { source },
         }
     }
 }

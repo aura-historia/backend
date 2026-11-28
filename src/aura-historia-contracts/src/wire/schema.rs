@@ -25,6 +25,7 @@ ids! {
     fx_rate_id, optional_fx_rate_id, fxrate_core::FxRateId;
     notification_id, optional_notification_id, notification_core::notification_id::NotificationId;
     user_search_filter_id, optional_user_search_filter_id, search_filter_core::user_search_filter_id::UserSearchFilterId;
+    party_id, optional_party_id, party_core::party_id::PartyId;
     party_location_id, optional_party_location_id, party_core::party_location_id::PartyLocationId;
 }
 pub fn notification_ids(generator: &mut SchemaGenerator) -> Schema {

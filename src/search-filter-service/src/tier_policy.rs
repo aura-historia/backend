@@ -12,13 +12,6 @@ pub(crate) fn matching_evidence_policy(
     }
 }
 
-pub(crate) fn monthly_match_quota(tier: UserTier) -> usize {
-    match tier {
-        UserTier::Free => 10,
-        UserTier::Pro | UserTier::Ultimate => usize::MAX,
-    }
-}
-
 pub(crate) fn validate_search_features(
     tier: UserTier,
     search: &ProductListingSearch,
@@ -118,7 +111,7 @@ impl RestrictedFeature {
 
 #[cfg(test)]
 mod tests {
-    use super::{monthly_match_quota, validate_search_feature_changes, validate_search_features};
+    use super::{validate_search_feature_changes, validate_search_features};
     use auction_core::AuctionId;
     use listing_source_core::ListingSourceId;
     use localization::Language;
@@ -132,12 +125,6 @@ mod tests {
     };
     use std::collections::HashSet;
     use user_core::tier::UserTier;
-
-    #[test]
-    fn should_apply_monthly_match_quotas_by_tier() {
-        assert_eq!(10, monthly_match_quota(UserTier::Free));
-        assert_eq!(usize::MAX, monthly_match_quota(UserTier::Pro));
-    }
 
     #[test]
     fn should_reject_tier_restricted_search_features() {

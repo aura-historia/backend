@@ -3654,6 +3654,8 @@
         "SearchFilterUserStateData": {
           "properties": {
             "hidden": {
+              "deprecated": true,
+              "description": "Deprecated: always `false`. No plan hides saved-search matches; the field stays until\nclients stop reading it.",
               "type": "boolean"
             },
             "matchFeedback": {
@@ -5966,6 +5968,8 @@
         "SearchFilterUserStateData": {
           "properties": {
             "hidden": {
+              "deprecated": true,
+              "description": "Deprecated: always `false`. No plan hides saved-search matches; the field stays until\nclients stop reading it.",
               "type": "boolean"
             },
             "matchFeedback": {
@@ -8397,6 +8401,8 @@
         "SearchFilterUserStateData": {
           "properties": {
             "hidden": {
+              "deprecated": true,
+              "description": "Deprecated: always `false`. No plan hides saved-search matches; the field stays until\nclients stop reading it.",
               "type": "boolean"
             },
             "matchFeedback": {
@@ -11593,6 +11599,8 @@
         "SearchFilterUserStateData": {
           "properties": {
             "hidden": {
+              "deprecated": true,
+              "description": "Deprecated: always `false`. No plan hides saved-search matches; the field stays until\nclients stop reading it.",
               "type": "boolean"
             },
             "matchFeedback": {
@@ -15189,6 +15197,8 @@
         "SearchFilterUserStateData": {
           "properties": {
             "hidden": {
+              "deprecated": true,
+              "description": "Deprecated: always `false`. No plan hides saved-search matches; the field stays until\nclients stop reading it.",
               "type": "boolean"
             },
             "matchFeedback": {
@@ -18216,6 +18226,8 @@
         "SearchFilterUserStateData": {
           "properties": {
             "hidden": {
+              "deprecated": true,
+              "description": "Deprecated: always `false`. No plan hides saved-search matches; the field stays until\nclients stop reading it.",
               "type": "boolean"
             },
             "matchFeedback": {
@@ -20730,6 +20742,8 @@
         "SearchFilterUserStateData": {
           "properties": {
             "hidden": {
+              "deprecated": true,
+              "description": "Deprecated: always `false`. No plan hides saved-search matches; the field stays until\nclients stop reading it.",
               "type": "boolean"
             },
             "matchFeedback": {
@@ -23410,6 +23424,8 @@
         "SearchFilterUserStateData": {
           "properties": {
             "hidden": {
+              "deprecated": true,
+              "description": "Deprecated: always `false`. No plan hides saved-search matches; the field stays until\nclients stop reading it.",
               "type": "boolean"
             },
             "matchFeedback": {

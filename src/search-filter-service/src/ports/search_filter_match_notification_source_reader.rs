@@ -13,8 +13,6 @@ pub struct SearchFilterMatchNotificationSource {
     pub search_filter_name: UserSearchFilterName,
     pub product_listing_id: ProductListingId,
     pub origin_event_id: EventId,
-    /// Database-assigned match time used for stable monthly notification ranking.
-    pub matched_at: OffsetDateTime,
     pub external_delivery_requested: bool,
     pub matching_run_end: Option<OffsetDateTime>,
     pub notification_selection_complete: bool,

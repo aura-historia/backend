@@ -1,11 +1,11 @@
 use crate::listing_text::ListingText;
-use crate::ports::{ListingSourceOperatorSummary, ListingSourceSummary};
+use crate::ports::ListingSourceSummary;
 use crate::ports::{
     PersonalizedProductListingDetailsReadModel, ProductListingAuctionSummary,
     ProductListingDetailsReadError, ProductListingDetailsReadRequest, ProductListingDetailsReader,
     ProductListingDetailsReaderFactory, ProductListingLot,
 };
-use application::error::{BoxError, box_error, static_error};
+use application::error::{BoxError, static_error};
 use application::operation_context::{OperationContext, Principal};
 use application::personalized::Personalized;
 use application::transaction::{Transaction, UnitOfWork};
@@ -16,8 +16,8 @@ use fxrate_service::ports::{
     FxRateSnapshotRepository, FxRateSnapshotRepositoryError, FxRateSnapshotRepositoryFactory,
 };
 use indexmap::IndexSet;
-use listing_source_core::{ListingSourceSlugId, ViewLink};
-use localization::{Language, Localized};
+use listing_source_core::ViewLink;
+use localization::Language;
 use money::Currency;
 use product_listing_core::content_policy::{
     ContentPolicyDecision, may_show_product_listing_images,
@@ -330,19 +330,12 @@ where
             .await
             .map_err(|source| GetProductListingError::CommitTransactionFailed(Box::new(source)))?;
 
-        if user_id.is_some()
-            && details
-                .user_state
-                .as_ref()
-                .ok_or_else(
-                    || GetProductListingError::ProductListingDetailsReadModelInvalid {
-                        source: static_error("personalized product details have no user state"),
-                    },
-                )?
-                .search_filter
-                .hidden
-        {
-            redact_hidden_product(&mut details.item)?;
+        if user_id.is_some() && details.user_state.is_none() {
+            return Err(
+                GetProductListingError::ProductListingDetailsReadModelInvalid {
+                    source: static_error("personalized product details have no user state"),
+                },
+            );
         }
 
         self.shipping
@@ -457,84 +450,6 @@ fn personalization_user_id(principal: &Principal) -> Option<UserId> {
     }
 }
 
-/// Where a plan-hidden listing points: the web app's pricing section. The
-/// unlocalized path lets the web app pick the viewer's language.
-pub(crate) const HIDDEN_PRODUCT_LISTING_URL: &str = "https://aura-historia.com/#pricing";
-
-pub fn redact_hidden_product(
-    details: &mut ProductListingDetailsView,
-) -> Result<(), GetProductListingError> {
-    let language = details
-        .title
-        .as_ref()
-        .map(|title| title.localized.localization)
-        .unwrap_or(Language::En);
-    let hidden_url = Url::parse(HIDDEN_PRODUCT_LISTING_URL)
-        .map_err(GetProductListingError::invalid_read_model)?;
-
-    details.product_listing_title_slug_id = None;
-    details.event_id = EventId::new();
-    details.source = ListingSourceSummary {
-        listing_source_id: listing_source_core::ListingSourceId::new(),
-        name: listing_source_core::ListingSourceName::try_from("Hidden")
-            .map_err(GetProductListingError::invalid_read_model)?,
-        slug_id: ListingSourceSlugId::raw("hidden")
-            .map_err(GetProductListingError::invalid_read_model)?,
-        operator: ListingSourceOperatorSummary {
-            name: party_core::party_name::PartyName::try_from("Hidden")
-                .map_err(GetProductListingError::invalid_read_model)?,
-            partner: false,
-        },
-    };
-    details.source_listing_id = SourceListingId::try_from("00000000-0000-0000-0000-000000000000")
-        .map_err(GetProductListingError::invalid_read_model)?;
-    details.title = Some(ListingText::localized(Localized::new(
-        language,
-        hidden_title(language),
-    )));
-    details.pricing = ProductListingPricingPresentation {
-        source: ProductListingPricing::default(),
-        display: DisplayProductListingPricing {
-            price: None,
-            price_estimate_min: None,
-            price_estimate_max: None,
-        },
-        valuation: ProductListingPricingValuation::Current {
-            fx_rate_id: FxRateId::new(),
-            captured_at: OffsetDateTime::UNIX_EPOCH,
-        },
-    };
-    details.availability = None;
-    details.url = hidden_url.clone();
-    details.view_link = ViewLink::non_affiliate(hidden_url);
-    details.images.clear();
-    details.auction = None;
-    details.lot = None;
-    details.created = OffsetDateTime::UNIX_EPOCH;
-    details.updated = OffsetDateTime::UNIX_EPOCH;
-
-    Ok(())
-}
-
-fn hidden_title(language: Language) -> Title {
-    match language {
-        Language::De => Title::from("Versteckter Produkttitel"),
-        Language::En => Title::from("Hidden ProductListing Title"),
-        Language::Fr => Title::from("Titre du produit masqué"),
-        Language::Es => Title::from("Título de producto oculto"),
-        Language::It => Title::from("Titolo del prodotto mascherato"),
-        _ => Title::from("Hidden ProductListing Title"),
-    }
-}
-
-impl GetProductListingError {
-    fn invalid_read_model(source: impl std::error::Error + Send + Sync + 'static) -> Self {
-        Self::ProductListingDetailsReadModelInvalid {
-            source: box_error(source),
-        }
-    }
-}
-
 impl From<ProductListingDetailsReadError> for GetProductListingError {
     fn from(error: ProductListingDetailsReadError) -> Self {
         match error {
@@ -582,6 +497,8 @@ mod tests {
     use super::*;
 
     use crate::ports::ProductListingDetailsReadModel;
+    use listing_source_core::ListingSourceSlugId;
+    use localization::Localized;
 
     use application::{
         error::box_error,
@@ -1139,52 +1056,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_redact_hidden_product_from_reader_state()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let state = state();
-        let user_id = UserId::new();
-        let mut details = factual_details()?;
-        details.item.source.operator.partner = true;
-        let product_listing_id = details.item.product_listing_id;
-        let lifecycle = details.item.lifecycle;
-        let mut user_state = ProductListingUserState::default();
-        user_state.search_filter.hidden = true;
-        details.user_state = Some(user_state);
-        lock_state(&state).find_details_result = Some(Ok(Some(details)));
-        prepare_current_snapshot(&state)?;
-
-        let result = handler(&state)
-            .execute(
-                &context(Principal::User(user_id)),
-                request(Language::En, Currency::Eur),
-            )
-            .await?;
-
-        assert_eq!(product_listing_id, result.item.product_listing_id);
-        assert_eq!(None, result.item.product_listing_title_slug_id);
-        assert_eq!("Hidden", result.item.source.operator.name.as_ref());
-        assert!(!result.item.source.operator.partner);
-        assert_eq!(None, result.item.availability);
-        assert_eq!(lifecycle, result.item.lifecycle);
-        assert_eq!(ProductListingPricing::default(), result.item.pricing.source);
-        assert_eq!(
-            DisplayProductListingPricing {
-                price: None,
-                price_estimate_min: None,
-                price_estimate_max: None,
-            },
-            result.item.pricing.display
-        );
-        assert!(
-            result
-                .user_state
-                .and_then(|state| state.search_filter)
-                .is_some_and(|search_filter| search_filter.hidden)
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
     async fn should_not_commit_or_enrich_when_pricing_snapshot_is_missing()
     -> Result<(), Box<dyn std::error::Error>> {
         let state = state();
@@ -1305,54 +1176,46 @@ mod tests {
     async fn should_enforce_loaded_state_without_disclosing_it_to_a_delegate_without_read_scopes()
     -> Result<(), Box<dyn std::error::Error>> {
         let image_url = Url::parse("https://example.test/unassessed.jpg")?;
-        for hidden in [false, true] {
-            let state = state();
-            let user_id = UserId::new();
-            let mut details = factual_details()?;
-            details.item.images = IndexSet::from([ProductListingImage::new(image_url.clone())]);
-            let mut user_state = ProductListingUserState::default();
-            user_state
-                .content_visibility
-                .show_unassessed_or_sensitive_content = true;
-            user_state.watchlist.watching = true;
-            user_state.notification.unseen_notification_ids =
-                vec![notification_core::notification_id::NotificationId::new()];
-            user_state.search_filter.matched = true;
-            user_state.search_filter.hidden = hidden;
-            details.user_state = Some(user_state);
-            lock_state(&state).find_details_result = Some(Ok(Some(details)));
-            prepare_current_snapshot(&state)?;
+        let state = state();
+        let user_id = UserId::new();
+        let mut details = factual_details()?;
+        details.item.images = IndexSet::from([ProductListingImage::new(image_url.clone())]);
+        let mut user_state = ProductListingUserState::default();
+        user_state
+            .content_visibility
+            .show_unassessed_or_sensitive_content = true;
+        user_state.watchlist.watching = true;
+        user_state.notification.unseen_notification_ids =
+            vec![notification_core::notification_id::NotificationId::new()];
+        user_state.search_filter.matched = true;
+        details.user_state = Some(user_state);
+        lock_state(&state).find_details_result = Some(Ok(Some(details)));
+        prepare_current_snapshot(&state)?;
 
-            let result = handler(&state)
-                .execute(
-                    &context(Principal::DelegatedUser {
-                        user_id,
-                        capabilities: [CredentialCapability::ProductListingsRead].into(),
-                    }),
-                    request(Language::En, Currency::Eur),
-                )
-                .await?;
+        let result = handler(&state)
+            .execute(
+                &context(Principal::DelegatedUser {
+                    user_id,
+                    capabilities: [CredentialCapability::ProductListingsRead].into(),
+                }),
+                request(Language::En, Currency::Eur),
+            )
+            .await?;
 
-            assert_eq!(None, result.user_state);
-            assert_eq!(
-                Some(user_id),
-                lock_state(&state)
-                    .find_details_request
-                    .as_ref()
-                    .and_then(|request| request.user_id)
-            );
-            if hidden {
-                assert_eq!(None, result.item.product_listing_title_slug_id);
-                assert!(result.item.images.is_empty());
-            } else {
-                assert_eq!(
-                    vec![ProductListingImageView {
-                        url: Some(image_url.clone()),
-                    }],
-                    result.item.images
-                );
-            }
-        }
+        assert_eq!(None, result.user_state);
+        assert_eq!(
+            Some(user_id),
+            lock_state(&state)
+                .find_details_request
+                .as_ref()
+                .and_then(|request| request.user_id)
+        );
+        assert_eq!(
+            vec![ProductListingImageView {
+                url: Some(image_url.clone()),
+            }],
+            result.item.images
+        );
         Ok(())
     }
 
@@ -1409,7 +1272,7 @@ mod tests {
             Some(user_id),
             personalization_user_id(&Principal::User(user_id))
         );
-        // Hidden-item and content policy need the state even when no section is disclosed.
+        // Content policy needs the state even when no section is disclosed.
         assert_eq!(
             Some(user_id),
             personalization_user_id(&Principal::DelegatedUser {

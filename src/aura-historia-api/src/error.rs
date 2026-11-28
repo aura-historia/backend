@@ -1110,8 +1110,7 @@ impl From<ListSearchFilterMatchesError> for ApiError {
             | ListSearchFilterMatchesError::MatchedProductListingMissing { .. }
             | ListSearchFilterMatchesError::PricingFxSnapshotInvalid { .. }
             | ListSearchFilterMatchesError::SaleFxSnapshotMismatch { .. }
-            | ListSearchFilterMatchesError::ProductListingPriceConversionFailed { .. }
-            | ListSearchFilterMatchesError::HiddenProductListingRedactionFailed { .. } => {
+            | ListSearchFilterMatchesError::ProductListingPriceConversionFailed { .. } => {
                 ApiError::internal_server_error(SEARCH_FILTER_INTERNAL_ERROR)
                     .with_detail("Search filter match product data is invalid.")
             }
@@ -1845,7 +1844,6 @@ impl From<GetSimilarProductListingsError> for ApiError {
             | GetSimilarProductListingsError::ListingSourceSummaryMissing { .. }
             | GetSimilarProductListingsError::ProductListingUserStateReadModelInvalid { .. }
             | GetSimilarProductListingsError::ProductListingUserStateMissing
-            | GetSimilarProductListingsError::HiddenProductListingSummaryInvalid { .. }
             | GetSimilarProductListingsError::ContentAssessmentStateInvalid { .. } => {
                 ApiError::internal_server_error(PRODUCT_LISTING_INTERNAL_ERROR)
                     .with_detail("Similar product personalization failed internally.")
@@ -1884,7 +1882,6 @@ impl From<SearchProductListingsError> for ApiError {
             | SearchProductListingsError::ListingSourceSummaryMissing { .. }
             | SearchProductListingsError::ProductListingUserStateReadModelInvalid { .. }
             | SearchProductListingsError::ProductListingUserStateMissing
-            | SearchProductListingsError::HiddenProductListingSummaryInvalid { .. }
             | SearchProductListingsError::ContentAssessmentStateInvalid { .. } => {
                 ApiError::internal_server_error(PRODUCT_LISTING_INTERNAL_ERROR)
                     .with_detail("ProductListing search failed internally.")

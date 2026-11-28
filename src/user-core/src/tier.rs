@@ -33,8 +33,8 @@ impl UserTier {
     /// and to the `i64` bound of the reconciliation.
     pub fn active_search_filter_quota(self) -> u16 {
         match self {
-            Self::Free => 1,
-            Self::Pro => 5,
+            Self::Free => 3,
+            Self::Pro => 7,
             Self::Ultimate => 20,
         }
     }
@@ -44,8 +44,8 @@ impl UserTier {
     /// the two cannot disagree.
     pub fn active_watchlist_quota(self) -> Option<u16> {
         match self {
-            Self::Free => Some(20),
-            Self::Pro => Some(100),
+            Self::Free => Some(50),
+            Self::Pro => Some(200),
             Self::Ultimate => None,
         }
     }
@@ -86,15 +86,15 @@ mod tests {
 
     #[test]
     fn should_apply_active_search_filter_quotas_by_tier() {
-        assert_eq!(1, UserTier::Free.active_search_filter_quota());
-        assert_eq!(5, UserTier::Pro.active_search_filter_quota());
+        assert_eq!(3, UserTier::Free.active_search_filter_quota());
+        assert_eq!(7, UserTier::Pro.active_search_filter_quota());
         assert_eq!(20, UserTier::Ultimate.active_search_filter_quota());
     }
 
     #[test]
     fn should_apply_active_watchlist_quotas_by_tier() {
-        assert_eq!(Some(20), UserTier::Free.active_watchlist_quota());
-        assert_eq!(Some(100), UserTier::Pro.active_watchlist_quota());
+        assert_eq!(Some(50), UserTier::Free.active_watchlist_quota());
+        assert_eq!(Some(200), UserTier::Pro.active_watchlist_quota());
         assert_eq!(None, UserTier::Ultimate.active_watchlist_quota());
     }
 

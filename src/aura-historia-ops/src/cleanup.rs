@@ -39,7 +39,6 @@ use product_listing_service::use_cases::{
 };
 use search_filter_postgres::{
     SqlxPendingSavedSearchNotificationReader, SqlxSearchFilterMatchNotificationSourceReaderFactory,
-    SqlxSearchFilterMonthlyMatchQuotaReaderFactory,
 };
 use search_filter_service::use_cases::{
     GenerateSearchFilterMatchNotificationHandler, RecoverSavedSearchNotificationsHandler,
@@ -97,7 +96,6 @@ pub(crate) async fn run() -> Result<Value, OpsError> {
             SqlxUnitOfWork::new(pool.clone()),
             SqlxSearchFilterMatchNotificationSourceReaderFactory,
             SqlxProductListingSearchFilterMatchSourceReaderFactory,
-            SqlxSearchFilterMonthlyMatchQuotaReaderFactory,
             SqlxUserTierEntitlementsFactory::new(),
             SqlxProductListingContentAssessmentSnapshotReaderFactory,
             NotificationCreationCoordinatorFactory::new(
@@ -796,7 +794,7 @@ mod tests {
                     user_id: UserId::new(),
                     search_filter_id: UserSearchFilterId::new(),
                     error:
-                        GenerateSearchFilterMatchNotificationError::MonthlyMatchQuotaReadFailed {
+                        GenerateSearchFilterMatchNotificationError::UserTierEntitlementsLockFailed {
                             source: Box::new(sqlx::Error::PoolTimedOut),
                         },
                 }],
@@ -849,7 +847,7 @@ mod tests {
             step.report
         );
         assert_eq!(
-            json!({"stage": "monthly_quota_read", "dependency": "postgres",
+            json!({"stage": "tier_entitlements_lock", "dependency": "postgres",
                 "error_category": "pool_timed_out"}),
             failure_diagnostic(
                 &logs,

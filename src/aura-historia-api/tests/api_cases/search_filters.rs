@@ -646,6 +646,13 @@ async fn should_serialize_concurrent_search_filter_creates_at_free_quota() {
     let user_id = seed_user("USER").await;
     let token = search_filters_token(user_id).await;
     let client = reqwest::Client::new();
+    let pool = get_postgres_client().await;
+    let quota = usize::from(UserTier::Free.active_search_filter_quota());
+    let template_id = create_search_filter(&client, &token)
+        .await
+        .parse::<UserSearchFilterId>()
+        .unwrap_or_else(|error| panic!("invalid search filter identifier: {error}"));
+    copy_search_filter(&pool, template_id, quota - 2, "ACTIVE").await;
     let first_request = client
         .post(format!("{}/v1/me/search-filters", AURA_API.base_url()))
         .bearer_auth(String::from(token.clone()))
@@ -675,7 +682,6 @@ async fn should_serialize_concurrent_search_filter_creates_at_free_quota() {
         ],
         statuses
     );
-    let pool = get_postgres_client().await;
     let active_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM search_filters WHERE user_id = $1 AND state = 'ACTIVE'",
     )
@@ -683,7 +689,7 @@ async fn should_serialize_concurrent_search_filter_creates_at_free_quota() {
     .fetch_one(&pool)
     .await
     .unwrap_or_else(|error| panic!("failed to count active search filters: {error}"));
-    assert_eq!(1, active_count);
+    assert_eq!(quota as i64, active_count);
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
@@ -693,6 +699,16 @@ async fn should_serialize_concurrent_search_filter_reactivations_at_free_quota()
     let client = reqwest::Client::new();
     let first_filter_id = create_search_filter(&client, &token).await;
     let pool = get_postgres_client().await;
+    let quota = usize::from(UserTier::Free.active_search_filter_quota());
+    copy_search_filter(
+        &pool,
+        first_filter_id
+            .parse::<UserSearchFilterId>()
+            .unwrap_or_else(|error| panic!("invalid first search filter identifier: {error}")),
+        quota - 1,
+        "ACTIVE",
+    )
+    .await;
     let second_filter_id = UserSearchFilterId::new();
 
     sqlx::query(
@@ -763,7 +779,7 @@ async fn should_serialize_concurrent_search_filter_reactivations_at_free_quota()
     .fetch_one(&pool)
     .await
     .unwrap_or_else(|error| panic!("failed to count active search filters: {error}"));
-    assert_eq!(1, active_count);
+    assert_eq!(quota as i64, active_count);
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]

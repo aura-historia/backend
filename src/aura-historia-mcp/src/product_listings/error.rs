@@ -39,7 +39,6 @@ pub(super) fn search(error: SearchProductListingsError) -> OperationError {
         | ListingSourceSummaryMissing { .. }
         | ProductListingUserStateReadModelInvalid { .. }
         | ProductListingUserStateMissing
-        | HiddenProductListingSummaryInvalid { .. }
         | ContentAssessmentStateInvalid { .. }) => OperationError::Internal(Box::new(error)),
     }
 }
@@ -62,7 +61,6 @@ pub(super) fn similar(error: GetSimilarProductListingsError) -> OperationError {
         | ListingSourceSummaryMissing { .. }
         | ProductListingUserStateReadModelInvalid { .. }
         | ProductListingUserStateMissing
-        | HiddenProductListingSummaryInvalid { .. }
         | ContentAssessmentStateInvalid { .. }) => OperationError::Internal(Box::new(error)),
     }
 }

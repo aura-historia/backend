@@ -37,7 +37,6 @@ struct SearchFilterMatchNotificationSourceRow {
     user_search_filter_id: uuid::Uuid,
     product_listing_id: uuid::Uuid,
     origin_event_id: uuid::Uuid,
-    created: OffsetDateTime,
     user_search_filter_name: String,
     external_delivery_requested: bool,
     matching_run_end: Option<OffsetDateTime>,
@@ -78,7 +77,6 @@ impl SearchFilterMatchNotificationSourceReader
                 matched.user_search_filter_id,
                 matched.product_listing_id,
                 matched.origin_event_id,
-                matched.created,
                 COALESCE(matched.user_search_filter_name, filter.name) AS user_search_filter_name,
                 filter.notifications AS external_delivery_requested,
                 matched.matching_run_end, matched.notification_selection_complete
@@ -130,7 +128,6 @@ impl SearchFilterMatchNotificationSourceReader
                         source: box_error(source),
                     }
                 })?,
-                matched_at: row.created,
                 external_delivery_requested: row.external_delivery_requested,
                 matching_run_end: row.matching_run_end,
                 notification_selection_complete: row.notification_selection_complete,
