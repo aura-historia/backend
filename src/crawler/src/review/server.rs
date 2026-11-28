@@ -259,12 +259,12 @@ impl ReviewServer {
             return HttpResponse::json(401, &json!({ "error": "unauthorized" }));
         };
 
-        // Any request but a read may change what the overview counts, so the next one reads it
-        // again instead of answering from the shared read.
-        let changes = parsed.method != "GET";
+        // A human's request that is not a read may change what the overview counts, so the next
+        // overview reads again and shows the change; the agents' changes show with the next read.
+        let human_change = parsed.method != "GET" && actor == ReviewActor::Human;
         let response = self.route_authorized(parsed, actor).await;
-        if changes {
-            self.overview_cache.invalidate().await;
+        if human_change {
+            self.overview_cache.invalidate();
         }
         response
     }

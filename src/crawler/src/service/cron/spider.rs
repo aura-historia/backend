@@ -314,9 +314,14 @@ enum SpiderSlotStatus {
 }
 
 impl SpiderSlotStatus {
-    /// How the activity history counts the run; `None` for a slot that ran no crawl.
-    const fn crawl_run_class(self) -> Option<CrawlRunClass> {
+    /// How the activity history counts the run that ended with `completion`; `None` for a slot
+    /// that ran no crawl. A run its page budget stopped succeeded but did not reach everything,
+    /// so it counts as another end, as the console's complete crawls leave it out.
+    const fn crawl_run_class(self, completion: Option<CrawlCompletion>) -> Option<CrawlRunClass> {
         match self {
+            Self::Succeeded if matches!(completion, Some(CrawlCompletion::PageBudgetReached)) => {
+                Some(CrawlRunClass::Other)
+            }
             Self::Succeeded => Some(CrawlRunClass::Completed),
             Self::Failed | Self::StoppedForOperator => Some(CrawlRunClass::Failed),
             Self::Truncated
@@ -1156,7 +1161,8 @@ impl CrawlerCronJob {
                             .await;
                         let status =
                             record_run_outcome(spider_candidates.as_ref(), &candidate, &run).await;
-                        if let Some(class) = status.crawl_run_class() {
+                        let completion = run.as_ref().ok().map(|result| result.completion);
+                        if let Some(class) = status.crawl_run_class(completion) {
                             let found = run
                                 .as_ref()
                                 .map_or(0, |result| result.new_product_urls_count);
@@ -1609,14 +1615,27 @@ mod tests {
     #[test]
     fn should_count_a_run_stopped_for_an_operator_as_failed_and_a_deferred_slot_as_no_run() {
         assert_eq!(
-            SpiderSlotStatus::StoppedForOperator.crawl_run_class(),
+            SpiderSlotStatus::StoppedForOperator.crawl_run_class(None),
             Some(CrawlRunClass::Failed)
         );
         assert_eq!(
-            SpiderSlotStatus::Truncated.crawl_run_class(),
+            SpiderSlotStatus::Truncated
+                .crawl_run_class(Some(CrawlCompletion::HardTimeoutTruncated)),
             Some(CrawlRunClass::Other)
         );
-        assert_eq!(SpiderSlotStatus::Deferred.crawl_run_class(), None);
+        assert_eq!(SpiderSlotStatus::Deferred.crawl_run_class(None), None);
+    }
+
+    #[test]
+    fn should_count_only_a_run_that_ran_out_of_links_as_completed() {
+        assert_eq!(
+            SpiderSlotStatus::Succeeded.crawl_run_class(Some(CrawlCompletion::Completed)),
+            Some(CrawlRunClass::Completed)
+        );
+        assert_eq!(
+            SpiderSlotStatus::Succeeded.crawl_run_class(Some(CrawlCompletion::PageBudgetReached)),
+            Some(CrawlRunClass::Other)
+        );
     }
 
     #[test]

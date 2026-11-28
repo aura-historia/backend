@@ -3,7 +3,9 @@ use super::metrics::PerfCounter;
 use super::stop::CronStop;
 use crate::scraper::candidate_service::ScraperCandidateService;
 use crate::scraper::scraper_service::ScraperService;
-use crate::service::activity_history::{ActivityCounts, ActivityHistoryRepository};
+use crate::service::activity_history::{
+    ActivityCounts, ActivityHistoryError, ActivityHistoryRepository,
+};
 use crate::service::listing_source_registration::ListingSourceRegistrationService;
 use crate::service::raw_capture::ProductListingRawCaptureService;
 use crate::service::schema_audit::SchemaAudit;
@@ -204,15 +206,21 @@ pub(super) async fn record_activity(
     let Some(activity_history) = activity_history else {
         return;
     };
-    if let Err(error) = activity_history
+    match activity_history
         .add(time::OffsetDateTime::now_utc(), counts)
         .await
     {
-        warn!(
+        Ok(()) => {}
+        Err(ActivityHistoryError::Add(error)) => warn!(
             event = "crawler.activity_history.write_failed",
             error = %error,
             "Failed to add to the crawler's activity history; the count is lost"
-        );
+        ),
+        Err(ActivityHistoryError::Prune(error)) => warn!(
+            event = "crawler.activity_history.prune_failed",
+            error = %error,
+            "Added to the crawler's activity history but failed to delete its expired hours; the next hour tries again"
+        ),
     }
 }
 

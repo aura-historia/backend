@@ -84,7 +84,8 @@ impl ScrapedPages {
 /// How a spider run ended, as the history counts it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CrawlRunClass {
-    /// The crawl reached everything it was to crawl.
+    /// The crawl ran out of links to follow, full or incremental; a page-budget stop is
+    /// [`Self::Other`].
     Completed,
     /// The run failed, including a failure that stopped its ListingSource for an operator.
     Failed,
@@ -137,6 +138,18 @@ pub struct ActivityHistoryRepository {
     pruned_hour: AtomicI64,
 }
 
+/// What failed when counts were added to the activity history.
+#[derive(Debug, thiserror::Error)]
+pub enum ActivityHistoryError {
+    /// The upsert failed: the counts are lost.
+    #[error("adding the counts to the activity history failed")]
+    Add(#[source] sqlx::Error),
+    /// The counts were added, but deleting the expired hours failed; the first write of the next
+    /// clock hour tries again.
+    #[error("deleting the activity history's expired hours failed")]
+    Prune(#[source] sqlx::Error),
+}
+
 impl ActivityHistoryRepository {
     pub fn new(pool: PgPool) -> Self {
         Self {
@@ -148,13 +161,21 @@ impl ActivityHistoryRepository {
     /// Adds `counts` to the UTC clock hour `at` falls in, in one upsert. The first write of each
     /// clock hour then deletes the hours older than [`ACTIVITY_RETENTION_DAYS`] before it, so a
     /// failed deletion loses no count and is tried again in the next hour.
-    pub async fn add(&self, at: OffsetDateTime, counts: ActivityCounts) -> Result<(), sqlx::Error> {
+    pub async fn add(
+        &self,
+        at: OffsetDateTime,
+        counts: ActivityCounts,
+    ) -> Result<(), ActivityHistoryError> {
         if !counts.is_empty() {
-            self.upsert(at, counts).await?;
+            self.upsert(at, counts)
+                .await
+                .map_err(ActivityHistoryError::Add)?;
         }
         let hour = at.unix_timestamp().div_euclid(3600);
         if self.pruned_hour.swap(hour, Ordering::Relaxed) != hour {
-            self.delete_expired_hours(at).await?;
+            self.delete_expired_hours(at)
+                .await
+                .map_err(ActivityHistoryError::Prune)?;
         }
         Ok(())
     }
