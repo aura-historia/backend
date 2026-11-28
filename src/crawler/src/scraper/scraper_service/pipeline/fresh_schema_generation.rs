@@ -9,6 +9,8 @@ use crate::scraper::scraper_service::extraction::schema_review_gate::{
 };
 use crate::scraper::scraper_service::image_validation::filter_valid_image_urls;
 use crate::scraper::scraper_service::pipeline::cached_schema_selection::SelectedSchemaCandidate;
+use crate::scraper::scraper_service::pipeline::empty_document::is_empty_document;
+use crate::scraper::scraper_service::pipeline::scrape_product::FetchedPage;
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
 use listing_source_core::ListingSourceId;
 use serde_json::json;
@@ -56,6 +58,51 @@ impl ScraperServiceImpl {
                 review_id,
             }),
             None => Ok(()),
+        }
+    }
+
+    /// Keeps a page that is no product page out of schema authoring, so it opens, joins and waits
+    /// on no product-schema review and costs no LLM call: an [empty
+    /// document](is_empty_document). A URL whose listing was never captured is classified as
+    /// other and fails as no product page, as for a rejected page; a captured listing is never
+    /// withdrawn on an empty answer, which also comes from a shop's passing fault, and fails as
+    /// [`ScraperError::EmptyDocument`], so the listing stays and the page is scraped again at its
+    /// interval. `Ok` for any other page.
+    pub(crate) async fn keep_non_product_page_out_of_authoring(
+        &self,
+        page: FetchedPage<'_>,
+    ) -> Result<(), ScraperError> {
+        if !is_empty_document(page.html) {
+            return Ok(());
+        }
+        let captured = page.captured_identity.is_some()
+            || page.expected_last_captured_raw_input_sha256.is_some();
+        if captured {
+            return Err(ScraperError::EmptyDocument {
+                url: page.requested_url.clone(),
+            });
+        }
+        Err(self
+            .not_product_page(
+                page,
+                "the page is an empty document: no title, text or other content",
+            )
+            .await)
+    }
+
+    /// Classifies the URL `page` requested as other and answers its scrape's failure as no product
+    /// page for `details`. The requested row, not a redirect target's, as for a rejected page, so
+    /// the requested URL is not fetched again every pass.
+    async fn not_product_page(&self, page: FetchedPage<'_>, details: &str) -> ScraperError {
+        self.mark_url_other_best_effort(
+            page.listing_source_id,
+            page.requested_url,
+            page.expected_last_captured_raw_input_sha256,
+        )
+        .await;
+        ScraperError::NotProductPage {
+            url: page.requested_url.clone(),
+            details: details.to_owned(),
         }
     }
 

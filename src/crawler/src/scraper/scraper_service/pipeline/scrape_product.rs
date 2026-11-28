@@ -655,7 +655,7 @@ impl ScraperServiceImpl {
         let extracted = match cached_extraction {
             Some(extracted) => extracted,
             None => {
-                self.keep_empty_document_out_of_authoring(fetched_page)
+                self.keep_non_product_page_out_of_authoring(fetched_page)
                     .await?;
                 ExtractedSchemaSet::parse_and_extract(
                     self.obtain_schemas(
@@ -776,7 +776,7 @@ impl ScraperServiceImpl {
                 }
                 return Err(redirect_to_non_product_page(page));
             }
-            self.keep_empty_document_out_of_authoring(page).await?;
+            self.keep_non_product_page_out_of_authoring(page).await?;
             let ctx = page.with_existing_schemas(extracted.product_schemas());
             self.wait_instead_of_authoring(&ctx).await?;
             if let Some(live) = self

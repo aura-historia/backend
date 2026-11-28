@@ -1,12 +1,10 @@
 //! Empty documents: a fetched page with no title, no visible text and nothing else a schema could
 //! extract or a browser could render, such as the empty body a shop answers for a deleted
 //! product, or one whose only script alerts and sends the browser to the homepage. No schema fits
-//! such a page, so it is kept out of schema authoring
+//! such a page, so [scraping keeps it out of schema
+//! authoring](crate::scraper::scraper_service::service::ScraperServiceImpl::keep_non_product_page_out_of_authoring)
 //! (`docs/crawler/extraction-and-review.md#empty-documents`).
 
-use crate::scraper::scraper_service::domain::errors::ScraperError;
-use crate::scraper::scraper_service::pipeline::scrape_product::FetchedPage;
-use crate::scraper::scraper_service::service::ScraperServiceImpl;
 use regex::Regex;
 use scraper::node::Element;
 use scraper::{Html, Node};
@@ -124,41 +122,6 @@ fn meta_carries_content(element: &Element) -> bool {
     element.attr("property").is_some()
         || element.attr("itemprop").is_some()
         || !is_hint(element.attr("name"), &RENDERING_HINT_NAMES)
-}
-
-impl ScraperServiceImpl {
-    /// Keeps an [empty document](is_empty_document) out of schema authoring, so it opens, joins
-    /// and waits on no product-schema review and costs no LLM call. A URL whose listing was never
-    /// captured is classified as other and fails as no product page, as for a rejected page;
-    /// a captured listing is never withdrawn on an empty answer, which also comes from a shop's
-    /// passing fault, and fails as [`ScraperError::EmptyDocument`], so the listing stays and the
-    /// page is scraped again at its interval. `Ok` for any other page.
-    pub(crate) async fn keep_empty_document_out_of_authoring(
-        &self,
-        page: FetchedPage<'_>,
-    ) -> Result<(), ScraperError> {
-        if !is_empty_document(page.html) {
-            return Ok(());
-        }
-        let captured = page.captured_identity.is_some()
-            || page.expected_last_captured_raw_input_sha256.is_some();
-        if captured {
-            return Err(ScraperError::EmptyDocument {
-                url: page.requested_url.clone(),
-            });
-        }
-        // The requested row, not a redirect target's, as for a rejected page.
-        self.mark_url_other_best_effort(
-            page.listing_source_id,
-            page.requested_url,
-            page.expected_last_captured_raw_input_sha256,
-        )
-        .await;
-        Err(ScraperError::NotProductPage {
-            url: page.requested_url.clone(),
-            details: "the page is an empty document: no title, text or other content".to_owned(),
-        })
-    }
 }
 
 #[cfg(test)]
