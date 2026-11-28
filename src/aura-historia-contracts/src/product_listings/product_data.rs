@@ -170,6 +170,9 @@ struct NotificationUserStateData {
 #[serde(rename_all = "camelCase")]
 struct SearchFilterUserStateData {
     matched: bool,
+    /// Deprecated: always `false`. No plan hides saved-search matches; the field stays until
+    /// clients stop reading it.
+    #[schemars(extend("deprecated" = true))]
     hidden: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "crate::wire::schema::optional_user_search_filter_id")]
@@ -692,7 +695,7 @@ impl From<SearchFilterUserState> for SearchFilterUserStateData {
     fn from(state: SearchFilterUserState) -> Self {
         Self {
             matched: state.matched,
-            hidden: state.hidden,
+            hidden: false,
             user_search_filter_id: state.user_search_filter_id,
             user_search_filter_name: state.user_search_filter_name,
             match_feedback: state.match_feedback,

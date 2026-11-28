@@ -4712,11 +4712,11 @@ paths:
 
         The number of allowed search filters and the set of usable search filter fields depend on the user's tier:
 
-        - `FREE`: Up to 1 active search filter. Allowed search fields are `language`, `currency`, `productQuery`,
+        - `FREE`: Up to 3 active search filters. Allowed search fields are `language`, `currency`, `productQuery`,
         `price`, `excludeProductListingId`, `availability`, `orderability`, and `includeUnspecifiedAvailability`.
         Other search fields, including `geography` and `shipping`, return `SEARCH_FILTER_RESTRICTED_FEATURE`.
 
-        - `PRO`: Up to 5 active search filters. All search fields, including `geography` and `shipping`, are allowed
+        - `PRO`: Up to 7 active search filters. All search fields, including `geography` and `shipping`, are allowed
         except `enhancedSearchDescription`.
 
         - `ULTIMATE`: Up to 20 active search filters. All search fields are allowed.
@@ -5318,7 +5318,7 @@ paths:
 
 
         Setting `state` to `ACTIVE` on an inactive search filter counts against the user's tier limit of active search
-        filters (`FREE`: 1, `PRO`: 5, `ULTIMATE`: 20) and returns `SEARCH_FILTER_QUOTA_EXCEEDED` once the limit is
+        filters (`FREE`: 3, `PRO`: 7, `ULTIMATE`: 20) and returns `SEARCH_FILTER_QUOTA_EXCEEDED` once the limit is
         reached. Inactive search filters do not count.
 
 
@@ -6143,7 +6143,7 @@ paths:
 
         The request body requires canonical `productListingId` and may set `notifications`; notifications default to `true`.
 
-        Active-entry quota depends on the user's tier: Free users may have 20, Pro users 100,
+        Active-entry quota depends on the user's tier: Free users may have 50, Pro users 200,
 
         and Ultimate users have no active-entry limit. Adding beyond the active quota returns
 
@@ -6276,7 +6276,7 @@ paths:
                 title: Unprocessable Content
                 error: WATCHLIST_QUOTA_EXCEEDED
                 detail:
-                  Exceeded the maximum amount of watchlist entries. There are already 20/20 active watchlist entries
+                  Exceeded the maximum amount of watchlist entries. There are already 50/50 active watchlist entries
                   occupied.
         "500":
           description: Internal server error
@@ -10347,7 +10347,7 @@ paths:
 
         Returns personalized product data (`item` and `userState`) after applying the update, including
         for an empty `{}` no-op. `userState.watchlist.watching` reflects whether the entry is active, and
-        `userState.watchlist.notifications` reflects the stored notification setting. Hidden and withdrawn
+        `userState.watchlist.notifications` reflects the stored notification setting. Withdrawn
         listings retain their usual redaction.
 
         Requires a valid user bearer credential. Delegated credentials require `watchlist:write` for the update.
@@ -10531,7 +10531,7 @@ paths:
                 title: Unprocessable Content
                 error: WATCHLIST_QUOTA_EXCEEDED
                 detail:
-                  Exceeded the maximum amount of watchlist entries. There are already 20/20 active watchlist entries
+                  Exceeded the maximum amount of watchlist entries. There are already 50/50 active watchlist entries
                   occupied.
         "409":
           description: Watchlist entry was changed concurrently, or a withdrawn ProductListing cannot be reactivated
@@ -20862,7 +20862,7 @@ components:
       description: >-
         Bounded destination-independent shipping of a collection item, shared by every viewer. Its size never
         grows with the advertised policy: it contains no terms, zones, service lists, per-zone conversions or
-        management metadata. Omitted when nothing is asserted or the listing is hidden/withdrawn; omission is
+        management metadata. Omitted when nothing is asserted or the listing is withdrawn; omission is
         not a no-shipping assertion. Current PostgreSQL state is used even when indexed membership lags.
         Invalid shipping dependencies return 500 SHIPPING_STORAGE_ERROR; unavailable shipping reads return 503
         SHIPPING_TEMPORARILY_UNAVAILABLE.
@@ -20878,7 +20878,7 @@ components:
       description: >-
         Destination-independent shipping of a single listing read, shared by every viewer: the summary fields
         and effective advertised terms. Terms are omitted when none resolve; the summary then explains why.
-        Omitted when nothing is asserted or the listing is hidden/withdrawn.
+        Omitted when nothing is asserted or the listing is withdrawn.
         Display conversion uses persisted browsing FX, never historical sale-observation FX. Missing snapshot
         or unavailable FX reads return 503; invalid snapshot, missing required quote or overflow return 500.
         Currency and query predicates isolate anonymous caches; credential-bearing responses and errors remain
@@ -20910,7 +20910,7 @@ components:
       description: >-
         Bounded assessment of a collection item for the authenticated owner's selected browsing destination,
         without echoing it. Omitted when nothing is assessed, no destination is selected, delegated
-        personalization lacks users:read, or the listing is hidden/withdrawn. Owning addresses alone selects
+        personalization lacks users:read, or the listing is withdrawn. Owning addresses alone selects
         none. Authenticated responses are never cached.
       properties:
         eligibility: {$ref: '#/components/schemas/DeliveryAssessmentEligibility'}
@@ -22741,7 +22741,7 @@ components:
           minLength: 8
           maxLength: 120
           pattern: "^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{6}$"
-          description: Immutable Aura-owned public locator. Omitted when the listing is redacted as hidden.
+          description: Immutable Aura-owned public locator.
           example: museum-cabinet-18-19-century-a1b2c3
         eventId:
           type: string
@@ -22843,7 +22843,7 @@ components:
           minLength: 8
           maxLength: 120
           pattern: "^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{6}$"
-          description: Immutable Aura-owned public locator. Omitted when the listing is redacted as hidden.
+          description: Immutable Aura-owned public locator.
           example: museum-cabinet-18-19-century-a1b2c3
         eventId:
           type: string
@@ -22925,7 +22925,7 @@ components:
           minLength: 8
           maxLength: 120
           pattern: "^[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{6}$"
-          description: Immutable Aura-owned public locator. Omitted when the listing is redacted as hidden.
+          description: Immutable Aura-owned public locator.
           example: museum-cabinet-18-19-century-a1b2c3
         eventId:
           type: string
@@ -23155,9 +23155,7 @@ components:
 
         than defaulted.
 
-        Undisclosed state still applies: quota-hidden matches stay redacted and stored content preferences still
-
-        decide image visibility.
+        Undisclosed state still applies: stored content preferences still decide image visibility.
 
         "
       properties:
@@ -23234,14 +23232,6 @@ components:
 
         Defaults to `matched: false` when the user has no saved search filters or none of them matched.
 
-        When `hidden` is `true`, the match exceeds the user's monthly search-filter match quota and the
-
-        product data is anonymized (valid synthetic object IDs, placeholder title, unknown enums, nulled timestamps).
-
-        Only matches ranked beyond the quota (by ascending match creation time) are hidden;
-
-        the first N matches (where N is the user's tier quota) remain fully visible.
-
         "
       required:
         - matched
@@ -23257,16 +23247,13 @@ components:
           example: true
         hidden:
           type: boolean
+          deprecated: true
           description:
-            "Whether this match is hidden because the user has exceeded their monthly search-filter match quota.
+            "Deprecated: always `false`. No plan hides saved-search matches any more; every match and its listing
 
-            When `true`, the product data in the response is anonymized: object-ID fields are replaced with valid synthetic IDs using their documented prefixes,
+            are returned in full. The field remains only so existing clients keep working and will be removed in a
 
-            the title becomes a language-specific placeholder, enum fields are set to their unknown variants, optional fields are omitted, and
-
-            timestamps are set to the Unix epoch.
-
-            Defaults to `false`.
+            later release.
 
             "
           default: false
@@ -26339,14 +26326,17 @@ components:
         "The user's subscription tier, which determines limits and feature access (e.g. max watchlist entries,
         max search filters, allowed search filter fields).
 
-        - `FREE`: Default tier for all users. Allows up to 20 watchlist entries, up to 1 search filter (limited to `productQuery`,
-        `price`, `state`, `excludeProductListingId`, and `lifecycle` filter fields), and up to 10 product matches per filter.
+        - `FREE`: Default tier for all users. Allows up to 50 active watchlist entries and up to 3 active search
+        filters (limited to `language`, `currency`, `productQuery`, `price`, `excludeProductListingId`,
+        `availability`, `orderability` and `includeUnspecifiedAvailability`).
 
-        - `PRO`: Premium tier. Allows up to 100 watchlist entries, up to 5 search filters with access to all filter fields,
-        and unlimited product matches per filter.
+        - `PRO`: Premium tier. Allows up to 200 active watchlist entries and up to 7 active search filters with
+        access to all filter fields except `enhancedSearchDescription`.
 
-        - `ULTIMATE`: Highest tier. Allows unlimited watchlist entries, up to 20 search filters with access to all filter
-        fields, and unlimited product matches per filter.
+        - `ULTIMATE`: Highest tier. Allows unlimited watchlist entries and up to 20 active search filters with
+        access to all filter fields.
+
+        No tier limits the number of saved-search matches.
 
         "
       enum:

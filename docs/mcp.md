@@ -237,8 +237,8 @@ is accepted. Reads retain language/currency defaults and size clamping. Serializ
 `searchAfter` timestamp/listing-ID array as a JSON string for the next request. Add notifications
 default to `true` when omitted or null. Patch omission preserves a field; explicit null is invalid
 for notification/state fields, and only `ACTIVE` or `INACTIVE_BY_USER` can be requested. Update
-also accepts the shared language/currency presentation options. Service-owned hidden-content,
-image, tier and scoped `userState` disclosure rules apply to complete listing results.
+also accepts the shared language/currency presentation options. Service-owned image, tier and
+scoped `userState` disclosure rules apply to complete listing results.
 
 Duplicate adds return `CONFLICT`; missing removes/updates return `NOT_FOUND`; activation/add
 quota failures return `WATCHLIST_QUOTA_EXCEEDED`. Mutations are annotated idempotent because duplicate
@@ -289,7 +289,7 @@ Anonymous results omit `userState`. Delegated listing results disclose `watchlis
 `search-filters:read`, `notification` only with `notifications:read`, and `contentVisibility` and
 stored destination-derived `shipping` only with `users:read`. Unauthorized sections are omitted;
 no applicable sections means `userState` itself is omitted. Write scopes do not imply read scopes.
-Stored hidden-item, tier and sensitive-image policy still applies with every scope combination,
+Stored tier and sensitive-image policy still applies with every scope combination,
 including an empty grant. No stored browsing destination is read without `users:read`.
 Public source/auction output excludes management, contact, grant and provider configuration. Unsigned amounts and opaque integer sort values remain
 exact JSON integers.

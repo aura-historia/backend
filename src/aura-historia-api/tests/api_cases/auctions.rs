@@ -1118,7 +1118,7 @@ async fn should_browse_public_auction_directory_detail_and_empty_catalogue_anony
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
-async fn should_keep_member_lot_facts_when_shared_schedule_changes_and_redact_hidden_catalogue_data()
+async fn should_keep_member_lot_facts_when_shared_schedule_changes_and_show_them_to_a_free_users_eleventh_match()
  {
     let source_id = ListingSourceId::try_from(seed_listing_source().await)
         .unwrap_or_else(|error| panic!("invalid seeded ListingSource ID: {error}"));
@@ -1172,7 +1172,7 @@ async fn should_keep_member_lot_facts_when_shared_schedule_changes_and_redact_hi
         .bearer_auth(String::from(partner_token.clone()))
         .json(&json!([{
             "sourceListingId": source_listing_id,
-            "title": { "language": "en", "text": "F12 hidden catalogue cabinet" },
+            "title": { "language": "en", "text": "F12 catalogue cabinet" },
             "description": { "language": "en", "text": "Typed partner Auction membership." },
             "availability": "AVAILABLE",
             "url": "https://partner.example/f12-catalogue-member",
@@ -1238,13 +1238,13 @@ async fn should_keep_member_lot_facts_when_shared_schedule_changes_and_redact_hi
 
     let filter_id = UserSearchFilterId::new();
     sqlx::query(
-        "INSERT INTO search_filters (user_search_filter_id, user_id, name, notifications, state, search, language, currency, matching_evidence_policy) VALUES ($1, $2, 'F12 hidden catalogue alerts', true, 'ACTIVE', '{}', 'en', 'EUR', 'TEXT_ONLY')",
+        "INSERT INTO search_filters (user_search_filter_id, user_id, name, notifications, state, search, language, currency, matching_evidence_policy) VALUES ($1, $2, 'F12 catalogue alerts', true, 'ACTIVE', '{}', 'en', 'EUR', 'TEXT_ONLY')",
     )
     .bind(filter_id.as_uuid())
     .bind(partner_id.as_uuid())
     .execute(&pool)
     .await
-    .unwrap_or_else(|error| panic!("failed to seed hidden catalogue filter: {error}"));
+    .unwrap_or_else(|error| panic!("failed to seed catalogue filter: {error}"));
 
     for position in 0_i64..10 {
         let earlier_product_id = seed_product().await;
@@ -1256,7 +1256,7 @@ async fn should_keep_member_lot_facts_when_shared_schedule_changes_and_redact_hi
         .await
         .unwrap_or_else(|error| panic!("failed to read earlier product event: {error}"));
         sqlx::query(
-            "INSERT INTO search_filter_matches (user_id, user_search_filter_id, product_listing_id, origin_event_id, user_search_filter_name, created) VALUES ($1, $2, $3, $4, 'F12 hidden catalogue alerts', now() - ($5 * interval '1 minute'))",
+            "INSERT INTO search_filter_matches (user_id, user_search_filter_id, product_listing_id, origin_event_id, user_search_filter_name, created) VALUES ($1, $2, $3, $4, 'F12 catalogue alerts', now() - ($5 * interval '1 minute'))",
         )
         .bind(partner_id.as_uuid())
         .bind(filter_id.as_uuid())
@@ -1268,7 +1268,7 @@ async fn should_keep_member_lot_facts_when_shared_schedule_changes_and_redact_hi
         .unwrap_or_else(|error| panic!("failed to seed earlier search-filter match: {error}"));
     }
     sqlx::query(
-        "INSERT INTO search_filter_matches (user_id, user_search_filter_id, product_listing_id, origin_event_id, user_search_filter_name, created) VALUES ($1, $2, $3, $4, 'F12 hidden catalogue alerts', now())",
+        "INSERT INTO search_filter_matches (user_id, user_search_filter_id, product_listing_id, origin_event_id, user_search_filter_name, created) VALUES ($1, $2, $3, $4, 'F12 catalogue alerts', now())",
     )
     .bind(partner_id.as_uuid())
     .bind(filter_id.as_uuid())
@@ -1276,7 +1276,7 @@ async fn should_keep_member_lot_facts_when_shared_schedule_changes_and_redact_hi
     .bind(event_id)
     .execute(&pool)
     .await
-    .unwrap_or_else(|error| panic!("failed to seed hidden catalogue match: {error}"));
+    .unwrap_or_else(|error| panic!("failed to seed catalogue match: {error}"));
 
     let catalogue_url = format!(
         "{}/v1/auctions/{auction_id}/product-listings?language=en&currency=EUR&pageSize=5",
@@ -1318,34 +1318,30 @@ async fn should_keep_member_lot_facts_when_shared_schedule_changes_and_redact_hi
         anonymous_body["items"][0]["item"]["auction"]["schedule"]["lotsBeginClosing"]
     );
 
-    let hidden_catalogue = client
+    let matched_catalogue = client
         .get(&catalogue_url)
         .bearer_auth(String::from(partner_token))
         .send()
         .await
-        .unwrap_or_else(|error| panic!("failed to get hidden Auction catalogue: {error}"));
-    let (hidden_status, hidden_body) = json_response(hidden_catalogue).await;
+        .unwrap_or_else(|error| panic!("failed to get matched Auction catalogue: {error}"));
+    let (matched_status, matched_body) = json_response(matched_catalogue).await;
     assert_eq!(
         reqwest::StatusCode::OK,
-        hidden_status,
-        "response body: {hidden_body}"
+        matched_status,
+        "response body: {matched_body}"
     );
+    let matched_item = &matched_body["items"][0]["item"];
     assert_eq!(
         json!(product_listing_id.to_string()),
-        hidden_body["items"][0]["item"]["productListingId"]
+        matched_item["productListingId"]
     );
-    // The token has no personalization read scope: the item stays redacted, but no state is disclosed.
-    assert!(hidden_body["items"][0].get("userState").is_none());
-    assert!(hidden_body["items"][0]["item"].get("shipping").is_none());
-    assert!(hidden_body["items"][0]["item"]["auction"].is_null());
-    assert!(hidden_body["items"][0]["item"]["lot"].is_null());
-    assert!(
-        hidden_body["items"][0]["item"]
-            .get("productListingTitleSlugId")
-            .is_none()
+    // The token has no personalization read scope, so no state is disclosed, and no plan hides
+    // the eleventh saved-search match of a free user this month.
+    assert!(matched_body["items"][0].get("userState").is_none());
+    assert_eq!(
+        json!(auction_id.to_string()),
+        matched_item["auction"]["auctionId"]
     );
-    assert!(
-        !hidden_body.to_string().contains(&auction_id.to_string()),
-        "hidden catalogue serialization must not disclose Auction identity: {hidden_body}"
-    );
+    assert_eq!(json!("42"), matched_item["lot"]["lotNumber"]);
+    assert!(matched_item.get("productListingTitleSlugId").is_some());
 }

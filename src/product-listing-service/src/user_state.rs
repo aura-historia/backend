@@ -7,7 +7,7 @@ use search_filter_core::{
 
 /// Complete per-user state loaded for one listing.
 ///
-/// Use cases enforce hidden-item, entitlement and content policy from this state. They return
+/// Use cases enforce entitlement and content policy from this state. They return
 /// only the sections permitted by [`ProductListingUserStateDisclosure`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ProductListingUserState {
@@ -47,7 +47,6 @@ pub struct NotificationUserState {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SearchFilterUserState {
     pub matched: bool,
-    pub hidden: bool,
     pub user_search_filter_id: Option<UserSearchFilterId>,
     pub user_search_filter_name: Option<UserSearchFilterName>,
     pub match_feedback: Option<bool>,
@@ -123,7 +122,6 @@ mod tests {
     fn should_default_search_filter_user_state_to_not_matched() {
         let state = SearchFilterUserState::default();
         assert!(!state.matched);
-        assert!(!state.hidden);
         assert!(state.user_search_filter_id.is_none());
         assert!(state.user_search_filter_name.is_none());
     }
@@ -184,7 +182,6 @@ mod tests {
             },
             search_filter: SearchFilterUserState {
                 matched: true,
-                hidden: true,
                 user_search_filter_id: Some(UserSearchFilterId::new()),
                 user_search_filter_name: Some(UserSearchFilterName::from("Cabinets".to_owned())),
                 match_feedback: Some(true),

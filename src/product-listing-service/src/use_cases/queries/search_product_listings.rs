@@ -220,11 +220,6 @@ pub enum SearchProductListingsError {
 
     #[error("product user state is missing")]
     ProductListingUserStateMissing,
-    #[error("hidden product summary could not be constructed")]
-    HiddenProductListingSummaryInvalid {
-        #[source]
-        source: BoxError,
-    },
     #[error("product content assessment query failed")]
     ContentAssessmentQueryFailed {
         #[source]
@@ -487,11 +482,9 @@ pub(crate) fn present_product_summaries_from_assessments(
                     shipping: None,
                     geography: product.item.item.geography,
                     product_listing_id: product.item.item.product_listing_id,
-                    product_listing_title_slug_id: (!product
-                        .user_state
-                        .as_ref()
-                        .is_some_and(|state| state.search_filter.hidden))
-                    .then_some(product.item.item.product_listing_title_slug_id),
+                    product_listing_title_slug_id: Some(
+                        product.item.item.product_listing_title_slug_id,
+                    ),
                     event_id: product.item.item.event_id,
                     source: product.item.source,
                     source_listing_id: product.item.item.source_listing_id,
@@ -665,9 +658,6 @@ impl From<ProductListingSummaryPersonalizationError> for SearchProductListingsEr
             ProductListingSummaryPersonalizationError::UserStateMissing { .. } => {
                 Self::ProductListingUserStateMissing
             }
-            ProductListingSummaryPersonalizationError::HiddenProductListingSummaryInvalid {
-                source,
-            } => Self::HiddenProductListingSummaryInvalid { source },
         }
     }
 }
@@ -1646,7 +1636,6 @@ mod tests {
 
             let user_a = UserId::new();
             let user_b = UserId::new();
-            let hidden_user = UserId::new();
             let users = RecordingUserStatesReader::default();
             {
                 let mut state = lock_state(&users.state);
@@ -1670,20 +1659,6 @@ mod tests {
                 state.values.insert(
                     user_b,
                     HashMap::from([(listing_id, ProductListingUserState::default())]),
-                );
-                state.values.insert(
-                    hidden_user,
-                    HashMap::from([(
-                        listing_id,
-                        ProductListingUserState {
-                            shipping: None,
-                            search_filter: crate::user_state::SearchFilterUserState {
-                                hidden: true,
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        },
-                    )]),
                 );
             }
             let assessments = RecordingAssessmentReader::default();
@@ -1783,15 +1758,6 @@ mod tests {
                         .is_some_and(|watchlist| watchlist.watching))
             );
 
-            let hidden = handler
-                .execute(&user_context(hidden_user), request())
-                .await?;
-            assert!(hidden.items[0].item.product_listing_title_slug_id.is_none());
-            assert!(hidden.items[0].item.image.is_none());
-            assert_eq!("Hidden", hidden.items[0].item.source.name.as_ref());
-            assert_eq!("Hidden", hidden.items[0].item.source.operator.name.as_ref());
-            assert!(!hidden.items[0].item.source.operator.partner);
-
             lock_state(&users.state).values.remove(&user_b);
             assert!(matches!(
                 handler.execute(&user_context(user_b), request()).await,
@@ -1799,10 +1765,10 @@ mod tests {
             ));
             assert_eq!(1, fx_calls.load(Ordering::SeqCst));
             assert_eq!(vec![vec![source_id]], *lock_state(&source_requests));
-            assert_eq!(5, lock_state(&users.state).requests.len());
+            assert_eq!(4, lock_state(&users.state).requests.len());
             let expected_assessment_calls = match policy {
-                ProductListingSearchReadExecutionPolicy::Sequential => 5,
-                ProductListingSearchReadExecutionPolicy::Concurrent => 6,
+                ProductListingSearchReadExecutionPolicy::Sequential => 4,
+                ProductListingSearchReadExecutionPolicy::Concurrent => 5,
             };
             assert_eq!(
                 expected_assessment_calls,
@@ -2779,36 +2745,6 @@ mod tests {
         ));
     }
 
-    #[tokio::test]
-    async fn should_redact_hidden_search_result_for_authenticated_user()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let state = state();
-        let user_id = UserId::new();
-        let expected = search_result()?;
-        let product_listing_id = expected.items[0].product_listing_id;
-        let mut user_state = ProductListingUserState::default();
-        user_state.search_filter.hidden = true;
-        lock_state(&state).search_result = Some(Ok(expected));
-        lock_state(&state).user_states_result =
-            Some(Ok(HashMap::from([(product_listing_id, user_state)])));
-
-        let result = handler(&state)
-            .execute(&user_context(user_id), request())
-            .await?;
-
-        assert_eq!(product_listing_id, result.items[0].item.product_listing_id);
-        assert_eq!(None, result.items[0].item.product_listing_title_slug_id);
-        assert_eq!(
-            Some(true),
-            result.items[0]
-                .user_state
-                .as_ref()
-                .and_then(|state| state.search_filter.as_ref())
-                .map(|search_filter| search_filter.hidden)
-        );
-        Ok(())
-    }
-
     fn delegated_context(capabilities: &[CredentialCapability]) -> OperationContext {
         OperationContext {
             principal: Principal::DelegatedUser {
@@ -2820,7 +2756,7 @@ mod tests {
         }
     }
 
-    fn private_user_state(hidden: bool) -> ProductListingUserState {
+    fn private_user_state() -> ProductListingUserState {
         let mut user_state = ProductListingUserState::default();
         user_state
             .content_visibility
@@ -2829,7 +2765,6 @@ mod tests {
         user_state.notification.unseen_notification_ids =
             vec![notification_core::notification_id::NotificationId::new()];
         user_state.search_filter.matched = true;
-        user_state.search_filter.hidden = hidden;
         user_state
     }
 
@@ -2837,38 +2772,29 @@ mod tests {
     async fn should_enforce_loaded_state_without_disclosing_it_to_a_delegate_without_read_scopes()
     -> Result<(), Box<dyn std::error::Error>> {
         let image_url = Url::parse("https://example.test/unassessed.jpg")?;
-        for hidden in [false, true] {
-            let state = state();
-            let mut expected = search_result()?;
-            expected.items[0].images =
-                IndexSet::from([ProductListingImage::new(image_url.clone())]);
-            let product_listing_id = expected.items[0].product_listing_id;
-            lock_state(&state).search_result = Some(Ok(expected));
-            lock_state(&state).user_states_result = Some(Ok(HashMap::from([(
-                product_listing_id,
-                private_user_state(hidden),
-            )])));
-            let context = delegated_context(&[CredentialCapability::ProductListingsRead]);
+        let state = state();
+        let mut expected = search_result()?;
+        expected.items[0].images = IndexSet::from([ProductListingImage::new(image_url.clone())]);
+        let product_listing_id = expected.items[0].product_listing_id;
+        lock_state(&state).search_result = Some(Ok(expected));
+        lock_state(&state).user_states_result = Some(Ok(HashMap::from([(
+            product_listing_id,
+            private_user_state(),
+        )])));
+        let context = delegated_context(&[CredentialCapability::ProductListingsRead]);
 
-            let result = handler(&state).execute(&context, request()).await?;
+        let result = handler(&state).execute(&context, request()).await?;
 
-            assert_eq!(None, result.items[0].user_state);
-            assert_eq!(1, lock_state(&state).user_state_lookups.len());
-            if hidden {
-                assert_eq!(None, result.items[0].item.product_listing_title_slug_id);
-                assert_eq!("Hidden", result.items[0].item.source.name.as_ref());
-                assert!(result.items[0].item.image.is_none());
-            } else {
-                assert_eq!(
-                    Some(image_url.clone()),
-                    result.items[0]
-                        .item
-                        .image
-                        .as_ref()
-                        .and_then(|image| image.url.clone())
-                );
-            }
-        }
+        assert_eq!(None, result.items[0].user_state);
+        assert_eq!(1, lock_state(&state).user_state_lookups.len());
+        assert_eq!(
+            Some(image_url.clone()),
+            result.items[0]
+                .item
+                .image
+                .as_ref()
+                .and_then(|image| image.url.clone())
+        );
         Ok(())
     }
 
@@ -2878,7 +2804,7 @@ mod tests {
         let state = state();
         let expected = search_result()?;
         let product_listing_id = expected.items[0].product_listing_id;
-        let user_state = private_user_state(false);
+        let user_state = private_user_state();
         lock_state(&state).search_result = Some(Ok(expected));
         lock_state(&state).user_states_result = Some(Ok(HashMap::from([(
             product_listing_id,

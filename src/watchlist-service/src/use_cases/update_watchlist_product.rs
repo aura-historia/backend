@@ -22,7 +22,7 @@ use product_listing_service::ports::{
 use product_listing_service::shipping::{ShippingEnrichment, ShippingReadPurpose};
 use product_listing_service::use_cases::{
     GetProductListingError, PersonalizedProductListingDetailsView, ProductListingLookup,
-    present_product_details, redact_hidden_product,
+    present_product_details,
 };
 use product_listing_service::user_state::ProductListingUserStateDisclosure;
 use time::OffsetDateTime;
@@ -184,16 +184,13 @@ where
                 })
                 .await?
                 .ok_or(GetProductListingError::NotFound)?;
-            let hidden = factual_details
-                .user_state
-                .as_ref()
-                .ok_or_else(
-                    || GetProductListingError::ProductListingDetailsReadModelInvalid {
+            if factual_details.user_state.is_none() {
+                return Err(
+                    GetProductListingError::ProductListingDetailsReadModelInvalid {
                         source: static_error("personalized product details have no user state"),
                     },
-                )?
-                .search_filter
-                .hidden;
+                );
+            }
             let sale_observation = factual_details.item.sale_observation.filter(|_| {
                 factual_details.item.availability == Some(ListingAvailability::SoldOut)
                     || factual_details.item.lifecycle == ListingLifecycle::Withdrawn
@@ -213,11 +210,7 @@ where
                 }
             }
             .ok_or(GetProductListingError::PricingFxSnapshotMissing)?;
-            let mut product =
-                present_product_details(factual_details, &snapshot, command.currency)?;
-            if hidden {
-                redact_hidden_product(&mut product.item)?;
-            }
+            let product = present_product_details(factual_details, &snapshot, command.currency)?;
             Ok::<_, GetProductListingError>((product, snapshot, sale_observation.is_none()))
         }
         .await?;
@@ -1846,89 +1839,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_redact_hidden_active_and_withdrawn_details_without_losing_watchlist_state() {
-        for lifecycle in [ListingLifecycle::Active, ListingLifecycle::Withdrawn] {
-            let user_id = UserId::new();
-            let id = ProductListingId::new();
-            let state = SharedState::with_entry(entry(user_id, id, true));
-            let mut factual = details(id, Language::De);
-            factual.item.lifecycle = lifecycle;
-            if lifecycle == ListingLifecycle::Withdrawn {
-                factual.item.availability = None;
-            }
-            factual
-                .user_state
-                .as_mut()
-                .expect("user state")
-                .search_filter
-                .hidden = true;
-            state
-                .presentation
-                .lock()
-                .expect("presentation")
-                .details_result = Some(Ok(Some(factual)));
-
-            let product = handler(
-                state.clone(),
-                UserTier::Free,
-                TestLifecycleGuardOutcome::Active,
-            )
-            .execute(
-                &context_for_user(user_id),
-                UpdateWatchlistProductListingCommand {
-                    notifications: Some(false),
-                    language: Language::De,
-                    ..command(user_id, id)
-                },
-            )
-            .await
-            .expect("hidden response")
-            .product;
-
-            assert_eq!(id, product.item.product_listing_id);
-            assert_eq!(lifecycle, product.item.lifecycle);
-            assert!(product.item.product_listing_title_slug_id.is_none());
-            assert_eq!("Hidden", product.item.source.name.as_ref());
-            let title = product.item.title.expect("hidden title");
-            assert!(title.original.is_none());
-            assert_eq!(Language::De, title.localized.localization);
-            assert_ne!(Title::from("Listing"), title.localized.payload);
-            assert_eq!(
-                ProductListingPricing::default(),
-                product.item.pricing.source
-            );
-            assert!(product.item.pricing.display.price.is_none());
-            assert!(product.item.pricing.display.price_estimate_min.is_none());
-            assert!(product.item.pricing.display.price_estimate_max.is_none());
-            assert!(product.item.availability.is_none());
-            assert_eq!(
-                "https://aura-historia.com/#pricing",
-                product.item.url.as_str()
-            );
-            assert_eq!(
-                listing_source_core::ViewLink::non_affiliate(product.item.url.clone()),
-                product.item.view_link
-            );
-            assert!(product.item.images.is_empty());
-            assert!(product.item.auction.is_none());
-            assert!(product.item.lot.is_none());
-            assert!(product.item.shipping.is_none());
-            let user_state = product.user_state.expect("user state");
-            assert!(
-                user_state
-                    .search_filter
-                    .as_ref()
-                    .expect("search filter state")
-                    .hidden
-            );
-            assert!(user_state.watchlist.expect("watchlist state").watching);
-            assert!(!user_state.watchlist.expect("watchlist state").notifications);
-            assert!(user_state.shipping.is_none());
-            assert!(state.committed());
-        }
-    }
-
-    #[tokio::test]
     async fn should_present_retained_withdrawn_details_with_content_redaction_and_sale_valuation() {
         for notifications in [None, Some(false)] {
             let user_id = UserId::new();
@@ -2300,7 +2210,7 @@ mod tests {
         let user_id = UserId::new();
         let id = ProductListingId::new();
         let state = SharedState::with_entry(inactive_entry(user_id, id));
-        for _ in 0..20 {
+        for _ in 0..50 {
             state.push(entry(user_id, ProductListingId::new(), true));
         }
         let result = handler(
@@ -2319,8 +2229,8 @@ mod tests {
         assert!(matches!(
             result,
             Err(UpdateWatchlistProductListingError::WatchlistQuotaExceeded {
-                active_count: 20,
-                quota: 20
+                active_count: 50,
+                quota: 50
             })
         ));
         assert_eq!(0, state.updated());

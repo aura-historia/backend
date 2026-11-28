@@ -123,11 +123,10 @@ pub(super) fn matches(error: ListSearchFilterMatchesError) -> OperationError {
     use ListSearchFilterMatchesError::{
         ActorMayNotManageSearchFilter, AuthenticatedActorRequired, BeginPricingTransactionFailed,
         CommitPricingTransactionFailed, CurrentPricingFxSnapshotMissing,
-        HiddenProductListingRedactionFailed, MatchedProductListingMissing,
-        PricingFxSnapshotInvalid, PricingFxSnapshotUnavailable, ProductListingDetailsInvalid,
-        ProductListingDetailsReadFailed, ProductListingPriceConversionFailed,
-        SaleFxSnapshotMismatch, SalePricingFxSnapshotMissing, SearchFilterMatchReadFailed,
-        SearchFilterNotFound, Shipping,
+        MatchedProductListingMissing, PricingFxSnapshotInvalid, PricingFxSnapshotUnavailable,
+        ProductListingDetailsInvalid, ProductListingDetailsReadFailed,
+        ProductListingPriceConversionFailed, SaleFxSnapshotMismatch, SalePricingFxSnapshotMissing,
+        SearchFilterMatchReadFailed, SearchFilterNotFound, Shipping,
     };
     match error {
         Shipping(error) => crate::shipping_error::shipping(error),
@@ -139,8 +138,7 @@ pub(super) fn matches(error: ListSearchFilterMatchesError) -> OperationError {
         | MatchedProductListingMissing { .. }
         | PricingFxSnapshotInvalid { .. }
         | SaleFxSnapshotMismatch { .. }
-        | ProductListingPriceConversionFailed { .. }
-        | HiddenProductListingRedactionFailed { .. }) => OperationError::Internal(box_error(error)),
+        | ProductListingPriceConversionFailed { .. }) => OperationError::Internal(box_error(error)),
         error @ (SearchFilterMatchReadFailed { .. }
         | ProductListingDetailsReadFailed { .. }
         | CurrentPricingFxSnapshotMissing

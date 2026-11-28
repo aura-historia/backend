@@ -315,7 +315,6 @@ async fn should_join_all_postgres_user_state_sections_for_authenticated_user() {
         user_state.notification.unseen_notification_ids
     );
     assert!(user_state.search_filter.matched);
-    assert!(!user_state.search_filter.hidden);
     assert_eq!(
         Some(filter_id),
         user_state.search_filter.user_search_filter_id
@@ -348,7 +347,6 @@ async fn should_return_default_postgres_user_state_when_no_watchlist_or_match_ex
             .show_unassessed_or_sensitive_content
     );
     assert!(!user_state.search_filter.matched);
-    assert!(!user_state.search_filter.hidden);
     assert_eq!(None, user_state.search_filter.user_search_filter_id);
     assert_eq!(None, user_state.search_filter.user_search_filter_name);
     assert_eq!(None, user_state.search_filter.match_feedback);
@@ -381,153 +379,6 @@ async fn should_reject_product_personalization_when_authenticated_user_is_missin
             .iter()
             .any(|cause| cause == "invalid persisted listing personalization user"),
         "{causes:?}"
-    );
-}
-
-#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_hide_the_eleventh_free_tier_match_in_its_month() {
-    let pool = get_postgres_client().await;
-    let user_id = seed_user(&pool, "FREE", false).await;
-    let filter_id = UserSearchFilterId::new();
-    let month_start = OffsetDateTime::UNIX_EPOCH + Duration::days(31);
-    insert_search_filter(&pool, user_id, filter_id, "Free quota").await;
-
-    for index in 0..10 {
-        let product =
-            persist_product(&pool, &format!("details-free-before-{index}"), None, None).await;
-        insert_search_filter_match(
-            &pool,
-            user_id,
-            filter_id,
-            product.id(),
-            event_id_for_product(&pool, product.id()).await,
-            "Free quota",
-            None,
-            month_start + Duration::hours(i64::from(index)),
-        )
-        .await;
-    }
-
-    let product = persist_product(&pool, "details-free-hidden", None, None).await;
-    insert_search_filter_match(
-        &pool,
-        user_id,
-        filter_id,
-        product.id(),
-        event_id_for_product(&pool, product.id()).await,
-        "Free quota",
-        None,
-        month_start + Duration::hours(10),
-    )
-    .await;
-
-    let view = find_personalized_details(&pool, details_request(product.id(), Some(user_id))).await;
-    let user_state = view.user_state.unwrap_or_default();
-
-    assert!(user_state.search_filter.matched);
-    assert!(user_state.search_filter.hidden);
-}
-
-#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_keep_first_tied_free_tier_match_visible() {
-    let pool = get_postgres_client().await;
-    let user_id = seed_user(&pool, "FREE", false).await;
-    let timestamp = OffsetDateTime::UNIX_EPOCH + Duration::days(61);
-    let target = persist_product(&pool, "details-free-tied-target", None, None).await;
-    let target_filter_id = deterministic_filter_id(1);
-    insert_search_filter(&pool, user_id, target_filter_id, "First tied filter").await;
-    insert_search_filter_match(
-        &pool,
-        user_id,
-        target_filter_id,
-        target.id(),
-        event_id_for_product(&pool, target.id()).await,
-        "First tied filter",
-        None,
-        timestamp,
-    )
-    .await;
-
-    for index in 2_u16..=11 {
-        let product =
-            persist_product(&pool, &format!("details-free-tied-{index}"), None, None).await;
-        let filter_id = deterministic_filter_id(index);
-        insert_search_filter(&pool, user_id, filter_id, &format!("Tied filter {index}")).await;
-        insert_search_filter_match(
-            &pool,
-            user_id,
-            filter_id,
-            product.id(),
-            event_id_for_product(&pool, product.id()).await,
-            &format!("Tied filter {index}"),
-            None,
-            timestamp,
-        )
-        .await;
-    }
-
-    let view = find_personalized_details(&pool, details_request(target.id(), Some(user_id))).await;
-    let search_filter = view.user_state.unwrap_or_default().search_filter;
-
-    assert!(search_filter.matched);
-    assert!(!search_filter.hidden);
-    assert_eq!(Some(target_filter_id), search_filter.user_search_filter_id);
-}
-
-#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_not_hide_matched_product_for_unlimited_tier() {
-    let pool = get_postgres_client().await;
-    let product = persist_product(&pool, "details-pro-visible", None, None).await;
-    let user_id = seed_user(&pool, "PRO", false).await;
-    let filter_id = UserSearchFilterId::new();
-    insert_search_filter(&pool, user_id, filter_id, "Pro quota").await;
-    insert_search_filter_match(
-        &pool,
-        user_id,
-        filter_id,
-        product.id(),
-        event_id_for_product(&pool, product.id()).await,
-        "Pro quota",
-        None,
-        OffsetDateTime::UNIX_EPOCH,
-    )
-    .await;
-
-    let view = find_personalized_details(&pool, details_request(product.id(), Some(user_id))).await;
-
-    assert!(!view.user_state.unwrap_or_default().search_filter.hidden);
-
-    let ultimate_user_id = seed_user(&pool, "ULTIMATE", false).await;
-    let ultimate_filter_id = UserSearchFilterId::new();
-    insert_search_filter(
-        &pool,
-        ultimate_user_id,
-        ultimate_filter_id,
-        "Ultimate quota",
-    )
-    .await;
-    insert_search_filter_match(
-        &pool,
-        ultimate_user_id,
-        ultimate_filter_id,
-        product.id(),
-        event_id_for_product(&pool, product.id()).await,
-        "Ultimate quota",
-        None,
-        OffsetDateTime::UNIX_EPOCH,
-    )
-    .await;
-
-    let ultimate_view =
-        find_personalized_details(&pool, details_request(product.id(), Some(ultimate_user_id)))
-            .await;
-
-    assert!(
-        !ultimate_view
-            .user_state
-            .unwrap_or_default()
-            .search_filter
-            .hidden
     );
 }
 

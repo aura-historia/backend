@@ -112,7 +112,7 @@ fn assert_private_fields(value: &Value, fields: &BTreeSet<&str>) {
 
 #[tokio::test]
 async fn should_omit_private_state_anonymously_with_real_listing_services() {
-    let fixture = ListingFixture::new(false, true);
+    let fixture = ListingFixture::new(true);
     let app = router(
         TransportConfig {
             allowed_hosts: vec!["mcp.example.test".into()],
@@ -151,7 +151,7 @@ async fn should_omit_private_state_anonymously_with_real_listing_services() {
 #[tokio::test]
 async fn should_disclose_exact_sections_for_all_read_scope_combinations_through_real_services() {
     for mask in 0..16 {
-        let fixture = ListingFixture::new(false, true);
+        let fixture = ListingFixture::new(true);
         let (scopes, fields) = scoped_fields(mask);
         let registry = registry(services(&fixture)).unwrap();
         let app = authenticated_app(services(&fixture), fixture.user_id, scopes);
@@ -199,7 +199,7 @@ async fn should_disclose_exact_sections_for_all_read_scope_combinations_through_
 
 #[tokio::test]
 async fn should_keep_write_and_unrelated_grants_from_disclosing_private_state() {
-    let fixture = ListingFixture::new(false, true);
+    let fixture = ListingFixture::new(true);
     let app = authenticated_app(
         services(&fixture),
         fixture.user_id,
@@ -219,50 +219,33 @@ async fn should_keep_write_and_unrelated_grants_from_disclosing_private_state() 
 }
 
 #[tokio::test]
-async fn should_enforce_hidden_and_sensitive_image_policy_independently_of_disclosure_scopes() {
-    for hidden in [false, true] {
-        for consent in [false, true] {
-            for mask in 0..16 {
-                let fixture = ListingFixture::new(hidden, consent);
-                let (scopes, mut fields) = scoped_fields(mask);
-                if hidden {
-                    fields.remove("shipping");
+async fn should_enforce_sensitive_image_policy_independently_of_disclosure_scopes() {
+    for consent in [false, true] {
+        for mask in 0..16 {
+            let fixture = ListingFixture::new(consent);
+            let (scopes, fields) = scoped_fields(mask);
+            let app = authenticated_app(services(&fixture), fixture.user_id, scopes);
+            for (name, arguments) in listing_inputs() {
+                let output = authenticated_call(&app, name, arguments).await;
+                let value = listing(name, &output);
+                assert_private_fields(value, &fields);
+                let item = &value["item"];
+                assert_eq!(consent, first_image(name, item)["url"].is_string());
+                assert_eq!("cabinet-abcdef", item["productListingTitleSlugId"]);
+                if fields.contains("searchFilter") {
+                    assert_eq!(false, value["userState"]["searchFilter"]["hidden"]);
                 }
-                let app = authenticated_app(services(&fixture), fixture.user_id, scopes);
-                for (name, arguments) in listing_inputs() {
-                    let output = authenticated_call(&app, name, arguments).await;
-                    let value = listing(name, &output);
-                    assert_private_fields(value, &fields);
-                    let item = &value["item"];
-                    if hidden {
-                        assert!(first_image(name, item).is_null());
-                        assert!(item["productListingTitleSlugId"].is_null());
-                        assert!(item["shipping"].is_null());
-                        assert_eq!("Hidden", item["source"]["name"]);
-                        assert_eq!("https://aura-historia.com/#pricing", item["url"]);
-                        assert_eq!(
-                            "00000000-0000-0000-0000-000000000000",
-                            item["sourceListingId"]
-                        );
-                    } else {
-                        assert_eq!(consent, first_image(name, item)["url"].is_string());
-                        assert_eq!("cabinet-abcdef", item["productListingTitleSlugId"]);
-                    }
-                    if fields.contains("searchFilter") {
-                        assert_eq!(hidden, value["userState"]["searchFilter"]["hidden"]);
-                    }
-                    if fields.contains("contentVisibility") {
-                        assert_eq!(
-                            consent,
-                            value["userState"]["contentVisibility"]["showUnassessedOrSensitiveContent"]
-                        );
-                    }
+                if fields.contains("contentVisibility") {
+                    assert_eq!(
+                        consent,
+                        value["userState"]["contentVisibility"]["showUnassessedOrSensitiveContent"]
+                    );
                 }
-                assert_eq!(
-                    if hidden || mask & 8 == 0 { 0 } else { 5 },
-                    fixture.destination_reads.load(Ordering::SeqCst)
-                );
             }
+            assert_eq!(
+                if mask & 8 == 0 { 0 } else { 5 },
+                fixture.destination_reads.load(Ordering::SeqCst)
+            );
         }
     }
 }

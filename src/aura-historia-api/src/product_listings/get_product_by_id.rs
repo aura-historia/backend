@@ -591,7 +591,6 @@ mod tests {
             }),
             search_filter: Some(SearchFilterUserState {
                 matched: true,
-                hidden: false,
                 user_search_filter_id: Some(search_filter_id),
                 user_search_filter_name: Some(UserSearchFilterName::from("Vintage furniture")),
                 match_feedback: Some(false),

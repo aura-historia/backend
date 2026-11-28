@@ -390,7 +390,7 @@ fn eligible_ids<T: ShippingReadItem>(
 ) -> Vec<ProductListingId> {
     items
         .iter()
-        .filter(|p| eligible(p.item.lifecycle(), p.user_state.as_ref()))
+        .filter(|p| p.item.lifecycle() == ListingLifecycle::Active)
         .map(|p| p.item.listing_id())
         .collect()
 }
@@ -410,10 +410,6 @@ fn apply<T: ShippingReadItem>(
             state.shipping = personalized;
         }
     }
-}
-
-fn eligible(lifecycle: ListingLifecycle, state: Option<&ProductListingUserState>) -> bool {
-    lifecycle == ListingLifecycle::Active && state.is_none_or(|s| !s.search_filter.hidden)
 }
 
 #[cfg(any(test, feature = "test-data"))]

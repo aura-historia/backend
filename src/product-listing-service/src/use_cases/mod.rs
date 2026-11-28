@@ -105,7 +105,7 @@ pub use queries::get_product_listing::{
     ProductListingDetailsView, ProductListingDetailsWithUserState, ProductListingImageView,
     ProductListingLookup, ProductListingPricingPresentation,
     ProductListingPricingPresentationError, ProductListingPricingValuation,
-    present_product_details, present_product_pricing, redact_hidden_product,
+    present_product_details, present_product_pricing,
 };
 pub use queries::get_product_listing_history::{
     GetProductListingHistoryError, GetProductListingHistoryHandler,

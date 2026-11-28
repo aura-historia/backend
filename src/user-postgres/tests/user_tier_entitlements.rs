@@ -63,6 +63,24 @@ async fn should_reconcile_legacy_newest_first_quotas() {
         now - Duration::seconds(20),
     )
     .await;
+    let older_kept_filter = seed_search_filter(
+        &pool,
+        user_id,
+        "older kept eligible",
+        "ACTIVE",
+        None,
+        now - Duration::seconds(15),
+    )
+    .await;
+    let newer_kept_filter = seed_search_filter(
+        &pool,
+        user_id,
+        "newer kept eligible",
+        "ACTIVE",
+        None,
+        now - Duration::seconds(12),
+    )
+    .await;
     let newest_eligible_filter = seed_search_filter(
         &pool,
         user_id,
@@ -81,7 +99,7 @@ async fn should_reconcile_legacy_newest_first_quotas() {
         now,
     )
     .await;
-    let watchlist_ids = seed_watchlist_entries(&pool, user_id, 21, now).await;
+    let watchlist_ids = seed_watchlist_entries(&pool, user_id, 51, now).await;
 
     let mut tx = begin(&unit).await;
     let locked_tier = entitlements
@@ -105,16 +123,15 @@ async fn should_reconcile_legacy_newest_first_quotas() {
         "INACTIVE_BY_RESTRICTED_PLAN",
         state_for_search_filter(&pool, middle_filter).await
     );
-    assert_eq!(
-        "ACTIVE",
-        state_for_search_filter(&pool, newest_eligible_filter).await
-    );
+    for kept_filter in [older_kept_filter, newer_kept_filter, newest_eligible_filter] {
+        assert_eq!("ACTIVE", state_for_search_filter(&pool, kept_filter).await);
+    }
     assert_eq!(
         "INACTIVE_BY_RESTRICTED_PLAN",
         state_for_search_filter(&pool, newest_restricted_filter).await
     );
     assert_eq!(
-        1,
+        3,
         count_state(&pool, ResourceTable::SearchFilters, user_id, "ACTIVE").await
     );
     assert_eq!(
@@ -123,10 +140,10 @@ async fn should_reconcile_legacy_newest_first_quotas() {
     );
     assert_eq!(
         "ACTIVE",
-        state_for_watchlist_entry(&pool, user_id, watchlist_ids[20]).await
+        state_for_watchlist_entry(&pool, user_id, watchlist_ids[50]).await
     );
     assert_eq!(
-        20,
+        50,
         count_state(
             &pool,
             ResourceTable::ProductListingWatchlist,
@@ -141,7 +158,7 @@ async fn should_reconcile_legacy_newest_first_quotas() {
     );
     assert_eq!(
         1,
-        version_for_watchlist_entry(&pool, user_id, watchlist_ids[20]).await
+        version_for_watchlist_entry(&pool, user_id, watchlist_ids[50]).await
     );
 }
 
@@ -153,7 +170,7 @@ async fn should_keep_user_deactivation_when_tier_reconciliation_runs_afterward()
     let watchlist = SqlxWatchlistRepositoryFactory;
     let user_id = seed_user(&pool, "tier-reconciliation-user-wins@example.com", "FREE").await;
     let product_listing_ids =
-        seed_watchlist_entries(&pool, user_id, 21, OffsetDateTime::now_utc()).await;
+        seed_watchlist_entries(&pool, user_id, 51, OffsetDateTime::now_utc()).await;
     let product_listing_id = ProductListingId::try_from(product_listing_ids[0])
         .unwrap_or_else(|error| panic!("invalid product-listing fixture: {error}"));
 
@@ -204,7 +221,7 @@ async fn should_reject_stale_user_update_after_tier_reconciliation_wins() {
     let watchlist = SqlxWatchlistRepositoryFactory;
     let user_id = seed_user(&pool, "tier-reconciliation-wins@example.com", "FREE").await;
     let product_listing_ids =
-        seed_watchlist_entries(&pool, user_id, 21, OffsetDateTime::now_utc()).await;
+        seed_watchlist_entries(&pool, user_id, 51, OffsetDateTime::now_utc()).await;
     let product_listing_id = ProductListingId::try_from(product_listing_ids[0])
         .unwrap_or_else(|error| panic!("invalid product-listing fixture: {error}"));
 
