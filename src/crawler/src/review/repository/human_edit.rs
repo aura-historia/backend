@@ -178,7 +178,7 @@ impl CrawlerReviewRepository {
         }
         let current_pattern = live.live_pattern()?;
         let decision = live_decision(&live.url_pattern_state, current_pattern.as_ref())?;
-        let sample = self.stored_url_sample(listing_source_id).await?;
+        let sample = stored_url_sample(&self.pool, listing_source_id).await?;
         let sample_urls: Vec<String> = sample.iter().map(|(url, _)| url.clone()).collect();
         let validation_summary = json!({
             "sample_count": sample.len(),
@@ -292,25 +292,25 @@ impl CrawlerReviewRepository {
             .filter(|url| Url::parse(url).is_ok())
             .collect())
     }
+}
 
-    /// Up to [`MAX_SAMPLE_URLS`] of the ListingSource's stored URLs, each with its stored class,
-    /// picked in the order of a hash of the URL so URLs of every path shape are in reach, as a
-    /// sample refresh picks them.
-    async fn stored_url_sample(
-        &self,
-        listing_source_id: &ListingSourceId,
-    ) -> Result<Vec<(String, String)>, ReviewRepositoryError> {
-        Ok(sqlx::query_as(
-            "SELECT url, url_class FROM listing_source_urls
-             WHERE listing_source_id = $1
-             ORDER BY md5(url), url
-             LIMIT $2",
-        )
-        .bind(listing_source_id.as_uuid())
-        .bind(MAX_SAMPLE_URLS)
-        .fetch_all(&self.pool)
-        .await?)
-    }
+/// Up to [`MAX_SAMPLE_URLS`] of the ListingSource's stored URLs, each with its stored class,
+/// picked in the order of a hash of the URL so URLs of every path shape are in reach, as a sample
+/// refresh picks them.
+pub(super) async fn stored_url_sample<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    listing_source_id: &ListingSourceId,
+) -> Result<Vec<(String, String)>, ReviewRepositoryError> {
+    Ok(sqlx::query_as(
+        "SELECT url, url_class FROM listing_source_urls
+         WHERE listing_source_id = $1
+         ORDER BY md5(url), url
+         LIMIT $2",
+    )
+    .bind(listing_source_id.as_uuid())
+    .bind(MAX_SAMPLE_URLS)
+    .fetch_all(executor)
+    .await?)
 }
 
 /// The decision a URL-pattern edit opens with for the live `state` and its `pattern`: the pattern
