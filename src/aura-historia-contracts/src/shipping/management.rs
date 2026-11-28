@@ -30,7 +30,7 @@ fn required<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 pub struct ContentData {
     pub name: String,
     #[serde(deserialize_with = "required")]
-    #[schemars(required, schema_with = "optional_party_id")]
+    #[schemars(required, schema_with = "crate::wire::schema::optional_party_id")]
     pub attributed_party_id: RequiredNullable<PartyId>,
     #[schemars(schema_with = "super::terms::schema")]
     pub terms: serde_json::Value,
@@ -137,7 +137,7 @@ pub struct ProfileData {
 #[serde(rename_all = "camelCase")]
 pub struct ProfileContentData {
     pub name: String,
-    #[schemars(schema_with = "optional_party_id")]
+    #[schemars(schema_with = "crate::wire::schema::optional_party_id")]
     pub attributed_party_id: Option<PartyId>,
     #[schemars(schema_with = "super::terms::schema")]
     pub terms: serde_json::Value,
@@ -223,9 +223,6 @@ pub fn source_id(generator: &mut SchemaGenerator) -> Schema {
 }
 pub fn optional_profile_id(generator: &mut SchemaGenerator) -> Schema {
     schemars::json_schema!({"anyOf":[profile_id(generator),{"type":"null"}]})
-}
-fn optional_party_id(_: &mut SchemaGenerator) -> Schema {
-    schemars::json_schema!({"anyOf":[crate::wire::schema::object_id(PartyId::PREFIX),{"type":"null"}]})
 }
 fn revision(_: &mut SchemaGenerator) -> Schema {
     schemars::json_schema!({"type":"integer","minimum":1,"maximum":u64::MAX})

@@ -6,7 +6,6 @@ use super::values::{
     MoneyData, PriceData, charge_basis, codes, conversion, eligibility, qualifying_scope,
     reference_release,
 };
-use party_core::party_id::PartyId;
 use product_listing_service::shipping::ShippingDisplay;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::Serialize;
@@ -79,9 +78,6 @@ fn components(_: &mut SchemaGenerator) -> Schema {
 }
 fn postal_version(_: &mut SchemaGenerator) -> Schema {
     codes([shipping_core::coverage::PostalRuleVersion::V1.as_str()])
-}
-fn party_id(_: &mut SchemaGenerator) -> Schema {
-    crate::wire::schema::object_id(PartyId::PREFIX)
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -281,7 +277,7 @@ enum ActorData {
     ListingSource,
     Buyer,
     Party {
-        #[schemars(schema_with = "party_id")]
+        #[schemars(schema_with = "crate::wire::schema::party_id")]
         party_id: String,
     },
 }
