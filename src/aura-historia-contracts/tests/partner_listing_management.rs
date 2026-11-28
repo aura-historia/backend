@@ -11,6 +11,7 @@ use partnership_service::{
     ports::AdministeredListingSource,
     use_cases::queries::list_administered_listing_sources::ListAdministeredListingSourcesResult,
 };
+use party_core::party_id::PartyId;
 use product_listing_core::product_listing_id::ProductListingId;
 use schemars::{JsonSchema, generate::SchemaSettings};
 use serde_json::json;
@@ -143,17 +144,19 @@ fn should_retain_full_listing_query_and_bind_continuation_to_the_source() {
 #[test]
 fn should_preserve_complete_granted_source_page_and_omit_terminal_next() {
     let id = ListingSourceId::new();
+    let operator = PartyId::new();
     let page = AdministeredListingSourcesPageData::from(ListAdministeredListingSourcesResult {
         items: vec![AdministeredListingSource {
             listing_source_id: id,
             slug_id: ListingSourceSlugId::raw("complete-source").unwrap(),
             name: ListingSourceName::try_from("Complete Source").unwrap(),
+            operator_party_id: operator,
         }],
         next: None,
     });
     let actual = serde_json::to_value(page).unwrap();
     assert_eq!(
-        json!({"items":[{"listingSourceId":id,"listingSourceSlugId":"complete-source","name":"Complete Source"}]}),
+        json!({"items":[{"listingSourceId":id,"listingSourceSlugId":"complete-source","name":"Complete Source","operatorPartyId":operator}]}),
         actual
     );
     let schema = SchemaSettings::default()

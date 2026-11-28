@@ -52,9 +52,6 @@ fn required<T>(
 fn revision_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({"type":"integer","minimum":1,"maximum":u64::MAX})
 }
-fn party_id_schema(_: &mut SchemaGenerator) -> Schema {
-    crate::wire::schema::object_id(PartyId::PREFIX)
-}
 
 fn roles_schema(_: &mut SchemaGenerator) -> Schema {
     let roles = [
@@ -125,7 +122,7 @@ impl From<LocationEvidence> for EvidenceData {
 pub struct LocationData {
     #[schemars(schema_with = "crate::wire::schema::party_location_id")]
     pub id: PartyLocationId,
-    #[schemars(schema_with = "party_id_schema")]
+    #[schemars(schema_with = "crate::wire::schema::party_id")]
     pub party_id: PartyId,
     pub label: String,
     #[schemars(schema_with = "roles_schema")]

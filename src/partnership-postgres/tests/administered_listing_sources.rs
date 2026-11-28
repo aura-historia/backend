@@ -65,7 +65,7 @@ async fn source(pool: &PgPool, party: PartyId, name: &str) -> ListingSourceId {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_page_distinct_sources_with_repeated_names_and_overlapping_memberships() {
+async fn should_page_distinct_sources_with_operators_despite_overlapping_memberships() {
     let pool = get_postgres_client().await;
     let user = user(&pool).await;
     let (party_a, partnership_a) = member(&pool, user).await;
@@ -89,12 +89,15 @@ async fn should_page_distinct_sources_with_repeated_names_and_overlapping_member
             partnership_a
         };
         grant(&pool, other, id).await;
-        expected.push((name.to_owned(), id));
+        expected.push((name.to_owned(), id, party));
     }
     let mismatched = source(&pool, party_a, "Not eligible").await;
     grant(&pool, partnership_b, mismatched).await;
     expected.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.as_uuid().cmp(b.1.as_uuid())));
-    let expected: Vec<_> = expected.into_iter().map(|(_, id)| id).collect();
+    let expected: Vec<_> = expected
+        .into_iter()
+        .map(|(_, id, operator)| (id, operator))
+        .collect();
     let handler = ListAdministeredListingSourcesHandler::new(SqlxListingSourceAuthorization::new(
         pool.clone(),
     ));
@@ -113,7 +116,7 @@ async fn should_page_distinct_sources_with_repeated_names_and_overlapping_member
             found.extend(
                 page.items
                     .into_iter()
-                    .map(|source| source.listing_source_id),
+                    .map(|source| (source.listing_source_id, source.operator_party_id)),
             );
             assert!(found.len() <= expected.len());
             after = page.next;

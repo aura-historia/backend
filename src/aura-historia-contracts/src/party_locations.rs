@@ -8,7 +8,7 @@ use party_service::discovery::{
     DiscoverPartyLocationsRequest, DiscoverPartyLocationsResult, PartyLocationDiscoveryCursor,
     PublicPartyLocation,
 };
-use schemars::{JsonSchema, Schema, SchemaGenerator};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -70,7 +70,7 @@ impl From<PartyLocationDiscoveryCursor> for PartyLocationCursorData {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicPartyLocationData {
-    #[schemars(schema_with = "party_id_schema")]
+    #[schemars(schema_with = "crate::wire::schema::party_id")]
     party_id: PartyId,
     party_name: String,
     /// `true` while the Party has an active Aura Historia Partnership, otherwise `false`.
@@ -89,10 +89,6 @@ pub struct PublicPartyLocationData {
     precision: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     distance_km: Option<f64>,
-}
-
-fn party_id_schema(_: &mut SchemaGenerator) -> Schema {
-    crate::wire::schema::object_id(PartyId::PREFIX)
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

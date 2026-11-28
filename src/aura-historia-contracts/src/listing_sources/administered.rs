@@ -9,6 +9,7 @@ use partnership_service::{
         ListAdministeredListingSourcesResult,
     },
 };
+use party_core::party_id::PartyId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use user_core::user_id::UserId;
@@ -46,6 +47,10 @@ pub struct AdministeredListingSourceData {
     listing_source_id: ListingSourceId,
     listing_source_slug_id: String,
     name: String,
+    /// The Party that operates this source, whose locations are its selectable sites. Context
+    /// only: operations on the source still verify that the caller administers it.
+    #[schemars(schema_with = "crate::wire::schema::party_id")]
+    operator_party_id: PartyId,
 }
 impl From<AdministeredListingSource> for AdministeredListingSourceData {
     fn from(value: AdministeredListingSource) -> Self {
@@ -53,6 +58,7 @@ impl From<AdministeredListingSource> for AdministeredListingSourceData {
             listing_source_id: value.listing_source_id,
             listing_source_slug_id: value.slug_id.to_string(),
             name: value.name.to_string(),
+            operator_party_id: value.operator_party_id,
         }
     }
 }
