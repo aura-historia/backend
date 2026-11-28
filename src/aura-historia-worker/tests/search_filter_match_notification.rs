@@ -391,7 +391,7 @@ fn digest_maintenance(
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn free_monthly_quota_selects_ten_matches_before_creating_one_email() {
+async fn free_tier_selects_every_match_in_a_month_before_creating_one_email() {
     let result: TestResult = async {
         let pool = get_postgres_client().await;
         let user = seed_user(&pool).await?;
@@ -409,15 +409,15 @@ async fn free_monthly_quota_selects_ten_matches_before_creating_one_email() {
         terminal_filter(&pool, end, filter).await?;
         let report = digest_maintenance(&pool).execute(10).await?;
         assert_eq!(1, report.digests_created);
-        assert_eq!(10, report.matches_enrolled);
+        assert_eq!(11, report.matches_enrolled);
         for body in jobs { assert_eq!(Disposition::Complete, handler.handle(&claimed(1, body)).await); }
         let counts: (i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM search_filter_matches WHERE user_id = $1), (SELECT count(*) FROM notifications WHERE user_id = $1), (SELECT count(*) FROM saved_search_digest_members WHERE user_id = $1)").bind(user.as_uuid()).fetch_one(&pool).await?;
-        assert_eq!((11, 10, 10), counts);
+        assert_eq!((11, 11, 11), counts);
         Ok(())
     }.await;
     assert!(
         result.is_ok(),
-        "digest preserves monthly match quota: {result:?}"
+        "free tier is not limited by match count: {result:?}"
     );
 }
 

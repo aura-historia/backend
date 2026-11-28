@@ -119,7 +119,7 @@ Detail by ID/slug, search, similar listings, watchlists, saved-search matches an
 catalogues include public, destination-independent `item.shipping`. An authenticated user
 with a permitted selected browsing destination also receives private `userState.shipping`.
 Merely owning an address selects none. Delegated destination reads require `users:read`;
-other callers receive only the public object. Hidden/withdrawn or obsolete discovery hits
+other callers receive only the public object. Withdrawn or obsolete discovery hits
 disclose no shipping.
 
 The response purpose selects the representation, even inside detail-shaped collection items:

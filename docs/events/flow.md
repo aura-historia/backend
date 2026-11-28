@@ -439,7 +439,7 @@ changing its private destination snapshot. Shipping valuation columns are never 
 the outbox; notification wake-ups still carry match identifiers only. Existing source-currency predicates retain their
 meaning. Subsequent FX captures do not rewrite matches or repeat their notifications.
 Persisted match INSERTs feed the existing outbox notification route independently of external notification
-eligibility and monthly quotas.
+eligibility. No tier limits how many matches are notified.
 
 An interactive [match preview](../../src/search-filter-service/src/use_cases/preview_search_filter_matches.rs)
 decides unsaved criteria with the same retrieval mode, source eligibility, tier evidence policy,
@@ -470,12 +470,10 @@ Successful, changed/inactive and superseded filters
 are terminal; exhausted retries remain pending until recovery or the fixed 24-hour
 run deadline. A user's group can finish independently of other users' failed filters.
 
-New matches carry their run identity at insertion. The existing match-notification generator still
-selects each match under the authoritative user-tier lock and unchanged monthly
-ranking (distinct origin events, creation time and event identity). Selection reads
+New matches carry their run identity at insertion. The existing match-notification generator
+selects each match under the authoritative user-tier lock. Selection reads
 its completion fence after acquiring that lock, including suppression and replay,
-so concurrent attempts cannot reverse a committed terminal decision. Email grouping
-and cross-filter display deduplication do not change that quota unit. Per-filter
+so concurrent attempts cannot reverse a committed terminal decision. Per-filter
 matches, feedback and per-match in-app notifications retain their existing behavior.
 Notification creation, eligible email membership snapshots and selection completion
 commit together. Suppressed selections are terminal; failed transactions remain

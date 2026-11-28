@@ -21,10 +21,7 @@ use product_listing_postgres::{
     SqlxProductListingContentAssessmentSnapshotReaderFactory,
     SqlxProductListingSearchFilterMatchSourceReaderFactory,
 };
-use search_filter_postgres::{
-    SqlxSearchFilterMatchNotificationSourceReaderFactory,
-    SqlxSearchFilterMonthlyMatchQuotaReaderFactory,
-};
+use search_filter_postgres::SqlxSearchFilterMatchNotificationSourceReaderFactory;
 use search_filter_service::use_cases::{
     GenerateSearchFilterMatchNotificationCommand, GenerateSearchFilterMatchNotificationError,
     GenerateSearchFilterMatchNotificationHandler, GenerateSearchFilterMatchNotificationResult,
@@ -43,7 +40,6 @@ pub fn compose_search_filter_match_notification_use_case(
         SqlxUnitOfWork::new(pool.clone()),
         SqlxSearchFilterMatchNotificationSourceReaderFactory,
         SqlxProductListingSearchFilterMatchSourceReaderFactory::new(),
-        SqlxSearchFilterMonthlyMatchQuotaReaderFactory,
         SqlxUserTierEntitlementsFactory::new(),
         SqlxProductListingContentAssessmentSnapshotReaderFactory::new(),
         NotificationCreationCoordinatorFactory::new(
@@ -123,9 +119,6 @@ pub fn notification_outcome(
     match result {
         R::Created => SearchFilterMatchNotificationJobDisposition::Complete("inserted"),
         R::AlreadyExists => SearchFilterMatchNotificationJobDisposition::Complete("duplicate"),
-        R::SuppressedByQuota => {
-            SearchFilterMatchNotificationJobDisposition::Complete("suppressed_by_quota")
-        }
         // User deletion is a terminal recipient suppression, not missing historical business truth.
         R::SuppressedForMissingUser => {
             SearchFilterMatchNotificationJobDisposition::Complete("missing_user")
@@ -227,10 +220,6 @@ mod tests {
             (FakeResult::Result(R::Created), Disposition::Complete),
             (FakeResult::Result(R::AlreadyExists), Disposition::Complete),
             (
-                FakeResult::Result(R::SuppressedByQuota),
-                Disposition::Complete,
-            ),
-            (
                 FakeResult::Result(R::SuppressedForMissingUser),
                 Disposition::Complete,
             ),
@@ -272,7 +261,7 @@ mod tests {
             Disposition::Retry(error_class("invalid_wire_job")),
             handler.handle(&claimed_job("not-json")).await
         );
-        assert_eq!(use_case.calls(), 10);
+        assert_eq!(use_case.calls(), 9);
     }
 
     const SENTINEL: &str = "SENTINEL_PAYLOAD_TOKEN_person@example.com";

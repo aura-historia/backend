@@ -867,7 +867,7 @@ mod tests {
     async fn should_reject_pro_tier_watch_when_active_quota_is_reached() {
         let user_id = UserId::new();
         let state = SharedState::default();
-        for _ in 0..100 {
+        for _ in 0..200 {
             state.push(entry(user_id, ProductListingId::new(), true));
         }
 
@@ -885,8 +885,8 @@ mod tests {
         assert!(matches!(
             result,
             Err(WatchProductListingError::WatchlistQuotaExceeded {
-                active_count: 100,
-                quota: 100,
+                active_count: 200,
+                quota: 200,
             })
         ));
         assert!(!state.committed());

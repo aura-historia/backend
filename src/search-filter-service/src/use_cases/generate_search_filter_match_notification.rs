@@ -1,10 +1,7 @@
 use crate::ports::{
     SearchFilterMatchNotificationSource, SearchFilterMatchNotificationSourceReadError,
     SearchFilterMatchNotificationSourceReader, SearchFilterMatchNotificationSourceReaderFactory,
-    SearchFilterMonthlyMatchQuotaReadError, SearchFilterMonthlyMatchQuotaReader,
-    SearchFilterMonthlyMatchQuotaReaderFactory,
 };
-use crate::tier_policy::monthly_match_quota;
 use application::{
     error::{BoxError, FailureKind, box_error},
     transaction::{Transaction, TransactionError, UnitOfWork},
@@ -43,7 +40,6 @@ pub struct GenerateSearchFilterMatchNotificationCommand {
 pub enum GenerateSearchFilterMatchNotificationResult {
     Created,
     AlreadyExists,
-    SuppressedByQuota,
     SuppressedForMissingUser,
     SuppressedForMissingMatch,
     SuppressedForStaleMatch,
@@ -97,11 +93,6 @@ pub enum GenerateSearchFilterMatchNotificationError {
         #[source]
         source: BoxError,
     },
-    #[error("monthly search filter notification quota read failed")]
-    MonthlyMatchQuotaReadFailed {
-        #[source]
-        source: BoxError,
-    },
     #[error("failed to commit search filter notification selection transaction")]
     CommitTransactionFailed {
         #[source]
@@ -133,7 +124,6 @@ impl GenerateSearchFilterMatchNotificationError {
             Self::ContentAssessmentReadFailed { .. }
             | Self::ContentAssessmentStateInvalid { .. } => "content_assessment_read",
             Self::UserTierEntitlementsLockFailed { .. } => "tier_entitlements_lock",
-            Self::MonthlyMatchQuotaReadFailed { .. } => "monthly_quota_read",
             Self::CommitTransactionFailed { .. } => "selection_commit",
             Self::DigestFinalizationFailed { .. } => "digest_finalization",
             Self::NotificationCreateFailed { .. } => "notification_create",
@@ -152,7 +142,6 @@ impl GenerateSearchFilterMatchNotificationError {
             | Self::ProductListingSourceReadFailed { .. }
             | Self::ContentAssessmentReadFailed { .. }
             | Self::UserTierEntitlementsLockFailed { .. }
-            | Self::MonthlyMatchQuotaReadFailed { .. }
             | Self::CommitTransactionFailed { .. }
             | Self::DigestFinalizationFailed { .. }
             | Self::NotificationCreateFailed { .. } => FailureKind::Storage,
@@ -171,24 +160,22 @@ pub trait GenerateSearchFilterMatchNotificationUseCase: Send + Sync {
     >;
 }
 
-pub struct GenerateSearchFilterMatchNotificationHandler<U, M, P, Q, A, C, N, D> {
+pub struct GenerateSearchFilterMatchNotificationHandler<U, M, P, A, C, N, D> {
     unit_of_work: U,
     matches: M,
     product_listings: P,
-    quotas: Q,
     tier_entitlements: A,
     content_assessments: C,
     notifications: N,
     digests: D,
 }
 
-impl<U, M, P, Q, A, C, N, D> GenerateSearchFilterMatchNotificationHandler<U, M, P, Q, A, C, N, D> {
+impl<U, M, P, A, C, N, D> GenerateSearchFilterMatchNotificationHandler<U, M, P, A, C, N, D> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         unit_of_work: U,
         matches: M,
         product_listings: P,
-        quotas: Q,
         tier_entitlements: A,
         content_assessments: C,
         notifications: N,
@@ -198,7 +185,6 @@ impl<U, M, P, Q, A, C, N, D> GenerateSearchFilterMatchNotificationHandler<U, M, 
             unit_of_work,
             matches,
             product_listings,
-            quotas,
             tier_entitlements,
             content_assessments,
             notifications,
@@ -208,13 +194,12 @@ impl<U, M, P, Q, A, C, N, D> GenerateSearchFilterMatchNotificationHandler<U, M, 
 }
 
 #[async_trait::async_trait]
-impl<U, M, P, Q, A, C, N, D> GenerateSearchFilterMatchNotificationUseCase
-    for GenerateSearchFilterMatchNotificationHandler<U, M, P, Q, A, C, N, D>
+impl<U, M, P, A, C, N, D> GenerateSearchFilterMatchNotificationUseCase
+    for GenerateSearchFilterMatchNotificationHandler<U, M, P, A, C, N, D>
 where
     U: UnitOfWork,
     M: SearchFilterMatchNotificationSourceReaderFactory<U::Tx>,
     P: ProductListingSearchFilterMatchSourceReaderFactory<U::Tx>,
-    Q: SearchFilterMonthlyMatchQuotaReaderFactory<U::Tx>,
     A: UserTierEntitlementsFactory<U::Tx>,
     C: ProductListingContentAssessmentSnapshotReaderFactory<U::Tx>,
     N: NotificationCreatorFactory<U::Tx>,
@@ -312,26 +297,10 @@ where
             .await
             .map_err(content_assessment_read_error)?;
 
-        let Some(tier) = tier else {
+        if tier.is_none() {
             self.complete_selection(&mut tx, &command, run_end).await?;
             tx.commit().await.map_err(commit_error)?;
             return Ok(GenerateSearchFilterMatchNotificationResult::SuppressedForMissingUser);
-        };
-        let rank = self
-            .quotas
-            .in_transaction(&mut tx)
-            .notification_selection_rank_for_user_in_month(
-                match_source.user_id,
-                match_source.matched_at,
-                match_source.origin_event_id,
-            )
-            .await
-            .map_err(monthly_match_quota_error)?;
-
-        if rank > monthly_match_quota(tier) {
-            self.complete_selection(&mut tx, &command, run_end).await?;
-            tx.commit().await.map_err(commit_error)?;
-            return Ok(GenerateSearchFilterMatchNotificationResult::SuppressedByQuota);
         }
 
         let outcome = create_notification(
@@ -355,7 +324,7 @@ where
     }
 }
 
-impl<U, M, P, Q, A, C, N, D> GenerateSearchFilterMatchNotificationHandler<U, M, P, Q, A, C, N, D>
+impl<U, M, P, A, C, N, D> GenerateSearchFilterMatchNotificationHandler<U, M, P, A, C, N, D>
 where
     U: UnitOfWork,
     M: SearchFilterMatchNotificationSourceReaderFactory<U::Tx>,
@@ -506,14 +475,6 @@ fn tier_entitlements_error(
     }
 }
 
-fn monthly_match_quota_error(
-    error: SearchFilterMonthlyMatchQuotaReadError,
-) -> GenerateSearchFilterMatchNotificationError {
-    GenerateSearchFilterMatchNotificationError::MonthlyMatchQuotaReadFailed {
-        source: box_error(error),
-    }
-}
-
 fn commit_error(source: TransactionError) -> GenerateSearchFilterMatchNotificationError {
     GenerateSearchFilterMatchNotificationError::CommitTransactionFailed {
         source: box_error(source),
@@ -553,7 +514,6 @@ mod tests {
     #[derive(Default)]
     struct State {
         commits: usize,
-        quota_reads: usize,
         notification_commit_counts: Vec<usize>,
         notification_content_policies: Vec<Option<ContentPolicyDecision>>,
         content_assessment_reads: usize,
@@ -725,33 +685,6 @@ mod tests {
         }
     }
 
-    struct Quotas(Arc<Mutex<State>>);
-    struct QuotaReader(Arc<Mutex<State>>);
-
-    #[async_trait::async_trait]
-    impl SearchFilterMonthlyMatchQuotaReader for QuotaReader {
-        async fn notification_selection_rank_for_user_in_month(
-            &mut self,
-            _user_id: UserId,
-            _matched_at: OffsetDateTime,
-            _origin_event_id: EventId,
-        ) -> Result<usize, SearchFilterMonthlyMatchQuotaReadError> {
-            if let Ok(mut state) = self.0.lock() {
-                state.quota_reads += 1;
-            }
-            Ok(1)
-        }
-    }
-
-    impl SearchFilterMonthlyMatchQuotaReaderFactory<TestTransaction> for Quotas {
-        fn in_transaction<'tx>(
-            &'tx self,
-            _tx: &'tx mut TestTransaction,
-        ) -> impl SearchFilterMonthlyMatchQuotaReader + 'tx {
-            QuotaReader(Arc::clone(&self.0))
-        }
-    }
-
     struct Tiers;
     struct TierReader;
 
@@ -874,7 +807,6 @@ mod tests {
             product_listing_id,
             origin_event_id,
             search_filter_name: UserSearchFilterName::from("daily"),
-            matched_at: OffsetDateTime::UNIX_EPOCH,
             external_delivery_requested: true,
         };
         let url = Url::parse("https://example.test/product")?;
@@ -932,7 +864,6 @@ mod tests {
             TestUnitOfWork(Arc::clone(&state)),
             MatchSources::Found(Some(match_source)),
             ProductListingSources(Some(product)),
-            Quotas(Arc::clone(&state)),
             Tiers,
             content_assessments(
                 &state,
@@ -966,7 +897,6 @@ mod tests {
             TestUnitOfWork(Arc::clone(&state)),
             MatchSources::Found(Some(match_source)),
             ProductListingSources(Some(product)),
-            Quotas(Arc::clone(&state)),
             Tiers,
             content_assessments(
                 &state,
@@ -1002,7 +932,6 @@ mod tests {
             TestUnitOfWork(Arc::clone(&state)),
             MatchSources::Found(Some(match_source)),
             ProductListingSources(Some(product)),
-            Quotas(Arc::clone(&state)),
             Tiers,
             content_assessments(&state, ContentAssessmentOutcome::Found(None)),
             DuplicateNotifications,
@@ -1030,7 +959,6 @@ mod tests {
             TestUnitOfWork(Arc::clone(&state)),
             MatchSources::Found(Some(match_source)),
             ProductListingSources(Some(product)),
-            Quotas(Arc::clone(&state)),
             Tiers,
             content_assessments(&state, ContentAssessmentOutcome::Found(None)),
             Notifications(Arc::clone(&state)),
@@ -1059,7 +987,6 @@ mod tests {
             TestUnitOfWork(Arc::clone(&state)),
             MatchSources::Found(Some(match_source)),
             ProductListingSources(Some(product)),
-            Quotas(Arc::clone(&state)),
             Tiers,
             content_assessments(&state, ContentAssessmentOutcome::Found(None)),
             Notifications(Arc::clone(&state)),
@@ -1075,7 +1002,6 @@ mod tests {
             .map_err(|_| std::io::Error::other("test mutex poisoned"))?;
         assert_eq!(1, state.commits);
         assert_eq!(0, state.content_assessment_reads);
-        assert_eq!(0, state.quota_reads);
         assert!(state.notification_commit_counts.is_empty());
         Ok(())
     }
@@ -1090,7 +1016,6 @@ mod tests {
             TestUnitOfWork(Arc::clone(&state)),
             MatchSources::Found(Some(match_source)),
             ProductListingSources(Some(product)),
-            Quotas(Arc::clone(&state)),
             Tiers,
             content_assessments(&state, ContentAssessmentOutcome::Found(None)),
             Notifications(Arc::clone(&state)),
@@ -1105,7 +1030,6 @@ mod tests {
             .lock()
             .map_err(|_| std::io::Error::other("test mutex poisoned"))?;
         assert_eq!(1, state.content_assessment_reads);
-        assert_eq!(1, state.quota_reads);
         assert_eq!(vec![0], state.notification_commit_counts);
         Ok(())
     }
@@ -1118,7 +1042,6 @@ mod tests {
             TestUnitOfWork(Arc::clone(&state)),
             MatchSources::Found(Some(match_source)),
             ProductListingSources(Some(product)),
-            Quotas(Arc::clone(&state)),
             Tiers,
             content_assessments(&state, ContentAssessmentOutcome::QueryFailure),
             Notifications(Arc::clone(&state)),
@@ -1146,7 +1069,6 @@ mod tests {
             TestUnitOfWork(Arc::clone(&state)),
             MatchSources::Found(Some(match_source)),
             ProductListingSources(Some(product)),
-            Quotas(Arc::clone(&state)),
             Tiers,
             content_assessments(&state, ContentAssessmentOutcome::InvalidPersistedState),
             Notifications(state),
@@ -1175,7 +1097,6 @@ mod tests {
             TestUnitOfWork(Arc::clone(&state)),
             MatchSources::QueryFailure,
             ProductListingSources(Some(product)),
-            Quotas(Arc::clone(&state)),
             Tiers,
             content_assessments(&state, ContentAssessmentOutcome::Found(None)),
             Notifications(state),

@@ -100,12 +100,10 @@ pub(super) struct ProductListingDetailsRow {
     updated: OffsetDateTime,
     personalization_user_id: Option<uuid::Uuid>,
     user_show_unassessed_or_sensitive_content: Option<bool>,
-    user_tier: Option<String>,
     watchlist_notifications: Option<bool>,
     selected_match_user_search_filter_id: Option<uuid::Uuid>,
     selected_match_user_search_filter_name: Option<String>,
     selected_match_feedback: Option<bool>,
-    selected_match_month_position: Option<i64>,
     unseen_notification_ids: Option<Vec<uuid::Uuid>>,
 }
 
@@ -243,12 +241,10 @@ pub(super) const SELECT_PRODUCT_DETAILS: &str = r#"
         p.created, p.updated,
         $2::uuid AS personalization_user_id,
         authenticated_user.show_unassessed_or_sensitive_content AS user_show_unassessed_or_sensitive_content,
-        authenticated_user.tier AS user_tier,
         watchlist.notifications AS watchlist_notifications,
         selected_match.user_search_filter_id AS selected_match_user_search_filter_id,
         selected_match.user_search_filter_name AS selected_match_user_search_filter_name,
         selected_match.feedback AS selected_match_feedback,
-        selected_match.month_position AS selected_match_month_position,
         notification_state.unseen_notification_ids
     FROM product_listings p
     JOIN listing_sources listing_source
@@ -272,31 +268,7 @@ pub(super) const SELECT_PRODUCT_DETAILS: &str = r#"
         SELECT
             matched.user_search_filter_id,
             matched.user_search_filter_name,
-            matched.feedback,
-            CASE
-                WHEN authenticated_user.tier = 'FREE' THEN (
-                    SELECT COUNT(*)
-                    FROM search_filter_matches monthly_match
-                    WHERE monthly_match.user_id = $2
-                        AND monthly_match.created >= (
-                            date_trunc('month', matched.created AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
-                        )
-                        AND (
-                            monthly_match.created < matched.created
-                            OR (
-                                monthly_match.created = matched.created
-                                AND (
-                                    monthly_match.user_search_filter_id < matched.user_search_filter_id
-                                    OR (
-                                        monthly_match.user_search_filter_id = matched.user_search_filter_id
-                                        AND monthly_match.product_listing_id <= matched.product_listing_id
-                                    )
-                                )
-                            )
-                        )
-                )
-                ELSE NULL
-            END AS month_position
+            matched.feedback
         FROM search_filter_matches matched
         WHERE matched.user_id = $2
             AND matched.product_listing_id = p.product_listing_id
@@ -507,22 +479,12 @@ fn user_state(
     try_from_uuid::<user_core::user_id::UserId>(personalization_user_id, "personalization user ID")
         .map_err(ProductListingDetailsRowMappingError::InvalidObjectId)?;
 
-    let (stored_consent, tier) = match (
-        row.user_show_unassessed_or_sensitive_content,
-        row.user_tier.as_deref(),
-    ) {
-        (Some(consent), Some("FREE")) => (consent, "FREE"),
-        (Some(consent), Some("PRO")) => (consent, "PRO"),
-        (Some(consent), Some("ULTIMATE")) => (consent, "ULTIMATE"),
-        _ => {
-            return Err(InvalidListingRowValue::rejected(
-                "personalization user",
-                "unknown tier or missing content preference",
-            )
-            .into());
-        }
-    };
-    let search_filter = search_filter_user_state(row, Some(tier))?;
+    let stored_consent = row
+        .user_show_unassessed_or_sensitive_content
+        .ok_or_else(|| {
+            InvalidListingRowValue::rejected("personalization user", "missing content preference")
+        })?;
+    let search_filter = search_filter_user_state(row)?;
 
     Ok(Some(ProductListingUserState {
         shipping: None,
@@ -552,12 +514,10 @@ fn user_state(
 
 fn search_filter_user_state(
     row: &ProductListingDetailsRow,
-    tier: Option<&str>,
 ) -> Result<SearchFilterUserState, ProductListingDetailsRowMappingError> {
     let Some(user_search_filter_id) = row.selected_match_user_search_filter_id else {
         if row.selected_match_user_search_filter_name.is_some()
             || row.selected_match_feedback.is_some()
-            || row.selected_match_month_position.is_some()
         {
             return Err(InvalidListingRowValue::rejected(
                 "saved-search match",
@@ -568,37 +528,8 @@ fn search_filter_user_state(
         return Ok(SearchFilterUserState::default());
     };
 
-    let hidden = match tier {
-        Some("FREE") => {
-            row.selected_match_month_position.ok_or_else(|| {
-                InvalidListingRowValue::rejected(
-                    "saved-search match",
-                    "free-tier match without a monthly position",
-                )
-            })? > 10
-        }
-        Some("PRO" | "ULTIMATE") => {
-            if row.selected_match_month_position.is_some() {
-                return Err(InvalidListingRowValue::rejected(
-                    "saved-search match",
-                    "paid-tier match with a monthly position",
-                )
-                .into());
-            }
-            false
-        }
-        _ => {
-            return Err(InvalidListingRowValue::rejected(
-                "saved-search match",
-                "unknown user tier",
-            )
-            .into());
-        }
-    };
-
     Ok(SearchFilterUserState {
         matched: true,
-        hidden,
         user_search_filter_id: Some(
             try_from_uuid(user_search_filter_id, "user search filter ID")
                 .map_err(ProductListingDetailsRowMappingError::InvalidObjectId)?,

@@ -1,4 +1,4 @@
-use application::error::{BoxError, box_error, static_error};
+use application::error::{BoxError, static_error};
 use application::operation_context::{
     CredentialCapability, OperationAuthorizationError, OperationContext,
 };
@@ -23,7 +23,7 @@ use product_listing_service::ports::{
 };
 use product_listing_service::use_cases::{
     PersonalizedProductListingDetailsView, ProductListingDetailsWithUserState,
-    ProductListingPricingPresentationError, present_product_details, redact_hidden_product,
+    ProductListingPricingPresentationError, present_product_details,
 };
 use product_listing_service::user_state::ProductListingUserStateDisclosure;
 use std::collections::{HashMap, HashSet};
@@ -177,19 +177,10 @@ where
             .await
             .map_err(|source| ListWatchlistError::CommitTransactionFailed(Box::new(source)))?;
 
-        for product in &mut items {
-            let user_state = product.user_state.as_ref().ok_or_else(|| {
-                ListWatchlistError::InvalidPersistedState {
-                    source: static_error("watchlist product details have no user state"),
-                }
-            })?;
-            if user_state.search_filter.hidden {
-                redact_hidden_product(&mut product.item).map_err(|source| {
-                    ListWatchlistError::InvalidPersistedState {
-                        source: box_error(source),
-                    }
-                })?;
-            }
+        if items.iter().any(|product| product.user_state.is_none()) {
+            return Err(ListWatchlistError::InvalidPersistedState {
+                source: static_error("watchlist product details have no user state"),
+            });
         }
 
         self.shipping
@@ -1029,7 +1020,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_disclose_only_watchlist_state_and_still_redact_hidden_items_for_watchlist_scope()
+    async fn should_disclose_only_watchlist_state_for_watchlist_scope()
     -> Result<(), Box<dyn std::error::Error>> {
         let user_id = UserId::new();
         let mut product = details(ProductListingId::new())?;
@@ -1047,7 +1038,6 @@ mod tests {
             },
             search_filter: SearchFilterUserState {
                 matched: true,
-                hidden: true,
                 match_feedback: Some(true),
                 ..Default::default()
             },
@@ -1070,8 +1060,6 @@ mod tests {
             }),
             result.items[0].user_state
         );
-        assert_eq!(None, result.items[0].item.product_listing_title_slug_id);
-        assert_eq!("Hidden", result.items[0].item.source.name.as_ref());
         Ok(())
     }
 }

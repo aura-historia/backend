@@ -16,7 +16,7 @@ use time::{Duration, OffsetDateTime};
 const BUSINESS_SCHEMA: Postgres = Postgres::new("migrations");
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_return_complete_state_with_safe_and_unsafe_content_and_free_tier_limit() {
+async fn should_return_complete_state_for_a_free_user_beyond_ten_matches_in_a_month() {
     let pool = get_postgres_client().await;
     let user_id = seed_user(&pool, "FREE", false).await;
     let first_filter_id = deterministic_filter_id(1);
@@ -89,7 +89,6 @@ async fn should_return_complete_state_with_safe_and_unsafe_content_and_free_tier
     );
     assert!(unsafe_state.notification.unseen_notification_ids.is_empty());
     assert!(unsafe_state.search_filter.matched);
-    assert!(unsafe_state.search_filter.hidden);
     assert_eq!(
         unsafe_state.search_filter.user_search_filter_id,
         Some(first_filter_id)
