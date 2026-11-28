@@ -161,14 +161,7 @@ impl CrawlerReviewRepository {
         &self,
         listing_source_id: &ListingSourceId,
     ) -> Result<ReviewPlacement, ReviewRepositoryError> {
-        let Some(live) = read_live_url_pattern(
-            &self.pool,
-            listing_source_id,
-            "SELECT url_pattern, url_pattern_exclude, url_pattern_matching, url_pattern_state \
-             FROM listing_sources WHERE listing_source_id = $1",
-        )
-        .await?
-        else {
+        let Some(live) = read_live_url_pattern(&self.pool, listing_source_id).await? else {
             return Err(ReviewRepositoryError::ListingSourceNotFound(
                 *listing_source_id,
             ));
