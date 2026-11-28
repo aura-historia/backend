@@ -56,9 +56,15 @@ impl TryFrom<ManagedPartyRow> for ManagedParty {
         if access.is_empty() {
             return Err(invalid(static_error("managed party without access basis")));
         }
+        // The keyset compares raw stored names, so a name the constructor would trim cannot
+        // continue a page correctly.
+        let name = PartyName::try_from(row.name.as_str()).map_err(|e| invalid(box_error(e)))?;
+        if name.as_ref() != row.name {
+            return Err(invalid(static_error("noncanonical managed-party name")));
+        }
         Ok(Self {
             party_id: PartyId::try_from(row.party_id).map_err(|e| invalid(box_error(e)))?,
-            name: PartyName::try_from(row.name).map_err(|e| invalid(box_error(e)))?,
+            name,
             access,
         })
     }
@@ -181,6 +187,10 @@ mod tests {
             },
             ManagedPartyRow {
                 name: " ".to_owned(),
+                ..row(true, false)
+            },
+            ManagedPartyRow {
+                name: " Zeta".to_owned(),
                 ..row(true, false)
             },
         ] {

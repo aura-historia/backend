@@ -13705,7 +13705,7 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/ApiError" }
         "403":
-          description: Delegated credential without `parties:read`, or a non-user principal (FORBIDDEN).
+          description: Delegated credential without `parties:read` (FORBIDDEN).
           headers:
             Cache-Control:
               schema: { type: string, enum: [no-store] }
@@ -13713,7 +13713,7 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/ApiError" }
         "500":
-          description: Invalid persisted state (PARTY_INTERNAL_ERROR).
+          description: Internal authentication failure or invalid persisted Party state (AUTH_INTERNAL_ERROR or PARTY_INTERNAL_ERROR).
           headers:
             Cache-Control:
               schema: { type: string, enum: [no-store] }
@@ -13721,7 +13721,7 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/ApiError" }
         "503":
-          description: Persistence temporarily unavailable (PARTY_TEMPORARILY_UNAVAILABLE).
+          description: Authentication or Party persistence temporarily unavailable (AUTH_TEMPORARILY_UNAVAILABLE or PARTY_TEMPORARILY_UNAVAILABLE).
           headers:
             Cache-Control:
               schema: { type: string, enum: [no-store] }
