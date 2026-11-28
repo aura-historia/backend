@@ -1,11 +1,18 @@
 domain	status	platform	listingSourceId	partyId	observedAt	reason	aliases
+abooksearch.com	EXCLUDED				2026-11-27T07:27:34.954580Z	MULTI_MERCHANT_MARKETPLACE	
 acciarriantiques.com	ADDED	SHOPIFY	ls_01m6cwstfsecav48m7abwhp1m1	pty_01m6cwstfce3vbh3yk3zyyb4fw	2026-11-02T01:08:27.180497Z		
 acquisto-antichita.it	EXCLUDED				2026-11-27T00:15:12.444846Z	NO_INSPECTABLE_STOCK	
 acquistoantichita.it	EXCLUDED				2026-11-27T00:15:12.458467Z	NO_INSPECTABLE_STOCK	
+addall.com	EXCLUDED				2026-11-27T07:27:34.930125Z	MULTI_MERCHANT_MARKETPLACE	
 adresantiquariato.eu	ADDED	FLAZIO	ls_01m6h5rqkfe5j9ahj8e9fdhe38	pty_01m6h5rqk2e4cvfsxkmj2m4jbg	2026-11-03T20:37:34.523904Z		
+aduc.it	EXCLUDED				2026-11-27T07:27:34.980973Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 africacurio.com	DEFERRED	WORDPRESS			2026-11-03T08:21:27.999591Z	CURRENT_ANTIQUE_STOCK_UNCONFIRMED	www.africacurio.com
+africarte.it	EXCLUDED				2026-11-27T11:52:38.638638Z	NO_INSPECTABLE_STOCK	
 aitretorchi.it	ADDED		ls_01m6d4yhpredkv31tpwsmnj3zg	pty_01m6d4yhp7e4685vvtywyw0k3k	2026-11-03T20:37:12.743444Z		
 ajassa.com	ADDED	NICEPAGE	ls_01m6e6yc15e339b89kc73r8sft	pty_01m6e6yc0geb3sg0pmxx5trkxm	2026-11-03T20:37:22.269214Z		
+alai.it	EXCLUDED				2026-11-27T07:37:38.672387Z	NO_INSPECTABLE_STOCK	
+albertoboralevi.com	DEFERRED				2026-11-27T07:28:41.897710Z	SITE_COMING_SOON	
+albertoboralevi.it	DEFERRED				2026-11-27T07:40:47.063274Z	SITE_COMING_SOON	
 albrici.com	EXCLUDED				2026-11-27T00:15:12.467651Z	NEW_GOODS_MIX	
 alessandrobiffanti.com	ADDED	WORDPRESS	ls_01m6g7v4d4ecmsvnw3s7gpseae	pty_01m6g7v4cdep4sddjakyzswyrm	2026-11-03T08:19:07.564407Z		
 alessandroborgato.com	DEFERRED	WORDPRESS			2026-11-02T03:50:31.709186Z		
@@ -16,18 +23,24 @@ alicefineart.com	ADDED	WORDPRESS	ls_01m6he5g3qem5a10bp8c79c9yc	pty_01m6he5g3ce3s
 aliprandiantichita.it	ADDED	WOOCOMMERCE	ls_01m6km0kn3eqjaey73nzzftmd5	pty_01m6km0kmfem28jjh3snjqshrm	2026-11-04T15:49:33.788662Z		
 altomani.com	ADDED	FLAZIO	ls_01m6gthdm6efwvwdv3yky1zrqz	pty_01m6gthdkmexftqfpspk7ykx43	2026-11-03T20:37:28.675886Z		
 altritempiantichita.it	DEFERRED				2026-11-26T23:43:46.967836Z	LEGAL_IDENTITY_UNPUBLISHED	
+amicidellibro.org	EXCLUDED				2026-11-27T07:28:41.879231Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+anatoliantappeti.com	DEFERRED				2026-11-27T07:37:38.899916Z	LEGAL_IDENTITY_UNPUBLISHED	
+andreaburronidesign.it	EXCLUDED				2026-11-27T07:27:35.032542Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 andreasantichita.it	ADDED	WOOCOMMERCE	ls_01m6gqep4ve5mt44n7gy5t6hzy	pty_01m6gqep4aeq2th7ehnrv8gh57	2026-11-03T12:51:57.864233Z		
 angeliniavezzano.it	ADDED		ls_01m6h6pt05e80sprawzbr2dbtn	pty_01m6h6pszwenhrk98ahhmvv18w	2026-11-03T20:37:36.095352Z		
 angolodellemeraviglie.com	EXCLUDED	WOOCOMMERCE			2026-11-26T21:56:37.286188Z	NEW_GOODS_MIX	
+anneliseconte.com	DEFERRED				2026-11-27T07:34:27.457180Z	PRIMARY_SITE_UNAVAILABLE	
 antemioantiquariato.it	ADDED		ls_01m6hf2trbe84a6841s5y309bp	pty_01m6hf2tqtek7ay99b898asj1t	2026-11-03T20:37:37.220401Z		
 anticalibreria.it	ADDED	SHOPIFY	ls_01m6cnjzycewjttysy3a7b41te	pty_01m6cnjzy0eektgfy1jkpvdmdv	2026-11-01T23:02:23.762877Z		antica-libreria.myshopify.com
 anticamaisonpz.it	DEFERRED				2026-11-03T13:32:58.515011Z	CURRENT_FIRST_PARTY_SITE_UNREACHABLE	
 anticartantichita.it	ADDED	PAGINESI_CMS	ls_01m6h4zyr2ew8vzzxnxqjw7rd2	pty_01m6h4zyq4e3j8fnrf0rkrh4h5	2026-11-03T20:37:33.425514Z		
 anticatrieste.it	EXCLUDED				2026-11-27T00:15:12.714562Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+antichea.com	EXCLUDED				2026-11-27T07:15:32.970574Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 antichearmonie.it	EXCLUDED				2026-11-27T00:15:12.476876Z	NO_INSPECTABLE_STOCK	
 antichestampe.it	EXCLUDED				2026-11-27T01:13:14.191060Z	NOT_A_DEALER_WEBSITE	
 antichitaalessio.com	EXCLUDED				2026-11-26T23:43:47.019304Z	NEW_GOODS_MIX	
 antichitaalghetto.com	DEFERRED				2026-11-26T23:43:46.983218Z	CATALOGUE_ONLY_IN_PDF	
+antichitaallaporta.com	EXCLUDED				2026-11-27T07:06:40.842087Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 antichitaaurame.com	ADDED	WORDPRESS	ls_01m6h5854zebvtkey0np28bwvb	pty_01m6h5854her49zb2t88a6dfdp	2026-11-03T16:53:02.936126Z		
 antichitabaldrighi.it	ADDED	WORDPRESS	ls_01m6hbb6fpe3wsxax35zgndhky	pty_01m6hbb6fbekqaanv6crn44ydd	2026-11-03T18:39:34.144859Z		
 antichitabarberia.com	DEFERRED				2026-11-27T00:17:58.117116Z	SECOND_STOREFRONT_OF_EXISTING_OPERATOR	
@@ -38,23 +51,31 @@ antichitabompadre.com	ADDED	ARUBA_SUPERSITE	ls_01m6d0158bev79vb6jmeyx5rex	pty_01
 antichitabonetti.it	ADDED		ls_01m6gzxrwbesjtgt1kxn106xb0	pty_01m6gzxrw3ecgsg4eb9j03p38c	2026-11-03T20:37:30.421048Z		
 antichitaborelli.com	ADDED		ls_01m6cvxm4pexzs2n6fywsj25fk	pty_01m6cvxm4behf891q3b2kfh9fn	2026-11-03T20:37:07.717059Z		
 antichitabova.it	EXCLUDED				2026-11-04T16:17:56.710512Z	OPERATES_AUCTIONS	
+antichitabovo.com	EXCLUDED				2026-11-27T07:37:38.681302Z	NO_INSPECTABLE_STOCK	
+antichitacanepa.com	EXCLUDED				2026-11-27T07:37:38.690229Z	NO_INSPECTABLE_STOCK	
 antichitacastelbarco.it	ADDED		ls_01m6ckjc9dedxt0s1nd0jyspxq	pty_01m6ckjc8vect82xw5snmhevn0	2026-11-03T20:37:03.048515Z		
 antichitacastellini.it	DEFERRED				2026-11-03T14:48:47.698326Z	CURRENT_NATIVE_SITE_APPLICATION_ERROR	
 antichitacastello.it	DEFERRED				2026-11-03T18:44:02.756389Z		
 antichitaceraunavolta.com	DEFERRED				2026-11-03T19:13:49.482901Z		
 antichitacertosa.it	DEFERRED				2026-11-03T14:54:41.795181Z	CURRENT_EXACT_OPERATOR_UNCONFIRMED	
+antichitachiavacci.it	EXCLUDED				2026-11-27T07:34:27.448306Z	ALIAS_OF_EXISTING_SOURCE	
 antichitacosta.it	DEFERRED				2026-11-01T22:35:16.224658Z		
 antichitadaziano.com	ADDED	WOOCOMMERCE	ls_01m6hfwey7evhabmwm13mnfm41	pty_01m6hfwexeed7a8sg7zyt8570b	2026-11-03T19:58:54.852421Z		
+antichitadebbia.it	EXCLUDED				2026-11-27T07:06:48.815877Z	ALIAS_OF_EXISTING_SOURCE	
 antichitadecomania.it	ADDED	WOOCOMMERCE	ls_01m6gxsja8em0s1rrd0bxemy5j	pty_01m6gxsj9jeqt9cabkghkwndzt	2026-11-03T14:42:44.979812Z		
 antichitademattei.com	ADDED	WIX	ls_01m6ch1fchefbszm5e0ha0aaec	pty_01m6ch1fc3e4gvt5r8d65ptjpc	2026-11-01T21:42:55.341749Z		
 antichitadisarcina.it	ADDED	FLAZIO	ls_01m6h5rs5je1j8mk5qbx89btkx	pty_01m6h5rs55ecnaj3rhvb26fytv	2026-11-03T20:37:35.038491Z		
+antichitadolomitizandonella.com	EXCLUDED				2026-11-27T07:34:27.363518Z	NO_INSPECTABLE_STOCK	
+antichitaenovecento.it	EXCLUDED				2026-11-27T07:06:40.888504Z	NO_INSPECTABLE_STOCK	
 antichitaerestaurolepre.it	EXCLUDED				2026-11-27T01:13:13.901467Z	NO_INSPECTABLE_STOCK	
 antichitafallavena.com	ADDED	NEXT_JS	ls_01m6gv0gn6enx8nfyxycjervav	pty_01m6gv0gmreg3abqf9hvtvyqfs	2026-11-03T20:37:29.490507Z		
 antichitafiorillo.it	ADDED		ls_01m6g8ph0bexytpdpgcjzx34c9	pty_01m6g8pgzzee683w6vw713dmk9	2026-11-03T20:37:24.159968Z		www.antichitafiorillo.it
+antichitafiorio.com	EXCLUDED				2026-11-27T07:37:38.699140Z	NO_INSPECTABLE_STOCK	
 antichitafirenze.com	DEFERRED				2026-11-03T22:06:32.494458Z	UNVERIFIED_LEGAL_OPERATOR	
 antichitaforesti.it	ADDED	WOOCOMMERCE	ls_01m6e24qrne2v99h0dfcewa7h7	pty_01m6e24qr6errsrpxffrgpeyej	2026-11-02T12:01:02.718826Z		
 antichitafulviofarina.com	ADDED	WORDPRESS	ls_01m6h0gxmxe1msdtasxdhn6dsw	pty_01m6h0gxmhe9n992j9c1znq21m	2026-11-03T15:30:27.312368Z		
 antichitagabrielepintucci.com	ADDED	WORDPRESS	ls_01m6hgka3mepm9138vc8sptszj	pty_01m6hgka2ze87vqzvhyec6bg1y	2026-11-03T20:11:23.911984Z		antichitagabrielepintucci.eu
+antichitagalliera.com	EXCLUDED				2026-11-27T12:17:08.225059Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 antichitagasparetto.it	DEFERRED				2026-11-01T22:09:42.249044Z		
 antichitagasperi.it	ADDED	WORDPRESS	ls_01m6e4vxxye7fbq6a93srxxy42	pty_01m6e4vxxme4havqk8a8hjwq3g	2026-11-02T12:48:39.135864Z		
 antichitagiorgis.it	ADDED	WOOCOMMERCE	ls_01m6h4e92tew1a6517h3gedxhr	pty_01m6h4e92eesjvtka3rafgg1b2	2026-11-03T16:38:55.550206Z		
@@ -79,14 +100,18 @@ antichitamissaglia.it	ADDED	WORDPRESS	ls_01m6hbz7gved9r6d1reh11kcf7	pty_01m6hbz7
 antichitanevio.it	ADDED	WOOCOMMERCE	ls_01m6cctw09en0s9xnc460pt152	pty_01m6cctvzwewetkyxwp52t9t5a	2026-11-01T20:29:24.800481Z		
 antichitapasettibergamo.net	ADDED	WOOCOMMERCE	ls_01m6gz3sfme8bs21xe30xpkte2	pty_01m6gz3sf6ek3swsnjjc4rga77	2026-11-03T15:05:49.057590Z		
 antichitapassioniesegreti.com	DEFERRED				2026-11-04T09:59:43.501166Z		
-antichitapetrone.it	ADDED	SHOPIFY	ls_01m6cc10ypere8mt54jj56yscj	pty_01m6cc10y8e71sa0h7k7v1vr9p	2026-11-01T20:15:17.917472Z		
+antichitapetrone.it	EXCLUDED	SHOPIFY			2026-11-27T07:13:05.454128Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+antichitapiovesan.it	EXCLUDED				2026-11-27T07:06:40.869906Z	NO_INSPECTABLE_STOCK	
 antichitapoliarts.it	ADDED	WORDPRESS	ls_01m6ke45djejts6v4kg11wmvf4	pty_01m6ke45d2e10rhqsm831cagvy	2026-11-04T14:06:38.234275Z		
 antichitaponteduro.com	ADDED	WOOCOMMERCE	ls_01m6kq3974e4d90adf92r4pvr7	pty_01m6kq396me8h8d8jmrdqh75zs	2026-11-04T16:50:03.368652+00:00		
+antichitaquadrilanzi.webnode.it	EXCLUDED				2026-11-27T11:52:38.529211Z	NO_INSPECTABLE_STOCK	
 antichitaradogna.com	ADDED	WOOCOMMERCE	ls_01m6cr8stpef29yf34nbqhkmsq	pty_01m6cr8stbe2z9scjk5jkg4v71	2026-11-01T23:49:15.450143Z		
+antichitarestauri.net	ADDED	WOOCOMMERCE	ls_01m8dz3ghde1rr5bx6ys3aeba5	pty_01m8dz3ghbeqxtrq3mbrj0h3jk	2026-11-27T07:39:19.334464Z		
 antichitarestauro.com	ADDED	WOOCOMMERCE	ls_01m6h74wwfeefsfvffd7cf9241	pty_01m6h74wvxe278yx5w1zfd5xaa	2026-11-03T17:26:13.910756Z		
 antichitaretini.com	ADDED	WOOCOMMERCE	ls_01m6csd24pe2fbd09bhydkhjyj	pty_01m6csd24beest7xh00q6emz9r	2026-11-02T00:09:03.397716Z		
 antichitasandrea.cloud	DEFERRED				2026-11-27T00:15:12.490253Z	UNTRUSTWORTHY_STANDALONE_DESTINATION	
 antichitasandrea.it	DEFERRED				2026-11-03T22:20:52.521859Z	UNTRUSTWORTHY_STANDALONE_DESTINATION	
+antichitasanmarco.com	EXCLUDED				2026-11-27T07:37:38.717506Z	NO_INSPECTABLE_STOCK	
 antichitasantoro.com	ADDED	ANTICOANTICO	ls_01m6hrj1j2ewf92w4s1e55499w	pty_01m6hrj1hke8yabyjpr9zcdr02	2026-11-03T22:30:29.958258Z		
 antichitasforza.it	EXCLUDED				2026-11-27T01:13:13.910536Z	NO_INSPECTABLE_STOCK	
 antichitatisi.it	EXCLUDED				2026-11-27T00:15:12.499423Z	NO_INSPECTABLE_STOCK	
@@ -97,17 +122,22 @@ antico.tornabuoniarte.it	ADDED	WORDPRESS	ls_01m8czj8kqe3db7409kaxxkesc	pty_01m8c
 anticodesign900.com	ADDED	WORDPRESS	ls_01m8d5vt4nehg9bnxc9xjt2x47	pty_01m8d5vt4megfr5dsz8s3awrbe	2026-11-27T00:18:13.287562Z		
 anticograndicostanza.com	ADDED	WOOCOMMERCE	ls_01m6kp6ckxe4qsvrxxc9f15td0	pty_01m6kp6ckee2btrysva3e34mws	2026-11-04T16:27:40.237242Z		
 anticoponteantiquariato.com	ADDED	WIX	ls_01m8d435e0ecsbrewq6sx895rx	pty_01m8d435dze7x8f654c200ck85	2026-11-26T23:47:16.444745Z		
+anticopresidio.com	EXCLUDED				2026-11-27T11:52:38.647808Z	NEW_GOODS_MIX	
 anticosi.it	DEFERRED				2026-11-02T00:15:33.474063Z		
 antik.it	ADDED		ls_01m8d434chex0857n40508mhxc	pty_01m8d434cge8ys7jb03q7165ka	2026-11-26T23:47:15.336964Z		
 antiksavoi.it	DEFERRED				2026-11-03T13:26:10.862270Z	CURRENT_FIRST_PARTY_SITE_UNREACHABLE	antichitasavoi-bz.com
 antiquafreddi.it	ADDED		ls_01m6dnh509ed3t0mp0d6f2ey02	pty_01m6dnh4zrer2aqsjme6gbxw0c	2026-11-03T20:37:18.988463Z		
 antiquando.it	ADDED	WOOCOMMERCE	ls_01m6ch1djmed2bs3xgzceyab2p	pty_01m6ch1dj6eve8xeymv8xvhphv	2026-11-01T21:42:53.163982Z		
+antiquariato-artdeco.it	ADDED	PRESTASHOP	ls_01m8dy5sr5evbb1jx1w4p8b7va	pty_01m8dy5sr4e0hvtppqd0h4tvw2	2026-11-27T07:23:05.563722Z		
 antiquariatoalpien.wordpress.com	EXCLUDED				2026-11-26T23:43:47.084972Z	NO_INSPECTABLE_STOCK	
+antiquariatoanticaarte.com	DEFERRED				2026-11-27T07:14:46.337866Z	PRIMARY_DNS_UNAVAILABLE	
 antiquariatoantico.it	EXCLUDED				2026-11-27T01:13:13.919495Z	NO_INSPECTABLE_STOCK	
 antiquariatoaosta.it	ADDED	JOOMLA	ls_01m6grx5g0e688bj39r22314zw	pty_01m6grx5feewt975vf8ctwbt3v	2026-11-03T13:17:20.038153Z		
 antiquariatoasseretoroberto.it	ADDED	WORDPRESS	ls_01m6gqp4nweed8zjwt1z55qkbd	pty_01m6gqp4nceddta5jqmr7421np	2026-11-03T12:56:01.492183Z		
 antiquariatobarberini.com	ADDED	WORDPRESS	ls_01m6cf20zged18n000jpzqftqr	pty_01m6cf20z1ebpt03fzyvnqdt98	2026-11-01T21:08:15.952544Z		
 antiquariatobaroni.com	ADDED	JOOMLA	ls_01m6jv12a5eb9v5st0h1z0gx0t	pty_01m6jv129me46rtefpazj3ywgt	2026-11-04T08:32:53.947320Z		
+antiquariatobuonocore.it	EXCLUDED				2026-11-27T11:52:38.547020Z	MARKETPLACE_ONLY_STOCK	
+antiquariatocagliari.it	EXCLUDED				2026-11-27T07:06:48.834337Z	ALIAS_OF_EXISTING_SOURCE	
 antiquariatocannatella.it	ADDED		ls_01m6hhwc13eqk9v4ej1ayq3zm7	pty_01m6hhwc0med59zzh6b4n2rhac	2026-11-03T20:40:28.182145Z		
 antiquariatocecchini.it	ADDED	WOOCOMMERCE	ls_01m6hb3d29ekt836adepzm8z14	pty_01m6hb3d22eth8eppm5gemtmw9	2026-11-03T18:35:18.670485Z		
 antiquariatocosta.com	ADDED	WOOCOMMERCE	ls_01m6h7xw36e4ntm90mawy6mp4r	pty_01m6h7xw2me86txkfjs6crnv2x	2026-11-03T17:39:52.398318Z		
@@ -123,8 +153,10 @@ antiquariatovisconti.com	ADDED	WOOCOMMERCE	ls_01m6cfc6h7eqnbq417dk6gvnje	pty_01m
 antiquariein.com	ADDED	WOOCOMMERCE	ls_01m6hkjjp5e86bqth6r8tsc9cm	pty_01m6hkjjnrew1aq0028ktyks5w	2026-11-03T21:03:25.204718Z		
 antiquarigenovesi.it	EXCLUDED				2026-11-27T01:13:13.929187Z	NO_INSPECTABLE_STOCK	
 antiquariobologna.it	ADDED		ls_01m6cfvjyee4fa0nd83g8135jq	pty_01m6cfvjwqertrpt9ve1yjn4s2	2026-11-03T20:37:00.118530Z		
+antiquariolucca.it	DEFERRED				2026-11-27T07:14:46.348000Z	PRIMARY_SITE_UNAVAILABLE	
 antiquariomilano.com	EXCLUDED				2026-11-27T01:13:13.941358Z	NO_INSPECTABLE_STOCK	
 antiquarioroma.com	ADDED	WOOCOMMERCE	ls_01m6krym0keczsgs57d71r8dsr	pty_01m6krykztegw88dw034wnx51y	2026-11-04T17:15:51.500704Z		
+antiquaritaly.com	DEFERRED				2026-11-27T07:34:27.523602Z	ANTIQUE_SHARE_UNCONFIRMED	
 antiquarius.it	ADDED	PRESTASHOP	ls_01m6ccg3dqer0ay9nv2ca9t559	pty_01m6ccg3d8em5bweq8v0651j77	2026-11-01T20:23:31.472017Z		
 antiquascrinium.it	DEFERRED				2026-11-03T14:28:56.243310Z	LEGAL_OPERATOR_AND_BUSINESS_IDENTITY_UNCONFIRMED	
 antiquastyle.it	EXCLUDED	WEBBINS			2026-11-26T21:56:37.071847Z	NEW_GOODS_MIX	antiquastyle.com;cosevecchie.biz
@@ -132,12 +164,17 @@ antiquelab.it	DEFERRED	WEBADOR			2026-11-01T20:29:03.610280Z	AVAILABLE_HISTORIC_
 antiquescamellini.com	ADDED	NOPCOMMERCE	ls_01m6k377f6ew79gnyjrcwccbhr	pty_01m6k377ete589sbhgf44k1kqr	2026-11-04T10:56:04.358089Z		
 antiquesinitaly.com	ADDED	WOOCOMMERCE	ls_01m8d437a7e1kakch42zbqspq9	pty_01m8d437a6e84t0n0r9f1s8h0x	2026-11-26T23:47:18.066522Z		
 antiquesmoglia.com	ADDED	WORDPRESS	ls_01m6hqn172e6d9dzt5rvv3kvyw	pty_01m6hqn168et1b8xv4aatcerpc	2026-11-03T22:14:39.396304Z		
+antiquus.it	EXCLUDED				2026-11-27T07:37:38.726320Z	NEW_GOODS_MIX	
 antoniofrosini.it	ADDED	WORDPRESS	ls_01m6crnkg2exvadcxqzaqkrh93	pty_01m6crnkfce1pabdt2794k4km2	2026-11-01T23:56:14.942939Z		
 appianiantiquariato.it	EXCLUDED				2026-11-27T00:15:12.508628Z	NO_INSPECTABLE_STOCK	
 aquafortis.com	ADDED		ls_01m6ga78asee7skye9h4tc9q47	pty_01m6ga78a4eq29rxe9x6nvwk5h	2026-11-03T20:37:24.614691Z		www.aquafortis.com
 arabafenicelucca.it	ADDED		ls_01m6hsq9j5exx8tke4pkr6v9sr	pty_01m6hsq9hnez0r0s3ej4g8wf1t	2026-11-03T22:50:50.708022Z		
+aramgroup.it	EXCLUDED				2026-11-27T07:15:32.979442Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 arcadiabologna.it	EXCLUDED				2026-11-03T09:06:05Z	OPERATES_AUCTIONS	
+archiviodellacomunicazione.it	DEFERRED				2026-11-27T07:34:27.481503Z	PRIMARY_SITE_UNAVAILABLE	
 arcutifineart.com	ADDED	WOOCOMMERCE	ls_01m6hsqg0neqavchcbk1emf1z5	pty_01m6hsqfzze95re5g73p0fhs5y	2026-11-03T22:50:58.191015Z		
+ardissonecollezionismo.it	EXCLUDED				2026-11-27T07:37:38.735235Z	NO_INSPECTABLE_STOCK	
+arduino1870.it	DEFERRED				2026-11-27T11:52:38.657169Z	PRIMARY_SITE_UNAVAILABLE	
 arengario.it	ADDED	WORDPRESS	ls_01m6d90kqye2fbn7gyc00rpp08	pty_01m6d90kqeeagsknjdb5gymzp9	2026-11-02T04:41:53.101060Z		
 armeriaeantiquariato.it	EXCLUDED				2026-11-27T01:13:14.172227Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 arrediantiquariato.it	ADDED	WOOCOMMERCE	ls_01m6cc72h6eb1s5tj0tg0dd65r	pty_01m6cc72grejbsjd6zkcc6qad5	2026-11-01T20:18:36.519878Z		
@@ -149,6 +186,8 @@ artantico.com	ADDED	NICEPAGE	ls_01m6jt2aw2e91rwnazypb32zg5	pty_01m6jt2avke8a8ac8
 arte-orientale.com	ADDED	WOOCOMMERCE	ls_01m6cfvdt9ejx876c041f7wgd3	pty_01m6cfvdspe1rajrbhyf0qe335	2026-11-01T21:22:08.889702Z		
 artearredoandriollo.it	ADDED	WORDPRESS	ls_01m6ksdg49ehs9rnwf1bvmb197	pty_01m6ksdg3nekt9n6cj96jznt8y	2026-11-04T17:23:58.815252Z		
 artecastellarin.com	EXCLUDED				2026-11-03T14:42:02.431864Z	BUSINESS_EXPLICITLY_ORGANIZES_AUCTIONS	
+artedelmobileantico.com	EXCLUDED				2026-11-27T07:37:38.744096Z	MULTI_MERCHANT_MARKETPLACE	
+arteeideesas.it	EXCLUDED				2026-11-27T11:56:13.584774Z	NO_INSPECTABLE_STOCK	
 artemobili.it	EXCLUDED				2026-11-26T21:46:12.696316Z	NEW_GOODS_MIX	
 artenetworkicone.it	DEFERRED				2026-11-27T01:13:14.220075Z	OPERATOR_IDENTITY_CONFLICT	
 artevintage.shop	ADDED	WOOCOMMERCE	ls_01m6h9gyf3ek88rkt32336b5nc	pty_01m6h9gyere0ksy3akyg3mss69	2026-11-03T18:07:46.053416Z		
@@ -162,11 +201,15 @@ astetrionfante.it	EXCLUDED				2026-11-02T13:07:05.471949Z	AUCTION_HOUSE
 athenantichita.com	ADDED	WOOCOMMERCE	ls_01m6ceh1brenf9078q69qw24fd	pty_01m6ceh1b9ex0azbx4yhyj0nm5	2026-11-01T20:58:59.722178Z		
 atlantislibriantichi.it	DEFERRED				2026-11-02T03:54:49.450135Z		
 atriumantiquaria.it	EXCLUDED				2026-11-27T00:15:12.770718Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+attiliocecchettoantiquario.com	ADDED	WORDPRESS	ls_01m8dz3hmfeg8brs6frf43rdhx	pty_01m8dz3hmeetvbecg5q5tcz6kw	2026-11-27T07:39:21.281434Z		
+auraservice.com	EXCLUDED				2026-11-27T07:34:27.200354Z	NOT_A_DEALER_WEBSITE	
 auroraarte.it	ADDED	WOOCOMMERCE	ls_01m6ksdrq4ezq91s9rzypknzvh	pty_01m6ksdrptemyayp9wmdmgb5tt	2026-11-04T17:24:07.502466Z		
 auroravittoriacolonna.it	DEFERRED				2026-11-01T20:15:03.528375Z	CURRENT_ANTIQUE_STOCK_UNVERIFIED	
+aziztappetipersiani.it	EXCLUDED				2026-11-27T07:34:36.098981Z	NEW_GOODS_MIX	
 bacarelli.com	DEFERRED				2026-11-26T21:46:12.792063Z	LEGAL_OPERATOR_UNPUBLISHED	
 badoemart.it	EXCLUDED				2026-11-02T01:44:05.635858Z		
 bamyan.it	ADDED	WOOCOMMERCE	ls_01m6jtga71e1n8vx7vtpqw0880	pty_01m6jtga6neg0bex2smdg48pty	2026-11-04T08:23:44.745100Z		
+bancodelpegno.com	EXCLUDED				2026-11-27T07:06:40.851537Z	NO_INSPECTABLE_STOCK	
 barattiantichita.it	EXCLUDED				2026-11-26T23:43:47.036281Z	NEW_GOODS_MIX	
 barbieriantiquariato.it	ADDED	WORDPRESS	ls_01m6cppwmqervs82cnb217dedd	pty_01m6cppwm5e2ebrypnfadvwnvp	2026-11-01T23:21:59.570362Z		
 bbvintagedecor.com	EXCLUDED				2026-11-26T21:36:38.183820Z	NEW_GOODS_MIX	
@@ -192,32 +235,46 @@ bottegadarteantichita.com	ADDED	EDEN_ADMIN	ls_01m6cp9vn8eb78zm565tjdqqk8	pty_01m
 bottegadellestampe.com	ADDED		ls_01m8d912k1ehr91eyetza7myde	pty_01m8d912jyeestshaexa9hcfbb	2026-11-27T01:13:30.642696Z		
 bottegantica.com	DEFERRED				2026-11-26T21:46:12.828585Z	MODERN_AND_LIVING_ARTIST_SHARE_ABOVE_THRESHOLD	
 botteghinadarte.it	ADDED		ls_01m6h2x5k1ephstxbmmpwr7ys1	pty_01m6h2x5jge65s0q0661nyn4bd	2026-11-03T20:37:32.386882Z		
-botticelliantichita.com	DEFERRED				2026-11-26T22:27:48.665312Z	PREMISES_ADDRESS_CONFLICT	
+botticelliantichita.com	ADDED		ls_01m8gzds1wexv884rsw299khwv	pty_01m8gzds1reqrvpmgkesnx7kcg	2026-11-28T11:42:39.128132Z	PREMISES_ADDRESS_CONFLICT	
 bourlot.it	ADDED		ls_01m6cd5nw5e83vb7a568akh9be	pty_01m6cd5nvse6s9g1pdxd39gkts	2026-11-03T20:36:56.167720Z		
+bricabracantiquariato.it	EXCLUDED				2026-11-27T07:16:11.497867Z	NO_INSPECTABLE_STOCK	
 brickandstone.it	ADDED	SHOPIFY	ls_01m6kf17baejdrs0bw9rt2ae4p	pty_01m6kf17ateaq8y9xfm5m0j956	2026-11-04T14:22:30.858705Z		
 brozzettiantichita.com	ADDED	ANTICOANTICO	ls_01m6k0fs9we0c977trckwn0cm6	pty_01m6k0fs9gee19b5gpj9v6qhme	2026-11-04T10:08:19.368590Z		
 brunfineart.com	ADDED	ARTLOGIC	ls_01m8czjagfe0jbhk8twbx17vjd	pty_01m8czjagdej3rja49bvr5hdwp	2026-11-26T22:28:10.412889Z	PRICE_ON_REQUEST_RECHECK	
 brunoantichita.it	DEFERRED	WORDPRESS			2026-11-02T00:20:25.010164Z		
+caglianirestauri.it	EXCLUDED				2026-11-27T07:34:27.411344Z	NO_INSPECTABLE_STOCK	
+caiati.it	ADDED		ls_01m8dywpjber7b32mmfbvg6x7y	pty_01m8dywpjae0rs5tsmq4jvny5d	2026-11-27T07:35:35.923477Z		
+calabroweb.com	EXCLUDED				2026-11-27T07:34:27.345385Z	PARKED_DOMAIN_NO_BUSINESS	
 calattini.com	DEFERRED	WOOCOMMERCE			2026-11-02T00:24:24.732777Z		
 callea.eu	EXCLUDED				2026-11-26T23:43:47.185184Z	POST_WAR_MODERN_ART	
 callegariantiquariato.it	ADDED	NEXT_JS	ls_01m6cvxhveew0r3k93v10z6dy4	pty_01m6cvxhv4ezv8atcqajcjxpnx	2026-11-03T20:37:07.274543Z		
+calligrammes.it	EXCLUDED				2026-11-27T11:56:13.561254Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 callirestauro.com	ADDED	WOOCOMMERCE	ls_01m6ha8ny6esgb31ztscjwgs03	pty_01m6ha8nxwend9yssf5drake4a	2026-11-03T18:20:43.688212Z		
 calypsoantiquariato.com	DEFERRED				2026-11-03T14:24:04.802690Z	CURRENT_FIRST_PARTY_SITE_UNREACHABLE	
+camelliniantiques.com	EXCLUDED				2026-11-27T12:54:54.342373Z	ALIAS_OF_EXISTING_SOURCE	
 caminivecchioenuovo.it	ADDED		ls_01m6kk3n7yeb7ayjkvgtsxnr2a	pty_01m6kk3n7ee1j9bms2kbqn18cg	2026-11-04T15:33:45.193788Z		
 camula.it	EXCLUDED				2026-11-26T23:43:47.250638Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 capellettiantichita.com	ADDED	WORDPRESS	ls_01m8d4382ye1st3xm48rwhsgjx	pty_01m8d4382xeaet705ngbdg6bhb	2026-11-26T23:47:18.914634Z		
+capellotti.com	EXCLUDED				2026-11-27T07:34:27.354365Z	PARKED_DOMAIN_NO_BUSINESS	
 capozziantichita.com	EXCLUDED				2026-11-03T12:55:44.389608Z	OPERATES_AUCTIONS_WITHIN_SAME_GROUP	
+capozziantichita.it	EXCLUDED				2026-11-27T07:37:38.880495Z	ALIAS_OF_EXISTING_SOURCE	
+carillonantichi.com	ADDED	WOOCOMMERCE	ls_01m8dz3kfqeb293w0bpt7rtdjw	pty_01m8dz3kfpe36956kj77536asm	2026-11-27T07:39:22.299223Z		
 carlovirgilio.it	ADDED	WORDPRESS	ls_01m8czjbqhepfr199ferrvp85c	pty_01m8czjbqge0htrcvx21zq7vjm	2026-11-26T22:28:11.321844Z	PRICE_ON_REQUEST_RECHECK	
 cartiglio.it	ADDED		ls_01m6d887fmehhtzrc7ah8273bw	pty_01m6d887fceyybvnkztac5rmr4	2026-11-03T20:37:14.751042Z		
 cartonionline.com	EXCLUDED				2026-11-26T21:36:38.197196Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+casavacanzatoscana.com	EXCLUDED				2026-11-27T07:34:27.209526Z	NOT_A_DEALER_WEBSITE	
 casavivaantiquariato.it	ADDED	WOOCOMMERCE	ls_01m8cwmf5de5ctp5w312ewt2mp	pty_01m8cwmf5cez5bqvqdnwvkfd8j	2026-11-26T21:36:54.909586Z		
 castignoli.com	DEFERRED				2026-11-04T13:18:25.694869Z		
 catanai.it	EXCLUDED				2026-11-27T00:15:12.528397Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+cavagnislacerenza.art	ADDED	ARTLOGIC	ls_01m8dz3mf8ehas76tx4mgdat4a	pty_01m8dz3mf7evkt0e34m24gvac7	2026-11-27T07:39:23.102073Z		
 cavalierenumismatica.com	EXCLUDED				2026-11-26T21:46:12.744465Z	NEW_GOODS_MIX	
 centrocommercialegamma.it	DEFERRED	WOOCOMMERCE			2026-11-02T02:34:55.236828Z		
 centromercatoantiquariato.it	ADDED	SHOPIFY	ls_01m6cbw1f1ew68ye3djk95wazk	pty_01m6cbw1egekpsx7sz0me4k0me	2026-11-02T15:17:17.729912Z		
 cesatiecesati.com	ADDED	WORDPRESS	ls_01m8czjcm4eqpad0jp064rxhfb	pty_01m8czjcm2e2yrnqwrxckgfkeg	2026-11-26T22:28:12.213375Z	PRICE_ON_REQUEST_RECHECK	
+chapitre.com	EXCLUDED				2026-11-27T07:34:27.326337Z	NEW_GOODS_RETAIL	
+chartaphilus.it	DEFERRED				2026-11-27T07:34:27.490715Z	PRIMARY_SITE_UNAVAILABLE	
 cherubinovintage.com	ADDED	WIX	ls_01m6cc0yhperztq5gqv73p64d5	pty_01m6cc0yh8e338zmjp7446d9qm	2026-11-01T20:15:15.513583Z		
+chialefineart.com	ADDED		ls_01m8dz3n88e16a25w6c6mvd75k	pty_01m8dz3n86ez9a46hgrw75c82w	2026-11-27T07:39:24.432831Z		
 chiavacci-antiques.it	ADDED		ls_01m6hgkh76e7es1bvbepy7tbcq	pty_01m6hgkh6me289cq3vxgpb71hg	2026-11-03T20:37:37.719936Z		
 cittaantiquaria.it	DEFERRED				2026-11-04T09:25:46.891472Z		
 clexidra.net	ADDED	WOOCOMMERCE	ls_01m6hajhvkef4rfd7medce16ky	pty_01m6hajhv7eycth5ddzep5mh6w	2026-11-03T18:26:07.164953Z		
@@ -226,12 +283,16 @@ collezionismoa360gradi.it	ADDED	WOOCOMMERCE	ls_01m6hjjnd3e2zrzbnmkn85h6d6	pty_01
 collezionissimo.com	DEFERRED				2026-11-27T01:13:14.200517Z	CATALOGUE_SIZE_TRAJECTORY_UNCLEAR	
 colonnelibri.it	DEFERRED	DRUPAL			2026-11-02T05:23:22.221119Z		
 colonneselibrerie.it	ADDED	WOOCOMMERCE	ls_01m6dpsd82e41br2fgnp1c65y9	pty_01m6dpsd7je9j9ef9jdpe2tbqk	2026-11-02T08:42:38.088235Z		
+comanducci.it	EXCLUDED				2026-11-27T07:34:27.302508Z	NO_INSPECTABLE_STOCK	
+comproantiquariato.com	EXCLUDED				2026-11-27T07:06:40.860709Z	NO_INSPECTABLE_STOCK	
 comproarteroma.it	EXCLUDED				2026-11-27T00:15:12.537719Z	NO_INSPECTABLE_STOCK	
 comproevendoantichitadal600al700.it	EXCLUDED				2026-11-27T00:15:12.548030Z	NO_INSPECTABLE_STOCK	
 compromobiliantichi.org	EXCLUDED				2026-11-27T00:15:12.559896Z	NO_INSPECTABLE_STOCK	
 contebiancamano.com	DEFERRED				2026-11-03T15:19:39.151228Z	EXACT_CURRENT_OPERATOR_LINK_UNCONFIRMED	
+conticaponigalleria.com	ADDED	WORDPRESS	ls_01m8dywqd3exkrp8n449vsyvrz	pty_01m8dywqd2emhvj5vd4wze99yj	2026-11-27T07:35:36.757503Z		
 copettiantiquari.com	DEFERRED				2026-11-01T21:53:34.810911Z		
 coradirarefinds.com	ADDED		ls_01m6k0g04ze5r9w2x3wvzvm6pj	pty_01m6k0g04pew2scbxmzahah6fc	2026-11-04T10:08:26.468550Z		
+corbani.it	EXCLUDED				2026-11-27T07:37:38.753001Z	NO_INSPECTABLE_STOCK	
 corderobooks.com	ADDED	DRUPAL	ls_01m6d4yf5ye7mv5d6dbyw48rfs	pty_01m6d4yf58e2e9k1db2g8jts21	2026-11-02T03:30:48.749522Z		
 cose-antiche.biz	EXCLUDED				2026-11-26T23:43:47.105020Z	NO_INSPECTABLE_STOCK	
 cosevecchielenzi.com	ADDED	WEBADOR	ls_01m6cs03xde9y92kfdf4c40xvw	pty_01m6cs03x0exx9jkn2vyhdhnx9	2026-11-03T20:37:05.388214Z		
@@ -240,10 +301,19 @@ crazyart-milano.com	ADDED	SQUARESPACE	ls_01m6cvb64yeert2av9zr0227vz	pty_01m6cvb6
 credulapostero.com	ADDED	WORDPRESS	ls_01m6h0wdreegravj6bn0rtr1aa	pty_01m6h0wdr0etd8np1e4p4x1vb6	2026-11-03T15:36:44.834645Z		
 cremonantichita.it	DEFERRED				2026-11-03T14:48:47.698326Z	CURRENT_AVAILABLE_OBJECTS_UNINSPECTABLE	
 cremonaviolinstore.com	EXCLUDED				2026-11-27T01:13:14.065757Z	NEW_GOODS_MIX	
+crippanumismatica.com	EXCLUDED				2026-11-27T07:34:27.430158Z	AUCTION_BUSINESS	
+crippanumismatica.it	EXCLUDED				2026-11-27T07:34:27.439178Z	AUCTION_BUSINESS	
+cristiani.net	EXCLUDED				2026-11-27T07:37:38.762060Z	CONTEMPORARY_ART	
 cronosbresciaitaliavintage.com	ADDED	SI2SITE	ls_01m6e24t4mevdvr7g8ssbhqkxe	pty_01m6e24t4bedj9b9tqaggrdkbz	2026-11-03T20:37:20.661722Z		
+ctsinfissi.it	EXCLUDED				2026-11-27T07:34:27.218317Z	NOT_A_DEALER_WEBSITE	
 dagantiqua.it	ADDED	ARUBA_SUPERSITE	ls_01m6csd41fe1xrggm1zavtejzq	pty_01m6csd417eegs91t2h6k6592a	2026-11-03T20:37:05.824792Z		
-dallantiquario.it	ADDED	WORDPRESS	ls_01m6h7epv2eahan2fde34gyjne	pty_01m6h7eptkesgr895kjq94gvmm	2026-11-03T17:31:34.940743Z		
+dallantiquario.it	EXCLUDED	WORDPRESS			2026-11-27T07:13:05.872813Z	NEW_GOODS_MIX	
+daltonsomare.com	ADDED	WORDPRESS	ls_01m8dywr71ecpb3g16mpym4dsj	pty_01m8dywr71ecpb3g16mgmqrkcm	2026-11-27T07:35:37.614770Z		
+danielabalzaretti.it	EXCLUDED				2026-11-27T07:37:38.770797Z	NO_INSPECTABLE_STOCK	
+danielesquaglia.it	DEFERRED				2026-11-27T07:17:40.772865Z	CONTEMPORARY_SHARE_BORDERLINE	
+darsenarte.com	DEFERRED				2026-11-27T07:34:27.512995Z	CURRENT_OWN_STOCK_UNCONFIRMED	
 darsenarte.wordpress.com	ADDED	WORDPRESS	ls_01m6dxkft0emws0an1f98w9zhn	pty_01m6dxkfshezatjvtz74w10fc3	2026-11-02T10:41:43.447878Z		
+davidsorgato.com	EXCLUDED				2026-11-27T07:37:38.789520Z	NO_INSPECTABLE_STOCK	
 deantiquislibris.it	ADDED	ALDERSOFT_EASYSTORE	ls_01m6cy8dvkeqz9rvsbmw0hmb7n	pty_01m6cy8dvae2x9attp4kq0cxh3	2026-11-03T20:37:10.776024Z		
 debbiantichita.it	ADDED	WOOCOMMERCE	ls_01m6k0ww72e2kvwfczz8brf3k9	pty_01m6k0ww6med68x4zkat5rz248	2026-11-04T10:15:27.886552Z		
 deimainella.it	DEFERRED				2026-11-03T13:32:58.515011Z	CURRENT_FIRST_PARTY_SITE_UNREACHABLE	
@@ -253,40 +323,65 @@ demunariantiquariato.com	ADDED	WOOCOMMERCE	ls_01m6cfvneqep7beg0j28sw96mg	pty_01m
 dentisrarebooks.it	ADDED	FLAZIO	ls_01m6ce0j94ex0ac4dqdp85ka83	pty_01m6ce0j8mee2s2fv2tfsg0vvk	2026-11-03T20:36:57.675157Z		
 depotsr.com	ADDED	WORDPRESS	ls_01m6cmxk8besytnxxb5bct68jt	pty_01m6cmxk7se4ssmqe2ehze3n6g	2026-11-01T22:50:42.846698Z		
 dequart.com	ADDED	WOOCOMMERCE	ls_01m6k1aqbsex7v3f7grctravmb	pty_01m6k1aqb5ee1bytj4wfzxfwf2	2026-11-04T10:23:02.368909Z		
+dhm.de	EXCLUDED				2026-11-27T07:34:27.227134Z	NOT_A_DEALER_WEBSITE	
 digart.it	ADDED		ls_01m6k1azeeej2b00kcwnvqytdr	pty_01m6k1azdyepd9pytgk6fe2mqw	2026-11-04T10:23:10.121070Z		
-dimanoinmano.it	ADDED		ls_01m6ckj96dejqv4rser57v7hge	pty_01m6ckj95vet4v6edepbtencxp	2026-11-03T20:37:02.555876Z		
+dimanoinmano.it	EXCLUDED				2026-11-27T07:13:05.571318Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 dimanoinmano.mom	EXCLUDED				2026-11-01T23:48:58.052490Z		
+disinformazione.it	EXCLUDED				2026-11-27T07:34:27.236058Z	NOT_A_DEALER_WEBSITE	
 dispensavintage.it	EXCLUDED				2026-11-26T21:36:38.342570Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 domus13.com	EXCLUDED	WOOCOMMERCE			2026-11-26T21:56:37.094124Z	NEW_GOODS_MIX	
+domusaureaantichita.it	EXCLUDED				2026-11-27T07:37:38.798431Z	NO_INSPECTABLE_STOCK	
 domusaureacatania.it	ADDED	JOOMLA	ls_01m6ceh3tjetzt8ajmg45j08wy	pty_01m6ceh3sxebasrnq9hn6et9mx	2026-11-02T15:17:18.887282Z		
 donatilibri.it	ADDED	WOOCOMMERCE	ls_01m6d90hfjegbanxztr6t07w0t	pty_01m6d90hezetdsg8g1j4qxw47k	2026-11-02T04:41:50.761509Z		
+dsidesign.it	EXCLUDED				2026-11-27T07:34:27.254842Z	NOT_A_DEALER_WEBSITE	
 edgallery.it	EXCLUDED				2026-11-26T21:36:38.446658Z	NO_INSPECTABLE_STOCK_EXHIBITION_PROGRAM_ONLY	
+edgeweb.it	EXCLUDED				2026-11-27T07:34:27.263832Z	NOT_A_DEALER_WEBSITE	
+edit16.iccu.sbn.it	EXCLUDED				2026-11-27T07:34:27.272778Z	NOT_A_DEALER_WEBSITE	
 edmondogovernaleantichita.it	DEFERRED				2026-11-01T22:46:44.706305Z		
+eff.org	EXCLUDED				2026-11-27T07:34:27.283547Z	NOT_A_DEALER_WEBSITE	
+elenasalamon.com	EXCLUDED				2026-11-27T07:34:27.401675Z	CONTEMPORARY_ART	
 elyasy.com	EXCLUDED				2026-11-26T21:36:38.272573Z	NEW_GOODS_MIX	
 emporiodellepassioni.com	ADDED	WORDPRESS	ls_01m6k251kze8cafxcyw1d23ecv	pty_01m6k251kgejsr79j8k47txea2	2026-11-04T10:37:24.748824Z		
+en.anticoponteantiquariato.com	EXCLUDED				2026-11-27T07:16:11.506529Z	ALIAS_OF_EXISTING_SOURCE	
 eneabracciali.it	EXCLUDED				2026-11-26T23:43:47.115289Z	NO_INSPECTABLE_STOCK	
 enricoceci.com	EXCLUDED				2026-11-26T21:46:12.705484Z	NO_INSPECTABLE_ITEM_LEVEL_STOCK	
 enricogallerie.com	DEFERRED				2026-11-26T21:46:12.801210Z	OPERATOR_IDENTITY_CONFLICT	
+eosarte.eu	EXCLUDED				2026-11-27T07:37:38.807292Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+epipla.it	DEFERRED				2026-11-27T07:34:27.503937Z	PRIMARY_SITE_UNAVAILABLE	
 eredijovon.com	EXCLUDED				2026-11-26T21:36:38.283662Z	NEW_GOODS_MIX	
+ethnoarte.com	ADDED	WIX	ls_01m8dz10y4e2x8crkdd06wgvfq	pty_01m8dz10y3eb69204txgz1jmmg	2026-11-27T07:37:57.760582Z		
+eurekart.it	DEFERRED				2026-11-27T11:52:38.556056Z	CURRENT_OWN_STOCK_UNCONFIRMED	
 exlibrisroma.it	ADDED		ls_01m6cy8bryevrrgcwz59zp0x2k	pty_01m6cy8brmepe9qv2wmz6wp2wc	2026-11-03T20:37:10.248026Z		
 exnovo-pn.it	EXCLUDED				2026-11-03T13:52:58.690116Z	OUT_OF_SCOPE_RECENT_SECONDHAND_FASHION	
+fabbriniarte.com	EXCLUDED				2026-11-27T07:37:38.818231Z	NO_INSPECTABLE_STOCK	
 fanedecorations.com	EXCLUDED	WOOCOMMERCE			2026-11-26T21:56:37.311895Z	NEW_GOODS_MIX	
 faustinimarcoantichita.it	DEFERRED				2026-11-01T22:03:57.673747Z		
-fecarottantichita.com	ADDED	SHOPIFY	ls_01m6cegzh0ey0vqxyc1j73jva9	pty_01m6cegzgfexp9ptgk2ateq470	2026-11-01T20:58:57.381408Z		
+fecarotta.net	EXCLUDED				2026-11-27T11:52:38.564851Z	NEW_GOODS_MIX	
+fecarottantichita.com	EXCLUDED	SHOPIFY			2026-11-27T07:13:05.508672Z	NEW_GOODS_MIX	
 fifty-fifty.it	ADDED	WORDPRESS	ls_01m6gyh9ntev9s3tvbeehwx0av	pty_01m6gyh9n9e8gabn5v0yhsnq5t	2026-11-03T14:55:42.799520Z		
 filateliafischer.it	DEFERRED				2026-11-27T01:13:14.229445Z	AUCTION_SHARE_AMBIGUOUS	
 filatelialongobardi.it	ADDED		ls_01m8d43wxaetpbemb486ne3kqm	pty_01m8d43wx7ejetmykyspwsj007	2026-11-26T23:47:40.448443Z		
 filatelianumismaticaroma.it	EXCLUDED				2026-11-27T01:13:14.001861Z	NO_INSPECTABLE_STOCK	
 fiorillorestauro.com	ADDED	WIX	ls_01m6cggy2we8sr0cd1bp201v9z	pty_01m6cggy2behasytrs42edejqt	2026-11-01T21:33:53.659766Z		en.fiorillorestauro.com
 fondantico.it	ADDED	WORDPRESS	ls_01m6gvj84eexvamkev4ea48v8a	pty_01m6gvj83ye8nbq77t5kwj4peg	2026-11-03T14:03:48.007476Z		
+francescobligatoarteantica.it	EXCLUDED				2026-11-27T07:37:38.840530Z	NO_INSPECTABLE_STOCK	
+francodellorto.com	EXCLUDED				2026-11-27T07:37:40.354185Z	NEW_GOODS_MIX	
+frascione.com	EXCLUDED				2026-11-27T07:37:38.849529Z	CONTEMPORARY_ART	
 frascionearte.com	EXCLUDED				2026-11-26T22:27:48.644814Z	CONTEMPORARY_ART	
+freakando.com	ADDED	DRUPAL	ls_01m8dy5tmyeyws0keajgrbfeta	pty_01m8dy5tmxed6v4eztez8cmjt0	2026-11-27T07:23:06.656478Z		
 fuoricatalogoartem.it	ADDED	WOOCOMMERCE	ls_01m6h6pw9ee5zr1q8pr2y605qf	pty_01m6h6pw95eehs3vrtaymdz4nh	2026-11-03T17:18:34.004772Z		
 furlanantichita.com	ADDED	WIX_STORES	ls_01m6h4q56jeq99qh90p20ewsr2	pty_01m6h4q54tejvbvz8bqhmhtgk4	2026-11-03T16:43:46.921924Z		
 galatearte.it	EXCLUDED				2026-11-27T00:15:12.578367Z	NEW_GOODS_MIX	
 galleria-ammendolea.com	ADDED	WOOCOMMERCE	ls_01m6hkgqk0ev28x0pww55653dw	pty_01m6hkgqjgebmvpmfwp796sh71	2026-11-03T21:02:24.137697Z		
+galleria-artecasa.it	EXCLUDED				2026-11-27T07:37:40.367521Z	NO_INSPECTABLE_STOCK	
+galleria-aversa.it	DEFERRED				2026-11-27T07:37:40.462289Z	PRIMARY_SITE_UNAVAILABLE	
+galleria900.it	EXCLUDED				2026-11-27T07:37:38.861510Z	NO_INSPECTABLE_STOCK	
+galleriaaccademiatorino.it	DEFERRED				2026-11-27T07:37:40.473681Z	PRIMARY_SITE_UNAVAILABLE	
+galleriabentivegna.com	DEFERRED				2026-11-27T07:37:38.908779Z	LEGAL_IDENTITY_UNPUBLISHED	
 galleriabertola.com	ADDED	DUDA	ls_01m6ea2263ean9074a2hsawcjy	pty_01m6ea225fe0xb67nvktdxbtat	2026-11-02T15:17:22.799793Z		antichitabertolalauro.com
 galleriabosi.com	EXCLUDED	WORDPRESS			2026-11-26T21:56:37.667370Z	CONTEMPORARY_ART	
 galleriacantore.it	ADDED		ls_01m6e6ydz7egmrdckvhj5j1jg8	pty_01m6e6ydyre2rshb8j9aymbht5	2026-11-03T20:37:22.793672Z		
+galleriacaretto.com	DEFERRED				2026-11-27T07:37:40.529469Z	CURRENT_OWN_STOCK_UNCONFIRMED	
 galleriacesaro.com	DEFERRED				2026-11-04T11:44:21.073282Z		
 galleriacherubin.it	ADDED	WORDPRESS	ls_01m6chzk0yemtstxzn21t1f5aq	pty_01m6chzk0gepks4c6c1n7ct7ah	2026-11-01T21:59:22.558751Z		
 galleriacortona.com	ADDED		ls_01m8cxce30ernag91y3ax1h8x9	pty_01m8cxce2zed28dc6hvaty812c	2026-11-26T21:49:59.945502Z		
@@ -294,21 +389,27 @@ galleriacosta.com	ADDED	SHOPIFY	ls_01m6e9d1vke8q9090mcvectx0m	pty_01m6e9d1tzetms
 galleriadarteanticadibattista.com	ADDED	DUDA	ls_01m6h6ejgge5zstxwkpvtgj3x6	pty_01m6h6ejg3e74bxmceet1zms5w	2026-11-03T17:14:01.925875Z		
 galleriadartesanbarnaba.it	ADDED	WORDPRESS	ls_01m6g6pc1mewfb73gnm4pp54gb	pty_01m6g6pc11eas8r51h36d4vn19	2026-11-03T07:59:03.161746Z		
 galleriadatrino.it	DEFERRED				2026-11-02T15:38:27.534330Z	CURRENT_OPERATOR_AND_RETAIL_STOCK_UNVERIFIED	
+galleriadeicoronari.com	DEFERRED				2026-11-27T11:52:38.686687Z	PRIMARY_SITE_UNAVAILABLE	
 galleriadelcaminetto.it	ADDED		ls_01m6gahnyeev08ctgs0s3s3trs	pty_01m6gahnxtett886s44b5g206e	2026-11-03T20:37:25.110859Z		www.galleriadelcaminetto.it
 galleriaenricobrunello.it	ADDED	IONOS_MYWEBSITE_NOW	ls_01m6cjys09e668rr8p2c45zrfr	pty_01m6cjyrztee2btme0e9hck080	2026-11-03T20:37:02.015573Z		
 galleriaesposito.com	EXCLUDED				2026-11-26T21:56:37.146359Z	NEW_GOODS_MIX	
 galleriagiamblanco.com	ADDED	WOOCOMMERCE	ls_01m6eax8j9eqwt7wcszjx4spj8	pty_01m6eax8htebg8kgkqwv983pnr	2026-11-02T15:17:23.837138Z		
+galleriagomiero.com	EXCLUDED				2026-11-27T07:37:40.390571Z	NO_INSPECTABLE_STOCK	
 galleriaimperiale.com	DEFERRED				2026-11-01T23:29:26.619218Z		
+gallerialestampe.com	EXCLUDED				2026-11-27T07:37:40.342755Z	NEW_GOODS_MIX	
 galleriamegna.it	DEFERRED				2026-11-26T21:46:12.810446Z	LEGAL_OPERATOR_UNPUBLISHED	
 galleriamossini.it	ADDED	WORDPRESS	ls_01m6h0415neq0aac570er0d2j5	pty_01m6h04152ek4svf8z7hhz7szz	2026-11-03T15:23:25.099925Z		
 gallerianovecento.it	ADDED	SHOPIFY	ls_01m6ckjeq7ez9s2qfzvaa9dwe3	pty_01m6ckjepme159130953n15fcq	2026-11-02T15:17:19.977260Z		galleria-novecento.myshopify.com
 galleriaorsi.com	ADDED		ls_01m6g75w6aejxta4vp9k3jkse6	pty_01m6g75w5se458xbsx4qrrfk5g	2026-11-03T20:37:23.697798Z		
+galleriaparioli.it	EXCLUDED				2026-11-27T11:52:38.573703Z	NO_INSPECTABLE_STOCK	
 galleriaparronchi.it	ADDED	WORDPRESS	ls_01m8czjdfze1tsj4vx91ynq5yv	pty_01m8czjdfyehqb20ngf4jwhmm2	2026-11-26T22:28:13.119065Z	PRICE_ON_REQUEST_RECHECK	
 galleriapirra.it	ADDED	WOOCOMMERCE	ls_01m6ec61cwerpsq9jtgm0qmmgz	pty_01m6ec61caenpaqywvrkkf1vab	2026-11-02T15:17:24.777242Z		
+galleriapoggiali.com	EXCLUDED				2026-11-27T07:37:40.331132Z	CONTEMPORARY_ART	
 galleriaprevitali.com	ADDED		ls_01m6e4vzksexn8eepr2y0c19dv	pty_01m6e4vzkeevstyxc081r822k1	2026-11-03T20:37:21.183147Z		
 galleriapuglisi.it	ADDED	WOOCOMMERCE	ls_01m6h1x4sveskryh30bafxkqge	pty_01m6h1x4sdenz8fr35r3zj3npm	2026-11-03T15:54:36.476335Z		
 galleriarobertoducci.com	ADDED	WOOCOMMERCE	ls_01m6ga01bqesyvmkfdx0hgeegv	pty_01m6ga01b9efqskam1ybrnbx7g	2026-11-03T08:56:45.957951Z		www.galleriarobertoducci.com
 galleriasarno.it	EXCLUDED				2026-11-01T22:46:44.706305Z		
+galleriasilva.com	ADDED	WOOCOMMERCE	ls_01m8dz3pjqe15r1dtvacfada5x	pty_01m8dz3pjker49wjv162zw4ec5	2026-11-27T07:39:25.575689Z		
 galleriasinigaglia.it	ADDED	WIX	ls_01m6k4k1vhe55tp3dtw596zytz	pty_01m6k4k1v1eybbqz15vsb814ar	2026-11-04T11:20:01.076676Z		
 galleriavalerioturchi.it	ADDED	WORDPRESS	ls_01m8czk050e6jrm2n3nqzcqbwp	pty_01m8czk04ye8mthkkqk7wn99c4	2026-11-26T22:28:32.150494Z	PRICE_ON_REQUEST_RECHECK	
 galleriazabert.it	DEFERRED				2026-11-03T12:51:37.087069Z	CURRENT_STOCK_AND_EXACT_OPERATOR_UNRESOLVED	
@@ -316,23 +417,32 @@ galleriazonin.it	ADDED	WORDPRESS	ls_01m6grdw5fe5radby53h3asfjh	pty_01m6grdw53e34
 gallinimusica.it	ADDED		ls_01m6d6xs0ge30bqp6jgcrzp9ea	pty_01m6d6xrzye3xrg1ftwst539a6	2026-11-03T20:37:14.330523Z		
 gallofineart.it	ADDED		ls_01m8cxbv07eq1vs5ky6qskkbys	pty_01m8cxbv06ep28tjg2hwfj884t	2026-11-26T21:49:40.676023Z		
 galloriturchi.com	DEFERRED				2026-11-03T08:47:30.000000Z		www.galloriturchi.com
+gallottagioielli.com	DEFERRED				2026-11-27T07:37:40.486095Z	PRIMARY_SITE_UNAVAILABLE	
 gascoantichita.it	ADDED	WOOCOMMERCE	ls_01m6cbw45gek8tbwt42q5f069x	pty_01m6cbw450emra8y5wd493twxe	2026-11-01T20:12:37.549688Z		
+gbusettorestauro.weebly.com	EXCLUDED				2026-11-27T07:37:40.246705Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 gelardiniaste.it	EXCLUDED				2026-11-01T20:15:03.528375Z	AUCTION_HOUSE	
+geneantichita.it	ADDED	WOOCOMMERCE	ls_01m8dy5q7rec5ta3p79k4dgg8c	pty_01m8dy5q7qe9w85dzst8gsb7ph	2026-11-27T07:23:03.266620Z		
 genovarte.it	DEFERRED				2026-11-01T23:29:26.619218Z		
 genovesiantichitarestauri.it	DEFERRED				2026-11-03T15:22:58.517243Z	CURRENT_SALE_STOCK_VS_WORK_GALLERY_UNCLEAR	
 ghilli.it	ADDED	WOOCOMMERCE	ls_01m6ccfvfyeey99mhw6a8wyp40	pty_01m6ccfvfaev5r3tm67wztspx4	2026-11-02T15:17:18.625727Z		
 giacomettiomp.com	EXCLUDED				2026-11-26T21:36:38.507331Z	NO_INSPECTABLE_STOCK_EXHIBITION_PROGRAM_ONLY	
+giamblanco.com	EXCLUDED				2026-11-27T07:37:38.870474Z	ALIAS_OF_EXISTING_SOURCE	
 gianenzosperone.com	EXCLUDED				2026-11-26T21:36:38.352307Z	CONTEMPORARY_ART	
 gianlucabocchi.com	ADDED	WORDPRESS	ls_01m8czk0y4emvb75zj6eh7zg9z	pty_01m8czk0y3eb4s5k6wsy1h0tdy	2026-11-26T22:28:32.986902Z	PRICE_ON_REQUEST_RECHECK	
 gilibert.it	ADDED	WOOCOMMERCE	ls_01m6d6xtzzee192ra40wbxws8z	pty_01m6d6xtzmejwsyry3r0ewc9cn	2026-11-02T04:05:24.895234Z		
-gioielleriapennisi.com	ADDED	SHOPIFY	ls_01m8d913dwen0a1bgp79prej7h	pty_01m8d913dvesnrpsea478zpfph	2026-11-27T01:13:31.569689Z		
+gioielleriaantica.com	EXCLUDED				2026-11-27T07:40:41.841075Z	ALIAS_OF_EXISTING_SOURCE	
+gioielleriapennisi.com	EXCLUDED	SHOPIFY			2026-11-27T12:24:06.889302Z	NEW_GOODS_MIX	
+gioielleriapennisi.it	EXCLUDED				2026-11-27T07:36:02.957046Z	ALIAS_OF_EXISTING_SOURCE	
 gioielleriavintage.com	EXCLUDED				2026-11-26T23:43:47.223110Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 gioielligradara.it	ADDED	ANTICOANTICO	ls_01m6k61dcde5frjss2j5e96jst	pty_01m6k61dc1e1z8hbch7q61824e	2026-11-04T11:45:19.443161Z		
 giorgiobarattishop.com	ADDED	SHOPIFY	ls_01m8cwme0ketnvrkkm973ebag6	pty_01m8cwme0he84bjr6b11k5r45h	2026-11-26T21:36:53.731165Z		giorgiobaratti.it;giorgiobaratti.com
 giorgiomaffei.it	DEFERRED				2026-11-02T09:28:44.767726Z		
 giustiantichita.it	DEFERRED				2026-11-04T11:36:25.470173Z		
+glas-forschung.info	DEFERRED				2026-11-27T07:37:40.495719Z	PRIMARY_SITE_UNAVAILABLE	
+glassway.org	EXCLUDED				2026-11-27T07:37:40.210131Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 globolibri.it	EXCLUDED				2026-11-03T14:31:54.082136Z	CURRENT_NEW_BOOK_RETAIL_WITHOUT_QUALIFIED_HISTORICAL_STOCK	
 gn-artgallery.com	DEFERRED				2026-11-01T20:15:03.528375Z	OWN_STOCK_UNCONFIRMED	
+gognasrl.it	ADDED	WOOCOMMERCE	ls_01m8dy5rcgesgaxzgyvrn3t7h1	pty_01m8dy5rcgesgaxzgyvmaj05d4	2026-11-27T07:23:04.664044Z		
 golcondagioielli.it	EXCLUDED				2026-11-27T01:13:14.026355Z	NEW_GOODS_MIX	
 goldfinchfinearts.com	EXCLUDED				2026-11-26T22:27:48.654820Z	NO_INSPECTABLE_STOCK	
 goldside.it	ADDED	PRESTASHOP	ls_01m8cwmhd0emxt0g82a0ymbayw	pty_01m8cwmhczem5aw73pt3vhp0bw	2026-11-26T21:36:57.160419Z		
@@ -341,24 +451,31 @@ gozzini.it	DEFERRED				2026-11-02T04:13:35.229611Z
 gracis.com	DEFERRED				2026-11-03T08:02:58.375230Z	CURRENT_ANTIQUE_STOCK_UNCONFIRMED	galleriagracis.com;www.galleriagracis.com
 grimaldilibri.it	ADDED	WOOCOMMERCE	ls_01m6d7eg9he6ftbjzfe2e5wy3z	pty_01m6d7eg91e5wtqtm818da2jb3	2026-11-02T04:14:30.976823Z		grimaldilibri.com
 grisales.it	EXCLUDED				2026-11-27T01:13:14.056445Z	NEW_GOODS_MIX	
+guidesirmione.com	EXCLUDED				2026-11-27T07:37:40.224255Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 gutenbergantiqua.it	EXCLUDED				2026-11-02T04:20:21.545970Z		
 historyantichita-trieste.it	ADDED	DUDA	ls_01m6cerjz0esgaxfqkyeq6g50b	pty_01m6cerjyjewzv4cg4hcgdkcpq	2026-11-01T21:03:06.656880Z		
 hobbylibri.com	DEFERRED				2026-11-03T15:26:16.970925Z	FULL_CURRENT_PROPRIETOR_UNCONFIRMED	
+hofmobiliendepot.at	EXCLUDED				2026-11-27T07:27:49.968817Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+ibs.it	EXCLUDED				2026-11-27T07:37:40.169260Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 il-rigattiere.net	EXCLUDED				2026-11-26T23:43:47.194952Z	AUCTION_BUSINESS	
+ilab.org	EXCLUDED				2026-11-27T07:27:34.900293Z	MULTI_MERCHANT_MARKETPLACE	
 ilbalon.it	ADDED	WOOCOMMERCE	ls_01m6e9d4dxeagbxd0621ybye8v	pty_01m6e9d4dee5hvg981t0vdz2wy	2026-11-02T15:17:22.485838Z		
 ilbellodellusato.com	DEFERRED				2026-11-01T22:53:49.269295Z		
 ilcentrale.com	ADDED	PRESTASHOP	ls_01m8d43rp6entaznypzkwmnp6s	pty_01m8d43rp5epmr4j8wmahpt0xy	2026-11-26T23:47:36.146821Z		
 ilcesello.it	EXCLUDED				2026-11-26T23:43:47.126622Z	NO_INSPECTABLE_STOCK	
 ilcirmolo.it	EXCLUDED				2026-11-26T23:43:47.213737Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 ilcollezioniereantichitaroma.it	EXCLUDED				2026-11-27T01:13:13.965598Z	NO_INSPECTABLE_STOCK	
+ilcollezionistalucca.com	EXCLUDED				2026-11-27T07:06:40.897714Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 ilducaorologi.it	EXCLUDED				2026-11-27T01:13:14.090634Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 ilmercantediognicosa.it	EXCLUDED				2026-11-27T00:15:12.587998Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 ilmercanteinfiera.eu	ADDED	WOOCOMMERCE	ls_01m6h6x7kke95946k0hjny40rn	pty_01m6h6x7k3esta4w5hrdg6m47x	2026-11-03T17:22:02.764080Z		
 ilmobileclassicoitaliano.it	EXCLUDED				2026-11-26T21:36:38.206407Z	NEW_GOODS_MIX	
+ilsole24ore.com	EXCLUDED				2026-11-27T07:37:40.188546Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 iltarloinbottega.com	EXCLUDED				2026-11-26T23:43:47.137277Z	NO_INSPECTABLE_STOCK	
 iltempochefu.it	ADDED	WORDPRESS	ls_01m6cnk21wegzbe1cwv85p9fmg	pty_01m6cnk21ee4msafvvmyryep6h	2026-11-01T23:02:25.976470Z		
 inchiostrovivo.it	ADDED	PRESTASHOP	ls_01m8d43ss8egs89r3veqxqkw9a	pty_01m8d43ss7e7rt088trtpdm0ba	2026-11-26T23:47:37.400844Z		
 incisioniantiche.com	DEFERRED				2026-11-26T21:36:38.629558Z	CATALOGUE_ON_BLOCKED_OTHER_DOMAIN	
+independent.academia.edu	EXCLUDED				2026-11-27T07:37:40.285286Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 ingrocasa.it	EXCLUDED				2026-11-26T21:36:38.216992Z	NEW_GOODS_MIX	
 iolibrocarmine.com	EXCLUDED				2026-11-27T00:15:12.597338Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 isignorideltempo.com	EXCLUDED				2026-11-27T01:13:14.128685Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
@@ -370,43 +487,56 @@ kazuma.it	EXCLUDED				2026-11-26T23:43:47.262945Z	OUTSIDE_SPECIALIST_ANTIQUES_SC
 kinskygallery.com	ADDED	WOOCOMMERCE	ls_01m6k6mhb9ekvrx5gj6zhjt188	pty_01m6k6mhasevpb8az12x76r20h	2026-11-04T11:55:46.816913Z		
 la-pendulerie.com	ADDED		ls_01m6k7pv1seg78by4dnf3345ym	pty_01m6k7pv1gehsb223r6j82w4e6	2026-11-04T12:14:30.146941Z		
 labifora.it	ADDED	WOOCOMMERCE	ls_01m6gsep2bej5bffyh6tn92m6h	pty_01m6gsep1we7a95t6mascbp9bd	2026-11-03T13:26:54.644559Z		
+laboratoriocagliani.com	EXCLUDED				2026-11-27T07:34:27.420813Z	NO_INSPECTABLE_STOCK	
 laboratoriolamole.com	ADDED	WORDPRESS	ls_01m6ce0gc9e8y9941jpypmzjqz	pty_01m6ce0gbge6krhq6jh8d2khhz	2026-11-01T20:49:57.624715Z		
 labottegadellusatoct.it	DEFERRED				2026-11-01T22:53:49.269295Z		
 labottegadelmobileparma.it	ADDED	PRESTASHOP	ls_01m6h1g8d8eezax9q1eevaza6t	pty_01m6h1g8cnery8bdmwt0ev5fcc	2026-11-03T15:47:34.967159Z		
 labottegadifiorenza.com	EXCLUDED				2026-11-27T01:13:14.081165Z	NEW_GOODS_RETAIL	
 laboutiqueartigiana.com	EXCLUDED				2026-11-26T23:43:47.281211Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+laboutiquedellaceramicantica.com	EXCLUDED				2026-11-27T07:35:37.254742Z	NO_INSPECTABLE_STOCK	
 lacartabianca.it	DEFERRED				2026-11-02T04:58:39.556356Z		
-lacasadellorologio.it	DEFERRED				2026-11-27T01:13:14.210976Z	PREMISES_ADDRESS_CONFLICT	
+lacasadelcollezionista.it	ADDED		ls_01m8edz8f1ejdsspfe90h68scd	pty_01m8edz8f0eqvseyfvbmagn51n	2026-11-27T11:59:08.613652Z		
+lacasadellorologio.it	EXCLUDED				2026-11-28T11:42:15.963454Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 lacongrega.com	ADDED	WORDPRESS	ls_01m6gy630cea8ra5whdm4yjz2f	pty_01m6gy62zyecprdk3ajdyqd080	2026-11-03T14:49:35.638828Z		antichita-mobili-brescia.com
+lacortedeltarlovintage.com	EXCLUDED				2026-11-27T07:20:51.617430Z	NEW_GOODS_MIX	
 lafenicelibriantichi.com	ADDED		ls_01m6h500mnevxv9w3aexqffkjn	pty_01m6h500m1e72r19k0w6fe28qd	2026-11-03T20:37:33.932830Z		
 lagalleriadeltempo.it	DEFERRED				2026-11-03T13:16:56.482916Z	TEMPLATE_CATALOGUE_CURRENT_STOCK_UNCONFIRMED	
 lagallerya.it	ADDED	WOOCOMMERCE	ls_01m6k7pk14ej8stymnee38fre6	pty_01m6k7pk0kemmvje60vbpn345y	2026-11-04T12:14:22.036729Z		
-lamobille.it	ADDED	WOOCOMMERCE	ls_01m6csqct5esqtjmjezyfke5qr	pty_01m6csqcshe8psyxcg9x8s6tra	2026-11-02T00:14:41.930863Z		
+lagorataormina.com	EXCLUDED				2026-11-27T11:52:38.582702Z	NEW_GOODS_MIX	
+lalibrairie.com	EXCLUDED				2026-11-27T07:34:27.317406Z	NEW_GOODS_RETAIL	
+lamobille.it	EXCLUDED	WOOCOMMERCE			2026-11-27T07:13:05.630718Z	NEW_GOODS_MIX	
+lanfredi.it	EXCLUDED				2026-11-27T07:28:41.906977Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 lantica.it	ADDED	WORDPRESS	ls_01m6k72ndkecs9xt3pfs8nfksp	pty_01m6k72nd4eyjr7dvt1gh8pkhz	2026-11-04T12:03:29.887222Z		
 lantiquasi.it	ADDED		ls_01m6gqerqne7086kv9wgpa3g4r	pty_01m6gqerq5e42twhpp9fewd07e	2026-11-03T20:37:25.595223Z		
 lapinacoteca.it	ADDED	WORDPRESS	ls_01m8czk1rxeazvgvynrgft52sj	pty_01m8czk1rve228n91k9sp545be	2026-11-26T22:28:33.955604Z	PRICE_ON_REQUEST_RECHECK	
 laprimularossa.it	ADDED	SHOPIFY	ls_01m6cppyd6e609ym36peyskk82	pty_01m6cppycmex3scezfv0gar0jx	2026-11-01T23:22:01.961450Z		laprimularossaantiquariato.myshopify.com
-lapuntasecca.it	DEFERRED				2026-11-27T01:13:14.238551Z	OPERATOR_AND_ADDRESS_UNPUBLISHED	
+lapuntasecca.it	EXCLUDED				2026-11-28T11:42:15.983179Z	ALIAS_OF_EXISTING_SOURCE	
+lapuntaseccastampeantiche.com	ADDED	WOOCOMMERCE	ls_01m8gzdr24eaxt85xb9mvybc2n	pty_01m8gzdr22efbs8y794n53z70e	2026-11-28T11:42:37.922253Z		
 laquila.kece.it	DEFERRED				2026-11-03T14:24:04.802690Z	LOCAL_OPERATOR_AND_RETAIL_RESPONSIBILITY_UNCONFIRMED	
 laurarocca.com	DEFERRED				2026-11-02T13:46:28.961432Z	CURRENT_NATIVE_SOURCE_OPERATOR_AND_STOCK_UNVERIFIED	
 leardiniluperio.com	ADDED	WOOCOMMERCE	ls_01m6k8vw7kehtbf9bn8nv2591t	pty_01m6k8vw6tewc8h7j08tnjje4b	2026-11-04T12:34:43.861956Z		
 lecoseantiche.weebly.com	DEFERRED				2026-11-03T14:24:04.802690Z	EXACT_OPERATOR_AND_CURRENT_STOCK_UNCONFIRMED	
 lecuriositadelpassatoboutique.it	ADDED	PAGINESI_CMS	ls_01m6h7ergzeyvb1fmq2weksbas	pty_01m6h7erghefbrh1722t2jyc5a	2026-11-03T20:37:36.690820Z		
+legioiedifunaro.com	ADDED	SHOPIFY	ls_01m8dz8cw6e8kt0ss55zveh4mb	pty_01m8dz8cw5earvvc0h29jj4tgv	2026-11-27T07:41:59.151613Z		
 lemuseonline.com	ADDED	WOOCOMMERCE	ls_01m8d917cmetd9h5k6tx4frbc9	pty_01m8d917cje18va68bpr6pya09	2026-11-27T01:13:35.612361Z		
 lentiniantichita.com	ADDED		ls_01m6ec63bmekebhq3b2d3wrexk	pty_01m6ec63b2e2c8qxwgwjrjj1kr	2026-11-03T20:37:23.228040Z		
 leonecei.com	EXCLUDED				2026-11-26T23:43:47.059786Z	NEW_GOODS_MIX	
 leonidegianluca.com	ADDED		ls_01m6h68n1me2htb9nxpmatfk60	pty_01m6h68n12enfaw9f7jh315myq	2026-11-03T20:37:35.483935Z		
 lesgaleriesduluxembourg.com	ADDED		ls_01m6k8w4v7ee7tnst1d8xf4nx4	pty_01m6k8w4tmemssa3jvkkqgwtjs	2026-11-04T12:34:52.699683Z		
 letteraturatattile.it	ADDED	WORDPRESS	ls_01m6dbr2kgec5rgdekve9qyny6	pty_01m6dbr2k4exf9jdcc6zjk7xqj	2026-11-02T05:29:38.487057Z		
+libertyartnouveau.com	DEFERRED				2026-11-27T07:40:41.818825Z	CURRENT_ACTIVITY_UNCONFIRMED	
 libram.net	ADDED		ls_01m6cxtmt5eyhbz41vh3q0jrec	pty_01m6cxtmsrecybqd5b079cs8m3	2026-11-03T20:37:09.628209Z		
 libreria-menabo.it	ADDED		ls_01m6dm60p8e7abj8js7s5b54zp	pty_01m6dm60nkezztymrzjx38qs6z	2026-11-03T20:37:17.974510Z		
 libreriaantiquariacoenobium.it	ADDED	WOOCOMMERCE	ls_01m6cnjxnseeg84hbj4adcgfzm	pty_01m6cnjxncetmscw8yjr1pkyyy	2026-11-01T23:02:21.486752Z		
 libreriaantiquariapiemontese.it	ADDED	WOOCOMMERCE	ls_01m6cxtjj5e009y7bj1kzwx9xe	pty_01m6cxtjhje4w925ffcfvb0dmm	2026-11-02T01:26:20.861318Z		
+libreriaantiquariazalielia.it	EXCLUDED				2026-11-27T11:52:38.592411Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 libreriabazzanistampeantiche.com	ADDED	WOOCOMMERCE	ls_01m6d6knwpe7srw4746ges0bay	pty_01m6d6knw8e9xss448m0d0b9n8	2026-11-02T03:59:52.106836Z		
+libreriaborromini.com	ADDED	WOOCOMMERCE	ls_01m8dz8dmee3jbhkm2y27jzhmr	pty_01m8dz8dmdem3925nt9wzg501f	2026-11-27T07:41:59.946898Z		
 libreriacanesi.it	ADDED	WOOCOMMERCE	ls_01m6gx6mq5er7s3x8emqds8shd	pty_01m6gx6mpqes9sg22r8e5mpaa7	2026-11-03T14:32:24.647696Z		
 libreriacesaretti.com	DEFERRED	DUDA			2026-11-02T01:16:31.530126Z		
 libreriachille-trieste.com	DEFERRED				2026-11-01T21:07:29.448696Z		
 libreriadallai.it	ADDED	ALDERSOFT_EASYSTORE	ls_01m6cd5r67ek28rk6sbw9fhh3q	pty_01m6cd5r5veeqtkceqbk17v0t3	2026-11-03T20:36:56.650130Z		
+libreriadelnovecento.it	EXCLUDED				2026-11-27T07:06:40.906714Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 libreriadelsalento.it	ADDED	FLAZIO	ls_01m6cvb8eaerxsq6xjyd4sb97z	pty_01m6cvb8dwe3t903wzgq5kadqg	2026-11-03T20:37:06.837248Z		
 libreriadifrusaglia.it	ADDED	WOOCOMMERCE	ls_01m6dkp9cxe14bv66grbrq7nsj	pty_01m6dkp9ceeqmbsbfbrk7nkn7f	2026-11-02T07:48:29.121732Z		
 libreriadocet.it	ADDED	DUDA	ls_01m6gazdf7ek6rc0spfv9zbs25	pty_01m6gazdevena9nk675xe1s32b	2026-11-03T09:13:53.659258Z		www.libreriadocet.it
@@ -417,6 +547,7 @@ libreriagalleriademetra.it	ADDED		ls_01m8czk2q6ejabez7vmeq4mdn3	pty_01m8czk2q5ed
 libreriagovi.com	ADDED	TYPO3	ls_01m6d3mqrseassz3eg1v6c2za4	pty_01m6d3mqr7enr9nkta0jhqx6ac	2026-11-02T03:08:01.365188Z		
 libreriagrandangolo.it	ADDED	VIRTUEMART	ls_01m6gv0jfwenwbvy7dhf2vzkc6	pty_01m6gv0jf9ex0tsk9yatjpjdsp	2026-11-03T13:54:09.526213Z		
 libreriaitalica.it	ADDED		ls_01m6cx9ejze4yv4egyr6e6tma9	pty_01m6cx9ejgeynbk2cgcefdspfj	2026-11-03T20:37:09.145379Z		
+librerialafenice.blogspot.it	EXCLUDED				2026-11-27T07:37:40.441619Z	ALIAS_OF_EXISTING_SOURCE	
 librerialafenice.it	ADDED		ls_01m6dbdeenexhrg83wd9n0e9rc	pty_01m6dbdee9ep8s14a4fkh4mgjh	2026-11-03T20:37:15.258065Z		
 librerialdrovandi.it	EXCLUDED				2026-11-26T21:56:37.106150Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 librerialuigiportinaio.com	DEFERRED				2026-11-03T14:35:18.599717Z	CURRENT_INDIVIDUAL_HISTORICAL_STOCK_UNINSPECTABLE	
@@ -424,6 +555,7 @@ libreriamalavasi.it	ADDED	VIRTUEMART	ls_01m6d2d0a1etj8208n2e44zz14	pty_01m6d2d09
 libreriamarini.it	EXCLUDED	TYPO3			2026-11-26T21:56:37.131715Z	CONTEMPORARY_ART	
 libreriamediolanum.com	ADDED	WORDPRESS	ls_01m6czkvjte1yvf695s24nx17b	pty_01m6czkvj9e9cadgc0xhwdvdsc	2026-11-02T01:57:37.222611Z		
 libreriantiquaria.com	ADDED	WOOCOMMERCE	ls_01m6cmpybbe2ds0taa61zq0ym2	pty_01m6cmpyavef7vgnbd950v1b00	2026-11-01T22:47:04.765116Z		
+librerianuovaatlantide.it	EXCLUDED				2026-11-27T07:20:51.641806Z	MARKETPLACE_ONLY_STOCK	
 libreriapalatina.it	EXCLUDED				2026-11-02T02:44:29.148448Z		
 libreriapalatinaeditrice.it	ADDED	WEEBLY	ls_01m6h1g6k7ej98k0tv7k30vc71	pty_01m6h1g6jkepxbzh0e39kw4v37	2026-11-03T20:37:31.444483Z		
 libreriaperini.com	ADDED		ls_01m6dc4pp5efj8faaxx888dcn9	pty_01m6dc4pnpe9ta2hj1213tcbc8	2026-11-03T20:37:15.677682Z		
@@ -435,9 +567,12 @@ libreriaprandi.it	ADDED	WORDPRESS	ls_01m6d3mtb4e0a9gckh48erdbyg	pty_01m6d3mtahe3
 libreriasacchi.com	DEFERRED				2026-11-02T07:22:36.187805Z		
 libreriascriptorium.it	ADDED	WOOCOMMERCE	ls_01m6df754tesg9dym917p67wht	pty_01m6df7548e5dabc5n2jnqfrp4	2026-11-02T06:30:19.010046Z		
 libriantichionline.com	ADDED	TYPO3	ls_01m6d6bb60e299j6gd6ptz03ss	pty_01m6d6bb59e4rsxn5hk9tz9wf9	2026-11-02T03:55:19.223421Z		
+libriantichixodo.com	DEFERRED				2026-11-27T11:52:38.667159Z	PRIMARY_SITE_UNAVAILABLE	
 libriantichixodo.it	ADDED	DUDA	ls_01m6dtfm68erh9v6hheg2vem1k	pty_01m6dtfm5qepjvh252sjtg2z83	2026-11-02T09:47:11.201214Z		
 librietalia.it	EXCLUDED	PRESTASHOP			2026-11-26T21:56:36.915453Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+libriintrovabili.it	EXCLUDED				2026-11-27T07:37:40.414617Z	ALIAS_OF_EXISTING_SOURCE	
 librinecessari.it	DEFERRED				2026-11-02T01:44:05.635858Z		
+librinews.it	EXCLUDED				2026-11-27T07:37:40.234859Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 librirarieantichi.it	ADDED	WOOCOMMERCE	ls_01m6dnh78zef18qakczz5qbkc8	pty_01m6dnh78fe85v1622aeb8y2y6	2026-11-02T08:20:40.250149Z		
 libriseab.it	ADDED	WOOCOMMERCE	ls_01m6cfvgafejyahb0322k840py	pty_01m6cfvg9tescrj2ndvbzvyazd	2026-11-01T21:22:11.567632Z		
 librisenzadata.it	ADDED	WORDPRESS	ls_01m6dmvk0me7pa45q09xj5xaap	pty_01m6dmvk01e7nrr378tfaz7208	2026-11-02T08:08:50.873514Z		
@@ -445,16 +580,29 @@ libriusatisonnino.it	DEFERRED				2026-11-03T17:59:07.923989Z	CURRENT_HISTORICAL_
 libsoave.com	ADDED		ls_01m6dv4gr2excbty7wbzf6n53e	pty_01m6dv4gqne2r91e5asqgmmkfd	2026-11-03T20:37:20.176574Z		
 liliantappeti.it	EXCLUDED				2026-11-26T21:36:38.261542Z	NEW_GOODS_MIX	
 limantiqua.com	ADDED		ls_01m6dmvmwbeqy94vnnm9p238sq	pty_01m6dmvmvwetgtd8s8d9anx20t	2026-11-03T20:37:18.495396Z		limantiqua.eu;limantiqua.it
+lineadacqua.com	EXCLUDED				2026-11-27T11:52:38.705943Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 lineadacqua.it	ADDED	WEBFLOW	ls_01m6dkp7ffe8gad796wacb78bw	pty_01m6dkp7eveysstxgp5ra2m5dx	2026-11-02T07:48:26.716818Z		it.lineadacqua.it
+livre-rare-book.com	EXCLUDED				2026-11-27T07:27:34.910824Z	MULTI_MERCHANT_MARKETPLACE	
+lombardopartnersantiques.it	DEFERRED				2026-11-27T07:37:40.505444Z	PRIMARY_SITE_UNAVAILABLE	
 longariartemilano.com	ADDED	WORDPRESS	ls_01m8czk3qteravzymmf84gxy9e	pty_01m8czk3qne8nrpbt4tj2dzzvh	2026-11-26T22:28:35.883915Z	PRICE_ON_REQUEST_RECHECK	
 loppis.it	DEFERRED				2026-11-03T15:36:02.239323Z	EXACT_CURRENT_NATIVE_OPERATOR_LINK_UNCONFIRMED	
 lottocentospoleto.it	ADDED	WOOCOMMERCE	ls_01m6ha8r5se5tawzxamsr435pv	pty_01m6ha8r5hed79zrp2a6nk3bq4	2026-11-03T18:20:46.145289Z		
 lucaburzio.com	DEFERRED				2026-11-26T22:07:58.675386Z	PRICE_ON_REQUEST_RECHECK	
+lucafiorentino.com	EXCLUDED				2026-11-27T07:35:37.264712Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+lucasaste.it	EXCLUDED				2026-11-27T07:37:40.308121Z	AUCTION_BUSINESS	
+luciomorini.it	ADDED	WORDPRESS	ls_01m8dz0zwde8f8qxcwae5emcgm	pty_01m8dz0zwceap87ene0j5keza3	2026-11-27T07:37:56.765578Z		
 lvsantique.it	ADDED	SHOPIFY	ls_01m6cjjtgxe66a7wt5j3jza1v2	pty_01m6cjjtgbedfrm2xqvmcxg1ew	2026-11-01T22:09:52.611012Z		
 magnanet.it	DEFERRED	JOOMLA			2026-11-02T09:28:44.767726Z		
 magnoliaarte.com	EXCLUDED				2026-11-04T12:45:18.018112Z		
+mak.at	EXCLUDED				2026-11-27T07:37:40.256764Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+malomi.art	ADDED		ls_01m8dz8edte3s9wvm1sgfz8fsv	pty_01m8dz8edse0mb56m2jyr7b13g	2026-11-27T07:42:00.905325Z		
+mam.org	EXCLUDED				2026-11-27T07:37:40.265363Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 maniavintage.it	EXCLUDED				2026-11-27T01:13:14.138843Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
-margheriantichita.com	ADDED	WORDPRESS	ls_01m6cw5nwjefkaedz02zwxfq4g	pty_01m6cw5nw2efmbdy0wx8txzsmh	2026-11-02T00:57:27.501600Z		margheriantichita.it
+marcotarga.com	EXCLUDED				2026-11-27T07:35:37.290605Z	NO_INSPECTABLE_STOCK	
+marelibri.com	EXCLUDED				2026-11-27T07:27:34.920387Z	MULTI_MERCHANT_MARKETPLACE	
+maremagnum.com	DEFERRED				2026-11-27T07:37:40.515628Z	PRIMARY_SITE_UNAVAILABLE	
+marenziantiquariato.it	EXCLUDED				2026-11-27T11:52:38.602817Z	NO_INSPECTABLE_STOCK	
+margheriantichita.com	EXCLUDED	WORDPRESS			2026-11-27T07:13:05.650125Z	NEW_GOODS_MIX	margheriantichita.it
 marri.it	ADDED	WIX_STORES	ls_01m6h45gcrezgs06q1fcs6s5aj	pty_01m6h45gcaevcr3801ev0smzh7	2026-11-03T16:34:08.140163Z		
 marziocinelli.it	ADDED	WOOCOMMERCE	ls_01m6k9vqzdeq7se8pvydfscbt5	pty_01m6k9vqyme319vkr2qd7vmrym	2026-11-04T12:52:08.337691Z		
 masperolibri.com	ADDED		ls_01m6d6kr6deyw9n494nf5k0p8c	pty_01m6d6kr60ef4r2xxvc12fjn4h	2026-11-03T20:37:13.877406Z		
@@ -463,7 +611,7 @@ matteocrespi.eu	ADDED	WORDPRESS	ls_01m6d885xye6z8dpg5m6nsh8za	pty_01m6d885xne3rb
 matteolampertico.it	EXCLUDED				2026-11-26T21:36:38.361392Z	CONTEMPORARY_ART	
 maurizionobile.com	ADDED	ARTLOGIC	ls_01m8czk4k4e06v9e6q6dnt7t7j	pty_01m8czk4k3eb9swskqkrjwdjmv	2026-11-26T22:28:36.779118Z	PRICE_ON_REQUEST_RECHECK	
 mazzitelliantichita.it	ADDED	WORDPRESS	ls_01m6gqp6ktex08trevkfm3wgjp	pty_01m6gqp6k7e14rxhzqknpt50ea	2026-11-03T12:56:03.225849Z		
-mdaantiques.com	DEFERRED				2026-11-27T00:15:35.049764Z	OPERATOR_ADDRESS_UNPUBLISHED	
+mdaantiques.com	DEFERRED				2026-11-28T11:42:15.942877Z	NEW_GOODS_SHARE_AMBIGUOUS	
 mdpfinearts.com	ADDED	ARTLOGIC	ls_01m8czk6bse3c8xs1seayf97j2	pty_01m8czk6brettatn2xwb675a8d	2026-11-26T22:28:38.665560Z		
 mearinifineart.com	DEFERRED				2026-11-03T14:21:03.814760Z	LEGAL_IDENTITY_AND_ADDRESS_CONTRADICTIONS	
 medagliemonete.it	DEFERRED				2026-11-26T21:36:38.654845Z	AUCTION_SHARE_AMBIGUOUS	
@@ -475,41 +623,63 @@ mercalandia.it	ADDED	WOOCOMMERCE	ls_01m6gwkbhaegkb4ma2ryrndbx0	pty_01m6gwkbgpe7c
 mercand.it	EXCLUDED				2026-11-27T00:15:12.626166Z	NO_INSPECTABLE_STOCK	
 mercandstore.com	ADDED	SHOPIFY	ls_01m6cbvyhceev9hskrnahe67hn	pty_01m6cbvygresntq7hpyrtpe10b	2026-11-01T20:12:32.174439Z		
 mercatino-antiquariato.com	ADDED	WOOCOMMERCE	ls_01m6d0mhkyefk9gepsmtfn0k20	pty_01m6d0mhkherargqmanehzyht0	2026-11-02T02:15:28.819779Z		
+mercatinodelgioiello.it	EXCLUDED				2026-11-27T07:06:40.934095Z	NEW_GOODS_MIX	
 mercatodellepulcisassari.com	DEFERRED				2026-11-03T13:37:49.039714Z	CURRENT_SITE_INTEGRITY_CONCERNS	
+metmuseum.org	EXCLUDED				2026-11-27T07:37:40.274301Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 mgantichitabergamo.com	DEFERRED				2026-11-03T15:04:08.853639Z	CURRENT_STOCK_ASSET_INSPECTION_UNAVAILABLE	
 milaneantiques.com	ADDED	ANTICOANTICO	ls_01m6kaa5bxem585gg3d7kdg3yq	pty_01m6kaa5b9e308vsp0zsxzn5kw	2026-11-04T13:00:01.214707Z		
 milaniantichita.it	ADDED	WORDPRESS	ls_01m6kaafn0e659epgvfreqhvmt	pty_01m6kaafmcervrzts259b93hyc	2026-11-04T13:00:11.190065Z		milaniantichita.com
+militariainroma.com	ADDED	WOOCOMMERCE	ls_01m8edzak2evebm7qdw6j8cxsg	pty_01m8edzak0eek8fq6j5ytwqd6f	2026-11-27T11:59:10.870313Z		
 militariaitalia.com	ADDED	WOOCOMMERCE	ls_01m8cxcjvaegttg6srfh5vtjhg	pty_01m8cxcjv9ektt7vb7z0rztqse	2026-11-26T21:50:05.185859Z		
+militariaroma.it	DEFERRED				2026-11-27T07:37:26.962151Z	PRIMARY_SITE_UNAVAILABLE	
 mirabilia.gallery	ADDED	WOOCOMMERCE	ls_01m6eaxabxef0v5ts20jgmt4d5	pty_01m6eaxabhe898v9kkqqygzz98	2026-11-02T15:17:24.309356Z		
 mircocattai.com	ADDED	WORDPRESS	ls_01m8czk5ffeambpe96kmk7f1wx	pty_01m8czk5fdejv84h45yh9bzhz9	2026-11-26T22:28:37.667113Z	PRICE_ON_REQUEST_RECHECK	
 miriamdipentafinearts.com	EXCLUDED				2026-11-26T22:28:42.820751Z	ALIAS_OF_EXISTING_SOURCE	
+mobiliartdeco.it	EXCLUDED				2026-11-27T12:54:54.327058Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+mobilicaputo.it	DEFERRED				2026-11-27T11:52:38.677128Z	PRIMARY_SITE_UNAVAILABLE	
 mobilidellanonna.com	EXCLUDED				2026-11-26T21:36:38.331040Z	NEW_GOODS_MIX	
 mobilidelpassato.com	ADDED	WOOCOMMERCE	ls_01m6g570sce7x8ey421c5b49aj	pty_01m6g570rse87sn24xmxwjafdk	2026-11-03T07:39:51.216310Z		
 mobiliduchi.it	ADDED	WOOCOMMERCE	ls_01m6hb3ekbeddbv5wrvmzg6w3m	pty_01m6hb3ek4e74sy1n9hty1njnr	2026-11-03T18:35:20.226211Z		mobiliduchi.com
-mobilimerlin.com	ADDED		ls_01m6cj8kyyetqt7hsjc8kpvz2h	pty_01m6cj8kyderg89rxqg477cdgm	2026-11-03T20:37:01.513470Z		mobilimerlinshop.com
+mobilimerlin.com	EXCLUDED				2026-11-27T07:13:05.562492Z	NEW_GOODS_MIX	mobilimerlinshop.com
 mobilisisi.com	ADDED	WOOCOMMERCE	ls_01m6gr2h2netq8bk5ttn4j9nwr	pty_01m6gr2h23e9gr51pk42h03jm8	2026-11-03T13:02:47.622978Z		
+moebelmuseumwien.at	EXCLUDED				2026-11-27T07:27:35.053438Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+mollaian.it	EXCLUDED				2026-11-27T07:40:41.857882Z	ALIAS_OF_EXISTING_SOURCE	
+mollaianrugs.com	ADDED	WOOCOMMERCE	ls_01m8dz8fbgekkt5aj34b6fw2zd	pty_01m8dz8fbfejtry652brf71vbw	2026-11-27T07:42:01.907687Z		
 mondoanticomessina.it	DEFERRED				2026-11-03T20:44:58.979531Z	UNVERIFIED_LEGAL_OPERATOR	
 moneteraredacollezione.it	ADDED	WOOCOMMERCE	ls_01m8d916f3eecrcxx6c2jt5arh	pty_01m8d916eye5ws5gg94chwht6r	2026-11-27T01:13:34.671166Z		
+morandell.it	EXCLUDED				2026-11-27T07:35:37.303429Z	CONTEMPORARY_ART	
 moronirenzo.it	DEFERRED				2026-11-26T21:46:12.819548Z	LEGAL_OPERATOR_UNPUBLISHED	
 mpreziosi.it	EXCLUDED				2026-11-27T01:13:14.118809Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 mrantichita.com	ADDED	ANTICOANTICO	ls_01m6kaqwnwe2vts1da360chzq7	pty_01m6kaqwn9e4qtzfyv5w9gwnh3	2026-11-04T13:07:30.485832Z		
 mtgallery.it	ADDED	WOOCOMMERCE	ls_01m6kar5e2ezt9a9f4w8zv1ajf	pty_01m6kar5deeewtfmnz7c5xvt6f	2026-11-04T13:07:39.420807Z		
+muroditessa.com	EXCLUDED				2026-11-27T11:56:13.549514Z	NEW_GOODS_MIX	
+museifriuliveneziagiulia.it	DEFERRED				2026-11-27T07:37:26.970932Z	PRIMARY_SITE_UNAVAILABLE	
+museomilitare.it	EXCLUDED				2026-11-27T11:56:13.465713Z	NO_INSPECTABLE_STOCK	
+musettimobiliantichi.it	EXCLUDED				2026-11-27T11:52:38.611622Z	MARKETPLACE_ONLY_STOCK	
 mvtirelliantiquario.it	ADDED	IONOS_MYWEBSITE	ls_01m6h0gvz6e2nr5namskvbq8fm	pty_01m6h0gvyvemq8jfqk6g7whg00	2026-11-03T15:30:25.659415Z		
-mybuildingarts.com	ADDED	WOOCOMMERCE	ls_01m6k01bgwevj8d2z92jdrcxg1	pty_01m6k01bg6e25trkryss3dd8pw	2026-11-04T10:00:26.233823Z		
+mybuildingarts.com	EXCLUDED	WOOCOMMERCE			2026-11-27T07:13:05.910764Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 myitalianbazaar.com	EXCLUDED				2026-11-27T01:13:14.149208Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 n7antiquariato.it	ADDED		ls_01m6cbw6pcea585pr8b6sf4br8	pty_01m6cbw6nte14b0d2q4xfc1far	2026-11-03T20:36:54.702702Z		
 naintrading.it	EXCLUDED				2026-11-26T21:36:38.294805Z	NEW_GOODS_MIX	
 nerdzonemilano.com	EXCLUDED				2026-11-26T23:43:47.272125Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 nientedinuovo.it	DEFERRED	WOOCOMMERCE			2026-11-02T02:22:53.309122Z		
 nikearteantica.it	ADDED	WOOCOMMERCE	ls_01m6kq2zh9evb81v3xrsb72vt5	pty_01m6kq2zgjepz9ycz8qs9kzk7q	2026-11-04T16:43:16.705700Z		
+nilufar.com	EXCLUDED				2026-11-27T07:37:26.811195Z	NEW_GOODS_MIX	
 nostalgiantiquariato.com	ADDED	WORDPRESS	ls_01m6gr2k7bec5t7jqjgjekfjw0	pty_01m6gr2k6yefgtbrx0mjrvvesh	2026-11-03T13:02:49.365614Z		
 novarinofineart.it	ADDED	WOOCOMMERCE	ls_01m6g64dmve6zv0qbn9egx4sjb	pty_01m6g64dm9ev7v36kwk85hz2an	2026-11-03T12:47:41.020623Z		
 novecentocatania.it	DEFERRED				2026-11-27T00:15:12.733110Z	PRIMARY_SITE_UNAVAILABLE	
+nowarc.com	EXCLUDED				2026-11-27T11:52:38.620668Z	MULTI_MERCHANT_MARKETPLACE	
 numisleo.it	EXCLUDED				2026-11-26T21:46:12.643324Z	NEW_GOODS_MIX	
 numismaticafelsinea.it	EXCLUDED				2026-11-26T21:46:12.725734Z	NEW_GOODS_MIX	
+numismaticamemoli.it	EXCLUDED				2026-11-27T07:37:26.855495Z	NO_INSPECTABLE_STOCK	
+numismaticapicena.com	EXCLUDED				2026-11-27T11:56:13.488583Z	AUCTION_BUSINESS	
 numismaticaranieri.it	EXCLUDED				2026-11-27T00:15:12.760168Z	NEW_GOODS_MIX	
+numismaticaraponi.com	EXCLUDED				2026-11-27T11:56:13.501514Z	NEW_GOODS_MIX	
+numismaticarinaldi.it	ADDED	WEBSITE_X5	ls_01m8edzcegebeahs6mwnzz7nkj	pty_01m8edzcefeaxrvtvbfjr36bb9	2026-11-27T11:59:12.487554Z		
+numismaticarollero.it	EXCLUDED				2026-11-27T11:56:13.525140Z	NEW_GOODS_MIX	
 numismaticasperonari.it	EXCLUDED				2026-11-26T23:43:47.232226Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 numismaticavaresina.it	EXCLUDED				2026-11-26T21:46:12.735227Z	NEW_GOODS_MIX	
+officinaantiquaria.com	ADDED		ls_01m8edz9fqeegb8vp5jrtzxcjh	pty_01m8edz9fmesxrf8sfhbgck9rk	2026-11-27T11:59:09.704407Z		
 oldera.it	DEFERRED				2026-11-03T17:25:36.493788Z	CURRENT_LEGAL_OPERATOR_NOT_CONFIDENTLY_RESOLVED	
 oldhouseantichita.it	ADDED	WIX	ls_01m6kbfz9pesrs5rcpbbdyqnm1	pty_01m6kbfz99e9jaj5kdma4hnz2j	2026-11-04T13:20:39.459759Z		
 oldisgoldantiques.com	ADDED	WOOCOMMERCE	ls_01m6gthaz1ejeaa0bgjn4crrzh	pty_01m6gthay9e4jryj2r9r3dgv2p	2026-11-03T13:45:50.585275Z		
@@ -518,10 +688,15 @@ oldtimesrarebooks.com	EXCLUDED				2026-11-02T09:46:27.421192Z
 oldtoys.it	EXCLUDED				2026-11-27T01:13:13.989782Z	NO_INSPECTABLE_STOCK	
 olimantiquariato.com	DEFERRED				2026-11-03T18:38:56.197989Z		
 olivastampeantiche.com	ADDED	WOOCOMMERCE	ls_01m6h1gatwesjv40gnb04wmeyn	pty_01m6h1gat8eahsfhhj281q1cdg	2026-11-03T15:47:36.860755Z		
+opac.sbn.it	EXCLUDED				2026-11-27T07:37:26.882174Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+optimaantiquariato.com	ADDED	JOOMLA	ls_01m8dz0g5ee8qb7xd1m8dpj0js	pty_01m8dz0g59esqve9pyk48a3a12	2026-11-27T07:37:40.729313Z		
+orbis.library.yale.edu	EXCLUDED				2026-11-27T07:37:26.891347Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 oreficerialupetta.it	EXCLUDED				2026-11-27T01:13:14.099802Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+oroincensoemirra.eu	DEFERRED				2026-11-27T07:37:26.979768Z	PRIMARY_SITE_UNAVAILABLE	
 orsilibri.com	ADDED		ls_01m6dpsggde27bwcb0acbnpgwt	pty_01m6dpsgg1exvtwgbtdp1pbdxd	2026-11-03T20:37:19.522272Z		
 orsiniartelibri.it	ADDED	WORDPRESS	ls_01m6dcvj5becpahvntdrzqygc6	pty_01m6dcvj51e5ktdaycqzfqy8x8	2026-11-02T05:49:01.589989Z		
 orvietoarte.it	ADDED	WORDPRESS	ls_01m6h9ye3teg19pe71c92z67ee	pty_01m6h9ye3bec99ycc3fsvea34r	2026-11-03T18:15:07.430913Z		
+osartgallery.com	EXCLUDED				2026-11-27T07:37:26.837556Z	CONTEMPORARY_ART	
 ossimoro.com	ADDED	FLAZIO	ls_01m6kcgg65e71apak7gcbp621t	pty_01m6kcgg5qehjsc94c61bsn7s9	2026-11-04T13:38:25.633109Z		
 pagettoarte.it	DEFERRED				2026-11-03T16:38:32.697626Z		
 paginescolpite.it	DEFERRED				2026-11-03T14:28:56.243310Z	CURRENT_EXACT_LEGAL_OPERATOR_UNCONFIRMED	
@@ -532,6 +707,7 @@ parino.it	ADDED	WOOCOMMERCE	ls_01m6d0akqfeb9se7qa243k3yze	pty_01m6d0akpwee4rdz1g
 parvizyar.com	ADDED		ls_01m8d914dfex9vkhhx5gmqjan5	pty_01m8d914dae8naes25pfaa60h2	2026-11-27T01:13:32.565266Z		
 passioneantiqua.com	ADDED		ls_01m8cxcfqyey3t0q3fqwzfj8a1	pty_01m8cxcfqxe8gsgtws1tsea2q8	2026-11-26T21:50:02.008141Z		
 passiperduti.it	DEFERRED				2026-11-02T07:56:21.094243Z		
+pavesicontemporart.com	EXCLUDED				2026-11-27T07:27:35.004569Z	NO_INSPECTABLE_STOCK	
 pera.it	ADDED		ls_01m6dcvg6dembss0bdaah84m6e	pty_01m6dcvg63ecjs3aq8reprec0b	2026-11-03T20:37:16.174246Z		
 pernici.eu	ADDED	ANTICOANTICO	ls_01m6kf0ycyejerr1r2jq97zaqt	pty_01m6kf0ycqemx8vp9v1trr0gj8	2026-11-04T14:22:21.184555Z		
 persepolis.it	DEFERRED				2026-11-04T13:46:51.472905Z		
@@ -539,16 +715,21 @@ personeantichita.it	DEFERRED				2026-11-03T13:02:24.888918Z	CURRENT_UNSOLD_STOCK
 pescetta.it	ADDED	WOOCOMMERCE	ls_01m6chzqqpeyxr11df5p50s7q6	pty_01m6chzqq8e2da8t9wdpfmgnv1	2026-11-01T21:59:27.424206Z		
 phidiasantiques.com	ADDED		ls_01m6kd11x0ewrthf6vrpy4m9mp	pty_01m6kd11wnej2a6984hjjh9zde	2026-11-04T13:47:28.185501Z		
 philobiblon.org	DEFERRED				2026-11-02T10:19:06.765281Z		
+piaggiantiquariato.com	ADDED	PRESTASHOP	ls_01m8dz0f2kes98s6m4tz9thwzy	pty_01m8dz0f2jeyta6ys8ng0fen75	2026-11-27T07:37:39.558178Z		
 pianosound.it	ADDED		ls_01m6kdhr3jerebaeqanjzw6p98	pty_01m6kdhr36esprtfzkdhk4egxb	2026-11-04T13:56:34.847376Z		
 picarobomboniere.com	EXCLUDED				2026-11-26T23:43:47.290072Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 pigozzofineart.it	ADDED	WORDPRESS	ls_01m6kdj07me0gv7dbyhz414mym	pty_01m6kdj071e779p1ck1fv5rt68	2026-11-04T13:56:43.750639Z		
 piumacciodoro.it	ADDED		ls_01m6crfkwse63samcrp6y1xxfw	pty_01m6crfkwbex4sgqx353161mtm	2026-11-03T20:37:04.978042Z		
 pivaec.it	EXCLUDED				2026-11-26T21:49:18.324232Z	ALIAS_OF_EXISTING_SOURCE	
+pleiadiarte.it	EXCLUDED				2026-11-27T07:37:26.828750Z	CONTEMPORARY_ART	
+poesiantiqua.it	DEFERRED				2026-11-27T12:39:40.369603Z	NO_INSPECTABLE_STOCK	
 polifilo.com	DEFERRED				2026-11-02T04:55:14.306695Z		
 porcinigallery.com	EXCLUDED				2026-11-26T21:46:12.716593Z	NO_INSPECTABLE_ITEM_LEVEL_STOCK	
+portadeltempo.eu	DEFERRED				2026-11-27T07:20:11.091395Z	BUSINESS_IDENTITY_UNPUBLISHED	
 portatemporum.com	ADDED	WIX	ls_01m6ke4eykeeqastpm0x5jej9k	pty_01m6ke4ey1ecc8ahq9x04at576	2026-11-04T14:06:48.545378Z		
 portobellocatanzaro.it	EXCLUDED				2026-11-26T21:56:37.546638Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 portobellomolfetta.com	EXCLUDED				2026-11-03T17:39:17.117733Z	PRIVATE_TO_PRIVATE_BROKERAGE_OUTSIDE_OWN_STOCK_SCOPE	
+portobellopadova.it	EXCLUDED				2026-11-27T07:06:40.915835Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 portobellorc.com	DEFERRED				2026-11-03T13:32:58.515011Z	EXACT_LEGAL_OPERATOR_UNCONFIRMED	
 portobellousato.jimdoweb.com	DEFERRED				2026-11-03T13:37:49.039714Z	CURRENT_QUALIFYING_STOCK_UNCONFIRMED	
 posterimage.it	ADDED		ls_01m8cxcexnesps4h889vsxp1k3	pty_01m8cxcexmefp85mqr040cm8fn	2026-11-26T21:50:00.783772Z		
@@ -557,37 +738,52 @@ pratoantichita.it	ADDED		ls_01m6h45jhbect9kk88101kkant	pty_01m6h45jgyeaese033tqr
 preliber.com	ADDED	TYPO3	ls_01m6dxkdb9ea48p28eaphx5qzj	pty_01m6dxkdaseg3t84zj1hbhpz21	2026-11-02T10:41:40.749380Z		
 previtaliarte.com	DEFERRED				2026-11-02T12:47:25.358028Z	NATIVE_SOURCE_AND_LEGAL_OPERATOR_UNRECONCILED	
 principessasissi.com	ADDED		ls_01m6chnkgde8y960451qf5g6m7	pty_01m6chnkfyejptd9t8fj0mep4d	2026-11-03T20:37:00.564077Z		
+principessasissi.it	EXCLUDED				2026-11-27T07:37:26.873351Z	ALIAS_OF_EXISTING_SOURCE	
 priorfineartgallery.it	ADDED	WORDPRESS	ls_01m6kf0psse4sv6ngtrz4ptj98	pty_01m6kf0psjepeb5ey4zdkmhvf5	2026-11-04T14:22:13.788629Z		
 profumidantico.com	ADDED		ls_01m6grx3r5ej1vnwj7yqhsa6kn	pty_01m6grx3qje30rmgzd744600gd	2026-11-03T20:37:26.820278Z		
 prospero-libri.it	ADDED	VIRTUEMART	ls_01m6d7v11keq7s2k7gfvatzpfm	pty_01m6d7v112e14t885nap48qhxc	2026-11-02T15:17:21.461911Z		
+pupeide.com	DEFERRED				2026-11-27T07:18:41.579960Z	PRE_1970_SHARE_UNCONFIRMED	
+quantovale.site	EXCLUDED				2026-11-27T07:06:40.879368Z	NO_INSPECTABLE_STOCK	
 rachtian.it	ADDED	WOOCOMMERCE	ls_01m8d5vrg0ew89mv49k6sz6sa2	pty_01m8d5vrfzeraajjxrps71ez3v	2026-11-27T00:18:11.519582Z		
 rasoloantichita.com	ADDED		ls_01m6chznj0e9bvp033g704ye1x	pty_01m6chznhgetp8mszvzqv8jwr7	2026-11-03T20:37:01.068916Z		
 rebaldoria.com	DEFERRED				2026-11-01T21:32:44.472830Z		
 redibronzo.it	DEFERRED				2026-11-03T19:13:49.482901Z		
+renzodelventisette.com	EXCLUDED				2026-11-27T07:37:26.819931Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+renzofreschi.com	EXCLUDED				2026-11-27T07:37:26.793492Z	CLOSED_PERMANENTLY	
 resiantichitamilano.it	EXCLUDED				2026-11-26T23:43:47.151755Z	NO_INSPECTABLE_STOCK	
 restaurifelici.it	EXCLUDED				2026-11-26T23:43:47.175245Z	NO_INSPECTABLE_STOCK	
 restauriraia.com	DEFERRED				2026-11-01T23:07:03.845587Z		
 restauromobiliguidi.it	DEFERRED				2026-11-02T00:20:25.010164Z		
 reveartgallery.com	ADDED	WORDPRESS	ls_01m8czj6fjemvrhpvyts4hsdqt	pty_01m8czj6fgea7rsfccjg47mfqj	2026-11-26T22:28:05.885806Z	PRICE_ON_REQUEST_RECHECK	
 ricordidelpassato.com	DEFERRED				2026-11-01T22:55:31.041557Z		
-rigatteria.com	ADDED	WORDPRESS	ls_01m6cerq31e1yresgthx4swtzf	pty_01m6cerq2kea290xgvs54v8wzp	2026-11-01T21:03:10.865137Z		
+rigatteria.com	EXCLUDED	WORDPRESS			2026-11-27T07:13:05.517522Z	NEW_GOODS_MIX	
 rigattieremantova.it	DEFERRED				2026-11-03T15:22:58.517243Z	QUALIFYING_CURRENT_HISTORICAL_STOCK_UNCONFIRMED	
+ritafancsaly.com	EXCLUDED				2026-11-27T07:37:26.802405Z	NEW_GOODS_MIX	
 ritatuci.com	ADDED	ANTICOANTICO	ls_01m6hq79bde5mv4gw5bnea126y	pty_01m6hq79axey7s5b3ge9rt5dv9	2026-11-03T22:09:11.531751Z		
-rmantichita.com	ADDED		ls_01m6cnwbt6ehns1p6760ncyve2	pty_01m6cnwbste35syfw2yert2p64	2026-11-03T20:37:04.131016Z		
+rivagioielli.it	ADDED		ls_01m8edzbmnepntfaj2jpyj3vaq	pty_01m8edzbmme7kved59pp47qswq	2026-11-27T11:59:11.641130Z		
+rmantichita.com	EXCLUDED				2026-11-27T07:13:05.608787Z	NEW_GOODS_MIX	
 robertoloriaantiquariato.it	DEFERRED				2026-11-01T20:18:16.452851Z	CURRENT_CATALOGUE_AND_LEGAL_REVIEW_INCOMPLETE	
 romaduearte.it	DEFERRED	ARUBA_SUPERSITE			2026-11-02T13:07:05.471949Z	CURRENT_LEGAL_OPERATOR_AND_AUCTION_SCOPE_UNRECONCILED	
 romanphil.com	EXCLUDED				2026-11-27T01:13:14.162286Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 romigioli.it	EXCLUDED				2026-11-26T21:46:12.655276Z	NO_INSPECTABLE_ONLINE_STOCK	
 rotanodarirestauri.com	DEFERRED				2026-11-03T15:04:08.853639Z	EXACT_CURRENT_OPERATOR_UNCONFIRMED	
+salamon.it	EXCLUDED				2026-11-27T07:37:26.864501Z	ALIAS_OF_EXISTING_SOURCE	
 salamongallery.com	ADDED		ls_01m8cxbrsre2m81en7samzfh05	pty_01m8cxbrsmerhvqefc03w2qbcz	2026-11-26T21:49:38.479231Z		
+salamonprints.com	EXCLUDED				2026-11-27T07:37:26.926549Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 salottoviennese.it	ADDED	WOOCOMMERCE	ls_01m6gxsmd1eadtrnnp7g092z19	pty_01m6gxsmcme3kssft7pfzjezqp	2026-11-03T14:42:47.692491Z		
 sanseverinonapoli.it	EXCLUDED				2026-11-02T02:24:51.726343Z		
+savioantiquariato.com	DEFERRED				2026-11-27T07:37:26.997437Z	PRIMARY_SITE_UNAVAILABLE	
+savoy900antiquariato.com	DEFERRED				2026-11-27T07:12:22.155320Z	PRE_1970_SHARE_BORDERLINE	
 sba.it	ADDED	WORDPRESS	ls_01m8czj793e94af1e8cgvf5kyv	pty_01m8czj791eaa8a5s5mzxdhtdc	2026-11-26T22:28:07.225451Z	PRICE_ON_REQUEST_RECHECK	
 sbadige.com	ADDED		ls_01m6cm346vejatyfpmbhaadt2a	pty_01m6cm346benb9vxw528j7yrb5	2026-11-03T20:37:03.518818Z		
 scattisparsi-libreria.com	EXCLUDED				2026-11-27T00:15:12.635586Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 schiavetto.com	ADDED	WEBSITE_X5	ls_01m6kg891bebyrdwpkazxjjdf8	pty_01m6kg8910eawswpc281t752bw	2026-11-04T14:43:50.791879Z		
+scienzavegetariana.it	EXCLUDED				2026-11-27T07:37:26.900286Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
+scriptalibri.it	DEFERRED				2026-11-27T07:35:37.351549Z	CATALOGUE_NOT_INSPECTABLE	
+sculturaitalianasrl.com	DEFERRED				2026-11-27T07:37:27.006501Z	PRIMARY_SITE_UNAVAILABLE	
 secolart.com	ADDED	WORDPRESS	ls_01m8cxcj0begbsxf4sffdqycj0	pty_01m8cxcj0begbsxf4sfbfa9p7a	2026-11-26T21:50:03.949193Z		
 segnineltempo.com	ADDED	WOOCOMMERCE	ls_01m8d915ate7v9abeb75hpj62y	pty_01m8d915ape8kbrwfxknqz27dd	2026-11-27T01:13:33.712200Z		
+seidelcastello.com	DEFERRED				2026-11-27T12:54:54.369646Z	HANDOFF_BLOCKED_REUSED_LOCATION_HAS_NO_ROLES	
 sgantiques.com	ADDED	WOOCOMMERCE	ls_01m6ccg0phencvcxzh8p2erzw3	pty_01m6ccg0p1e81vs0tq7g4fnre2	2026-11-01T20:23:29.544203Z		
 shipinarte.com	ADDED	WOOCOMMERCE	ls_01m6khhp70eamrt86fy8twny65	pty_01m6khhp6de0xswghvjmvpkw5z	2026-11-04T15:06:27.257223Z		
 shop.antichitagiglio.it	ADDED		ls_01m6cd5th1eeg8dh23rtkedm1n	pty_01m6cd5tgmedmby67y8warada0	2026-11-03T20:36:57.096702Z		antichitagiglio.it
@@ -599,66 +795,85 @@ silviafranchini.it	ADDED	WOOCOMMERCE	ls_01m6cfc8ececcv8k22fdc789bp	pty_01m6cfc8d
 simonemarro.com	ADDED		ls_01m6kj1206eab90mtwn65bp35a	pty_01m6kj11zje4ra6ntwxbzh6dkf	2026-11-04T15:14:51.358275Z		simonemarro.it
 simonemarro.eu	EXCLUDED				2026-11-26T21:46:12.762991Z	ALIAS_OF_EXISTING_SOURCE	
 skvintage.it	ADDED	DUDA	ls_01m6h45e7veb7rdx4ynmnab86t	pty_01m6h45e7detvsgyn11sf26504	2026-11-03T16:34:05.936449Z		
+societaantiquaria.it	ADDED	WOOCOMMERCE	ls_01m8dz8gbkebe9cp6tvhx9gkjz	pty_01m8dz8gbjecs8xbp9yw3caes2	2026-11-27T07:42:03.062228Z		
 softwareparadiso.it	EXCLUDED				2026-11-27T01:13:14.181743Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 soloartepg.com	EXCLUDED	WORDPRESS			2026-11-26T21:56:36.885113Z	MARKETPLACE_ONLY_STOCK	
 spaziopanaemporiodellusato.it	EXCLUDED				2026-11-27T00:15:12.645115Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 stampaantica.com	DEFERRED				2026-11-26T21:48:17.091667Z	CATALOGUE_ON_BLOCKED_OTHER_DOMAIN	
+stampeantichemilano.com	EXCLUDED				2026-11-27T11:56:13.571742Z	NO_INSPECTABLE_STOCK	
 stamperiastampeantiche.it	DEFERRED				2026-11-27T01:13:14.247806Z	NEW_GOODS_OWN_PUBLICATIONS_OWNER_DECISION	
+stanzadelborgo.it	DEFERRED				2026-11-27T07:35:37.363975Z	CURRENT_ACTIVITY_UNCONFIRMED	
 storeonlineshopgest.jimdofree.com	ADDED	JIMDO	ls_01m6cc758fe7wrv0xwtmwvsg06	pty_01m6cc7581e7eaveygj4z1bn4w	2026-11-03T20:36:55.169214Z		ilmobileanticomarket.com;ilmobileantico.com
 studiobenacense.it	ADDED	WOOCOMMERCE	ls_01m6cmhbm9ev1s895c2p99ydat	pty_01m6cmhbkre3b9svnfyprqd4js	2026-11-02T15:17:20.283847Z		
+studiolaboratorio.it	EXCLUDED				2026-11-27T07:37:26.953034Z	NO_INSPECTABLE_STOCK	
 studiolo.it	ADDED		ls_01m6kjgetdeb7b093a1f8a2345	pty_01m6kjgesxe3wv4m79b5cx7wr1	2026-11-04T15:23:15.401384Z		
+studiomondi.altervista.org	DEFERRED				2026-11-27T07:35:37.386794Z	OPERATOR_IDENTITY_CONFLICT	
 subert.it	ADDED	WORDPRESS	ls_01m6g8dnfpeq2rca48s07zw6c5	pty_01m6g8dnf2eq3tjw00de10zv8z	2026-11-03T08:29:15.076477Z		www.subert.it
-tabernalibraria.it	ADDED	WORDPRESS	ls_01m6dr3c4ve2m9fh79yf8kdgjj	pty_01m6dr3c48ek88ngv3mfwbz2n1	2026-11-02T09:05:32.182350Z		tabernalibraria.com
+tabernalibraria.it	EXCLUDED	WORDPRESS			2026-11-27T07:13:05.754508Z	MARKETPLACE_ONLY_STOCK	tabernalibraria.com
+taher-sabahi.org	EXCLUDED				2026-11-27T07:35:37.318067Z	NO_INSPECTABLE_STOCK	
+tarabacli.it	EXCLUDED				2026-11-27T07:06:40.924965Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 tarlodoro.webnode.it	DEFERRED				2026-11-01T21:13:04.564438Z		
 tarlomagno.it	EXCLUDED				2026-11-27T00:15:12.658781Z	NO_INSPECTABLE_STOCK	
 teleartetv.it	EXCLUDED				2026-11-27T01:13:14.014060Z	AUCTION_BUSINESS	
 tempiantichi.com	ADDED	WOOCOMMERCE	ls_01m6kjgqdke5hted8650emy8wq	pty_01m6kjgqcxebsvtx03bd95wg5p	2026-11-04T15:23:24.255749Z		
 theantiquevenicemerchant.com	EXCLUDED				2026-11-27T00:15:12.668171Z	NEW_GOODS_MIX	
+thevenicepropertyhunter.it	EXCLUDED				2026-11-27T07:37:26.935416Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 tilacino.com	ADDED	WOOCOMMERCE	ls_01m6cerg76eqatbvzdv2zpvg9z	pty_01m6cerg6rexqvpff4tfctrfc0	2026-11-01T21:03:04.746698Z		
 tomasopiva.com	ADDED	WORDPRESS	ls_01m8cxbw47e0fbsnxcg8reaqkq	pty_01m8cxbw46e8vvsz88c0sdhzvz	2026-11-26T21:49:41.984746Z		
 toninieditore.com	ADDED	SQUARESPACE	ls_01m6dbr0wxevptq4zztc3kanc3	pty_01m6dbr0wgeg1aree98q9qnecy	2026-11-02T05:29:36.713257Z		studiobrunotonini.it
 tordi.com	ADDED	DUDA	ls_01m6h9gwt8e9hv4phewg8dw7z6	pty_01m6h9gwryeg28zznkwk1v3qj9	2026-11-03T18:07:43.681796Z		
 tornabuoniarte.it	EXCLUDED				2026-11-26T22:27:48.624778Z	NO_INSPECTABLE_STOCK	
 torreantichita.it	EXCLUDED				2026-11-27T00:15:12.677535Z	NO_INSPECTABLE_STOCK	
+tortaantiques.com	DEFERRED				2026-11-28T11:42:15.953290Z	CURRENT_OWN_STOCK_UNCONFIRMED	
 tortona4arte.com	EXCLUDED				2026-11-26T21:46:12.666592Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 tribalarts.gallery	EXCLUDED				2026-11-26T21:48:17.136039Z	PARKED_DOMAIN_NO_BUSINESS	
 triestemodernariatoeantiquariato.it	ADDED	WOOCOMMERCE	ls_01m6cf1wtpevkbtd6jr8293tyv	pty_01m6cf1wt6ehs827yd8s73f7ya	2026-11-01T21:08:12.186058Z		
 trifoglioarte.it	EXCLUDED	WOOCOMMERCE			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART	
+trionfante.it	DEFERRED				2026-11-27T11:52:38.696329Z	PRIMARY_SITE_UNAVAILABLE	
 trippini.it	ADDED		ls_01m6ddnqgqemxvpey8xfrpvc3h	pty_01m6ddnqgeeg59hzer57dcynr6	2026-11-03T20:37:17.083415Z		
 trodele.com	ADDED	JIMDO	ls_01m6gsera9ea1be82pynt91rmt	pty_01m6gser9tefm9fpw9k1qn03f8	2026-11-03T20:37:27.261336Z		
 trovatutto07.com	DEFERRED				2026-11-01T22:09:42.249044Z		trovatutto7.myshopify.com
+trussel.com	DEFERRED				2026-11-27T07:37:26.988558Z	PRIMARY_SITE_UNAVAILABLE	
 turchiantichita.com	ADDED	WIX	ls_01m6cs0679etfb482t2j9qadk1	pty_01m6cs065xerqbzx4k0t485nch	2026-11-02T00:02:01.899709Z		
 turintime.com	EXCLUDED				2026-11-27T01:13:14.109184Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 twpvintage.com	DEFERRED				2026-11-04T12:50:41.595810Z		
 uomoarte.com	ADDED	WIX	ls_01m6h2x3wpezevvr93sqrwvzcw	pty_01m6h2x3wee9n8pnvbhcarh563	2026-11-03T16:12:04.163649Z		
+used.addall.com	EXCLUDED				2026-11-27T07:27:49.953003Z	MULTI_MERCHANT_MARKETPLACE	
 vareseantichita.it	ADDED	WOOCOMMERCE	ls_01m8cxcgyxexg99ffm1cx2g7m5	pty_01m8cxcgyvexc8nyccmdw2ha0y	2026-11-26T21:50:03.106292Z		
 vassalloantiquesonline.it	ADDED	SHOPIFY	ls_01m6d0ap3kehgs6jp8r0pt34pn	pty_01m6d0ap2veaxsgdq4a9tb0jkh	2026-11-02T02:10:06.193540Z		vassallo-antiques-centro-restauro.myshopify.com
 vecchia-europa.com	ADDED	WOOCOMMERCE	ls_01m6h4eb76e5etw3eex0y492t7	pty_01m6h4eb6pe80tqxjac47406gc	2026-11-03T16:38:57.745692Z		
-vecchilibri.net	ADDED	SHOPIFY	ls_01m6cmhe5qeagtw5n0xxz0c3e0	pty_01m6cmhe55e2r96zknz5apgdw7	2026-11-02T15:46:03.727573Z		vecchilibri.lol;mpf7ac-vw.myshopify.com
+vecchilibri.net	EXCLUDED	SHOPIFY			2026-11-27T07:13:05.580218Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	vecchilibri.lol;mpf7ac-vw.myshopify.com
 vecchioebello.it	ADDED		ls_01m8cxbqe5evn8hrcjwgztq70k	pty_01m8cxbqe4e1k915hys7xcah92	2026-11-26T21:49:37.271046Z		
+vegan3000.info	EXCLUDED				2026-11-27T07:37:26.909036Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 velonantichita.com	ADDED	SQUARESPACE	ls_01m6crfnjgedabgb5gg1v99wn9	pty_01m6crfnj2ezhsebsp8x2nk3kp	2026-11-01T23:53:00.278216Z		
 venditastampeantiche.com	ADDED	JOOMLA	ls_01m8d43vtdenesxx4js1x98q0x	pty_01m8d43vtbe6dsrv0ffdkff3pb	2026-11-26T23:47:39.369959Z		
-vendoantiquariato.it	DEFERRED				2026-11-27T00:15:35.102485Z	SECOND_STOREFRONT_OF_EXISTING_OPERATOR	
+vendoantiquariato.it	EXCLUDED				2026-11-27T07:01:16.683885Z	NO_INSPECTABLE_STOCK	
 vendomobiliantichi.it	ADDED	WOOCOMMERCE	ls_01m8d5vx1ae4vbzd5sjskpdpwn	pty_01m8d5vx19ed39ry75646rbsrj	2026-11-27T00:18:15.933686Z		
 venetoantiquariato.com	EXCLUDED				2026-11-26T21:46:12.675867Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 venicegallery.it	EXCLUDED				2026-11-27T00:15:12.723636Z	CONTEMPORARY_ART	
-veroantico.altervista.org	DEFERRED				2026-11-26T21:46:12.772207Z	LEGAL_IDENTITY_AND_ADDRESS_UNPUBLISHED	
+veroantico.altervista.org	ADDED	WOOCOMMERCE	ls_01m8gzdprveaps4s98gftkqc6b	pty_01m8gzdprte75t9ny49jf85pk5	2026-11-28T11:42:36.892390Z	LEGAL_IDENTITY_AND_ADDRESS_UNPUBLISHED	
 viaggiandoneltempotorino.it	EXCLUDED				2026-11-27T00:15:12.686753Z	NO_INSPECTABLE_STOCK	
 viaggioneltempo.com	EXCLUDED				2026-11-01T20:35:00.760871Z	OPERATES_AUCTIONS	
+vialibri.net	EXCLUDED				2026-11-27T07:27:34.942173Z	MULTI_MERCHANT_MARKETPLACE	
 vicodeibolognesi.com	ADDED	WOOCOMMERCE	ls_01m6gwkdwdec59m6gctndxj6e8	pty_01m6gwkdvte5jtcr77ha05572v	2026-11-03T14:21:56.327943Z		
 victorianantiques.it	ADDED	WOOCOMMERCE	ls_01m8d5vye8e49v3xsvyb5zddw0	pty_01m8d5vye7ec68tjreckyrs6w9	2026-11-27T00:18:17.308583Z		
 viezziarte.it	ADDED	WOOCOMMERCE	ls_01m6kk3ykae35r3pfmy70aqb2q	pty_01m6kk3yjseqmr2xc98z2sybh6	2026-11-04T15:33:54.208597Z		
+vincenzolovato.it	EXCLUDED				2026-11-27T07:20:51.584292Z	NO_INSPECTABLE_STOCK	
 vintage.antiquarioroma.com	EXCLUDED				2026-11-27T00:15:12.696005Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 vintail.it	ADDED	SHOPIFY	ls_01m6e3wt0wewka3zw9z362f45t	pty_01m6e3wt08ekdadnh7y4zt2kbb	2026-11-02T12:31:39.908447Z		
 vipgioielli.com	EXCLUDED				2026-11-26T21:46:12.684938Z	NEW_GOODS_MIX	
 vivioliarteantica.com	DEFERRED				2026-11-26T21:46:12.782783Z	OPERATOR_AND_PREMISES_UNVERIFIED	
+voena.co	EXCLUDED				2026-11-27T07:37:26.846450Z	CONTEMPORARY_ART	
 volumnia.space	ADDED	WORDPRESS	ls_01m8czj9j1e9fbngmbexvnhas3	pty_01m8czj9hzebrb9e8zwrwfe5dx	2026-11-26T22:28:09.189815Z	PRICE_ON_REQUEST_RECHECK	
 walterpadovani.com	ADDED	WORDPRESS	ls_01m8cxbsz8e01t72dmpfta7wr0	pty_01m8cxbsz7e1fsrv4kd70tjsvd	2026-11-26T21:49:39.536330Z		
 walterpadovani.it	EXCLUDED				2026-11-26T21:49:18.310968Z	ALIAS_OF_EXISTING_SOURCE	
+webmarketingtoscana.com	EXCLUDED				2026-11-27T07:37:26.944246Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	
 whitelands.it	ADDED	WOOCOMMERCE	ls_01m8cxa11wefs83ksmwvx1sn8w	pty_01m8cxa11vekftnmhtcsmg0paw	2026-11-26T21:48:41.085189Z		
 xelqurvani.shop	EXCLUDED				2026-11-01T22:26:35.385481Z	UNTRUSTWORTHY_IDENTITY_COPY	
-zanella-antiquariato.com	ADDED		ls_01m6gsets3ez59bg50a3rykj24	pty_01m6gsetrkefjb3zrfbea513se	2026-11-03T20:37:27.714749Z		
+zanella-antiquariato.com	EXCLUDED				2026-11-27T07:13:05.826247Z	NO_INSPECTABLE_STOCK	
 zanella-arredo.com	EXCLUDED				2026-11-27T00:15:12.705230Z	NO_INSPECTABLE_STOCK	
 zanfrogninibooks.com	ADDED	WORDPRESS	ls_01m6dv4jg3eppvytaws081hcp4	pty_01m6dv4jfpepwt5gxb61kzd4br	2026-11-02T09:58:37.148575Z		
 zennaroantiquariato.it	ADDED		ls_01m6h0a14tejc82tw7f3gsjreb	pty_01m6h0a142efz8eq4shej25gam	2026-11-03T20:37:30.925869Z		
+zobolirestauro.com	EXCLUDED				2026-11-27T07:20:51.605460Z	NO_INSPECTABLE_STOCK	
 zogia.it	ADDED	WOOCOMMERCE	ls_01m6cjytrjecxbhzn1crp7s6ak	pty_01m6cjytr3e3rtw23375r9xywv	2026-11-01T22:16:26.443473Z		
+zum.de	EXCLUDED				2026-11-27T07:37:26.917763Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	

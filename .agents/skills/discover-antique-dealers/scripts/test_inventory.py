@@ -50,6 +50,14 @@ class DecideTest(unittest.TestCase):
         self.assertEqual((None, "POLICY_ON_RETIRED_REFERENCE"),
                          decide("DEALER", [], default(inventory=POLICY_EVIDENCE, eligibility="RETIRED")))
 
+    def test_should_not_set_policy_on_correspondence_only_location(self):
+        self.assertEqual((None, "CORRESPONDENCE_ONLY_LOCATION"),
+                         decide("DEALER", ["ploc_a"], default(), mail_only={"ploc_a"}))
+
+    def test_should_clear_policy_on_correspondence_only_location(self):
+        self.assertEqual(("CLEAR", "POLICY_NO_LONGER_APPLIES"),
+                         decide("DEALER", ["ploc_a"], default(inventory=POLICY_EVIDENCE), mail_only={"ploc_a"}))
+
     def test_should_never_change_explicit_evidence(self):
         for locations in (["ploc_a"], ["ploc_a", "ploc_b"], []):
             self.assertEqual((None, "EXPLICIT_EVIDENCE"),

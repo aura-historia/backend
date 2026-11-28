@@ -5,6 +5,8 @@ A DEALER source whose operator Party has exactly one active location, and whose 
 default selects that location, also asserts advertised inventory there. The assertion
 carries POLICY_REFERENCE so it stays distinguishable from first-party inventory evidence.
 Only policy assertions are ever removed; explicit evidence is never changed.
+A location whose only role is CORRESPONDENCE (PO box, mail address) establishes no stock: the policy never asserts
+inventory there (owner decision 2026-11-28).
 """
 
 import argparse
@@ -32,29 +34,41 @@ def read(api, path, attempts=4):
             time.sleep(2 ** attempt)
 
 
-def active_location_ids(api, party_id):
-    ids, after = [], None
+def active_locations(api, party_id):
+    """Active locations of a Party as (id, roles) pairs."""
+    found, after = [], None
     while True:
         params = {"limit": 100} | ({"after": after} if after else {})
         page = read(api, "/v1/parties/" + party_id + "/locations?" + urlencode(params))
-        ids.extend(item["id"] for item in page["items"] if item["lifecycle"] == "ACTIVE")
+        found.extend((item["id"], tuple(item.get("roles") or ())) for item in page["items"]
+                     if item["lifecycle"] == "ACTIVE")
         after = page.get("next")
         if not after:
-            return ids
+            return found
 
 
-def qualifies(source_type, location_ids, default):
+def active_location_ids(api, party_id):
+    return [location_id for location_id, _ in active_locations(api, party_id)]
+
+
+def mail_only_ids(locations):
+    """Ids of locations whose only role is CORRESPONDENCE."""
+    return {location_id for location_id, roles in locations if tuple(roles) == ("CORRESPONDENCE",)}
+
+
+def qualifies(source_type, location_ids, default, mail_only=()):
     assignment = default.get("assignment")
     return (source_type == "DEALER" and len(location_ids) == 1 and assignment is not None
             and assignment["partyLocationId"] == location_ids[0]
+            and location_ids[0] not in mail_only
             and default.get("eligibility") == "ACTIVE")
 
 
-def decide(source_type, location_ids, default):
+def decide(source_type, location_ids, default, mail_only=()):
     """Return (action, reason); action is SET, CLEAR or None."""
     assignment = default.get("assignment")
     inventory = (assignment or {}).get("advertisedInventory")
-    eligible = qualifies(source_type, location_ids, default)
+    eligible = qualifies(source_type, location_ids, default, mail_only)
     if inventory and inventory["reference"] != POLICY_REFERENCE:
         return None, "EXPLICIT_EVIDENCE"
     if inventory:
@@ -75,6 +89,8 @@ def decide(source_type, location_ids, default):
         return None, "NO_ACTIVE_LOCATION"
     if len(location_ids) > 1:
         return None, "MULTIPLE_LOCATIONS"
+    if location_ids[0] in mail_only:
+        return None, "CORRESPONDENCE_ONLY_LOCATION"
     return None, "DEFAULT_SELECTS_OTHER_LOCATION"
 
 
@@ -83,7 +99,9 @@ def expected_inventory_reference(api, row, ids):
     if row.get("inventoryEvidence"):
         return row["inventoryEvidence"]
     selected = ids.get("partyLocationIds", [])[:1]
-    if selected and active_location_ids(api, ids["partyId"]) == selected:
+    active = active_locations(api, ids["partyId"])
+    if selected and [location_id for location_id, _ in active] == selected \
+            and selected[0] not in mail_only_ids(active):
         return POLICY_REFERENCE
     return None
 
@@ -96,9 +114,10 @@ def inspect(api, source, party_locations):
     source_id = source["listingSourceId"]
     default = read(api, default_path(source_id))
     locations = party_locations(source["operator"]["partyId"])
-    action, reason = decide(source["listingSourceType"], locations, default)
+    ids = [location_id for location_id, _ in locations]
+    action, reason = decide(source["listingSourceType"], ids, default, mail_only_ids(locations))
     return {"listingSourceId": source_id, "action": action, "reason": reason,
-            "revision": default["revision"], "activeLocations": len(locations)}
+            "revision": default["revision"], "activeLocations": len(ids)}
 
 
 def apply(api, plan):
@@ -128,7 +147,7 @@ def main():
 
     def party_locations(party_id):
         if party_id not in cache:
-            cache[party_id] = active_location_ids(api, party_id)
+            cache[party_id] = active_locations(api, party_id)
         return cache[party_id]
 
     with ThreadPoolExecutor(max_workers=args.workers) as executor:

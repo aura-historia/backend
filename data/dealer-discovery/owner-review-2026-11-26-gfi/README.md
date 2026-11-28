@@ -132,8 +132,102 @@ UK trend: 48%, 54%, 57%, 67%, 72%. The campaign stops here: the stop rule (about
 All 371 dealers added by the campaign are listed with their listing-source ids in `gfi-added.tsv`. Every source was created with empty ingestion; no ingestion was enabled.
 
 ### What is open
+(State after round eight; the audit leftovers and second-storefront items below were resolved in the second wave at the end of this file.)
 - **Borderline additions:** many added dealers carry quality flags in the orchestrator's shard notes (price on request under Policy D, locality-only locations, operator = trading name, antique share only estimated at 55-70%). None was removed beyond the audit's clear cases.
 - **Audit leftovers:** 25 weaker out-of-policy verdicts and 33 unsure ones from the policy audit stay live (list in the orchestrator workspace, `reports/audit-decision.json`); troc29.fr closes on 31 December 2026.
 - **Second storefronts:** a number of dealers were deferred because they are further storefronts of operators that are already live (e.g. athey, antichitabarberia, vendoantiquariato); they need the `existingOperator` flow, not done yet.
 - **Deferred pools:** about 170 UK, 470 French and 130 Italian dealers are DEFERRED (no address, no imprint, operator ceased, unreadable site); re-check dates run from 2027-01 to 2027-05.
 - **Two French galleries** (galeriedelalande.fr, ratton-ladriere.com) are deferred over their own-publication sections.
+
+## Second wave: open items resolved and rounds nine to fifteen (2026-11-27)
+The owner asked to resolve the open items and to run more rounds. Both were done.
+
+### Open items
+- **Audit leftovers (58 verdicts).** Six agents re-judged the 25 weaker out-of-policy and 33 unsure verdicts with deeper samples (at least 40 items spread across each catalogue, shop APIs and the sites' own date filters). **48 were removed** (25 outside the majority-antique scope, 20 new-goods mixes, 1 contemporary art, 1 marketplace-only, 1 without itemised stock) and **10 stay**. Sites without an itemised catalogue were removed under Policy D; a dedicated new-goods section counted even when small, as the owner's "no vintage/new mixes" rule says.
+- **Cleanup of the 48:** four of them had crawled listings (4,917 in total: luciusbooks.com 3,441, bijouxbaume.com 774, lacocotteenpapier.fr 617, echodestemps.fr 85); ingestion was switched off first, the listings were tombstoned in the search index and deleted, then the sources. The 48 Parties, 64 locations, 36 shipping profiles, 64 geo resolutions and the crawler's own rows for 20 removed sources were erased; the archive was shredded.
+- **Further removals:** a mini-audit of dealers flagged by qualifiers removed antiquitedeco.com ("Meubles neufs" 19.6%) and gioielleriapennisi.com (dedicated new-goods collection, 2.8%); alpes-collections.com stays. A deeper check of 13 borderline recent additions removed dronfieldantiques.co.uk (reproductions 9-11%), proper-shop.co.uk (dedicated new-prints category) and atticstation.co.uk (Hornby model-railway section 5.7%). **Total removed in this wave: 53 (UK 10, France 29, Italy 14).**
+- **Second storefronts (existingOperator).** Six were onboarded under their existing Parties: garretandhurst.com, antichitabarberia.com, antique-ship-in-a-bottle.com, ancient-art.co.uk, knightsantiques.co.uk, ukantiquesilver.com. About fifteen others were excluded (mirrors of the owner's catalogue, new goods, no stock, a different legal entity) or deferred (see open questions).
+
+### New rounds (new frames, not more of the same queries)
+| Round | Frame | Usable leads | Added |
+| --- | --- | --- | --- |
+| 9 | county / département / province-led searches | 186 | 27 |
+| 10 | UK trade associations (ABA booksellers, BNTA, BADA via CINOA) | 263 | 85 |
+| 11-12 | French and Italian directories and fairs (CNES, SLAM, Fine Arts Paris, Paris flea-market dealers, artedelmobileantico.com, Apart Fair, BIAF) plus crosslinks of live dealers | about 610 | 92 |
+| 13 | client list of a UK web designer for antiques dealers | 60 | 25 |
+| 14 | PBFA member profiles, fairs, society lists | 202 | 47 |
+| 15 | LoveAntiques UK dealer directory | 381 | 60 |
+
+**Added in this wave: 340 dealers (UK 244, France 69, Italy 27), listed with their listing-source ids in `gfi-added-2.tsv`.** Best frames by yield: the web designer's client list (about 40%), trade-association member lists (about 30%), French antiquarian booksellers. Weak frames: crosslinks of live dealers' link pages (mostly societies, museums and parked domains), the LoveAntiques directory (about 15%, most failures are missing addresses or dead sites), Italian directories (the Italian ledger is close to saturated).
+
+### Coverage
+Recapture on the county/département/province-led searches (share of qualifying dealers already in the ledger before the round): **UK 62% (31 of 50, CI 48-74%), France 86% (25 of 29), Italy 91% (42 of 46)**. The UK figure is lower than the niche-sample figure (72%) because the new frames (trade lists, designer portfolios, directories) reached about 200 dealers that web searches did not surface. France and Italy are close to saturated. The LAPADA member directory (about 410 profiles) produced no new domain: it was already fully covered.
+
+### Final numbers (live and verified against the backend, incremental read-back of every managed dealer)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| After the first campaign | 502 | 491 | 375 |
+| Removed in this wave | 10 | 29 | 14 |
+| Added in this wave | 244 | 69 | 27 |
+| **Added now (listing sources)** | **739** | **531** | **388** |
+
+Every source was created with empty ingestion, apart from those where the owner had already enabled crawling (76 UK and 47 French sources, untouched). Nothing is committed.
+
+### Open questions for the owner
+(Questions 1-5 were answered by the owner on 2026-11-28 and resolved; see "Third wave" below. Questions 6-8 remain open.)
+1. **Address rule.** About 90 UK dealers (and 3 Italian) qualify on stock but publish only a town or no postal address at all, so they are DEFERRED (`ADDRESS_UNPUBLISHED`, review 2027-02-25). Agents treated "town only" inconsistently: some onboarded such dealers with a locality-only location (as the ledger already does for earlier dealers), others deferred them. A clear rule (accept a first-party town or city as the location, or require a street address) would settle this and could add most of the 90.
+2. **Bosley's group.** Coldstream Military Antiques (live) and five sister shops (dearoldblighty.com, regimentalbadges.com, buywyze.com, regimentalbrooches.com, sallybosleysbadgeshop.com) are listed as "shops" on the website of the military auction house bosleys.co.uk, with one shared phone and no legal entity named. The shops qualify on stock; whether auctions or shops are the main business cannot be told, so the five new ones are deferred (`AUCTION_SHARE_AMBIGUOUS`) and Coldstream stays live pending your decision.
+3. **seidelcastello.com** (Italian, qualifies, 96% pre-1970) is blocked: the live location of its operator has no roles, which the onboarding tooling rejects for a reused location; a fix needs the owner's location edited, not a new location.
+4. **legraantiques.co.uk:** taxidermy including human bones sold as "medical specimens"; deferred for a ruling (its only address has a non-existent postcode).
+5. **Stale operator address:** newarkantiques.com now shows a different unit than the one stored for its Party.
+6. **Quaritch** (own publications) and several own-publication or consignment cases remain deferred as owner decisions.
+7. **Quality flags** on added dealers (recorded in each ledger basis): narrow majorities (memoiredudroit.fr 51.6% on an exact census, other bookshops at 53-58%), 6-8% living-artist shares at three art dealers, PO-box-only locations (the single-location policy then asserts inventory there), no legal entity named, a white-on-transparent logo recorded for one dealer, contact details only as images at antique-swords.com, and an invalid VIES result for the VAT number of militariainroma.com.
+8. **Deferred pools** now hold about 480 UK, 540 French and 170 Italian dealers; re-check dates run from 2027-01-11 to 2027-05-25. troc29.fr closes on 31 December 2026. A hosted Antiques Atlas catalogue (hohobird.com) needs the hosted-merchant handling.
+
+## Third wave: owner rulings applied and the address pass (2026-11-28)
+The owner answered the open questions: a best-effort address is enough (town and country, even country only), missing shipping data is never a reason to leave a dealer out, the Bosley's group is an auction business, sensible default roles may be set, and the rest was left to the orchestrator.
+
+### Rulings applied
+- **Address and shipping are best-effort (Policy E).** A dealer is no longer deferred or excluded because it publishes no street address or no shipping terms. Location order of preference: street address as published, town/region plus country as published, the registered office of the company the site itself names (Companies House, SIRENE, Registro Imprese), country only. Roles: `BUSINESS_PREMISES` when the site says the dealer trades or is based there, `REGISTERED_ADDRESS` for an imprint or registry address, `CORRESPONDENCE` only for a PO box. Country-only locations (no `addressText`, no postcode) are accepted by the live API. No email and no phone is still `CONTACT_UNPUBLISHED`. The rule is in the skill and in the orchestration brief.
+- **Address pass.** All 126 dealers deferred over an unpublished address, location or operator name were re-verified fresh (stock, new-goods share, home country, human remains) by 8 qualifier agents: **100 added** (UK 96, France 1, Italy 3), 16 excluded, 11 deferred (no email or phone published: 4; UK home country not evidenced: 4; stock unconfirmed: 2; new-goods share unclear: 1). Locations used for the added dealers: street or registry address about 15, town or region only about 50, country only about 35 (some dealers have two). The earlier "no address" verdicts had often missed addresses in footers, privacy policies and FAQ pages, which is where most street addresses came from.
+- **Bosley's group = auction business.** The five sister shops are `EXCLUDED AUCTION_BUSINESS` and the live Coldstream Military Antiques source was removed (it had no listings; Party, location, shipping and geo rows erased, archive shredded).
+- **seidelcastello.com** was onboarded as a second storefront of its Piacenza operator (`ls_01m8gys3rpe8cr1xetcawhpq27`, hosted ledger `IT/hosted/sei-del-castello`) after the owner's location got the default role `REGISTERED_ADDRESS`. The registered office in VIES (Via Sant'Eufemia 24) differs from the stored footer address (Via Mazzini 23).
+- **legraantiques.co.uk** is excluded (`HUMAN_REMAINS_FOR_SALE`: real human bones in its taxidermy category). The new rule excludes human remains regardless of age; its sister antiqurio.co.uk was checked item by item (1,750 products) and added. A second dealer (thehouseofantiques.co.uk, human skulls) was excluded under the same rule.
+- **newarkantiques.com:** the dealer's own contact page now names Container 5, James Watt Road (NG24 2FU). The Party got that location by relocation and the source's default was re-pointed. Its sister storefront ukantiquesilver.com still publishes the Kelham Road showroom, so the Party keeps both locations active; with two locations the single-location inventory policy no longer applies, so Newark cites its own contact page as inventory evidence and ukantiquesilver.com carries no inventory assertion. The same correction was needed for antiquities.co.uk (two active locations after its second storefront).
+- **Living-artist works (clarification of the contemporary-art rule).** In a dealer whose stock is predominantly antique, works by living artists are tolerated up to about 10% of items, even in a dedicated category; the 5% limit applies to newly made furniture, objects, reproductions and designer pieces. This keeps the earlier 6-8% cases and reinstated rogers-forghani.com (a full census gave 5.1% living-artist works, antique share 80%).
+- Kept excluded: antikobjet.fr (dedicated section of new 1/43 models, 0.9% of items; the rule counts a dedicated new-goods section even when tiny), violetgrey.co.uk and lucy-johnson.com (new goods).
+
+### Progress (listing sources in the country ledgers, live and verified; full read-back of every managed dealer on 2026-11-28)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (existing ledgers, 2026-11-26) | 286 | 460 | 332 |
+| After the first campaign (audit removals, re-reviews, rounds 1-8) | 502 | 491 | 375 |
+| After the second wave (rounds 9-15, 53 removals) | 739 | 531 | 388 |
+| **Now (third wave)** | **834** | **532** | **391** (+1 in a hosted ledger) |
+| Change since the start | +548 (2.9 times) | +72 (+16%) | +59 (+18%) |
+| Added by the whole campaign / removed as out of policy | 578 / 30 | 151 / 79 | 85 / 26 |
+| Excluded in the ledger / still deferred | 1,096 / 369 | 727 / 534 | 323 / 164 |
+
+The France and Italy ledgers were already large before the campaign, so most of their effort went into the policy audit (79 and 26 removals) rather than growth. All 100 dealers of the address pass are listed in `gfi-added-3.tsv`; `gfi-added-2.tsv` lists the dealers of rounds 9-15 that are still live.
+
+### Distance to the ceiling
+The ceiling is an estimate: the number of eligible dealers with a findable website, taken as the ledger size divided by the share of qualifying dealers that fresh, independent frames found already in the ledger.
+- **Search-based frames** (county, département and province searches, round 9; ledgers then about 492, 462, 361 after the audit removals): coverage UK 62% (31 of 50, CI 48-74%), France 86% (25 of 29), Italy 91% (42 of 46), so about **UK 800 (670-1,030), France 540 (490-670), Italy 400 (375-455)**.
+- **Directory and association frames** (rounds 10-15, share already in the ledger when each frame was harvested): UK 54% (292 of 543; 45% for the ABA/BNTA/BADA lists and the LoveAntiques directory, 70% for PBFA and society lists), France 42% (51 of 122), Italy 83% (105 of 127). These frames reach dealers that web searches never surface, so they imply larger populations (**UK about 1,000-1,200, France 600-1,100, Italy about 450**).
+- The two estimators disagree because searches and directories reach different dealers; the real ceiling lies between them and is at least as high as the search-based figure. The UK ledger (834) already passed the search-based estimate (about 800), which shows that estimate was too low.
+
+| | Live now | Ceiling (best range) | Share reached |
+| --- | --- | --- | --- |
+| UK | 834 | about 950-1,200 | about 70-88% |
+| France | 532 | about 600-1,000 | about 55-90% |
+| Italy | 391 (+1) | about 400-460 | about 85-98% |
+
+Italy is at its ceiling for practical purposes. The UK is probably 10-30% short, France 10-45% short, mostly in specialist niches (booksellers, numismatists, militaria, Paris flea-market dealers) and small dealers listed only in directories. Beyond that, the deferred pools (UK 369, France 534, Italy 164, re-check dates from 2027-01-11) hold dealers whose sites were down or unverified; a re-check typically recovers a minority. A fresh independent sample (a new frame not used so far) would narrow the France and UK ranges.
+
+### Still open
+- **Quaritch and other own-publication or consignment cases** stay deferred as owner decisions (question 6 above), as do the quality flags (question 7) and the deferred pools (question 8; hohobird.com needs hosted-merchant handling).
+- **Dealers with only a PO-box or correspondence location** (UK 111, France 13, Italy 3 default locations): the single-location policy asserts advertised inventory at that address. The brief says a PO box establishes no stock; a decision is needed whether to clear those assertions.
+- **211 live dealer Parties (Italy 85, UK 60, Netherlands 35, Canada 30, others 1 each) have a location with empty roles** from the earliest onboarding. This blocks any second-storefront handoff for them; setting default roles would fix it.
+- **Two new-goods borderline deferrals:** mdaantiques.com (8-10% hand-decorated pieces of unclear age) and the 4 UK dealers without any published email or phone (decoinstylevintage.co.uk, fetchandfound.co.uk, rettendonantiques.com, vintagemetalware.co.uk).
+- Nothing is committed.
+

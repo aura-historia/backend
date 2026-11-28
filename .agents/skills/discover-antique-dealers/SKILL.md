@@ -77,6 +77,9 @@ buying data subscriptions or changing backend runtime code.
   Omit unverified assets.
 - Distinguish premises, registered addresses, warehouses and correspondence addresses.
   Imprint addresses and PO boxes establish no showroom, stock, dispatch or pickup.
+  A published address is not required: a town or region plus country, or country alone, is a valid
+  best-effort location (owner ruling 2026-11-28); never invent a street, postcode or town, and never defer a
+  qualified dealer only for a missing address or shipping terms.
   Retain address/country/postal assertions without guessing coordinates. Associate
   source business geography explicitly. Advertised inventory needs first-party evidence
   (`inventoryEvidence`), except under the single-location dealer policy: when the
