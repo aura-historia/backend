@@ -1865,20 +1865,16 @@ enum NonHttpFailureRecord {
 
 impl NonHttpFailureRecord {
     fn of(error: &ScraperError) -> Self {
-        if let ScraperError::PendingSchemaReview { review_id, .. } = error {
-            return Self::SchemaReviewWait(*review_id);
-        }
-        let schema_work_outcome = matches!(
-            error,
+        match error {
+            ScraperError::PendingSchemaReview { review_id, .. } => {
+                Self::SchemaReviewWait(*review_id)
+            }
             ScraperError::SchemaRegenerationExhausted { .. }
-                | ScraperError::FreshSchemaImplausible { .. }
-                | ScraperError::SchemaClassificationRejected { .. }
-                | ScraperError::LlmBudgetExceeded { .. }
-        ) || is_schema_generation_validation_failure(error);
-        if schema_work_outcome {
-            Self::SchemaRetryCooldown
-        } else {
-            Self::ScraperFailure
+            | ScraperError::FreshSchemaImplausible { .. }
+            | ScraperError::SchemaClassificationRejected { .. }
+            | ScraperError::LlmBudgetExceeded { .. } => Self::SchemaRetryCooldown,
+            error if is_schema_generation_validation_failure(error) => Self::SchemaRetryCooldown,
+            _ => Self::ScraperFailure,
         }
     }
 }
