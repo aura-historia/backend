@@ -668,96 +668,6 @@ async fn should_allow_notification_only_and_deactivation_updates_for_withdrawn_p
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
-async fn should_preserve_hidden_product_redaction_when_updating_watchlist() {
-    let user_id = seed_user("USER").await;
-    let token = seed_access_token_for(
-        user_id,
-        std::collections::HashSet::from([Scope::WatchlistWrite, Scope::WatchlistRead]),
-    )
-    .await;
-    let product_listing_id = seed_inactive_watchlist_entry(user_id).await;
-    seed_product_presentation(product_listing_id).await;
-    let pool = get_postgres_client().await;
-    let filter_id = search_filter_core::user_search_filter_id::UserSearchFilterId::new();
-    sqlx::query(
-        "INSERT INTO search_filters (user_search_filter_id, user_id, name, notifications, state, search, language, currency, matching_evidence_policy) VALUES ($1, $2, 'Hidden watchlist alerts', true, 'ACTIVE', '{}', 'en', 'EUR', 'TEXT_ONLY')",
-    )
-    .bind(filter_id.as_uuid())
-    .bind(user_id.as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap_or_else(|error| panic!("failed to seed hidden watchlist search filter: {error}"));
-
-    for position in 0_i64..11 {
-        let matched_product_listing_id = if position == 10 {
-            product_listing_id
-        } else {
-            seed_product().await
-        };
-        sqlx::query(
-            "INSERT INTO search_filter_matches (user_id, user_search_filter_id, product_listing_id, origin_event_id, user_search_filter_name, created) SELECT $1, $2, product_listing_id, current_event_id, 'Hidden watchlist alerts', (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') + ($4 * interval '1 second') FROM product_listings WHERE product_listing_id = $3",
-        )
-        .bind(user_id.as_uuid())
-        .bind(filter_id.as_uuid())
-        .bind(matched_product_listing_id.as_uuid())
-        .bind(position)
-        .execute(&pool)
-        .await
-        .unwrap_or_else(|error| panic!("failed to seed hidden watchlist search match: {error}"));
-    }
-    let client = reqwest::Client::new();
-
-    for (patch, watching) in [
-        (
-            serde_json::json!({"state": "ACTIVE", "notifications": false}),
-            true,
-        ),
-        (serde_json::json!({"state": "INACTIVE_BY_USER"}), false),
-    ] {
-        let response = client
-            .patch(format!(
-                "{}/v1/me/watchlist/{product_listing_id}?language=de&currency=USD",
-                AURA_API.base_url()
-            ))
-            .bearer_auth(String::from(token.clone()))
-            .json(&patch)
-            .send()
-            .await
-            .unwrap_or_else(|error| {
-                panic!("failed to patch hidden watchlist product API: {error}")
-            });
-        let (status, body) = json_response(response).await;
-
-        assert_eq!(reqwest::StatusCode::OK, status, "response body: {body}");
-        // Redaction still applies although the saved-search state stays undisclosed.
-        assert_watchlist_product(&body, product_listing_id, watching, false);
-        assert!(body["item"].get("productListingTitleSlugId").is_none());
-        assert!(body["item"].get("description").is_none());
-        assert_eq!(
-            serde_json::json!({
-                "localized": {"text": "Versteckter Produkttitel", "language": "de"}
-            }),
-            body["item"]["title"]
-        );
-        assert_eq!(serde_json::json!("Hidden"), body["item"]["source"]["name"]);
-        assert_eq!(
-            serde_json::json!("https://aura-historia.com/#pricing"),
-            body["item"]["url"]
-        );
-        assert_eq!(
-            serde_json::json!({"url": "https://aura-historia.com/#pricing", "affiliate": false}),
-            body["item"]["viewLink"]
-        );
-        assert_eq!(serde_json::json!({}), body["item"]["pricing"]["source"]);
-        assert_eq!(serde_json::json!({}), body["item"]["pricing"]["display"]);
-        assert_eq!(serde_json::json!([]), body["item"]["images"]);
-        assert!(body["item"]["availability"].is_null());
-        assert!(body["item"].get("shipping").is_none());
-        assert!(body["userState"].get("shipping").is_none());
-    }
-}
-
-#[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
 async fn should_delete_watchlist_entry() {
     let user_id = seed_user("USER").await;
     let token = seed_access_token_for(
@@ -897,7 +807,7 @@ async fn should_reject_watchlist_create_at_free_tier_quota() {
         std::collections::HashSet::from([Scope::WatchlistWrite]),
     )
     .await;
-    seed_active_watchlist_entries(user_id, 20).await;
+    seed_active_watchlist_entries(user_id, free_watchlist_quota()).await;
     let product_listing_id = seed_product().await;
 
     let response = reqwest::Client::new()
@@ -925,7 +835,7 @@ async fn should_serialize_concurrent_watchlist_creates_at_free_quota() {
         std::collections::HashSet::from([Scope::WatchlistWrite]),
     )
     .await;
-    seed_active_watchlist_entries(user_id, 19).await;
+    seed_active_watchlist_entries(user_id, free_watchlist_quota() - 1).await;
     let first_product_listing_id = seed_product().await;
     let second_product_listing_id = seed_product().await;
     let client = reqwest::Client::new();
@@ -967,7 +877,7 @@ async fn should_serialize_concurrent_watchlist_creates_at_free_quota() {
     .fetch_one(&pool)
     .await
     .unwrap_or_else(|error| panic!("failed to count active watchlist entries: {error}"));
-    assert_eq!(20, active_count);
+    assert_eq!(free_watchlist_quota() as i64, active_count);
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
@@ -978,7 +888,7 @@ async fn should_allow_ultimate_tier_to_create_beyond_free_quota() {
         std::collections::HashSet::from([Scope::WatchlistWrite]),
     )
     .await;
-    seed_active_watchlist_entries(user_id, 20).await;
+    seed_active_watchlist_entries(user_id, free_watchlist_quota()).await;
     let product_listing_id = seed_product().await;
 
     let response = reqwest::Client::new()
@@ -1000,7 +910,7 @@ async fn should_reject_free_tier_watchlist_reactivation_at_quota() {
         std::collections::HashSet::from([Scope::WatchlistWrite]),
     )
     .await;
-    seed_active_watchlist_entries(user_id, 20).await;
+    seed_active_watchlist_entries(user_id, free_watchlist_quota()).await;
     let product_listing_id = seed_inactive_watchlist_entry(user_id).await;
 
     let response = reqwest::Client::new()
@@ -1032,7 +942,7 @@ async fn should_serialize_concurrent_watchlist_reactivations_at_free_quota() {
         std::collections::HashSet::from([Scope::WatchlistWrite]),
     )
     .await;
-    seed_active_watchlist_entries(user_id, 19).await;
+    seed_active_watchlist_entries(user_id, free_watchlist_quota() - 1).await;
     let first_product_listing_id = seed_inactive_watchlist_entry(user_id).await;
     let second_product_listing_id = seed_inactive_watchlist_entry(user_id).await;
     let client = reqwest::Client::new();
@@ -1080,7 +990,7 @@ async fn should_serialize_concurrent_watchlist_reactivations_at_free_quota() {
     .fetch_one(&pool)
     .await
     .unwrap_or_else(|error| panic!("failed to count active watchlist entries: {error}"));
-    assert_eq!(20, active_count);
+    assert_eq!(free_watchlist_quota() as i64, active_count);
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
@@ -1091,7 +1001,7 @@ async fn should_allow_ultimate_tier_watchlist_reactivation_beyond_free_quota() {
         std::collections::HashSet::from([Scope::WatchlistWrite, Scope::WatchlistRead]),
     )
     .await;
-    seed_active_watchlist_entries(user_id, 20).await;
+    seed_active_watchlist_entries(user_id, free_watchlist_quota()).await;
     let product_listing_id = seed_inactive_watchlist_entry(user_id).await;
 
     let response = reqwest::Client::new()
@@ -1126,4 +1036,11 @@ async fn should_require_auth_for_watchlist() {
         reqwest::StatusCode::UNAUTHORIZED,
         "INVALID_CREDENTIALS",
     );
+}
+
+fn free_watchlist_quota() -> usize {
+    UserTier::Free
+        .active_watchlist_quota()
+        .map(usize::from)
+        .unwrap_or_else(|| panic!("the free tier has a watchlist limit"))
 }

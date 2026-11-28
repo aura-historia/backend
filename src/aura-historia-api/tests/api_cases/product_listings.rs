@@ -583,7 +583,7 @@ async fn should_return_not_found_for_withdrawn_product_by_id_or_title_slug() {
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
-async fn should_omit_title_slug_for_hidden_product_when_looked_up_by_slug_or_id() {
+async fn should_show_a_free_users_eleventh_monthly_match_unredacted_by_slug_or_id() {
     let user_id = api_support::seed_user_with_tier("USER", user_core::tier::UserTier::Free).await;
     let token = api_support::seed_access_token_for(user_id, HashSet::new()).await;
     let search_filters_token = api_support::seed_access_token_for(
@@ -594,7 +594,7 @@ async fn should_omit_title_slug_for_hidden_product_when_looked_up_by_slug_or_id(
     let filter_id = UserSearchFilterId::new();
     let pool = get_postgres_client().await;
     sqlx::query(
-        "INSERT INTO search_filters (user_search_filter_id, user_id, name, notifications, state, search, language, currency, matching_evidence_policy) VALUES ($1, $2, 'Hidden listing alerts', true, 'ACTIVE', '{}', 'en', 'EUR', 'TEXT_ONLY')",
+        "INSERT INTO search_filters (user_search_filter_id, user_id, name, notifications, state, search, language, currency, matching_evidence_policy) VALUES ($1, $2, 'Listing alerts', true, 'ACTIVE', '{}', 'en', 'EUR', 'TEXT_ONLY')",
     )
     .bind(filter_id.as_uuid())
     .bind(uuid::Uuid::from(user_id))
@@ -613,7 +613,7 @@ async fn should_omit_title_slug_for_hidden_product_when_looked_up_by_slug_or_id(
         .await
         .unwrap_or_else(|error| panic!("failed to read product event ID: {error}"));
         sqlx::query(
-            "INSERT INTO search_filter_matches (user_id, user_search_filter_id, product_listing_id, origin_event_id, user_search_filter_name, created) VALUES ($1, $2, $3, $4, 'Hidden listing alerts', now() - ($5 * interval '1 minute'))",
+            "INSERT INTO search_filter_matches (user_id, user_search_filter_id, product_listing_id, origin_event_id, user_search_filter_name, created) VALUES ($1, $2, $3, $4, 'Listing alerts', now() - ($5 * interval '1 minute'))",
         )
         .bind(uuid::Uuid::from(user_id))
         .bind(filter_id.as_uuid())
@@ -628,7 +628,7 @@ async fn should_omit_title_slug_for_hidden_product_when_looked_up_by_slug_or_id(
     let product_listing_id = product_listing_ids
         .last()
         .copied()
-        .unwrap_or_else(|| panic!("hidden product fixture is missing"));
+        .unwrap_or_else(|| panic!("eleventh matched product fixture is missing"));
     let title_slug = ProductListingSlugId::from_title_and_suffix(
         "acceptance product",
         &uuid::Uuid::from(product_listing_id).simple().to_string()[26..],
@@ -645,7 +645,7 @@ async fn should_omit_title_slug_for_hidden_product_when_looked_up_by_slug_or_id(
             .bearer_auth(String::from(token.clone()))
             .send()
             .await
-            .unwrap_or_else(|error| panic!("failed to get hidden product: {error}"));
+            .unwrap_or_else(|error| panic!("failed to get matched product: {error}"));
         let (status, body) = json_response(response).await;
 
         assert_eq!(reqwest::StatusCode::OK, status, "response body: {body}");
@@ -658,26 +658,29 @@ async fn should_omit_title_slug_for_hidden_product_when_looked_up_by_slug_or_id(
                 .as_str()
                 .is_some_and(|value| value.starts_with("pl_"))
         );
-        assert_ne!(
-            json!("pl_00000000000000000000000000"),
-            body["item"]["productListingId"]
+        assert_eq!(
+            json!(title_slug.to_string()),
+            body["item"]["productListingTitleSlugId"]
         );
-        assert!(body["item"].get("productListingTitleSlugId").is_none());
-        // A token without read scopes still gets the redaction, but no private state.
+        assert_ne!(json!("Hidden"), body["item"]["source"]["name"]);
+        // A token without read scopes gets no private state.
         assert!(body.get("userState").is_none());
-        assert!(body["item"].get("shipping").is_none());
 
         let response = client
             .get(format!("{}{}", AURA_API.base_url(), path))
             .bearer_auth(String::from(search_filters_token.clone()))
             .send()
             .await
-            .unwrap_or_else(|error| panic!("failed to get scoped hidden product: {error}"));
+            .unwrap_or_else(|error| panic!("failed to get scoped matched product: {error}"));
         let (status, body) = json_response(response).await;
 
         assert_eq!(reqwest::StatusCode::OK, status, "response body: {body}");
-        assert!(body["item"].get("productListingTitleSlugId").is_none());
-        assert_eq!(json!(true), body["userState"]["searchFilter"]["hidden"]);
+        assert_eq!(
+            json!(title_slug.to_string()),
+            body["item"]["productListingTitleSlugId"]
+        );
+        assert_eq!(json!(true), body["userState"]["searchFilter"]["matched"]);
+        assert_eq!(json!(false), body["userState"]["searchFilter"]["hidden"]);
         for undisclosed in ["watchlist", "notification", "contentVisibility", "shipping"] {
             assert!(
                 body["userState"].get(undisclosed).is_none(),

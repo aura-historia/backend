@@ -1,13 +1,25 @@
 //! `GET /api/overview`: the counts of the console's first page. The contract is in
 //! `docs/crawler/operations.md` (review service).
 
+use listing_source_core::ListingSourceId;
 use serde::Serialize;
+use time::OffsetDateTime;
 
-/// What the operator sees first: what the crawler does right now and what needs a human.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// What the operator sees first: what the crawler does right now, how well it keeps up and what
+/// needs a human. `throughput` is read from each source's and URL's current state, so its rates
+/// count the sources and URLs whose latest work falls in the window; `activity` counts all work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ConsoleOverview {
     pub sources: SourceCounts,
+    pub freshness: Freshness,
+    pub throughput: Throughput,
+    pub funnel: SourceFunnel,
+    pub crawls: CrawlFreshness,
+    pub pages: PageFreshness,
+    pub failures: FailureKinds,
     pub reviews: ReviewCounts,
+    pub review_flow: ReviewFlow,
+    pub activity: ActivityHistory,
     /// Whether review agents work the reviews, so a review can wait for a human.
     pub agent_mode: bool,
 }
@@ -34,6 +46,221 @@ pub struct SourceCounts {
     pub labelled: i64,
     /// Sources the review agents parked until they try them again; informational.
     pub parked: i64,
+    /// Crawl-enabled sources neither the scraper nor the spider worked for
+    /// [`Freshness::stale_after_days`]; informational, as the `stale` list counts them.
+    pub stale: i64,
+    /// Crawl-enabled sources whose shop's rate limit holds their next crawl back right now.
+    pub rate_limited: i64,
+    /// Crawl-enabled sources whose scraper circuit pauses their scrapes right now.
+    pub scrape_paused: i64,
+}
+
+/// How long ago the crawler last worked the crawl-enabled ListingSources.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Freshness {
+    /// After how many days without work a crawl-enabled source counts as stale.
+    pub stale_after_days: i64,
+    /// The time since each source's last scraped page; `None` while no source has one.
+    pub since_last_scrape: Option<AgeDistribution>,
+    /// The time since each source's last spider run of any outcome; `None` while no source has
+    /// one.
+    pub since_last_crawl: Option<AgeDistribution>,
+    /// The first [`LONGEST_IDLE_SOURCES`] stale sources, the longest idle first, as the `stale`
+    /// list orders them by `idle_since`.
+    pub longest_idle: Vec<IdleSource>,
+}
+
+/// How many stale sources [`Freshness::longest_idle`] names.
+pub const LONGEST_IDLE_SOURCES: usize = 5;
+
+/// A stale ListingSource and when the crawler last worked it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IdleSource {
+    pub listing_source_id: ListingSourceId,
+    pub listing_source_name: Option<String>,
+    /// The later of its last scraped page and its last spider run; `None` when it was never
+    /// worked.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub idle_since: Option<OffsetDateTime>,
+}
+
+/// A distribution of ages, in seconds, over the sources that have one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct AgeDistribution {
+    pub sources: i64,
+    pub median_secs: i64,
+    pub mean_secs: i64,
+    pub p90_secs: i64,
+    pub max_secs: i64,
+}
+
+/// The work done in the last hour and day. A URL or source counts once, by its latest scrape or
+/// run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Throughput {
+    /// Product pages whose last scrape evaluated the page within the window.
+    pub pages_scraped_1h: i64,
+    pub pages_scraped_24h: i64,
+    /// Product URLs the spider found within the last day.
+    pub product_urls_found_24h: i64,
+    /// Sources whose last spider run ended within the window.
+    pub crawls_finished_1h: i64,
+    pub crawls_finished_24h: i64,
+    /// The sources by the clock hour (UTC) their last spider run ended in, the oldest hour
+    /// first and the running hour last. The spider runs a source once a day, so this is close
+    /// to the runs of each hour; a source that ran again since counts in its later hour only.
+    pub crawl_runs_by_hour: [HourlyCrawlRuns; CRAWL_RUN_HOURS],
+}
+
+/// How many clock hours [`Throughput::crawl_runs_by_hour`] covers, the running one included.
+pub const CRAWL_RUN_HOURS: usize = 24;
+
+/// One clock hour of [`Throughput::crawl_runs_by_hour`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct HourlyCrawlRuns {
+    /// When the hour began.
+    #[serde(with = "time::serde::rfc3339")]
+    pub hour: OffsetDateTime,
+    /// Sources whose last spider run ended in the hour.
+    pub sources: i64,
+}
+
+/// How far the ListingSources got towards being scraped, each stage as its list counts it: why a
+/// source the crawler knows is not scraped. The stages narrow, but not strictly: a labelled or
+/// disqualified source leaves the way after the scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SourceFunnel {
+    pub total: i64,
+    /// Admitted to crawling by the scope, with a crawl root (`in_scope`).
+    pub in_scope: i64,
+    /// In scope, waiting for their qualification (`unqualified`).
+    pub awaiting_qualification: i64,
+    /// Whose qualification waits for a human (`qualification_needs_human`).
+    pub qualification_needs_human: i64,
+    pub qualified: i64,
+    pub crawl_enabled: i64,
+    /// Crawl-enabled with live product schemas (`with_schema`).
+    pub with_schema: i64,
+    /// Labelled, so not crawled (`labelled`).
+    pub labelled: i64,
+}
+
+/// The crawl-enabled ListingSources by their last complete crawl: a full crawl that ran out of
+/// links to follow, neither cut short by its time budget nor bounded by its page budget. A full
+/// crawl is due every `full_crawl_interval_days`, so the three parts, which sum to `total`, say
+/// how many shops the spider covers completely.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct CrawlFreshness {
+    pub total: i64,
+    pub full_crawl_interval_days: i64,
+    /// Crawled completely within the interval.
+    pub complete: i64,
+    /// Last crawled completely before the interval.
+    pub complete_before: i64,
+    /// Never crawled completely.
+    pub never_complete: i64,
+    /// Of `total`, those whose latest spider run was cut short by its time budget or bounded by
+    /// its page budget, as the `truncated` list counts them.
+    pub last_run_truncated: i64,
+}
+
+/// The product pages of crawl-enabled ListingSources by their last scrape. A page is due for
+/// its next scrape a day after its last, so the four parts say how well the scraper keeps up;
+/// they sum to `total`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct PageFreshness {
+    pub total: i64,
+    pub scraped_within_a_day: i64,
+    /// Last scraped over a day ago, up to [`Freshness::stale_after_days`] days: the daily
+    /// scrape is behind on these.
+    pub due: i64,
+    /// Last scraped over [`Freshness::stale_after_days`] days ago.
+    pub overdue: i64,
+    /// Never scraped, including the pages that wait for a source's first schema.
+    pub never_scraped: i64,
+}
+
+/// What the crawl-enabled ListingSources fail with, the most frequent first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FailureKinds {
+    /// The kinds of the scrape failure streaks; they sum to `failing_to_scrape`.
+    pub scrape: Vec<FailureKindCount>,
+    /// The kinds of the failed last crawls; they sum to `crawl_failing`.
+    pub crawl: Vec<FailureKindCount>,
+}
+
+/// How many sources fail with one error kind; `None` for a failure recorded without one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FailureKindCount {
+    pub error_kind: Option<String>,
+    pub sources: i64,
+}
+
+/// What the crawler did in each of the last [`ACTIVITY_HOURS`] clock hours (UTC), counted as each
+/// scraper batch and spider run ended (`docs/crawler/operations.md#activity-history`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ActivityHistory {
+    /// The earliest clock hour the history holds; `None` while it holds none. Hours before it
+    /// have no counts, which is not the same as no work.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub recording_since: Option<OffsetDateTime>,
+    /// The oldest hour first and the running hour last; an hour without counts is all zeros.
+    pub by_hour: [HourlyActivity; ACTIVITY_HOURS],
+}
+
+/// How many clock hours [`ActivityHistory::by_hour`] covers, the running one included.
+pub const ACTIVITY_HOURS: usize = 24;
+
+/// One clock hour of [`ActivityHistory::by_hour`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct HourlyActivity {
+    /// When the hour began.
+    #[serde(with = "time::serde::rfc3339")]
+    pub hour: OffsetDateTime,
+    /// Product pages the scraper evaluated without a failure: the sum of the five counts by
+    /// outcome below, except in hours recorded before the history split them, which keep only
+    /// this total.
+    pub pages_scraped: i64,
+    /// Pages whose listing was captured for the first time.
+    pub pages_new: i64,
+    /// Pages whose listing was captured again with another capture.
+    pub pages_changed: i64,
+    /// Pages that matched their last capture.
+    pub pages_unchanged: i64,
+    /// Verified removals captured.
+    pub pages_removed: i64,
+    /// Pages scraped without a capture for another reason, such as a removal the mass-removal
+    /// guard held.
+    pub pages_skipped: i64,
+    pub page_scrapes_failed: i64,
+    pub crawl_runs_completed: i64,
+    pub crawl_runs_failed: i64,
+    /// Spider runs cut short, rate-limited, stopped or waiting on a URL-pattern review.
+    pub crawl_runs_other: i64,
+    /// Product URLs a spider run stored for the first time.
+    pub product_urls_found: i64,
+}
+
+/// How the review queue moved: the reviews opened and decided recently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ReviewFlow {
+    /// The last [`REVIEW_FLOW_DAYS`] 24-hour windows, the oldest first; the last one ends now.
+    pub daily: [DailyReviewFlow; REVIEW_FLOW_DAYS],
+    /// The median time from opening to approval or rejection of the reviews decided in the last
+    /// 7 days; `None` while none was.
+    pub median_decision_secs_7d: Option<i64>,
+}
+
+/// How many 24-hour windows [`ReviewFlow::daily`] covers.
+pub const REVIEW_FLOW_DAYS: usize = 7;
+
+/// The reviews opened, and those approved or rejected, within one 24-hour window. A superseded
+/// review was not decided on its own and counts only as opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+pub struct DailyReviewFlow {
+    pub opened: i64,
+    pub approved: i64,
+    pub rejected: i64,
 }
 
 /// The pending reviews of all ListingSources.
@@ -46,13 +273,20 @@ pub struct ReviewCounts {
     pub pending_disabled_sources: i64,
     /// Of `pending_total`, those of crawl-enabled ListingSources that wait for a human; none
     /// outside `agent` authoring mode, and normally none in it, since the agents park what they
-    /// cannot finish.
+    /// cannot finish. A review a human opened to edit the live configuration is the humans' own
+    /// work and does not count.
     pub waiting_for_human: i64,
     /// Of `pending_total`, those of ListingSources the agents parked, which wait for their retry.
     pub parked: i64,
     /// Of `pending_total`, the product-schema reviews the crawler handed to a human because their
     /// source's URL pattern likely takes non-product pages, in any authoring mode.
     pub held_for_non_product_loop: i64,
+    /// When the oldest pending review of a crawl-enabled ListingSource opened; `None` while none
+    /// is pending.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub oldest_pending: Option<OffsetDateTime>,
+    /// The median age of those reviews; `None` while none is pending.
+    pub median_pending_age_secs: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -67,9 +301,58 @@ pub struct PendingByArtifact {
 mod tests {
     use super::*;
     use serde_json::json;
+    use time::macros::datetime;
 
     #[test]
     fn should_serialize_the_counts_as_the_contract_names_them() {
+        let first_hour = datetime!(2026-11-26 13:00 UTC);
+        let mut crawl_runs_by_hour = [HourlyCrawlRuns {
+            hour: first_hour,
+            sources: 0,
+        }; CRAWL_RUN_HOURS];
+        for (hours, runs) in (0_i64..).zip(crawl_runs_by_hour.iter_mut()) {
+            runs.hour = first_hour + time::Duration::hours(hours);
+        }
+        crawl_runs_by_hour[23].sources = 2;
+        let mut daily = [DailyReviewFlow::default(); REVIEW_FLOW_DAYS];
+        daily[6] = DailyReviewFlow {
+            opened: 14,
+            approved: 10,
+            rejected: 3,
+        };
+        let listing_source_id = ListingSourceId::try_from(uuid::Uuid::now_v7())
+            .unwrap_or_else(|error| panic!("{error}"));
+        let mut activity_by_hour = [HourlyActivity {
+            hour: first_hour,
+            pages_scraped: 0,
+            pages_new: 0,
+            pages_changed: 0,
+            pages_unchanged: 0,
+            pages_removed: 0,
+            pages_skipped: 0,
+            page_scrapes_failed: 0,
+            crawl_runs_completed: 0,
+            crawl_runs_failed: 0,
+            crawl_runs_other: 0,
+            product_urls_found: 0,
+        }; ACTIVITY_HOURS];
+        for (hours, activity) in (0_i64..).zip(activity_by_hour.iter_mut()) {
+            activity.hour = first_hour + time::Duration::hours(hours);
+        }
+        activity_by_hour[23] = HourlyActivity {
+            pages_scraped: 140,
+            pages_new: 12,
+            pages_changed: 20,
+            pages_unchanged: 100,
+            pages_removed: 5,
+            pages_skipped: 3,
+            page_scrapes_failed: 6,
+            crawl_runs_completed: 2,
+            crawl_runs_failed: 1,
+            crawl_runs_other: 3,
+            product_urls_found: 17,
+            ..activity_by_hour[23]
+        };
         let overview = ConsoleOverview {
             sources: SourceCounts {
                 crawling_now: 4,
@@ -83,6 +366,68 @@ mod tests {
                 identity_conflicts: 5,
                 labelled: 3,
                 parked: 8,
+                stale: 12,
+                rate_limited: 1,
+                scrape_paused: 2,
+            },
+            freshness: Freshness {
+                stale_after_days: 3,
+                since_last_scrape: Some(AgeDistribution {
+                    sources: 40,
+                    median_secs: 3_600,
+                    mean_secs: 7_200,
+                    p90_secs: 86_400,
+                    max_secs: 604_800,
+                }),
+                since_last_crawl: None,
+                longest_idle: vec![IdleSource {
+                    listing_source_id,
+                    listing_source_name: Some("Idle shop".to_owned()),
+                    idle_since: None,
+                }],
+            },
+            throughput: Throughput {
+                pages_scraped_1h: 120,
+                pages_scraped_24h: 2_400,
+                product_urls_found_24h: 35,
+                crawls_finished_1h: 2,
+                crawls_finished_24h: 30,
+                crawl_runs_by_hour,
+            },
+            funnel: SourceFunnel {
+                total: 120,
+                in_scope: 90,
+                awaiting_qualification: 12,
+                qualification_needs_human: 2,
+                qualified: 70,
+                crawl_enabled: 40,
+                with_schema: 33,
+                labelled: 15,
+            },
+            crawls: CrawlFreshness {
+                total: 40,
+                full_crawl_interval_days: 7,
+                complete: 30,
+                complete_before: 6,
+                never_complete: 4,
+                last_run_truncated: 5,
+            },
+            pages: PageFreshness {
+                total: 3_000,
+                scraped_within_a_day: 2_400,
+                due: 440,
+                overdue: 100,
+                never_scraped: 60,
+            },
+            failures: FailureKinds {
+                scrape: vec![FailureKindCount {
+                    error_kind: Some("TIMEOUT".to_owned()),
+                    sources: 7,
+                }],
+                crawl: vec![FailureKindCount {
+                    error_kind: None,
+                    sources: 2,
+                }],
             },
             reviews: ReviewCounts {
                 pending_total: 312,
@@ -94,18 +439,70 @@ mod tests {
                 waiting_for_human: 9,
                 parked: 6,
                 held_for_non_product_loop: 2,
+                oldest_pending: Some(datetime!(2026-11-20 08:00 UTC)),
+                median_pending_age_secs: None,
+            },
+            review_flow: ReviewFlow {
+                daily,
+                median_decision_secs_7d: Some(5_400),
+            },
+            activity: ActivityHistory {
+                recording_since: Some(first_hour),
+                by_hour: activity_by_hour,
             },
             agent_mode: true,
         };
 
+        let mut serialized =
+            serde_json::to_value(overview).unwrap_or_else(|error| panic!("{error}"));
+        let hours = serialized["throughput"]["crawl_runs_by_hour"].take();
+        let days = serialized["review_flow"]["daily"].take();
+        let activity_hours = serialized["activity"]["by_hour"].take();
+
         assert_eq!(
-            serde_json::to_value(overview).unwrap_or_else(|error| panic!("{error}")),
+            serialized,
             json!({
                 "sources": {
                     "crawling_now": 4, "scraping_now": 11, "needs_attention": 23,
                     "crawl_failing": 2, "crawl_needs_operator": 6, "blocked_by_review": 9,
                     "failing_to_scrape": 7, "held_removals": 1, "identity_conflicts": 5,
-                    "labelled": 3, "parked": 8
+                    "labelled": 3, "parked": 8, "stale": 12, "rate_limited": 1,
+                    "scrape_paused": 2
+                },
+                "freshness": {
+                    "stale_after_days": 3,
+                    "since_last_scrape": {
+                        "sources": 40, "median_secs": 3600, "mean_secs": 7200,
+                        "p90_secs": 86400, "max_secs": 604800
+                    },
+                    "since_last_crawl": null,
+                    "longest_idle": [{
+                        "listing_source_id": listing_source_id,
+                        "listing_source_name": "Idle shop",
+                        "idle_since": null
+                    }]
+                },
+                "throughput": {
+                    "pages_scraped_1h": 120, "pages_scraped_24h": 2400,
+                    "product_urls_found_24h": 35, "crawls_finished_1h": 2,
+                    "crawls_finished_24h": 30, "crawl_runs_by_hour": null
+                },
+                "funnel": {
+                    "total": 120, "in_scope": 90, "awaiting_qualification": 12,
+                    "qualification_needs_human": 2, "qualified": 70, "crawl_enabled": 40,
+                    "with_schema": 33, "labelled": 15
+                },
+                "crawls": {
+                    "total": 40, "full_crawl_interval_days": 7, "complete": 30,
+                    "complete_before": 6, "never_complete": 4, "last_run_truncated": 5
+                },
+                "pages": {
+                    "total": 3000, "scraped_within_a_day": 2400, "due": 440, "overdue": 100,
+                    "never_scraped": 60
+                },
+                "failures": {
+                    "scrape": [{ "error_kind": "TIMEOUT", "sources": 7 }],
+                    "crawl": [{ "error_kind": null, "sources": 2 }]
                 },
                 "reviews": {
                     "pending_total": 312,
@@ -113,10 +510,40 @@ mod tests {
                     "pending_disabled_sources": 4,
                     "waiting_for_human": 9,
                     "parked": 6,
-                    "held_for_non_product_loop": 2
+                    "held_for_non_product_loop": 2,
+                    "oldest_pending": "2026-11-20T08:00:00Z",
+                    "median_pending_age_secs": null
                 },
+                "review_flow": { "daily": null, "median_decision_secs_7d": 5400 },
+                "activity": { "recording_since": "2026-11-26T13:00:00Z", "by_hour": null },
                 "agent_mode": true
             })
+        );
+        assert_eq!(hours.as_array().map(Vec::len), Some(CRAWL_RUN_HOURS));
+        assert_eq!(
+            (&hours[0], &hours[23]),
+            (
+                &json!({ "hour": "2026-11-26T13:00:00Z", "sources": 0 }),
+                &json!({ "hour": "2026-11-27T12:00:00Z", "sources": 2 })
+            )
+        );
+        assert_eq!(
+            activity_hours.as_array().map(Vec::len),
+            Some(ACTIVITY_HOURS)
+        );
+        assert_eq!(
+            activity_hours[23],
+            json!({
+                "hour": "2026-11-27T12:00:00Z", "pages_scraped": 140, "pages_new": 12,
+                "pages_changed": 20, "pages_unchanged": 100, "pages_removed": 5,
+                "pages_skipped": 3, "page_scrapes_failed": 6, "crawl_runs_completed": 2, "crawl_runs_failed": 1, "crawl_runs_other": 3,
+                "product_urls_found": 17
+            })
+        );
+        assert_eq!(days.as_array().map(Vec::len), Some(REVIEW_FLOW_DAYS));
+        assert_eq!(
+            days[6],
+            json!({ "opened": 14, "approved": 10, "rejected": 3 })
         );
     }
 }

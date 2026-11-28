@@ -13,6 +13,10 @@ pub enum ReviewWaiting {
     Repair,
     /// The agents' retry of its ListingSource, which they parked (`parked`).
     Parked,
+    /// A human the crawler handed the product-schema review to because its ListingSource's URL
+    /// pattern likely takes non-product pages, in any authoring mode
+    /// (`held_for_non_product_loop`).
+    NonProductLoop,
 }
 
 impl QueryValue for ReviewWaiting {
@@ -20,7 +24,27 @@ impl QueryValue for ReviewWaiting {
         ("human", Self::Human),
         ("repair", Self::Repair),
         ("parked", Self::Parked),
+        ("non_product_loop", Self::NonProductLoop),
     ];
+}
+
+/// Whether a review's ListingSource is crawled: the header and the Overview count only the
+/// pending reviews of crawl-enabled ListingSources, which hold back crawls and scrapes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceCrawl {
+    Enabled,
+    Disabled,
+}
+
+impl SourceCrawl {
+    pub const fn is_enabled(self) -> bool {
+        matches!(self, Self::Enabled)
+    }
+}
+
+impl QueryValue for SourceCrawl {
+    const VALUES: &'static [(&'static str, Self)] =
+        &[("enabled", Self::Enabled), ("disabled", Self::Disabled)];
 }
 
 /// The order of the review queue.

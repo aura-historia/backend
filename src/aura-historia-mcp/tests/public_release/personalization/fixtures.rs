@@ -35,15 +35,13 @@ pub(super) const NOTIFICATION_ID: &str = "ntf_01k6k0w000e008000000000009";
 #[derive(Clone)]
 pub(super) struct ListingFixture {
     pub user_id: UserId,
-    pub hidden: bool,
     pub consent: bool,
     pub destination_reads: Arc<AtomicUsize>,
 }
 impl ListingFixture {
-    pub fn new(hidden: bool, consent: bool) -> Self {
+    pub fn new(consent: bool) -> Self {
         Self {
             user_id: UserId::new(),
-            hidden,
             consent,
             destination_reads: Arc::default(),
         }
@@ -79,7 +77,6 @@ impl ListingFixture {
             },
             search_filter: SearchFilterUserState {
                 matched: true,
-                hidden: self.hidden,
                 user_search_filter_id: Some(FILTER_ID.parse().unwrap()),
                 user_search_filter_name: Some("Cabinets".to_owned().into()),
                 match_feedback: Some(true),

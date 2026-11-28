@@ -289,7 +289,7 @@ function queueKeyOfList() {
 
 function listRouteKind() {
     if (route.name === 'reviews') return 'reviews';
-    return route.name === 'sources' || route.name === 'overview' ? 'sources' : null;
+    return route.name === 'sources' ? 'sources' : null;
 }
 
 // ───────────────────────────── Shared pieces ─────────────────────────────
@@ -480,7 +480,7 @@ async function loadOverview() {
         noteRefresh('overview', overviewFailure);
     }
     updateNav();
-    if (route.name === 'overview') renderOverviewTiles();
+    if (route.name === 'overview') renderOverviewCounts();
 }
 
 function pendingReviewCount() {
@@ -511,10 +511,31 @@ function updateNav() {
     }
 }
 
-// ───────────────────────────── Overview tiles ─────────────────────────────
-function renderOverviewTiles() {
+// ───────────────────────────── Overview ─────────────────────────────
+// The Overview answers four questions from `GET /api/overview`: is the crawler working (the tiles
+// and the last day's work), does it keep up (page freshness and the review queue), what is stuck
+// (the longest idle sources) and what needs a human (the attention list). A number links only
+// where a list shows exactly what it counts.
+function renderOverviewPage() {
+    showPage(`<div id="overviewTiles">${overviewTilesHtml()}</div>
+      <div class="overview-grid">
+        <div id="overviewCards">${overviewCardsHtml()}</div>
+        <div class="card" id="activityFeed">${activityHtml()}</div>
+      </div>`);
+    drawCharts();
+}
+
+// Brings the tiles and cards up to date, keeping the keyboard on the link or chart it was on.
+function renderOverviewCounts() {
     const tiles = document.getElementById('overviewTiles');
-    if (tiles) tiles.innerHTML = overviewTilesHtml();
+    if (tiles) replaceKeepingFocus(tiles, overviewTilesHtml());
+    const cards = document.getElementById('overviewCards');
+    if (!cards) return;
+    const focusedChart = cards.contains(document.activeElement) ? document.activeElement.dataset.chart : '';
+    replaceKeepingFocus(cards, overviewCardsHtml());
+    drawCharts();
+    if (focusedChart) cards.querySelector(`[data-chart="${focusedChart}"]`)?.focus({preventScroll: true});
+    else showChartTipUnderPointer();
 }
 
 // The counts at the reviewer's previous visit, kept in this browser, so a tile can say how it
@@ -539,7 +560,7 @@ function countsSnapshot() {
         at: Date.now(),
         needs_attention: overviewCounts.sources.needs_attention,
         pending: pendingReviewCount(),
-        waiting_for_human: overviewCounts.reviews.waiting_for_human
+        stale: overviewCounts.sources.stale
     };
 }
 
@@ -573,43 +594,628 @@ function tileDelta(count, key) {
     return `<span class="tile-delta${delta < 0 ? ' down' : ''}" title="${escapeHtmlAttr(title)}">${delta > 0 ? '+' : '−'}${formatCount(Math.abs(delta))}</span>`;
 }
 
+// One number, its worded label and at most one short line; a link when `href` names the list that
+// shows exactly what the number counts.
+function overviewTile(tone, count, text, {href = '', sub = '', live = false, delta = '', title = ''} = {}) {
+    const value = count === undefined
+        ? '<span class="tile-value">—</span>'
+        : `<span class="tile-value${count === 0 ? ' zero' : ''}">${formatCount(count)}${delta ? tileDelta(count, delta) : ''}</span>`;
+    const body = `${value}<span class="tile-label"><span class="dot dot-${tone}${live ? ' dot-live' : ''}"></span>${escapeHtml(text)}</span>${sub ? `<span class="tile-sub">${escapeHtml(sub)}</span>` : ''}`;
+    const titleAttr = title ? ` title="${escapeHtmlAttr(title)}"` : '';
+    return href
+        ? `<a class="tile tile-${tone}" href="${escapeHtmlAttr(href)}"${titleAttr}>${body}</a>`
+        : `<div class="tile tile-static tile-${tone}"${titleAttr}>${body}</div>`;
+}
+
+const STALE_SOURCES_HASH = '#sources&status=stale&sort=idle_since&dir=asc';
+
+// The pending reviews the header and the Overview count: those of crawl-enabled sources.
+const CRAWLED_PENDING_REVIEWS_HASH = '#reviews&status=PENDING_REVIEW&source_crawl=enabled';
+
 function overviewTilesHtml() {
     const failure = overviewCounts === null
         ? `<div class="banner banner-bad" role="alert"><span class="banner-kind">Counts unavailable</span><div class="banner-body">${escapeHtml(overviewFailure)} · retried every 15 s</div></div>`
         : '';
     const sources = overviewCounts?.sources;
     const reviews = overviewCounts?.reviews;
-    const value = (count, deltaKey) => {
-        if (!sources) return '<span class="tile-value">—</span>';
-        return `<span class="tile-value${count === 0 ? ' zero' : ''}">${formatCount(count)}${deltaKey ? tileDelta(count, deltaKey) : ''}</span>`;
-    };
-    const label = (tone, text, live) => `<span class="tile-label"><span class="dot dot-${tone}${live ? ' dot-live' : ''}"></span>${escapeHtml(text)}</span>`;
-    const tile = (tone, href, count, text, {sub = '', live = false, delta = ''} = {}) =>
-        `<a class="tile tile-${tone}" href="${escapeHtmlAttr(href)}">${value(count, delta)}${label(tone, text, live)}${sub ? `<span class="tile-sub">${escapeHtml(sub)}</span>` : ''}</a>`;
-    // The breakdown of the sources that need a human is a link per condition, which a tile that is
-    // itself a link cannot hold, so this tile's number and label link and its breakdown does apart.
-    const breakdown = sources ? [
-        ['crawl_failing', `${sources.crawl_failing} crawl failing`], ['crawl_needs_operator', `${sources.crawl_needs_operator} crawl stuck`], ['blocked', `${sources.blocked_by_review} blocked`],
-        ['failing', `${sources.failing_to_scrape} failing`], ['held', `${sources.held_removals} held`],
-        ['identity_conflict', `${sources.identity_conflicts} identity conflict`]
-    ].map(([status, text]) => `<a href="#sources&status=${status}">${escapeHtml(text)}</a>`).join(' · ') : '';
-    const needing = `<div class="tile tile-bad"><a class="tile-link" href="#sources&status=needs_attention">${value(sources?.needs_attention, 'needs_attention')}${label('bad', 'Sources need attention')}</a>${breakdown ? `<span class="tile-sub">${breakdown}</span>` : ''}</div>`;
-    const byType = reviews?.pending_by_artifact;
-    const pending = pendingReviewCount();
-    const disabled = reviews?.pending_disabled_sources || 0;
-    const pendingSub = !byType ? '' : disabled
-        ? `${formatCount(reviews.pending_total)} in all · ${formatCount(disabled)} of disabled sources`
-        : `${formatCount(byType.PRODUCT_SCHEMA)} product schemas · ${formatCount(byType.URL_PATTERN)} URL patterns`;
-    return `${failure}<div class="tiles" role="group" aria-label="Right now">
-      ${tile('info', '#sources&activity=crawling', sources?.crawling_now, 'Crawling now', {live: true})}
-      ${tile('info', '#sources&activity=scraping', sources?.scraping_now, 'Scraping now', {live: true})}
-      ${needing}
-      ${tile('warn', '#reviews&status=PENDING_REVIEW', reviews ? pending : undefined, 'Pending reviews', {sub: pendingSub, delta: 'pending'})}
-      ${overviewCounts?.agent_mode ? tile('bad', '#reviews&waiting=human', reviews.waiting_for_human, 'Waiting for a human', {sub: 'none expected: the agents park what they cannot finish', delta: 'waiting_for_human'}) : ''}
-      ${overviewCounts?.agent_mode ? tile('neutral', '#reviews&waiting=parked', reviews.parked, 'Parked', {sub: `${formatCount(sources?.parked || 0)} sources · the agents retry them later`}) : ''}
-      ${reviews?.held_for_non_product_loop ? tile('bad', '#reviews&status=PENDING_REVIEW&artifact=PRODUCT_SCHEMA', reviews.held_for_non_product_loop, 'URL pattern loops', {sub: 'held for a human: non-product pages keep opening reviews'}) : ''}
+    return `${failure}<div class="tiles tiles-six" role="group" aria-label="Right now">
+      ${overviewTile('info', sources?.crawling_now, 'Crawling now', {href: '#sources&activity=crawling', live: true})}
+      ${overviewTile('info', sources?.scraping_now, 'Scraping now', {href: '#sources&activity=scraping', live: true})}
+      ${pagesScrapedTile(overviewCounts?.activity)}
+      ${overviewTile('bad', sources?.needs_attention, 'Sources need attention', {href: '#sources&status=needs_attention', delta: 'needs_attention'})}
+      ${overviewTile('warn', sources?.stale, 'Stale sources', {href: STALE_SOURCES_HASH, delta: 'stale', sub: `no scrape or crawl for ${overviewCounts?.freshness.stale_after_days ?? 3} days`})}
+      ${overviewTile('warn', reviews ? pendingReviewCount() : undefined, 'Pending reviews', {href: CRAWLED_PENDING_REVIEWS_HASH, delta: 'pending', sub: 'of crawl-enabled sources'})}
     </div>`;
 }
+
+// The clock hours of `activity` the crawler recorded, from the hour it began to count in.
+function recordedHours(activity, hours) {
+    const since = activity.recording_since ? Date.parse(activity.recording_since) : Infinity;
+    return hours.filter(hour => Date.parse(hour.hour) >= since);
+}
+
+// The pages the scraper evaluated in the last full clock hour, beside the mean of the full hours
+// recorded in the last day; until a full hour is recorded, those of the running hour.
+function pagesScrapedTile(activity) {
+    if (!activity) return overviewTile('neutral', undefined, 'Pages scraped, last hour');
+    const hours = activity.by_hour;
+    const full = recordedHours(activity, hours.slice(0, -1));
+    if (!full.length) {
+        const running = hours[hours.length - 1];
+        return overviewTile('neutral', running.pages_scraped, 'Pages scraped this hour', {sub: activity.recording_since ? `recording since ${clockText(activity.recording_since)}` : '',
+            title: `Product pages the scraper evaluated ${hourSpanText(running.hour, true)}; ${formatCount(running.page_scrapes_failed)} scrapes failed. Counting began in this hour.`});
+    }
+    const last = hours[hours.length - 2];
+    const mean = Math.round(full.reduce((total, hour) => total + hour.pages_scraped, 0) / full.length);
+    const slow = full.length >= 3 && mean > 0 && last.pages_scraped < mean / 2;
+    return overviewTile(slow ? 'warn' : 'neutral', last.pages_scraped, 'Pages scraped, last hour', {sub: `⌀ ${formatCount(mean)}/h over ${pluralize(full.length, 'hour', 'hours')}`,
+        title: `Product pages the scraper evaluated ${hourSpanText(last.hour, false)}, a page scraped twice counting twice; ${formatCount(last.page_scrapes_failed)} scrapes failed. Beside the mean of the full hours recorded in the last 24.`});
+}
+
+// A span of seconds in the two largest units that say it: 45s, 12m, 5h 20m, 3d 4h.
+function durationText(seconds) {
+    if (seconds === null || seconds === undefined) return '—';
+    const total = Math.max(0, Math.round(Number(seconds)));
+    if (total < 60) return `${total}s`;
+    const minutes = Math.floor(total / 60);
+    if (minutes < 60) return `${minutes}m`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 48) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`;
+    const days = Math.floor(hours / 24);
+    return hours % 24 && days < 10 ? `${days}d ${hours % 24}h` : `${days}d`;
+}
+
+// One number with its label and, optionally, a line under it. `value` is HTML.
+function metric(value, label, {sub = '', title = ''} = {}) {
+    return `<div class="metric"${title ? ` title="${escapeHtmlAttr(title)}"` : ''}><span class="metric-value">${value}</span><span class="metric-label">${escapeHtml(label)}</span>${sub ? `<span class="metric-sub">${escapeHtml(sub)}</span>` : ''}</div>`;
+}
+
+// A card of the Overview; `aside` is HTML for the right of its head.
+function overviewCard(title, aside, body) {
+    return `<section class="card overview-card"><div class="card-head"><h2>${escapeHtml(title)}</h2>${aside}</div><div class="card-body stack">${body}</div></section>`;
+}
+
+function headNote(text) {
+    return `<span class="small muted">${escapeHtml(text)}</span>`;
+}
+
+// How far the sources got towards being scraped, one row per stage with its share of all sources
+// as a thin bar; each row links to the list of exactly what it counts.
+function funnelCardHtml(funnel) {
+    const stages = [
+        ['All sources', funnel.total, '#sources', 0],
+        ['In crawl scope', funnel.in_scope, '#sources&status=in_scope', 0],
+        ['Awaiting qualification', funnel.awaiting_qualification, '#sources&status=unqualified', 1],
+        ['Qualification: needs a human', funnel.qualification_needs_human, '#sources&status=qualification_needs_human', 1],
+        ['Qualified', funnel.qualified, '#sources&status=qualified', 0],
+        ['Crawl-enabled', funnel.crawl_enabled, '#sources&status=crawl_enabled', 0],
+        ['With live schemas', funnel.with_schema, '#sources&status=with_schema', 0],
+        ['Labelled, not crawled', funnel.labelled, '#sources&status=labelled', 1]
+    ];
+    const rows = stages.map(([label, count, href, aside]) => {
+        const width = funnel.total ? Math.max(count ? 1 : 0, Math.round(count / funnel.total * 100)) : 0;
+        const body = `<span class="count-label">${escapeHtml(label)}</span><span class="funnel-track" aria-hidden="true"><span class="funnel-bar" style="width:${width}%"></span></span><span class="count-value">${formatCount(count)}</span>`;
+        const row = count ? `<a class="count-row" href="${escapeHtmlAttr(href)}">${body}</a>` : `<div class="count-row zero">${body}</div>`;
+        return `<li${aside ? ' class="funnel-aside"' : ''}>${row}</li>`;
+    }).join('');
+    return overviewCard('Sources', headNote('from known to scraped'), `<ul class="count-list funnel-list">${rows}</ul>`);
+}
+
+function overviewCardsHtml() {
+    if (overviewCounts === undefined) return `<div class="card">${stateBlock('loading', 'Loading')}</div>`;
+    if (overviewCounts === null) return '';
+    const o = overviewCounts;
+    return `<div class="overview-cols">
+        <div class="overview-col">${crawlFreshnessCardHtml(o.crawls)}${attentionCardHtml(o)}${funnelCardHtml(o.funnel)}${reviewQueueCardHtml(o)}</div>
+        <div class="overview-col">${pageFreshnessCardHtml(o.pages, o.freshness)}${activityCardHtml(o)}${idleSourcesCardHtml(o.freshness, o.sources)}</div>
+      </div>`;
+}
+
+// One condition with how many it holds, a link to their list unless none is in it, and
+// optionally a line of detail.
+function countRow(tone, label, count, href, detail = '') {
+    const body = `<span class="dot dot-${count ? tone : 'neutral'}"></span><span class="count-label">${escapeHtml(label)}</span><span class="count-value">${formatCount(count)}</span>`;
+    const row = count
+        ? `<a class="count-row" href="${escapeHtmlAttr(href)}">${body}</a>`
+        : `<div class="count-row zero">${body}</div>`;
+    return `<li>${row}${count && detail ? `<div class="count-detail">${escapeHtml(detail)}</div>` : ''}</li>`;
+}
+
+// The most frequent failure kinds, worded: "Timeouts 4 · Rejected by the shop 3 · 2 more kinds".
+function failureKindsText(kinds) {
+    const shown = kinds.slice(0, 3).map(kind => `${kind.error_kind ? describeFailure(kind.error_kind).label : 'No kind recorded'} ${formatCount(kind.sources)}`);
+    if (kinds.length > 3) shown.push(pluralize(kinds.length - 3, 'more kind', 'more kinds'));
+    return shown.join(' · ');
+}
+
+function attentionCardHtml(o) {
+    const s = o.sources;
+    const sourceRows = [
+        countRow('bad', 'Crawl waits for an operator', s.crawl_needs_operator, '#sources&status=crawl_needs_operator'),
+        countRow('bad', 'Last crawl failed', s.crawl_failing, '#sources&status=crawl_failing', failureKindsText(o.failures.crawl)),
+        countRow('bad', 'Failing to scrape', s.failing_to_scrape, '#sources&status=failing', failureKindsText(o.failures.scrape)),
+        countRow('warn', 'Blocked by a review', s.blocked_by_review, '#sources&status=blocked'),
+        countRow('bad', 'Identity conflicts', s.identity_conflicts, '#sources&status=identity_conflict'),
+        countRow('warn', 'Removals held', s.held_removals, '#sources&status=held')
+    ].join('');
+    const reviewRows = [
+        o.agent_mode ? countRow('bad', 'Waiting for a human', o.reviews.waiting_for_human, '#reviews&waiting=human') : '',
+        countRow('bad', 'Held for a URL pattern loop', o.reviews.held_for_non_product_loop, '#reviews&waiting=non_product_loop')
+    ].join('');
+    return overviewCard('Needs attention', headNote('a source can be in several'), `
+        <div><div class="failing-urls-title">Sources</div><ul class="count-list">${sourceRows}</ul></div>
+        <div><div class="failing-urls-title">Reviews</div><ul class="count-list">${reviewRows}</ul></div>`);
+}
+
+// The share of `part` in `total` as a whole percentage; a part too small for one says so.
+function shareText(part, total) {
+    if (!total || !part) return '0%';
+    const share = part / total * 100;
+    if (share < 1) return '<1%';
+    return `${share > 99 && part < total ? 99 : Math.round(share)}%`;
+}
+
+function pageFreshnessParts(pages, staleAfterDays) {
+    return [
+        {key: 'fresh', name: 'Scraped within a day', value: pages.scraped_within_a_day},
+        {key: 'due', name: `Due · last scraped 1 to ${staleAfterDays} days ago`, value: pages.due},
+        {key: 'overdue', name: `Overdue · over ${staleAfterDays} days ago`, value: pages.overdue},
+        {key: 'never', name: 'Never scraped', value: pages.never_scraped}
+    ];
+}
+
+// The crawl-enabled sources by their last complete crawl: a full crawl that ran out of links,
+// neither cut short by its time budget nor bounded by its page budget.
+function crawlFreshnessParts(crawls) {
+    const days = crawls.full_crawl_interval_days;
+    return [
+        {key: 'fresh', name: `Crawled completely in the last ${days} days`, value: crawls.complete},
+        {key: 'overdue', name: `Last complete crawl over ${days} days ago`, value: crawls.complete_before},
+        {key: 'never', name: 'Never crawled completely', value: crawls.never_complete}
+    ];
+}
+
+// The share of a whole as one headline, a segmented bar and its parts listed with their shares.
+function freshnessBodyHtml(chart, headline, title, parts, total) {
+    const rows = parts.map(part =>
+        `<li><span class="swatch seg-${part.key}"></span><span class="count-label">${escapeHtml(part.name)}</span><span class="count-value">${formatCount(part.value)}</span><span class="count-share">${shareText(part.value, total)}</span></li>`).join('');
+    return `<div class="share" title="${escapeHtmlAttr(title)}"><span class="share-value">${shareText(parts[0].value, total)}</span><span class="share-label">${escapeHtml(headline)}</span></div>
+        <div class="chart" data-chart="${chart}"></div>
+        <ul class="count-list legend-list">${rows}</ul>`;
+}
+
+function crawlFreshnessCardHtml(crawls) {
+    const aside = headNote(`${pluralize(crawls.total, 'crawl-enabled source', 'crawl-enabled sources')}`);
+    if (!crawls.total) return overviewCard('Crawl freshness', aside, '<p class="small muted">No crawl-enabled source yet.</p>');
+    const truncated = crawls.last_run_truncated
+        ? `<p class="small muted"><a href="#sources&status=truncated">${escapeHtml(pluralize(crawls.last_run_truncated, 'source', 'sources'))}</a> whose latest run was cut short by its time budget or stopped at its page budget.</p>`
+        : '';
+    return overviewCard('Crawl freshness', aside, freshnessBodyHtml('crawl-freshness', `crawled completely in the last ${crawls.full_crawl_interval_days} days`,
+        `A complete crawl is a full crawl that followed every link: not cut short by its time budget and not stopped at its page budget. A full crawl is due every ${crawls.full_crawl_interval_days} days.`,
+        crawlFreshnessParts(crawls), crawls.total) + truncated);
+}
+
+function pageFreshnessCardHtml(pages, freshness) {
+    const aside = headNote(`${pluralize(pages.total, 'product page', 'product pages')} of crawl-enabled sources`);
+    if (!pages.total) return overviewCard('Page freshness', aside, '<p class="small muted">No product page found yet.</p>');
+    return overviewCard('Page freshness', aside, freshnessBodyHtml('pages', 'scraped within a day',
+        'A page is due for its next scrape a day after its last', pageFreshnessParts(pages, freshness.stale_after_days), pages.total));
+}
+
+// What a scraped page came to, in the order the pages chart stacks them from its axis up: what
+// scraping captured first, then what it left as it was. `pages_scraped` is their sum, except in
+// hours recorded before the crawler split it, whose remainder is `not split`.
+const PAGE_OUTCOMES = [
+    {key: 'new', field: 'pages_new', name: 'New', title: 'The listing captured for the first time'},
+    {key: 'changed', field: 'pages_changed', name: 'Changed', title: 'The listing captured again: the page changed or moved'},
+    {key: 'removed', field: 'pages_removed', name: 'Removed', title: 'A verified removal captured: a removed-page template or a gone page. A sold page is captured as new or changed.'},
+    {key: 'unchanged', field: 'pages_unchanged', name: 'Unchanged', title: 'Nothing new to capture: the page matches its last capture'},
+    {key: 'skipped', field: 'pages_skipped', name: 'Skipped', title: 'Scraped, nothing captured: a removal the mass-removal guard held, a duplicate URL, an unsettled redirect or a write another writer overtook'}
+];
+
+// The parts of an hour's column in the pages chart, bottom up: the pages by outcome, the pages
+// scraped before the split, and the failed scrapes on top.
+function scrapedPageParts(entry) {
+    const parts = PAGE_OUTCOMES.map(outcome => ({key: outcome.key, name: outcome.name, value: entry[outcome.field]}));
+    const unsplit = Math.max(0, entry.pages_scraped - parts.reduce((total, part) => total + part.value, 0));
+    return [...parts, {key: 'unsplit', name: 'Not split', value: unsplit}, {key: 'failed', name: 'Failed', value: entry.page_scrapes_failed}];
+}
+
+// The pages chart's legend, each part with its total over the 24 hours; `not split` only while
+// one of them holds pages scraped before the split.
+function scrapedPagesLegendHtml(hours) {
+    const titles = {unsplit: 'Pages scraped before the crawler counted them by outcome', failed: 'Page scrapes that failed'};
+    for (const outcome of PAGE_OUTCOMES) titles[outcome.key] = outcome.title;
+    const totals = hours.map(scrapedPageParts).reduce((sums, parts) => sums.map((part, index) => ({...part, value: part.value + parts[index].value})));
+    const unsplit = totals.find(part => part.key === 'unsplit').value;
+    return `<ul class="chart-legend chart-totals">${totals.filter(part => part.key !== 'unsplit' || unsplit).map(part =>
+        `<li title="${escapeHtmlAttr(titles[part.key])}"><i class="swatch seg-${part.key}"></i>${escapeHtml(part.name)} <strong>${formatCount(part.value)}</strong></li>`).join('')}</ul>
+        ${unsplit ? '<p class="small muted">Not split: pages scraped in hours recorded before the crawler counted them by outcome.</p>' : ''}`;
+}
+
+// The pages chart's figures for every hour; an hour recorded before the split shows its outcomes
+// as unknown and its pages as not split.
+function scrapedPagesTableHtml(hours, hourCell) {
+    const showUnsplit = hours.some(entry => scrapedPageParts(entry)[PAGE_OUTCOMES.length].value);
+    const heads = ['Hour', 'Scraped', ...PAGE_OUTCOMES.map(outcome => outcome.name), ...(showUnsplit ? ['Not split'] : []), 'Failed'];
+    const rows = hours.map((entry, index) => {
+        const parts = scrapedPageParts(entry);
+        const unsplit = parts[PAGE_OUTCOMES.length].value;
+        const unknown = unsplit > 0 && unsplit === entry.pages_scraped;
+        return [hourCell(entry, index), formatCount(entry.pages_scraped), ...parts.slice(0, PAGE_OUTCOMES.length).map(part => unknown ? '—' : formatCount(part.value)),
+            ...(showUnsplit ? [formatCount(unsplit)] : []), formatCount(entry.page_scrapes_failed)];
+    });
+    return chartTableHtml('pages-scraped', heads, rows);
+}
+
+// What the crawler did in each of the last 24 clock hours, counted as each scraper batch and
+// spider run ended; a deployment that has not recorded the whole day yet says since when it counts.
+function activityCardHtml(o) {
+    const activity = o.activity;
+    const hours = activity.by_hour;
+    const sum = key => hours.reduce((total, hour) => total + hour[key], 0);
+    const runs = sum('crawl_runs_completed') + sum('crawl_runs_failed') + sum('crawl_runs_other');
+    const hourCell = (entry, index) => hourSpanText(entry.hour, index === hours.length - 1);
+    const partial = activity.recording_since && Date.parse(activity.recording_since) > Date.parse(hours[0].hour)
+        ? `<p class="small muted">Recording since ${escapeHtml(formatDate(activity.recording_since))}; the hours before have no counts.</p>`
+        : '';
+    return overviewCard('Crawler activity, last 24 hours', headNote('per clock hour, the running one last'), `${partial}
+        <div class="metric-grid">
+          ${metric(formatCount(sum('pages_scraped')), 'Pages scraped', {sub: `${formatCount(sum('page_scrapes_failed'))} scrapes failed`, title: 'Product pages the scraper evaluated without a failure: new, changed, removed, unchanged or skipped. A page scraped twice counts twice.'})}
+          ${metric(formatCount(runs), 'Crawl runs', {sub: `${formatCount(sum('crawl_runs_completed'))} completed · ${formatCount(sum('crawl_runs_failed'))} failed · ${formatCount(sum('crawl_runs_other'))} other`, title: 'Spider runs that ended, of any outcome; other: cut short, rate-limited, stopped or waiting on a review'})}
+          ${metric(formatCount(o.throughput.product_urls_found_24h), 'New product URLs', {title: 'Product URLs first stored in the last 24 hours that are product URLs now'})}
+        </div>
+        <div>
+          <div class="chart-title">Pages scraped per hour, last 24 h</div>
+          ${scrapedPagesLegendHtml(hours)}
+          <div class="chart" data-chart="pages-scraped" tabindex="0" role="group" aria-label="Pages scraped by outcome and scrapes failed in each of the last 24 clock hours. Use the arrow keys to read an hour."></div>
+          ${scrapedPagesTableHtml(hours, hourCell)}
+        </div>
+        <div>
+          <div class="chart-title">Crawl runs per hour<span class="chart-legend"><span><i class="swatch series-1"></i>Completed</span><span><i class="swatch series-2"></i>Failed</span></span></div>
+          <div class="chart" data-chart="crawls" tabindex="0" role="group" aria-label="Crawl runs completed and failed in each of the last 24 clock hours. Use the arrow keys to read an hour."></div>
+          ${chartTableHtml('crawls', ['Hour', 'Completed', 'Failed', 'Other', 'New product URLs'], hours.map((entry, index) => [hourCell(entry, index), formatCount(entry.crawl_runs_completed), formatCount(entry.crawl_runs_failed), formatCount(entry.crawl_runs_other), formatCount(entry.product_urls_found)]))}
+        </div>`);
+}
+
+function ageRow(label, ages) {
+    if (!ages) return `<tr><th scope="row">${escapeHtml(label)}</th><td colspan="3" class="muted">no source yet</td></tr>`;
+    return `<tr><th scope="row">${escapeHtml(label)}<span class="metric-sub">${pluralize(ages.sources, 'source', 'sources')}</span></th>
+        <td>${durationText(ages.median_secs)}</td><td>${durationText(ages.mean_secs)}</td><td title="Nine in ten sources are fresher; the longest is ${escapeHtmlAttr(durationText(ages.max_secs))}">${durationText(ages.p90_secs)}</td></tr>`;
+}
+
+function longestIdleHtml(freshness, staleTotal) {
+    if (!freshness.longest_idle.length) return `<p class="small muted">No crawl-enabled source has been idle for ${freshness.stale_after_days} days.</p>`;
+    const rows = freshness.longest_idle.map(source => {
+        const age = source.idle_since
+            ? timeSpan(source.idle_since, 'bare', `Last scrape or crawl ${formatDate(source.idle_since)}`)
+            : '<span class="time">never worked</span>';
+        return `<li><a href="${escapeHtmlAttr(sourceHash(source.listing_source_id))}">${escapeHtml(listingSourceName(source))}</a>${age}</li>`;
+    }).join('');
+    const more = staleTotal > freshness.longest_idle.length ? `<a class="small" href="${STALE_SOURCES_HASH}">All ${formatCount(staleTotal)} stale sources →</a>` : '';
+    return `<div class="idle-list"><div class="failing-urls-title">Longest idle</div><ul>${rows}</ul>${more}</div>`;
+}
+
+function idleSourcesCardHtml(freshness, sources) {
+    const held = [
+        sources.rate_limited ? `<a href="#sources&status=rate_limited">${escapeHtml(pluralize(sources.rate_limited, 'source', 'sources'))}</a> rate-limited by the shop` : '',
+        sources.scrape_paused ? `<a href="#sources&status=scrape_paused">${escapeHtml(pluralize(sources.scrape_paused, 'source', 'sources'))}</a> with scrapes paused by the circuit` : ''
+    ].filter(Boolean).join(' · ');
+    return overviewCard('Source idle time', headNote('crawl-enabled sources'), `
+        <table class="metric-table"><thead><tr><th scope="col">Time since the last…</th><th scope="col">Median</th><th scope="col">Mean</th><th scope="col">p90</th></tr></thead>
+          <tbody>${ageRow('Scraped page', freshness.since_last_scrape)}${ageRow('Crawl run', freshness.since_last_crawl)}</tbody></table>
+        ${longestIdleHtml(freshness, sources.stale)}
+        ${held ? `<p class="small muted">Held back right now: ${held}.</p>` : ''}`);
+}
+
+function signedCount(value) {
+    return `${value > 0 ? '+' : value < 0 ? '−' : '±'}${formatCount(Math.abs(value))}`;
+}
+
+function reviewQueueCardHtml(o) {
+    const reviews = o.reviews;
+    const days = o.review_flow.daily;
+    const today = days[days.length - 1];
+    const decided = today.approved + today.rejected;
+    const oldest = reviews.oldest_pending
+        ? timeSpan(reviews.oldest_pending, 'bare', `Opened ${formatDate(reviews.oldest_pending)}`)
+        : '—';
+    const parked = o.agent_mode && reviews.parked
+        ? `<p class="small muted"><a href="#reviews&waiting=parked">${escapeHtml(pluralize(reviews.parked, 'pending review', 'pending reviews'))}</a> of parked sources wait for the agents' retry.</p>`
+        : '';
+    return overviewCard('Review queue', headNote(`${formatCount(reviews.pending_by_artifact.PRODUCT_SCHEMA)} product schemas · ${formatCount(reviews.pending_by_artifact.URL_PATTERN)} URL patterns pending`), `
+        <div class="metric-grid two">
+          ${metric(oldest, 'Oldest pending', {sub: reviews.median_pending_age_secs === null ? '' : `median age ${durationText(reviews.median_pending_age_secs)}`, title: 'Of the pending reviews of crawl-enabled sources'})}
+          ${metric(durationText(o.review_flow.median_decision_secs_7d), 'Median time to decide', {sub: 'last 7 days', title: 'From opening to approval or rejection'})}
+          ${metric(formatCount(today.opened), 'Opened, last 24 h', {sub: `${signedCount(today.opened - decided)} net`, title: 'Reviews opened, and those opened minus those approved or rejected'})}
+          ${metric(formatCount(decided), 'Decided, last 24 h', {sub: `${formatCount(today.approved)} approved · ${formatCount(today.rejected)} rejected`})}
+        </div>
+        <div>
+          <div class="chart-title">Opened and decided per 24 hours<span class="chart-legend"><span><i class="swatch series-1"></i>Opened</span><span><i class="swatch series-2"></i>Decided</span></span></div>
+          <div class="chart" data-chart="reviews" tabindex="0" role="group" aria-label="Reviews opened and decided in each of the last seven 24-hour windows. Use the arrow keys to read a window."></div>
+          ${chartTableHtml('reviews', ['24 hours ending', 'Opened', 'Approved', 'Rejected'], days.map((day, index) => [dayWindowText(days.length - 1 - index), formatCount(day.opened), formatCount(day.approved), formatCount(day.rejected)]))}
+        </div>
+        ${parked}`);
+}
+
+// ───────────────────────────── Overview charts ─────────────────────────────
+// Inline SVG drawn to the pixel width of its `.chart[data-chart]` element, so marks keep their
+// thickness and labels never collide; redrawn on resize. One hue per series, thin columns on one
+// axis, the numbers in ink. Every chart has its figures beside it or in a table under it, and its
+// tooltip follows the pointer or the arrow keys.
+const CHART_PLOT_HEIGHT = 96;
+const CHART_AXIS_BAND = 20;
+const CHART_TOP = 6;
+const CHARTS = {
+    // An hour that holds pages scraped before the split names only the counts it has: its zeros
+    // by outcome would claim what it never counted.
+    'pages-scraped': (o, width) => hourlyChartSvg(width, o.activity.by_hour, entry => {
+        const parts = scrapedPageParts(entry);
+        const unsplit = parts.some(part => part.key === 'unsplit' && part.value);
+        return {stack: parts.filter(part => unsplit ? part.value : part.key !== 'unsplit').map(part => ({...part, name: part.name.toLowerCase()}))};
+    }, entry => [[formatCount(entry.pages_scraped), entry.pages_scraped === 1 ? 'page scraped in all' : 'pages scraped in all']]),
+    crawls: (o, width) => hourlyChartSvg(width, o.activity.by_hour, entry => ({bars: [
+        {value: entry.crawl_runs_completed, series: 1, name: 'completed'},
+        {value: entry.crawl_runs_failed, series: 2, name: 'failed'}
+    ]}), entry => [[formatCount(entry.crawl_runs_other), 'other: cut short, rate-limited, stopped or waiting on a review']]),
+    reviews: (o, width) => columnChartSvg(width, o.review_flow.daily.map((day, index, all) => {
+        const daysAgo = all.length - 1 - index;
+        return {
+            tick: daysAgo ? `−${daysAgo} d` : 'now',
+            title: dayWindowText(daysAgo),
+            bars: [
+                {value: day.opened, series: 1, name: 'opened'},
+                {value: day.approved + day.rejected, series: 2, name: `decided · ${formatCount(day.approved)} approved, ${formatCount(day.rejected)} rejected`}
+            ]
+        };
+    })),
+    pages: (o, width) => segmentBarSvg(width, pageFreshnessParts(o.pages, o.freshness.stale_after_days), o.pages.total),
+    'crawl-freshness': (o, width) => segmentBarSvg(width, crawlFreshnessParts(o.crawls), o.crawls.total)
+};
+
+// Columns of the clock hours `hours`, the running one last and drawn as partial: `marks` gives an
+// hour's `bars` or `stack` and `notes` its figures that only the tooltip names.
+function hourlyChartSvg(width, hours, marks, notes = () => []) {
+    return columnChartSvg(width, hours.map((entry, index) => {
+        const running = index === hours.length - 1;
+        return {
+            tick: new Date(entry.hour).getHours() % 6 === 0 ? clockText(entry.hour) : '',
+            title: hourSpanText(entry.hour, running),
+            partial: running,
+            ...marks(entry),
+            notes: notes(entry)
+        };
+    }));
+}
+
+function drawCharts() {
+    if (!overviewCounts) return;
+    for (const element of document.querySelectorAll('.chart[data-chart]')) {
+        const width = Math.floor(element.clientWidth);
+        const draw = CHARTS[element.dataset.chart];
+        if (draw && width >= 120) element.innerHTML = draw(overviewCounts, width);
+    }
+}
+
+let chartResize = 0;
+window.addEventListener('resize', () => {
+    cancelAnimationFrame(chartResize);
+    chartResize = requestAnimationFrame(drawCharts);
+});
+
+// "14:00–15:00" in the reader's time zone; the running hour says since when.
+function hourSpanText(hour, running) {
+    const start = new Date(hour);
+    if (running) return `since ${clockText(start)}`;
+    return `${clockText(start)}–${clockText(start.getTime() + 60 * 60 * 1000)}`;
+}
+
+// The 24 hours that ended `daysAgo` days ago, by the moment they ended.
+function dayWindowText(daysAgo) {
+    if (!daysAgo) return 'the last 24 hours';
+    const end = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
+    return `24 h to ${end.toLocaleDateString([], {weekday: 'short'})} ${clockText(end)}`;
+}
+
+// The figures of a chart as a table the reader can open under it; it stays open across refreshes.
+const openChartTables = new Set();
+document.addEventListener('toggle', event => {
+    const name = event.target.dataset?.chartTable;
+    if (!name) return;
+    if (event.target.open) openChartTables.add(name);
+    else openChartTables.delete(name);
+}, true);
+
+function chartTableHtml(name, heads, rows) {
+    const cells = row => row.map((cell, index) => index ? `<td>${escapeHtml(cell)}</td>` : `<th scope="row">${escapeHtml(cell)}</th>`).join('');
+    return `<details class="chart-table" data-chart-table="${name}"${openChartTables.has(name) ? ' open' : ''}><summary>Show as table</summary>
+        <table class="metric-table"><thead><tr>${heads.map(head => `<th scope="col">${escapeHtml(head)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${cells(row)}</tr>`).join('')}</tbody></table></details>`;
+}
+
+// The ticks of a count axis from 0 to at least `max`: two or three steps of 1, 2 or 5 times a
+// power of ten.
+function countAxisTicks(max) {
+    const top = Math.max(2, max);
+    const power = 10 ** Math.floor(Math.log10(top / 2));
+    const step = [1, 2, 5, 10].map(factor => factor * power).find(candidate => top / candidate <= 3);
+    const ticks = [];
+    for (let value = 0; value < top + step; value += step) ticks.push(value);
+    return ticks;
+}
+
+// Columns on one count axis: `groups` of one or two side-by-side `bars` ({value, series, name})
+// or of one `stack` ({value, key, name} from the axis up), each group with its `title` for the
+// tooltip, `partial` while its figures still grow, optional `notes` ([value, name]) the tooltip
+// adds without a column, and its `tick` label under the axis, empty for none.
+function columnChartSvg(width, groups) {
+    const groupTop = group => group.stack ? group.stack.reduce((total, part) => total + part.value, 0) : Math.max(...group.bars.map(bar => bar.value));
+    const ticks = countAxisTicks(Math.max(...groups.map(groupTop)));
+    const top = ticks[ticks.length - 1];
+    const gutter = Math.max(22, formatCount(top).length * 7 + 10);
+    const plotWidth = width - gutter - 2;
+    const bottom = CHART_TOP + CHART_PLOT_HEIGHT;
+    const slot = plotWidth / groups.length;
+    const perGroup = groups[0].stack ? 1 : groups[0].bars.length;
+    const barWidth = groups[0].stack
+        ? Math.max(2, Math.min(24, Math.floor(slot * 0.7)))
+        : Math.max(2, Math.min(perGroup > 1 ? 16 : 24, Math.floor((slot - (perGroup > 1 ? 10 : 2)) / perGroup) - (perGroup > 1 ? 1 : 0)));
+    const groupWidth = perGroup * barWidth + (perGroup - 1) * 2;
+    const y = value => bottom - value / top * CHART_PLOT_HEIGHT;
+    const grid = ticks.map(value => `${value ? `<line class="chart-grid" x1="${gutter}" x2="${width}" y1="${y(value)}" y2="${y(value)}"/>` : ''}<text class="chart-tick" x="${gutter - 6}" y="${y(value) + 4}" text-anchor="end">${formatCount(value)}</text>`).join('');
+    const partialClass = group => group.partial ? ' partial' : '';
+    const marks = groups.map((group, index) => {
+        const left = gutter + index * slot;
+        const start = left + (slot - groupWidth) / 2;
+        const bars = group.stack ? stackedColumnSvg(group.stack, start, barWidth, bottom, y, partialClass(group)) : group.bars.map((bar, position) => {
+            if (!bar.value) return '';
+            const height = Math.max(2, bar.value / top * CHART_PLOT_HEIGHT);
+            const x = start + position * (barWidth + 2);
+            return `<path class="chart-bar series-${bar.series}${partialClass(group)}" d="${columnPath(x, barWidth, bottom, height)}"/>`;
+        }).join('');
+        const keyed = group.stack ? group.stack.map(part => [formatCount(part.value), part.name, part.key]) : group.bars.map(bar => [formatCount(bar.value), bar.name, bar.series]);
+        const tip = {title: group.title, rows: [...keyed, ...(group.notes || []).map(([value, name]) => [value, name, null])]};
+        const center = left + slot / 2;
+        const anchor = center < 24 ? 'start' : center > width - 24 ? 'end' : 'middle';
+        const tick = group.tick ? `<text class="chart-tick" x="${anchor === 'middle' ? center : anchor === 'start' ? left : left + slot}" y="${bottom + 15}" text-anchor="${anchor}">${escapeHtml(group.tick)}</text>` : '';
+        return `<g class="chart-mark" data-tip="${escapeHtmlAttr(JSON.stringify(tip))}"><rect class="chart-hit" x="${left}" y="${CHART_TOP}" width="${slot}" height="${CHART_PLOT_HEIGHT}"/>${bars}</g>${tick}`;
+    }).join('');
+    return `<svg width="${width}" height="${bottom + CHART_AXIS_BAND}" viewBox="0 0 ${width} ${bottom + CHART_AXIS_BAND}" aria-hidden="true" focusable="false">${grid}${marks}<line class="chart-axis" x1="${gutter}" x2="${width}" y1="${bottom}" y2="${bottom}"/></svg>`;
+}
+
+// One column of `parts` stacked from the axis at `bottom` up, `y` placing a count: a 2px gap
+// between the parts and the rounded data end on the top one. A part with a figure stays at least
+// a pixel tall, so a single page among thousands still shows.
+function stackedColumnSvg(parts, x, width, bottom, y, partialClass) {
+    const shown = parts.filter(part => part.value > 0);
+    let below = 0;
+    return shown.map((part, index) => {
+        const base = y(below) - (index ? 2 : 0);
+        below += part.value;
+        const height = Math.max(1, base - y(below));
+        const shape = index === shown.length - 1
+            ? `<path d="${columnPath(x, width, base, height)}"`
+            : `<rect x="${x}" y="${base - height}" width="${width}" height="${height}"`;
+        return `${shape} class="chart-bar seg-${part.key}${partialClass}"/>`;
+    }).join('');
+}
+
+// The outline of a column `width` wide standing at `x` on `base`, `height` tall, with a rounded
+// data end.
+function columnPath(x, width, base, height) {
+    const radius = Math.min(4, width / 2, height);
+    const top = base - height;
+    return `M${x},${base}V${top + radius}Q${x},${top} ${x + radius},${top}H${x + width - radius}Q${x + width},${top} ${x + width},${top + radius}V${base}Z`;
+}
+
+// One whole split into `parts` ({key, name, value}): a thin bar with rounded ends and a gap
+// between its segments; the list under it names each part with its figure.
+function segmentBarSvg(width, parts, total) {
+    const height = 8;
+    const shown = parts.filter(part => part.value > 0);
+    const room = width - (shown.length - 1) * 2;
+    const widths = shown.map(part => Math.max(3, part.value / total * room));
+    const widest = widths.indexOf(Math.max(...widths));
+    widths[widest] -= widths.reduce((sum, value) => sum + value, 0) - room;
+    let x = 0;
+    const segments = shown.map((part, index) => {
+        const tip = {title: part.name, rows: [[formatCount(part.value), `pages · ${shareText(part.value, total)}`, part.key]]};
+        const segment = `<rect class="chart-mark seg-${part.key}" x="${x}" y="0" width="${widths[index]}" height="${height}" data-tip="${escapeHtmlAttr(JSON.stringify(tip))}"/>`;
+        x += widths[index] + 2;
+        return segment;
+    }).join('');
+    return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false"><defs><clipPath id="segmentBarEnds"><rect width="${width}" height="${height}" rx="${height / 2}"/></clipPath></defs><g clip-path="url(#segmentBarEnds)">${segments}</g></svg>`;
+}
+
+// The one tooltip of the charts: the figures of the mark under the pointer, or of the mark the
+// arrow keys chose in a focused chart. Its text is set as text, never as HTML.
+let chartTip = null;
+let chartPointer = null;
+const chartKeys = {name: '', index: -1};
+
+function showChartTip(mark, x, y) {
+    if (!chartTip) {
+        chartTip = document.createElement('div');
+        chartTip.className = 'chart-tip';
+        chartTip.setAttribute('role', 'tooltip');
+        document.body.append(chartTip);
+    }
+    const tip = JSON.parse(mark.dataset.tip);
+    const title = document.createElement('div');
+    title.className = 'chart-tip-title';
+    title.textContent = tip.title;
+    const rows = tip.rows.map(([value, name, key]) => {
+        const row = document.createElement('div');
+        const swatch = document.createElement('i');
+        swatch.className = key === null ? 'tip-key' : `tip-key ${typeof key === 'number' ? `series-${key}` : `seg-${key}`}`;
+        const strong = document.createElement('strong');
+        strong.textContent = value;
+        row.append(swatch, strong, ` ${name}`);
+        return row;
+    });
+    chartTip.replaceChildren(title, ...rows);
+    chartTip.hidden = false;
+    const box = chartTip.getBoundingClientRect();
+    const left = Math.min(Math.max(8, x - box.width / 2), window.innerWidth - box.width - 8);
+    const above = y - box.height - 12;
+    chartTip.style.left = `${left}px`;
+    chartTip.style.top = `${above < 8 ? y + 16 : above}px`;
+}
+
+function hideChartTip() {
+    if (chartTip) chartTip.hidden = true;
+}
+
+function showChartTipUnderPointer() {
+    const mark = chartPointer && document.elementFromPoint(chartPointer.x, chartPointer.y)?.closest('[data-tip]');
+    if (mark) showChartTip(mark, chartPointer.x, chartPointer.y);
+    else if (!chartKeys.name) hideChartTip();
+}
+
+function trackChartPointer(event) {
+    chartPointer = {x: event.clientX, y: event.clientY};
+    showChartTipUnderPointer();
+}
+document.addEventListener('pointermove', trackChartPointer);
+document.addEventListener('pointerdown', trackChartPointer);
+document.addEventListener('scroll', () => {
+    if (!chartKeys.name) hideChartTip();
+}, {passive: true});
+
+// The mark of a focused chart the arrow keys are on, marked and described by the tooltip.
+function showChartKeyMark(chart) {
+    const marks = Array.from(chart.querySelectorAll('[data-tip]'));
+    if (!marks.length) return;
+    chartKeys.index = Math.min(Math.max(0, chartKeys.index), marks.length - 1);
+    marks.forEach((mark, index) => mark.classList.toggle('active', index === chartKeys.index));
+    const box = marks[chartKeys.index].getBoundingClientRect();
+    showChartTip(marks[chartKeys.index], box.left + box.width / 2, box.top);
+}
+
+document.addEventListener('focusin', event => {
+    const chart = event.target.closest?.('.chart[data-chart]');
+    if (!chart) return;
+    if (chartKeys.name !== chart.dataset.chart) {
+        chartKeys.name = chart.dataset.chart;
+        chartKeys.index = Number.MAX_SAFE_INTEGER;
+    }
+    showChartKeyMark(chart);
+});
+document.addEventListener('focusout', event => {
+    // A refresh replaces a focused chart and gives its successor the focus; only a chart the
+    // reader left gives up its mark.
+    if (!event.target.closest?.('.chart[data-chart]') || !event.target.isConnected) return;
+    chartKeys.name = '';
+    event.target.querySelectorAll('.active').forEach(mark => mark.classList.remove('active'));
+    hideChartTip();
+});
+document.addEventListener('keydown', event => {
+    const chart = event.target.closest?.('.chart[data-chart]');
+    const step = {ArrowLeft: -1, ArrowRight: 1}[event.key];
+    if (!chart || !step) return;
+    event.preventDefault();
+    chartKeys.index += step;
+    showChartKeyMark(chart);
+});
 
 // ───────────────────────────── Recent activity ─────────────────────────────
 // The Overview's feed of what happened in the last day: the decisions and hand-overs of the review
@@ -702,11 +1308,11 @@ const lists = {
 };
 
 const SOURCE_STATUS_CHIPS = [['', 'All'], ['needs_attention', 'Needs attention'], ['healthy', 'Healthy'], ['disabled', 'Disabled'], ['labelled', 'Labelled'],
-    ['unqualified', 'Unqualified'], ['qualified', 'Qualified'], ['disqualified', 'Disqualified'], ['qualification_needs_human', 'Qualification needs a human'], ['parked', 'Parked']];
+    ['unqualified', 'Unqualified'], ['qualified', 'Qualified'], ['disqualified', 'Disqualified'], ['qualification_needs_human', 'Qualification needs a human'], ['parked', 'Parked'], ['stale', 'Stale'], ['rate_limited', 'Rate-limited'], ['scrape_paused', 'Scrapes paused'], ['truncated', 'Crawl truncated']];
 const REVIEW_STATUS_CHIPS = [['', 'All'], ['PENDING_REVIEW', 'Pending'], ['APPROVED', 'Approved'], ['REJECTED', 'Rejected'], ['SUPERSEDED', 'Superseded']];
 const REVIEW_TYPE_CHIPS = [['', 'Both types'], ['PRODUCT_SCHEMA', 'Product schema'], ['URL_PATTERN', 'URL pattern']];
 // The sort keys of the tables' columns, and whether a key sorts ascending first.
-const SOURCE_SORTS = {attention: 'desc', name: 'asc', pending_reviews: 'desc', last_successful_scrape: 'desc', next_crawl_at: 'desc'};
+const SOURCE_SORTS = {attention: 'desc', name: 'asc', pending_reviews: 'desc', last_successful_scrape: 'desc', next_crawl_at: 'desc', idle_since: 'asc'};
 const REVIEW_SORTS = {queue: 'asc', created: 'desc', updated: 'desc', source: 'asc'};
 
 function listParameter(name) {
@@ -727,6 +1333,7 @@ function listApiQuery(kind, params) {
         copy('artifact');
         copy('waiting');
         copy('label');
+        copy('source_crawl');
         const source = params.get('listing_source') || '';
         if (REVIEW_ID_PATTERN.test(source)) query.set('listing_source', source);
     }
@@ -743,7 +1350,7 @@ function listApiPath(kind) {
 }
 
 function listFiltersActive(kind) {
-    const names = kind === 'sources' ? ['q', 'status', 'label', 'activity'] : ['q', 'status', 'artifact', 'waiting', 'label', 'listing_source'];
+    const names = kind === 'sources' ? ['q', 'status', 'label', 'activity'] : ['q', 'status', 'artifact', 'waiting', 'label', 'source_crawl', 'listing_source'];
     return names.some(name => listParameter(name));
 }
 
@@ -825,9 +1432,7 @@ function renderListPage() {
         <table class="data-table" id="listTable"></table>
         <div class="pager" id="listPager" hidden></div>
       </div>`;
-    showPage(route.name === 'overview'
-        ? `<div id="overviewTiles">${overviewTilesHtml()}</div><div class="overview-grid">${table}<div class="card" id="activityFeed">${activityHtml()}</div></div>`
-        : table);
+    showPage(table);
     renderListBody(kind);
 }
 
@@ -886,8 +1491,9 @@ function renderListFilters(kind) {
     return `${sourceChip}${search}
       ${renderChips('Status', REVIEW_STATUS_CHIPS, listParameter('status'), 'status')}
       ${renderChips('Type', REVIEW_TYPE_CHIPS, listParameter('artifact'), 'artifact')}
-      ${renderSelect('Waiting', 'waiting', [['', 'Any'], ['human', 'Waiting for a human'], ['repair', 'Waiting for repair'], ['parked', 'Parked: the agents retry later']], listParameter('waiting'))}
+      ${renderSelect('Waiting', 'waiting', [['', 'Any'], ['human', 'Waiting for a human'], ['repair', 'Waiting for repair'], ['parked', 'Parked: the agents retry later'], ['non_product_loop', 'Held: URL pattern loop']], listParameter('waiting'))}
       ${renderSelect('Label', 'label', [['', 'Any label'], ...Object.entries({...SOURCE_LABELS, ...RETIRED_SOURCE_LABELS})], listParameter('label'))}
+      ${renderSelect('Source crawling', 'source_crawl', [['', 'Any source'], ['enabled', 'Crawl-enabled sources'], ['disabled', 'Crawl-disabled sources']], listParameter('source_crawl'))}
       ${reset}`;
 }
 
@@ -1366,7 +1972,8 @@ function sourcePageId() {
 function renderSourcePage() {
     const id = sourcePageId();
     if (!sourcePage || sourcePage.id !== id) {
-        sourcePage = {id, detail: undefined, detailFailure: '', notFound: false, reviews: undefined, reviewsTotal: 0, reviewsFailure: '', reviewsLoading: false};
+        sourcePage = {id, detail: undefined, detailFailure: '', notFound: false, reviews: undefined, reviewsTotal: 0, reviewsFailure: '', reviewsLoading: false,
+            held: {items: undefined, total: 0, failure: '', loading: false, shown: HELD_REMOVALS_PAGE}};
     }
     showPage(sourcePageHtml());
 }
@@ -1387,8 +1994,60 @@ async function loadSourcePage() {
         if (error.status === 404) page.notFound = true;
         else page.detailFailure = apiErrorMessage(error);
     }).then(updateSourcePage);
-    await Promise.all([detailLoaded, loadSourceReviews()]);
+    await Promise.all([detailLoaded.then(loadHeldRemovals), loadSourceReviews()]);
     noteRefresh('source', page.detailFailure || page.reviewsFailure || null);
+}
+
+// The URLs whose removal the mass-removal guard holds, read while the source holds any; the
+// reader widens the window with "Show more", which a refresh keeps.
+const HELD_REMOVALS_PAGE = 8;
+
+async function loadHeldRemovals() {
+    const page = sourcePage;
+    if (!page?.detail) return;
+    const held = page.held;
+    if (!(Number(page.detail.held_removal_urls) > 0)) {
+        page.held = {...held, items: [], total: 0, failure: ''};
+        return;
+    }
+    held.loading = true;
+    try {
+        const answer = await api(`/api/listing-sources/${encodeURIComponent(page.id)}/held-removals?limit=${Math.min(held.shown, 200)}`);
+        held.items = answer.items;
+        held.total = answer.total;
+        held.failure = '';
+    } catch (error) {
+        held.failure = apiErrorMessage(error);
+    }
+    held.loading = false;
+    updateSourcePage();
+}
+
+function showMoreHeldRemovals() {
+    if (!sourcePage) return;
+    sourcePage.held.shown += 50;
+    loadHeldRemovals();
+}
+
+// The held URLs with what their listing was last captured as, so the reviewer sees what a
+// confirmation would remove before giving it.
+function renderHeldRemovals(source) {
+    const held = sourcePage?.held;
+    if (!held || !(Number(source.held_removal_urls) > 0)) return '';
+    const title = `<div class="failing-urls-title">Held removals · ${formatCount(held.total || source.held_removal_urls)}</div>`;
+    if (held.failure) return `<div class="failing-urls">${title}<p class="small muted">Not read: ${escapeHtml(held.failure)}</p></div>`;
+    if (held.items === undefined) return `<div class="failing-urls">${title}<p class="small muted">Loading…</p></div>`;
+    const items = held.items.map(item => {
+        const path = relativeToOrigin(item.url, urlOrigin(item.url));
+        const target = isHttpUrl(item.url) ? `<a class="mono" href="${escapeHtmlAttr(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(path)}</a>` : `<span class="mono">${escapeHtml(path)}</span>`;
+        const what = [item.title ? `“${item.title}”` : 'no captured title', item.status_code ? `HTTP ${item.status_code}` : ''].filter(Boolean).join(' · ');
+        const when = item.held_since ? ` · held ${timeBadge(item.held_since, 'Last held')}` : '';
+        return `<li>${target}<span class="failing-url-kind">${escapeHtml(what)}${when}</span></li>`;
+    }).join('');
+    const reason = held.items[0]?.message ? `<p class="small muted">${escapeHtml(held.items[0].message)}</p>` : '';
+    const more = held.total > held.items.length
+        ? `<button class="btn-link small" onclick="showMoreHeldRemovals()" type="button"${held.loading ? ' disabled' : ''}>Show more (${formatCount(held.total - held.items.length)} not shown)</button>` : '';
+    return `<div class="failing-urls">${title}${reason}<ul>${items}</ul>${more}</div>`;
 }
 
 async function loadSourceReviews() {
@@ -1453,7 +2112,8 @@ function sourcePageHtml() {
     const host = sourceHost(detail);
     const root = isHttpUrl(detail.crawl_root_url) ? `<a href="${escapeHtmlAttr(detail.crawl_root_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(host)}</a>` : escapeHtml(host);
     const meta = [root, pluralize(Number(detail.product_urls) || 0, 'product URL', 'product URLs'),
-        detail.last_successful_crawl ? `last crawl ${timeBadge(detail.last_successful_crawl, 'Last successful crawl')}` : 'never crawled',
+        detail.last_successful_crawl ? `last crawl ${timeBadge(detail.last_successful_crawl, 'Last full crawl that reached its bounds')}` : 'never crawled',
+        detail.last_complete_crawl ? `last complete crawl ${timeBadge(detail.last_complete_crawl, 'Last full crawl that followed every link, not cut short and not stopped at its page budget')}` : 'never crawled completely',
         detail.last_successful_scrape ? `last scrape ${timeBadge(detail.last_successful_scrape, 'Last successful scrape')}` : 'never scraped'];
     return `<nav class="crumbs" aria-label="Breadcrumb"><a href="#sources">Sources</a><span class="sep">/</span><span>${escapeHtml(listingSourceName(detail))}</span></nav>
       <div class="page-head"><div>
@@ -1549,6 +2209,7 @@ function renderSourceHealth(source) {
       <div class="card-body stack">
         ${lines.length || activity.length ? `<div class="status-lines">${lines.join('')}${activity.join('')}</div>` : ''}
         ${renderFailingUrls(source)}
+        ${renderHeldRemovals(source)}
         ${renderSourceLabelHistory(source)}
         ${renderQualificationHistory(source)}
         <dl class="kv">
@@ -1611,16 +2272,50 @@ function renderSourceReviewRow(review) {
     </tr>`;
 }
 
+// A human edits the live URL pattern or product schemas through a review whose candidate is the
+// live configuration (docs/crawler/extraction-and-review.md, human edits of the live
+// configuration); the server answers the pending review of that artifact instead when one is open.
+const EDIT_REVIEW_ARTIFACTS = {
+    URL_PATTERN: {action: 'Edit URL pattern', title: 'Open a review whose candidate is the live URL pattern, to edit and approve; an open URL-pattern review of this source opens instead'},
+    PRODUCT_SCHEMA: {action: 'Edit product schemas', title: 'Open a review whose candidate is the live product schemas and removed-page templates, to edit and approve; an open product-schema review of this source opens instead'}
+};
+
+function editReviewButton(source, artifactType) {
+    const artifact = EDIT_REVIEW_ARTIFACTS[artifactType];
+    return `<button class="btn btn-sm" onclick="openEditReview('${escapeHtmlAttr(source.listing_source_id)}', '${artifactType}', this)" title="${escapeHtmlAttr(artifact.title)}" type="button">${escapeHtml(artifact.action)}</button>`;
+}
+
+async function openEditReview(listingSourceId, artifactType, button) {
+    if (button) button.disabled = true;
+    try {
+        const answer = await api(`/api/listing-sources/${encodeURIComponent(listingSourceId)}/edit-review`,
+            {method: 'POST', body: JSON.stringify({artifact_type: artifactType})});
+        if (!REVIEW_ID_PATTERN.test(answer.review_id || '')) throw new Error('The console answered no review.');
+        location.hash = reviewHash(answer.review_id);
+    } catch (error) {
+        if (button) button.disabled = false;
+        alert(apiErrorMessage(error));
+    }
+}
+
+// Without a crawl root no URL of the source can be classified, so no URL-pattern review of it can
+// be approved; the card says so instead of offering the edit.
+function urlPatternEditAction(source) {
+    return source.crawl_root_url
+        ? editReviewButton(source, 'URL_PATTERN')
+        : '<span class="small muted" title="A URL-pattern review classifies the URLs on the source\'s crawl host, which a source without a crawl root has none of">No crawl root: the pattern cannot be reviewed</span>';
+}
+
 function renderSourceUrlPattern(source) {
     const pattern = source.url_pattern;
     if (!pattern) {
-        return `<div class="card"><div class="card-head"><h2>URL pattern</h2><span class="badge badge-neutral">None</span></div></div>`;
+        return `<div class="card"><div class="card-head"><h2>URL pattern <span class="badge badge-neutral">None</span></h2>${urlPatternEditAction(source)}</div></div>`;
     }
     const approved = pattern.approved_at
         ? `Approved ${timeBadge(pattern.approved_at, 'Approved')}${pattern.approved_by ? ` by ${escapeHtml(actorWord(pattern.approved_by))}` : ''}${REVIEW_ID_PATTERN.test(pattern.approved_review_id || '') ? ` · <a href="${reviewHash(pattern.approved_review_id)}">open its review</a>` : ''}`
         : '';
     return `<div class="card">
-      <div class="card-head"><h2>URL pattern</h2><span class="badge badge-ok">Live</span></div>
+      <div class="card-head"><h2>URL pattern <span class="badge badge-ok">Live</span></h2>${urlPatternEditAction(source)}</div>
       <div class="card-body stack">
         <div class="decision"><code>${escapeHtml(pattern.value)}</code>${pattern.exclude ? `<span class="small muted">excluding</span><code>${escapeHtml(pattern.exclude)}</code>` : ''}${matchingNote(pattern.matching)}</div>
         ${approved ? `<div class="small muted">${approved}</div>` : ''}
@@ -1631,14 +2326,14 @@ function renderSourceUrlPattern(source) {
 function renderSourceSchemas(source) {
     const schemas = source.product_schemas || [];
     if (!schemas.length) {
-        return `<div class="card"><div class="card-head"><h2>Product schemas</h2><span class="badge badge-neutral">None</span></div></div>`;
+        return `<div class="card"><div class="card-head"><h2>Product schemas <span class="badge badge-neutral">None</span></h2><span class="small muted" title="A review edits live schemas; a source without any gets its first product-schema review when the scraper meets one of its product pages">Nothing live to edit yet</span></div></div>`;
     }
     const index = Math.min(Math.max(0, Number(route.params.get('schema')) || 0), schemas.length - 1);
     const schema = schemas[index];
     const edit = REVIEW_ID_PATTERN.test(source.live_schema_review_id || '')
         ? ` · <a href="${reviewHash(source.live_schema_review_id)}">edit in its review</a>` : '';
     return `<div class="card">
-      <div class="card-head"><h2>Product schemas</h2><span class="badge badge-ok">Live</span><span class="small muted">applied in this order</span></div>
+      <div class="card-head"><h2>Product schemas <span class="badge badge-ok">Live</span><span class="small muted">applied in this order</span></h2>${editReviewButton(source, 'PRODUCT_SCHEMA')}</div>
       <div class="card-body stack">
         ${schemas.length > 1 ? `<div class="schema-tabs">${schemas.map((_, i) =>
             `<button class="chip" aria-pressed="${i === index}" onclick="setSourceSchema(${i})" type="button">${schemaLabel(i)}</button>`).join('')}</div>` : ''}
@@ -2206,6 +2901,7 @@ function queueLabel(params) {
     if (params.get('waiting') === 'human') return 'waiting for a human';
     if (params.get('waiting') === 'repair') return 'waiting for repair';
     if (params.get('waiting') === 'parked') return 'parked';
+    if (params.get('waiting') === 'non_product_loop') return 'held for a URL pattern loop';
     if (params.get('status') === 'PENDING_REVIEW') return 'pending';
     return 'in this list';
 }
@@ -2763,8 +3459,15 @@ function handOverSinceHuman(detail) {
     return events.slice(lastHuman + 1).reverse().find(event => event.action === 'HANDED_TO_HUMAN');
 }
 
+// A review a human opened from the source page to edit the live configuration stays with humans
+// until it is decided: no human change hands it to the agents.
+const HUMAN_EDIT_REASON = 'human_edit_requested';
+
 function renderHumanRequired(detail) {
     const review = detail?.review;
+    if (review?.reason === HUMAN_EDIT_REASON && review.status === 'PENDING_REVIEW') {
+        return notice('info', 'Human edit', 'A human opened this review from the source page to edit the live configuration. Edit the candidate, then approve it to make it live or reject it to keep the live one; the review agents leave it to humans.', {role: 'status'});
+    }
     if (!review?.human_required) return '';
     const rounds = Number(review.agent_rounds) || 0;
     const handOver = handOverSinceHuman(detail);
@@ -5738,8 +6441,12 @@ function openRoute(next) {
         loadOverview();
         return loadSourcePage();
     }
+    if (next.name === 'overview') {
+        renderOverviewPage();
+        return Promise.all([loadOverview(), loadActivity()]);
+    }
     renderListPage();
-    return Promise.all([loadOverview(), loadList(), next.name === 'overview' ? loadActivity() : null]);
+    return Promise.all([loadOverview(), loadList()]);
 }
 
 function applyRouteFromUrl() {

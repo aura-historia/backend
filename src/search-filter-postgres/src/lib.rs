@@ -9,7 +9,6 @@ mod periodic_search_filter_progress;
 mod readers;
 mod repository;
 mod search_filter_match_writer;
-mod search_filter_monthly_match_quota_reader;
 
 pub use existing_search_filter_match_reader::SqlxExistingSearchFilterMatchReader;
 pub use intent_translation::SqlxSearchIntentTranslationStore;
@@ -21,6 +20,5 @@ pub use periodic_search_filter_progress::SqlxPeriodicSearchFilterProgressFactory
 pub use readers::{SqlxSearchFilterQuotaReaderFactory, SqlxSearchFilterReader};
 pub use repository::SqlxSearchFilterRepositoryFactory;
 pub use search_filter_match_writer::SqlxSearchFilterMatchWriterFactory;
-pub use search_filter_monthly_match_quota_reader::SqlxSearchFilterMonthlyMatchQuotaReaderFactory;
 mod pending_saved_search_notifications;
 pub use pending_saved_search_notifications::SqlxPendingSavedSearchNotificationReader;

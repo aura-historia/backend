@@ -27,7 +27,7 @@ use product_listing_service::ports::{
 };
 use product_listing_service::use_cases::{
     PersonalizedProductListingDetailsView, ProductListingDetailsWithUserState,
-    ProductListingPricingPresentationError, present_product_details, redact_hidden_product,
+    ProductListingPricingPresentationError, present_product_details,
 };
 use product_listing_service::user_state::ProductListingUserStateDisclosure;
 use std::collections::{HashMap, HashSet};
@@ -107,12 +107,6 @@ pub enum ListSearchFilterMatchesError {
     BeginPricingTransactionFailed(#[source] BoxError),
     #[error("failed to commit matched-product FX transaction")]
     CommitPricingTransactionFailed(#[source] BoxError),
-
-    #[error("matched product could not be redacted")]
-    HiddenProductListingRedactionFailed {
-        #[source]
-        source: BoxError,
-    },
 }
 
 #[async_trait::async_trait]
@@ -240,24 +234,12 @@ where
         })?;
 
         for (product, matched) in product_listings.iter_mut().zip(&matches.items) {
-            if let Some(state) = &mut product.user_state {
-                state.search_filter.shipping_match_valuation = matched.shipping_match_valuation;
-            }
-            let is_hidden = product
-                .user_state
-                .as_ref()
-                .ok_or(ListSearchFilterMatchesError::ProductListingDetailsInvalid {
+            let state = product.user_state.as_mut().ok_or(
+                ListSearchFilterMatchesError::ProductListingDetailsInvalid {
                     source: static_error("matched product is missing user state"),
-                })?
-                .search_filter
-                .hidden;
-            if is_hidden {
-                redact_hidden_product(&mut product.item).map_err(|error| {
-                    ListSearchFilterMatchesError::HiddenProductListingRedactionFailed {
-                        source: box_error(error),
-                    }
-                })?;
-            }
+                },
+            )?;
+            state.search_filter.shipping_match_valuation = matched.shipping_match_valuation;
         }
 
         self.shipping
@@ -847,7 +829,6 @@ mod tests {
         let product_listing_id = ProductListingId::new();
         let search_filter = SearchFilterUserState {
             matched: true,
-            hidden: true,
             user_search_filter_id: Some(UserSearchFilterId::new()),
             match_feedback: Some(false),
             ..Default::default()
@@ -894,7 +875,7 @@ mod tests {
             }),
             result.items[0].user_state
         );
-        assert_eq!(None, result.items[0].item.product_listing_title_slug_id);
+        assert!(result.items[0].item.product_listing_title_slug_id.is_some());
         Ok(())
     }
 

@@ -6,6 +6,12 @@ Only document REST API contract and user-visible behavior changes here. No inter
 
 - **Additive:** every item of `GET /v1/me/listing-sources` (`getMyListingSources`) now carries a required `operatorPartyId`, the Party that operates the source, so a client can offer that Party's locations as the source's sites. It is context only; operations on the source still verify that the caller administers it. Authorization, ordering and continuations are unchanged.
 
+## 2026-11-28 — Plan limits: no monthly match limit, more saved searches and watchlist entries (#3176)
+
+- **Behavior change:** Free no longer limits saved-search matches per month. Free users get a notification for every match and see every matched listing in full in detail, search, similar listings, watchlist, auction catalogues, saved-search matches and the matching MCP tools; listings are no longer replaced by a `Hidden` placeholder pointing to the pricing page. Matches suppressed before this change get no notification now, but they become visible.
+- **Limits raised:** active saved searches are limited to 3 on `FREE` (was 1) and 7 on `PRO` (was 5); `ULTIMATE` stays at 20. Active watchlist entries are limited to 50 on `FREE` (was 20) and 200 on `PRO` (was 100); `ULTIMATE` stays unlimited. One more still returns `422 SEARCH_FILTER_QUOTA_EXCEEDED` or `WATCHLIST_QUOTA_EXCEEDED`. Saved searches and watchlist entries that a lower limit deactivated earlier stay inactive until the user reactivates them or the tier changes.
+- **Deprecated:** `userState.searchFilter.hidden` is always `false` and marked `deprecated`. It will be removed in a later release; stop reading it.
+
 ## 2026-11-28 — Stricter saved-search matching
 
 - **Behavior change:** saved-search matching and `POST /v1/me/search-filters/preview` accept a listing only when the classifier is more confident that it fits the search (threshold raised from 0.5 to 0.7). Users get fewer listings that only resemble what they searched for, such as an icon or print for an oil-painting search, and slightly fewer borderline correct ones. Request and response shapes are unchanged; existing matches stay.

@@ -552,8 +552,7 @@ Inspect `saved_search_digest_status` with bounded, read-only queries for safe ru
 and digest/delivery identities, pending filters/selections, group age, full eligible
 membership, distinct listings and delivery state/attempts/errors. Structured
 `saved_search.digest.*` events report finalization, rendering counts and current
-eligibility suppression; generator outcomes expose quota and other selection
-suppression. These are log events, not provisioned metrics or alarms.
+eligibility suppression; generator outcomes expose selection suppression. These are log events, not provisioned metrics or alarms.
 Investigate groups approaching the deadline, old unassigned members, stalled
 selection, delivery scopes and their custody, and expired processing leases. Do not export snapshot
 payloads, authored search instructions or private email addresses for diagnostics.

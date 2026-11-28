@@ -133,7 +133,7 @@ async fn catalog(pool: &PgPool) -> TestResult<Vec<ProductListingId>> {
         .await?;
     }
     let mut products = vec![];
-    for index in 0..23 {
+    for index in 0..free_watchlist_quota() + 3 {
         let product = ProductListingId::new();
         let event = EventId::new();
         let mut tx = pool.begin().await?;
@@ -410,8 +410,9 @@ async fn verify_update_and_disclosure(fixture: &Fixture) -> TestResult {
 }
 
 async fn verify_quota_and_removal(fixture: &Fixture) -> TestResult {
-    // One active entry remains; fill the other nineteen free-tier slots via the real use case.
-    for product in &fixture.products[3..22] {
+    // One active entry remains; fill the other free-tier slots via the real use case.
+    let quota = free_watchlist_quota();
+    for product in &fixture.products[3..quota + 2] {
         fixture
             .success(
                 &fixture.full,
@@ -423,7 +424,7 @@ async fn verify_quota_and_removal(fixture: &Fixture) -> TestResult {
     fixture
         .error(
             "addWatchlistProduct",
-            json!({"productListingId":fixture.products[22]}),
+            json!({"productListingId":fixture.products[quota + 2]}),
             "WATCHLIST_QUOTA_EXCEEDED",
         )
         .await?;
@@ -477,4 +478,11 @@ async fn verify_watchlist() -> TestResult {
 async fn should_preserve_real_watchlist_authorization_quota_paging_and_mutation_behavior() {
     let result = verify_watchlist().await;
     assert!(result.is_ok(), "{result:?}");
+}
+
+fn free_watchlist_quota() -> usize {
+    user_core::tier::UserTier::Free
+        .active_watchlist_quota()
+        .map(usize::from)
+        .unwrap_or_else(|| panic!("the free tier has a watchlist limit"))
 }

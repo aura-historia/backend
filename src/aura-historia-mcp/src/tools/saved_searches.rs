@@ -1172,7 +1172,6 @@ mod tests {
                         search_filter: Some(
                             product_listing_service::user_state::SearchFilterUserState {
                                 matched: true,
-                                hidden: false,
                                 user_search_filter_id: Some(filter_id),
                                 user_search_filter_name: Some("Snapshot name".into()),
                                 match_feedback: Some(false),

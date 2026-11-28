@@ -2,33 +2,20 @@ use crate::ports::{
     ListingSourceSummaryReadError, ListingSourceSummaryReader, ListingSourceSummaryWithReferral,
     ProductListingUserStateLookup, ProductListingUserStateReadError, ProductListingUserStateReader,
 };
-use crate::use_cases::queries::get_product_listing::HIDDEN_PRODUCT_LISTING_URL;
 use crate::use_cases::queries::search_product_listings::{
     PersonalizedProductListingSearchItem, ProductListingSearchItem,
     ProductListingSearchItemWithSource,
 };
 use application::error::{BoxError, box_error};
-use domain_primitives::event_id::EventId;
-use localization::{Language, Localized};
-use product_listing_core::listing_lifecycle::ListingLifecycle;
 use product_listing_core::product_listing_id::ProductListingId;
 #[cfg(test)]
 use product_listing_core::product_listing_slug_id::ProductListingSlugId;
 
-use crate::ports::{ListingSourceOperatorSummary, ListingSourceSummary};
-use listing_source_core::{
-    ListingSourceId, ListingSourceName, ListingSourceSlugId, ViewLink, view_link,
-};
-use party_core::party_name::PartyName;
-use product_listing_core::source_listing_id::SourceListingId;
+use listing_source_core::{ListingSourceId, view_link};
 use user_core::user_id::UserId;
-
-use product_listing_core::title::Title;
 
 use indexmap::IndexSet;
 use std::collections::HashMap;
-use time::OffsetDateTime;
-use url::Url;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ProductListingSummaryPersonalizationError {
@@ -61,11 +48,6 @@ pub(crate) enum ProductListingSummaryPersonalizationError {
     },
     #[error("product listing view link could not be constructed")]
     ViewLinkInvalid {
-        #[source]
-        source: BoxError,
-    },
-    #[error("hidden product summary could not be constructed")]
-    HiddenProductListingSummaryInvalid {
         #[source]
         source: BoxError,
     },
@@ -188,83 +170,10 @@ pub(crate) fn apply_product_user_states(
                 },
             )?;
 
-        let hidden = user_state.search_filter.hidden;
         product.user_state = Some(user_state);
-        if hidden {
-            redact_hidden_product_search_item(&mut product.item)?;
-        }
     }
 
     Ok(())
-}
-
-fn redact_hidden_product_search_item(
-    product: &mut ProductListingSearchItemWithSource,
-) -> Result<(), ProductListingSummaryPersonalizationError> {
-    let language = product
-        .item
-        .title
-        .as_ref()
-        .map(|title| title.localization)
-        .unwrap_or(Language::En);
-    let hidden_url = Url::parse(HIDDEN_PRODUCT_LISTING_URL).map_err(|source| {
-        ProductListingSummaryPersonalizationError::HiddenProductListingSummaryInvalid {
-            source: box_error(source),
-        }
-    })?;
-
-    let listing_source_id = ListingSourceId::new();
-    product.item.event_id = EventId::new();
-    product.item.listing_source_id = listing_source_id;
-    product.source = ListingSourceSummary {
-        listing_source_id,
-        name: ListingSourceName::try_from("Hidden").map_err(|source| {
-            ProductListingSummaryPersonalizationError::HiddenProductListingSummaryInvalid {
-                source: box_error(source),
-            }
-        })?,
-        slug_id: ListingSourceSlugId::raw("hidden").map_err(|source| {
-            ProductListingSummaryPersonalizationError::HiddenProductListingSummaryInvalid {
-                source: box_error(source),
-            }
-        })?,
-        operator: ListingSourceOperatorSummary {
-            name: PartyName::try_from("Hidden").map_err(|source| {
-                ProductListingSummaryPersonalizationError::HiddenProductListingSummaryInvalid {
-                    source: box_error(source),
-                }
-            })?,
-            partner: false,
-        },
-    };
-    product.item.source_listing_id =
-        SourceListingId::try_from("00000000-0000-0000-0000-000000000000").map_err(|error| {
-            ProductListingSummaryPersonalizationError::HiddenProductListingSummaryInvalid {
-                source: box_error(error),
-            }
-        })?;
-    product.item.auction_id = None;
-    product.item.title = Some(Localized::new(language, hidden_title(language)));
-    product.item.display_price = None;
-    product.item.availability = None;
-    product.item.lifecycle = ListingLifecycle::Active;
-    product.item.url = hidden_url.clone();
-    product.view_link = ViewLink::non_affiliate(hidden_url);
-    product.item.images.clear();
-    product.item.updated = OffsetDateTime::UNIX_EPOCH;
-
-    Ok(())
-}
-
-fn hidden_title(language: Language) -> Title {
-    match language {
-        Language::De => Title::from("Versteckter Produkttitel"),
-        Language::En => Title::from("Hidden ProductListing Title"),
-        Language::Fr => Title::from("Titre du produit masqué"),
-        Language::Es => Title::from("Título de producto oculto"),
-        Language::It => Title::from("Titolo del prodotto nascosto"),
-        _ => Title::from("Hidden ProductListing Title"),
-    }
 }
 
 impl From<ListingSourceSummaryReadError> for ProductListingSummaryPersonalizationError {
@@ -296,11 +205,14 @@ impl From<ProductListingUserStateReadError> for ProductListingSummaryPersonaliza
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::use_cases::queries::search_product_listings::{
-        ProductListingSummaryPriceValuation, present_product_summaries_from_assessments,
-    };
-    use application::personalized::Personalized;
-    use auction_core::AuctionId;
+    use crate::ports::ListingSourceSummary;
+    use crate::use_cases::queries::search_product_listings::ProductListingSummaryPriceValuation;
+    use domain_primitives::event_id::EventId;
+    use listing_source_core::{ListingSourceName, ListingSourceSlugId};
+    use localization::{Language, Localized};
+    use product_listing_core::{source_listing_id::SourceListingId, title::Title};
+    use time::OffsetDateTime;
+    use url::Url;
 
     use indexmap::IndexSet;
     use money::{Currency, MonetaryAmount, Price};
@@ -461,57 +373,6 @@ mod tests {
             Err(poisoned) => poisoned.into_inner(),
         };
         assert_eq!(vec![vec![source_one, source_two]], *requests);
-    }
-
-    #[test]
-    fn should_remove_auction_data_and_affiliate_link_from_hidden_product_summary() {
-        let listing_source_id = ListingSourceId::new();
-        let auction_id = AuctionId::new();
-        let product_listing_id = ProductListingId::new();
-        let mut item = search_item(listing_source_id);
-        item.product_listing_id = product_listing_id;
-        item.auction_id = Some(auction_id);
-        let source = ListingSourceSummary {
-            listing_source_id,
-            name: ListingSourceName::try_from("Source")
-                .unwrap_or_else(|error| panic!("valid test source name: {error}")),
-            slug_id: ListingSourceSlugId::raw("source")
-                .unwrap_or_else(|error| panic!("valid test source slug: {error}")),
-            operator: crate::ports::ListingSourceOperatorSummary {
-                name: party_core::party_name::PartyName::try_from("Operator")
-                    .unwrap_or_else(|error| panic!("valid test operator name: {error}")),
-                partner: false,
-            },
-        };
-        let mut products = vec![Personalized {
-            item: ProductListingSearchItemWithSource {
-                item,
-                source,
-                view_link: ViewLink::affiliate(
-                    Url::parse("https://prf.hn/click/camref:campaign/destination:cabinet")
-                        .unwrap_or_else(|error| panic!("valid test view URL: {error}")),
-                ),
-            },
-            user_state: None,
-        }];
-        let mut user_state = crate::user_state::ProductListingUserState::default();
-        user_state.search_filter.hidden = true;
-
-        let result = apply_product_user_states(
-            &mut products,
-            &HashMap::from([(product_listing_id, user_state)]),
-        );
-        let summaries = present_product_summaries_from_assessments(products, &HashMap::new());
-
-        assert!(result.is_ok());
-        assert_eq!(None, summaries[0].item.auction_id);
-        assert_eq!(
-            &ViewLink::non_affiliate(
-                Url::parse(HIDDEN_PRODUCT_LISTING_URL)
-                    .unwrap_or_else(|error| panic!("valid hidden URL: {error}"))
-            ),
-            &summaries[0].item.view_link
-        );
     }
 
     #[tokio::test]
