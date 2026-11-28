@@ -8,6 +8,7 @@ use crawler::review::page_coverage::IncompleteCoverage;
 use crawler::review::repository::{Approval, CrawlerReviewRepository, ReviewRepositoryError};
 use crawler::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crawler::scraper::css_selector::rule::{ExtractionCardinality, ExtractionKind, ExtractionRule};
+use crawler::spider::classification::product_url_pattern::{ProductUrlPattern, UrlPatternMatching};
 use crawler::spider::classification::url_metadata::UrlClass;
 use crawler::spider::classification::url_metadata_repository::{
     DiscoveredUrl, UrlMetadataRepository, UrlMetadataRepositoryImpl,
@@ -23,6 +24,13 @@ const POSTGRES: Postgres = Postgres::new("src/crawler/migrations");
 const PRODUCT_URL: &str = "https://www.example.com/10001-chair/item";
 const PROFILE_URL: &str = "https://www.example.com/10897-simon-wharton-antiques/item";
 const PRODUCT_HTML: &str = "<html><body><span class=\"id\">SKU</span><h1>Title</h1><span class=\"state\">In stock</span><img class=\"product\" src=\"a.jpg\"></body></html>";
+/// The live pattern of [`review_over_a_product_and_a_profile`]'s source, which a crawl classifies
+/// the URLs it stores under.
+fn live_pattern() -> ProductUrlPattern {
+    ProductUrlPattern::parse_matching(LIVE_PATTERN, UrlPatternMatching::FullUrlSearch).unwrap()
+}
+
+const LIVE_PATTERN: &str = "/[0-9]+-[a-z-]+/item$";
 const PROFILE_HTML: &str = "<html><body><h1>Simon Wharton Antiques</h1></body></html>";
 
 fn rule(selector: &str) -> ExtractionRule {
@@ -74,12 +82,13 @@ async fn review_of_source_with_crawl_host(
           crawl_root_url, crawl_host, url_pattern, url_pattern_state, url_pattern_matching, \
           created, updated) \
          VALUES ($1, 'Test source', 'test-source', TRUE, \
-                 'https://www.example.com/', $2, '/[0-9]+-[a-z-]+/item$', 'MATCHED', \
+                 'https://www.example.com/', $2, $3, 'MATCHED', \
                  'FULL_URL_SEARCH', \
                  NOW(), NOW())",
     )
     .bind(listing_source_id.as_uuid())
     .bind(crawl_host)
+    .bind(LIVE_PATTERN)
     .execute(pool)
     .await
     .unwrap();
@@ -460,6 +469,7 @@ async fn should_retire_the_marked_url_on_approval_and_keep_it_other_when_a_crawl
                 crawled(PRODUCT_URL),
                 crawled("https://www.example.com/10002-table/item"),
             ],
+            Some(&live_pattern()),
         )
         .await
         .unwrap();
@@ -500,6 +510,7 @@ async fn should_keep_classifying_a_page_by_the_pattern_while_its_mark_is_not_app
                 url_class: UrlClass::ProductListing,
                 canonical: None,
             }],
+            Some(&live_pattern()),
         )
         .await
         .unwrap();

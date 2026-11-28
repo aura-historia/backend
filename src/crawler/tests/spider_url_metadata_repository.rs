@@ -1,3 +1,4 @@
+use crawler::spider::classification::product_url_pattern::ProductUrlPattern;
 use crawler::spider::classification::url_metadata::{
     CrawlerDisposition, CrawlerUrlWriteOutcome, UrlClass,
 };
@@ -191,6 +192,7 @@ async fn should_upsert_valid_url_batch_on_the_crawl_host() {
                 &[first.clone(), second.clone()],
                 &[UrlClass::ProductListing, UrlClass::Category],
             ),
+            None,
         )
         .await
         .unwrap();
@@ -225,6 +227,7 @@ async fn should_reject_duplicate_urls_in_batch_without_persisting_any_row() {
                 &[url.clone(), url.clone()],
                 &[UrlClass::ProductListing, UrlClass::Other],
             ),
+            None,
         )
         .await;
 
@@ -381,6 +384,7 @@ async fn should_roll_back_batch_when_one_url_is_off_the_crawl_host() {
                 &[conflicting.clone(), fresh.clone()],
                 &[UrlClass::Other, UrlClass::ProductListing],
             ),
+            None,
         )
         .await;
     assert!(
@@ -424,6 +428,7 @@ async fn should_roll_back_batch_when_one_url_is_owned_by_another_listing_source(
                 &[owned.clone(), fresh.clone()],
                 &[UrlClass::Other, UrlClass::ProductListing],
             ),
+            None,
         )
         .await;
     assert!(
@@ -538,6 +543,7 @@ async fn should_move_row_stored_under_earlier_spelling_when_spider_rediscovers_f
         .upsert_links_batch(
             &listing_source_id,
             &discovered(std::slice::from_ref(&fetched), &[UrlClass::Category]),
+            None,
         )
         .await
         .unwrap();
@@ -570,6 +576,7 @@ async fn should_keep_row_under_earlier_spelling_when_shop_links_that_spelling_to
                 ],
                 &[UrlClass::Category, UrlClass::Category],
             ),
+            None,
         )
         .await
         .unwrap();
@@ -632,6 +639,7 @@ async fn upsert_batch(
         .upsert_links_batch(
             &listing_source_id,
             &discovered(&urls, &vec![UrlClass::ProductListing; urls.len()]),
+            None,
         )
         .await
         .unwrap()
@@ -808,6 +816,7 @@ async fn should_move_a_shopify_collection_url_row_to_its_canonical_product_url()
                 "/collections/chairs/products/oak-chair",
                 Some("/products/oak-chair"),
             )],
+            None,
         )
         .await
         .unwrap();
@@ -849,6 +858,7 @@ async fn should_retire_a_duplicate_row_when_its_canonical_url_is_stored() {
                 "/collections/chairs/products/oak-chair",
                 Some("/products/oak-chair"),
             )],
+            None,
         )
         .await
         .unwrap();
@@ -896,6 +906,7 @@ async fn should_collapse_duplicates_of_one_page_in_a_batch_onto_one_row() {
                 product("/products/bowl", None),
                 product("/collections/b/products/bowl", Some("/products/bowl")),
             ],
+            None,
         )
         .await
         .unwrap();
@@ -946,6 +957,7 @@ async fn should_store_a_page_as_fetched_when_its_canonical_url_cannot_take_it() 
                 ),
                 product("/collections/b/products/chain", Some("/products/chain")),
             ],
+            None,
         )
         .await
         .unwrap();
@@ -1011,6 +1023,7 @@ async fn should_canonicalize_onto_a_stored_non_product_row_only_when_the_write_m
                     Some("/products/dormant-category"),
                 ),
             ],
+            None,
         )
         .await
         .unwrap();
@@ -1067,6 +1080,7 @@ async fn should_store_a_page_as_fetched_when_its_canonical_url_is_its_own_page_o
                 product("/collections/a/products/chain", Some("/products/chain/")),
                 product("/products/chain", Some("/products/chain-1")),
             ],
+            None,
         )
         .await
         .unwrap();
@@ -1102,6 +1116,7 @@ async fn should_keep_the_canonical_row_when_it_is_an_earlier_spelling_of_the_dup
                 url_class: UrlClass::ProductListing,
                 canonical: Some(Url::parse(&canonical).unwrap()),
             }],
+            None,
         )
         .await
         .unwrap();
@@ -1130,7 +1145,7 @@ async fn should_keep_one_row_active_when_two_pages_name_each_other_canonical() {
         ("/products/b", "/products/a"),
     ] {
         repository
-            .upsert_links_batch(&listing_source_id, &[product(page, Some(canonical))])
+            .upsert_links_batch(&listing_source_id, &[product(page, Some(canonical))], None)
             .await
             .unwrap();
     }
@@ -1166,6 +1181,7 @@ async fn should_not_move_a_retired_duplicate_row_onto_its_canonical_url() {
                 "/collections/a/products/vase",
                 Some("/products/vase"),
             )],
+            None,
         )
         .await
         .unwrap();
@@ -1317,4 +1333,76 @@ async fn should_answer_the_active_product_urls_whose_last_scrape_captured_a_prod
         [format!("{SHOP}/prod_newer"), format!("{SHOP}/prod_older")]
     );
     assert_eq!(first, [format!("{SHOP}/prod_newer")]);
+}
+
+/// A crawl batch waits for an approval that holds the ListingSource row and stores another
+/// pattern, then reads the stored one: a batch classified under the pattern the crawl began with
+/// is refused with the live pattern and stores nothing, so it cannot undo the approval's
+/// classification.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_refuse_a_batch_classified_under_a_pattern_an_approval_replaced_meanwhile() {
+    let pool = get_postgres_client().await;
+    let repository = UrlMetadataRepositoryImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_source(&pool, listing_source_id, "patterned.example.com").await;
+    sqlx::query(
+        "UPDATE listing_sources SET url_pattern = '/item/', url_pattern_state = 'MATCHED', \
+         url_pattern_matching = 'FULL_URL_SEARCH' WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let crawl_pattern = ProductUrlPattern::parse("/item/").unwrap();
+    let gift_card = Url::parse("https://patterned.example.com/item/gift-card").unwrap();
+    let mut approval = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM listing_sources WHERE listing_source_id = $1 FOR UPDATE")
+        .bind(listing_source_id.as_uuid())
+        .execute(&mut *approval)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE listing_sources SET url_pattern_exclude = 'gift-card' WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&mut *approval)
+    .await
+    .unwrap();
+
+    let batch = {
+        let repository = UrlMetadataRepositoryImpl::new(pool.clone());
+        let links = discovered(
+            std::slice::from_ref(&gift_card),
+            &[UrlClass::ProductListing],
+        );
+        let crawl_pattern = crawl_pattern.clone();
+        tokio::spawn(async move {
+            repository
+                .upsert_links_batch(&listing_source_id, &links, Some(&crawl_pattern))
+                .await
+        })
+    };
+    approval.commit().await.unwrap();
+    let refused = batch.await.unwrap();
+
+    let Err(UrlMetadataRepositoryError::PatternChangedDuringCrawl { live: Some(live) }) = refused
+    else {
+        panic!("expected a refusal with the live pattern, got {refused:?}");
+    };
+    assert_eq!(live.exclude_source(), Some("gift-card"));
+    let stored: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM listing_source_urls WHERE listing_source_id = $1")
+            .bind(listing_source_id.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, 0, "a refused batch stores nothing");
+    repository
+        .upsert_links_batch(
+            &listing_source_id,
+            &discovered(&[gift_card], &[UrlClass::Other]),
+            Some(&live),
+        )
+        .await
+        .unwrap();
 }

@@ -1,8 +1,12 @@
 use crate::network::policy::{PublicTargetError, url_on_crawl_host, validate_public_http_url};
 use crate::review::repository::RejectedPages;
+use crate::spider::classification::product_url_pattern::{
+    ProductUrlPattern, ProductUrlPatternError, UrlPatternMatching,
+};
 use crate::spider::classification::url_metadata::{
     CrawlerDisposition, CrawlerUrlWriteOutcome, UrlClass,
 };
+use crate::spider::classification::url_pattern_repository::UrlPatternState;
 use crate::spider::utils::url::{CrawledUrl, legacy_spelling_renames, stored_spellings};
 use async_trait::async_trait;
 use listing_source_core::ListingSourceId;
@@ -79,6 +83,12 @@ pub enum UrlMetadataRepositoryError {
         requested_listing_source_id: ListingSourceId,
         current_listing_source_id: ListingSourceId,
     },
+    /// The batch was classified under another URL-pattern decision than the ListingSource's live
+    /// one, such as a crawl that began before a URL-pattern review was approved: storing it would
+    /// undo the approval's classification. `live` is the live pattern, `None` without a matched
+    /// one; the crawl classifies the batch under it and stores it again.
+    #[error("the ListingSource's URL pattern changed while its crawl ran")]
+    PatternChangedDuringCrawl { live: Option<ProductUrlPattern> },
     #[error("crawler URL persistence failed")]
     Database {
         #[source]
@@ -96,10 +106,14 @@ pub trait UrlMetadataRepository: Send + Sync {
         url_class: &UrlClass,
     ) -> Result<SpiderUrlRecord, UrlMetadataRepositoryError>;
 
+    /// Stores `links`, classified under `classified_under`, the crawl's pattern (`None` without
+    /// one). A batch classified under another decision than the ListingSource's live one is
+    /// refused with [`UrlMetadataRepositoryError::PatternChangedDuringCrawl`] and stores nothing.
     async fn upsert_links_batch(
         &self,
         listing_source_id: &ListingSourceId,
         links: &[DiscoveredUrl],
+        classified_under: Option<&ProductUrlPattern>,
     ) -> Result<Vec<SpiderUrlRecord>, UrlMetadataRepositoryError>;
 
     async fn set_disposition(
@@ -136,23 +150,143 @@ impl UrlMetadataRepositoryImpl {
         Self { pool }
     }
 
+    /// Stores `links` with the classes `classes` says they have; a batch classified under
+    /// another pattern than the ListingSource's live one is refused.
+    async fn store_links(
+        &self,
+        listing_source_id: &ListingSourceId,
+        links: &[DiscoveredUrl],
+        classes: LinkClasses<'_>,
+    ) -> Result<Vec<SpiderUrlRecord>, UrlMetadataRepositoryError> {
+        if links.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut transaction = self.pool.begin().await.map_err(database_error)?;
+        let (crawl_host, live) = Self::locked_source(&mut transaction, *listing_source_id).await?;
+        if let LinkClasses::ClassifiedUnder(classified_under) = classes
+            && !same_decision(classified_under, live.as_ref())
+        {
+            return Err(UrlMetadataRepositoryError::PatternChangedDuringCrawl { live });
+        }
+        let fetched = links
+            .iter()
+            .map(|link| link.url.clone())
+            .collect::<Vec<_>>();
+        Self::verify_url_hosts(&fetched, &crawl_host)?;
+        Self::validate_existing_url_ownership(
+            &mut transaction,
+            *listing_source_id,
+            &fetched.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        )
+        .await?;
+        // An operator's rejection outranks the URL pattern: the page stays `other` instead of
+        // being scraped again only to be classified `other` by the rejection check.
+        let rejected = RejectedPages::load(&mut *transaction, listing_source_id)
+            .await
+            .map_err(database_error)?;
+        let links = Self::admit_canonical_urls(
+            &mut transaction,
+            *listing_source_id,
+            &crawl_host,
+            &rejected,
+            links,
+        )
+        .await?;
+        let (urls, url_classes): (Vec<url::Url>, Vec<UrlClass>) =
+            canonical_batch(&links).into_iter().unzip();
+        let (urls, url_classes): (Vec<url::Url>, Vec<UrlClass>) =
+            Self::stored_spellings(&mut transaction, *listing_source_id, &urls, &url_classes)
+                .await?
+                .into_iter()
+                .unzip();
+        let url_classes: Vec<UrlClass> = urls
+            .iter()
+            .zip(url_classes)
+            .map(|(url, class)| {
+                if rejected.covers(url.as_str()) {
+                    UrlClass::Other
+                } else {
+                    class
+                }
+            })
+            .collect();
+        Self::adopt_legacy_spellings(&mut transaction, *listing_source_id, &urls).await?;
+        Self::collapse_duplicate_rows(
+            &mut transaction,
+            *listing_source_id,
+            &duplicate_rows_of(&links, &urls),
+        )
+        .await?;
+        let url_strings = urls.iter().map(ToString::to_string).collect::<Vec<_>>();
+
+        let records = sqlx::query_as::<_, SpiderUrlRecord>(
+            "INSERT INTO listing_source_urls (listing_source_id, url, raw_source_record_key, url_class, created, updated) \
+             SELECT $1, input.url, input.url, input.url_class, NOW(), NOW() \
+             FROM UNNEST($2::text[], $3::text[]) AS input(url, url_class) \
+             ON CONFLICT (url) DO UPDATE SET \
+                 url_class = CASE \
+                     WHEN listing_source_urls.crawler_disposition = 'ACTIVE' THEN EXCLUDED.url_class \
+                     ELSE listing_source_urls.url_class \
+                 END, \
+                 updated = CASE \
+                     WHEN listing_source_urls.crawler_disposition = 'ACTIVE' THEN NOW() \
+                     ELSE listing_source_urls.updated \
+                 END \
+             WHERE listing_source_urls.listing_source_id = EXCLUDED.listing_source_id \
+             RETURNING listing_source_id, url, url_class, crawler_disposition, last_scraped_hash, last_scraped, created, updated, \
+                       (listing_source_urls.xmax = 0) AS newly_stored",
+        )
+        .bind(uuid::Uuid::from(*listing_source_id))
+        .bind(&url_strings)
+        .bind(url_classes.iter().map(ToString::to_string).collect::<Vec<_>>())
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(database_error)?;
+
+        if records.len() != urls.len() {
+            Self::validate_existing_url_ownership(
+                &mut transaction,
+                *listing_source_id,
+                &url_strings,
+            )
+            .await?;
+            return Err(UrlMetadataRepositoryError::Database {
+                source: sqlx::Error::Protocol(
+                    "crawler URL batch returned fewer rows than inputs".to_owned(),
+                ),
+            });
+        }
+        transaction.commit().await.map_err(database_error)?;
+        Ok(records)
+    }
+
     /// The crawl host of the ListingSource the URLs are written for, share-locked for the
-    /// transaction.
-    async fn locked_crawl_host(
+    /// transaction, and its live URL pattern, `None` without a matched one. The `FOR KEY SHARE`
+    /// lock waits for the `FOR UPDATE` lock a URL-pattern approval or restore takes on the row
+    /// before it reclassifies the stored URLs, so a batch either commits before the approval
+    /// reads them or reads the decision the approval stored.
+    async fn locked_source(
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         listing_source_id: ListingSourceId,
-    ) -> Result<String, UrlMetadataRepositoryError> {
-        let crawl_host = sqlx::query_scalar::<_, Option<String>>(
-            "SELECT crawl_host FROM listing_sources \
+    ) -> Result<(String, Option<ProductUrlPattern>), UrlMetadataRepositoryError> {
+        let row = sqlx::query(
+            "SELECT crawl_host, url_pattern_state, url_pattern, url_pattern_exclude, \
+                    url_pattern_matching \
+             FROM listing_sources \
              WHERE listing_source_id = $1 \
              FOR KEY SHARE",
         )
         .bind(uuid::Uuid::from(listing_source_id))
         .fetch_optional(&mut **transaction)
         .await
-        .map_err(database_error)?
-        .flatten();
-        crawl_host.ok_or(UrlMetadataRepositoryError::ListingSourceNotCrawled { listing_source_id })
+        .map_err(database_error)?;
+        let Some(row) = row else {
+            return Err(UrlMetadataRepositoryError::ListingSourceNotCrawled { listing_source_id });
+        };
+        let crawl_host: Option<String> = row.try_get("crawl_host").map_err(database_error)?;
+        let crawl_host = crawl_host
+            .ok_or(UrlMetadataRepositoryError::ListingSourceNotCrawled { listing_source_id })?;
+        Ok((crawl_host, live_pattern_of(&row)?))
     }
 
     async fn validate_existing_url_ownership(
@@ -383,7 +517,7 @@ impl UrlMetadataRepositoryImpl {
             return Ok(());
         }
         let mut transaction = self.pool.begin().await.map_err(database_error)?;
-        Self::locked_crawl_host(&mut transaction, *listing_source_id).await?;
+        Self::locked_source(&mut transaction, *listing_source_id).await?;
         Self::collapse_duplicate_rows(&mut transaction, *listing_source_id, &unnormalized).await?;
         transaction.commit().await.map_err(database_error)
     }
@@ -581,13 +715,14 @@ impl UrlMetadataRepository for UrlMetadataRepositoryImpl {
         url: &url::Url,
         url_class: &UrlClass,
     ) -> Result<SpiderUrlRecord, UrlMetadataRepositoryError> {
-        self.upsert_links_batch(
+        self.store_links(
             listing_source_id,
             &[DiscoveredUrl {
                 url: url.clone(),
                 url_class: *url_class,
                 canonical: None,
             }],
+            LinkClasses::ChosenByCaller,
         )
         .await?
         .pop()
@@ -600,102 +735,14 @@ impl UrlMetadataRepository for UrlMetadataRepositoryImpl {
         &self,
         listing_source_id: &ListingSourceId,
         links: &[DiscoveredUrl],
+        classified_under: Option<&ProductUrlPattern>,
     ) -> Result<Vec<SpiderUrlRecord>, UrlMetadataRepositoryError> {
-        if links.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut transaction = self.pool.begin().await.map_err(database_error)?;
-        let crawl_host = Self::locked_crawl_host(&mut transaction, *listing_source_id).await?;
-        let fetched = links
-            .iter()
-            .map(|link| link.url.clone())
-            .collect::<Vec<_>>();
-        Self::verify_url_hosts(&fetched, &crawl_host)?;
-        Self::validate_existing_url_ownership(
-            &mut transaction,
-            *listing_source_id,
-            &fetched.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        )
-        .await?;
-        // An operator's rejection outranks the URL pattern: the page stays `other` instead of
-        // being scraped again only to be classified `other` by the rejection check.
-        let rejected = RejectedPages::load(&mut *transaction, listing_source_id)
-            .await
-            .map_err(database_error)?;
-        let links = Self::admit_canonical_urls(
-            &mut transaction,
-            *listing_source_id,
-            &crawl_host,
-            &rejected,
+        self.store_links(
+            listing_source_id,
             links,
+            LinkClasses::ClassifiedUnder(classified_under),
         )
-        .await?;
-        let (urls, url_classes): (Vec<url::Url>, Vec<UrlClass>) =
-            canonical_batch(&links).into_iter().unzip();
-        let (urls, url_classes): (Vec<url::Url>, Vec<UrlClass>) =
-            Self::stored_spellings(&mut transaction, *listing_source_id, &urls, &url_classes)
-                .await?
-                .into_iter()
-                .unzip();
-        let url_classes: Vec<UrlClass> = urls
-            .iter()
-            .zip(url_classes)
-            .map(|(url, class)| {
-                if rejected.covers(url.as_str()) {
-                    UrlClass::Other
-                } else {
-                    class
-                }
-            })
-            .collect();
-        Self::adopt_legacy_spellings(&mut transaction, *listing_source_id, &urls).await?;
-        Self::collapse_duplicate_rows(
-            &mut transaction,
-            *listing_source_id,
-            &duplicate_rows_of(&links, &urls),
-        )
-        .await?;
-        let url_strings = urls.iter().map(ToString::to_string).collect::<Vec<_>>();
-
-        let records = sqlx::query_as::<_, SpiderUrlRecord>(
-            "INSERT INTO listing_source_urls (listing_source_id, url, raw_source_record_key, url_class, created, updated) \
-             SELECT $1, input.url, input.url, input.url_class, NOW(), NOW() \
-             FROM UNNEST($2::text[], $3::text[]) AS input(url, url_class) \
-             ON CONFLICT (url) DO UPDATE SET \
-                 url_class = CASE \
-                     WHEN listing_source_urls.crawler_disposition = 'ACTIVE' THEN EXCLUDED.url_class \
-                     ELSE listing_source_urls.url_class \
-                 END, \
-                 updated = CASE \
-                     WHEN listing_source_urls.crawler_disposition = 'ACTIVE' THEN NOW() \
-                     ELSE listing_source_urls.updated \
-                 END \
-             WHERE listing_source_urls.listing_source_id = EXCLUDED.listing_source_id \
-             RETURNING listing_source_id, url, url_class, crawler_disposition, last_scraped_hash, last_scraped, created, updated, \
-                       (listing_source_urls.xmax = 0) AS newly_stored",
-        )
-        .bind(uuid::Uuid::from(*listing_source_id))
-        .bind(&url_strings)
-        .bind(url_classes.iter().map(ToString::to_string).collect::<Vec<_>>())
-        .fetch_all(&mut *transaction)
         .await
-        .map_err(database_error)?;
-
-        if records.len() != urls.len() {
-            Self::validate_existing_url_ownership(
-                &mut transaction,
-                *listing_source_id,
-                &url_strings,
-            )
-            .await?;
-            return Err(UrlMetadataRepositoryError::Database {
-                source: sqlx::Error::Protocol(
-                    "crawler URL batch returned fewer rows than inputs".to_owned(),
-                ),
-            });
-        }
-        transaction.commit().await.map_err(database_error)?;
-        Ok(records)
     }
 
     async fn set_disposition(
@@ -722,6 +769,55 @@ impl UrlMetadataRepository for UrlMetadataRepositoryImpl {
         } else {
             CrawlerUrlWriteOutcome::NoopStale
         })
+    }
+}
+
+/// Where the classes of the links a write stores come from.
+#[derive(Clone, Copy)]
+enum LinkClasses<'a> {
+    /// A crawl classified them under this pattern, `None` without one; the write stores them only
+    /// while it is the ListingSource's live pattern.
+    ClassifiedUnder(Option<&'a ProductUrlPattern>),
+    /// The caller chose each class itself.
+    ChosenByCaller,
+}
+
+/// The live URL pattern of a `listing_sources` row: its pattern while it is `MATCHED`, `None`
+/// otherwise. A stored pattern that does not compile fails closed.
+fn live_pattern_of(
+    row: &sqlx::postgres::PgRow,
+) -> Result<Option<ProductUrlPattern>, UrlMetadataRepositoryError> {
+    let state: String = row.try_get("url_pattern_state").map_err(database_error)?;
+    if state != UrlPatternState::Matched.as_str() {
+        return Ok(None);
+    }
+    let invalid = |error: ProductUrlPatternError| UrlMetadataRepositoryError::Database {
+        source: sqlx::Error::Decode(Box::new(error)),
+    };
+    let matching = UrlPatternMatching::from_persisted_column(
+        row.try_get::<Option<&str>, _>("url_pattern_matching")
+            .map_err(database_error)?,
+    )
+    .map_err(invalid)?;
+    ProductUrlPattern::from_stored(
+        row.try_get::<Option<&str>, _>("url_pattern")
+            .map_err(database_error)?,
+        row.try_get::<Option<&str>, _>("url_pattern_exclude")
+            .map_err(database_error)?,
+        matching,
+    )
+    .map_err(invalid)
+}
+
+/// Whether a batch classified under `classified_under` was classified under the `live` decision.
+fn same_decision(
+    classified_under: Option<&ProductUrlPattern>,
+    live: Option<&ProductUrlPattern>,
+) -> bool {
+    match (classified_under, live) {
+        (None, None) => true,
+        (Some(classified_under), Some(live)) => classified_under.same_regexes(live),
+        _ => false,
     }
 }
 

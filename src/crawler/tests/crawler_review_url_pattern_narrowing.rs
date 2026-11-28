@@ -18,7 +18,12 @@ use crawler::review::repository::{
 };
 use crawler::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crawler::scraper::css_selector::rule::{ExtractionCardinality, ExtractionKind, ExtractionRule};
+use crawler::spider::classification::product_url_pattern::{ProductUrlPattern, UrlPatternMatching};
 use crawler::spider::classification::url_classifier::UrlClassifier;
+use crawler::spider::classification::url_metadata::UrlClass;
+use crawler::spider::classification::url_metadata_repository::{
+    DiscoveredUrl, UrlMetadataRepository, UrlMetadataRepositoryError, UrlMetadataRepositoryImpl,
+};
 use listing_source_core::ListingSourceId;
 use sqlx::PgPool;
 use test_api::*;
@@ -378,4 +383,66 @@ async fn should_refuse_a_second_proposal_and_an_approval_that_drops_a_captured_p
         4,
         "a refused approval reclassifies nothing"
     );
+}
+
+/// A crawl that began before the narrowing was approved classified the gallery pages it reaches
+/// afterwards under the earlier pattern: storing them is refused with the live pattern, so they
+/// stay `other`, and the crawl stores them again under it.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_refuse_a_crawl_batch_classified_under_the_pattern_the_narrowing_replaced() {
+    let pool = get_postgres_client().await;
+    let repository = repository(&pool);
+    let urls = UrlMetadataRepositoryImpl::new(pool.clone());
+    let listing_source_id = shop(&pool).await;
+    let crawl_pattern =
+        ProductUrlPattern::parse_matching(LIVE_PATTERN, UrlPatternMatching::PathAndQueryFullMatch)
+            .unwrap();
+    let review_id = schema_review(&repository, &listing_source_id).await;
+    let proposed = repository
+        .propose_url_pattern_exclusion(review_id, ReviewActor::AgentAuthor, &proposal("/products/"))
+        .await
+        .unwrap();
+    reviewer_approves(&repository, proposed.url_pattern_review_id)
+        .await
+        .unwrap();
+    let crawled = |class: UrlClass| {
+        GALLERY
+            .iter()
+            .map(|path| DiscoveredUrl {
+                url: url::Url::parse(&shop_url(path)).unwrap(),
+                url_class: class,
+                canonical: None,
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let stale = urls
+        .upsert_links_batch(
+            &listing_source_id,
+            &crawled(UrlClass::ProductListing),
+            Some(&crawl_pattern),
+        )
+        .await;
+    let gallery_after_refusal = url_classes(&pool, &listing_source_id).await;
+    let UrlMetadataRepositoryError::PatternChangedDuringCrawl { live: Some(live) } =
+        stale.unwrap_err()
+    else {
+        panic!("expected the live pattern");
+    };
+    urls.upsert_links_batch(&listing_source_id, &crawled(UrlClass::Other), Some(&live))
+        .await
+        .unwrap();
+
+    assert_eq!(live.exclude_source(), Some("/products/"));
+    for classes in [
+        gallery_after_refusal,
+        url_classes(&pool, &listing_source_id).await,
+    ] {
+        for path in GALLERY {
+            assert!(
+                classes.contains(&(shop_url(path), "other".to_owned())),
+                "{path}: {classes:?}"
+            );
+        }
+    }
 }
