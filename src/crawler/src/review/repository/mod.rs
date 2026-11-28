@@ -58,6 +58,7 @@ mod schema_payload;
 mod source_label;
 mod source_park;
 mod source_qualification;
+mod url_pattern_narrowing;
 mod url_pattern_sample;
 mod verdicts;
 
@@ -81,6 +82,10 @@ pub(crate) use schema_audit::{audit_findings_of, audit_request_note_of};
 pub use schema_payload::ProductSchemaCandidateFailure;
 pub use source_park::MAX_PARK_RETRIES_PER_CALL;
 pub(crate) use source_qualification::{AGENT_RETRY_DUE, agent_final_round_due};
+pub use url_pattern_narrowing::{
+    MAX_EXCLUSION_CHARS, ProposedUrlPatternNarrowing, URL_PATTERN_NARROWING_REASON,
+    UrlPatternExclusionProposal,
+};
 pub use verdicts::Approval;
 
 use non_product_loop::NonProductLoop;
@@ -219,6 +224,25 @@ pub enum ReviewRepositoryError {
     UnregisteredRawAttributeKey(String),
     #[error("invalid URL-pattern review candidate")]
     InvalidUrlPatternCandidate,
+    #[error("invalid URL-pattern exclusion: {0}")]
+    InvalidUrlPatternExclusion(String),
+    #[error("ListingSource {0} has no MATCHED URL pattern, so there is no pattern to narrow")]
+    NoLiveUrlPattern(ListingSourceId),
+    #[error(
+        "URL-pattern review {0} of the ListingSource is pending and decides its pattern; work that review instead of proposing an exclusion"
+    )]
+    UrlPatternReviewPending(CrawlerReviewId),
+    #[error(
+        "the exclusion takes no page of the review that the live pattern takes; write it for the URL shape of the review's non-product pages"
+    )]
+    ExclusionTakesNoReviewPage,
+    #[error(
+        "the exclusion takes review pages not marked as no product page: {}; mark each with mark_page_not_product when it is no product, or narrow the exclusion",
+        .0.join(", ")
+    )]
+    ExclusionTakesUnmarkedPages(Vec<String>),
+    #[error("the exclusion would drop products: {0}")]
+    ExclusionDropsCapturedProducts(crate::review::approval_guard::FailedApprovalCheck),
     #[error(
         "the ListingSource of URL-pattern review {0} has no crawl root, so no URL of it can be labelled or checked; reject the review"
     )]

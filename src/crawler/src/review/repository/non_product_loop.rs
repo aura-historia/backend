@@ -152,8 +152,9 @@ impl NonProductLoop {
             "The last {NON_PRODUCT_LOOP_CLOSES} product-schema reviews of this source closed within \
              {NON_PRODUCT_LOOP_WINDOW_HOURS} hours with their pages ruled no product pages ({}). \
              The live URL pattern likely also takes non-product pages, so an agent review of this \
-             page would end the same way. Narrow the URL pattern or label the source, then decide \
-             this review.",
+             page would end the same way. Mark this review's pages no product pages and narrow \
+             the URL pattern with propose_url_pattern_exclusion when they share a URL shape no \
+             product has, or label the source, then decide this review.",
             self.ruled_urls.join(", ")
         )
     }

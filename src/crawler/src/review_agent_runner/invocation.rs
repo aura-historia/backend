@@ -1011,6 +1011,26 @@ mod tests {
     /// unlabelled sample's path and query alone, by route families with delimiter-bounded segments
     /// and an anchored full match, audited for coverage and collisions. The author abstains as
     /// NEEDS_HUMAN, the reviewer names the URLs a repair is about, and neither decides NO_PATTERN.
+    /// The schema author proposes a narrowing for a non-product URL shape, and both agents judge a
+    /// narrowing review by the URLs its exclusion drops instead of inducing a pattern again.
+    #[test]
+    fn should_have_the_agents_propose_and_judge_a_narrowing_of_the_url_pattern() {
+        let schema_author = prompt_of(AgentRole::Author, ReviewArtifact::ProductSchema);
+        assert!(
+            schema_author.contains("call propose_url_pattern_exclusion"),
+            "{schema_author}"
+        );
+        for role in [AgentRole::Author, AgentRole::Reviewer] {
+            let prompt = prompt_of(role, ReviewArtifact::UrlPattern);
+            for term in [
+                "url_pattern_narrowing",
+                "current_pattern_match true and candidate_pattern_match false",
+            ] {
+                assert!(prompt.contains(term), "{role:?} lacks {term}");
+            }
+        }
+    }
+
     #[test]
     fn should_have_both_agents_induce_and_audit_a_url_pattern_from_the_sample_alone() {
         let author = prompt_of(AgentRole::Author, ReviewArtifact::UrlPattern);

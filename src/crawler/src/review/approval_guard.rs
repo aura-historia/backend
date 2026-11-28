@@ -26,6 +26,8 @@ use crate::scraper::scraper_service::pipeline::scrape_product::{
     RedirectTarget, is_same_logical_host,
 };
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
+use crate::spider::classification::url_classifier::UrlClassifier;
+use crate::spider::classification::url_metadata::UrlClass;
 use crate::spider::utils::url::CrawledUrl;
 use serde::Serialize;
 use std::fmt;
@@ -127,6 +129,13 @@ pub enum FailedApprovalCheck {
     /// A `NO_PATTERN` decision, which an agent never approves: nothing in a review shows that a
     /// shop has no product URLs, so a human decides it.
     NoPatternNeedsHuman,
+    /// Product URLs of the ListingSource whose listings were captured that approval would
+    /// classify as no product URL: the decision drops listings the live pattern keeps, which
+    /// would then no longer be scraped. `urls` names the first of them.
+    CapturedProductUrlsDropped {
+        dropped_total: usize,
+        urls: Vec<String>,
+    },
 }
 
 /// The states of a `NO_SOLD_PAGE_TESTED` refusal, each as `'state' → CODE`, `→ CODE mentioned` or
@@ -323,6 +332,14 @@ impl fmt::Display for FailedApprovalCheck {
                 formatter,
                 "an agent does not approve NO_PATTERN; a human decides it"
             ),
+            Self::CapturedProductUrlsDropped {
+                dropped_total,
+                urls,
+            } => write!(
+                formatter,
+                "the decision no longer takes {dropped_total} product URL(s) whose listings were captured ({}): approval would classify them as no product URLs and stop scraping their listings; take them again, for an exclusion one that matches only the non-product URLs",
+                urls.join(", ")
+            ),
         }
     }
 }
@@ -518,6 +535,37 @@ pub(crate) fn url_pattern_approval_checks(
             redirects,
         ))
         .collect()
+}
+
+/// The most dropped captured product URLs a [`FailedApprovalCheck::CapturedProductUrlsDropped`]
+/// refusal names.
+const MAX_DROPPED_URLS_NAMED: usize = 10;
+
+/// The refusal of a URL-pattern `candidate` under which `url_classifier`, as approval classifies
+/// the stored URLs with it, would classify any of the ListingSource's `captured` product URLs as
+/// no product URL. The guard fetches nothing for it: an exclusion that narrows an over-broad
+/// pattern must leave every product whose listing was captured a product URL. An undecided or
+/// `NO_PATTERN` candidate is refused by checks of its own.
+pub(crate) fn captured_product_url_check(
+    candidate: &UrlPatternReviewCandidate,
+    captured: &[String],
+    url_classifier: UrlClassifier,
+) -> Option<FailedApprovalCheck> {
+    let Ok(Some(pattern)) = candidate.decision.candidate_pattern() else {
+        return None;
+    };
+    let dropped: Vec<&String> = captured
+        .iter()
+        .filter(|url| url_classifier.classify(url, Some(&pattern)) != UrlClass::ProductListing)
+        .collect();
+    (!dropped.is_empty()).then(|| FailedApprovalCheck::CapturedProductUrlsDropped {
+        dropped_total: dropped.len(),
+        urls: dropped
+            .into_iter()
+            .take(MAX_DROPPED_URLS_NAMED)
+            .cloned()
+            .collect(),
+    })
 }
 
 /// The most sample URLs the console fetches to see where a URL-pattern candidate's URLs redirect.
@@ -1856,6 +1904,52 @@ mod tests {
         "https://antique-shop.example/vasen/satsuma/",
         "https://antique-shop.example/impressum/",
     ];
+
+    /// biechele's shape: the live pattern takes Wix gallery pages next to the product pages.
+    const CAPTURED: [&str; 2] = [
+        "https://antique-shop.example/product-page/oak-chair",
+        "https://antique-shop.example/product-page/brass-lamp",
+    ];
+
+    fn dropped(decision: UrlPatternDecision) -> Option<FailedApprovalCheck> {
+        let captured: Vec<String> = CAPTURED.iter().map(|url| (*url).to_owned()).collect();
+        captured_product_url_check(
+            &UrlPatternReviewCandidate::new(decision, None),
+            &captured,
+            UrlClassifier::PatternOnly,
+        )
+    }
+
+    #[test]
+    fn should_pass_an_exclusion_that_leaves_every_captured_product_url_a_product() {
+        assert_eq!(
+            dropped(excluding("/product-page/|/products/", "/products/")),
+            None
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_decision_that_drops_a_captured_product_url() {
+        let check = dropped(excluding("/product-page/|/products/", "oak"));
+
+        assert_eq!(
+            check,
+            Some(FailedApprovalCheck::CapturedProductUrlsDropped {
+                dropped_total: 1,
+                urls: vec![CAPTURED[0].to_owned()],
+            })
+        );
+        assert!(
+            check.is_some_and(|check| check.to_string().contains(CAPTURED[0])),
+            "the refusal names the URL"
+        );
+    }
+
+    #[test]
+    fn should_leave_an_undecided_or_no_pattern_candidate_to_its_own_refusals() {
+        assert_eq!(dropped(UrlPatternDecision::Undecided), None);
+        assert_eq!(dropped(UrlPatternDecision::NoPattern), None);
+    }
 
     fn goto_pattern() -> UrlPatternDecision {
         UrlPatternDecision::Pattern {

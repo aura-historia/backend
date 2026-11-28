@@ -68,6 +68,7 @@ mod selector_probe;
 mod source_label;
 mod source_pages;
 mod source_qualification;
+mod url_pattern_narrowing;
 
 use schema_matrix::NoMatrixAnswer;
 use selector_probe::SelectorProbePayload;
@@ -319,6 +320,9 @@ impl ReviewServer {
             return response;
         }
         if let Some(response) = self.route_review_source_label(&request, actor).await {
+            return response;
+        }
+        if let Some(response) = self.route_url_pattern_exclusion(&request, actor).await {
             return response;
         }
         if let Some(response) = self.route_source_qualification(&request, actor).await {
@@ -1322,6 +1326,7 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
         | ReviewRepositoryError::InvalidSchemaField(_)
         | ReviewRepositoryError::UnregisteredRawAttributeKey(_)
         | ReviewRepositoryError::InvalidUrlPatternCandidate
+        | ReviewRepositoryError::InvalidUrlPatternExclusion(_)
         | ReviewRepositoryError::InvalidProductSchemaCandidate
         | ReviewRepositoryError::RefusedProductSchemaCandidate(_)
         | ReviewRepositoryError::InvalidRemovedPageTemplate { .. }
@@ -1368,6 +1373,24 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
             conflict(&error, "HUMAN_EDIT_NOT_POSSIBLE")
         }
         ReviewRepositoryError::HumanEditNeedsHuman => forbidden(&error, "HUMAN_EDIT_NEEDS_HUMAN"),
+        ReviewRepositoryError::NoLiveUrlPattern(_) => conflict(&error, "NO_LIVE_URL_PATTERN"),
+        ReviewRepositoryError::UrlPatternReviewPending(_) => {
+            conflict(&error, "URL_PATTERN_REVIEW_PENDING")
+        }
+        ReviewRepositoryError::ExclusionTakesNoReviewPage => {
+            conflict(&error, "EXCLUSION_TAKES_NO_REVIEW_PAGE")
+        }
+        ReviewRepositoryError::ExclusionTakesUnmarkedPages(_) => {
+            conflict(&error, "EXCLUSION_TAKES_UNMARKED_PAGES")
+        }
+        ReviewRepositoryError::ExclusionDropsCapturedProducts(ref check) => HttpResponse::json(
+            409,
+            &json!({
+                "error": error.to_string(),
+                "reason": "EXCLUSION_DROPS_CAPTURED_PRODUCTS",
+                "failed_checks": [check],
+            }),
+        ),
         ReviewRepositoryError::FinalRoundOnlyLabel(_) => conflict(&error, "FINAL_ROUND_ONLY_LABEL"),
         ReviewRepositoryError::AgentCoverageAcknowledgement => {
             forbidden(&error, "AGENT_COVERAGE_ACKNOWLEDGEMENT")
@@ -6585,6 +6608,41 @@ Origin: http://127.0.0.1:7878/x
             );
         }
     }
+    mod url_pattern_exclusion {
+        use super::needs_repair::{AUTHOR_TOKEN, REVIEWER_TOKEN, send_as};
+        use super::schema_editing::pending_review_server;
+        use serde_json::json;
+        use test_api::IntegrationTestService as _;
+
+        /// The route reads the proposal and answers the repository's refusals: a body without a
+        /// note, the reviewer agent, and a ListingSource without a matched URL pattern.
+        #[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]
+        async fn should_answer_the_refusals_of_an_exclusion_proposal() {
+            let (server, review_id) = pending_review_server().await;
+            let route = format!("POST /api/reviews/{review_id}/url-pattern-exclusion");
+            let proposal = json!({
+                "exclude": "/products/",
+                "note": "gallery pages with one image and no price"
+            })
+            .to_string();
+
+            let (status, error) = send_as(
+                &server,
+                AUTHOR_TOKEN,
+                &route,
+                &json!({ "exclude": "/products/" }).to_string(),
+            )
+            .await;
+            assert!(status.starts_with("HTTP/1.1 400"), "{status} {error}");
+            let (status, error) = send_as(&server, REVIEWER_TOKEN, &route, &proposal).await;
+            assert!(status.starts_with("HTTP/1.1 403"), "{status} {error}");
+            assert_eq!(error["reason"], "REVIEWER_CANNOT_CHANGE_CANDIDATES");
+            let (status, error) = send_as(&server, AUTHOR_TOKEN, &route, &proposal).await;
+            assert!(status.starts_with("HTTP/1.1 409"), "{status} {error}");
+            assert_eq!(error["reason"], "NO_LIVE_URL_PATTERN");
+        }
+    }
+
     mod review_source_label {
         use super::needs_repair::{AUTHOR_TOKEN, REVIEWER_TOKEN, send, send_as};
         use super::schema_editing::pending_review_server;
