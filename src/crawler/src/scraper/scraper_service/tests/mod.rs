@@ -14,6 +14,7 @@ mod removed_page;
 mod richest_schema_selection;
 mod schema_fallback;
 mod seed_pages;
+mod stale_url_class;
 mod transport_failure;
 
 // ---------------------------------------------------------------------------

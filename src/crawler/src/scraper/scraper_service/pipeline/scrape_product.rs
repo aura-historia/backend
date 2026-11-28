@@ -272,6 +272,8 @@ pub(crate) struct FetchedPage<'a> {
     /// The identity the requested URL's listing was captured under, `None` before its first
     /// capture.
     pub(crate) captured_identity: Option<&'a str>,
+    /// The ListingSource's live product URL pattern, `None` for a scrape without one.
+    pub(crate) product_url_pattern: Option<&'a ProductUrlPattern>,
 }
 
 impl<'a> FetchedPage<'a> {
@@ -648,6 +650,7 @@ impl ScraperServiceImpl {
             html: &page.html,
             expected_last_captured_raw_input_sha256,
             captured_identity: request.last_source_listing_id.as_deref(),
+            product_url_pattern: request.product_url_pattern.as_ref(),
         };
         // Obtain the effective schema set before the fast path: the page hash is what that set
         // extracts from the page, and the fingerprint forces extraction whenever the set changes.
@@ -658,12 +661,7 @@ impl ScraperServiceImpl {
                 self.keep_non_product_page_out_of_authoring(fetched_page)
                     .await?;
                 ExtractedSchemaSet::parse_and_extract(
-                    self.obtain_schemas(
-                        fetched_page,
-                        request.product_url_pattern.as_ref(),
-                        request.mode,
-                    )
-                    .await?,
+                    self.obtain_schemas(fetched_page, request.mode).await?,
                     &page.html,
                 )
             }

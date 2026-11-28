@@ -12,6 +12,7 @@ use crate::scraper::scraper_service::pipeline::cached_schema_selection::Selected
 use crate::scraper::scraper_service::pipeline::empty_document::is_empty_document;
 use crate::scraper::scraper_service::pipeline::scrape_product::FetchedPage;
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
+use crate::spider::utils::url::CrawledUrl;
 use listing_source_core::ListingSourceId;
 use serde_json::json;
 use std::collections::HashMap;
@@ -62,16 +63,33 @@ impl ScraperServiceImpl {
     }
 
     /// Keeps a page that is no product page out of schema authoring, so it opens, joins and waits
-    /// on no product-schema review and costs no LLM call: an [empty
-    /// document](is_empty_document). A URL whose listing was never captured is classified as
-    /// other and fails as no product page, as for a rejected page; a captured listing is never
-    /// withdrawn on an empty answer, which also comes from a shop's passing fault, and fails as
-    /// [`ScraperError::EmptyDocument`], so the listing stays and the page is scraped again at its
-    /// interval. `Ok` for any other page.
+    /// on no product-schema review and costs no LLM call.
+    ///
+    /// - A URL the live product URL pattern no longer takes is classified as other and fails as no
+    ///   product page, as approving the pattern classifies it: its stored class predates the
+    ///   pattern, such as one a crawl that began under an earlier pattern stored after a narrowing
+    ///   was approved.
+    /// - An [empty document](is_empty_document) of a URL whose listing was never captured is
+    ///   classified the same way, as for a rejected page; a captured listing is never withdrawn on
+    ///   an empty answer, which also comes from a shop's passing fault, and fails as
+    ///   [`ScraperError::EmptyDocument`], so the listing stays and the page is scraped again at
+    ///   its interval.
+    ///
+    /// `Ok` for any other page.
     pub(crate) async fn keep_non_product_page_out_of_authoring(
         &self,
         page: FetchedPage<'_>,
     ) -> Result<(), ScraperError> {
+        if let Some(pattern) = page.product_url_pattern
+            && !CrawledUrl::new(page.requested_url.clone()).matches_pattern(pattern)
+        {
+            return Err(self
+                .not_product_page(
+                    page,
+                    "the live URL pattern no longer takes the URL, stored as a product URL under an earlier one",
+                )
+                .await);
+        }
         if !is_empty_document(page.html) {
             return Ok(());
         }
