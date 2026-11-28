@@ -1,7 +1,9 @@
+mod managed_party_reader;
 mod party_location_manager_reader;
 mod party_partnership_reader;
 mod party_search_reader;
 
+pub use managed_party_reader::SqlxManagedPartyReaderFactory;
 pub use party_location_manager_reader::SqlxPartyLocationManagerReaderFactory;
 pub use party_partnership_reader::SqlxPartyPartnershipReaderFactory;
 

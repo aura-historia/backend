@@ -83,6 +83,11 @@ Partnerships and deleted users confer no directory access. Identity is limited t
 administrator-visible email and optional names; grants have no stored timestamp. Exact
 filters, stable pagination and error contracts belong in [OpenAPI](swagger.yaml).
 
+Users discover the Parties they may manage from their own managed-Party list, which reports
+the same partnership and explicit-grant authority per Party with both reasons preserved.
+Administrator authority is not enumerated. The list is navigation context: it is rechecked
+on every page but grants nothing, and the protected location operations stay authoritative.
+
 Active PartyLocations permit exact public geography; there is no disclosure setting.
 Retired sites are ineligible. Exact eligibility does not upgrade coarse geocoding evidence.
 Management reads, raw addresses, applicability evidence and revision tokens remain

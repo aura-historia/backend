@@ -2,6 +2,12 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-11-28 — Parties the caller may manage (#3174)
+
+- **New endpoint:** `GET /v1/me/parties` (`getMyManagedParties`, tag `Party`) returns `{ items, next? }` with the Parties whose locations the signed-in user may currently manage, so partner dashboards can find the `party_id` for `/v1/parties/{party_id}/locations` without admin endpoints. Each item has `partyId`, `name` and `access`, which lists every current basis: `PARTNERSHIP_MEMBER` (membership in the Party's active partnership, with or without source grants) and/or `LOCATION_GRANT` (an explicit location-management grant).
+- **Authority:** the same rules as `listPartyLocations`, rechecked on every page; suspended users, dissolved partnerships, removed memberships and revoked grants drop out. Administrator authority is not enumerated. A caller who manages no Party gets `200` with an empty `items`, not `403`. Delegated credentials require `parties:read`; service principals get `403 FORBIDDEN`.
+- **Paging:** `size` (default 50, 1–100) and opaque `after`; follow `next` until absent. Ordered by Party name (bytewise) and ID. Continuations are bound to the caller; another caller's continuation, an invalid `size` or an unknown parameter returns `400 BAD_QUERY_PARAMETER_VALUE`. Responses and errors are `Cache-Control: no-store`.
+
 ## 2026-11-28 — Stricter saved-search matching
 
 - **Behavior change:** saved-search matching and `POST /v1/me/search-filters/preview` accept a listing only when the classifier is more confident that it fits the search (threshold raised from 0.5 to 0.7). Users get fewer listings that only resemble what they searched for, such as an icon or print for an oil-painting search, and slightly fewer borderline correct ones. Request and response shapes are unchanged; existing matches stay.

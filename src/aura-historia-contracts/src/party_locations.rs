@@ -1,4 +1,5 @@
 //! Public location discovery contracts, separate from protected location management.
+pub mod managed_parties;
 pub mod management;
 
 use crate::geographic_search::GeographicSearchData;

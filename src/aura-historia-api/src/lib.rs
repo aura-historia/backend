@@ -185,6 +185,7 @@ use party_service::use_cases::commands::create_party::CreatePartyHandler;
 use party_service::use_cases::commands::delete_party::DeletePartyHandler;
 use party_service::use_cases::commands::update_party::UpdatePartyHandler;
 use party_service::use_cases::queries::get_party::GetPartyHandler;
+use party_service::use_cases::queries::list_managed_parties::ListManagedPartiesHandler;
 use party_service::use_cases::queries::list_party_location_managers::ListPartyLocationManagersHandler;
 use party_service::use_cases::queries::search_parties::SearchPartiesHandler;
 use product_listing_postgres::{
@@ -1225,6 +1226,7 @@ fn compose_app(
                     "/v1/parties/{party_id}/locations/{location_id}/lifecycle",
                     axum::routing::put(parties::locations::lifecycle),
                 )
+                .route("/v1/me/parties", get(parties::list_managed_parties::list))
                 .route(
                     "/v1/admin/parties/{party_id}/location-managers",
                     get(parties::list_location_managers::list),
@@ -1971,6 +1973,10 @@ async fn app_state_from_config_and_runtime(
             party_postgres::SqlxPartyLocationManagerReaderFactory,
             SqlxPartyLocationAccessFactory,
             location_admin(),
+        )),
+        list_managed: Arc::new(ListManagedPartiesHandler::new(
+            unit_of_work.clone(),
+            party_postgres::SqlxManagedPartyReaderFactory,
         )),
         discovery: Some(Arc::clone(&runtime.public_party_locations().discover)),
         create: Arc::clone(&runtime.party_locations().create),

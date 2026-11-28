@@ -260,7 +260,14 @@ mod tests {
     use aura_historia_contracts::geography::PositionData;
     use axum::{body::Body, http::Request};
     use party_core::party_location::{PartyLocationLabel, PartyLocationLifecycle};
+    use party_service::ports::managed_party_reader::{
+        ManagedParty, ManagedPartyAccess, ManagedPartyPosition,
+    };
     use party_service::ports::party_location::PartyLocationRevision;
+    use party_service::use_cases::queries::list_managed_parties::{
+        ListManagedPartiesError, ListManagedPartiesRequest, ListManagedPartiesResult,
+        ListManagedPartiesUseCase, ManagedPartiesContinuation,
+    };
     use party_service::use_cases::queries::list_party_location_managers::{
         ListPartyLocationManagersRequest, ListPartyLocationManagersUseCase,
         PartyLocationManagerAccess, PartyLocationManagerView, PartyLocationManagersPage,
@@ -449,6 +456,36 @@ mod tests {
             })
         }
     }
+    #[async_trait::async_trait]
+    impl ListManagedPartiesUseCase for Capture {
+        async fn execute(
+            &self,
+            context: &OperationContext,
+            request: ListManagedPartiesRequest,
+        ) -> Result<ListManagedPartiesResult, ListManagedPartiesError> {
+            self.calls.lock().unwrap().push("list_managed");
+            let application::operation_context::Principal::DelegatedUser { user_id, .. } =
+                context.principal
+            else {
+                panic!("expected the authenticated caller");
+            };
+            let party = ManagedParty {
+                party_id: PartyId::new(),
+                name: party_core::party_name::PartyName::try_from("Antiques and More").unwrap(),
+                access: vec![ManagedPartyAccess::PartnershipMember],
+            };
+            Ok(ListManagedPartiesResult {
+                next: (request.size == 1).then(|| ManagedPartiesContinuation {
+                    user_id,
+                    position: ManagedPartyPosition {
+                        name: party.name.clone(),
+                        party_id: party.party_id,
+                    },
+                }),
+                items: vec![party],
+            })
+        }
+    }
     struct Auth;
     #[async_trait::async_trait]
     impl ListPartyLocationManagersUseCase for Capture {
@@ -514,6 +551,7 @@ mod tests {
             get: capture.clone(),
             list: capture.clone(),
             list_managers: capture.clone(),
+            list_managed: capture.clone(),
             authenticator: Arc::new(Auth),
         };
         crate::app(AppState::new().with_party_locations(state))
@@ -871,5 +909,76 @@ mod tests {
             assert_eq!("no-store", response.headers()[header::CACHE_CONTROL]);
         }
         assert_eq!(calls, capture.calls.lock().unwrap().len());
+    }
+    #[tokio::test]
+    async fn managed_parties_are_private_to_the_caller_and_validate_queries_before_reading() {
+        let capture = Arc::new(Capture::default());
+        let app = location_app(capture.clone());
+        let get = |uri: &str, credential: Option<&str>| {
+            let mut request = Request::builder().uri(uri.to_owned());
+            if let Some(credential) = credential {
+                request = request.header("authorization", credential);
+            }
+            app.clone().oneshot(request.body(Body::empty()).unwrap())
+        };
+        let response = get("/v1/me/parties?size=1", Some("Bearer test-token"))
+            .await
+            .unwrap();
+        assert_eq!(StatusCode::OK, response.status());
+        assert_eq!("no-store", response.headers()[header::CACHE_CONTROL]);
+        let body: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(
+            body["items"][0]["partyId"]
+                .as_str()
+                .unwrap()
+                .starts_with("pty_")
+        );
+        assert_eq!("Antiques and More", body["items"][0]["name"]);
+        assert_eq!(
+            serde_json::json!(["PARTNERSHIP_MEMBER"]),
+            body["items"][0]["access"]
+        );
+        let next = body["next"].as_str().unwrap().to_owned();
+        let response = get(
+            &format!("/v1/me/parties?after={next}"),
+            Some("Bearer test-token"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(StatusCode::OK, response.status());
+        assert_eq!(vec!["list_managed"; 2], *capture.calls.lock().unwrap());
+        for (uri, credential, status) in [
+            ("/v1/me/parties", None, StatusCode::UNAUTHORIZED),
+            (
+                "/v1/me/parties",
+                Some("Bearer invalid-token"),
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                "/v1/me/parties?size=0",
+                Some("Bearer test-token"),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                "/v1/me/parties?after=bad",
+                Some("Bearer test-token"),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                "/v1/me/parties?userId=spoof",
+                Some("Bearer test-token"),
+                StatusCode::BAD_REQUEST,
+            ),
+        ] {
+            let response = get(uri, credential).await.unwrap();
+            assert_eq!(status, response.status(), "{uri}");
+            assert_eq!("no-store", response.headers()[header::CACHE_CONTROL]);
+        }
+        assert_eq!(2, capture.calls.lock().unwrap().len());
     }
 }
