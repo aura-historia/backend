@@ -658,20 +658,49 @@ async fn make_reviewed_url_pattern_live(
     })
 }
 
+/// The columns of a ListingSource's live URL-pattern decision, of the ListingSource bound as `$1`.
+macro_rules! live_url_pattern_select {
+    () => {
+        "SELECT url_pattern, url_pattern_exclude, url_pattern_matching, url_pattern_state \
+         FROM listing_sources WHERE listing_source_id = $1"
+    };
+}
+
 /// Locks and reads the ListingSource's live URL-pattern decision. A review's ListingSource
 /// outlives it, so a source that is gone fails as a database error.
 pub(super) async fn lock_live_url_pattern(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     listing_source_id: &ListingSourceId,
 ) -> Result<LiveUrlPattern, ReviewRepositoryError> {
-    let (url_pattern, url_pattern_exclude, url_pattern_matching, url_pattern_state) =
-        sqlx::query_as::<_, (Option<String>, Option<String>, Option<String>, String)>(
-            "SELECT url_pattern, url_pattern_exclude, url_pattern_matching, url_pattern_state \
-             FROM listing_sources WHERE listing_source_id = $1 FOR UPDATE",
-        )
+    let row = sqlx::query_as(concat!(live_url_pattern_select!(), " FOR UPDATE"))
         .bind(uuid::Uuid::from(*listing_source_id))
-        .fetch_one(&mut **transaction)
-        .await?;
+        .fetch_optional(&mut **transaction)
+        .await?
+        .ok_or(ReviewRepositoryError::Database(sqlx::Error::RowNotFound))?;
+    live_url_pattern_of_row(row)
+}
+
+/// A row of [`live_url_pattern_select`].
+type LiveUrlPatternRow = (Option<String>, Option<String>, Option<String>, String);
+
+/// Reads the ListingSource's live URL-pattern decision without locking it; `None` when no such
+/// ListingSource exists.
+pub(super) async fn read_live_url_pattern<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    listing_source_id: &ListingSourceId,
+) -> Result<Option<LiveUrlPattern>, ReviewRepositoryError> {
+    sqlx::query_as(live_url_pattern_select!())
+        .bind(uuid::Uuid::from(*listing_source_id))
+        .fetch_optional(executor)
+        .await?
+        .map(live_url_pattern_of_row)
+        .transpose()
+}
+
+/// The decision a [`live_url_pattern_select`] row holds; a stored matching it cannot read fails.
+fn live_url_pattern_of_row(
+    (url_pattern, url_pattern_exclude, url_pattern_matching, url_pattern_state): LiveUrlPatternRow,
+) -> Result<LiveUrlPattern, ReviewRepositoryError> {
     Ok(LiveUrlPattern {
         url_pattern,
         url_pattern_exclude,

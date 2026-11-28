@@ -22,12 +22,21 @@ pub struct ListingSourceOverview {
     pub crawl_root_url: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_successful_crawl: Option<time::OffsetDateTime>,
+    /// When a full crawl last covered the source completely: it ran out of links to follow,
+    /// neither cut short by its time budget nor bounded by its page budget, which
+    /// `last_successful_crawl` also records. `None` before the first.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_complete_crawl: Option<time::OffsetDateTime>,
     /// When a product page of the ListingSource was last scraped, the latest `last_scraped` of its
     /// product URLs: a page the scraper evaluated, also one that left a required value empty,
     /// which a failed fetch, a wait on a pending review or a removal the mass-removal guard held
     /// does not move. `None` before its first scraped page.
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_successful_scrape: Option<time::OffsetDateTime>,
+    /// When the crawler last worked the ListingSource: the later of `last_successful_scrape` and
+    /// the end of its last spider run of any outcome. `None` before either.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub idle_since: Option<time::OffsetDateTime>,
     pub pending_reviews: i64,
     pub product_urls: i64,
     /// Product URLs waiting on a product-schema review that is still pending, and so not
@@ -85,6 +94,23 @@ pub struct ListingSourceOverview {
     pub crawl_state: CrawlStateOverview,
 }
 
+/// A product URL whose removal the mass-removal guard held back, with what its listing was last
+/// captured as, so an operator sees which listings a confirmation would remove.
+#[derive(Debug, Serialize)]
+pub struct HeldRemovalUrl {
+    pub url: String,
+    /// When the guard last held it: it records a held URL as scraped without a capture.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub held_since: Option<time::OffsetDateTime>,
+    /// The title of the URL's last product capture; `None` without one.
+    pub title: Option<String>,
+    pub source_listing_id: Option<String>,
+    /// The HTTP status the held scrape answered, such as the 404 of a page that is gone.
+    pub status_code: Option<i32>,
+    /// The guard's message, cut to 200 characters.
+    pub message: Option<String>,
+}
+
 /// How many product URLs of a ListingSource last ended with one error kind.
 #[derive(Debug, Serialize)]
 pub struct UrlErrorKindCount {
@@ -135,7 +161,9 @@ mod tests {
             qualification: None,
             crawl_root_url: Some("https://example.com/".to_owned()),
             last_successful_crawl: last_successful,
+            last_complete_crawl: last_successful,
             last_successful_scrape: last_successful,
+            idle_since: last_successful,
             pending_reviews: 0,
             product_urls: 0,
             blocked_urls: 0,

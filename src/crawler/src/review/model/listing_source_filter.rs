@@ -56,7 +56,29 @@ pub enum SourceStatus {
     /// Product URLs are in an identity conflict: their schemas derive another identity than
     /// the one their listings were captured under, so they are not captured.
     IdentityConflict,
+    /// Crawl-enabled, and neither its scraper nor its spider has worked it for
+    /// [`STALE_AFTER_DAYS`]: its `idle_since`, or its creation when it was never worked, is older.
+    /// Informational, not one of the conditions that need attention.
+    Stale,
+    /// Crawl-enabled, and its shop's rate limit holds its next crawl back right now.
+    RateLimited,
+    /// Crawl-enabled, and its scraper circuit pauses its scrapes right now.
+    ScrapePaused,
+    /// Crawl-enabled, and its latest spider run was cut short by its time budget or bounded by
+    /// its page budget, so it did not crawl the shop completely.
+    Truncated,
+    /// The scope admits it to crawling with a crawl root; a label or a missing qualification may
+    /// still keep it from being crawled.
+    InScope,
+    /// Crawling is switched on.
+    CrawlEnabled,
+    /// Crawl-enabled, with live product schemas the scraper captures its pages with.
+    WithSchema,
 }
+
+/// How many days a crawl-enabled ListingSource may go without a scraped page or a spider run
+/// before it counts as stale: three missed daily crawl and scrape cycles.
+pub const STALE_AFTER_DAYS: i64 = 3;
 
 impl QueryValue for SourceStatus {
     const VALUES: &'static [(&'static str, Self)] = &[
@@ -75,6 +97,13 @@ impl QueryValue for SourceStatus {
         ("failing", Self::Failing),
         ("held", Self::Held),
         ("identity_conflict", Self::IdentityConflict),
+        ("stale", Self::Stale),
+        ("rate_limited", Self::RateLimited),
+        ("scrape_paused", Self::ScrapePaused),
+        ("truncated", Self::Truncated),
+        ("in_scope", Self::InScope),
+        ("crawl_enabled", Self::CrawlEnabled),
+        ("with_schema", Self::WithSchema),
     ];
 }
 
@@ -88,6 +117,8 @@ pub enum SourceSort {
     PendingReviews,
     LastSuccessfulScrape,
     NextCrawlAt,
+    /// When the source was last worked (`idle_since`), its creation when it never was.
+    IdleSince,
 }
 
 impl SourceSort {
@@ -108,5 +139,6 @@ impl QueryValue for SourceSort {
         ("pending_reviews", Self::PendingReviews),
         ("last_successful_scrape", Self::LastSuccessfulScrape),
         ("next_crawl_at", Self::NextCrawlAt),
+        ("idle_since", Self::IdleSince),
     ];
 }

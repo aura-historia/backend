@@ -10,15 +10,20 @@ use crawler::review::model::{
     ArtifactType, HandoverCategory, HandoverCause, HandoverReason, ListPage, ListWindow,
     ListingSourceOverview, PAGE_ROLE_PRIMARY, ReviewActor, ReviewQueueEntry, ReviewSort,
     ReviewStatus, ReviewWaiting, SchemaReviewPageInput, SearchTerm, SortDirection, SourceActivity,
-    SourceEventKind, SourceLabel, SourceLabelRequest, SourceSort, SourceStatus, UrlPatternDecision,
+    SourceCrawl, SourceEventKind, SourceLabel, SourceLabelRequest, SourceSort, SourceStatus,
+    UrlPatternDecision,
 };
 use crawler::review::readers::{
-    ConsoleOverviewReader, ListingSourceDetailReader, ListingSourceOverviewReader,
-    ListingSourceQuery, ReviewQuery, ReviewQueueReader, SourceEventReader,
+    ConsoleOverviewReader, HeldRemovalReader, ListingSourceDetailReader,
+    ListingSourceOverviewReader, ListingSourceQuery, ReviewQuery, ReviewQueueReader,
+    SourceEventReader,
 };
 use crawler::review::repository::{CrawlerReviewRepository, SchemaReviewWithStatusInput};
 use crawler::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crawler::scraper::css_selector::rule::{ExtractionCardinality, ExtractionKind, ExtractionRule};
+use crawler::service::activity_history::{
+    ActivityCounts, ActivityHistoryRepository, CrawlRunClass, ScrapedPages,
+};
 use crawler::spider::candidate_service::{SpiderCandidateService, SpiderCandidateServiceImpl};
 use crawler::spider::crawled_root::CrawledRoot;
 use crawler::spider::local_lock::{LocalLockManager, WorkLock, WorkLockScope};
@@ -1058,14 +1063,43 @@ async fn should_count_the_sources_and_pending_reviews_of_the_first_page() {
         .await
         .unwrap();
 
+    let mut counts = serde_json::to_value(counts).unwrap();
+    let freshness = counts["freshness"].take();
+    let crawl_runs_by_hour = counts["throughput"]["crawl_runs_by_hour"].take();
+    let daily_review_flow = counts["review_flow"]["daily"].take();
+    let activity = counts["activity"].take();
+    let oldest_pending = counts["reviews"]["oldest_pending"].take();
+    let median_pending_age = counts["reviews"]["median_pending_age_secs"].take();
     assert_eq!(
-        serde_json::to_value(counts).unwrap(),
+        counts,
         json!({
             "sources": {
                 "crawling_now": 0, "scraping_now": 0, "needs_attention": 2,
                 "crawl_failing": 0, "crawl_needs_operator": 1, "blocked_by_review": 0,
                 "failing_to_scrape": 1, "held_removals": 0, "identity_conflicts": 0,
-                "labelled": 0, "parked": 0
+                "labelled": 0, "parked": 0, "stale": 0, "rate_limited": 0, "scrape_paused": 0
+            },
+            "freshness": null,
+            "throughput": {
+                "pages_scraped_1h": 0, "pages_scraped_24h": 0, "product_urls_found_24h": 0,
+                "crawls_finished_1h": 1, "crawls_finished_24h": 1, "crawl_runs_by_hour": null
+            },
+            "funnel": {
+                "total": 4, "in_scope": 0, "awaiting_qualification": 0,
+                "qualification_needs_human": 0, "qualified": 0, "crawl_enabled": 3,
+                "with_schema": 0, "labelled": 0
+            },
+            "crawls": {
+                "total": 3, "full_crawl_interval_days": 7, "complete": 0,
+                "complete_before": 0, "never_complete": 3, "last_run_truncated": 0
+            },
+            "pages": {
+                "total": 0, "scraped_within_a_day": 0, "due": 0, "overdue": 0,
+                "never_scraped": 0
+            },
+            "failures": {
+                "scrape": [{ "error_kind": "TIMEOUT", "sources": 1 }],
+                "crawl": []
             },
             "reviews": {
                 "pending_total": 3,
@@ -1073,10 +1107,521 @@ async fn should_count_the_sources_and_pending_reviews_of_the_first_page() {
                 "pending_disabled_sources": 2,
                 "waiting_for_human": 1,
                 "parked": 0,
-                "held_for_non_product_loop": 0
+                "held_for_non_product_loop": 0,
+                "oldest_pending": null,
+                "median_pending_age_secs": null
             },
+            "review_flow": { "daily": null, "median_decision_secs_7d": 0 },
+            "activity": null,
             "agent_mode": true
         })
+    );
+    assert!(
+        activity["recording_since"].is_string(),
+        "the hour the migration ran in: {activity}"
+    );
+    assert_eq!(activity["by_hour"].as_array().map(Vec::len), Some(24));
+    assert_eq!(
+        [
+            "pages_new",
+            "pages_changed",
+            "pages_unchanged",
+            "pages_removed",
+            "pages_skipped"
+        ]
+        .map(|outcome| activity["by_hour"][23][outcome].clone()),
+        [json!(0), json!(0), json!(0), json!(0), json!(0)],
+        "nothing scraped yet, by outcome: {activity}"
+    );
+    assert_eq!(freshness["since_last_scrape"], json!(null));
+    assert_eq!(freshness["since_last_crawl"]["sources"], 1);
+    assert_eq!(freshness["longest_idle"], json!([]));
+    assert_eq!(
+        crawl_runs_by_hour
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|hour| hour["sources"].as_i64().unwrap())
+            .sum::<i64>(),
+        1,
+        "the stopped crawl: {crawl_runs_by_hour}"
+    );
+    assert_eq!(
+        daily_review_flow[6],
+        json!({ "opened": 4, "approved": 1, "rejected": 0 }),
+        "the last 24 hours: {daily_review_flow}"
+    );
+    assert!(oldest_pending.is_string(), "{oldest_pending}");
+    assert!(median_pending_age.is_i64(), "{median_pending_age}");
+    let crawled_pending = list_reviews(
+        &repository,
+        ReviewQuery {
+            status: Some(ReviewStatus::PendingReview),
+            source_crawl: Some(SourceCrawl::Enabled),
+            ..ReviewQuery::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        review_ids(&crawled_pending),
+        vec![waiting],
+        "the pending reviews the header and the Overview count: of crawl-enabled sources"
+    );
+}
+
+/// The clock hour (UTC) `at` falls in.
+fn clock_hour(at: OffsetDateTime) -> OffsetDateTime {
+    OffsetDateTime::from_unix_timestamp(at.unix_timestamp().div_euclid(3600) * 3600)
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// What the scraper and the spider add to the activity history, summed per UTC clock hour, as the
+/// Overview reads the last day of it; an hour past the retention is deleted by the first write of
+/// a later hour.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_sum_the_activity_added_in_each_clock_hour_and_forget_expired_hours() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let history = ActivityHistoryRepository::new(pool.clone());
+    let this_hour = clock_hour(OffsetDateTime::now_utc());
+    let last_hour = this_hour - time::Duration::hours(1);
+    let add = |at: OffsetDateTime, counts: ActivityCounts| {
+        let history = &history;
+        async move { history.add(at, counts).await.unwrap() }
+    };
+
+    add(
+        this_hour - time::Duration::days(40),
+        ActivityCounts::scrape_batch(
+            ScrapedPages {
+                unchanged: 9,
+                ..ScrapedPages::default()
+            },
+            9,
+        ),
+    )
+    .await;
+    add(
+        this_hour,
+        ActivityCounts::scrape_batch(
+            ScrapedPages {
+                new: 3,
+                changed: 2,
+                unchanged: 4,
+                removed: 1,
+                skipped: 0,
+            },
+            2,
+        ),
+    )
+    .await;
+    add(
+        this_hour + time::Duration::seconds(1),
+        ActivityCounts::scrape_batch(
+            ScrapedPages {
+                new: 1,
+                unchanged: 3,
+                skipped: 1,
+                ..ScrapedPages::default()
+            },
+            0,
+        ),
+    )
+    .await;
+    add(
+        last_hour,
+        ActivityCounts::crawl_run(CrawlRunClass::Completed, 4),
+    )
+    .await;
+    add(
+        last_hour + time::Duration::minutes(59) + time::Duration::seconds(59),
+        ActivityCounts::crawl_run(CrawlRunClass::Failed, 0),
+    )
+    .await;
+    add(
+        last_hour,
+        ActivityCounts::crawl_run(CrawlRunClass::Other, 1),
+    )
+    .await;
+
+    let activity = overview_reader(&pool, &repository)
+        .overview()
+        .await
+        .unwrap()
+        .activity;
+
+    let hour = |at: OffsetDateTime| {
+        activity
+            .by_hour
+            .iter()
+            .find(|entry| entry.hour == at)
+            .copied()
+            .unwrap_or_else(|| panic!("{at} is among the last 24 hours: {activity:?}"))
+    };
+    let now = hour(this_hour);
+    assert_eq!(
+        (now.pages_scraped, now.page_scrapes_failed),
+        (15, 2),
+        "two batches of this hour: {now:?}"
+    );
+    assert_eq!(
+        (
+            now.pages_new,
+            now.pages_changed,
+            now.pages_unchanged,
+            now.pages_removed,
+            now.pages_skipped
+        ),
+        (4, 2, 7, 1, 1),
+        "the pages of both batches by outcome: {now:?}"
+    );
+    let before = hour(last_hour);
+    assert_eq!(
+        (
+            before.crawl_runs_completed,
+            before.crawl_runs_failed,
+            before.crawl_runs_other,
+            before.product_urls_found,
+            before.pages_scraped,
+            before.pages_new + before.pages_unchanged
+        ),
+        (1, 1, 1, 5, 0, 0),
+        "three runs of the hour before, one in its last second: {before:?}"
+    );
+    assert_eq!(
+        activity
+            .by_hour
+            .iter()
+            .map(|entry| entry.pages_scraped)
+            .sum::<i64>(),
+        15
+    );
+    assert_eq!(
+        activity
+            .by_hour
+            .windows(2)
+            .map(|pair| pair[1].hour - pair[0].hour)
+            .collect::<Vec<_>>(),
+        vec![time::Duration::hours(1); 23],
+        "24 consecutive clock hours, the oldest first"
+    );
+    let expired: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM crawler_activity_hours WHERE hour < NOW() - INTERVAL '35 days'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(expired, 0, "the hour 40 days ago was deleted");
+    assert!(
+        activity
+            .recording_since
+            .is_some_and(|since| since > this_hour - time::Duration::days(35)),
+        "the earliest hour kept, the expired one gone: {:?}",
+        activity.recording_since
+    );
+}
+
+/// The Overview's freshness, throughput and page freshness over the crawl-enabled sources, and
+/// its stale count, which the `stale` list shows longest idle first as `longest_idle` names them.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources() {
+    let pool = get_postgres_client().await;
+    let repository = agent_repository(&pool, 1);
+    let fresh = source(&pool, "Fresh", "fresh.example.com", true).await;
+    let idle = source(&pool, "Idle", "idle.example.com", true).await;
+    let never = source(&pool, "Never", "never.example.com", true).await;
+    let new = source(&pool, "New", "new.example.com", true).await;
+    let disabled = source(&pool, "Disabled", "disabled.example.com", false).await;
+    for (id, set) in [
+        (
+            fresh,
+            "last_crawl_run_at = NOW() - INTERVAL '30 minutes', \
+             crawl_rate_limited_until = NOW() + INTERVAL '1 hour'",
+        ),
+        (
+            idle,
+            "last_crawl_run_at = NOW() - INTERVAL '5 days', created = NOW() - INTERVAL '30 days', \
+             last_crawl_outcome = 'FAILED', last_crawl_error_kind = 'Timeout', \
+             next_scrape_at = NOW() + INTERVAL '1 hour'",
+        ),
+        (never, "created = NOW() - INTERVAL '10 days'"),
+        (
+            new,
+            "last_crawl_run_at = date_trunc('hour', NOW(), 'UTC') - INTERVAL '290 minutes'",
+        ),
+        (
+            disabled,
+            "created = NOW() - INTERVAL '10 days', \
+             crawl_rate_limited_until = NOW() + INTERVAL '1 hour', \
+             next_scrape_at = NOW() + INTERVAL '1 hour'",
+        ),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE listing_sources SET {set} WHERE listing_source_id = $1"
+        )))
+        .bind(id.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for (id, path, scraped, error_kind, created) in [
+        (fresh, "/fresh-1", Some("10 minutes"), None, "2 hours"),
+        (
+            fresh,
+            "/fresh-2",
+            Some("3 hours"),
+            Some("MassRemovalHeld"),
+            "2 days",
+        ),
+        (fresh, "/fresh-3", None, None, "1 hour"),
+        (fresh, "/fresh-4", Some("2 days"), None, "5 days"),
+        (idle, "/idle-1", Some("4 days"), None, "20 days"),
+        (disabled, "/disabled-1", Some("6 days"), None, "20 days"),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO listing_source_urls
+             (listing_source_id, url, url_class, raw_source_record_key, last_scraped,
+              last_error_kind, created)
+             VALUES ($1, $2, 'product', $2, {scraped}, $3, NOW() - INTERVAL '{created}')",
+            scraped = scraped.map_or("NULL".to_owned(), |age| format!("NOW() - INTERVAL '{age}'")),
+        )))
+        .bind(id.as_uuid())
+        .bind(format!("https://shop.example.com{path}"))
+        .bind(error_kind)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    for (id, set) in [
+        (
+            fresh,
+            "last_complete_crawl_at = NOW() - INTERVAL '2 days', \
+             last_crawl_outcome = 'HARD_TIMEOUT_TRUNCATED'",
+        ),
+        (idle, "last_complete_crawl_at = NOW() - INTERVAL '10 days'"),
+        (new, "last_crawl_outcome = 'PAGE_BUDGET_REACHED'"),
+        (
+            disabled,
+            "last_complete_crawl_at = NOW(), last_crawl_outcome = 'HARD_TIMEOUT_TRUNCATED'",
+        ),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE listing_sources SET {set} WHERE listing_source_id = $1"
+        )))
+        .bind(id.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let overview = overview_reader(&pool, &repository)
+        .overview()
+        .await
+        .unwrap();
+    let stale = list_sources(
+        &pool,
+        ListingSourceQuery {
+            status: Some(SourceStatus::Stale),
+            sort: SourceSort::IdleSince,
+            direction: SortDirection::Ascending,
+            ..ListingSourceQuery::default()
+        },
+    )
+    .await;
+
+    assert_eq!(
+        overview.sources.stale, 2,
+        "idle and never; not new or disabled"
+    );
+    assert_eq!(stale.total, overview.sources.stale);
+    assert_eq!(
+        source_ids(&stale),
+        vec![never, idle],
+        "longest idle first: never worked since its creation 10 days ago, then 4 days"
+    );
+    assert_eq!(
+        overview
+            .freshness
+            .longest_idle
+            .iter()
+            .map(|source| (
+                source.listing_source_id,
+                source.listing_source_name.as_deref(),
+                source.idle_since
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (never, Some("Never"), None),
+            (idle, Some("Idle"), stale.items[1].idle_since)
+        ],
+        "the stale list's first sources in its order"
+    );
+    assert!(stale.items[1].idle_since.is_some());
+    let scrape_ages = overview
+        .freshness
+        .since_last_scrape
+        .expect("two scraped sources");
+    assert_eq!(scrape_ages.sources, 2, "the disabled source is left out");
+    assert!(
+        (4 * 86_400 - 60..=4 * 86_400 + 60).contains(&scrape_ages.max_secs),
+        "the idle source's 4 days: {scrape_ages:?}"
+    );
+    assert_eq!(
+        overview.freshness.since_last_crawl.map(|ages| ages.sources),
+        Some(3)
+    );
+    assert_eq!(overview.throughput.pages_scraped_1h, 1);
+    assert_eq!(
+        overview.throughput.pages_scraped_24h, 2,
+        "the page whose removal was held 3 hours ago too"
+    );
+    assert_eq!(overview.throughput.product_urls_found_24h, 2);
+    assert_eq!(overview.throughput.crawls_finished_1h, 1);
+    assert_eq!(overview.throughput.crawls_finished_24h, 2);
+    let hours = overview.throughput.crawl_runs_by_hour;
+    let now = OffsetDateTime::now_utc();
+    assert!(
+        hours[23].hour <= now && now - hours[23].hour < time::Duration::hours(1),
+        "the running hour last: {hours:?}"
+    );
+    assert!(
+        hours
+            .windows(2)
+            .all(|pair| pair[1].hour - pair[0].hour == time::Duration::hours(1)),
+        "one entry per clock hour: {hours:?}"
+    );
+    assert_eq!(
+        hours[18].sources, 1,
+        "the run 4 hours 50 minutes before the running hour began: {hours:?}"
+    );
+    assert_eq!(
+        hours.iter().map(|hour| hour.sources).sum::<i64>(),
+        2,
+        "the run of 30 minutes ago too, not the one of 5 days ago: {hours:?}"
+    );
+    assert_eq!(
+        serde_json::to_value(overview.pages).unwrap(),
+        json!({
+            "total": 5, "scraped_within_a_day": 2, "due": 1, "overdue": 1, "never_scraped": 1
+        }),
+        "the pages of the crawl-enabled sources by their last scrape"
+    );
+    assert_eq!(
+        (
+            overview.sources.rate_limited,
+            overview.sources.scrape_paused
+        ),
+        (1, 1),
+        "the disabled source is left out"
+    );
+    for (status, counted, listed) in [
+        (
+            SourceStatus::RateLimited,
+            overview.sources.rate_limited,
+            fresh,
+        ),
+        (
+            SourceStatus::ScrapePaused,
+            overview.sources.scrape_paused,
+            idle,
+        ),
+    ] {
+        let list = list_sources(
+            &pool,
+            ListingSourceQuery {
+                status: Some(status),
+                ..ListingSourceQuery::default()
+            },
+        )
+        .await;
+        assert_eq!(list.total, counted, "{status:?}");
+        assert_eq!(source_ids(&list), vec![listed], "{status:?}");
+    }
+    assert_eq!(
+        serde_json::to_value(overview.crawls).unwrap(),
+        json!({
+            "total": 4, "full_crawl_interval_days": 7, "complete": 1, "complete_before": 1,
+            "never_complete": 2, "last_run_truncated": 2
+        }),
+        "the crawl-enabled sources by their last complete crawl"
+    );
+    let truncated = list_sources(
+        &pool,
+        ListingSourceQuery {
+            status: Some(SourceStatus::Truncated),
+            sort: SourceSort::Name,
+            direction: SortDirection::Ascending,
+            ..ListingSourceQuery::default()
+        },
+    )
+    .await;
+    assert_eq!(truncated.total, overview.crawls.last_run_truncated);
+    assert_eq!(
+        source_ids(&truncated),
+        vec![fresh, new],
+        "cut short by time or bounded by the page budget; not the disabled source"
+    );
+    assert_eq!(overview.sources.crawl_failing, 1);
+    assert_eq!(
+        serde_json::to_value(&overview.failures.crawl).unwrap(),
+        json!([{ "error_kind": "Timeout", "sources": 1 }])
+    );
+}
+
+/// The reviews opened, approved and rejected in each of the last seven 24-hour windows.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_report_the_review_flow_of_each_of_the_last_days() {
+    let pool = get_postgres_client().await;
+    let repository = agent_repository(&pool, 1);
+    let shop = source(&pool, "Shop", "shop.example.com", true).await;
+    let pending = pending_schema_review(&repository, shop).await;
+    let approved = closed_schema_review(&repository, shop, "APPROVED").await;
+    let rejected = closed_schema_review(&repository, shop, "REJECTED").await;
+    let superseded = closed_schema_review(&repository, shop, "SUPERSEDED").await;
+    let long_ago = closed_schema_review(&repository, shop, "APPROVED").await;
+    for (review_id, created, reviewed) in [
+        (pending, "30 hours", None),
+        (approved, "50 hours", Some("26 hours")),
+        (rejected, "2 hours", Some("1 hour")),
+        (superseded, "3 hours", Some("2 hours")),
+        (long_ago, "9 days", Some("8 days")),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE crawler_reviews
+             SET created = NOW() - INTERVAL '{created}', reviewed = {reviewed}
+             WHERE review_id = $1",
+            reviewed =
+                reviewed.map_or("NULL".to_owned(), |age| format!("NOW() - INTERVAL '{age}'")),
+        )))
+        .bind(review_id.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let flow = overview_reader(&pool, &repository)
+        .overview()
+        .await
+        .unwrap()
+        .review_flow;
+
+    assert_eq!(
+        serde_json::to_value(flow.daily).unwrap(),
+        json!([
+            { "opened": 0, "approved": 0, "rejected": 0 },
+            { "opened": 0, "approved": 0, "rejected": 0 },
+            { "opened": 0, "approved": 0, "rejected": 0 },
+            { "opened": 0, "approved": 0, "rejected": 0 },
+            { "opened": 1, "approved": 0, "rejected": 0 },
+            { "opened": 1, "approved": 1, "rejected": 0 },
+            { "opened": 2, "approved": 0, "rejected": 1 }
+        ]),
+        "oldest window first; the superseded review counts as opened only"
+    );
+    assert_eq!(
+        flow.median_decision_secs_7d,
+        Some(45_000),
+        "between the approval after 24 hours and the rejection after 1 hour"
     );
 }
 
@@ -1368,4 +1913,210 @@ async fn should_filter_listing_sources_by_their_label() {
         vec![retired]
     );
     assert!(source_ids(&list_sources(&pool, with(SourceLabel::Other)).await).is_empty());
+}
+
+/// A source's held removals list the URLs its overview counts as held, the most recently held
+/// first, in windows, and leave out other failures, other sources and inactive URLs.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_list_the_held_removals_of_a_listing_source() {
+    let pool = get_postgres_client().await;
+    let shop = source(&pool, "Shop", "shop.example.com", true).await;
+    let other = source(&pool, "Other", "other.example.com", true).await;
+    for (id, path, kind, held_ago, disposition, title) in [
+        (
+            shop,
+            "/older",
+            "MassRemovalHeld",
+            "3 hours",
+            "ACTIVE",
+            Some("Oak chair"),
+        ),
+        (
+            shop,
+            "/newer",
+            "MassRemovalHeld",
+            "1 hour",
+            "DORMANT_SOLD",
+            None,
+        ),
+        (shop, "/failing", "Timeout", "1 hour", "ACTIVE", None),
+        (
+            shop,
+            "/duplicate",
+            "MassRemovalHeld",
+            "1 hour",
+            "DUPLICATE",
+            None,
+        ),
+        (
+            other,
+            "/elsewhere",
+            "MassRemovalHeld",
+            "1 hour",
+            "ACTIVE",
+            None,
+        ),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO listing_source_urls
+             (listing_source_id, url, url_class, raw_source_record_key, crawler_disposition,
+              last_error_kind, last_error_message, last_status_code, last_scraped,
+              last_captured_title)
+             VALUES ($1, $2, 'product', $2, $3, $4, 'held: 12 of the 12 pages would go', 404,
+                     NOW() - INTERVAL '{held_ago}', $5)"
+        )))
+        .bind(id.as_uuid())
+        .bind(format!("https://shop.example.com{path}"))
+        .bind(disposition)
+        .bind(kind)
+        .bind(title)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let reader = HeldRemovalReader::new(pool.clone());
+
+    let all = reader.list(shop, ListWindow::default()).await.unwrap();
+    let second = reader.list(shop, window(1, 1)).await.unwrap();
+    let overview = ListingSourceOverviewReader::new(pool.clone())
+        .find_listing_source(shop)
+        .await
+        .unwrap()
+        .expect("the source exists");
+
+    assert_eq!(all.total, overview.held_removal_urls);
+    assert_eq!(
+        all.items
+            .iter()
+            .map(|url| url.url.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "https://shop.example.com/newer",
+            "https://shop.example.com/older"
+        ]
+    );
+    assert_eq!(all.items[1].title.as_deref(), Some("Oak chair"));
+    assert_eq!(all.items[1].status_code, Some(404));
+    assert!(
+        all.items[1]
+            .message
+            .as_deref()
+            .is_some_and(|message| message.contains("12 of the 12")),
+        "{:?}",
+        all.items[1].message
+    );
+    assert_eq!((second.total, second.items.len()), (2, 1));
+    assert_eq!(second.items[0].url, "https://shop.example.com/older");
+}
+
+/// Every stage of the Overview's source funnel counts what its list shows.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_count_each_funnel_stage_as_its_list_shows_it() {
+    let pool = get_postgres_client().await;
+    let repository = agent_repository(&pool, 1);
+    let scraping = source(&pool, "Scraping", "scraping.example.com", true).await;
+    let no_schema = source(&pool, "No schema", "no-schema.example.com", true).await;
+    let waiting = source(&pool, "Waiting", "waiting.example.com", false).await;
+    let unsure = source(&pool, "Unsure", "unsure.example.com", false).await;
+    let labelled = source(&pool, "Labelled", "labelled.example.com", false).await;
+    source(&pool, "Outside", "outside.example.com", false).await;
+    for (id, set) in [
+        (scraping, "in_crawl_scope = TRUE"),
+        (no_schema, "in_crawl_scope = TRUE"),
+        (waiting, "in_crawl_scope = TRUE"),
+        (unsure, "in_crawl_scope = TRUE"),
+        (
+            labelled,
+            "in_crawl_scope = TRUE, source_label = 'NOT_AN_ESHOP', \
+             source_labelled_at = NOW(), source_labelled_by = 'HUMAN'",
+        ),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE listing_sources SET {set} WHERE listing_source_id = $1"
+        )))
+        .bind(id.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for (id, qualification) in [
+        (scraping, "QUALIFIED"),
+        (no_schema, "QUALIFIED"),
+        (labelled, "QUALIFIED"),
+        (unsure, "NEEDS_HUMAN"),
+    ] {
+        sqlx::query(
+            "UPDATE listing_sources
+             SET qualification = $2, qualification_note = 'checked', qualified_at = NOW(),
+                 qualified_by = 'HUMAN'
+             WHERE listing_source_id = $1",
+        )
+        .bind(id.as_uuid())
+        .bind(qualification)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for (id, schemas) in [
+        (scraping, json!([{ "title": "h1" }])),
+        (no_schema, json!([])),
+    ] {
+        sqlx::query(
+            "INSERT INTO listing_source_product_schemas
+             (listing_source_id, product_schema, created, updated)
+             VALUES ($1, $2, NOW(), NOW())",
+        )
+        .bind(id.as_uuid())
+        .bind(schemas)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let funnel = overview_reader(&pool, &repository)
+        .overview()
+        .await
+        .unwrap()
+        .funnel;
+
+    let listed = |status| {
+        let pool = pool.clone();
+        async move {
+            list_sources(
+                &pool,
+                ListingSourceQuery {
+                    status,
+                    ..ListingSourceQuery::default()
+                },
+            )
+            .await
+            .total
+        }
+    };
+    assert_eq!(
+        serde_json::to_value(funnel).unwrap(),
+        json!({
+            "total": 6, "in_scope": 5, "awaiting_qualification": 1,
+            "qualification_needs_human": 1, "qualified": 3, "crawl_enabled": 2,
+            "with_schema": 1, "labelled": 1
+        })
+    );
+    for (status, counted) in [
+        (None, funnel.total),
+        (Some(SourceStatus::InScope), funnel.in_scope),
+        (
+            Some(SourceStatus::Unqualified),
+            funnel.awaiting_qualification,
+        ),
+        (
+            Some(SourceStatus::QualificationNeedsHuman),
+            funnel.qualification_needs_human,
+        ),
+        (Some(SourceStatus::Qualified), funnel.qualified),
+        (Some(SourceStatus::CrawlEnabled), funnel.crawl_enabled),
+        (Some(SourceStatus::WithSchema), funnel.with_schema),
+        (Some(SourceStatus::Labelled), funnel.labelled),
+    ] {
+        assert_eq!(listed(status).await, counted, "{status:?}");
+    }
 }

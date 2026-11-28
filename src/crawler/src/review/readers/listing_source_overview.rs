@@ -1,7 +1,7 @@
-//! `GET /api/listing_sources`: the operator's ListingSource overview, one window at a time, and the
-//! health counts of the first page. The contract is in `docs/crawler/operations.md` (review
-//! service). Every filter, the search, the order and the count run in SQL over all
-//! ListingSources.
+//! `GET /api/listing_sources`: the operator's ListingSource overview, one window at a time. The
+//! contract is in `docs/crawler/operations.md` (review service). Every filter, the search, the
+//! order and the count run in SQL over all ListingSources. The first page's numbers are
+//! [aggregated](super::source_metrics) from the same rows.
 
 use crate::review::model::{
     AppliedQualification, AppliedSourceLabel, CrawlStateOverview, ListPage, ListWindow,
@@ -33,23 +33,6 @@ pub struct ListingSourceQuery {
     pub window: ListWindow,
 }
 
-/// How many ListingSources are in each condition that needs an operator. The conditions overlap.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HealthCounts {
-    pub needs_attention: i64,
-    pub crawl_failing: i64,
-    pub crawl_needs_operator: i64,
-    pub blocked_by_review: i64,
-    pub failing_to_scrape: i64,
-    pub held_removals: i64,
-    /// Sources with product URLs in an identity conflict.
-    pub identity_conflicts: i64,
-    /// Sources a human labelled, over all sources.
-    pub labelled: i64,
-    /// Sources the review agents parked until they try them again.
-    pub parked: i64,
-}
-
 /// The crawl-enabled ListingSources whose product URLs are in an identity conflict
 /// (`SourceListingIdConflict`), the most conflicted first, and how many there are in all.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +58,7 @@ pub struct IdentityConflictedSource {
 /// the query may list. Binds `$1`, the one ListingSource to read or null for all, `$2`, the crawl
 /// outcome that waits for an operator, and `$3`, the error kind of a held removal. A URL's
 /// identity conflict run is read only while `SourceListingIdConflict` is its last error kind.
-const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
+pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
     -- The first product-schema review of a ListingSource without a product schema: the
     -- ListingSource scrapes none of its URLs while it is pending. Not materialized, so the
     -- read of one ListingSource reads only its reviews.
@@ -128,9 +111,19 @@ const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
         s.qualification_note,
         s.qualified_at,
         s.qualified_by,
+        s.created AS source_created,
         s.updated,
         s.crawl_root_url,
         s.last_crawled AS last_successful_crawl,
+        s.last_complete_crawl_at AS last_complete_crawl,
+        EXISTS (
+            SELECT 1 FROM listing_source_product_schemas ps
+            WHERE ps.listing_source_id = s.listing_source_id
+              AND (jsonb_typeof(ps.product_schema) <> 'array'
+                   OR jsonb_array_length(ps.product_schema) > 0)
+        ) AS has_product_schemas,
+        s.last_crawl_outcome IN ('HARD_TIMEOUT_TRUNCATED', 'PAGE_BUDGET_REACHED')
+            AS last_run_truncated,
         s.last_crawl_outcome,
         s.last_crawl_outcome IS NOT DISTINCT FROM 'FAILED' AS crawl_failed,
         s.last_crawl_error_kind,
@@ -141,7 +134,15 @@ const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
         s.last_scrape_error_kind,
         s.scrape_failing_since,
         s.next_scrape_at AS scrape_paused_until,
+        s.crawl_rate_limited_until,
+        s.last_crawl_run_at,
         u.last_successful_scrape,
+        GREATEST(u.last_successful_scrape, s.last_crawl_run_at) AS idle_since,
+        COALESCE(u.scraped_1h, 0) AS scraped_1h,
+        COALESCE(u.found_24h, 0) AS found_24h,
+        COALESCE(u.never_scraped, 0) AS never_scraped,
+        COALESCE(u.not_scraped_for_a_day, 0) AS not_scraped_for_a_day,
+        COALESCE(u.overdue_pages, 0) AS overdue_pages,
         COALESCE(r.pending_reviews, 0) AS pending_reviews,
         COALESCE(u.product_urls, 0) AS product_urls,
         b.blocked_urls,
@@ -166,7 +167,8 @@ const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
     ) r ON r.listing_source_id = s.listing_source_id
     LEFT JOIN (
         -- The only pass over every URL: the overview reads each other count of URLs from an
-        -- index or from these totals.
+        -- index or from these totals. A time bound is a scalar subquery, which is evaluated
+        -- once per read; written inline, `NOW() - INTERVAL` is evaluated for every URL.
         SELECT listing_source_id,
                COUNT(*) AS product_urls,
                COUNT(*) FILTER (WHERE last_error_kind = $3) AS held_removal_urls,
@@ -177,8 +179,17 @@ const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
                    AS identity_conflict_urls,
                MIN(identity_conflict_since) FILTER (
                    WHERE last_error_kind = 'SourceListingIdConflict') AS identity_conflict_since,
-               COUNT(*) FILTER (WHERE page_identity_changed_at > NOW() - INTERVAL '7 days')
-                   AS page_identity_changed_urls
+               COUNT(*) FILTER (WHERE page_identity_changed_at > (SELECT NOW() - INTERVAL '7 days'))
+                   AS page_identity_changed_urls,
+               COUNT(*) FILTER (WHERE last_scraped > (SELECT NOW() - INTERVAL '1 hour'))
+                   AS scraped_1h,
+               COUNT(*) FILTER (WHERE created > (SELECT NOW() - INTERVAL '24 hours'))
+                   AS found_24h,
+               COUNT(*) FILTER (WHERE last_scraped IS NULL) AS never_scraped,
+               COUNT(*) FILTER (WHERE last_scraped <= (SELECT NOW() - INTERVAL '1 day'))
+                   AS not_scraped_for_a_day,
+               COUNT(*) FILTER (WHERE last_scraped <= (SELECT NOW() - INTERVAL '3 days'))
+                   AS overdue_pages
         FROM listing_source_urls
         WHERE url_class = 'product'
           AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
@@ -270,43 +281,6 @@ impl ListingSourceOverviewReader {
             .remove(listing_source_id.as_uuid())
             .unwrap_or_default();
         Ok(Some(overview))
-    }
-
-    /// How many ListingSources are in each condition that needs an operator.
-    pub async fn health_counts(&self) -> Result<HealthCounts, sqlx::Error> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "{OVERVIEW_CTES}
-             ), ranked AS ({RANKED_SELECT})
-             SELECT COUNT(*) FILTER (WHERE needs_attention) AS needs_attention,
-                    COUNT(*) FILTER (WHERE crawl_enabled AND crawl_failed) AS crawl_failing,
-                    COUNT(*) FILTER (WHERE crawl_enabled AND needs_operator) AS crawl_needs_operator,
-                    COUNT(*) FILTER (WHERE crawl_enabled AND blocked_urls > 0) AS blocked_by_review,
-                    COUNT(*) FILTER (WHERE crawl_enabled AND scrape_failure_streak > 0)
-                        AS failing_to_scrape,
-                    COUNT(*) FILTER (WHERE crawl_enabled AND held_removal_urls > 0) AS held_removals,
-                    COUNT(*) FILTER (WHERE crawl_enabled AND identity_conflict_urls > 0)
-                        AS identity_conflicts,
-                    COUNT(*) FILTER (WHERE source_label IS NOT NULL) AS labelled,
-                    COUNT(*) FILTER (WHERE source_label_retry_at IS NOT NULL
-                                        OR qualification_retry_at IS NOT NULL) AS parked
-             FROM ranked"
-        )))
-        .bind(None::<uuid::Uuid>)
-        .bind(NEEDS_OPERATOR_CRAWL_OUTCOME)
-        .bind(MASS_REMOVAL_HELD_ERROR_KIND)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(HealthCounts {
-            needs_attention: row.try_get("needs_attention")?,
-            crawl_failing: row.try_get("crawl_failing")?,
-            crawl_needs_operator: row.try_get("crawl_needs_operator")?,
-            blocked_by_review: row.try_get("blocked_by_review")?,
-            failing_to_scrape: row.try_get("failing_to_scrape")?,
-            held_removals: row.try_get("held_removals")?,
-            identity_conflicts: row.try_get("identity_conflicts")?,
-            labelled: row.try_get("labelled")?,
-            parked: row.try_get("parked")?,
-        })
     }
 
     /// The crawl-enabled ListingSources with product URLs in an identity conflict, at most
@@ -457,17 +431,28 @@ fn status_name(status: SourceStatus) -> &'static str {
         SourceStatus::Failing => "failing",
         SourceStatus::Held => "held",
         SourceStatus::IdentityConflict => "identity_conflict",
+        SourceStatus::Stale => "stale",
+        SourceStatus::RateLimited => "rate_limited",
+        SourceStatus::ScrapePaused => "scrape_paused",
+        SourceStatus::Truncated => "truncated",
+        SourceStatus::InScope => "in_scope",
+        SourceStatus::CrawlEnabled => "crawl_enabled",
+        SourceStatus::WithSchema => "with_schema",
     }
 }
 
 /// The overview rows with whether each needs attention: a crawl-enabled ListingSource whose last
 /// crawl failed or waits for an operator, with blocked URLs, a scrape failure streak, held
-/// removals or URLs in an identity conflict.
-const RANKED_SELECT: &str = "SELECT overview.*,
+/// removals or URLs in an identity conflict; and whether it is stale ([`SourceStatus::Stale`],
+/// after [`STALE_AFTER_DAYS`](crate::review::model::STALE_AFTER_DAYS)).
+pub(super) const RANKED_SELECT: &str = "SELECT overview.*,
                     crawl_enabled AND (crawl_failed OR needs_operator OR blocked_urls > 0
                                        OR scrape_failure_streak > 0
                                        OR held_removal_urls > 0
-                                       OR identity_conflict_urls > 0) AS needs_attention
+                                       OR identity_conflict_urls > 0) AS needs_attention,
+                    crawl_enabled
+                        AND COALESCE(idle_since, source_created) < NOW() - INTERVAL '3 days'
+                        AS stale
              FROM overview";
 
 /// The ListingSources of `OVERVIEW_CTES` filtered, ranked by `sort` in `direction`, and one window
@@ -511,7 +496,15 @@ fn overview_page_sql(sort: SourceSort, direction: SortDirection) -> String {
                     OR ($8 = 'failing' AND crawl_enabled AND scrape_failure_streak > 0)
                     OR ($8 = 'held' AND crawl_enabled AND held_removal_urls > 0)
                     OR ($8 = 'identity_conflict' AND crawl_enabled
-                        AND identity_conflict_urls > 0))
+                        AND identity_conflict_urls > 0)
+                    OR ($8 = 'stale' AND stale)
+                    OR ($8 = 'rate_limited' AND crawl_enabled
+                        AND crawl_rate_limited_until > NOW())
+                    OR ($8 = 'scrape_paused' AND crawl_enabled AND scrape_paused_until > NOW())
+                    OR ($8 = 'truncated' AND crawl_enabled AND last_run_truncated)
+                    OR ($8 = 'in_scope' AND in_crawl_scope)
+                    OR ($8 = 'crawl_enabled' AND crawl_enabled)
+                    OR ($8 = 'with_schema' AND crawl_enabled AND has_product_schemas))
                AND ($11::text IS NULL OR source_label = $11)
          ), ordered AS (
              SELECT matching.*, ROW_NUMBER() OVER (ORDER BY {order}) AS position FROM matching
@@ -533,7 +526,7 @@ fn overview_page_sql(sort: SourceSort, direction: SortDirection) -> String {
 /// streak, blocked URLs, identity conflicts, held removals), then those never scraped before the
 /// healthy ones; within a group the longest scrape failure streaks, the most pending reviews and
 /// the most recently updated first.
-fn order_by(sort: SourceSort, direction: SortDirection) -> String {
+pub(super) fn order_by(sort: SourceSort, direction: SortDirection) -> String {
     let keys: &[&str] = match sort {
         SourceSort::Attention => &[
             "crawl_enabled",
@@ -555,6 +548,7 @@ fn order_by(sort: SourceSort, direction: SortDirection) -> String {
         SourceSort::PendingReviews => &["pending_reviews"],
         SourceSort::LastSuccessfulScrape => &["last_successful_scrape"],
         SourceSort::NextCrawlAt => &["next_crawl_at"],
+        SourceSort::IdleSince => &["COALESCE(idle_since, source_created)"],
     };
     let direction = direction.sql();
     keys.iter()
@@ -581,7 +575,9 @@ fn overview_of_row(
         qualification: applied_qualification(row)?,
         crawl_root_url: row.try_get("crawl_root_url")?,
         last_successful_crawl: row.try_get("last_successful_crawl")?,
+        last_complete_crawl: row.try_get("last_complete_crawl")?,
         last_successful_scrape: row.try_get("last_successful_scrape")?,
+        idle_since: row.try_get("idle_since")?,
         pending_reviews: row.try_get("pending_reviews")?,
         product_urls: row.try_get("product_urls")?,
         blocked_urls: row.try_get("blocked_urls")?,
@@ -692,13 +688,46 @@ fn applied_qualification(row: &PgRow) -> Result<Option<AppliedQualification>, sq
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::review::model::STALE_AFTER_DAYS;
     use crate::spider::candidate_service::FAILED_CRAWL_OUTCOME;
+
+    #[test]
+    fn should_count_a_time_truncated_or_page_bounded_run_as_truncated() {
+        use crate::spider::discovery::website_spider::CrawlCompletion;
+        for completion in [
+            CrawlCompletion::HardTimeoutTruncated,
+            CrawlCompletion::PageBudgetReached,
+        ] {
+            assert!(
+                OVERVIEW_CTES.contains(&format!("'{completion}'")),
+                "{completion} is named as a truncated outcome"
+            );
+        }
+    }
 
     #[test]
     fn should_select_failed_crawls_by_the_persisted_failed_outcome() {
         assert!(
             OVERVIEW_CTES.contains(&format!("IS NOT DISTINCT FROM '{FAILED_CRAWL_OUTCOME}'")),
             "the overview SQL names the failed outcome as a literal"
+        );
+    }
+
+    #[test]
+    fn should_count_pages_overdue_after_the_stale_days() {
+        assert!(
+            OVERVIEW_CTES.contains(&format!(
+                "(SELECT NOW() - INTERVAL '{STALE_AFTER_DAYS} days'))\n                   AS overdue_pages"
+            )),
+            "the overdue condition names STALE_AFTER_DAYS as a literal"
+        );
+    }
+
+    #[test]
+    fn should_rank_sources_stale_after_the_stale_days() {
+        assert!(
+            RANKED_SELECT.contains(&format!("INTERVAL '{STALE_AFTER_DAYS} days'")),
+            "the stale condition names STALE_AFTER_DAYS as a literal"
         );
     }
 }
