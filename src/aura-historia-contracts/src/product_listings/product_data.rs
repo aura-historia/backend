@@ -859,6 +859,25 @@ mod tests {
     }
 
     #[test]
+    fn should_serialize_deprecated_hidden_flag_as_false() -> Result<(), serde_json::Error> {
+        let data = SearchFilterUserStateData::from(SearchFilterUserState {
+            matched: true,
+            ..Default::default()
+        });
+        let schema = serde_json::to_value(schemars::schema_for!(SearchFilterUserStateData))?;
+
+        assert_eq!(
+            Some(&serde_json::Value::Bool(false)),
+            serde_json::to_value(data)?.get("hidden")
+        );
+        assert_eq!(
+            Some(&serde_json::Value::Bool(true)),
+            schema.pointer("/properties/hidden/deprecated")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn should_omit_undisclosed_user_state_sections() -> Result<(), serde_json::Error> {
         let data = ProductListingUserStateData::<PersonalizedShippingDetailData>::from(
             ProductListingUserStateView {

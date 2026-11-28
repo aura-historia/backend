@@ -7,7 +7,7 @@ use search_filter_core::{
 
 /// Complete per-user state loaded for one listing.
 ///
-/// Use cases enforce entitlement and content policy from this state. They return
+/// Use cases enforce content policy from this state. They return
 /// only the sections permitted by [`ProductListingUserStateDisclosure`].
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ProductListingUserState {

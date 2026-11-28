@@ -190,7 +190,7 @@ Listing reads may attach `userState`, the caller's private state for each return
 
 Undisclosed sections are absent, never defaulted, and an empty `userState` is omitted. Write responses follow the same rule: a write scope authorizes the change, not reading the resulting state. Cognito users, services and the system keep full disclosure.
 
-Disclosure never weakens enforcement. Entitlement decisions and [image visibility](#content-assessment-and-image-visibility) still use the loaded state when a section is withheld, so a principal is never treated as anonymous to hide personalization. No plan hides a listing or a saved-search match; the deprecated `searchFilter.hidden` flag is always `false`. Exact fields remain in [OpenAPI](swagger.yaml).
+Disclosure never weakens enforcement. [Image visibility](#content-assessment-and-image-visibility) still uses the loaded state when a section is withheld, so a principal is never treated as anonymous to hide personalization. No plan hides a listing or a saved-search match; the deprecated `searchFilter.hidden` flag is always `false`. Exact fields remain in [OpenAPI](swagger.yaml).
 
 ## Management inspection and mutation
 
