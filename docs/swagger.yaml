@@ -27988,6 +27988,7 @@ components:
           type: string
         operatorPartyId:
           type: string
+          pattern: ^pty_
           description: >-
             Party that operates this source; its locations (`/v1/parties/{party_id}/locations`)
             are the source's selectable sites. Context only: operations on the source still

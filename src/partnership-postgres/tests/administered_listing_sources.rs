@@ -65,8 +65,7 @@ async fn source(pool: &PgPool, party: PartyId, name: &str) -> ListingSourceId {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_page_distinct_sources_with_their_operators_across_repeated_names_and_overlapping_memberships()
- {
+async fn should_page_distinct_sources_with_operators_despite_overlapping_memberships() {
     let pool = get_postgres_client().await;
     let user = user(&pool).await;
     let (party_a, partnership_a) = member(&pool, user).await;
