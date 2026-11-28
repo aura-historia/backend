@@ -27978,6 +27978,7 @@ components:
         - listingSourceId
         - listingSourceSlugId
         - name
+        - operatorPartyId
       properties:
         listingSourceId:
           type: string
@@ -27985,6 +27986,13 @@ components:
           type: string
         name:
           type: string
+        operatorPartyId:
+          type: string
+          description: >-
+            Party that operates this source; its locations (`/v1/parties/{party_id}/locations`)
+            are the source's selectable sites. Context only: operations on the source still
+            verify that the caller administers it.
+          example: pty_11bczr8va9ek4abckdkrqda538
     ListingSourceSearchCollectionData:
       type: object
       description: "Cursor-paginated safe ListingSource summaries for the admin search endpoint. `searchAfter` is an opaque cursor and is omitted when the current page is terminal."

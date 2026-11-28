@@ -114,6 +114,7 @@ mod tests {
                         _ => panic!("expected trusted user"),
                     })
                     .unwrap_or_else(|error| panic!("invalid test listing source name: {error}")),
+                    operator_party_id: party_core::party_id::PartyId::new(),
                 }],
             })
         }

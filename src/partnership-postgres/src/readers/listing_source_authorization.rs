@@ -1,17 +1,24 @@
 use application::error::box_error;
+use domain_primitives::object_id::ObjectIdError;
 use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId};
 use partnership_service::ports::*;
+use party_core::party_id::PartyId;
 use sqlx::PgPool;
 use user_core::user_id::UserId;
 #[derive(Debug, thiserror::Error)]
-#[error("invalid administered ListingSource ID persisted")]
-struct InvalidAdministeredListingSourceId(#[source] domain_primitives::object_id::ObjectIdError);
+enum InvalidAdministeredId {
+    #[error("invalid administered ListingSource ID persisted")]
+    ListingSource(#[source] ObjectIdError),
+    #[error("invalid administered ListingSource operator Party ID persisted")]
+    OperatorParty(#[source] ObjectIdError),
+}
 
 #[derive(sqlx::FromRow)]
 struct AdministeredListingSourceRow {
     listing_source_id: uuid::Uuid,
     listing_source_slug_id: String,
     name: String,
+    operator_party_id: uuid::Uuid,
 }
 
 impl TryFrom<AdministeredListingSourceRow> for AdministeredListingSource {
@@ -31,7 +38,7 @@ impl TryFrom<AdministeredListingSourceRow> for AdministeredListingSource {
         Ok(Self {
             listing_source_id: ListingSourceId::try_from(row.listing_source_id).map_err(
                 |error| SourceAuthorizationError::InvalidReadModel {
-                    source: box_error(InvalidAdministeredListingSourceId(error)),
+                    source: box_error(InvalidAdministeredId::ListingSource(error)),
                 },
             )?,
             slug_id: ListingSourceSlugId::raw(row.listing_source_slug_id).map_err(|error| {
@@ -40,6 +47,11 @@ impl TryFrom<AdministeredListingSourceRow> for AdministeredListingSource {
                 }
             })?,
             name,
+            operator_party_id: PartyId::try_from(row.operator_party_id).map_err(|error| {
+                SourceAuthorizationError::InvalidReadModel {
+                    source: box_error(InvalidAdministeredId::OperatorParty(error)),
+                }
+            })?,
         })
     }
 }
@@ -96,7 +108,7 @@ impl ListingSourceAuthorization for SqlxListingSourceAuthorization {
             });
         }
         let rows = sqlx::query_as::<_, AdministeredListingSourceRow>(
-            r#"SELECT s.listing_source_id, s.listing_source_slug_id, s.name
+            r#"SELECT s.listing_source_id, s.listing_source_slug_id, s.name, s.operator_party_id
                FROM listing_sources s
                WHERE EXISTS (
                    SELECT 1 FROM partnership_members member
@@ -154,6 +166,7 @@ mod tests {
             listing_source_id,
             listing_source_slug_id: "source".to_owned(),
             name: "Source".to_owned(),
+            operator_party_id: uuid::Uuid::now_v7(),
         }
     }
 
@@ -165,6 +178,15 @@ mod tests {
     #[test]
     fn should_reject_wrong_version_listing_source_id() {
         assert!(AdministeredListingSource::try_from(row(uuid::Uuid::new_v4())).is_err());
+    }
+    #[test]
+    fn should_reject_wrong_version_operator_party_id() {
+        let mut persisted = row(uuid::Uuid::now_v7());
+        persisted.operator_party_id = uuid::Uuid::new_v4();
+        assert!(matches!(
+            AdministeredListingSource::try_from(persisted),
+            Err(SourceAuthorizationError::InvalidReadModel { .. })
+        ));
     }
     #[test]
     fn should_reject_noncanonical_name_before_constructing_a_continuation() {

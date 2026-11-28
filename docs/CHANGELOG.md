@@ -2,6 +2,10 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-11-28 — Operator Party on administered ListingSources (#3175)
+
+- **Additive:** every item of `GET /v1/me/listing-sources` (`getMyListingSources`) now carries a required `operatorPartyId`, the Party that operates the source, so a client can offer that Party's locations as the source's sites. It is context only; operations on the source still verify that the caller administers it. Authorization, ordering and continuations are unchanged.
+
 ## 2026-11-28 — Stricter saved-search matching
 
 - **Behavior change:** saved-search matching and `POST /v1/me/search-filters/preview` accept a listing only when the classifier is more confident that it fits the search (threshold raised from 0.5 to 0.7). Users get fewer listings that only resemble what they searched for, such as an icon or print for an oil-painting search, and slightly fewer borderline correct ones. Request and response shapes are unchanged; existing matches stay.

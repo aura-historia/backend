@@ -1,5 +1,6 @@
 use application::error::BoxError;
 use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId};
+use party_core::party_id::PartyId;
 use user_core::user_id::UserId;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -7,6 +8,8 @@ pub struct AdministeredListingSource {
     pub listing_source_id: ListingSourceId,
     pub slug_id: ListingSourceSlugId,
     pub name: ListingSourceName,
+    /// Context for choosing the operator's sites; never an authorization decision.
+    pub operator_party_id: PartyId,
 }
 
 #[derive(Debug, Clone, PartialEq)]
