@@ -317,6 +317,16 @@ async fn should_skip_schema_seed_page_when_redirected_url_does_not_match_product
     .await;
 }
 
+/// A deleted product's empty answer is no template of the shop's product pages.
+#[tokio::test]
+async fn should_skip_schema_seed_page_that_is_an_empty_document() {
+    assert_seed_page_is_skipped(
+        "<script>alert('Not found');parent.location.href='/';</script>".to_owned(),
+        Url::parse("https://example.com/products/seed").unwrap(),
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn should_not_query_seed_urls_when_schema_seed_pages_is_one() {
     let id = listing_source_id();

@@ -6,6 +6,7 @@ use crate::scraper::scraper_service::domain::product::{
     FetchFailureSource, ScrapeMode, record_transport_failure,
 };
 use crate::scraper::scraper_service::html_fetcher::{DomainFetchStats, FetchError};
+use crate::scraper::scraper_service::pipeline::empty_document::is_empty_document;
 use crate::scraper::scraper_service::pipeline::scrape_product::is_redirect_to_non_product_page;
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
@@ -21,7 +22,8 @@ pub(crate) struct SchemaSeedPage {
 impl ScraperServiceImpl {
     /// Fetches up to `schema_seed_pages` HTML pages to use as context when
     /// generating a schema for the first time.  Always includes `primary_html`
-    /// as the first entry. URL-scoped failures are best effort, but
+    /// as the first entry. A sampled page that redirects to a non-product page or is an
+    /// [empty document](is_empty_document) is skipped. URL-scoped failures are best effort, but
     /// circuit-opening transport failures are returned immediately.
     #[tracing::instrument(
         skip(self, primary_html),
@@ -75,6 +77,15 @@ impl ScraperServiceImpl {
                             sample_url = %sample_url,
                             final_url = %sample.final_url,
                             "Skipping sampled schema-seed page because it redirected to a non-product page"
+                        );
+                        continue;
+                    }
+                    // Its own scrape classifies it; as a seed it would only put a page no
+                    // schema fits into the review and its verdict.
+                    if is_empty_document(&sample.html) {
+                        debug!(
+                            sample_url = %sample_url,
+                            "Skipping a sampled schema-seed page that is an empty document"
                         );
                         continue;
                     }
