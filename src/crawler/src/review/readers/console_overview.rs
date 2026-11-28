@@ -102,6 +102,14 @@ impl ConsoleOverviewReader {
         })
     }
 
+    /// `overview` with the work this process runs counted now: a shared overview keeps its
+    /// database counts but not the crawls and scrapes that started or ended since it was read.
+    pub fn with_running_work(&self, mut overview: ConsoleOverview) -> ConsoleOverview {
+        overview.sources.crawling_now = self.sources.running_count(WorkLockScope::Spider);
+        overview.sources.scraping_now = self.sources.running_count(WorkLockScope::Scraper);
+        overview
+    }
+
     async fn review_counts(&self) -> Result<ReviewCounts, sqlx::Error> {
         let (agents, repair_requested, human, window_days) =
             agent_round_binds(&self.agent_decisions);

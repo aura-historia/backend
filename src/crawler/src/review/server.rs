@@ -57,6 +57,7 @@ mod crawl_resumption;
 mod human_edit_review;
 mod listing_source_list;
 mod mass_removal_confirmation;
+mod overview_cache;
 mod pending_reviews;
 mod query_params;
 mod review_list;
@@ -80,6 +81,7 @@ pub struct ReviewServer {
     listing_source_details: ListingSourceDetailReader,
     qualification_queue: QualificationQueueReader,
     overview: ConsoleOverviewReader,
+    overview_cache: overview_cache::OverviewCache,
     source_events: SourceEventReader,
     source_product_urls: SourceProductUrlReader,
     held_removals: HeldRemovalReader,
@@ -106,6 +108,7 @@ impl ReviewServer {
         Self {
             listing_source_details: ListingSourceDetailReader::new(listing_sources.clone()),
             overview: ConsoleOverviewReader::new(&repository, listing_sources.clone()),
+            overview_cache: overview_cache::OverviewCache::default(),
             source_events: SourceEventReader::new(repository.pool().clone()),
             qualification_queue: QualificationQueueReader::new(repository.pool().clone()),
             review_queue,
@@ -256,6 +259,21 @@ impl ReviewServer {
             return HttpResponse::json(401, &json!({ "error": "unauthorized" }));
         };
 
+        // Any request but a read may change what the overview counts, so the next one reads it
+        // again instead of answering from the shared read.
+        let changes = parsed.method != "GET";
+        let response = self.route_authorized(parsed, actor).await;
+        if changes {
+            self.overview_cache.invalidate().await;
+        }
+        response
+    }
+
+    async fn route_authorized(
+        &self,
+        parsed: ParsedRequest<'_>,
+        actor: ReviewActor,
+    ) -> HttpResponse {
         match (parsed.method.as_str(), parsed.path) {
             ("GET", "/") => HttpResponse::html(200, INDEX_HTML),
             ("GET", "/health") => HttpResponse::json(200, &json!({ "ok": true })),
@@ -6292,6 +6310,8 @@ Origin: http://127.0.0.1:7878/x
             let route = format!("/api/listing-sources/{listing_source_id}/label");
             let body = json!({ "label": "OTHER", "note": " catalogue only " }).to_string();
 
+            let (_, before) = send(&server, "GET /api/overview", "").await;
+            assert_eq!(before["sources"]["labelled"], 0, "{before}");
             let (status, _) = send_as(&server, AUTHOR_TOKEN, &format!("PUT {route}"), &body).await;
             assert!(status.starts_with("HTTP/1.1 401"), "{status}");
 
@@ -6314,7 +6334,10 @@ Origin: http://127.0.0.1:7878/x
                 assert_eq!(listed["total"], total, "{status_filter}: {listed}");
             }
             let (_, overview) = send(&server, "GET /api/overview", "").await;
-            assert_eq!(overview["sources"]["labelled"], 1, "{overview}");
+            assert_eq!(
+                overview["sources"]["labelled"], 1,
+                "a change reads the shared overview again: {overview}"
+            );
 
             for refused in [
                 json!({ "label": "OTHER" }),

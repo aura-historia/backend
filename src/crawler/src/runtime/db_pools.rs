@@ -40,14 +40,17 @@ pub(super) struct CrawlerPools {
 
 impl CrawlerPools {
     /// Adds the review console's pool to `crawl`: the same database and pool settings, at most
-    /// [`REVIEW_DB_MAX_CONNECTIONS`] connections, each opened on first use.
+    /// [`REVIEW_DB_MAX_CONNECTIONS`] connections, each opened on first use, with JIT compilation
+    /// off. The console's reads aggregate every URL once and run in about a second; their
+    /// estimated cost sits near Postgres's JIT thresholds, past which compiling the plan took
+    /// longer than the query (docs/crawler/operations.md, review service).
     pub(super) fn beside(crawl: PgPool) -> Self {
         let review = crawl
             .options()
             .clone()
             .min_connections(0)
             .max_connections(REVIEW_DB_MAX_CONNECTIONS)
-            .connect_lazy_with((*crawl.connect_options()).clone());
+            .connect_lazy_with((*crawl.connect_options()).clone().options([("jit", "off")]));
         Self { crawl, review }
     }
 
@@ -176,6 +179,8 @@ mod tests {
         assert_eq!(options.get_max_connections(), REVIEW_DB_MAX_CONNECTIONS);
         assert_eq!(options.get_min_connections(), 0);
         assert_eq!(options.get_acquire_timeout(), Duration::from_secs(30));
+        assert_eq!(review.get_options(), Some("-c jit=off"));
+        assert_eq!(pools.crawl.connect_options().get_options(), None);
         assert_eq!(
             pools.review.size(),
             0,

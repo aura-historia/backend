@@ -117,9 +117,17 @@ impl ReviewServer {
     }
 
     /// `GET /api/overview`: the counts of the console's first page.
+    /// `GET /api/overview`: the counts of the console's first page, from the read every request
+    /// shares for up to 30 seconds, with the work this process runs counted now.
     pub(super) async fn console_overview(&self) -> HttpResponse {
-        match self.overview.overview().await {
-            Ok(overview) => HttpResponse::json(200, &overview),
+        match self
+            .overview_cache
+            .get_or_read(|| self.overview.overview())
+            .await
+        {
+            Ok(overview) => {
+                HttpResponse::json(200, &self.overview.with_running_work((*overview).clone()))
+            }
             Err(error) => read_error(error),
         }
     }
