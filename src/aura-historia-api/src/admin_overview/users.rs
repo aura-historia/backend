@@ -4,9 +4,10 @@ use super::{
 };
 use crate::state::AdminOverviewState;
 use admin_overview_service::use_cases::get_admin_user_overview::{
-    AdminBrowsingDestinationCounts, AdminCountryCount, AdminCurrencyCount, AdminLanguageCount,
-    AdminMeasurementUnitCounts, AdminUserAccounts, AdminUserDeletions, AdminUserEngagement,
-    AdminUserMarketingConsent, AdminUserOverview, AdminUserPreferences,
+    AdminBrowsingDestinationCounts, AdminCountryCount, AdminCurrencyCount, AdminIntegrationUsers,
+    AdminLanguageCount, AdminMeasurementUnitCounts, AdminUserAccounts, AdminUserDeletions,
+    AdminUserEngagement, AdminUserIntegrations, AdminUserMarketingConsent, AdminUserOverview,
+    AdminUserPreferences,
 };
 use axum::{extract::State, http::HeaderMap, response::Response};
 use serde::Serialize;
@@ -20,6 +21,7 @@ struct AdminUserOverviewData {
     accounts: AdminUserAccountsData,
     marketing_consent: AdminUserMarketingConsentData,
     engagement: AdminUserEngagementData,
+    integrations: AdminUserIntegrationsData,
     preferences: AdminUserPreferencesData,
     deletions: AdminUserDeletionsData,
 }
@@ -53,9 +55,28 @@ struct AdminUserEngagementData {
     with_active_search_filter: u64,
     with_both: u64,
     with_neither: u64,
-    with_connected_app: u64,
-    with_connected_app_used_last_7_days: u64,
     with_personal_access_token: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminUserIntegrationsData {
+    with_integration: u64,
+    with_integration_used_last_7_days: u64,
+    with_multiple_integrations: u64,
+    without_integration: u64,
+    by_integration: Vec<AdminIntegrationUsersData>,
+    unlisted_integrations: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminIntegrationUsersData {
+    host: String,
+    name: String,
+    users: u64,
+    used_last_7_days: u64,
+    signed_up_through: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -121,6 +142,7 @@ impl From<AdminUserOverview> for AdminUserOverviewData {
             accounts: value.accounts.into(),
             marketing_consent: value.marketing_consent.into(),
             engagement: value.engagement.into(),
+            integrations: value.integrations.into(),
             preferences: value.preferences.into(),
             deletions: value.deletions.into(),
         }
@@ -160,9 +182,32 @@ impl From<AdminUserEngagement> for AdminUserEngagementData {
             with_active_search_filter: value.with_active_search_filter,
             with_both: value.with_both,
             with_neither: value.with_neither,
-            with_connected_app: value.with_connected_app,
-            with_connected_app_used_last_7_days: value.with_connected_app_used_last_7_days,
             with_personal_access_token: value.with_personal_access_token,
+        }
+    }
+}
+
+impl From<AdminUserIntegrations> for AdminUserIntegrationsData {
+    fn from(value: AdminUserIntegrations) -> Self {
+        Self {
+            with_integration: value.with_integration,
+            with_integration_used_last_7_days: value.with_integration_used_last_7_days,
+            with_multiple_integrations: value.with_multiple_integrations,
+            without_integration: value.without_integration,
+            by_integration: value.by_integration.into_iter().map(Into::into).collect(),
+            unlisted_integrations: value.unlisted_integrations,
+        }
+    }
+}
+
+impl From<AdminIntegrationUsers> for AdminIntegrationUsersData {
+    fn from(value: AdminIntegrationUsers) -> Self {
+        Self {
+            host: value.host,
+            name: value.name,
+            users: value.users,
+            used_last_7_days: value.used_last_7_days,
+            signed_up_through: value.signed_up_through,
         }
     }
 }
@@ -299,6 +344,18 @@ mod tests {
                     },
                     ..Default::default()
                 },
+                integrations: AdminUserIntegrations {
+                    with_integration: 1,
+                    without_integration: 3,
+                    by_integration: vec![AdminIntegrationUsers {
+                        host: "chatgpt.com".to_owned(),
+                        name: "ChatGPT".to_owned(),
+                        users: 1,
+                        used_last_7_days: 1,
+                        signed_up_through: 1,
+                    }],
+                    ..Default::default()
+                },
                 preferences: AdminUserPreferences {
                     by_language: vec![AdminLanguageCount {
                         language: Language::De,
@@ -351,9 +408,21 @@ mod tests {
                     "withActiveSearchFilter": 0,
                     "withBoth": 0,
                     "withNeither": 0,
-                    "withConnectedApp": 0,
-                    "withConnectedAppUsedLast7Days": 0,
                     "withPersonalAccessToken": 0
+                },
+                "integrations": {
+                    "withIntegration": 1,
+                    "withIntegrationUsedLast7Days": 0,
+                    "withMultipleIntegrations": 0,
+                    "withoutIntegration": 3,
+                    "byIntegration": [{
+                        "host": "chatgpt.com",
+                        "name": "ChatGPT",
+                        "users": 1,
+                        "usedLast7Days": 1,
+                        "signedUpThrough": 1
+                    }],
+                    "unlistedIntegrations": 0
                 },
                 "preferences": {
                     "byLanguage": [{ "language": "de", "users": 2 }],

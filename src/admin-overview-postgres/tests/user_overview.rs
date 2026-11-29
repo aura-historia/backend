@@ -5,7 +5,8 @@ use admin_overview_service::{
     use_cases::{
         get_admin_overview::{AdminOverviewUserRoleCounts, AdminOverviewUserTierCounts},
         get_admin_user_overview::{
-            AdminCountryCount, AdminLanguageCount, AdminMeasurementUnitCounts, AdminUserEngagement,
+            AdminCountryCount, AdminIntegrationUsers, AdminLanguageCount,
+            AdminMeasurementUnitCounts, AdminUserEngagement, AdminUserIntegrations,
             AdminUserOverview,
         },
     },
@@ -67,18 +68,39 @@ async fn seed_personal_access_token(pool: &sqlx::PgPool, user_id: Uuid, expires_
     .await;
 }
 
-async fn seed_connected_app(pool: &sqlx::PgPool, user_id: Uuid, last_used_hours_ago: i32) {
+/// A connection to the metadata document client `client_id`, made `minutes_after_signup`
+/// after the user's account was created.
+async fn seed_connected_app(
+    pool: &sqlx::PgPool,
+    user_id: Uuid,
+    (client_id, client_name): (&str, &str),
+    minutes_after_signup: i32,
+    last_used_hours_ago: i32,
+) {
     execute(
         pool,
         sqlx::query(
-            "INSERT INTO oauth_connections (connection_id, user_id, client_id, client_name, scopes, created, last_used) VALUES ($1, $2, 'https://client.example.test/metadata.json', 'Client', ARRAY['watchlist:read'], now() - interval '2000 hours', now() - make_interval(hours => $3))",
+            "INSERT INTO oauth_connections (connection_id, user_id, client_id, client_name, scopes, created, last_used) SELECT $1, $2, $3, $4, ARRAY['watchlist:read'], created + make_interval(mins => $5), now() - make_interval(hours => $6) FROM users WHERE user_id = $2",
         )
         .bind(Uuid::now_v7())
         .bind(user_id)
+        .bind(client_id)
+        .bind(client_name)
+        .bind(minutes_after_signup)
         .bind(last_used_hours_ago),
     )
     .await;
 }
+
+const CHATGPT: (&str, &str) = ("https://chatgpt.com/connector/oauth/client.json", "ChatGPT");
+const CLAUDE: (&str, &str) = (
+    "https://claude.ai/oauth/mcp-oauth-client-metadata",
+    "Claude",
+);
+const CLAUDE_CODE: (&str, &str) = (
+    "https://claude.ai/oauth/claude-code-client-metadata",
+    "Claude Code",
+);
 
 async fn browse_from_country(pool: &sqlx::PgPool, user_id: Uuid, country: &str) {
     execute(
@@ -190,8 +212,12 @@ async fn should_count_users_by_account_consent_engagement_preference_and_deletio
     seed_search_filter(&pool, pro_admin, SearchFilterSeed::active()).await;
     seed_personal_access_token(&pool, new_subscriber, 24).await;
     seed_personal_access_token(&pool, lapsed, -1).await;
-    seed_connected_app(&pool, pro_admin, 1).await;
-    seed_connected_app(&pool, lapsed, 200).await;
+    // The pro admin signed up through ChatGPT and later added Claude; the lapsed user connected
+    // two Claude clients, which count as one integration.
+    seed_connected_app(&pool, pro_admin, CHATGPT, 5, 1).await;
+    seed_connected_app(&pool, pro_admin, CLAUDE, 600, 200).await;
+    seed_connected_app(&pool, lapsed, CLAUDE, 5_000, 300).await;
+    seed_connected_app(&pool, lapsed, CLAUDE_CODE, 6_000, 250).await;
     browse_from_country(&pool, new_subscriber, "DE").await;
     browse_from_address(&pool, pro_admin).await;
     seed_account_deletion(&pool, 3, true).await;
@@ -260,11 +286,35 @@ async fn should_count_users_by_account_consent_engagement_preference_and_deletio
             with_active_search_filter: 2,
             with_both: 1,
             with_neither: 1,
-            with_connected_app: 2,
-            with_connected_app_used_last_7_days: 1,
             with_personal_access_token: 1,
         },
         overview.engagement
+    );
+    assert_eq!(
+        AdminUserIntegrations {
+            with_integration: 2,
+            with_integration_used_last_7_days: 1,
+            with_multiple_integrations: 1,
+            without_integration: 1,
+            by_integration: vec![
+                AdminIntegrationUsers {
+                    host: "claude.ai".to_owned(),
+                    name: "Claude".to_owned(),
+                    users: 2,
+                    used_last_7_days: 0,
+                    signed_up_through: 0,
+                },
+                AdminIntegrationUsers {
+                    host: "chatgpt.com".to_owned(),
+                    name: "ChatGPT".to_owned(),
+                    users: 1,
+                    used_last_7_days: 1,
+                    signed_up_through: 1,
+                },
+            ],
+            unlisted_integrations: 0,
+        },
+        overview.integrations
     );
     let preferences = overview.preferences;
     assert_eq!(

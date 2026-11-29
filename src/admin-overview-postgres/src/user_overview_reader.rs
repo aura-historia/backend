@@ -7,9 +7,10 @@ use admin_overview_service::{
     use_cases::{
         get_admin_overview::{AdminOverviewUserRoleCounts, AdminOverviewUserTierCounts},
         get_admin_user_overview::{
-            AdminBrowsingDestinationCounts, AdminCountryCount, AdminCurrencyCount,
-            AdminLanguageCount, AdminMeasurementUnitCounts, AdminUserAccounts, AdminUserDeletions,
-            AdminUserEngagement, AdminUserMarketingConsent, AdminUserOverview,
+            ADMIN_USER_OVERVIEW_LISTED_INTEGRATIONS, AdminBrowsingDestinationCounts,
+            AdminCountryCount, AdminCurrencyCount, AdminIntegrationUsers, AdminLanguageCount,
+            AdminMeasurementUnitCounts, AdminUserAccounts, AdminUserDeletions, AdminUserEngagement,
+            AdminUserIntegrations, AdminUserMarketingConsent, AdminUserOverview,
             AdminUserPreferences,
         },
     },
@@ -24,7 +25,10 @@ use std::cmp::Reverse;
 // count hours before the statement, which keeps the session time zone out of them. A user's
 // marketing consent counts as granted or withdrawn in a window when its current value last
 // changed then. Account deletions keep their provider-deletion row after the user is removed.
-// The per-code lists aggregate into parallel arrays ordered by code.
+// The per-code lists aggregate into parallel arrays ordered by code. An integration is the host
+// of a connection's `client_id`, a canonical HTTPS URL with a path; a user counts once per host,
+// however many of its clients they connected, and signed up through it when a connection was
+// made within an hour of the account. `$1` limits the listed integrations.
 const USER_OVERVIEW_SQL: &str = r#"
 WITH
 user_counts AS (
@@ -70,14 +74,6 @@ user_features AS (
             WHERE saved_search.user_id = account.user_id AND saved_search.state = 'ACTIVE'
         ) AS searching,
         EXISTS (
-            SELECT 1 FROM oauth_connections connection WHERE connection.user_id = account.user_id
-        ) AS connected,
-        EXISTS (
-            SELECT 1 FROM oauth_connections connection
-            WHERE connection.user_id = account.user_id
-              AND connection.last_used > statement_timestamp() - interval '168 hours'
-        ) AS connected_recently,
-        EXISTS (
             SELECT 1 FROM access_tokens token
             WHERE token.user_id = account.user_id
               AND token.origin = 'USER'
@@ -91,10 +87,58 @@ engagement_counts AS (
         COUNT(*) FILTER (WHERE searching)::bigint AS with_active_search_filter,
         COUNT(*) FILTER (WHERE watching AND searching)::bigint AS with_both,
         COUNT(*) FILTER (WHERE NOT watching AND NOT searching)::bigint AS with_neither,
-        COUNT(*) FILTER (WHERE connected)::bigint AS with_connected_app,
-        COUNT(*) FILTER (WHERE connected_recently)::bigint AS with_connected_app_used_last_7_days,
         COUNT(*) FILTER (WHERE holding_personal_token)::bigint AS with_personal_access_token
     FROM user_features
+),
+user_integrations AS (
+    SELECT
+        connection.user_id,
+        substring(connection.client_id FROM '^https://([^/]+)/') AS host,
+        bool_or(connection.last_used > statement_timestamp() - interval '168 hours') AS used_recently,
+        bool_or(connection.created <= account.created + interval '1 hour') AS signed_up_through
+    FROM oauth_connections connection
+    JOIN users account ON account.user_id = connection.user_id
+    GROUP BY connection.user_id, host
+),
+integration_user_counts AS (
+    SELECT
+        COUNT(*)::bigint AS with_integration,
+        COUNT(*) FILTER (WHERE used_recently)::bigint AS with_integration_used_last_7_days,
+        COUNT(*) FILTER (WHERE integrations > 1)::bigint AS with_multiple_integrations
+    FROM (
+        SELECT user_id, COUNT(*) AS integrations, bool_or(used_recently) AS used_recently
+        FROM user_integrations
+        GROUP BY user_id
+    ) users_with_integrations
+),
+integration_names AS (
+    SELECT DISTINCT ON (host) host, client_name
+    FROM (
+        SELECT substring(client_id FROM '^https://([^/]+)/') AS host, client_id, client_name, last_used
+        FROM oauth_connections
+    ) named
+    ORDER BY host, last_used DESC, client_id
+),
+integrations AS (
+    SELECT
+        host,
+        COUNT(*)::bigint AS users,
+        COUNT(*) FILTER (WHERE used_recently)::bigint AS used_last_7_days,
+        COUNT(*) FILTER (WHERE signed_up_through)::bigint AS signed_up_through,
+        row_number() OVER (ORDER BY COUNT(*) DESC, host) AS rank
+    FROM user_integrations
+    GROUP BY host
+),
+integration_lists AS (
+    SELECT
+        COALESCE(array_agg(integrations.host ORDER BY rank) FILTER (WHERE rank <= $1), '{}') AS integration_hosts,
+        COALESCE(array_agg(integration_names.client_name ORDER BY rank) FILTER (WHERE rank <= $1), '{}') AS integration_names,
+        COALESCE(array_agg(users ORDER BY rank) FILTER (WHERE rank <= $1), '{}') AS integration_users,
+        COALESCE(array_agg(used_last_7_days ORDER BY rank) FILTER (WHERE rank <= $1), '{}') AS integration_used_last_7_days,
+        COALESCE(array_agg(signed_up_through ORDER BY rank) FILTER (WHERE rank <= $1), '{}') AS integration_signed_up_through,
+        COUNT(*) FILTER (WHERE rank > $1)::bigint AS unlisted_integrations
+    FROM integrations
+    LEFT JOIN integration_names ON integration_names.host IS NOT DISTINCT FROM integrations.host
 ),
 language_counts AS (
     SELECT
@@ -133,6 +177,8 @@ deletion_counts AS (
 SELECT *
 FROM user_counts
 CROSS JOIN engagement_counts
+CROSS JOIN integration_user_counts
+CROSS JOIN integration_lists
 CROSS JOIN language_counts
 CROSS JOIN currency_counts
 CROSS JOIN destination_counts
@@ -167,6 +213,7 @@ struct SqlxAdminUserOverviewReader<'tx> {
 impl AdminUserOverviewReader for SqlxAdminUserOverviewReader<'_> {
     async fn read_user_overview(&mut self) -> Result<AdminUserOverview, AdminOverviewReadError> {
         let row = sqlx::query_as::<_, UserOverviewRow>(USER_OVERVIEW_SQL)
+            .bind(i64::from(ADMIN_USER_OVERVIEW_LISTED_INTEGRATIONS))
             .fetch_one(&mut *self.connection)
             .await
             .map_err(|source| AdminOverviewReadError::TemporarilyUnavailable {
@@ -214,9 +261,16 @@ struct UserOverviewRow {
     with_active_search_filter: i64,
     with_both: i64,
     with_neither: i64,
-    with_connected_app: i64,
-    with_connected_app_used_last_7_days: i64,
     with_personal_access_token: i64,
+    with_integration: i64,
+    with_integration_used_last_7_days: i64,
+    with_multiple_integrations: i64,
+    integration_hosts: Vec<Option<String>>,
+    integration_names: Vec<Option<String>>,
+    integration_users: Vec<i64>,
+    integration_used_last_7_days: Vec<i64>,
+    integration_signed_up_through: Vec<i64>,
+    unlisted_integrations: i64,
     language_codes: Vec<String>,
     language_users: Vec<i64>,
     currency_codes: Vec<String>,
@@ -235,6 +289,7 @@ impl TryFrom<UserOverviewRow> for AdminUserOverview {
 
     fn try_from(row: UserOverviewRow) -> Result<Self, Self::Error> {
         let total = count("total", row.total)?;
+        let integrations = integrations(total, &row)?;
         let with_consent = count("with_consent", row.with_consent)?;
         let browsing_from_address = count("browsing_from_address", row.browsing_from_address)?;
         let by_country = code_counts(
@@ -309,16 +364,12 @@ impl TryFrom<UserOverviewRow> for AdminUserOverview {
                 )?,
                 with_both: count("with_both", row.with_both)?,
                 with_neither: count("with_neither", row.with_neither)?,
-                with_connected_app: count("with_connected_app", row.with_connected_app)?,
-                with_connected_app_used_last_7_days: count(
-                    "with_connected_app_used_last_7_days",
-                    row.with_connected_app_used_last_7_days,
-                )?,
                 with_personal_access_token: count(
                     "with_personal_access_token",
                     row.with_personal_access_token,
                 )?,
             },
+            integrations,
             preferences: AdminUserPreferences {
                 by_language: code_counts(
                     "language_codes",
@@ -374,6 +425,110 @@ impl TryFrom<UserOverviewRow> for AdminUserOverview {
                 )?,
             },
         })
+    }
+}
+
+fn integrations(
+    users: u64,
+    row: &UserOverviewRow,
+) -> Result<AdminUserIntegrations, AdminOverviewRowMappingError> {
+    let listed = row.integration_hosts.len();
+    if [
+        row.integration_names.len(),
+        row.integration_users.len(),
+        row.integration_used_last_7_days.len(),
+        row.integration_signed_up_through.len(),
+    ]
+    .iter()
+    .any(|&len| len != listed)
+    {
+        return Err(invalid_integrations("columns differ in length"));
+    }
+    let with_integration = count("with_integration", row.with_integration)?;
+    let mut by_integration = Vec::with_capacity(listed);
+    for index in 0..listed {
+        let integration = AdminIntegrationUsers {
+            host: integration_host(row.integration_hosts[index].as_deref())?,
+            name: integration_name(row.integration_names[index].as_deref())?,
+            users: count("integration_users", row.integration_users[index])?,
+            used_last_7_days: count(
+                "integration_used_last_7_days",
+                row.integration_used_last_7_days[index],
+            )?,
+            signed_up_through: count(
+                "integration_signed_up_through",
+                row.integration_signed_up_through[index],
+            )?,
+        };
+        if integration.users == 0
+            || integration.users > with_integration
+            || integration.used_last_7_days > integration.users
+            || integration.signed_up_through > integration.users
+        {
+            return Err(invalid_integrations("counts of an integration disagree"));
+        }
+        by_integration.push(integration);
+    }
+    let with_integration_used_last_7_days = count(
+        "with_integration_used_last_7_days",
+        row.with_integration_used_last_7_days,
+    )?;
+    let with_multiple_integrations =
+        count("with_multiple_integrations", row.with_multiple_integrations)?;
+    if with_integration_used_last_7_days > with_integration
+        || with_multiple_integrations > with_integration
+    {
+        return Err(invalid_integrations(
+            "more than the users with an integration",
+        ));
+    }
+    Ok(AdminUserIntegrations {
+        with_integration,
+        with_integration_used_last_7_days,
+        with_multiple_integrations,
+        without_integration: users
+            .checked_sub(with_integration)
+            .ok_or(invalid_integrations(
+                "more users with an integration than users",
+            ))?,
+        by_integration,
+        unlisted_integrations: count("unlisted_integrations", row.unlisted_integrations)?,
+    })
+}
+
+/// The host of a canonical `client_id` URL: a lowercase domain name.
+fn integration_host(host: Option<&str>) -> Result<String, AdminOverviewRowMappingError> {
+    match host {
+        Some(host)
+            if !host.is_empty()
+                && host.len() <= 253
+                && host.bytes().all(|byte| {
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || byte == b'.'
+                        || byte == b'-'
+                }) =>
+        {
+            Ok(host.to_owned())
+        }
+        _ => Err(invalid_integrations("client_id without a domain host")),
+    }
+}
+
+/// A client name as approval validates it: at most 128 characters, no control characters.
+fn integration_name(name: Option<&str>) -> Result<String, AdminOverviewRowMappingError> {
+    match name {
+        Some(name) if name.chars().count() <= 128 && !name.chars().any(char::is_control) => {
+            Ok(name.to_owned())
+        }
+        _ => Err(invalid_integrations("invalid client name")),
+    }
+}
+
+fn invalid_integrations(reason: &'static str) -> AdminOverviewRowMappingError {
+    AdminOverviewRowMappingError::Measure {
+        field: "integrations",
+        reason,
     }
 }
 
@@ -480,6 +635,88 @@ mod tests {
             },
             overview.accounts.signups
         );
+    }
+
+    fn with_integrations() -> UserOverviewRow {
+        UserOverviewRow {
+            with_integration: 2,
+            with_integration_used_last_7_days: 1,
+            with_multiple_integrations: 1,
+            integration_hosts: vec![Some("claude.ai".to_owned()), Some("chatgpt.com".to_owned())],
+            integration_names: vec![Some("Claude".to_owned()), Some("ChatGPT".to_owned())],
+            integration_users: vec![2, 1],
+            integration_used_last_7_days: vec![0, 1],
+            integration_signed_up_through: vec![0, 1],
+            unlisted_integrations: 3,
+            ..row()
+        }
+    }
+
+    #[test]
+    fn should_map_integrations_and_derive_users_without_one() {
+        let integrations = AdminUserOverview::try_from(with_integrations())
+            .unwrap_or_else(|error| panic!("user overview mapping failed: {error}"))
+            .integrations;
+
+        assert_eq!(
+            (2, 4, 3),
+            (
+                integrations.with_integration,
+                integrations.without_integration,
+                integrations.unlisted_integrations
+            )
+        );
+        assert_eq!(
+            vec!["claude.ai", "chatgpt.com"],
+            integrations
+                .by_integration
+                .iter()
+                .map(|integration| integration.host.as_str())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn should_reject_integrations_that_no_valid_state_yields() {
+        for invalid in [
+            UserOverviewRow {
+                integration_hosts: vec![None, Some("chatgpt.com".to_owned())],
+                ..with_integrations()
+            },
+            UserOverviewRow {
+                integration_hosts: vec![
+                    Some("Claude.AI".to_owned()),
+                    Some("chatgpt.com".to_owned()),
+                ],
+                ..with_integrations()
+            },
+            UserOverviewRow {
+                integration_names: vec![Some("Claude".to_owned())],
+                ..with_integrations()
+            },
+            UserOverviewRow {
+                integration_names: vec![Some("Claude\n".to_owned()), Some("ChatGPT".to_owned())],
+                ..with_integrations()
+            },
+            UserOverviewRow {
+                integration_users: vec![3, 1],
+                ..with_integrations()
+            },
+            UserOverviewRow {
+                integration_signed_up_through: vec![0, 2],
+                ..with_integrations()
+            },
+            UserOverviewRow {
+                with_integration: 7,
+                ..with_integrations()
+            },
+            UserOverviewRow {
+                with_multiple_integrations: 3,
+                ..with_integrations()
+            },
+        ] {
+            assert!(AdminUserOverview::try_from(invalid).is_err());
+        }
     }
 
     #[test]

@@ -20,6 +20,7 @@ pub struct AdminUserOverview {
     pub accounts: AdminUserAccounts,
     pub marketing_consent: AdminUserMarketingConsent,
     pub engagement: AdminUserEngagement,
+    pub integrations: AdminUserIntegrations,
     pub preferences: AdminUserPreferences,
     pub deletions: AdminUserDeletions,
 }
@@ -58,12 +59,43 @@ pub struct AdminUserEngagement {
     pub with_active_search_filter: u64,
     pub with_both: u64,
     pub with_neither: u64,
-    /// Users with a connection to a third-party app, such as an MCP client.
-    pub with_connected_app: u64,
-    /// Users with a connected app that was last used in the 168 hours before the read.
-    pub with_connected_app_used_last_7_days: u64,
     /// Users with a personal access token that has not expired.
     pub with_personal_access_token: u64,
+}
+
+/// The third-party apps, such as ChatGPT or Claude, that Users connected through OAuth client
+/// metadata documents. An integration is the host of the app's `client_id`, which the app
+/// cannot fake. `with_integration` and `without_integration` add up to the Users; a user with
+/// several integrations counts once in each of them in [`Self::by_integration`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AdminUserIntegrations {
+    pub with_integration: u64,
+    /// Users with a connection last used in the 168 hours before the read.
+    pub with_integration_used_last_7_days: u64,
+    pub with_multiple_integrations: u64,
+    pub without_integration: u64,
+    /// The integrations with the most users, most users first; at most
+    /// [`ADMIN_USER_OVERVIEW_LISTED_INTEGRATIONS`].
+    pub by_integration: Vec<AdminIntegrationUsers>,
+    /// Integrations with users beyond those listed.
+    pub unlisted_integrations: u64,
+}
+
+/// How many integrations [`AdminUserIntegrations::by_integration`] lists.
+pub const ADMIN_USER_OVERVIEW_LISTED_INTEGRATIONS: u16 = 25;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminIntegrationUsers {
+    /// The host of the app's `client_id`, such as `chatgpt.com`.
+    pub host: String,
+    /// The name the app asserted most recently; self-asserted, unlike `host`.
+    pub name: String,
+    pub users: u64,
+    /// Users who used it in the 168 hours before the read.
+    pub used_last_7_days: u64,
+    /// Users who connected it within an hour of creating their account, so most likely signed
+    /// up through it. A user who disconnected and connected it again later no longer counts.
+    pub signed_up_through: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

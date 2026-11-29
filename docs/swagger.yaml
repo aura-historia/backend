@@ -27853,7 +27853,8 @@ components:
     AdminUserOverviewData:
       type: object
       description: Versioned **live, exact** counts of the current Users; see `getAdminUserOverview`.
-      required: [schemaVersion, accounts, marketingConsent, engagement, preferences, deletions]
+      required:
+        [schemaVersion, accounts, marketingConsent, engagement, integrations, preferences, deletions]
       properties:
         schemaVersion:
           type: integer
@@ -27866,6 +27867,8 @@ components:
           $ref: "#/components/schemas/AdminUserMarketingConsentData"
         engagement:
           $ref: "#/components/schemas/AdminUserEngagementData"
+        integrations:
+          $ref: "#/components/schemas/AdminUserIntegrationsData"
         preferences:
           $ref: "#/components/schemas/AdminUserPreferencesData"
         deletions:
@@ -27923,8 +27926,6 @@ components:
           withActiveSearchFilter,
           withBoth,
           withNeither,
-          withConnectedApp,
-          withConnectedAppUsedLast7Days,
           withPersonalAccessToken,
         ]
       properties:
@@ -27932,21 +27933,77 @@ components:
         withActiveSearchFilter: { type: integer, format: int64, minimum: 0, description: Users with at least one active saved search. }
         withBoth: { type: integer, format: int64, minimum: 0, description: Users with both. }
         withNeither: { type: integer, format: int64, minimum: 0, description: Users with neither. }
-        withConnectedApp:
-          type: integer
-          format: int64
-          minimum: 0
-          description: Users with a connection to a third-party app, such as an MCP client signed in through OAuth.
-        withConnectedAppUsedLast7Days:
-          type: integer
-          format: int64
-          minimum: 0
-          description: Users with a connected app last used in the 168 hours before the read.
         withPersonalAccessToken:
           type: integer
           format: int64
           minimum: 0
           description: Users with a personal access token that has not expired.
+    AdminUserIntegrationsData:
+      type: object
+      description: |
+        The third-party apps, such as ChatGPT or Claude, that Users connected through OAuth
+        client metadata documents. An integration is the host of the app's `client_id`, which
+        the app cannot fake; several clients on one host, such as Claude and Claude Code, are one
+        integration. `withIntegration` plus `withoutIntegration` add up to the Users. A user with
+        several integrations counts once in each entry of `byIntegration`, so its `users` may
+        sum to more than `withIntegration`. Registered OAuth clients and personal access tokens
+        are no integrations.
+      required:
+        [
+          withIntegration,
+          withIntegrationUsedLast7Days,
+          withMultipleIntegrations,
+          withoutIntegration,
+          byIntegration,
+          unlistedIntegrations,
+        ]
+      properties:
+        withIntegration: { type: integer, format: int64, minimum: 0, description: Users with at least one integration. }
+        withIntegrationUsedLast7Days:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Users with an integration used in the 168 hours before the read.
+        withMultipleIntegrations: { type: integer, format: int64, minimum: 0, description: Users with more than one integration. }
+        withoutIntegration: { type: integer, format: int64, minimum: 0, description: Users without any integration. }
+        byIntegration:
+          type: array
+          maxItems: 25
+          description: The 25 integrations with the most users, most users first, then by host.
+          items:
+            $ref: "#/components/schemas/AdminIntegrationUsersData"
+        unlistedIntegrations:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Integrations with users beyond those listed.
+    AdminIntegrationUsersData:
+      type: object
+      required: [host, name, users, usedLast7Days, signedUpThrough]
+      properties:
+        host:
+          type: string
+          description: The host of the app's `client_id`; verified, since Aura fetches the client's metadata document from it.
+          example: chatgpt.com
+        name:
+          type: string
+          maxLength: 128
+          description: The client name the app asserted most recently in its metadata document; self-asserted, unlike `host`.
+          example: ChatGPT
+        users: { type: integer, format: int64, minimum: 1 }
+        usedLast7Days:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Users who used it in the 168 hours before the read.
+        signedUpThrough:
+          type: integer
+          format: int64
+          minimum: 0
+          description: |
+            Users who connected it within an hour of creating their account, so most likely
+            signed up through it. A user who disconnected it and connected it again later no
+            longer counts.
     AdminUserPreferencesData:
       type: object
       description: |
