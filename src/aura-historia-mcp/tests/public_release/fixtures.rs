@@ -282,9 +282,12 @@ impl GetPublicListingSourceBySlugUseCase for Fixture {
         request: GetPublicListingSourceBySlugRequest,
     ) -> Result<GetPublicListingSourceBySlugResult, GetPublicListingSourceBySlugError> {
         self.record(context, "getPublicListingSourceBySlug");
-        Ok(PublicListingSourceSummary {
-            listing_source_slug_id: request.slug_id,
-            ..public_source()
+        Ok(PublicListingSourceProfile {
+            source: PublicListingSourceSummary {
+                listing_source_slug_id: request.slug_id,
+                ..public_source()
+            },
+            location: None,
         })
     }
 }

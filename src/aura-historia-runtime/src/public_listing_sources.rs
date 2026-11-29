@@ -1,5 +1,6 @@
 use listing_source_postgres::{
-    SqlxPublicListingSourceDetailsReaderFactory, SqlxPublicListingSourceSearchReaderFactory,
+    SqlxLocationDefaultReaderFactory, SqlxPublicListingSourceDetailsReaderFactory,
+    SqlxPublicListingSourceSearchReaderFactory,
 };
 use listing_source_service::use_cases::queries::{
     get_public_listing_source_by_slug::{
@@ -9,6 +10,7 @@ use listing_source_service::use_cases::queries::{
         SearchPublicListingSourcesHandler, SearchPublicListingSourcesUseCase,
     },
 };
+use party_postgres::discovery::SqlxPublicPartyLocationReaderFactory;
 use platform_postgres::SqlxUnitOfWork;
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -31,6 +33,8 @@ impl PublicListingSources {
             get_by_slug: Arc::new(GetPublicListingSourceBySlugHandler::new(
                 unit_of_work,
                 SqlxPublicListingSourceDetailsReaderFactory::new(),
+                SqlxLocationDefaultReaderFactory,
+                SqlxPublicPartyLocationReaderFactory,
             )),
         }
     }

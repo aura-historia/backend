@@ -6,6 +6,7 @@ use geo::{
 use geo_service::resolution::{
     ResolutionReader, ResolutionSubject, ResolutionView, RetentionPurpose,
 };
+use party_core::party_location_id::PartyLocationId;
 use party_service::discovery::*;
 use platform_postgres::SqlxTransaction;
 use sqlx::{FromRow, Postgres, QueryBuilder};
@@ -27,6 +28,19 @@ impl PartyLocationDiscoveryReaderFactory<SqlxTransaction>
         }
     }
 }
+/// Reads one location with discovery's public eligibility and decoding.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SqlxPublicPartyLocationReaderFactory;
+impl PublicPartyLocationReaderFactory<SqlxTransaction> for SqlxPublicPartyLocationReaderFactory {
+    fn in_transaction<'tx>(
+        &'tx self,
+        tx: &'tx mut SqlxTransaction,
+    ) -> impl PublicPartyLocationReader + 'tx {
+        Reader {
+            connection: tx.connection(),
+        }
+    }
+}
 fn invalid(e: impl std::error::Error + Send + Sync + 'static) -> DiscoverPartyLocationsError {
     DiscoverPartyLocationsError::InvalidState(box_error(e))
 }
@@ -41,7 +55,7 @@ fn corrupt() -> DiscoverPartyLocationsError {
 const SELECT: &str = r#"
 WITH candidates AS (
  SELECT l.party_location_id, l.party_id, p.name AS party_name,
- partnership.partnership_id IS NOT NULL AS party_partner, l.label,
+ partnership.partnership_id IS NOT NULL AS party_partner, l.roles,
  l.geography, l.position, l.revision, l.input_revision,
  CASE WHEN b.guard=l.revision AND b.input_revision=l.input_revision
  AND NOT r.erased
@@ -76,7 +90,7 @@ struct Row {
     party_id: uuid::Uuid,
     party_name: String,
     party_partner: bool,
-    label: String,
+    roles: Vec<String>,
     geography: Option<serde_json::Value>,
     position: Option<serde_json::Value>,
     revision: i64,
@@ -106,8 +120,19 @@ fn select(origin: Option<geo::GeoPoint>) -> QueryBuilder<Postgres> {
     } else {
         builder.push("NULL::double precision");
     }
-    builder.push(" AS distance_km FROM points) SELECT party_location_id, party_id, party_name, party_partner, label, geography, position, revision, input_revision, country, subdivision, effective_position, distance_km FROM distances WHERE TRUE");
+    builder.push(" AS distance_km FROM points) SELECT party_location_id, party_id, party_name, party_partner, roles, geography, position, revision, input_revision, country, subdivision, effective_position, distance_km FROM distances WHERE TRUE");
     builder
+}
+
+/// Unresolved/empty locations have no public geography and cannot appear as matches.
+fn push_public_geography(
+    builder: &mut QueryBuilder<Postgres>,
+    release: geo::reference::ReferenceRelease,
+) {
+    builder
+        .push(" AND reference_release=")
+        .push_bind(release.as_str())
+        .push(" AND (country IS NOT NULL OR subdivision IS NOT NULL OR effective_position IS NOT NULL)");
 }
 
 /// A decoded public location with the undisplayed distance its cursor continues from.
@@ -184,9 +209,10 @@ fn decode_row(
         })
         .transpose()?;
     let submitted_position = decode_position(row.position)?;
-    let resolved = resolution
+    let candidate = resolution
         .filter(|r| r.guard as i64 == row.revision && r.input_revision as i64 == row.input_revision)
-        .and_then(|r| r.accepted_geography());
+        .and_then(|r| r.accepted_candidate());
+    let resolved = candidate.map(|c| &c.geography);
     let country = submitted.as_ref().and_then(|d| d.country()).or_else(|| {
         resolved
             .and_then(|r| r.description())
@@ -205,11 +231,10 @@ fn decode_row(
         .map_err(invalid)?;
     let party_name =
         party_core::party_name::PartyName::try_from(row.party_name.clone()).map_err(invalid)?;
-    let label =
-        party_core::party_location::PartyLocationLabel::new(row.label.clone()).map_err(invalid)?;
-    if party_name.as_ref() != row.party_name || label.as_str() != row.label {
+    if party_name.as_ref() != row.party_name {
         return Err(corrupt());
     }
+    let roles = crate::locations::decode_roles(row.roles).ok_or_else(corrupt)?;
     let sql_position = decode_position(row.effective_position)?;
     if country.map(|c| c.alpha2()) != row.country.as_deref()
         || subdivision.map(|s| s.as_str()) != row.subdivision.as_deref()
@@ -227,7 +252,7 @@ fn decode_row(
             party_name: row.party_name,
             party_partner: row.party_partner,
             location_id: row.party_location_id.try_into().map_err(invalid)?,
-            label: row.label,
+            roles,
             country,
             subdivision,
             position,
@@ -238,6 +263,12 @@ fn decode_row(
             } else {
                 "CALLER_ASSERTED"
             },
+            attribution: candidate
+                .filter(|_| derived)
+                .map(|c| PublicLocationAttribution {
+                    provider: c.provider.clone(),
+                    attribution_url: c.attribution_url.clone(),
+                }),
             distance_km: row
                 .distance_km
                 .zip(position)
@@ -255,11 +286,7 @@ impl PartyLocationDiscoveryReader for Reader<'_> {
     ) -> Result<DiscoverPartyLocationsResult, DiscoverPartyLocationsError> {
         let q = &request.geography;
         let mut builder = select(q.origin());
-        builder
-            .push(" AND reference_release=")
-            .push_bind(q.reference_release().as_str());
-        // Unresolved/empty locations cannot appear as geographic matches.
-        builder.push(" AND (country IS NOT NULL OR subdivision IS NOT NULL OR effective_position IS NOT NULL)");
+        push_public_geography(&mut builder, q.reference_release());
         if !q.countries().is_empty() {
             builder
                 .push(" AND country=ANY(")
@@ -353,5 +380,29 @@ impl PartyLocationDiscoveryReader for Reader<'_> {
             },
             total: None,
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl PublicPartyLocationReader for Reader<'_> {
+    async fn find(
+        &mut self,
+        location_id: PartyLocationId,
+    ) -> Result<Option<PublicPartyLocation>, DiscoverPartyLocationsError> {
+        let release = geo::reference::ReferenceRelease::CURRENT;
+        let mut builder = select(None);
+        push_public_geography(&mut builder, release);
+        builder
+            .push(" AND party_location_id=")
+            .push_bind(location_id.into_uuid());
+        let rows = self.fetch(builder).await?;
+        if rows.len() > 1 {
+            return Err(corrupt());
+        }
+        Ok(self
+            .decode(rows, release)
+            .await?
+            .pop()
+            .map(|decoded| decoded.location))
     }
 }

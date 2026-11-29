@@ -4925,6 +4925,7 @@ dependencies = [
  "openssl",
  "partnership-core",
  "party-core",
+ "party-service",
  "platform-postgres",
  "serde",
  "serde_json",

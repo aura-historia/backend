@@ -2,6 +2,12 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-11-29 — Public location roles and the provider's location on its profile (#3186)
+
+- **Breaking:** items of `GET /v1/party-locations` (`discoverPartyLocations`) no longer carry the free-text `label`. They carry a required `roles` array instead, with the site's structured business use (`BUSINESS_PREMISES`, `WAREHOUSE`, `REGISTERED_ADDRESS`, `CORRESPONDENCE`; possibly empty).
+- **Additive:** those items also carry an optional `attribution` (`provider`, `attributionUrl`) whenever any returned country, subdivision or point is derived from geocoding provider evidence. Display it next to that geography.
+- **Additive:** `GET /v1/listing-sources/by-slug/{listingSourceSlugId}` (`getPublicListingSourceBySlug`, and the MCP tool of the same name) returns the new `PublicListingSourceProfileData`: the unchanged source card plus an optional `location` taken from the source's location default. It has `country`, `subdivision`, `roles` and `attribution`, and `point` with `precision` only when the site's roles include `BUSINESS_PREMISES` and the point has `PREMISES` precision. It never has address text. `location` is omitted when the source has no default, the selected site is retired or the site has no public geography. Caching and errors are unchanged.
+
 ## 2026-11-29 — Admin ListingSource and ProductListing overviews (#3181)
 
 - **New endpoint:** `GET /v1/admin/listing-sources/overview` (`getAdminListingSourceOverview`, tag `Administration`) returns `sources`, which is **live and exact**: the total, by type, by country (with `withoutCountry`) and by platform technology (with `withoutPlatformTechnology`). It also returns `listingStatistics`, which comes from a **stored calculation, exact as of its `asOf`**, recalculated about every six hours. That calculation gives, overall and by source type:

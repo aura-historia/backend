@@ -2,7 +2,7 @@ use crate::auth::{OptionalAuthExtractor, request_metadata};
 use crate::error::{
     ApiError, BAD_PATH_PARAMETER_VALUE, BAD_QUERY_PARAMETER_VALUE, LISTING_SOURCE_INTERNAL_ERROR,
 };
-use crate::listing_sources::types::PublicListingSourceData;
+use crate::listing_sources::types::PublicListingSourceProfileData;
 use crate::state::ListingSourcesState;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, header};
@@ -95,7 +95,7 @@ pub async fn get_listing_source_by_slug(
                     "completed bounded public ListingSource read"
                 );
                 crate::transport::cache::anonymous_shared_success(
-                    axum::Json(PublicListingSourceData::from(result)).into_response(),
+                    axum::Json(PublicListingSourceProfileData::from(result)).into_response(),
                     &headers,
                     matches!(&principal, crate::auth::TransportPrincipal::Anonymous),
                     300,

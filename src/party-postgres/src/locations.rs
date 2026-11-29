@@ -133,15 +133,16 @@ fn label(value: String) -> Result<PartyLocationLabel, PartyLocationError> {
     Ok(label)
 }
 fn roles(values: Vec<String>) -> Result<BTreeSet<PartyLocationRole>, PartyLocationError> {
+    decode_roles(values).ok_or_else(corrupt)
+}
+/// Persisted roles are a duplicate-free set of known codes; anything else is corrupt.
+pub(crate) fn decode_roles(values: Vec<String>) -> Option<BTreeSet<PartyLocationRole>> {
     let count = values.len();
     let set = values
         .into_iter()
-        .map(|v| PartyLocationRole::from_code(&v).ok_or_else(corrupt))
-        .collect::<Result<BTreeSet<_>, _>>()?;
-    if count != set.len() {
-        return Err(corrupt());
-    }
-    Ok(set)
+        .map(|v| PartyLocationRole::from_code(&v))
+        .collect::<Option<BTreeSet<_>>>()?;
+    (count == set.len()).then_some(set)
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -77,7 +77,7 @@ mod tests {
                     party_id: party_core::party_id::PartyId::new(),
                     party_name: "Munich business".to_owned(),
                     location_id: party_core::party_location_id::PartyLocationId::new(),
-                    label: "Gallery".to_owned(),
+                    roles: [party_core::party_location::PartyLocationRole::BusinessPremises].into(),
                     country: Some(geo::CountryCode::DEU),
                     subdivision: Some(geo::SubdivisionCode::new("DE-BY").unwrap()),
                     position: Some(
@@ -89,6 +89,10 @@ mod tests {
                         .unwrap(),
                     ),
                     basis: "ACCEPTED_DERIVED",
+                    attribution: Some(party_service::discovery::PublicLocationAttribution {
+                        provider: "Provider".to_owned(),
+                        attribution_url: "https://example.test/attribution".to_owned(),
+                    }),
                     distance_km: None,
                     party_partner: false,
                 }],
@@ -128,15 +132,16 @@ mod tests {
         fields.sort_unstable();
         assert_eq!(
             vec![
+                "attribution",
                 "basis",
                 "country",
-                "label",
                 "locationId",
                 "partyId",
                 "partyName",
                 "partyPartner",
                 "point",
                 "precision",
+                "roles",
                 "subdivision"
             ],
             fields

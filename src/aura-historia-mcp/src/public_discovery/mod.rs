@@ -453,8 +453,8 @@ mod tests {
                     GetPublicListingSourceBySlugResult, GetPublicListingSourceBySlugUseCase,
                 },
                 public_listing_source::{
-                    PublicListingSourceOperatorSummary, PublicListingSourceSummary,
-                    PublicListingSourceWebsite,
+                    PublicListingSourceOperatorSummary, PublicListingSourceProfile,
+                    PublicListingSourceSummary, PublicListingSourceWebsite,
                 },
                 search_public_listing_sources::{
                     PublicListingSourceSearchPage, PublicListingSourceSearchPosition,
@@ -563,9 +563,12 @@ mod tests {
                         source: static_error("private provider detail"),
                     }),
                     Outcome::Missing => Err(GetPublicListingSourceBySlugError::NotFound),
-                    Outcome::Success => Ok(PublicListingSourceSummary {
-                        listing_source_slug_id: request.slug_id,
-                        ..source()
+                    Outcome::Success => Ok(PublicListingSourceProfile {
+                        source: PublicListingSourceSummary {
+                            listing_source_slug_id: request.slug_id,
+                            ..source()
+                        },
+                        location: None,
                     }),
                 }
             }

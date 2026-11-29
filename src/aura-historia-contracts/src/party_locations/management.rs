@@ -53,7 +53,7 @@ fn revision_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({"type":"integer","minimum":1,"maximum":u64::MAX})
 }
 
-fn roles_schema(_: &mut SchemaGenerator) -> Schema {
+pub(crate) fn roles_schema(_: &mut SchemaGenerator) -> Schema {
     let roles = [
         PartyLocationRole::BusinessPremises,
         PartyLocationRole::Warehouse,
