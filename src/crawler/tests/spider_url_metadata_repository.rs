@@ -1465,14 +1465,14 @@ async fn should_keep_a_url_ruled_an_empty_document_other_until_the_verdict_expir
 
     assert_eq!(
         candidates
-            .rule_empty_document(&listing_source_id, &legacy)
+            .rule_no_product_page(&listing_source_id, &legacy)
             .await
             .unwrap(),
         CrawlerUrlWriteOutcome::Applied
     );
     assert_eq!(
         candidates
-            .rule_empty_document(&listing_source_id, &captured)
+            .rule_no_product_page(&listing_source_id, &captured)
             .await
             .unwrap(),
         CrawlerUrlWriteOutcome::NoopStale
@@ -1482,7 +1482,7 @@ async fn should_keep_a_url_ruled_an_empty_document_other_until_the_verdict_expir
     assert_eq!(stored_class(&pool, &captured).await, "product");
 
     sqlx::query(
-        "UPDATE listing_source_urls SET empty_document_until = NOW() - INTERVAL '1 second' \
+        "UPDATE listing_source_urls SET no_product_until = NOW() - INTERVAL '1 second' \
          WHERE url = $1",
     )
     .bind(legacy.as_str())

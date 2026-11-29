@@ -33,7 +33,7 @@ fn candidates_classifying_other(url: &Url) -> MockScraperCandidateService {
     let mut candidates = MockScraperCandidateService::new();
     let expected_url = url.clone();
     candidates
-        .expect_rule_empty_document()
+        .expect_rule_no_product_page()
         .once()
         .withf(move |_, received_url| received_url == &expected_url)
         .returning(|_, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));

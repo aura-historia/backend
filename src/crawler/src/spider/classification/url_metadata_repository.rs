@@ -181,7 +181,7 @@ impl UrlMetadataRepositoryImpl {
         .await?;
         // An operator's rejection outranks the URL pattern: the page stays `other` instead of
         // being scraped again only to be classified `other` by the rejection check. So does the
-        // scraper's standing verdict that a never-captured URL answers an empty document, which
+        // scraper's standing verdict that a never-captured URL answers a page with no product, which
         // the upsert keeps.
         let rejected = RejectedPages::load(&mut *transaction, listing_source_id)
             .await
@@ -229,7 +229,7 @@ impl UrlMetadataRepositoryImpl {
                  url_class = CASE \
                      WHEN listing_source_urls.crawler_disposition <> 'ACTIVE' \
                          THEN listing_source_urls.url_class \
-                     WHEN listing_source_urls.empty_document_until > NOW() THEN 'other' \
+                     WHEN listing_source_urls.no_product_until > NOW() THEN 'other' \
                      ELSE EXCLUDED.url_class \
                  END, \
                  updated = CASE \
