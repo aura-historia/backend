@@ -272,6 +272,8 @@ pub(crate) struct FetchedPage<'a> {
     /// The identity the requested URL's listing was captured under, `None` before its first
     /// capture.
     pub(crate) captured_identity: Option<&'a str>,
+    /// The ListingSource's live product URL pattern, `None` for a scrape without one.
+    pub(crate) product_url_pattern: Option<&'a ProductUrlPattern>,
 }
 
 impl<'a> FetchedPage<'a> {
@@ -648,21 +650,21 @@ impl ScraperServiceImpl {
             html: &page.html,
             expected_last_captured_raw_input_sha256,
             captured_identity: request.last_source_listing_id.as_deref(),
+            product_url_pattern: request.product_url_pattern.as_ref(),
         };
         // Obtain the effective schema set before the fast path: the page hash is what that set
         // extracts from the page, and the fingerprint forces extraction whenever the set changes.
         // Obtained schemas are known only after awaits, so they are extracted from a second parse.
         let extracted = match cached_extraction {
             Some(extracted) => extracted,
-            None => ExtractedSchemaSet::parse_and_extract(
-                self.obtain_schemas(
-                    fetched_page,
-                    request.product_url_pattern.as_ref(),
-                    request.mode,
+            None => {
+                self.keep_non_product_page_out_of_authoring(fetched_page)
+                    .await?;
+                ExtractedSchemaSet::parse_and_extract(
+                    self.obtain_schemas(fetched_page, request.mode).await?,
+                    &page.html,
                 )
-                .await?,
-                &page.html,
-            ),
+            }
         };
         let stored = PageFingerprints::of(&extracted)?;
 
@@ -739,7 +741,8 @@ impl ScraperServiceImpl {
     /// Selects the best-ranked plausible cached schema for the page in `page` from what `extracted`
     /// extracted, or authors a fresh one when none applies. Returns the extracted schema set the
     /// selection used with the selection. A page a redirect took outside the product URL pattern
-    /// that every cached schema fails on is a removed listing.
+    /// that every cached schema fails on is a removed listing, and an empty document authors
+    /// nothing.
     ///
     /// Scraping continues while a product-schema review is pending, so its approval can replace the
     /// live schemas after `schemas` was read. A page that failed the stale list is therefore
@@ -771,6 +774,7 @@ impl ScraperServiceImpl {
                 }
                 return Err(redirect_to_non_product_page(page));
             }
+            self.keep_non_product_page_out_of_authoring(page).await?;
             let ctx = page.with_existing_schemas(extracted.product_schemas());
             self.wait_instead_of_authoring(&ctx).await?;
             if let Some(live) = self

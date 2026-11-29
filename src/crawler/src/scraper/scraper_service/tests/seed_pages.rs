@@ -224,12 +224,12 @@ async fn should_propagate_circuit_failure_from_extra_schema_seed_fetch() {
     ));
 }
 
-#[tokio::test]
-async fn should_skip_schema_seed_page_when_redirected_url_does_not_match_product_pattern() {
+/// Asserts that a sampled seed page the shop answers with `seed_html` at `seed_final_url` is left
+/// out of schema generation, which then sees the primary page alone.
+async fn assert_seed_page_is_skipped(seed_html: String, seed_final_url: Url) {
     let id = listing_source_id();
     let url = product_url();
     let sample_seed_url = Url::parse("https://example.com/products/seed").unwrap();
-    let redirected_category_url = Url::parse("https://example.com/collections/chairs").unwrap();
     let expected_primary_url = url.clone();
 
     let mut fetcher = MockHtmlFetcher::new();
@@ -239,12 +239,13 @@ async fn should_skip_schema_seed_page_when_redirected_url_does_not_match_product
         .returning(move |requested_url| {
             let requested_url = requested_url.clone();
             let expected_primary_url = expected_primary_url.clone();
-            let redirected_category_url = redirected_category_url.clone();
+            let seed_final_url = seed_final_url.clone();
+            let seed_html = seed_html.clone();
             Box::pin(async move {
                 if requested_url == expected_primary_url {
                     Ok(fetch_result(sample_html()))
                 } else {
-                    Ok(fetch_result_for(sample_html(), redirected_category_url))
+                    Ok(fetch_result_for(seed_html, seed_final_url))
                 }
             })
         });
@@ -305,6 +306,25 @@ async fn should_skip_schema_seed_page_when_redirected_url_does_not_match_product
     .unwrap()
     .unwrap();
     assert_eq!(result.source_listing_id, "SKU-42");
+}
+
+#[tokio::test]
+async fn should_skip_schema_seed_page_when_redirected_url_does_not_match_product_pattern() {
+    assert_seed_page_is_skipped(
+        sample_html(),
+        Url::parse("https://example.com/collections/chairs").unwrap(),
+    )
+    .await;
+}
+
+/// A deleted product's empty answer is no template of the shop's product pages.
+#[tokio::test]
+async fn should_skip_schema_seed_page_that_is_an_empty_document() {
+    assert_seed_page_is_skipped(
+        "<script>alert('Not found');parent.location.href='/';</script>".to_owned(),
+        Url::parse("https://example.com/products/seed").unwrap(),
+    )
+    .await;
 }
 
 #[tokio::test]

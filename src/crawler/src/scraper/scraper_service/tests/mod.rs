@@ -2,6 +2,7 @@ use listing_source_core::ListingSourceId;
 mod bookkeeping;
 mod budget;
 mod cached_schema_selection;
+mod empty_document;
 mod fresh_schema_generation;
 mod happy_path;
 mod hash_skip;
@@ -13,6 +14,7 @@ mod removed_page;
 mod richest_schema_selection;
 mod schema_fallback;
 mod seed_pages;
+mod stale_url_class;
 mod transport_failure;
 
 // ---------------------------------------------------------------------------

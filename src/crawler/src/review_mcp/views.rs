@@ -393,6 +393,18 @@ pub struct SourceLabelled {
     pub labelled_at: String,
 }
 
+/// The URL-pattern review a proposal opened to narrow the live pattern of the review's
+/// ListingSource, which the reviewer decides.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct UrlPatternExclusionProposed {
+    pub review_id: String,
+    pub url_pattern_review_id: String,
+    /// The exclusion the URL-pattern review's candidate holds: the live one, if any, and yours.
+    pub exclude: String,
+    /// The review pages the narrowed pattern no longer takes.
+    pub excluded_review_pages: Vec<String>,
+}
+
 /// The most characters of a page's projection the qualifier reads in one answer.
 const MAX_SOURCE_PAGE_CHARS: usize = 12_000;
 

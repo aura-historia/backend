@@ -3871,6 +3871,7 @@ async fn should_store_a_rejected_page_as_other_when_a_crawl_finds_it_again() {
         .upsert_links_batch(
             &listing_source_id,
             &discovered(&urls, &[UrlClass::ProductListing; 2]),
+            None,
         )
         .await
         .unwrap();
@@ -3920,6 +3921,7 @@ async fn should_store_a_page_as_fetched_when_a_rejection_covers_it_or_its_canoni
                     canonical: Some(page("/products/2")),
                 },
             ],
+            None,
         )
         .await
         .unwrap();
@@ -3958,6 +3960,7 @@ async fn should_keep_a_rejected_page_other_when_url_pattern_is_approved() {
         .upsert_links_batch(
             &listing_source_id,
             &discovered(&urls, &[UrlClass::Other; 2]),
+            None,
         )
         .await
         .unwrap();
@@ -4128,6 +4131,7 @@ async fn should_classify_stored_urls_and_release_waiting_crawl_when_url_pattern_
         .upsert_links_batch(
             &listing_source_id,
             &discovered(&urls, &[UrlClass::Other; 4]),
+            None,
         )
         .await
         .unwrap();
@@ -4233,6 +4237,10 @@ async fn should_store_the_exclusion_and_reclassify_the_urls_it_takes_when_a_url_
         .upsert_links_batch(
             &listing_source_id,
             &discovered(&urls, &[UrlClass::ProductListing; 2]),
+            Some(
+                &ProductUrlPattern::parse_matching("/item/", UrlPatternMatching::FullUrlSearch)
+                    .unwrap(),
+            ),
         )
         .await
         .unwrap();
@@ -4316,6 +4324,7 @@ async fn should_classify_the_sample_and_stored_urls_by_the_pattern_alone_in_agen
         .upsert_links_batch(
             &listing_source_id,
             &discovered(&urls, &[UrlClass::Other; 3]),
+            None,
         )
         .await
         .unwrap();

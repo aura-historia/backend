@@ -3,13 +3,18 @@ use crate::scraper::css_selector::product_schema::{
     ListingSourceProductSchema, ProductCssSelectorSchema,
 };
 use crate::scraper::plausibility::PlausibilityFindings;
-use crate::scraper::scraper_service::domain::errors::ScraperError;
+use crate::scraper::scraper_service::domain::errors::{
+    RemovalEvidence, RemovalEvidenceKind, ScraperError,
+};
 use crate::scraper::scraper_service::extraction::schema_review_gate::{
     GeneratedSchemaReviewOutcome, GenerationPages,
 };
 use crate::scraper::scraper_service::image_validation::filter_valid_image_urls;
 use crate::scraper::scraper_service::pipeline::cached_schema_selection::SelectedSchemaCandidate;
+use crate::scraper::scraper_service::pipeline::empty_document::{EmptyDocument, empty_document};
+use crate::scraper::scraper_service::pipeline::scrape_product::FetchedPage;
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
+use crate::spider::utils::url::CrawledUrl;
 use listing_source_core::ListingSourceId;
 use serde_json::json;
 use std::collections::HashMap;
@@ -56,6 +61,76 @@ impl ScraperServiceImpl {
                 review_id,
             }),
             None => Ok(()),
+        }
+    }
+
+    /// Keeps a page that is no product page out of schema authoring, so it opens, joins and waits
+    /// on no product-schema review and costs no LLM call.
+    ///
+    /// - A URL whose listing was never captured and that the live product URL pattern no longer
+    ///   takes is classified as other and fails as no product page: its stored class predates the
+    ///   pattern, such as one a crawl that began under an earlier pattern stored after a narrowing
+    ///   was approved.
+    /// - An [empty document](empty_document) of a URL whose listing was never captured is
+    ///   classified the same way.
+    /// - A captured listing whose page only navigates to the homepage is removed, as a redirect to
+    ///   the homepage removes it (`RedirectToHomepage`). One whose page is blank is never withdrawn
+    ///   on it, since a shop's passing fault answers one too, and fails as
+    ///   [`ScraperError::EmptyDocument`], so the listing stays and the page is scraped again at
+    ///   its interval.
+    ///
+    /// A captured listing the live pattern no longer takes goes on to authoring: its class is
+    /// left to the crawl and to approvals, which never drop a captured listing on their own.
+    /// `Ok` for any other page.
+    pub(crate) async fn keep_non_product_page_out_of_authoring(
+        &self,
+        page: FetchedPage<'_>,
+    ) -> Result<(), ScraperError> {
+        let captured = page.captured_identity.is_some()
+            || page.expected_last_captured_raw_input_sha256.is_some();
+        if !captured
+            && let Some(pattern) = page.product_url_pattern
+            && !CrawledUrl::new(page.requested_url.clone()).matches_pattern(pattern)
+        {
+            return Err(self
+                .not_product_page(
+                    page,
+                    "the live URL pattern no longer takes the URL, stored as a product URL under an earlier one",
+                )
+                .await);
+        }
+        let Some(empty) = empty_document(page.html) else {
+            return Ok(());
+        };
+        if !captured {
+            return Err(self
+                .not_product_page(
+                    page,
+                    "the page is an empty document: no title, text or other content",
+                )
+                .await);
+        }
+        Err(match empty {
+            EmptyDocument::Blank => ScraperError::EmptyDocument {
+                url: page.requested_url.clone(),
+            },
+            EmptyDocument::NavigatesToHomepage => homepage_navigation_removal(page),
+        })
+    }
+
+    /// Classifies the URL `page` requested as other and answers its scrape's failure as no product
+    /// page for `details`. The requested row, not a redirect target's, as for a rejected page, so
+    /// the requested URL is not fetched again every pass.
+    async fn not_product_page(&self, page: FetchedPage<'_>, details: &str) -> ScraperError {
+        self.mark_url_other_best_effort(
+            page.listing_source_id,
+            page.requested_url,
+            page.expected_last_captured_raw_input_sha256,
+        )
+        .await;
+        ScraperError::NotProductPage {
+            url: page.requested_url.clone(),
+            details: details.to_owned(),
         }
     }
 
@@ -166,6 +241,26 @@ impl ScraperServiceImpl {
             }
         }
     }
+}
+
+/// The removal of a captured listing whose page only navigates to the shop's homepage: the
+/// evidence of a redirect to the homepage, which the page's script performs instead of the shop's
+/// server (`docs/crawler/networking.md#redirect-removal-evidence`).
+fn homepage_navigation_removal(page: FetchedPage<'_>) -> ScraperError {
+    let homepage = page.url.join("/").unwrap_or_else(|_| page.url.clone());
+    ScraperError::product_listing_removed(
+        page.requested_url.clone(),
+        format!(
+            "the page's only script navigates to the homepage, as a redirect to it answers a removed product: original={}, homepage={homepage}",
+            page.requested_url
+        ),
+        RemovalEvidence::page(
+            RemovalEvidenceKind::RedirectToHomepage,
+            homepage,
+            Some(page.status),
+        ),
+        Vec::new(),
+    )
 }
 
 /// The page whose cached schemas were exhausted, as review evidence.

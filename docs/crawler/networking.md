@@ -132,7 +132,7 @@ A shop may serve one product under spellings no canonical rule collapses, such a
 
 A product URL that redirects is judged by where it leads, but a redirect withdraws its listing only with evidence that the page is gone. That the target lies outside the ListingSource's product URL pattern is not enough: the pattern is learned from the URLs the spider stored, and shops also redirect live pages, for example to a copy under a language or country segment chosen from the [request headers](#request-headers) or the visitor's country, as Butchoff redirects `/artworkdetail/…` to `/en-us/artworkdetail/…`. A redirect on the URL's own host, bare or `www.`, is removal evidence when it leads to:
 
-- the shop's homepage, with or without a language segment (`/`, `/en-us/`);
+- the shop's homepage, with or without a language segment (`/`, `/en-us/`), also when a captured listing's page is an [empty document](extraction-and-review.md#empty-documents) whose only script sends the browser there instead of the shop's server (`RedirectToHomepage`, with the homepage as target);
 - a page the crawler stores as no product page of the ListingSource ([duplicate targets](#duplicate-targets));
 - a page outside the product URL pattern on which every cached schema of the ListingSource fails, judged once more against the live schemas in case an approval changed them during the scrape;
 - a page a [removed-page template](extraction-and-review.md#removed-page-templates) matches, as for any fetched page;

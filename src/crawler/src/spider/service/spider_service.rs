@@ -12,7 +12,7 @@ use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use crate::spider::classification::url_classifier::UrlClassifier;
 use crate::spider::classification::url_metadata::UrlClass;
 use crate::spider::classification::url_metadata_repository::{
-    DiscoveredUrl, SpiderUrlRecord, UrlMetadataRepository,
+    DiscoveredUrl, SpiderUrlRecord, UrlMetadataRepository, UrlMetadataRepositoryError,
 };
 use crate::spider::classification::url_pattern_service::{
     UrlPatternService, UrlPatternServiceError,
@@ -96,6 +96,11 @@ pub const REVIEW_SAMPLE_URLS: usize = 200;
 /// How many of a ListingSource's captured product pages a crawl whose stored pattern matched none
 /// of its pages checks the pattern against before it reclassifies.
 const MAX_CAPTURED_PRODUCT_URLS: usize = 100;
+
+/// How often one batch of a crawl adopts a live pattern that changed while it was stored before
+/// the crawl fails: each adoption follows a decision stored in the meantime, so more than one
+/// means the pattern keeps changing under the crawl.
+const MAX_PATTERN_ADOPTIONS: usize = 2;
 
 #[derive(Debug, Clone)]
 pub struct SpiderServiceConfig {
@@ -447,7 +452,7 @@ impl SpiderServiceImpl {
         let started = Instant::now();
         let stored = self
             .url_metadata_repository
-            .upsert_links_batch(listing_source_id, &links)
+            .upsert_links_batch(listing_source_id, &links, pattern.as_pattern())
             .await;
         *store_wait += started.elapsed();
         stored.map_err(|error| SpiderServiceError::UrlMetadata(Box::new(error)))
@@ -480,30 +485,77 @@ impl SpiderServiceImpl {
     /// Stores the buffered pages under the crawl's pattern, counts its product URLs among them
     /// and empties the buffer. A crawl that waits on a URL-pattern review keeps the pages it
     /// stored for the review's decision.
+    ///
+    /// The live pattern can change while the crawl runs, such as by the approval of a
+    /// URL-pattern review the crawl does not wait on. Storage then refuses the pages, and the
+    /// crawl [adopts](Self::adopt_live_pattern) the live pattern and stores them under it, so it
+    /// never undoes the classification the approval made.
     async fn store_buffered_pages(
         &self,
         state: &mut CrawlRunState,
         listing_source_id: &ListingSourceId,
     ) -> Result<(), SpiderServiceError> {
+        let mut adoptions = 0;
+        let stored = loop {
+            let stored = self
+                .persist_url_metadata_batch(
+                    listing_source_id,
+                    &state.page_buffer,
+                    &state.pattern,
+                    state.shop_platform,
+                    &mut state.url_store_wait,
+                )
+                .await;
+            match stored {
+                Err(SpiderServiceError::UrlMetadata(error))
+                    if adoptions < MAX_PATTERN_ADOPTIONS =>
+                {
+                    let UrlMetadataRepositoryError::PatternChangedDuringCrawl { live } = *error
+                    else {
+                        return Err(SpiderServiceError::UrlMetadata(error));
+                    };
+                    adoptions += 1;
+                    self.adopt_live_pattern(state, listing_source_id, live)
+                        .await?;
+                }
+                stored => break stored?,
+            }
+        };
         record_pattern_matches(
             &state.page_buffer,
             &state.pattern,
             &mut state.pattern_matched_pages,
         );
-        let stored = self
-            .persist_url_metadata_batch(
-                listing_source_id,
-                &state.page_buffer,
-                &state.pattern,
-                state.shop_platform,
-                &mut state.url_store_wait,
-            )
-            .await?;
         state.record_stored_products(&stored);
         match &mut state.url_pattern_review_wait {
             Some(wait) => wait.stored_pages.append(&mut state.page_buffer),
             None => state.page_buffer.clear(),
         }
+        Ok(())
+    }
+
+    /// Takes the ListingSource's `live` pattern, stored while the crawl ran, as the crawl's
+    /// pattern for the pages it stores from now on. A crawl that waits on a URL-pattern review
+    /// first ends the wait with the decision and stores the pages it stored while waiting again
+    /// under it ([`Self::classify_with_decision_made_while_waiting`]).
+    async fn adopt_live_pattern(
+        &self,
+        state: &mut CrawlRunState,
+        listing_source_id: &ListingSourceId,
+        live: Option<ProductUrlPattern>,
+    ) -> Result<(), SpiderServiceError> {
+        self.classify_with_decision_made_while_waiting(state, listing_source_id)
+            .await?;
+        info!(
+            crawl_pattern = state
+                .pattern
+                .as_pattern()
+                .map(ProductUrlPattern::include_source),
+            live_pattern = live.as_ref().map(ProductUrlPattern::include_source),
+            live_exclude = live.as_ref().and_then(ProductUrlPattern::exclude_source),
+            "URL pattern changed during the crawl; storing its further URLs under the live pattern"
+        );
+        state.pattern = live.map_or(ProductListingPattern::Unknown, ProductListingPattern::Known);
         Ok(())
     }
 
@@ -1637,8 +1689,8 @@ mod service_tests {
     ) {
         mock.expect_upsert_links_batch()
             .times(call_count)
-            .withf(move |listing_source_id, _| *listing_source_id == expected_listing_source_id)
-            .returning(|listing_source_id, links| {
+            .withf(move |listing_source_id, _, _| *listing_source_id == expected_listing_source_id)
+            .returning(|listing_source_id, links, _| {
                 let stored = stored_as_given(listing_source_id, links);
                 Box::pin(async move { Ok(stored) })
             });
@@ -2184,7 +2236,7 @@ mod service_tests {
         mock_url_repo
             .expect_upsert_links_batch()
             .times(1)
-            .returning(move |listing_source_id, links| {
+            .returning(move |listing_source_id, links, _| {
                 let stored = stored_as_given(listing_source_id, links);
                 Box::pin(async move {
                     tokio::time::sleep(store_delay).await;
@@ -2372,7 +2424,7 @@ mod service_tests {
         repository
             .expect_upsert_links_batch()
             .times(batches)
-            .returning(|listing_source_id, links| {
+            .returning(|listing_source_id, links, _| {
                 let stored = stored_as_given(listing_source_id, links);
                 Box::pin(async move { Ok(stored) })
             });
@@ -2857,6 +2909,86 @@ mod service_tests {
         (1..=25).map(|i| format!("/product/{i}")).collect()
     }
 
+    /// A crawl that began under `/product/` while an approval stored the pattern with an exclusion
+    /// stores its pages under the live pattern, so the URLs the exclusion takes stay `other`
+    /// instead of the crawl writing them back as products.
+    #[tokio::test]
+    async fn should_store_its_pages_under_the_live_pattern_when_it_changed_during_the_crawl() {
+        let mut mock_spider = MockSpider::new();
+        let mut mock_pattern_service = llm_pattern_service();
+        let mut mock_url_repo = MockUrlMetadataRepository::new();
+        let listing_source_id = ListingSourceId::new();
+        let crawl_root_url = "https://example.com";
+        let live = ProductUrlPattern::parse(r"/product/")
+            .and_then(|pattern| pattern.with_exclude(Some(r"/product/1[0-9]$")))
+            .unwrap();
+
+        setup_mock_crawl_with_diagnostics(
+            &mut mock_spider,
+            crawl_root_url,
+            product_pages_until_timeout(),
+            CrawlDiagnostics {
+                completion: CrawlCompletion::HardTimeoutTruncated,
+                ..CrawlDiagnostics::default()
+            },
+        );
+        mock_pattern_service.expect_load_pattern().returning(|_| {
+            Box::pin(async { Ok(Some(ProductUrlPattern::parse(r"/product/").unwrap())) })
+        });
+        mock_pattern_service.expect_mark_as_crawled().times(0);
+        let refused_live = live.clone();
+        mock_url_repo
+            .expect_upsert_links_batch()
+            .times(1)
+            .withf(|_, _, classified_under| {
+                classified_under.is_some_and(|pattern| pattern.exclude_source().is_none())
+            })
+            .returning(move |_, _, _| {
+                let live = Some(refused_live.clone());
+                Box::pin(async move {
+                    Err(UrlMetadataRepositoryError::PatternChangedDuringCrawl { live })
+                })
+            });
+        let expected_live = live.clone();
+        mock_url_repo
+            .expect_upsert_links_batch()
+            .times(1)
+            .withf(move |_, links, classified_under| {
+                classified_under.is_some_and(|pattern| pattern.same_regexes(&expected_live))
+                    && links.iter().all(|link| {
+                        let excluded = link.url.path().starts_with("/product/1")
+                            && link.url.path().len() == "/product/10".len();
+                        (link.url_class == UrlClass::Other) == excluded
+                    })
+            })
+            .returning(|listing_source_id, links, _| {
+                let stored = stored_as_given(listing_source_id, links);
+                Box::pin(async move { Ok(stored) })
+            });
+
+        let service = SpiderServiceImpl::new(
+            SpiderServiceConfig::default(),
+            Box::new(mock_spider),
+            Box::new(mock_pattern_service),
+            Arc::new(mock_url_repo),
+            no_frontier(),
+        );
+        let run_result = service
+            .run(
+                &listing_source_id,
+                crawl_root_url,
+                20,
+                CrawlPace::default(),
+                CrawlBudgetScale::STANDARD,
+                CrawlKind::Full,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(run_result.total_links, 25);
+        assert_eq!(run_result.product_urls_count, 15);
+    }
+
     #[tokio::test]
     async fn should_keep_urls_but_not_mark_crawled_when_crawl_hits_hard_timeout() {
         let mut mock_spider = MockSpider::new();
@@ -2888,8 +3020,8 @@ mod service_tests {
         mock_url_repo
             .expect_upsert_links_batch()
             .times(1)
-            .withf(|_, links| links.len() == 25)
-            .returning(|listing_source_id, links| {
+            .withf(|_, links, _| links.len() == 25)
+            .returning(|listing_source_id, links, _| {
                 let stored = stored_as_given(listing_source_id, links);
                 Box::pin(async move { Ok(stored) })
             });
@@ -2965,13 +3097,13 @@ mod service_tests {
         mock_url_repo
             .expect_upsert_links_batch()
             .times(1)
-            .withf(|_, links| {
+            .withf(|_, links, _| {
                 links.len() == 25
                     && links
                         .iter()
                         .all(|link| link.url_class != UrlClass::ProductListing)
             })
-            .returning(|listing_source_id, links| {
+            .returning(|listing_source_id, links, _| {
                 let stored = stored_as_given(listing_source_id, links);
                 Box::pin(async move { Ok(stored) })
             });
@@ -3036,8 +3168,8 @@ mod service_tests {
         mock_url_repo
             .expect_upsert_links_batch()
             .times(1)
-            .withf(|_, links| links.len() == 25)
-            .returning(|listing_source_id, links| {
+            .withf(|_, links, _| links.len() == 25)
+            .returning(|listing_source_id, links, _| {
                 let stored = stored_as_given(listing_source_id, links);
                 Box::pin(async move { Ok(stored) })
             });
@@ -3167,7 +3299,7 @@ mod service_tests {
         let recorded = Arc::clone(&stored);
         mock_url_repo
             .expect_upsert_links_batch()
-            .returning(move |listing_source_id, links| {
+            .returning(move |listing_source_id, links, _| {
                 recorded.lock().unwrap().push(
                     links
                         .iter()
@@ -3837,7 +3969,7 @@ mod service_tests {
         setup_mock_mark_as_crawled(&mut mock_pattern_service, crawl_root_url);
         mock_url_repo
             .expect_upsert_links_batch()
-            .returning(|listing_source_id, links| {
+            .returning(|listing_source_id, links, _| {
                 let stored = stored_as_given(listing_source_id, links);
                 Box::pin(async move { Ok(stored) })
             });
@@ -3961,7 +4093,7 @@ mod service_tests {
         let recorded = Arc::clone(&stored);
         mock_url_repo
             .expect_upsert_links_batch()
-            .returning(move |listing_source_id, links| {
+            .returning(move |listing_source_id, links, _| {
                 recorded.lock().unwrap().extend_from_slice(links);
                 let stored = stored_as_given(listing_source_id, links);
                 Box::pin(async move { Ok(stored) })
@@ -4038,7 +4170,7 @@ mod service_tests {
             .collect();
         mock_url_repo
             .expect_upsert_links_batch()
-            .returning(move |listing_source_id, links| {
+            .returning(move |listing_source_id, links, _| {
                 let mut stored = stored_as_given(listing_source_id, links);
                 for record in &mut stored {
                     if kept.iter().any(|path| path == record.url.path()) {
@@ -4337,7 +4469,7 @@ mod service_tests {
             mock_url_repo
                 .expect_upsert_links_batch()
                 .times(1)
-                .returning(|listing_source_id, links| {
+                .returning(|listing_source_id, links, _| {
                     let stored = stored_as_given(listing_source_id, links);
                     Box::pin(async move { Ok(stored) })
                 });
@@ -5017,7 +5149,7 @@ mod service_tests {
         let recorded = Arc::clone(&stored);
         mock_url_repo
             .expect_upsert_links_batch()
-            .returning(move |listing_source_id, links| {
+            .returning(move |listing_source_id, links, _| {
                 recorded.lock().unwrap().extend(
                     links
                         .iter()

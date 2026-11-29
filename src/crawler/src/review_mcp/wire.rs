@@ -100,6 +100,14 @@ pub(super) struct SourceLabelled {
     pub(super) labelled_at: String,
 }
 
+/// The answer of an accepted proposal to narrow the live URL pattern.
+#[derive(Debug, Deserialize)]
+pub(super) struct UrlPatternExclusionProposed {
+    pub(super) url_pattern_review_id: String,
+    pub(super) exclude: String,
+    pub(super) excluded_review_pages: Vec<String>,
+}
+
 /// The answer of an accepted candidate edit.
 #[derive(Debug, Deserialize)]
 pub(super) struct CandidateEdited {

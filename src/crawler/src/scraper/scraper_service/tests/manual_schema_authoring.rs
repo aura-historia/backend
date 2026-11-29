@@ -20,7 +20,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use test_api::IntegrationTestService as _;
 
-async fn insert_listing_source(pool: &PgPool) -> ListingSourceId {
+pub(super) async fn insert_listing_source(pool: &PgPool) -> ListingSourceId {
     let listing_source_id = ListingSourceId::new();
     sqlx::query(
         "INSERT INTO listing_sources \
@@ -44,7 +44,7 @@ fn fetcher_returning_sample_page() -> MockHtmlFetcher {
 }
 
 /// A schema service that serves `cached` and fails the test if anything asks it to generate.
-fn schema_service_without_generation(
+pub(super) fn schema_service_without_generation(
     cached: Option<ListingSourceProductSchema>,
 ) -> MockProductListingSchemaService {
     let mut schema_svc = MockProductListingSchemaService::new();
@@ -69,7 +69,7 @@ fn fetcher_returning_sample_page_at(url: &Url, times: usize) -> MockHtmlFetcher 
     fetcher
 }
 
-fn scraper_with_review_gate(
+pub(super) fn scraper_with_review_gate(
     fetcher: MockHtmlFetcher,
     schema_svc: MockProductListingSchemaService,
     review_repository: CrawlerReviewRepository,
@@ -100,7 +100,7 @@ fn manual_scraper(
     )
 }
 
-fn cached_schemas(
+pub(super) fn cached_schemas(
     listing_source_id: ListingSourceId,
     product_schemas: Vec<ProductCssSelectorSchema>,
 ) -> ListingSourceProductSchema {
@@ -113,7 +113,7 @@ fn cached_schemas(
 }
 
 /// A schema whose title selector no longer matches the sample page.
-fn stale_schema() -> ProductCssSelectorSchema {
+pub(super) fn stale_schema() -> ProductCssSelectorSchema {
     let mut schema = minimal_schema();
     schema.title.as_mut().unwrap().selector = CssSelector::from("h1.no-longer-present");
     schema
@@ -121,7 +121,7 @@ fn stale_schema() -> ProductCssSelectorSchema {
 
 /// Opens the pending product-schema review another page of the ListingSource triggered, with a
 /// cached schema matrix.
-async fn open_pending_schema_review(
+pub(super) async fn open_pending_schema_review(
     repository: &CrawlerReviewRepository,
     listing_source_id: &ListingSourceId,
 ) -> crate::CrawlerReviewId {
@@ -154,7 +154,7 @@ async fn candidate_version(
         .candidate_version
 }
 
-fn pending_review_id(
+pub(super) fn pending_review_id(
     result: Result<Option<ScrapedProduct>, ScraperError>,
 ) -> crate::CrawlerReviewId {
     match result {

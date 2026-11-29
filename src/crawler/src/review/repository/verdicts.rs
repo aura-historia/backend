@@ -27,8 +27,8 @@ use super::{
 use crate::CrawlerReviewId;
 use crate::review::agent_decisions::AgentDecisionPolicy;
 use crate::review::approval_guard::{
-    CurrentReview, FailedApprovalCheck, product_schema_approval_checks, redirect_probe_urls,
-    url_pattern_approval_checks,
+    CurrentReview, FailedApprovalCheck, captured_product_url_check, product_schema_approval_checks,
+    redirect_probe_urls, url_pattern_approval_checks,
 };
 use crate::review::model::*;
 use crate::review::page_coverage::{IncompleteCoverage, ReviewPageCoverage};
@@ -54,24 +54,55 @@ use time::OffsetDateTime;
 use tracing::debug;
 
 /// The approval-guard checks of the URL-pattern review `review_id`'s `candidate`, read from its
-/// stored sample and the sample redirects the console recorded.
+/// stored sample, the sample redirects the console recorded and the ListingSource's captured
+/// product URLs, which `url_classifier` classifies as approval would.
 async fn guarded_url_pattern_checks(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
     listing_source_id: &ListingSourceId,
     candidate: &UrlPatternReviewCandidate,
+    url_classifier: UrlClassifier,
 ) -> Result<Vec<FailedApprovalCheck>, ReviewRepositoryError> {
     let crawl_host = url_pattern_review_crawl_host(transaction, review_id).await?;
     let sample = fetch_sample_urls(&mut **transaction, review_id).await?;
     let probe_urls = redirect_probe_urls(candidate, &crawl_host, &sample);
     let redirects =
         fetch_sample_redirects(transaction, review_id, listing_source_id, &probe_urls).await?;
-    Ok(url_pattern_approval_checks(
-        candidate,
-        &crawl_host,
-        &sample,
-        &redirects,
-    ))
+    let captured = captured_product_urls(transaction, listing_source_id).await?;
+    Ok(
+        url_pattern_approval_checks(candidate, &crawl_host, &sample, &redirects)
+            .into_iter()
+            .chain(captured_product_url_check(
+                candidate,
+                &captured,
+                url_classifier,
+            ))
+            .collect(),
+    )
+}
+
+/// The ListingSource's active product URLs whose listings were captured, which approving a URL
+/// pattern classifies again, leaving out those a rejected manual review covers: approval keeps
+/// them `other` whatever the decision.
+pub(super) async fn captured_product_urls(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    listing_source_id: &ListingSourceId,
+) -> Result<Vec<String>, ReviewRepositoryError> {
+    let urls: Vec<String> = sqlx::query_scalar(
+        "SELECT url FROM listing_source_urls \
+         WHERE listing_source_id = $1 AND url_class = 'product' \
+           AND crawler_disposition = 'ACTIVE' \
+           AND last_captured_raw_input_sha256 IS NOT NULL \
+         ORDER BY url",
+    )
+    .bind(uuid::Uuid::from(*listing_source_id))
+    .fetch_all(&mut **transaction)
+    .await?;
+    let rejected = RejectedPages::load(&mut **transaction, listing_source_id).await?;
+    Ok(urls
+        .into_iter()
+        .filter(|url| !rejected.covers(url))
+        .collect())
 }
 
 /// An approval of a pending review as its approver sends it.
@@ -130,6 +161,7 @@ impl CrawlerReviewRepository {
                     review_id,
                     &review.listing_source_id,
                     &candidate,
+                    self.url_classifier,
                 )
                 .await
             }
@@ -200,6 +232,7 @@ impl CrawlerReviewRepository {
                             review_id,
                             &review.listing_source_id,
                             &candidate,
+                            self.url_classifier,
                         )
                         .await?,
                     )?;
