@@ -12,6 +12,7 @@ use crate::scraper::scraper_service::extraction::schema_review_gate::{
 use crate::scraper::scraper_service::image_validation::filter_valid_image_urls;
 use crate::scraper::scraper_service::pipeline::cached_schema_selection::SelectedSchemaCandidate;
 use crate::scraper::scraper_service::pipeline::empty_document::{EmptyDocument, empty_document};
+use crate::scraper::scraper_service::pipeline::placeholder_page::is_placeholder_page;
 use crate::scraper::scraper_service::pipeline::scrape_product::FetchedPage;
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
@@ -139,6 +140,37 @@ impl ScraperServiceImpl {
                 url: page.requested_url.clone(),
             },
             EmptyDocument::NavigatesToHomepage => homepage_navigation_removal(page),
+        })
+    }
+
+    /// Keeps a [placeholder page](is_placeholder_page) of the template the cached `schemas`
+    /// describe out of schema authoring, as an empty document is kept out: a never-captured URL is
+    /// classified other with an expiring verdict and the scrape fails as no product page; a
+    /// captured listing, whose page a shop may blank once the item is gone, is never withdrawn on
+    /// it and fails as [`ScraperError::PlaceholderPage`], so it stays and is scraped again at its
+    /// interval. `Ok` for any other page.
+    pub(crate) async fn keep_placeholder_page_out_of_authoring(
+        &self,
+        page: FetchedPage<'_>,
+        schemas: &[ProductCssSelectorSchema],
+    ) -> Result<(), ScraperError> {
+        let captured = page.captured_identity.is_some()
+            || page.expected_last_captured_raw_input_sha256.is_some();
+        if !is_placeholder_page(page.html, schemas) {
+            return Ok(());
+        }
+        if captured {
+            return Err(ScraperError::PlaceholderPage {
+                url: page.requested_url.clone(),
+            });
+        }
+        self.rule_no_product_page_best_effort(page.listing_source_id, page.requested_url)
+            .await;
+        Err(ScraperError::NotProductPage {
+            url: page.requested_url.clone(),
+            details: "the page is a placeholder of the product template: the title the cached \
+                      schemas read is empty and no price or product markup shows"
+                .to_owned(),
         })
     }
 
