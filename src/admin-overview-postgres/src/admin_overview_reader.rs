@@ -1,19 +1,19 @@
-mod product_listing_counts;
-
 use crate::row_mapping::{AdminOverviewRowMappingError, count};
+use crate::{
+    listing_source_ingestion_counts::read_listing_source_ingestion_counts,
+    product_listing_counts::read_product_listing_counts,
+};
 use admin_overview_service::{
     ports::{AdminOverviewReadError, AdminOverviewReader, AdminOverviewReaderFactory},
     use_cases::get_admin_overview::{
         AdminOverview, AdminOverviewContentNoticeStateCounts, AdminOverviewContentNotices,
-        AdminOverviewListingSourceMethodAssignmentCounts, AdminOverviewListingSources,
-        AdminOverviewPartnershipApplicationStateCounts, AdminOverviewPartnershipApplications,
-        AdminOverviewProductListings, AdminOverviewUserRoleCounts, AdminOverviewUserTierCounts,
-        AdminOverviewUsers,
+        AdminOverviewListingSources, AdminOverviewPartnershipApplicationStateCounts,
+        AdminOverviewPartnershipApplications, AdminOverviewProductListings,
+        AdminOverviewUserRoleCounts, AdminOverviewUserTierCounts, AdminOverviewUsers,
     },
 };
 use application::error::box_error;
 use platform_postgres::SqlxTransaction;
-use product_listing_counts::read_product_listing_counts;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SqlxAdminOverviewReaderFactory;
@@ -39,12 +39,6 @@ struct AdminOverviewRow {
     content_notices_total: i64,
     content_notices_submitted: i64,
     parties_total: i64,
-    listing_sources_total: i64,
-    listing_sources_without_ingestion_method: i64,
-    listing_source_web_crawl_assignments: i64,
-    listing_source_shopify_assignments: i64,
-    listing_source_woocommerce_assignments: i64,
-    listing_source_partner_api_assignments: i64,
     partnerships_total: i64,
 }
 
@@ -97,26 +91,6 @@ party_counts AS (
     SELECT COUNT(*)::bigint AS parties_total
     FROM parties
 ),
-listing_source_counts AS (
-    SELECT
-        COUNT(*)::bigint AS listing_sources_total,
-        COUNT(*) FILTER (
-            WHERE NOT EXISTS (
-                SELECT 1
-                FROM listing_source_ingestion_methods methods
-                WHERE methods.listing_source_id = sources.listing_source_id
-            )
-        )::bigint AS listing_sources_without_ingestion_method
-    FROM listing_sources sources
-),
-listing_source_method_counts AS (
-    SELECT
-        COUNT(*) FILTER (WHERE ingestion_method = 'WEB_CRAWL')::bigint AS listing_source_web_crawl_assignments,
-        COUNT(*) FILTER (WHERE ingestion_method = 'SHOPIFY')::bigint AS listing_source_shopify_assignments,
-        COUNT(*) FILTER (WHERE ingestion_method = 'WOOCOMMERCE')::bigint AS listing_source_woocommerce_assignments,
-        COUNT(*) FILTER (WHERE ingestion_method = 'PARTNER_API')::bigint AS listing_source_partner_api_assignments
-    FROM listing_source_ingestion_methods
-),
 partnership_counts AS (
     SELECT COUNT(*)::bigint AS partnerships_total
     FROM partnerships
@@ -126,8 +100,6 @@ FROM user_counts
 CROSS JOIN partnership_application_counts
 CROSS JOIN content_notice_counts
 CROSS JOIN party_counts
-CROSS JOIN listing_source_counts
-CROSS JOIN listing_source_method_counts
 CROSS JOIN partnership_counts
 "#;
 
@@ -141,19 +113,20 @@ impl AdminOverviewReader for SqlxAdminOverviewReader<'_> {
                 source: box_error(source),
             })?;
 
+        let listing_sources = read_listing_source_ingestion_counts(self.connection).await?;
         let product_listings = read_product_listing_counts(self.connection).await?;
 
-        row.into_overview(product_listings).map_err(|source| {
-            AdminOverviewReadError::InvalidReadModel {
+        row.into_overview(listing_sources, product_listings)
+            .map_err(|source| AdminOverviewReadError::InvalidReadModel {
                 source: box_error(source),
-            }
-        })
+            })
     }
 }
 
 impl AdminOverviewRow {
     fn into_overview(
         self,
+        listing_sources: AdminOverviewListingSources,
         product_listings: AdminOverviewProductListings,
     ) -> Result<AdminOverview, AdminOverviewRowMappingError> {
         Ok(AdminOverview {
@@ -204,31 +177,7 @@ impl AdminOverviewRow {
                 },
             },
             parties_total: count("parties_total", self.parties_total)?,
-            listing_sources: AdminOverviewListingSources {
-                total: count("listing_sources_total", self.listing_sources_total)?,
-                without_ingestion_method: count(
-                    "listing_sources_without_ingestion_method",
-                    self.listing_sources_without_ingestion_method,
-                )?,
-                method_assignments: AdminOverviewListingSourceMethodAssignmentCounts {
-                    web_crawl: count(
-                        "listing_source_web_crawl_assignments",
-                        self.listing_source_web_crawl_assignments,
-                    )?,
-                    shopify: count(
-                        "listing_source_shopify_assignments",
-                        self.listing_source_shopify_assignments,
-                    )?,
-                    woocommerce: count(
-                        "listing_source_woocommerce_assignments",
-                        self.listing_source_woocommerce_assignments,
-                    )?,
-                    partner_api: count(
-                        "listing_source_partner_api_assignments",
-                        self.listing_source_partner_api_assignments,
-                    )?,
-                },
-            },
+            listing_sources,
             partnerships_total: count("partnerships_total", self.partnerships_total)?,
             product_listings,
         })
@@ -256,12 +205,6 @@ mod tests {
             content_notices_total: 0,
             content_notices_submitted: 0,
             parties_total: 0,
-            listing_sources_total: 0,
-            listing_sources_without_ingestion_method: 0,
-            listing_source_web_crawl_assignments: 0,
-            listing_source_shopify_assignments: 0,
-            listing_source_woocommerce_assignments: 0,
-            listing_source_partner_api_assignments: 0,
             partnerships_total: 0,
         }
     }
@@ -272,7 +215,10 @@ mod tests {
             users_total: -1,
             ..zero_row()
         }
-        .into_overview(AdminOverviewProductListings::default());
+        .into_overview(
+            AdminOverviewListingSources::default(),
+            AdminOverviewProductListings::default(),
+        );
 
         assert!(matches!(
             result,
@@ -286,7 +232,10 @@ mod tests {
             content_notices_submitted: -1,
             ..zero_row()
         }
-        .into_overview(AdminOverviewProductListings::default());
+        .into_overview(
+            AdminOverviewListingSources::default(),
+            AdminOverviewProductListings::default(),
+        );
 
         assert!(matches!(
             result,
@@ -304,7 +253,10 @@ mod tests {
             content_notices_submitted: 2,
             ..zero_row()
         }
-        .into_overview(AdminOverviewProductListings::default());
+        .into_overview(
+            AdminOverviewListingSources::default(),
+            AdminOverviewProductListings::default(),
+        );
 
         let overview = match result {
             Ok(overview) => overview,

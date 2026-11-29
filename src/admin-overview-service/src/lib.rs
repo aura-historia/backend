@@ -1,4 +1,5 @@
 mod admin_authorization;
+mod count_distribution;
 mod listing_source_type_breakdown;
 pub mod ports;
 mod query_error;
@@ -6,6 +7,7 @@ mod query_error;
 mod test_support;
 pub mod use_cases;
 
+pub use count_distribution::AdminCountDistribution;
 pub use listing_source_type_breakdown::ByListingSourceType;
 pub use query_error::AdminOverviewQueryError;
 pub use use_cases::{

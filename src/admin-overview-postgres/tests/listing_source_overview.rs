@@ -2,16 +2,15 @@ use admin_overview_postgres::{
     SqlxAdminListingSourceOverviewReaderFactory, SqlxAdminListingSourceStatisticsRefresherFactory,
 };
 use admin_overview_service::{
-    ByListingSourceType,
+    AdminCountDistribution, ByListingSourceType,
     ports::{
         AdminListingSourceOverviewReader, AdminListingSourceOverviewReaderFactory,
         AdminListingSourceStatisticsRefresher, AdminListingSourceStatisticsRefresherFactory,
     },
     use_cases::{
         get_admin_listing_source_overview::{
-            AdminListingCountDistribution, AdminListingSourceActivity,
-            AdminListingSourceGroupStatistics, AdminListingSourceOverview,
-            AdminListingSourcePresence,
+            AdminListingSourceActivity, AdminListingSourceGroupStatistics,
+            AdminListingSourceOverview, AdminListingSourcePresence,
         },
         refresh_admin_listing_source_statistics::AdminListingSourceStatisticsRefresh,
     },
@@ -77,11 +76,7 @@ async fn seed_listings(pool: &sqlx::PgPool, listing_source_id: Uuid, seeds: &[Li
     }
 }
 
-fn assert_distribution(
-    expected: (f64, f64, f64, u64),
-    actual: AdminListingCountDistribution,
-    name: &str,
-) {
+fn assert_distribution(expected: (f64, f64, f64, u64), actual: AdminCountDistribution, name: &str) {
     let (mean, median, p90, max) = expected;
     let close = |expected: f64, actual: f64| (expected - actual).abs() < 1e-9;
     assert!(

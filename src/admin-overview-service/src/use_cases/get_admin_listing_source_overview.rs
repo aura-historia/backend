@@ -1,5 +1,6 @@
 use crate::{
     admin_authorization::begin_admin_overview_read,
+    count_distribution::AdminCountDistribution,
     listing_source_type_breakdown::ByListingSourceType,
     ports::{AdminListingSourceOverviewReader, AdminListingSourceOverviewReaderFactory},
     query_error::AdminOverviewQueryError,
@@ -72,24 +73,16 @@ pub struct AdminListingSourcePresence {
     pub without_listings: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct AdminListingsPerSource {
-    pub total: AdminListingCountDistribution,
-    pub active: AdminListingCountDistribution,
-    pub withdrawn: AdminListingCountDistribution,
-    /// Active listings whose availability is sold out, unavailable or out of stock.
-    pub active_sold_or_unavailable: AdminListingCountDistribution,
-    /// The other active listings, including reserved ones and those without availability.
-    pub active_other: AdminListingCountDistribution,
-}
-
 /// How many listings the sources of a group have; all zero for a group without sources.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct AdminListingCountDistribution {
-    pub mean: f64,
-    pub median: f64,
-    pub p90: f64,
-    pub max: u64,
+pub struct AdminListingsPerSource {
+    pub total: AdminCountDistribution,
+    pub active: AdminCountDistribution,
+    pub withdrawn: AdminCountDistribution,
+    /// Active listings whose availability is sold out, unavailable or out of stock.
+    pub active_sold_or_unavailable: AdminCountDistribution,
+    /// The other active listings, including reserved ones and those without availability.
+    pub active_other: AdminCountDistribution,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

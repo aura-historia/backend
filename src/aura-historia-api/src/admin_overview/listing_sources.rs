@@ -1,10 +1,10 @@
-use super::{ListingSourceTypeData, authenticate, respond};
+use super::{CountDistributionData, ListingSourceTypeData, authenticate, respond};
 use crate::state::AdminOverviewState;
 use admin_overview_service::use_cases::get_admin_listing_source_overview::{
-    AdminListingCountDistribution, AdminListingSourceActivity, AdminListingSourceCountryCount,
-    AdminListingSourceCounts, AdminListingSourceGroupStatistics,
-    AdminListingSourceListingStatistics, AdminListingSourceOverview,
-    AdminListingSourcePlatformTechnologyCount, AdminListingSourcePresence, AdminListingsPerSource,
+    AdminListingSourceActivity, AdminListingSourceCountryCount, AdminListingSourceCounts,
+    AdminListingSourceGroupStatistics, AdminListingSourceListingStatistics,
+    AdminListingSourceOverview, AdminListingSourcePlatformTechnologyCount,
+    AdminListingSourcePresence, AdminListingsPerSource,
 };
 use axum::{extract::State, http::HeaderMap, response::Response};
 use serde::Serialize;
@@ -75,20 +75,11 @@ struct AdminListingSourcePresenceData {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AdminListingsPerSourceData {
-    total: AdminListingCountDistributionData,
-    active: AdminListingCountDistributionData,
-    withdrawn: AdminListingCountDistributionData,
-    active_sold_or_unavailable: AdminListingCountDistributionData,
-    active_other: AdminListingCountDistributionData,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AdminListingCountDistributionData {
-    mean: f64,
-    median: f64,
-    p90: f64,
-    max: u64,
+    total: CountDistributionData,
+    active: CountDistributionData,
+    withdrawn: CountDistributionData,
+    active_sold_or_unavailable: CountDistributionData,
+    active_other: CountDistributionData,
 }
 
 #[derive(Debug, Serialize)]
@@ -188,17 +179,6 @@ impl From<AdminListingsPerSource> for AdminListingsPerSourceData {
     }
 }
 
-impl From<AdminListingCountDistribution> for AdminListingCountDistributionData {
-    fn from(value: AdminListingCountDistribution) -> Self {
-        Self {
-            mean: value.mean,
-            median: value.median,
-            p90: value.p90,
-            max: value.max,
-        }
-    }
-}
-
 impl From<AdminListingSourceActivity> for AdminListingSourceActivityData {
     fn from(value: AdminListingSourceActivity) -> Self {
         Self {
@@ -227,7 +207,8 @@ mod tests {
     use super::*;
     use crate::admin_overview::test_support::{Unused, get, test_router};
     use admin_overview_service::{
-        AdminOverviewQueryError, ByListingSourceType, GetAdminListingSourceOverviewUseCase,
+        AdminCountDistribution, AdminOverviewQueryError, ByListingSourceType,
+        GetAdminListingSourceOverviewUseCase,
     };
     use application::operation_context::OperationContext;
     use axum::http::StatusCode;
@@ -317,7 +298,7 @@ mod tests {
                 without_listings: 1,
             },
             listings_per_source: AdminListingsPerSource {
-                total: AdminListingCountDistribution {
+                total: AdminCountDistribution {
                     mean: 2.5,
                     median: 2.0,
                     p90: 3.6,

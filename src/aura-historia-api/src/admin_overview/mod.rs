@@ -5,7 +5,7 @@ mod test_support;
 
 use crate::{auth::protected_context, error::ApiError, state::AdminOverviewState};
 use admin_overview_service::{
-    AdminOverviewQueryError, ByListingSourceType,
+    AdminCountDistribution, AdminOverviewQueryError, ByListingSourceType,
     use_cases::get_admin_overview::{
         AdminOverview, AdminOverviewActiveListingAvailabilityCounts,
         AdminOverviewContentNoticeStateCounts, AdminOverviewContentNotices,
@@ -46,6 +46,27 @@ impl<T, U: Into<T>> From<ByListingSourceType<U>> for ListingSourceTypeData<T> {
             auction_house: value.auction_house.into(),
             marketplace: value.marketplace.into(),
             auction_platform: value.auction_platform.into(),
+        }
+    }
+}
+
+/// Distribution of a count over the members of a group, as the admin overviews report them.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CountDistributionData {
+    mean: f64,
+    median: f64,
+    p90: f64,
+    max: u64,
+}
+
+impl From<AdminCountDistribution> for CountDistributionData {
+    fn from(value: AdminCountDistribution) -> Self {
+        Self {
+            mean: value.mean,
+            median: value.median,
+            p90: value.p90,
+            max: value.max,
         }
     }
 }

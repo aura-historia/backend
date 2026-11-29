@@ -1,7 +1,10 @@
 //! Recalculates the stored per-ListingSource ProductListing statistics that the admin
 //! listing-source overview reads, so a dashboard request never counts the whole catalogue.
 
-use crate::row_mapping::{AdminOverviewRowMappingError, count};
+use crate::{
+    row_mapping::{AdminOverviewRowMappingError, count},
+    stored_calculation::StoredCalculation,
+};
 use admin_overview_service::{
     ports::{
         AdminListingSourceStatisticsRefreshError, AdminListingSourceStatisticsRefresher,
@@ -18,7 +21,12 @@ use uuid::Uuid;
 /// Scans every listing once, so it is far above the pool's statement default; the hourly
 /// `ops backend-cleanup` run that refreshes it allows for it. It is also the transaction's lock
 /// timeout, so a refresh can wait for a concurrent one to finish instead of failing.
-const REFRESH_TIMEOUT: &str = "480s";
+const STORED_CALCULATION: StoredCalculation = StoredCalculation {
+    timeout: "480s",
+    // Readers of either table never wait for this lock.
+    serialize_refreshes_sql: "LOCK TABLE admin_listing_source_statistics_calculation IN SHARE ROW EXCLUSIVE MODE",
+    current_sql: "SELECT EXISTS (SELECT 1 FROM admin_listing_source_statistics_calculation WHERE as_of > clock_timestamp() - make_interval(secs => $1))",
+};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SqlxAdminListingSourceStatisticsRefresherFactory;
@@ -45,17 +53,6 @@ impl AdminListingSourceStatisticsRefresherFactory<SqlxTransaction>
 struct SqlxAdminListingSourceStatisticsRefresher<'tx> {
     connection: &'tx mut sqlx::PgConnection,
 }
-
-const RAISE_TIMEOUTS_SQL: &str =
-    "SELECT set_config('statement_timeout', $1, true), set_config('lock_timeout', $1, true)";
-
-// Refreshes serialize on this lock, which readers of either table never wait for: a refresh
-// that waited for another one finds its calculation current and stores nothing.
-const SERIALIZE_REFRESHES_SQL: &str =
-    "LOCK TABLE admin_listing_source_statistics_calculation IN SHARE ROW EXCLUSIVE MODE";
-
-// Compare with the database clock that also wrote `as_of`.
-const CALCULATION_CURRENT_SQL: &str = "SELECT EXISTS (SELECT 1 FROM admin_listing_source_statistics_calculation WHERE as_of > clock_timestamp() - make_interval(secs => $1))";
 
 // A read-only statement, so PostgreSQL may scan the listings with parallel workers; a statement
 // that also writes never runs in parallel. It fixes the snapshot and `as_of`, and returns one
@@ -150,21 +147,11 @@ impl AdminListingSourceStatisticsRefresher for SqlxAdminListingSourceStatisticsR
         max_age: Duration,
     ) -> Result<Option<AdminListingSourceStatisticsRefresh>, AdminListingSourceStatisticsRefreshError>
     {
-        sqlx::query(RAISE_TIMEOUTS_SQL)
-            .bind(REFRESH_TIMEOUT)
-            .execute(&mut *self.connection)
+        if STORED_CALCULATION
+            .begin_refresh(self.connection, max_age)
             .await
-            .map_err(temporary)?;
-        sqlx::query(SERIALIZE_REFRESHES_SQL)
-            .execute(&mut *self.connection)
-            .await
-            .map_err(temporary)?;
-        let current: bool = sqlx::query_scalar(CALCULATION_CURRENT_SQL)
-            .bind(max_age.as_secs_f64())
-            .fetch_one(&mut *self.connection)
-            .await
-            .map_err(temporary)?;
-        if current {
+            .map_err(temporary)?
+        {
             return Ok(None);
         }
 
