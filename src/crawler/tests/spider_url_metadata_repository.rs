@@ -1,3 +1,4 @@
+use crawler::scraper::candidate_service::{ScraperCandidateService, ScraperCandidateServiceImpl};
 use crawler::spider::classification::product_url_pattern::ProductUrlPattern;
 use crawler::spider::classification::url_metadata::{
     CrawlerDisposition, CrawlerUrlWriteOutcome, UrlClass,
@@ -1424,4 +1425,70 @@ async fn should_refuse_a_batch_classified_under_a_pattern_an_approval_replaced_m
         )
         .await
         .unwrap();
+}
+
+async fn stored_class(pool: &sqlx::PgPool, url: &Url) -> String {
+    sqlx::query_scalar("SELECT url_class FROM listing_source_urls WHERE url = $1")
+        .bind(url.as_str())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// The scraper's verdict that a never-captured URL answers an empty document keeps it `other`
+/// through crawls, which would otherwise store it as a product URL again and have it fetched every
+/// crawl, until the verdict expires and the next crawl stores it by its class again. A captured
+/// listing takes no verdict.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_keep_a_url_ruled_an_empty_document_other_until_the_verdict_expires() {
+    let pool = get_postgres_client().await;
+    let repository = UrlMetadataRepositoryImpl::new(pool.clone());
+    let candidates = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_source(&pool, listing_source_id, "legacy.example.com").await;
+    let legacy = Url::parse("https://legacy.example.com/detail.asp?autonumber=7").unwrap();
+    let captured = Url::parse("https://legacy.example.com/detail.asp?autonumber=8").unwrap();
+    let links = discovered(
+        &[legacy.clone(), captured.clone()],
+        &[UrlClass::ProductListing, UrlClass::ProductListing],
+    );
+    let crawl = || repository.upsert_links_batch(&listing_source_id, &links, None);
+    crawl().await.unwrap();
+    sqlx::query(
+        "UPDATE listing_source_urls SET last_captured_raw_input_sha256 = decode(repeat('04', 32), 'hex') \
+         WHERE url = $1",
+    )
+    .bind(captured.as_str())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        candidates
+            .rule_empty_document(&listing_source_id, &legacy)
+            .await
+            .unwrap(),
+        CrawlerUrlWriteOutcome::Applied
+    );
+    assert_eq!(
+        candidates
+            .rule_empty_document(&listing_source_id, &captured)
+            .await
+            .unwrap(),
+        CrawlerUrlWriteOutcome::NoopStale
+    );
+    crawl().await.unwrap();
+    assert_eq!(stored_class(&pool, &legacy).await, "other");
+    assert_eq!(stored_class(&pool, &captured).await, "product");
+
+    sqlx::query(
+        "UPDATE listing_source_urls SET empty_document_until = NOW() - INTERVAL '1 second' \
+         WHERE url = $1",
+    )
+    .bind(legacy.as_str())
+    .execute(&pool)
+    .await
+    .unwrap();
+    crawl().await.unwrap();
+    assert_eq!(stored_class(&pool, &legacy).await, "product");
 }

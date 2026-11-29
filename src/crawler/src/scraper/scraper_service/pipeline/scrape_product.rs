@@ -201,6 +201,33 @@ impl ScraperServiceImpl {
         }
     }
 
+    /// Classifies the never-captured URL as other on the verdict that it answers an empty
+    /// document. A failed write only lets the next crawl store the URL as a product URL again, so
+    /// it is logged instead of failing the scrape.
+    #[tracing::instrument(skip(self), fields(listing_source_id = %listing_source_id, url = %url))]
+    pub(crate) async fn rule_empty_document_best_effort(
+        &self,
+        listing_source_id: &ListingSourceId,
+        url: &Url,
+    ) {
+        match self
+            .candidate_service
+            .rule_empty_document(listing_source_id, url)
+            .await
+        {
+            Ok(CrawlerUrlWriteOutcome::Applied) => {}
+            Ok(CrawlerUrlWriteOutcome::NoopStale) => {
+                debug!(
+                    crawler_url_write_outcome = "stale_noop",
+                    "Skipped stale empty-document verdict"
+                );
+            }
+            Err(error) => {
+                warn_in_source!(error = %error, "Failed to record the empty-document verdict");
+            }
+        }
+    }
+
     /// Records a scrape that skipped extraction because neither the page nor the scraper
     /// context changed since the last scrape. A failed write only delays the next scrape's
     /// skip, so it is logged instead of failing the scrape.

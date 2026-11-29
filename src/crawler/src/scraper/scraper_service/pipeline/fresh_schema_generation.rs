@@ -77,7 +77,8 @@ impl ScraperServiceImpl {
     ///   decided. Should the narrowing be rejected, the next crawl stores the URL as a product
     ///   URL again.
     /// - An [empty document](empty_document) of a URL whose listing was never captured is
-    ///   classified the same way.
+    ///   classified the same way, and the verdict keeps it other through crawls for a while
+    ///   ([`ScraperCandidateService::rule_empty_document`](crate::scraper::candidate_service::ScraperCandidateService::rule_empty_document)).
     /// - A captured listing whose page only navigates to the homepage is removed, as a redirect to
     ///   the homepage removes it (`RedirectToHomepage`). One whose page is blank is never withdrawn
     ///   on it, since a shop's passing fault answers one too, and fails as
@@ -125,12 +126,13 @@ impl ScraperServiceImpl {
             return Ok(());
         };
         if !captured {
-            return Err(self
-                .not_product_page(
-                    page,
-                    "the page is an empty document: no title, text or other content",
-                )
-                .await);
+            self.rule_empty_document_best_effort(page.listing_source_id, page.requested_url)
+                .await;
+            return Err(ScraperError::NotProductPage {
+                url: page.requested_url.clone(),
+                details: "the page is an empty document: no title, text or other content"
+                    .to_owned(),
+            });
         }
         Err(match empty {
             EmptyDocument::Blank => ScraperError::EmptyDocument {

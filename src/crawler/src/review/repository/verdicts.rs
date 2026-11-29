@@ -1065,7 +1065,8 @@ pub(super) async fn release_work_waiting_on(
 /// Classifies the ListingSource's stored URLs with the pattern decision that just went live, as the
 /// spider would on its next crawl, so URLs a crawl stored while the review was pending need no
 /// second crawl from the root. Sold URLs keep their class, as a re-crawl leaves them, and a page
-/// a rejection covers stays `other`, as the spider stores it. A URL that becomes a product while
+/// a rejection covers, or a standing empty-document verdict, stays `other`, as the spider stores
+/// it. A URL that becomes a product while
 /// stored under a spelling the crawler no longer produces is collapsed onto its current spelling,
 /// as a spider pass collapses product rows (`docs/crawler/networking.md#stored-urls`).
 async fn reclassify_source_urls(
@@ -1074,8 +1075,9 @@ async fn reclassify_source_urls(
     pattern: Option<&ProductUrlPattern>,
     url_classifier: UrlClassifier,
 ) -> Result<u64, ReviewRepositoryError> {
-    let stored = sqlx::query_as::<_, (String, String)>(
-        "SELECT url, url_class FROM listing_source_urls \
+    let stored = sqlx::query_as::<_, (String, String, bool)>(
+        "SELECT url, url_class, COALESCE(empty_document_until > NOW(), FALSE) \
+         FROM listing_source_urls \
          WHERE listing_source_id = $1 AND crawler_disposition = 'ACTIVE'",
     )
     .bind(uuid::Uuid::from(*listing_source_id))
@@ -1084,8 +1086,8 @@ async fn reclassify_source_urls(
     let rejected = RejectedPages::load(&mut **transaction, listing_source_id).await?;
     let (urls, classes): (Vec<String>, Vec<String>) = stored
         .into_iter()
-        .filter_map(|(url, current_class)| {
-            let class = if rejected.covers(&url) {
+        .filter_map(|(url, current_class, empty_document)| {
+            let class = if empty_document || rejected.covers(&url) {
                 UrlClass::Other
             } else {
                 url_classifier.classify(&url, pattern)
