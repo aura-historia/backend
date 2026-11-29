@@ -205,14 +205,19 @@ pub(crate) async fn get_admin_listing_source_overview(
         Err(response) => return *response,
     };
     respond::<AdminListingSourceOverviewData, _>(
-        state.get_listing_source_overview.execute(&context).await,
+        state
+            .use_cases
+            .get_listing_source_overview
+            .execute(&context)
+            .await,
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin_overview::test_support::{Unused, get, test_router};
+    use crate::admin_overview::test_support::{get, test_router, unused_use_cases};
+    use crate::state::AdminOverviewUseCases;
     use admin_overview_service::use_cases::get_admin_overview::AdminOverviewListingSourceMethodAssignmentCounts;
     use admin_overview_service::{
         AdminCountDistribution, AdminOverviewQueryError, ByListingSourceType,
@@ -267,11 +272,10 @@ mod tests {
     }
 
     async fn overview_body(overview: AdminListingSourceOverview) -> serde_json::Value {
-        let router = test_router(
-            Arc::new(Unused),
-            Arc::new(Fixed(overview)),
-            Arc::new(Unused),
-        );
+        let router = test_router(AdminOverviewUseCases {
+            get_listing_source_overview: Arc::new(Fixed(overview)),
+            ..unused_use_cases()
+        });
         let (status, body) = get(router, "/v1/admin/listing-sources/overview").await;
         assert_eq!(StatusCode::OK, status);
         body

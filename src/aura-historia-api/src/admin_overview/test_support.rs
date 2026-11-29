@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     auth::{AuthError, AuthMethod, RequestMetadata, TokenAuthenticator, TransportPrincipal},
-    state::AdminOverviewState,
+    state::{AdminOverviewState, AdminOverviewUseCases},
 };
 use admin_overview_service::{
     AdminOverviewQueryError, GetAdminListingSourceOverviewUseCase, GetAdminOverviewUseCase,
@@ -85,16 +85,19 @@ impl GetAdminProductListingOverviewUseCase for Unused {
     }
 }
 
+/// Use cases that fail the test when reached, for the routes a test does not exercise.
+pub(super) fn unused_use_cases() -> AdminOverviewUseCases {
+    AdminOverviewUseCases {
+        get_overview: Arc::new(Unused),
+        get_listing_source_overview: Arc::new(Unused),
+        get_product_listing_overview: Arc::new(Unused),
+    }
+}
+
 /// The admin overview routes over the given use cases, for an authenticated user.
-pub(super) fn test_router(
-    overview: Arc<dyn GetAdminOverviewUseCase>,
-    listing_source_overview: Arc<dyn GetAdminListingSourceOverviewUseCase>,
-    product_listing_overview: Arc<dyn GetAdminProductListingOverviewUseCase>,
-) -> Router {
+pub(super) fn test_router(use_cases: AdminOverviewUseCases) -> Router {
     router_with_authenticator(
-        overview,
-        listing_source_overview,
-        product_listing_overview,
+        use_cases,
         FakeAuthenticator {
             user_id: UserId::new(),
             reject: false,
@@ -103,9 +106,7 @@ pub(super) fn test_router(
 }
 
 pub(super) fn router_with_authenticator(
-    overview: Arc<dyn GetAdminOverviewUseCase>,
-    listing_source_overview: Arc<dyn GetAdminListingSourceOverviewUseCase>,
-    product_listing_overview: Arc<dyn GetAdminProductListingOverviewUseCase>,
+    use_cases: AdminOverviewUseCases,
     authenticator: FakeAuthenticator,
 ) -> Router {
     Router::new()
@@ -118,12 +119,7 @@ pub(super) fn router_with_authenticator(
             "/v1/admin/product-listings/overview",
             get_route(get_admin_product_listing_overview),
         )
-        .with_state(AdminOverviewState::new(
-            overview,
-            listing_source_overview,
-            product_listing_overview,
-            Arc::new(authenticator),
-        ))
+        .with_state(AdminOverviewState::new(use_cases, Arc::new(authenticator)))
 }
 
 /// Sends an authorized GET and returns its status and JSON body; every admin overview

@@ -46,13 +46,13 @@ use crate::auth::{
 };
 use crate::readiness::RuntimeReadiness;
 use crate::state::{
-    AdminOverviewState, AppState, AsyncPartnerProductListingsState, AuctionsState, BillingState,
-    CognitoPostConfirmationState, CognitoPreSignUpState, ContentNoticesState, ListingSourcesState,
-    LoopsWebhooksState, NewsletterState, NotificationsState, OAuthState, PartiesState,
-    PartnerProductListingsState, PartnershipApplicationsState, PartnershipsState,
-    ProductListingsState, PublicAuctionsState, PublicListingSourceReadBudget, PublicOverviewState,
-    SearchFiltersState, ShopifyWebhooksState, StripeWebhooksState, UsersState, WatchlistState,
-    WebhooksState,
+    AdminOverviewState, AdminOverviewUseCases, AppState, AsyncPartnerProductListingsState,
+    AuctionsState, BillingState, CognitoPostConfirmationState, CognitoPreSignUpState,
+    ContentNoticesState, ListingSourcesState, LoopsWebhooksState, NewsletterState,
+    NotificationsState, OAuthState, PartiesState, PartnerProductListingsState,
+    PartnershipApplicationsState, PartnershipsState, ProductListingsState, PublicAuctionsState,
+    PublicListingSourceReadBudget, PublicOverviewState, SearchFiltersState, ShopifyWebhooksState,
+    StripeWebhooksState, UsersState, WatchlistState, WebhooksState,
 };
 use crate::transport::with_transport_middleware;
 use admin_overview_postgres::{
@@ -2340,9 +2340,11 @@ async fn app_state_from_config_and_runtime(
             Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
         ))
         .with_admin_overview(AdminOverviewState::new(
-            Arc::new(get_admin_overview),
-            Arc::new(get_admin_listing_source_overview),
-            Arc::new(get_admin_product_listing_overview),
+            AdminOverviewUseCases {
+                get_overview: Arc::new(get_admin_overview),
+                get_listing_source_overview: Arc::new(get_admin_listing_source_overview),
+                get_product_listing_overview: Arc::new(get_admin_product_listing_overview),
+            },
             Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
         ))
         .with_public_overview(PublicOverviewState::new(Arc::clone(&public_overview.get)))

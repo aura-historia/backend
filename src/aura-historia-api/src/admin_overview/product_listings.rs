@@ -179,14 +179,19 @@ pub(crate) async fn get_admin_product_listing_overview(
         Err(response) => return *response,
     };
     respond::<AdminProductListingOverviewData, _>(
-        state.get_product_listing_overview.execute(&context).await,
+        state
+            .use_cases
+            .get_product_listing_overview
+            .execute(&context)
+            .await,
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin_overview::test_support::{Unused, get, test_router};
+    use crate::admin_overview::test_support::{get, test_router, unused_use_cases};
+    use crate::state::AdminOverviewUseCases;
     use admin_overview_service::use_cases::get_admin_overview::{
         AdminOverviewProductListingLifecycleCounts, AdminOverviewProductListings,
     };
@@ -240,10 +245,8 @@ mod tests {
             },
             ..Default::default()
         };
-        let router = test_router(
-            Arc::new(Unused),
-            Arc::new(Unused),
-            Arc::new(Fixed(AdminProductListingOverview {
+        let router = test_router(AdminOverviewUseCases {
+            get_product_listing_overview: Arc::new(Fixed(AdminProductListingOverview {
                 counts: AdminOverviewProductListings {
                     total: 12,
                     by_lifecycle: AdminOverviewProductListingLifecycleCounts {
@@ -260,7 +263,8 @@ mod tests {
                     ..Default::default()
                 },
             })),
-        );
+            ..unused_use_cases()
+        });
 
         let (status, body) = get(router, "/v1/admin/product-listings/overview").await;
 

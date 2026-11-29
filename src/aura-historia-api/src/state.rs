@@ -497,25 +497,27 @@ impl PublicAuctionsState {
     }
 }
 
+/// The administrator overview queries, one per overview route.
+#[derive(Clone)]
+pub struct AdminOverviewUseCases {
+    pub get_overview: Arc<dyn GetAdminOverviewUseCase>,
+    pub get_listing_source_overview: Arc<dyn GetAdminListingSourceOverviewUseCase>,
+    pub get_product_listing_overview: Arc<dyn GetAdminProductListingOverviewUseCase>,
+}
+
 #[derive(Clone)]
 pub struct AdminOverviewState {
-    pub(crate) get_overview: Arc<dyn GetAdminOverviewUseCase>,
-    pub(crate) get_listing_source_overview: Arc<dyn GetAdminListingSourceOverviewUseCase>,
-    pub(crate) get_product_listing_overview: Arc<dyn GetAdminProductListingOverviewUseCase>,
+    pub(crate) use_cases: AdminOverviewUseCases,
     pub(crate) authenticator: Arc<dyn TokenAuthenticator>,
 }
 
 impl AdminOverviewState {
     pub fn new(
-        get_overview: Arc<dyn GetAdminOverviewUseCase>,
-        get_listing_source_overview: Arc<dyn GetAdminListingSourceOverviewUseCase>,
-        get_product_listing_overview: Arc<dyn GetAdminProductListingOverviewUseCase>,
+        use_cases: AdminOverviewUseCases,
         authenticator: Arc<dyn TokenAuthenticator>,
     ) -> Self {
         Self {
-            get_overview,
-            get_listing_source_overview,
-            get_product_listing_overview,
+            use_cases,
             authenticator,
         }
     }

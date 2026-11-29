@@ -377,7 +377,7 @@ pub(crate) async fn get_admin_overview(
         Ok(context) => context,
         Err(response) => return *response,
     };
-    respond::<AdminOverviewData, _>(state.get_overview.execute(&context).await)
+    respond::<AdminOverviewData, _>(state.use_cases.get_overview.execute(&context).await)
 }
 
 /// The caller's operation context, or the no-store response that rejects its credentials.
@@ -410,8 +410,9 @@ fn no_store(mut response: Response) -> Response {
 mod tests {
     use super::*;
     use crate::admin_overview::test_support::{
-        FakeAuthenticator, Unused, router_with_authenticator,
+        FakeAuthenticator, router_with_authenticator, unused_use_cases,
     };
+    use crate::state::AdminOverviewUseCases;
     use application::{
         error::static_error,
         operation_context::{OperationContext, Principal},
@@ -455,12 +456,13 @@ mod tests {
         reject_auth: bool,
     ) -> Router {
         router_with_authenticator(
-            Arc::new(FakeGetAdminOverviewUseCase {
-                requests,
-                outcome: Arc::new(Mutex::new(Some(outcome))),
-            }),
-            Arc::new(Unused),
-            Arc::new(Unused),
+            AdminOverviewUseCases {
+                get_overview: Arc::new(FakeGetAdminOverviewUseCase {
+                    requests,
+                    outcome: Arc::new(Mutex::new(Some(outcome))),
+                }),
+                ..unused_use_cases()
+            },
             FakeAuthenticator {
                 user_id: UserId::new(),
                 reject: reject_auth,
