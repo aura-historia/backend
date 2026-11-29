@@ -9,7 +9,8 @@ use admin_overview_service::{
     },
     use_cases::{
         get_admin_listing_source_overview::{
-            AdminListingCountDistribution, AdminListingSourceActivity, AdminListingSourceOverview,
+            AdminListingCountDistribution, AdminListingSourceActivity,
+            AdminListingSourceGroupStatistics, AdminListingSourceOverview,
             AdminListingSourcePresence,
         },
         refresh_admin_listing_source_statistics::AdminListingSourceStatisticsRefresh,
@@ -49,8 +50,12 @@ async fn read_overview() -> AdminListingSourceOverview {
     overview
 }
 
-async fn refresh(max_age: Duration) -> Option<AdminListingSourceStatisticsRefresh> {
-    let unit_of_work = platform_postgres::SqlxUnitOfWork::new(get_postgres_client().await);
+/// Takes the pool explicitly: a spawned task does not inherit the test's isolated database.
+async fn refresh(
+    pool: &sqlx::PgPool,
+    max_age: Duration,
+) -> Option<AdminListingSourceStatisticsRefresh> {
+    let unit_of_work = platform_postgres::SqlxUnitOfWork::new(pool.clone());
     let mut tx = unit_of_work
         .begin()
         .await
@@ -59,7 +64,7 @@ async fn refresh(max_age: Duration) -> Option<AdminListingSourceStatisticsRefres
         .in_transaction(&mut tx)
         .refresh_if_older_than(max_age)
         .await
-        .unwrap_or_else(|error| panic!("failed to refresh statistics: {error}"));
+        .unwrap_or_else(|error| panic!("failed to refresh statistics: {error:?}"));
     tx.commit()
         .await
         .unwrap_or_else(|error| panic!("failed to commit refresh transaction: {error}"));
@@ -196,13 +201,13 @@ async fn should_store_per_source_statistics_and_group_them_by_current_type() {
     .await;
     seed_listings(&pool, quiet_auction_house, &[old, old]).await;
 
-    let refreshed = refresh(Duration::ZERO)
+    let refreshed = refresh(&pool, Duration::ZERO)
         .await
         .unwrap_or_else(|| panic!("expected a due refresh"));
     let overview = read_overview().await;
 
     assert_eq!((3, 7), (refreshed.sources, refreshed.listings));
-    assert_eq!(None, refresh(Duration::from_secs(3600)).await);
+    assert_eq!(None, refresh(&pool, Duration::from_secs(3600)).await);
     let Some(statistics) = overview.listing_statistics else {
         panic!("expected stored statistics");
     };
@@ -266,7 +271,7 @@ async fn should_store_per_source_statistics_and_group_them_by_current_type() {
         .execute(&pool)
         .await
         .unwrap_or_else(|error| panic!("failed to delete listings: {error}"));
-    let recalculated = refresh(Duration::ZERO)
+    let recalculated = refresh(&pool, Duration::ZERO)
         .await
         .unwrap_or_else(|| panic!("expected a due refresh"));
     let presence = read_overview()
@@ -286,4 +291,72 @@ async fn should_store_per_source_statistics_and_group_them_by_current_type() {
         },
         presence
     );
+
+    // Groups follow a source's current type without a recalculation.
+    sqlx::query("UPDATE listing_sources SET listing_source_type = 'MARKETPLACE' WHERE listing_source_id = $1")
+        .bind(quiet_auction_house)
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("failed to change the source type: {error}"));
+    let by_type = read_overview()
+        .await
+        .listing_statistics
+        .unwrap_or_else(|| panic!("expected stored statistics"))
+        .by_type;
+
+    assert_eq!(1, by_type.marketplace.presence.with_active_listings);
+    assert_eq!(1, by_type.marketplace.activity.quiet_sources);
+    assert_eq!(
+        AdminListingSourceGroupStatistics::default(),
+        by_type.auction_house
+    );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_store_nothing_after_waiting_for_a_concurrent_refresh() {
+    let pool = get_postgres_client().await;
+    let party_id = seed_party(&pool).await;
+    let dealer = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
+    seed_product_listing(&pool, dealer, ListingSeed::ACTIVE).await;
+    let unit_of_work = platform_postgres::SqlxUnitOfWork::new(pool.clone());
+    let mut first = unit_of_work
+        .begin()
+        .await
+        .unwrap_or_else(|error| panic!("failed to begin refresh transaction: {error}"));
+    let first_refresh = SqlxAdminListingSourceStatisticsRefresherFactory::new()
+        .in_transaction(&mut first)
+        .refresh_if_older_than(Duration::ZERO)
+        .await
+        .unwrap_or_else(|error| panic!("failed to refresh statistics: {error:?}"));
+
+    let waiting_pool = pool.clone();
+    let second =
+        tokio::spawn(async move { refresh(&waiting_pool, Duration::from_secs(3600)).await });
+    wait_for_a_refresh_waiting_on_the_lock(&pool).await;
+    first
+        .commit()
+        .await
+        .unwrap_or_else(|error| panic!("failed to commit refresh transaction: {error}"));
+    let second_refresh = second
+        .await
+        .unwrap_or_else(|error| panic!("the waiting refresh panicked: {error}"));
+
+    assert!(first_refresh.is_some());
+    assert_eq!(None, second_refresh);
+}
+
+async fn wait_for_a_refresh_waiting_on_the_lock(pool: &sqlx::PgPool) {
+    for _ in 0..200 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pg_locks WHERE NOT granted AND relation = 'admin_listing_source_statistics_calculation'::regclass",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap_or_else(|error| panic!("failed to read locks: {error}"));
+        if waiting > 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the second refresh never waited for the first one's lock");
 }

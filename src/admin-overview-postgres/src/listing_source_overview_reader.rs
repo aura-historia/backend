@@ -44,7 +44,7 @@ impl AdminListingSourceOverviewReader for SqlxAdminListingSourceOverviewReader<'
         &mut self,
     ) -> Result<AdminListingSourceOverview, AdminOverviewReadError> {
         let sources = read_source_counts(self.connection).await?;
-        let listing_statistics = read_listing_statistics(self.connection, &sources).await?;
+        let listing_statistics = read_listing_statistics(self.connection).await?;
         Ok(AdminListingSourceOverview {
             sources,
             listing_statistics,

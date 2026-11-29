@@ -18,25 +18,6 @@ impl<T> ByListingSourceType<T> {
             ListingSourceType::AuctionPlatform => &mut self.auction_platform,
         }
     }
-
-    /// Pairs each type's value with its value in `other`.
-    pub fn zip<U>(self, other: ByListingSourceType<U>) -> ByListingSourceType<(T, U)> {
-        ByListingSourceType {
-            dealer: (self.dealer, other.dealer),
-            auction_house: (self.auction_house, other.auction_house),
-            marketplace: (self.marketplace, other.marketplace),
-            auction_platform: (self.auction_platform, other.auction_platform),
-        }
-    }
-
-    pub fn map<U>(self, mut map: impl FnMut(T) -> U) -> ByListingSourceType<U> {
-        ByListingSourceType {
-            dealer: map(self.dealer),
-            auction_house: map(self.auction_house),
-            marketplace: map(self.marketplace),
-            auction_platform: map(self.auction_platform),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -61,28 +42,6 @@ mod tests {
                 auction_platform: vec![ListingSourceType::AuctionPlatform],
             },
             breakdown
-        );
-    }
-
-    #[test]
-    fn should_pair_and_transform_the_values_of_each_type() {
-        let counts = ByListingSourceType {
-            dealer: 1,
-            auction_house: 2,
-            marketplace: 3,
-            auction_platform: 4,
-        };
-
-        assert_eq!(
-            ByListingSourceType {
-                dealer: 11,
-                auction_house: 22,
-                marketplace: 33,
-                auction_platform: 44,
-            },
-            counts
-                .zip(counts.map(|count| count * 10))
-                .map(|(one, ten)| one + ten)
         );
     }
 }

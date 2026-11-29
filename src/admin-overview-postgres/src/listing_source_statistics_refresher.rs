@@ -13,6 +13,7 @@ use application::error::box_error;
 use platform_postgres::SqlxTransaction;
 use std::time::Duration;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 /// Scans every listing once, so it is far above the pool's statement default; the hourly
 /// `ops backend-cleanup` run that refreshes it allows for it. It is also the transaction's lock
@@ -56,11 +57,12 @@ const SERIALIZE_REFRESHES_SQL: &str =
 // Compare with the database clock that also wrote `as_of`.
 const CALCULATION_CURRENT_SQL: &str = "SELECT EXISTS (SELECT 1 FROM admin_listing_source_statistics_calculation WHERE as_of > clock_timestamp() - make_interval(secs => $1))";
 
-// One statement fixes the snapshot and `as_of`. The aggregate finishes before any row is
-// written, so the replaced rows stay locked only for the short write. Upserting the sources
-// that have listings and deleting the others touch disjoint rows. Withdrawn listings never
-// carry an availability, and the 168-hour window keeps the session time zone out of it.
-const REFRESH_SQL: &str = r#"
+// A read-only statement, so PostgreSQL may scan the listings with parallel workers; a statement
+// that also writes never runs in parallel. It fixes the snapshot and `as_of`, and returns one
+// array element per source with listings: the arrays of one aggregate share their order.
+// Withdrawn listings never carry an availability, and the 168-hour window keeps the session
+// time zone out of it.
+const CALCULATE_SQL: &str = r#"
 WITH calculated AS (
     SELECT
         listing_source_id,
@@ -77,6 +79,30 @@ WITH calculated AS (
         MAX(created) AS last_listing_created
     FROM product_listings
     GROUP BY listing_source_id
+)
+SELECT
+    statement_timestamp() AS as_of,
+    COALESCE(array_agg(listing_source_id), '{}') AS listing_source_ids,
+    COALESCE(array_agg(listings), '{}') AS listings,
+    COALESCE(array_agg(active_listings), '{}') AS active_listings,
+    COALESCE(array_agg(active_sold_or_unavailable_listings), '{}') AS active_sold_or_unavailable_listings,
+    COALESCE(array_agg(listings_created_last_7_days), '{}') AS listings_created_last_7_days,
+    COALESCE(array_agg(last_listing_created), '{}') AS last_listing_created
+FROM calculated
+"#;
+
+// Replaces the stored rows with the calculation, one small row per source. Upserting the
+// sources that have listings and deleting the others touch disjoint rows. A source deleted
+// since the calculation has no listings, so it has no element; the constraints reject
+// inconsistent counts.
+const STORE_SQL: &str = r#"
+WITH calculated AS (
+    SELECT *
+    FROM unnest($2::uuid[], $3::bigint[], $4::bigint[], $5::bigint[], $6::bigint[], $7::timestamptz[])
+        AS calculated (
+            listing_source_id, listings, active_listings, active_sold_or_unavailable_listings,
+            listings_created_last_7_days, last_listing_created
+        )
 ),
 stored AS (
     INSERT INTO admin_listing_source_statistics (
@@ -93,31 +119,28 @@ stored AS (
         active_sold_or_unavailable_listings = EXCLUDED.active_sold_or_unavailable_listings,
         listings_created_last_7_days = EXCLUDED.listings_created_last_7_days,
         last_listing_created = EXCLUDED.last_listing_created
-    RETURNING listings
 ),
 removed AS (
     DELETE FROM admin_listing_source_statistics statistics
     WHERE NOT EXISTS (
         SELECT 1 FROM calculated WHERE calculated.listing_source_id = statistics.listing_source_id
     )
-),
-calculation AS (
-    INSERT INTO admin_listing_source_statistics_calculation (as_of)
-    VALUES (statement_timestamp())
-    ON CONFLICT (singleton) DO UPDATE SET as_of = EXCLUDED.as_of
-    RETURNING as_of
 )
-SELECT
-    (SELECT as_of FROM calculation) AS as_of,
-    (SELECT COUNT(*) FROM stored)::bigint AS sources,
-    (SELECT COALESCE(SUM(listings), 0) FROM stored)::bigint AS listings
+INSERT INTO admin_listing_source_statistics_calculation (as_of)
+VALUES ($1)
+ON CONFLICT (singleton) DO UPDATE SET as_of = EXCLUDED.as_of
 "#;
 
+/// The per-source columns of a calculation; element `i` of each describes the same source.
 #[derive(Debug, sqlx::FromRow)]
-struct RefreshRow {
+struct CalculationRow {
     as_of: OffsetDateTime,
-    sources: i64,
-    listings: i64,
+    listing_source_ids: Vec<Uuid>,
+    listings: Vec<i64>,
+    active_listings: Vec<i64>,
+    active_sold_or_unavailable_listings: Vec<i64>,
+    listings_created_last_7_days: Vec<i64>,
+    last_listing_created: Vec<OffsetDateTime>,
 }
 
 #[async_trait::async_trait]
@@ -145,26 +168,57 @@ impl AdminListingSourceStatisticsRefresher for SqlxAdminListingSourceStatisticsR
             return Ok(None);
         }
 
-        let row = sqlx::query_as::<_, RefreshRow>(REFRESH_SQL)
+        let calculation = sqlx::query_as::<_, CalculationRow>(CALCULATE_SQL)
             .fetch_one(&mut *self.connection)
             .await
             .map_err(temporary)?;
-        row.into_refresh().map(Some).map_err(|source| {
+        let refresh = calculation.refresh().map_err(|source| {
             AdminListingSourceStatisticsRefreshError::InvalidReadModel {
                 source: box_error(source),
             }
-        })
+        })?;
+        sqlx::query(STORE_SQL)
+            .bind(calculation.as_of)
+            .bind(calculation.listing_source_ids)
+            .bind(calculation.listings)
+            .bind(calculation.active_listings)
+            .bind(calculation.active_sold_or_unavailable_listings)
+            .bind(calculation.listings_created_last_7_days)
+            .bind(calculation.last_listing_created)
+            .execute(&mut *self.connection)
+            .await
+            .map_err(temporary)?;
+        Ok(Some(refresh))
     }
 }
 
-impl RefreshRow {
-    fn into_refresh(
-        self,
-    ) -> Result<AdminListingSourceStatisticsRefresh, AdminOverviewRowMappingError> {
+impl CalculationRow {
+    /// What the calculation covers; its columns must describe the same sources.
+    fn refresh(&self) -> Result<AdminListingSourceStatisticsRefresh, AdminOverviewRowMappingError> {
+        let sources = self.listing_source_ids.len();
+        if [
+            self.listings.len(),
+            self.active_listings.len(),
+            self.active_sold_or_unavailable_listings.len(),
+            self.listings_created_last_7_days.len(),
+            self.last_listing_created.len(),
+        ]
+        .iter()
+        .any(|&len| len != sources)
+        {
+            return Err(AdminOverviewRowMappingError::Measure {
+                field: "listing_source_statistics_calculation",
+                reason: "per-source columns differ in length",
+            });
+        }
+        let mut listings = 0;
+        for &source_listings in &self.listings {
+            listings += count("calculated_listings", source_listings)?;
+        }
         Ok(AdminListingSourceStatisticsRefresh {
             as_of: self.as_of,
-            sources: count("refreshed_sources", self.sources)?,
-            listings: count("refreshed_listings", self.listings)?,
+            sources: sources as u64,
+            listings,
         })
     }
 }
@@ -172,5 +226,42 @@ impl RefreshRow {
 fn temporary(source: sqlx::Error) -> AdminListingSourceStatisticsRefreshError {
     AdminListingSourceStatisticsRefreshError::TemporarilyUnavailable {
         source: box_error(source),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::datetime;
+
+    fn calculation(listings: Vec<i64>) -> CalculationRow {
+        let sources = listings.len();
+        CalculationRow {
+            as_of: datetime!(2026-11-29 06:00 UTC),
+            listing_source_ids: (0..sources).map(|_| Uuid::now_v7()).collect(),
+            active_listings: vec![0; sources],
+            active_sold_or_unavailable_listings: vec![0; sources],
+            listings_created_last_7_days: vec![0; sources],
+            last_listing_created: vec![datetime!(2026-11-01 00:00 UTC); sources],
+            listings,
+        }
+    }
+
+    #[test]
+    fn should_report_the_sources_and_listings_a_calculation_covers() {
+        let refresh = calculation(vec![3, 4])
+            .refresh()
+            .unwrap_or_else(|error| panic!("refresh mapping failed: {error}"));
+
+        assert_eq!((2, 7), (refresh.sources, refresh.listings));
+    }
+
+    #[test]
+    fn should_reject_a_calculation_whose_columns_do_not_line_up() {
+        let mut misaligned = calculation(vec![3, 4]);
+        misaligned.active_listings.pop();
+
+        assert!(misaligned.refresh().is_err());
+        assert!(calculation(vec![-1]).refresh().is_err());
     }
 }
