@@ -1,8 +1,10 @@
 mod listing_sources;
 mod product_listings;
+mod search_filters;
 #[cfg(test)]
 mod test_support;
 mod users;
+mod watchlist;
 
 use crate::{auth::protected_context, error::ApiError, state::AdminOverviewState};
 use admin_overview_service::{
@@ -27,7 +29,9 @@ use serde::Serialize;
 
 pub(crate) use listing_sources::get_admin_listing_source_overview;
 pub(crate) use product_listings::get_admin_product_listing_overview;
+pub(crate) use search_filters::get_admin_search_filter_overview;
 pub(crate) use users::get_admin_user_overview;
+pub(crate) use watchlist::get_admin_watchlist_overview;
 
 const ADMIN_OVERVIEW_SCHEMA_VERSION: u8 = 1;
 

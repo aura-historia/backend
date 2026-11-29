@@ -1,6 +1,4 @@
-use crate::{
-    ports::AdminOverviewReadError, use_cases::get_admin_user_overview::AdminUserOverview,
-};
+use crate::{ports::AdminOverviewReadError, use_cases::get_admin_user_overview::AdminUserOverview};
 
 #[async_trait::async_trait]
 pub trait AdminUserOverviewReader: Send {

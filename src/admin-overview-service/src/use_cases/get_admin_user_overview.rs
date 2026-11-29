@@ -221,7 +221,9 @@ mod tests {
 
     #[async_trait::async_trait]
     impl AdminUserOverviewReader for FakeReader {
-        async fn read_user_overview(&mut self) -> Result<AdminUserOverview, AdminOverviewReadError> {
+        async fn read_user_overview(
+            &mut self,
+        ) -> Result<AdminUserOverview, AdminOverviewReadError> {
             lock(&self.state).reads += 1;
             if self.fails {
                 return Err(AdminOverviewReadError::TemporarilyUnavailable {

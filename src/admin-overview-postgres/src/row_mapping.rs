@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn should_reject_windows_where_a_shorter_one_counts_more() {
-        assert!(matches!(windows("signups", 1, 2, 2), Ok(_)));
+        assert!(windows("signups", 1, 2, 2).is_ok());
         assert!(windows("signups", 3, 2, 2).is_err());
         assert!(windows("signups", 1, 3, 2).is_err());
         assert!(windows("signups", -1, 2, 2).is_err());

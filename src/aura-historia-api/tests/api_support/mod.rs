@@ -8,11 +8,13 @@ use fakes::{
 
 use admin_overview_postgres::{
     SqlxAdminListingSourceOverviewReaderFactory, SqlxAdminOverviewReaderFactory,
-    SqlxAdminProductListingOverviewReaderFactory, SqlxAdminUserOverviewReaderFactory,
+    SqlxAdminProductListingOverviewReaderFactory, SqlxAdminSearchFilterOverviewReaderFactory,
+    SqlxAdminUserOverviewReaderFactory, SqlxAdminWatchlistOverviewReaderFactory,
 };
 use admin_overview_service::{
     GetAdminListingSourceOverviewHandler, GetAdminOverviewHandler,
-    GetAdminProductListingOverviewHandler, GetAdminUserOverviewHandler,
+    GetAdminProductListingOverviewHandler, GetAdminSearchFilterOverviewHandler,
+    GetAdminUserOverviewHandler, GetAdminWatchlistOverviewHandler,
 };
 use application::operation_context::OperationContext;
 use application::transaction::{Transaction, UnitOfWork};
@@ -2052,6 +2054,16 @@ async fn test_state(
                 get_user_overview: Arc::new(GetAdminUserOverviewHandler::new(
                     unit_of_work.clone(),
                     SqlxAdminUserOverviewReaderFactory::new(),
+                    user_postgres::SqlxUserAdminReaderFactory::new(),
+                )),
+                get_search_filter_overview: Arc::new(GetAdminSearchFilterOverviewHandler::new(
+                    unit_of_work.clone(),
+                    SqlxAdminSearchFilterOverviewReaderFactory::new(),
+                    user_postgres::SqlxUserAdminReaderFactory::new(),
+                )),
+                get_watchlist_overview: Arc::new(GetAdminWatchlistOverviewHandler::new(
+                    unit_of_work.clone(),
+                    SqlxAdminWatchlistOverviewReaderFactory::new(),
                     user_postgres::SqlxUserAdminReaderFactory::new(),
                 )),
             },

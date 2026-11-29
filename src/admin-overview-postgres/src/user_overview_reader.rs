@@ -66,8 +66,8 @@ user_features AS (
             WHERE entry.user_id = account.user_id AND entry.state = 'ACTIVE'
         ) AS watching,
         EXISTS (
-            SELECT 1 FROM search_filters filter
-            WHERE filter.user_id = account.user_id AND filter.state = 'ACTIVE'
+            SELECT 1 FROM search_filters saved_search
+            WHERE saved_search.user_id = account.user_id AND saved_search.state = 'ACTIVE'
         ) AS searching,
         EXISTS (
             SELECT 1 FROM oauth_connections connection WHERE connection.user_id = account.user_id
@@ -241,7 +241,7 @@ impl TryFrom<UserOverviewRow> for AdminUserOverview {
             "destination_countries",
             row.destination_countries,
             row.destination_country_users,
-            |code| country(code),
+            country,
         )?;
         let located = by_country.iter().map(|(_, users)| users).sum::<u64>();
         let none = total.checked_sub(browsing_from_address + located).ok_or(

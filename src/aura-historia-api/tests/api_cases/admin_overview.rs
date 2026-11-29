@@ -123,7 +123,7 @@ async fn should_reject_non_admin_overview_request() {
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
-async fn should_serve_listing_source_and_product_listing_overviews_to_admins_only() {
+async fn should_serve_drill_down_overviews_to_admins_only() {
     let admin_id = seed_user("ADMIN").await;
     let user_id = seed_user("USER").await;
     seed_listing_source().await;
@@ -154,10 +154,30 @@ async fn should_serve_listing_source_and_product_listing_overviews_to_admins_onl
     assert_eq!(Some("no-store".to_owned()), cache_control);
     assert_eq!(json!("EXACT"), listings["measurement"]);
     assert_eq!(json!(0), listings["all"]["listings"]);
+    assert_eq!(json!(0), listings["counts"]["total"]);
+
+    let (status, users, cache_control) = get_admin(&admin_token, "/v1/admin/users/overview").await;
+    assert_eq!(reqwest::StatusCode::OK, status);
+    assert_eq!(Some("no-store".to_owned()), cache_control);
+    assert_eq!(json!(2), users["accounts"]["total"]);
+    assert_eq!(json!(1), users["accounts"]["byRole"]["admin"]);
+
+    for path in [
+        "/v1/admin/search-filters/overview",
+        "/v1/admin/watchlist/overview",
+    ] {
+        let (status, body, cache_control) = get_admin(&admin_token, path).await;
+        assert_eq!(reqwest::StatusCode::OK, status, "{path}");
+        assert_eq!(Some("no-store".to_owned()), cache_control);
+        assert_eq!(json!(1), body["schemaVersion"]);
+    }
 
     for path in [
         "/v1/admin/listing-sources/overview",
         "/v1/admin/product-listings/overview",
+        "/v1/admin/users/overview",
+        "/v1/admin/search-filters/overview",
+        "/v1/admin/watchlist/overview",
     ] {
         let (status, body, _) = get_admin(&user_token, path).await;
         assert_problem(status, &body, reqwest::StatusCode::FORBIDDEN, "FORBIDDEN");

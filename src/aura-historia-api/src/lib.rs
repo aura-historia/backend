@@ -57,11 +57,13 @@ use crate::state::{
 use crate::transport::with_transport_middleware;
 use admin_overview_postgres::{
     SqlxAdminListingSourceOverviewReaderFactory, SqlxAdminOverviewReaderFactory,
-    SqlxAdminProductListingOverviewReaderFactory, SqlxAdminUserOverviewReaderFactory,
+    SqlxAdminProductListingOverviewReaderFactory, SqlxAdminSearchFilterOverviewReaderFactory,
+    SqlxAdminUserOverviewReaderFactory, SqlxAdminWatchlistOverviewReaderFactory,
 };
 use admin_overview_service::{
     GetAdminListingSourceOverviewHandler, GetAdminOverviewHandler,
-    GetAdminProductListingOverviewHandler, GetAdminUserOverviewHandler,
+    GetAdminProductListingOverviewHandler, GetAdminSearchFilterOverviewHandler,
+    GetAdminUserOverviewHandler, GetAdminWatchlistOverviewHandler,
 };
 use auction_postgres::{
     SqlxAdminAuctionSearchReader, SqlxAuctionDetailsReader, SqlxAuctionEventAppenderFactory,
@@ -1071,6 +1073,14 @@ fn compose_app(
                     "/v1/admin/users/overview",
                     get(admin_overview::get_admin_user_overview),
                 )
+                .route(
+                    "/v1/admin/search-filters/overview",
+                    get(admin_overview::get_admin_search_filter_overview),
+                )
+                .route(
+                    "/v1/admin/watchlist/overview",
+                    get(admin_overview::get_admin_watchlist_overview),
+                )
                 .with_state(admin_overview),
         );
     }
@@ -1585,6 +1595,16 @@ async fn app_state_from_config_and_runtime(
     let get_admin_user_overview = GetAdminUserOverviewHandler::new(
         unit_of_work.clone(),
         SqlxAdminUserOverviewReaderFactory::new(),
+        SqlxUserAdminReaderFactory::new(),
+    );
+    let get_admin_search_filter_overview = GetAdminSearchFilterOverviewHandler::new(
+        unit_of_work.clone(),
+        SqlxAdminSearchFilterOverviewReaderFactory::new(),
+        SqlxUserAdminReaderFactory::new(),
+    );
+    let get_admin_watchlist_overview = GetAdminWatchlistOverviewHandler::new(
+        unit_of_work.clone(),
+        SqlxAdminWatchlistOverviewReaderFactory::new(),
         SqlxUserAdminReaderFactory::new(),
     );
     let public_overview = runtime.public_overview();
@@ -2354,6 +2374,8 @@ async fn app_state_from_config_and_runtime(
                 get_listing_source_overview: Arc::new(get_admin_listing_source_overview),
                 get_product_listing_overview: Arc::new(get_admin_product_listing_overview),
                 get_user_overview: Arc::new(get_admin_user_overview),
+                get_search_filter_overview: Arc::new(get_admin_search_filter_overview),
+                get_watchlist_overview: Arc::new(get_admin_watchlist_overview),
             },
             Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
         ))

@@ -2,7 +2,7 @@
 
 use super::{
     get_admin_listing_source_overview, get_admin_overview, get_admin_product_listing_overview,
-    get_admin_user_overview,
+    get_admin_search_filter_overview, get_admin_user_overview, get_admin_watchlist_overview,
 };
 use crate::{
     auth::{AuthError, AuthMethod, RequestMetadata, TokenAuthenticator, TransportPrincipal},
@@ -10,12 +10,15 @@ use crate::{
 };
 use admin_overview_service::{
     AdminOverviewQueryError, GetAdminListingSourceOverviewUseCase, GetAdminOverviewUseCase,
-    GetAdminProductListingOverviewUseCase, GetAdminUserOverviewUseCase,
+    GetAdminProductListingOverviewUseCase, GetAdminSearchFilterOverviewUseCase,
+    GetAdminUserOverviewUseCase, GetAdminWatchlistOverviewUseCase,
     use_cases::{
         get_admin_listing_source_overview::AdminListingSourceOverview,
         get_admin_overview::AdminOverview,
         get_admin_product_listing_overview::AdminProductListingOverview,
+        get_admin_search_filter_overview::AdminSearchFilterOverview,
         get_admin_user_overview::AdminUserOverview,
+        get_admin_watchlist_overview::AdminWatchlistOverview,
     },
 };
 use application::operation_context::OperationContext;
@@ -97,6 +100,26 @@ impl GetAdminUserOverviewUseCase for Unused {
     }
 }
 
+#[async_trait::async_trait]
+impl GetAdminSearchFilterOverviewUseCase for Unused {
+    async fn execute(
+        &self,
+        _: &OperationContext,
+    ) -> Result<AdminSearchFilterOverview, AdminOverviewQueryError> {
+        unreachable!("this test does not read the saved-search overview")
+    }
+}
+
+#[async_trait::async_trait]
+impl GetAdminWatchlistOverviewUseCase for Unused {
+    async fn execute(
+        &self,
+        _: &OperationContext,
+    ) -> Result<AdminWatchlistOverview, AdminOverviewQueryError> {
+        unreachable!("this test does not read the watchlist overview")
+    }
+}
+
 /// Use cases that fail the test when reached, for the routes a test does not exercise.
 pub(super) fn unused_use_cases() -> AdminOverviewUseCases {
     AdminOverviewUseCases {
@@ -104,6 +127,8 @@ pub(super) fn unused_use_cases() -> AdminOverviewUseCases {
         get_listing_source_overview: Arc::new(Unused),
         get_product_listing_overview: Arc::new(Unused),
         get_user_overview: Arc::new(Unused),
+        get_search_filter_overview: Arc::new(Unused),
+        get_watchlist_overview: Arc::new(Unused),
     }
 }
 
@@ -135,6 +160,14 @@ pub(super) fn router_with_authenticator(
         .route(
             "/v1/admin/users/overview",
             get_route(get_admin_user_overview),
+        )
+        .route(
+            "/v1/admin/search-filters/overview",
+            get_route(get_admin_search_filter_overview),
+        )
+        .route(
+            "/v1/admin/watchlist/overview",
+            get_route(get_admin_watchlist_overview),
         )
         .with_state(AdminOverviewState::new(use_cases, Arc::new(authenticator)))
 }
