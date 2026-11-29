@@ -153,7 +153,13 @@ def apply(api, plan, timeout):
                                 "geography": geography})
     if read(api, path).get("geography") != geography:
         raise ValueError("Location geography readback differs")
-    return reselect(api, plan, previous, timeout) if previous else None
+    if not previous:
+        return None
+    outcome = reselect(api, plan, previous, timeout)
+    if outcome not in {"RESELECTED", "ALREADY_SELECTED"}:
+        # The binding no longer holds the reviewed choice; keep it for a manual accept-candidate.
+        plan["previousSelection"] = previous.get("position")
+    return outcome
 
 
 def main():
@@ -165,7 +171,7 @@ def main():
     parser.add_argument("--limit", type=int, help="Maximum number of writes in this run")
     parser.add_argument("--workers", type=int, default=4, help="Concurrent read workers")
     parser.add_argument("--pause", type=float, default=1.0, help="Seconds between writes")
-    parser.add_argument("--reselect-timeout", type=float, default=180, help="Seconds to wait for a re-resolution")
+    parser.add_argument("--reselect-timeout", type=float, default=600, help="Seconds to wait for a re-resolution")
     parser.add_argument("--report", help="Write every plan and outcome as JSON lines to this file")
     args = parser.parse_args()
     api = AuraApi(credential_file=args.credential_file)
@@ -185,7 +191,8 @@ def main():
                 written[plan["country"]] += 1
                 if outcome:
                     reselected[outcome] += 1
-                print("SET", plan["partyLocationId"], plan["subdivision"], outcome or "", flush=True)
+                print("SET", plan["partyLocationId"], plan["subdivision"], outcome or "",
+                      json.dumps(plan["previousSelection"]) if "previousSelection" in plan else "", flush=True)
             except (RuntimeError, ValueError) as error:
                 failures += 1
                 plan.update(error=str(error))
