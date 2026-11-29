@@ -12,8 +12,10 @@ use crate::scraper::scraper_service::extraction::schema_review_gate::{
 use crate::scraper::scraper_service::image_validation::filter_valid_image_urls;
 use crate::scraper::scraper_service::pipeline::cached_schema_selection::SelectedSchemaCandidate;
 use crate::scraper::scraper_service::pipeline::empty_document::{EmptyDocument, empty_document};
+use crate::scraper::scraper_service::pipeline::placeholder_page::is_placeholder_page;
 use crate::scraper::scraper_service::pipeline::scrape_product::FetchedPage;
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
+use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use crate::spider::utils::url::CrawledUrl;
 use listing_source_core::ListingSourceId;
 use serde_json::json;
@@ -71,8 +73,13 @@ impl ScraperServiceImpl {
     ///   takes is classified as other and fails as no product page: its stored class predates the
     ///   pattern, such as one a crawl that began under an earlier pattern stored after a narrowing
     ///   was approved.
+    /// - So is one the pattern of the ListingSource's pending narrowing review would no longer
+    ///   take, so the non-product pages the narrowing is about open no further review while it is
+    ///   decided. Should the narrowing be rejected, the next crawl stores the URL as a product
+    ///   URL again.
     /// - An [empty document](empty_document) of a URL whose listing was never captured is
-    ///   classified the same way.
+    ///   classified the same way, and the verdict keeps it other through crawls for a while
+    ///   ([`ScraperCandidateService::rule_no_product_page`](crate::scraper::candidate_service::ScraperCandidateService::rule_no_product_page)).
     /// - A captured listing whose page only navigates to the homepage is removed, as a redirect to
     ///   the homepage removes it (`RedirectToHomepage`). One whose page is blank is never withdrawn
     ///   on it, since a shop's passing fault answers one too, and fails as
@@ -88,33 +95,82 @@ impl ScraperServiceImpl {
     ) -> Result<(), ScraperError> {
         let captured = page.captured_identity.is_some()
             || page.expected_last_captured_raw_input_sha256.is_some();
-        if !captured
-            && let Some(pattern) = page.product_url_pattern
-            && !CrawledUrl::new(page.requested_url.clone()).matches_pattern(pattern)
-        {
-            return Err(self
-                .not_product_page(
-                    page,
-                    "the live URL pattern no longer takes the URL, stored as a product URL under an earlier one",
-                )
-                .await);
+        if !captured {
+            let takes = |pattern: &ProductUrlPattern| {
+                CrawledUrl::new(page.requested_url.clone()).matches_pattern(pattern)
+            };
+            if page
+                .product_url_pattern
+                .is_some_and(|pattern| !takes(pattern))
+            {
+                return Err(self
+                    .not_product_page(
+                        page,
+                        "the live URL pattern no longer takes the URL, stored as a product URL under an earlier one",
+                    )
+                    .await);
+            }
+            if self
+                .pending_narrowed_url_pattern(page.listing_source_id)
+                .await?
+                .is_some_and(|narrowed| !takes(&narrowed))
+            {
+                return Err(self
+                    .not_product_page(
+                        page,
+                        "the pending narrowing of the URL pattern no longer takes the URL",
+                    )
+                    .await);
+            }
         }
         let Some(empty) = empty_document(page.html) else {
             return Ok(());
         };
         if !captured {
-            return Err(self
-                .not_product_page(
-                    page,
-                    "the page is an empty document: no title, text or other content",
-                )
-                .await);
+            self.rule_no_product_page_best_effort(page.listing_source_id, page.requested_url)
+                .await;
+            return Err(ScraperError::NotProductPage {
+                url: page.requested_url.clone(),
+                details: "the page is an empty document: no title, text or other content"
+                    .to_owned(),
+            });
         }
         Err(match empty {
             EmptyDocument::Blank => ScraperError::EmptyDocument {
                 url: page.requested_url.clone(),
             },
             EmptyDocument::NavigatesToHomepage => homepage_navigation_removal(page),
+        })
+    }
+
+    /// Keeps a [placeholder page](is_placeholder_page) of the template the cached `schemas`
+    /// describe out of schema authoring, as an empty document is kept out: a never-captured URL is
+    /// classified other with an expiring verdict and the scrape fails as no product page; a
+    /// captured listing, whose page a shop may blank once the item is gone, is never withdrawn on
+    /// it and fails as [`ScraperError::PlaceholderPage`], so it stays and is scraped again at its
+    /// interval. `Ok` for any other page.
+    pub(crate) async fn keep_placeholder_page_out_of_authoring(
+        &self,
+        page: FetchedPage<'_>,
+        schemas: &[ProductCssSelectorSchema],
+    ) -> Result<(), ScraperError> {
+        let captured = page.captured_identity.is_some()
+            || page.expected_last_captured_raw_input_sha256.is_some();
+        if !is_placeholder_page(page.html, schemas) {
+            return Ok(());
+        }
+        if captured {
+            return Err(ScraperError::PlaceholderPage {
+                url: page.requested_url.clone(),
+            });
+        }
+        self.rule_no_product_page_best_effort(page.listing_source_id, page.requested_url)
+            .await;
+        Err(ScraperError::NotProductPage {
+            url: page.requested_url.clone(),
+            details: "the page is a placeholder of the product template: the title the cached \
+                      schemas read is empty and no price, availability or product markup shows"
+                .to_owned(),
         })
     }
 

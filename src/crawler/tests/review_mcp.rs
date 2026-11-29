@@ -347,6 +347,7 @@ async fn should_work_reviews_through_each_role_s_own_tools_within_the_console_s_
             "remove_review_page",
             "mark_page_not_product",
             "propose_url_pattern_exclusion",
+            "record_no_url_pattern_exclusion",
             "declare_removed_page",
             "record_no_sold_page",
             "label_source",

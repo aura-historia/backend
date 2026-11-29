@@ -32,6 +32,9 @@ const MAX_TRAIL_EVENTS: usize = 30;
 const MAX_TRAIL_NOTE_CHARS: usize = 600;
 /// The guard's refusal of an agent's `NO_PATTERN`, which only a label resolves.
 const NO_PATTERN_NEEDS_HUMAN: &str = "NO_PATTERN_NEEDS_HUMAN";
+/// The console's refusal of an agent verdict that would only close one more round of the
+/// crawler's non-product page loop, which only a narrowing of the URL pattern or a label ends.
+const NON_PRODUCT_LOOP_UNRESOLVED: &str = "NON_PRODUCT_LOOP_UNRESOLVED";
 
 /// What the review's trail says before the runner parks its source.
 enum TrailCheck {
@@ -304,9 +307,8 @@ impl Pass<'_> {
             .unwrap_or(false)
     }
 
-    /// The park the approval guard's dry run calls for before the final-round reviewer runs: a
-    /// `NO_PATTERN` candidate, which no agent may approve, parks the source as one whose URLs no
-    /// pattern tells apart; any other refusal is left to the reviewer, who names it.
+    /// The park the approval guard's dry run calls for before the final-round reviewer runs;
+    /// any other refusal is left to the reviewer, who names it.
     async fn guard_park(
         &self,
         review: &QueuedReview,
@@ -316,17 +318,7 @@ impl Pass<'_> {
             .await
             .ok()
             .flatten()?;
-        failed
-            .iter()
-            .any(|check| check == NO_PATTERN_NEEDS_HUMAN)
-            .then(|| Park {
-                label: SourceLabel::UrlPatternApproachNotApplicable,
-                note: park_note(
-                    "The final-round candidate is NO_PATTERN, which no agent may approve: the shop's product URLs show no pattern.",
-                    author,
-                    None,
-                ),
-            })
+        refusal_park(&failed, author)
     }
 
     /// Parks the review's source with `park`'s label and note as the author agent, and records
@@ -552,6 +544,33 @@ struct AppliedLabel {
 /// The park the final-round author's report calls for at once: one that could not work the review
 /// or handed it over. A staged candidate and `NOTHING_TO_STAGE` go to the final-round reviewer,
 /// who judges whether author and reviewer still disagree.
+/// The park the approval guard's `failed` checks call for before the final-round reviewer runs: a
+/// `NO_PATTERN` candidate, which no agent may approve, parks the source as one whose URLs no
+/// pattern tells apart, and an approval that would only close one more round of the crawler's
+/// non-product page loop, while the author neither narrowed the URL pattern, recorded why no
+/// exclusion fits nor labelled the source, parks it unresolved, since the reviewer could neither
+/// approve nor reject.
+fn refusal_park(failed: &[String], author: Option<&AuthorReport>) -> Option<Park> {
+    let refused = |code: &str| failed.iter().any(|check| check == code);
+    if refused(NO_PATTERN_NEEDS_HUMAN) {
+        return Some(Park {
+            label: SourceLabel::UrlPatternApproachNotApplicable,
+            note: park_note(
+                "The final-round candidate is NO_PATTERN, which no agent may approve: the shop's product URLs show no pattern.",
+                author,
+                None,
+            ),
+        });
+    }
+    refused(NON_PRODUCT_LOOP_UNRESOLVED).then(|| {
+        unresolved(
+            "The crawler's non-product page loop held the review, and the final round ruled its pages no product pages again without narrowing the URL pattern, recording why no exclusion fits or labelling the source.",
+            author,
+            None,
+        )
+    })
+}
+
 fn author_park(author: Option<&AuthorReport>, artifact: ReviewArtifact) -> Option<Park> {
     let Some(report) = author else {
         return Some(unresolved(
@@ -796,6 +815,43 @@ mod tests {
                 Some(SourceLabel::AgentsUnresolved)
             );
         }
+    }
+
+    /// The guard's refusals that no reviewer can answer park the source before the final-round
+    /// reviewer runs: `NO_PATTERN` as one whose URLs no pattern tells apart, and a non-product
+    /// page loop the author neither narrowed nor labelled as unresolved, naming the loop. A
+    /// refusal the author can still fix, such as a stale matrix, is left to the reviewer.
+    #[test]
+    fn should_park_before_the_reviewer_on_a_refusal_no_reviewer_can_answer() {
+        let report = author(
+            AuthorAction::NothingToStage,
+            HandoverCategory::None,
+            "the gallery page shows no product",
+        );
+        let park = |failed: &[&str]| {
+            let failed: Vec<String> = failed.iter().map(|code| (*code).to_owned()).collect();
+            refusal_park(&failed, Some(&report))
+        };
+
+        assert_eq!(
+            park(&[NO_PATTERN_NEEDS_HUMAN]).map(|park| park.label),
+            Some(SourceLabel::UrlPatternApproachNotApplicable)
+        );
+        let looped = park(&["LIVE_MATRIX_MISSING", NON_PRODUCT_LOOP_UNRESOLVED])
+            .expect("the unresolved loop parks the source");
+        assert_eq!(looped.label, SourceLabel::AgentsUnresolved);
+        assert!(
+            looped.note.contains("non-product page loop"),
+            "{}",
+            looped.note
+        );
+        assert!(
+            looped.note.contains("the gallery page shows no product"),
+            "{}",
+            looped.note
+        );
+        assert_eq!(park(&["LIVE_MATRIX_MISSING"]), None);
+        assert_eq!(park(&[]), None);
     }
 
     /// The note names both sides' last positions and always fits the console's label note.

@@ -158,6 +158,7 @@ impl CrawlFrontierRepository for CrawlFrontierRepositoryImpl {
                 .await?,
             );
         }
+        let mut loaded = HashSet::new();
         Ok(frontier
             .into_iter()
             .filter(|url| {
@@ -165,6 +166,10 @@ impl CrawlFrontierRepository for CrawlFrontierRepositoryImpl {
                     .iter()
                     .any(|spelling| retired.contains(spelling.as_str()))
             })
+            // A URL stored before its spelling changed, such as a MakeShop product URL with its
+            // category and tracking parameters, is crawled in the spelling the crawler stores, once.
+            .map(|url| CrawledUrl::new(url).as_url().clone())
+            .filter(|url| loaded.insert(url.clone()))
             .collect())
     }
 

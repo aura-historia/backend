@@ -51,6 +51,12 @@ pub enum ScraperError {
     #[error("page answered an empty document while scraping '{url}'")]
     EmptyDocument { url: Url },
 
+    /// The page of a captured listing answered a placeholder of the product template, its title
+    /// element empty and no price shown, which no removal evidence shows either
+    /// (`docs/crawler/extraction-and-review.md#placeholder-pages`).
+    #[error("page answered a placeholder of the product template while scraping '{url}'")]
+    PlaceholderPage { url: Url },
+
     /// The product URL redirects to a product URL its ListingSource stores under its own row, so
     /// the URL is that page's duplicate (`docs/crawler/networking.md#duplicate-targets`).
     #[error("redirects to '{destination}', a product URL of its ListingSource")]

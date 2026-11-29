@@ -306,9 +306,10 @@ fn judged_by_reviewer(events: &[TrailEvent], pages: &[DetailPage], candidate_ver
     })
 }
 
-/// The approval-guard checks an agent approval of the URL-pattern review `review_id`'s current
-/// candidate would fail now, by their codes, read with the author agent's token; `None` for a
-/// product-schema review, whose checks rest on a live matrix the reviewer refreshes.
+/// The approval-guard checks an agent approval of the review `review_id`'s current candidate
+/// would fail now, by their codes, read with the author agent's token. A product-schema review's
+/// checks rest on its stored matrix, which the reviewer refreshes, so a `LIVE_MATRIX_*` code may
+/// only mean the matrix is stale; `None` when the console answers no list.
 pub async fn approval_failures(
     console: &ConsoleClient,
     review_id: CrawlerReviewId,

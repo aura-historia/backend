@@ -131,6 +131,40 @@ fn is_non_identity_parameter(pair: &str) -> bool {
         })
 }
 
+/// The path MakeShop, a Korean shop system, serves every product page under, named by its
+/// `branduid` (geochangsa.com, nordicpark.co.kr).
+const MAKESHOP_PRODUCT_PATH: &str = "/shop/shopdetail.html";
+/// The parameter that names a MakeShop product.
+const MAKESHOP_PRODUCT_ID: &str = "branduid";
+
+/// Keeps only the `branduid` of a MakeShop product URL: the shop links one product with category
+/// (`xcode`, `mcode`, `scode`, `current_category`), search, sort and rotating `GfDT` parameters
+/// that never select other content, so each product would otherwise be stored, crawled and
+/// scraped under dozens of URLs. A URL is one when its path is [`MAKESHOP_PRODUCT_PATH`] and its
+/// query names a non-empty `branduid`; its first such pair is kept as written. Any other URL is
+/// left as it is.
+pub(super) fn keep_makeshop_product_id_only(url: &mut url::Url) {
+    if !url.path().eq_ignore_ascii_case(MAKESHOP_PRODUCT_PATH) {
+        return;
+    }
+    let Some(query) = url.query() else {
+        return;
+    };
+    let Some(product) = query.split('&').find(|pair| {
+        url::form_urlencoded::parse(pair.as_bytes())
+            .next()
+            .is_some_and(|(name, value)| {
+                name.eq_ignore_ascii_case(MAKESHOP_PRODUCT_ID) && !value.trim().is_empty()
+            })
+    }) else {
+        return;
+    };
+    if product != query {
+        let product = product.to_owned();
+        url.set_query(Some(&product));
+    }
+}
+
 /// A Spider deny-list pattern that refuses links carrying a presentation parameter, also behind
 /// an undecoded character reference, which Spider judges before the link decoder decodes it.
 pub(super) fn presentation_link_pattern() -> CompactString {
@@ -223,6 +257,48 @@ mod tests {
             "https://example.com/gallery.php?dir=chairs&filter=clocks",
         ] {
             assert_eq!(stripped(fetched), fetched);
+        }
+    }
+
+    fn makeshop(raw: &str) -> String {
+        let mut url = url::Url::parse(raw).unwrap();
+        keep_makeshop_product_id_only(&mut url);
+        url.into()
+    }
+
+    /// The links of one geochangsa.com product, checked live on 2026-11-29 to show the same
+    /// product, and nordicpark.co.kr's.
+    #[test]
+    fn should_store_a_makeshop_product_under_its_branduid_alone() {
+        for linked in [
+            "https://geochangsa.com/shop/shopdetail.html?branduid=10932166",
+            "https://geochangsa.com/shop/shopdetail.html?branduid=10932166&search=&xcode=001&mcode=004&scode=&special=3&GfDT=bmt8W11A",
+            "https://geochangsa.com/shop/shopdetail.html?xcode=011&mcode=001&branduid=10932166&scode=&type=X&current_category=011&search=&GfDT=zzz",
+        ] {
+            assert_eq!(
+                makeshop(linked),
+                "https://geochangsa.com/shop/shopdetail.html?branduid=10932166",
+                "{linked}"
+            );
+        }
+        assert_eq!(
+            makeshop(
+                "https://www.nordicpark.co.kr/shop/shopdetail.html?branduid=10435144&xcode=002&GfDT=Zm13"
+            ),
+            "https://www.nordicpark.co.kr/shop/shopdetail.html?branduid=10435144"
+        );
+    }
+
+    #[test]
+    fn should_leave_other_urls_and_a_makeshop_url_without_a_branduid_alone() {
+        for kept in [
+            "https://geochangsa.com/shop/shopbrand.html?xcode=001&type=X",
+            "https://geochangsa.com/shop/shopdetail.html?xcode=001&branduid=",
+            "https://geochangsa.com/shop/shopdetail.html",
+            "https://example.com/catalog/shopdetail.html?branduid=7&color=red",
+            "https://example.com/product.php?branduid=7&xcode=1",
+        ] {
+            assert_eq!(makeshop(kept), kept);
         }
     }
 

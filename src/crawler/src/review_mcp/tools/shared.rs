@@ -359,7 +359,7 @@ async fn selector_probe(
 #[derive(Debug, serde::Serialize, Deserialize, JsonSchema)]
 pub(super) struct ApprovalChecks {
     /// Every check an agent approval would fail now, each with its `check` code and what it names;
-    /// empty when the guard would pass, null for a product-schema review.
+    /// empty when the guard would pass.
     failed_checks: Option<Vec<serde_json::Value>>,
 }
 

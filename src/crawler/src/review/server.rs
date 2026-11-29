@@ -322,6 +322,9 @@ impl ReviewServer {
         if let Some(response) = self.route_review_source_label(&request, actor).await {
             return response;
         }
+        if let Some(response) = self.route_no_url_pattern_exclusion(&request, actor).await {
+            return response;
+        }
         if let Some(response) = self.route_url_pattern_exclusion(&request, actor).await {
             return response;
         }
@@ -1452,6 +1455,12 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
                 "limit": max_repair_rounds,
             }),
         ),
+        ReviewRepositoryError::NonProductLoopUnresolved(_) => {
+            conflict(&error, "NON_PRODUCT_LOOP_UNRESOLVED")
+        }
+        ReviewRepositoryError::NotHeldForNonProductLoop(_) => {
+            conflict(&error, "NOT_HELD_FOR_NON_PRODUCT_LOOP")
+        }
         ReviewRepositoryError::AgentApprovalRefused {
             ref failed_checks, ..
         } => HttpResponse::json(
@@ -2527,6 +2536,18 @@ Origin: http://127.0.0.1:7878/x
             body["error"].as_str().is_some_and(
                 |error| error.contains("no schema matrix evaluated on the live review pages")
             ),
+            "{body}"
+        );
+
+        let (head, body) = answer(ReviewRepositoryError::NonProductLoopUnresolved(
+            CrawlerReviewId::new(),
+        ));
+        assert!(head.starts_with("HTTP/1.1 409 Conflict"), "{head}");
+        assert_eq!(body["reason"], "NON_PRODUCT_LOOP_UNRESOLVED");
+        assert!(
+            body["error"]
+                .as_str()
+                .is_some_and(|error| error.contains("propose_url_pattern_exclusion")),
             "{body}"
         );
 

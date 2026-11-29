@@ -137,6 +137,10 @@ pub enum ReviewEventAction {
     /// `POST /api/reviews/{id}/no-sold-page`: the author looked for a sold or unavailable page of
     /// the ListingSource and found none. It changes no candidate.
     NoSoldPageRecorded,
+    /// `POST /api/reviews/{id}/no-url-pattern-exclusion`: on a review the crawler holds for the
+    /// non-product page loop, the author recorded why no exclusion of the URL pattern separates the
+    /// review's pages from the shop's products. It changes no candidate.
+    NoUrlPatternExclusionRecorded,
     RepairRequested,
     /// `POST /api/reviews/{id}/hand-to-human`: a review agent made the review wait for a human
     /// without a further needs-repair round, saying why in the event's notes.
@@ -154,7 +158,7 @@ pub enum ReviewEventAction {
 }
 
 impl ReviewEventAction {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::CandidateEdited,
         Self::SchemaFieldEdited,
         Self::PageAdded,
@@ -162,6 +166,7 @@ impl ReviewEventAction {
         Self::PageMarkedNotProduct,
         Self::PageNotProductCleared,
         Self::NoSoldPageRecorded,
+        Self::NoUrlPatternExclusionRecorded,
         Self::RepairRequested,
         Self::HandedToHuman,
         Self::FinalRoundStarted,
@@ -181,6 +186,7 @@ impl ReviewEventAction {
             Self::PageMarkedNotProduct => "PAGE_MARKED_NOT_PRODUCT",
             Self::PageNotProductCleared => "PAGE_NOT_PRODUCT_CLEARED",
             Self::NoSoldPageRecorded => "NO_SOLD_PAGE_RECORDED",
+            Self::NoUrlPatternExclusionRecorded => "NO_URL_PATTERN_EXCLUSION_RECORDED",
             Self::RepairRequested => "REPAIR_REQUESTED",
             Self::HandedToHuman => "HANDED_TO_HUMAN",
             Self::FinalRoundStarted => "FINAL_ROUND_STARTED",

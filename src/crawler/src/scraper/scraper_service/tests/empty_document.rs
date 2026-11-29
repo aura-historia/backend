@@ -9,7 +9,6 @@ use super::*;
 use crate::authoring::CrawlerAuthoringMode;
 use crate::review::repository::CrawlerReviewRepository;
 use crate::scraper::scraper_service::ScraperError;
-use crate::spider::classification::url_metadata::UrlClass;
 use test_api::IntegrationTestService as _;
 
 /// The empty body a shop answers for a deleted product, with the markup a parser adds.
@@ -28,16 +27,17 @@ fn fetcher_returning(html: &'static str) -> MockHtmlFetcher {
     fetcher
 }
 
+/// Expects the verdict that `url` answers an empty document, which classifies it as other and
+/// keeps it so through crawls.
 fn candidates_classifying_other(url: &Url) -> MockScraperCandidateService {
     let mut candidates = MockScraperCandidateService::new();
     let expected_url = url.clone();
     candidates
-        .expect_set_class()
+        .expect_rule_no_product_page()
         .once()
-        .withf(move |_, received_url, url_class, expected| {
-            received_url == &expected_url && *url_class == UrlClass::Other && expected.is_none()
-        })
-        .returning(|_, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+        .withf(move |_, received_url| received_url == &expected_url)
+        .returning(|_, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+    candidates.expect_set_class().never();
     candidates
 }
 
