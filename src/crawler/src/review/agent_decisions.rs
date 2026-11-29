@@ -24,6 +24,8 @@ pub const AGENT_REPAIR_ROUND_WINDOW_DAYS_ENV: &str =
     "CRAWLER_REVIEW_AGENT_REPAIR_ROUND_WINDOW_DAYS";
 pub const AGENT_NO_PATTERN_MAX_AGE_DAYS_ENV: &str = "CRAWLER_REVIEW_AGENT_NO_PATTERN_MAX_AGE_DAYS";
 pub const AGENT_PARK_MAX_AGE_DAYS_ENV: &str = "CRAWLER_REVIEW_AGENT_PARK_MAX_AGE_DAYS";
+pub const AGENT_MAX_MANUAL_REVIEWS_PER_SOURCE_PER_DAY_ENV: &str =
+    "CRAWLER_REVIEW_AGENT_MAX_MANUAL_REVIEWS_PER_SOURCE_PER_DAY";
 
 /// The console's read-only route that answers its [`AgentLimits`].
 pub const AGENT_LIMITS_ROUTE: &str = "/api/review-agent-limits";
@@ -36,6 +38,13 @@ const DEFAULT_MAX_REPAIR_ROUNDS: NonZeroU32 = NonZeroU32::new(3).unwrap();
 const DEFAULT_REPAIR_ROUND_WINDOW_DAYS: NonZeroU32 = NonZeroU32::new(7).unwrap();
 const DEFAULT_NO_PATTERN_MAX_AGE_DAYS: NonZeroU32 = NonZeroU32::new(30).unwrap();
 const DEFAULT_PARK_MAX_AGE_DAYS: NonZeroU32 = NonZeroU32::new(30).unwrap();
+/// Over 30 days of production, 99 % of a source's days opened at most 19 manual schema reviews
+/// and every day above 10 was a loop (#3168); a healthy source opens one or two.
+const DEFAULT_MAX_MANUAL_REVIEWS_PER_SOURCE_PER_DAY: NonZeroU32 = NonZeroU32::new(10).unwrap();
+
+const fn default_max_manual_reviews_per_source_per_day() -> NonZeroU32 {
+    DEFAULT_MAX_MANUAL_REVIEWS_PER_SOURCE_PER_DAY
+}
 
 /// The limits of the review agents' own decisions, approvals and rejections alike: the
 /// `CRAWLER_REVIEW_AGENT_*` settings, as the console answers them at [`AGENT_LIMITS_ROUTE`]. A
@@ -63,6 +72,12 @@ pub struct AgentLimits {
     /// again: its expiring label or its `NEEDS_HUMAN` after their final round. Every further park
     /// of the same source doubles it ([`ParkSchedule`]).
     pub park_max_age_days: NonZeroU32,
+    /// How many `manual_schema_required` reviews the crawler opens for one ListingSource within
+    /// 24 hours: the one that reaches it parks the source, so a loop of pages that fail its
+    /// schema costs no more agent runs (`docs/crawler/extraction-and-review.md`, review cap).
+    /// A console of an older build answers none, which reads as the default.
+    #[serde(default = "default_max_manual_reviews_per_source_per_day")]
+    pub max_manual_reviews_per_source_per_day: NonZeroU32,
 }
 
 impl Default for AgentLimits {
@@ -74,6 +89,7 @@ impl Default for AgentLimits {
             repair_round_window_days: DEFAULT_REPAIR_ROUND_WINDOW_DAYS,
             no_pattern_max_age_days: DEFAULT_NO_PATTERN_MAX_AGE_DAYS,
             park_max_age_days: DEFAULT_PARK_MAX_AGE_DAYS,
+            max_manual_reviews_per_source_per_day: DEFAULT_MAX_MANUAL_REVIEWS_PER_SOURCE_PER_DAY,
         }
     }
 }
@@ -104,6 +120,10 @@ impl AgentLimits {
                 defaults.no_pattern_max_age_days,
             )?,
             park_max_age_days: read(AGENT_PARK_MAX_AGE_DAYS_ENV, defaults.park_max_age_days)?,
+            max_manual_reviews_per_source_per_day: read(
+                AGENT_MAX_MANUAL_REVIEWS_PER_SOURCE_PER_DAY_ENV,
+                defaults.max_manual_reviews_per_source_per_day,
+            )?,
         };
         let first_park_days = limits.park_max_age_days.get().min(MAX_PARK_INTERVAL_DAYS);
         if first_park_days < limits.repair_round_window_days.get() {
@@ -229,6 +249,15 @@ impl AgentDecisionPolicy {
             .then(|| i32::try_from(self.limits.no_pattern_max_age_days.get()).unwrap_or(i32::MAX))
     }
 
+    /// How many `manual_schema_required` reviews of one ListingSource open within 24 hours before
+    /// the crawler parks the source, where the review agents work the reviews; `None` elsewhere,
+    /// where a human works them.
+    pub fn manual_review_cap(&self) -> Option<NonZeroU32> {
+        self.authoring
+            .has_review_agents()
+            .then_some(self.limits.max_manual_reviews_per_source_per_day)
+    }
+
     /// When the agents try a ListingSource again that they parked. It binds only review agents'
     /// labels and qualifications, which only `agent` mode has.
     pub fn park_schedule(&self) -> ParkSchedule {
@@ -281,13 +310,14 @@ mod tests {
     use super::*;
     use crate::scraper::scraper_service::extraction::manual_schema_review::MANUAL_SCHEMA_REASON;
 
-    const SETTINGS: [&str; 6] = [
+    const SETTINGS: [&str; 7] = [
         AGENT_MAX_DECISIONS_PER_HOUR_ENV,
         AGENT_MATRIX_MAX_AGE_MINUTES_ENV,
         AGENT_MAX_REPAIR_ROUNDS_ENV,
         AGENT_REPAIR_ROUND_WINDOW_DAYS_ENV,
         AGENT_NO_PATTERN_MAX_AGE_DAYS_ENV,
         AGENT_PARK_MAX_AGE_DAYS_ENV,
+        AGENT_MAX_MANUAL_REVIEWS_PER_SOURCE_PER_DAY_ENV,
     ];
 
     // Tests that touch the process environment are serialized, so no test reads the
@@ -343,6 +373,7 @@ mod tests {
             (AGENT_REPAIR_ROUND_WINDOW_DAYS_ENV, "14"),
             (AGENT_NO_PATTERN_MAX_AGE_DAYS_ENV, "60"),
             (AGENT_PARK_MAX_AGE_DAYS_ENV, "45"),
+            (AGENT_MAX_MANUAL_REVIEWS_PER_SOURCE_PER_DAY_ENV, "12"),
         ])
         .unwrap_or_else(|error| panic!("agent decision limits: {error}"));
 
@@ -355,6 +386,7 @@ mod tests {
                 repair_round_window_days: NonZeroU32::new(14).unwrap(),
                 no_pattern_max_age_days: NonZeroU32::new(60).unwrap(),
                 park_max_age_days: NonZeroU32::new(45).unwrap(),
+                max_manual_reviews_per_source_per_day: NonZeroU32::new(12).unwrap(),
             }
         );
     }
@@ -444,11 +476,22 @@ mod tests {
                 "repair_round_window_days": 7,
                 "no_pattern_max_age_days": 30,
                 "park_max_age_days": 30,
+                "max_manual_reviews_per_source_per_day": 10,
             })
         );
         assert_eq!(
             serde_json::from_value::<AgentLimits>(answered.clone()).unwrap(),
             AgentLimits::default()
+        );
+        let mut of_an_older_console = answered.clone();
+        of_an_older_console
+            .as_object_mut()
+            .unwrap()
+            .remove("max_manual_reviews_per_source_per_day");
+        assert_eq!(
+            serde_json::from_value::<AgentLimits>(of_an_older_console).unwrap(),
+            AgentLimits::default(),
+            "a console of an older build answers no review cap, which reads as the default"
         );
         let mut no_rounds = answered;
         no_rounds["max_repair_rounds"] = serde_json::json!(0);

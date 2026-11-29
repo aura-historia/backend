@@ -46,6 +46,7 @@ mod rearm;
 mod rejected_pages;
 mod repair_rounds;
 mod restore;
+mod review_cap;
 mod review_events;
 mod review_log;
 mod review_source;
@@ -89,10 +90,11 @@ pub use url_pattern_narrowing::{
 pub use verdicts::Approval;
 
 use non_product_loop::NonProductLoop;
+use review_cap::{ReviewCapPark, park_at_review_cap};
 use review_events::{
     ReviewMutation, commit_with_event, fetch_review_events, fetch_review_events_since,
 };
-use review_log::{ReviewLogEntry, log_committed_review};
+use review_log::{ReviewLogEntry, log_committed_review, log_committed_source};
 
 use crate::review::source_url::is_review_source_url;
 use no_sold_page::{MAX_CHECKED_URLS, MAX_NO_SOLD_PAGE_NOTE_CHARS, MIN_CHECKED_URLS};
@@ -915,18 +917,23 @@ impl CrawlerReviewRepository {
                 }
             }
         }
-        if matches!(placement, ReviewPlacement::Opened(_))
+        let cap_park = if matches!(placement, ReviewPlacement::Opened(_))
             && status == STATUS_PENDING_REVIEW
             && reason == MANUAL_SCHEMA_REASON
         {
-            commit_holding_a_non_product_loop(
+            commit_opened_manual_review(
                 transaction,
                 placement.review_id(),
                 listing_source_id,
+                &self.agent_decisions,
             )
-            .await?;
+            .await?
         } else {
             transaction.commit().await?;
+            None
+        };
+        if let Some(park) = cap_park {
+            self.log_review_cap_park(listing_source_id, park).await;
         }
         if let ReviewPlacement::Opened(review_id) = placement {
             // A review created already decided is not opened: its decision is its only event.
@@ -1631,19 +1638,34 @@ async fn persist_approved_schema_edit(
     })
 }
 
-/// Commits the transaction that opened the pending `manual_schema_required` review `review_id`,
-/// handing the review to a human in it when `listing_source_id`'s latest such reviews show the
+/// Commits the transaction that opened the pending `manual_schema_required` review `review_id`.
+/// In it, the [review cap](review_cap) of `agent_decisions` parks `listing_source_id` once the
+/// review brings the source's reviews of the day to the cap, which the answer names; otherwise
+/// the review is handed to a human when the source's latest such reviews show the
 /// [non-product page loop](non_product_loop), so only the agents' final round works it.
-async fn commit_holding_a_non_product_loop(
+async fn commit_opened_manual_review(
     mut transaction: sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
     listing_source_id: &ListingSourceId,
-) -> Result<(), ReviewRepositoryError> {
+    agent_decisions: &AgentDecisionPolicy,
+) -> Result<Option<ReviewCapPark>, ReviewRepositoryError> {
+    if let Some(cap) = agent_decisions.manual_review_cap()
+        && let Some(park) = park_at_review_cap(
+            &mut transaction,
+            listing_source_id,
+            cap,
+            agent_decisions.park_schedule(),
+        )
+        .await?
+    {
+        transaction.commit().await?;
+        return Ok(Some(park));
+    }
     let Some(non_product_loop) =
         NonProductLoop::detect(&mut *transaction, listing_source_id).await?
     else {
         transaction.commit().await?;
-        return Ok(());
+        return Ok(None);
     };
     commit_with_event(
         transaction,
@@ -1654,7 +1676,29 @@ async fn commit_holding_a_non_product_loop(
             reason: NonProductLoop::REASON,
         },
     )
-    .await
+    .await?;
+    Ok(None)
+}
+
+impl CrawlerReviewRepository {
+    /// Records the review cap's committed `park` of `listing_source_id`: its label in the source's
+    /// log and a warning naming the source, which operators find in the crawler log.
+    async fn log_review_cap_park(&self, listing_source_id: &ListingSourceId, park: ReviewCapPark) {
+        tracing::warn!(
+            event = "crawler.review.cap_parked",
+            listing_source_id = %listing_source_id,
+            opened_reviews = park.opened,
+            window_hours = review_cap::REVIEW_CAP_WINDOW_HOURS,
+            "The crawler parked a ListingSource that reached the daily cap of manual schema reviews"
+        );
+        log_committed_source(
+            &self.pool,
+            listing_source_id,
+            ReviewLogEntry::source_labelled(ReviewActor::System, park.request.label(), true)
+                .with_park(park.stored.park),
+        )
+        .await;
+    }
 }
 
 /// The candidate a new product-schema review opens with, and the stored removed-page templates it

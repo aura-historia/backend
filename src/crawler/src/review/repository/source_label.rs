@@ -293,7 +293,8 @@ pub(crate) struct StoredPark {
 }
 
 /// Stores `actor`'s label on the ListingSource with crawling switched off and appends it to the
-/// source's label history, and answers when. A review agent's label that
+/// source's label history, and answers when. A label of a review agent, or of the crawler itself
+/// ([`ReviewActor::System`], whose review cap parks a source), that
 /// [expires](SourceLabel::expires_when_agent_set) parks the source until `park`'s schedule tries it
 /// again; any other label never expires. A ListingSource that does not exist is refused.
 pub(super) async fn store_label(
@@ -303,7 +304,7 @@ pub(super) async fn store_label(
     request: &SourceLabelRequest,
     park: ParkSchedule,
 ) -> Result<StoredLabel, ReviewRepositoryError> {
-    let parks = if actor.is_agent() && request.label().expires_when_agent_set() {
+    let parks = if PARKING_ACTORS.contains(&actor) && request.label().expires_when_agent_set() {
         Some(
             agent_parks_since_human(transaction, listing_source_id)
                 .await?
@@ -348,8 +349,15 @@ pub(super) async fn store_label(
     })
 }
 
-/// How many labels that expire review agents set on the ListingSource since a human last labelled
-/// it or cleared its label: the parks before the one being set.
+/// The actors whose expiring labels park a ListingSource: the review agents and the crawler.
+const PARKING_ACTORS: [ReviewActor; 3] = [
+    ReviewActor::AgentAuthor,
+    ReviewActor::AgentReviewer,
+    ReviewActor::System,
+];
+
+/// How many labels that expire the [parking actors](PARKING_ACTORS) set on the ListingSource since
+/// a human last labelled it or cleared its label: the parks before the one being set.
 async fn agent_parks_since_human(
     connection: &mut PgConnection,
     listing_source_id: &ListingSourceId,
@@ -369,7 +377,7 @@ async fn agent_parks_since_human(
                '-infinity'::timestamptz)",
     )
     .bind(uuid::Uuid::from(*listing_source_id))
-    .bind(ReviewActor::AGENTS.map(ReviewActor::as_str))
+    .bind(PARKING_ACTORS.map(ReviewActor::as_str))
     .bind(&expiring)
     .bind(ReviewActor::Human.as_str())
     .fetch_one(connection)
