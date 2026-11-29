@@ -8,14 +8,6 @@
 //! function. SIGTERM and SIGINT stop it gracefully; see
 //! `docs/crawler/operations.md#stopping-the-crawler`.
 //!
-//! # Connection pool sizing
-//!
-//! `db_max_connections` defaults to
-//! `spider_concurrency + scraper_concurrency + 10`.
-//! Override it explicitly in [`CrawlerCronConfig`] if needed. The review console adds its own
-//! pool of [`crawler::runtime::REVIEW_DB_MAX_CONNECTIONS`]
-//! (`docs/crawler/operations.md#postgres-pools`).
-//!
 //! # Environment variables
 //!
 //! | Variable                        | Purpose                                                        |
@@ -34,6 +26,7 @@
 //! | `CRAWLER_VERTEX_AI_URL_CLASSIFICATION_MODEL` | Optional URL classification model override       |
 //! | `CRAWLER_LLM_MAX_CONCURRENT_REQUESTS` | Max in-flight crawler LLM calls (default: `1`)          |
 //! | `CRAWLER_LLM_MIN_REQUEST_INTERVAL_MS` | Minimum delay between crawler LLM request starts (default: `2000`) |
+//! | `CRAWLER_SCRAPER_URLS_PER_SOURCE`, `CRAWLER_SPIDER_CONCURRENCY`, `CRAWLER_SCRAPER_CONCURRENCY`, `CRAWLER_PUSH_BATCH_SIZE`, `CRAWLER_PUSH_MAX_CONCURRENCY` | Throughput and, through it, the database pools: `docs/crawler/operations.md#throughput` |
 //! | `CRAWLER_START_REVIEW_AGENT_RUNNER` | `true` starts `review-agent-runner` from next to this binary as its child in `agent` mode, as `dev` does; unset or `false` leaves it to its own service. Never set it next to a runner service: two runners would work the same reviews. Any other value fails startup |
 //!
 //! With `CRAWLER_AUTHORING_MODE` `manual` or `agent` no Vertex AI or LLM setting is read
@@ -60,6 +53,7 @@ use crawler::service::raw_capture::{
 use product_listing_ingestion_queue::QueueProductListingIngestionPublisher;
 use product_listing_service::use_cases::SubmitInternalProductListingIngestionHandler;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use std::num::NonZeroU32;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -145,23 +139,53 @@ fn start_review_agent_runner_child(console_port: u16) -> Option<RunnerChild> {
     )
 }
 
-/// The production scheduler profile.
-fn cron_config() -> CrawlerCronConfig {
-    CrawlerCronConfig {
+const SCRAPER_URLS_PER_SOURCE_ENV: &str = "CRAWLER_SCRAPER_URLS_PER_SOURCE";
+const SPIDER_CONCURRENCY_ENV: &str = "CRAWLER_SPIDER_CONCURRENCY";
+const SCRAPER_CONCURRENCY_ENV: &str = "CRAWLER_SCRAPER_CONCURRENCY";
+const PUSH_BATCH_SIZE_ENV: &str = "CRAWLER_PUSH_BATCH_SIZE";
+const PUSH_MAX_CONCURRENCY_ENV: &str = "CRAWLER_PUSH_MAX_CONCURRENCY";
+
+/// A whole number of at least 1; unset or empty means `default`. Any other value fails startup
+/// instead of being ignored or clamped.
+fn positive_setting(name: &str, value: Option<String>, default: u32) -> Result<u32, String> {
+    match value.as_deref().map(str::trim) {
+        None | Some("") => Ok(default),
+        Some(value) => value
+            .parse::<NonZeroU32>()
+            .map(NonZeroU32::get)
+            .map_err(|_| {
+                format!(
+                    "invalid {name}={value:?}: a whole number from 1 to {}",
+                    u32::MAX
+                )
+            }),
+    }
+}
+
+/// A setting's value, where one that is not valid Unicode stays set so that it is refused.
+fn env_setting(name: &str) -> Option<String> {
+    std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
+}
+
+/// The production scheduler profile, with the throughput an operator tunes per host read through
+/// `setting` (`docs/crawler/operations.md#throughput`).
+fn cron_config(setting: impl Fn(&str) -> Option<String>) -> Result<CrawlerCronConfig, String> {
+    let positive = |name: &str, default: u32| positive_setting(name, setting(name), default);
+    Ok(CrawlerCronConfig {
         spider_interval: Duration::from_mins(1),
         scraper_interval: Duration::from_mins(1),
-        scraper_urls_per_source: 100,
-        spider_concurrency: 70,
+        scraper_urls_per_source: i64::from(positive(SCRAPER_URLS_PER_SOURCE_ENV, 100)?),
+        spider_concurrency: positive(SPIDER_CONCURRENCY_ENV, 70)? as usize,
         spider_site_concurrency_limit: 8,
-        scraper_concurrency: 70,
+        scraper_concurrency: positive(SCRAPER_CONCURRENCY_ENV, 70)? as usize,
         spider_classify_threshold: 400,
         scraper_schema_seed_pages: DEFAULT_SCHEMA_SEED_PAGES,
-        push_batch_size: 500,
+        push_batch_size: positive(PUSH_BATCH_SIZE_ENV, 500)? as usize,
         push_queue_capacity: 1000,
         push_max_batch_age: Duration::from_mins(20),
-        push_max_concurrency: 1,
+        push_max_concurrency: positive(PUSH_MAX_CONCURRENCY_ENV, 1)? as usize,
         ..Default::default()
-    }
+    })
 }
 
 #[tokio::main]
@@ -174,11 +198,13 @@ async fn main() {
         info!("Starting Crawler Server");
 
         // 1. Build cron config (needed for pool sizing before everything else)
-        let config = cron_config();
+        let config = cron_config(env_setting)
+            .unwrap_or_else(|error| panic!("invalid crawler throughput configuration: {error}"));
 
         info!(
             spider_interval_s = config.spider_interval.as_secs(),
             scraper_interval_s = config.scraper_interval.as_secs(),
+            scraper_urls_per_source = config.scraper_urls_per_source,
             spider_concurrency = config.spider_concurrency,
             spider_site_concurrency_limit = config.spider_site_concurrency_limit,
             scraper_concurrency = config.scraper_concurrency,
@@ -197,8 +223,8 @@ async fn main() {
             "Crawler cron configuration loaded"
         );
 
-        // 2. Connect to database — pool is sized to spider_concurrency + scraper_concurrency + 10
-        //    to keep headroom for concurrent repository queries.
+        // 2. Connect to database; the pool follows the concurrency
+        //    (`docs/crawler/operations.md#throughput`).
         let db_url = local_db_url_from_env().unwrap_or_else(|error| {
             panic!("invalid crawler-local database configuration: {error}")
         });
@@ -284,7 +310,72 @@ async fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{ingestion_database_options, starts_review_agent_runner};
+    use super::{
+        PUSH_BATCH_SIZE_ENV, PUSH_MAX_CONCURRENCY_ENV, SCRAPER_CONCURRENCY_ENV,
+        SCRAPER_URLS_PER_SOURCE_ENV, SPIDER_CONCURRENCY_ENV, cron_config,
+        ingestion_database_options, positive_setting, starts_review_agent_runner,
+    };
+
+    #[test]
+    fn should_keep_the_throughput_defaults_when_nothing_is_set() {
+        let config = cron_config(|_| None).unwrap();
+
+        assert_eq!(100, config.scraper_urls_per_source);
+        assert_eq!(70, config.spider_concurrency);
+        assert_eq!(70, config.scraper_concurrency);
+        assert_eq!(500, config.push_batch_size);
+        assert_eq!(1, config.push_max_concurrency);
+        assert_eq!(150, config.effective_db_max_connections());
+    }
+
+    #[test]
+    fn should_read_the_throughput_from_its_settings() {
+        let config = cron_config(|name| {
+            match name {
+                SCRAPER_URLS_PER_SOURCE_ENV => Some("250"),
+                SPIDER_CONCURRENCY_ENV => Some("120"),
+                SCRAPER_CONCURRENCY_ENV => Some(" 90 "),
+                PUSH_BATCH_SIZE_ENV => Some("1000"),
+                PUSH_MAX_CONCURRENCY_ENV => Some("4"),
+                _ => None,
+            }
+            .map(str::to_owned)
+        })
+        .unwrap();
+
+        assert_eq!(250, config.scraper_urls_per_source);
+        assert_eq!(120, config.spider_concurrency);
+        assert_eq!(90, config.scraper_concurrency);
+        assert_eq!(1000, config.push_batch_size);
+        assert_eq!(4, config.push_max_concurrency);
+        assert_eq!(220, config.effective_db_max_connections());
+    }
+
+    #[test]
+    fn should_refuse_a_throughput_setting_that_is_not_a_whole_number_of_at_least_one() {
+        for value in ["0", "-1", "many", "1.5", "4294967296"] {
+            let error = positive_setting("CRAWLER_X", Some(value.to_owned()), 7).unwrap_err();
+            assert!(error.contains("CRAWLER_X"), "{value}: {error}");
+        }
+        let error = cron_config(|name| (name == PUSH_BATCH_SIZE_ENV).then(|| "0".to_owned()))
+            .err()
+            .unwrap();
+        assert!(error.contains(PUSH_BATCH_SIZE_ENV), "{error}");
+    }
+
+    #[test]
+    fn should_use_the_default_for_an_unset_or_empty_throughput_setting() {
+        assert_eq!(Ok(7), positive_setting("CRAWLER_X", None, 7));
+        assert_eq!(Ok(7), positive_setting("CRAWLER_X", Some(String::new()), 7));
+        assert_eq!(
+            Ok(7),
+            positive_setting("CRAWLER_X", Some("  ".to_owned()), 7)
+        );
+        assert_eq!(
+            Ok(1),
+            positive_setting("CRAWLER_X", Some("1".to_owned()), 7)
+        );
+    }
 
     #[test]
     fn should_require_an_ingestion_database_url_without_echoing_it() {

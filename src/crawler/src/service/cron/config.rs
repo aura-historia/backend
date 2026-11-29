@@ -102,9 +102,16 @@ impl CrawlerCronConfig {
         self.push_max_concurrency.max(1)
     }
 
+    /// `db_max_connections`, by default the spider and scraper concurrency plus 10, saturating
+    /// so that a concurrency set too high is refused by Postgres instead of truncated here.
     pub fn effective_db_max_connections(&self) -> u32 {
-        self.db_max_connections
-            .unwrap_or_else(|| (self.spider_concurrency + self.scraper_concurrency + 10) as u32)
+        self.db_max_connections.unwrap_or_else(|| {
+            let default = self
+                .spider_concurrency
+                .saturating_add(self.scraper_concurrency)
+                .saturating_add(10);
+            u32::try_from(default).unwrap_or(u32::MAX)
+        })
     }
 
     pub fn spider_website_config(&self) -> SpiderCrawlerConfig {
@@ -160,5 +167,24 @@ mod tests {
             Duration::from_millis(1)
         );
         assert_eq!(config.effective_push_max_concurrency(), 1);
+    }
+
+    #[test]
+    fn should_size_the_pool_by_concurrency_unless_set() {
+        let config = |spider_concurrency, scraper_concurrency, db_max_connections| {
+            CrawlerCronConfig {
+                spider_concurrency,
+                scraper_concurrency,
+                db_max_connections,
+                ..CrawlerCronConfig::default()
+            }
+            .effective_db_max_connections()
+        };
+
+        assert_eq!(config(70, 70, None), 150);
+        assert_eq!(config(200, 100, None), 310);
+        assert_eq!(config(200, 100, Some(40)), 40);
+        let max = u32::MAX as usize;
+        assert_eq!(config(max, max, None), u32::MAX);
     }
 }
