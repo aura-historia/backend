@@ -81,11 +81,10 @@ fn refresh_failure(error: &RefreshAdminListingSourceStatisticsError) -> FailureD
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cleanup::test_support::SENTINEL;
     use admin_overview_service::use_cases::refresh_admin_listing_source_statistics::AdminListingSourceStatisticsRefresh;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use test_api::CapturedLogs;
-
-    const SENTINEL: &str = "SENTINEL_PAYLOAD_TOKEN_person@example.com";
 
     struct RecordingRefresh {
         calls: AtomicUsize,

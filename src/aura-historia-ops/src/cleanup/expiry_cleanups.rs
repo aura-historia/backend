@@ -22,14 +22,14 @@ const RESOLUTION: &str = "geographicResolution";
 pub(super) async fn run_expiry_cleanups(
     cleanup: &(dyn CleanupExpiredCredentialsAndProviderReceiptsUseCase + Send + Sync),
     consent_cleanup: &(dyn CleanupConsentWorkflowUseCase + Send + Sync),
-    geography_cleanup: &dyn MaintainResolutionsUseCase,
+    resolution_maintenance: &dyn MaintainResolutionsUseCase,
     batch_size: ExpiryCleanupBatchSize,
 ) -> [Step; 3] {
     let started_at = Instant::now();
     [
         run_expired_credential_cleanup(cleanup, batch_size, started_at).await,
         run_consent_workflow_cleanup(consent_cleanup, batch_size, started_at).await,
-        run_geographic_resolution_maintenance(geography_cleanup, batch_size, started_at).await,
+        run_geographic_resolution_maintenance(resolution_maintenance, batch_size, started_at).await,
     ]
 }
 

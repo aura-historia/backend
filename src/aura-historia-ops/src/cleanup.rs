@@ -138,7 +138,7 @@ pub(crate) async fn run() -> Result<Value, OpsError> {
 
 /// The outcome of one maintenance step: its report entry, and whether it failed.
 #[derive(Debug)]
-pub(crate) struct Step {
+struct Step {
     name: &'static str,
     succeeded: bool,
     report: Value,
