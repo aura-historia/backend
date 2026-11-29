@@ -319,7 +319,7 @@ mod tests {
     use crate::auth::{
         AuthError, AuthMethod, RequestMetadata, TokenAuthenticator, TransportPrincipal,
     };
-    use admin_overview_service::GetAdminOverviewError;
+    use admin_overview_service::AdminOverviewQueryError;
     use application::{
         error::static_error,
         operation_context::{OperationContext, Principal},
@@ -337,7 +337,7 @@ mod tests {
     use user_core::user_id::UserId;
 
     type Requests = Arc<Mutex<Vec<OperationContext>>>;
-    type Outcome = Arc<Mutex<Option<Result<AdminOverview, GetAdminOverviewError>>>>;
+    type Outcome = Arc<Mutex<Option<Result<AdminOverview, AdminOverviewQueryError>>>>;
 
     #[derive(Clone)]
     struct FakeGetAdminOverviewUseCase {
@@ -350,10 +350,10 @@ mod tests {
         async fn execute(
             &self,
             context: &OperationContext,
-        ) -> Result<AdminOverview, GetAdminOverviewError> {
+        ) -> Result<AdminOverview, AdminOverviewQueryError> {
             lock(&self.requests).push(context.clone());
             lock(&self.outcome).take().unwrap_or_else(|| {
-                Err(GetAdminOverviewError::ReaderInternal {
+                Err(AdminOverviewQueryError::ReaderInternal {
                     source: static_error("test outcome was not configured"),
                 })
             })
@@ -386,7 +386,7 @@ mod tests {
     }
 
     fn test_router(
-        outcome: Result<AdminOverview, GetAdminOverviewError>,
+        outcome: Result<AdminOverview, AdminOverviewQueryError>,
         requests: Requests,
         reject_auth: bool,
     ) -> Router {
@@ -508,7 +508,7 @@ mod tests {
     #[tokio::test]
     async fn should_map_forbidden_overview_read_without_store() {
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let response = test_router(Err(GetAdminOverviewError::Forbidden), requests, false)
+        let response = test_router(Err(AdminOverviewQueryError::Forbidden), requests, false)
             .oneshot(
                 Request::builder()
                     .uri("/v1/admin/overview")

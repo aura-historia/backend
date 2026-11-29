@@ -1,5 +1,6 @@
 mod product_listing_counts;
 
+use crate::row_mapping::{AdminOverviewRowMappingError, count};
 use admin_overview_service::{
     ports::{AdminOverviewReadError, AdminOverviewReader, AdminOverviewReaderFactory},
     use_cases::get_admin_overview::{
@@ -45,25 +46,6 @@ struct AdminOverviewRow {
     listing_source_woocommerce_assignments: i64,
     listing_source_partner_api_assignments: i64,
     partnerships_total: i64,
-}
-
-#[derive(Debug, thiserror::Error)]
-enum AdminOverviewRowMappingError {
-    #[error("invalid persisted {field} count")]
-    Count {
-        field: &'static str,
-        #[source]
-        source: std::num::TryFromIntError,
-    },
-    #[error("invalid {column} planner statistics: {reason}")]
-    Statistics {
-        column: &'static str,
-        reason: &'static str,
-    },
-}
-
-fn count(field: &'static str, value: i64) -> Result<u64, AdminOverviewRowMappingError> {
-    u64::try_from(value).map_err(|source| AdminOverviewRowMappingError::Count { field, source })
 }
 
 impl SqlxAdminOverviewReaderFactory {

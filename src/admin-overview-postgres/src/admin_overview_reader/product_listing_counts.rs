@@ -8,7 +8,7 @@
 //! exactly. A large table without column statistics (for example right after a major-version
 //! upgrade) is reported as temporarily unavailable instead of being scanned.
 
-use super::{AdminOverviewRowMappingError, count};
+use crate::row_mapping::{AdminOverviewRowMappingError, count};
 use admin_overview_service::{
     ports::AdminOverviewReadError,
     use_cases::get_admin_overview::{
