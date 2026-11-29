@@ -379,6 +379,10 @@ pub enum NetworkErrorKind {
     /// robots.txt of the shop's own host was [dropped](Self::ConnectionDropped): the shop
     /// refuses the crawler before any page, so the scraper defers the rest of its batch.
     RobotsConnectionDropped,
+    /// The shop answered with a body that is no HTML document, such as the image a WordPress
+    /// attachment link redirects to; it was not read. A browser would not show it as a page, so it
+    /// is no page of a product (`docs/crawler/networking.md#non-html-answers`).
+    NotHtml,
     Unknown,
 }
 
@@ -587,6 +591,7 @@ pub fn action_for(kind: NetworkErrorKind) -> NetworkAction {
         | NetworkErrorKind::RobotsConnectionDropped
         | NetworkErrorKind::PageDirectiveDisallowed
         | NetworkErrorKind::BotChallenge
+        | NetworkErrorKind::NotHtml
         | NetworkErrorKind::Unknown => NetworkAction::Terminal,
     }
 }
@@ -609,6 +614,7 @@ impl NetworkErrorKind {
             Self::BotChallenge => "BOT_CHALLENGE",
             Self::ConnectionDropped => "CONNECTION_DROPPED",
             Self::RobotsConnectionDropped => "ROBOTS_CONNECTION_DROPPED",
+            Self::NotHtml => "NOT_HTML",
             Self::Unknown => "UNKNOWN",
         }
     }
@@ -672,7 +678,8 @@ pub fn durable_retry_cooldown_for(kind: NetworkErrorKind) -> Duration {
     match kind {
         NetworkErrorKind::UnsafeTarget
         | NetworkErrorKind::RobotsDisallowed
-        | NetworkErrorKind::RobotsCrawlDelayTooLong => Duration::from_secs(24 * 60 * 60),
+        | NetworkErrorKind::RobotsCrawlDelayTooLong
+        | NetworkErrorKind::NotHtml => Duration::from_secs(24 * 60 * 60),
         NetworkErrorKind::PageDirectiveDisallowed => PAGE_DIRECTIVE_RETRY_COOLDOWN,
         NetworkErrorKind::RobotsUnreachable => Duration::from_secs(15 * 60),
         NetworkErrorKind::HttpStatus(429) => Duration::from_secs(10 * 60),

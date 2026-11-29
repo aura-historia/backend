@@ -102,6 +102,33 @@ fn answered_status(result: &Result<FetchedHtml, FetchError>) -> Option<u16> {
 }
 
 impl ScraperServiceImpl {
+    /// The scrape error of a URL that answered with no HTML document at `final_url`, which is no
+    /// product page: a URL whose listing was never captured takes the no-product verdict, as an
+    /// empty document does, so it is neither scraped nor stored as a product URL again for a
+    /// while. A captured listing is not withdrawn on it, since no removal evidence shows, and its
+    /// URL returns at its scrape interval (`docs/crawler/networking.md#non-html-answers`).
+    async fn non_html_answer(
+        &self,
+        request: &ScrapeRequest,
+        final_url: Url,
+        media_type: String,
+    ) -> ScraperError {
+        let url = request.url.clone();
+        if request.has_captured_listing() {
+            return ScraperError::NonHtmlAnswer {
+                url,
+                final_url,
+                media_type,
+            };
+        }
+        self.rule_no_product_page_best_effort(&request.listing_source_id, &url)
+            .await;
+        ScraperError::NotProductPage {
+            url,
+            details: format!("the URL answers {media_type}, no HTML page: final={final_url}"),
+        }
+    }
+
     /// Fetches the page `request` names on `domain` and records the transport observation. A
     /// 404 or 410, or a redirect on the shop's own host to the homepage or to a page outside the
     /// product URL pattern that robots.txt disallows, fails as a removed listing; every other
@@ -177,6 +204,14 @@ impl ScraperServiceImpl {
                     kind,
                     details,
                 })
+            }
+            // The shop answered, with something no browser shows as a page.
+            Err(FetchError::NotHtml {
+                final_url,
+                media_type,
+            }) => {
+                record_transport_success();
+                Err(self.non_html_answer(request, final_url, media_type).await)
             }
             Err(FetchError::PageDirectiveRefused { final_url, details }) => {
                 let kind = NetworkErrorKind::PageDirectiveDisallowed;
@@ -354,5 +389,108 @@ mod tests {
             refused_url(&other_host).as_str(),
             "https://other.example/product/vase"
         );
+    }
+
+    mod non_html_answer {
+        use crate::scraper::candidate_service::MockScraperCandidateService;
+        use crate::scraper::css_selector::product_schema_service::MockProductListingSchemaService;
+        use crate::scraper::scraper_service::domain::product::DomainFetchHealth;
+        use crate::scraper::scraper_service::html_fetcher::{FetchError, MockHtmlFetcher};
+        use crate::scraper::scraper_service::service::{
+            DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE, ScraperServiceImpl,
+        };
+        use crate::scraper::scraper_service::tests::{
+            listing_source_id, normal_request, product_url, with_test_scrape_observation,
+        };
+        use crate::scraper::scraper_service::{ScrapeRequest, ScraperError, ScraperService};
+        use crate::spider::classification::url_metadata::CrawlerUrlWriteOutcome;
+        use std::sync::Arc;
+        use url::Url;
+
+        /// The JPEG a WordPress attachment link redirects to (viebahnfinearts.com, #3152).
+        fn image() -> Url {
+            Url::parse("https://example.com/wp-content/uploads/2025/08/armchairs.jpg").unwrap()
+        }
+
+        /// A scraper whose fetch of the product page ends on [`image`], answered as `image/jpeg`.
+        fn scraper(candidates: MockScraperCandidateService) -> ScraperServiceImpl {
+            let mut fetcher = MockHtmlFetcher::new();
+            fetcher.expect_fetch().once().returning(|_| {
+                Box::pin(async {
+                    Err(FetchError::NotHtml {
+                        final_url: image(),
+                        media_type: "image/jpeg".to_owned(),
+                    })
+                })
+            });
+            fetcher.expect_domain_fetch_stats().returning(|_| None);
+            ScraperServiceImpl::new_with_schema_seed_pages(
+                Box::new(fetcher),
+                Box::new(MockProductListingSchemaService::new()),
+                Arc::new(candidates),
+                1,
+                DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE,
+            )
+        }
+
+        async fn scrape(
+            candidates: MockScraperCandidateService,
+            request: ScrapeRequest,
+        ) -> (Result<(), ScraperError>, DomainFetchHealth) {
+            let outcome = with_test_scrape_observation(scraper(candidates).scrape(request)).await;
+            (outcome.result.map(|_| ()), outcome.scrape_health)
+        }
+
+        #[tokio::test]
+        async fn should_rule_an_uncaptured_url_that_answers_an_image_no_product_page() {
+            let url = product_url();
+            let mut candidates = MockScraperCandidateService::new();
+            let ruled = url.clone();
+            candidates
+                .expect_rule_no_product_page()
+                .once()
+                .withf(move |_, received| received == &ruled)
+                .returning(|_, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+
+            let (result, health) =
+                scrape(candidates, normal_request(&listing_source_id(), &url)).await;
+
+            let Err(ScraperError::NotProductPage {
+                url: reported,
+                details,
+            }) = result
+            else {
+                panic!("expected no product page, got {result:?}");
+            };
+            assert_eq!(reported, url);
+            assert!(details.contains("image/jpeg"), "{details}");
+            assert!(details.contains(image().as_str()), "{details}");
+            assert_eq!(health, DomainFetchHealth::Responsive);
+        }
+
+        /// A captured listing is kept: one non-HTML answer is no removal evidence.
+        #[tokio::test]
+        async fn should_keep_a_captured_listing_whose_url_answers_an_image() {
+            let url = product_url();
+            let mut candidates = MockScraperCandidateService::new();
+            candidates.expect_rule_no_product_page().never();
+            let request = ScrapeRequest {
+                last_source_listing_id: Some("SKU-42".to_owned()),
+                expected_last_captured_raw_input_sha256: Some(vec![0x11; 32]),
+                ..normal_request(&listing_source_id(), &url)
+            };
+
+            let (result, health) = scrape(candidates, request).await;
+
+            assert!(
+                matches!(
+                    &result,
+                    Err(ScraperError::NonHtmlAnswer { url: reported, final_url, media_type })
+                        if *reported == url && *final_url == image() && media_type == "image/jpeg"
+                ),
+                "{result:?}"
+            );
+            assert_eq!(health, DomainFetchHealth::Responsive);
+        }
     }
 }

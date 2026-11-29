@@ -1872,7 +1872,9 @@ impl NonHttpFailureRecord {
             ScraperError::PendingSchemaReview { review_id, .. } => {
                 Self::SchemaReviewWait(*review_id)
             }
-            ScraperError::EmptyDocument { .. } => Self::ScrapedWithoutCapture,
+            ScraperError::EmptyDocument { .. } | ScraperError::NonHtmlAnswer { .. } => {
+                Self::ScrapedWithoutCapture
+            }
             ScraperError::SchemaRegenerationExhausted { .. }
             | ScraperError::FreshSchemaImplausible { .. }
             | ScraperError::SchemaClassificationRejected { .. }
@@ -2097,6 +2099,7 @@ async fn record_batch_error_state(ctx: &ScrapeBatchContext, error: &ScraperError
         ScraperError::ProductListingRemoved(_)
             | ScraperError::NotProductPage { .. }
             | ScraperError::EmptyDocument { .. }
+            | ScraperError::NonHtmlAnswer { .. }
             | ScraperError::RedirectToKnownProduct { .. }
             | ScraperError::PendingSchemaReview { .. }
     ) || is_robots_rules_refusal(error)
@@ -2119,6 +2122,7 @@ fn scraper_error_kind(e: &ScraperError) -> &'static str {
         ScraperError::ProductListingRemoved(_) => "ProductListingRemoved",
         ScraperError::NotProductPage { .. } => "NotProductPage",
         ScraperError::EmptyDocument { .. } => "EmptyDocument",
+        ScraperError::NonHtmlAnswer { .. } => "NonHtmlAnswer",
         // These labels are persisted as `last_error_kind` of a URL left at a redirect.
         ScraperError::RedirectToKnownProduct { .. } => "RedirectToKnownProduct",
         ScraperError::RedirectDestinationUnsettled { .. } => "RedirectDestinationUnsettled",
@@ -4516,6 +4520,42 @@ mod tests {
         assert!(outcome.capture.is_none());
         assert!(outcome.removal.is_none());
         assert_eq!(outcome.failure_kind.as_deref(), Some("EmptyDocument"));
+    }
+
+    /// One non-HTML answer is no removal evidence: the listing stays, and the URL counts as
+    /// scraped, so it returns at its interval instead of every pass.
+    #[tokio::test]
+    async fn should_keep_a_captured_listing_whose_url_answers_no_html_page() {
+        let url = url::Url::parse("https://example.com/0023-armchairs/").unwrap();
+        let mut candidate = scraper_candidate("ListingSource", url.clone());
+        candidate.last_captured_raw_input_sha256 = Some(vec![4; 32]);
+        let mut scraper_candidates = MockScraperCandidateService::new();
+        scraper_candidates.expect_mark_scraper_failure().never();
+        scraper_candidates.expect_set_class().never();
+        let expected_url = url.clone();
+        scraper_candidates
+            .expect_mark_scraped_without_capture()
+            .once()
+            .withf(move |_, received_url, kind, _, expected| {
+                *received_url == expected_url
+                    && kind == "NonHtmlAnswer"
+                    && expected == &Some([4_u8; 32].as_slice())
+            })
+            .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+        let ctx = scrape_candidate_context(
+            scraper_candidates,
+            redirect_ends_scrape(ScraperError::NonHtmlAnswer {
+                url,
+                final_url: url::Url::parse("https://example.com/uploads/armchairs.jpg").unwrap(),
+                media_type: "image/jpeg".to_owned(),
+            }),
+        );
+
+        let outcome = scrape_candidate(candidate, &ctx).await;
+
+        assert!(outcome.capture.is_none());
+        assert!(outcome.removal.is_none());
+        assert_eq!(outcome.failure_kind.as_deref(), Some("NonHtmlAnswer"));
     }
 
     /// Whether `next_retry_at`, written by a call that started at `before`, lies `delay` after
