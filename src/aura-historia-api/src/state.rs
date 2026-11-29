@@ -1,7 +1,8 @@
 use crate::auth::TokenAuthenticator;
 use admin_overview_service::{
     GetAdminListingSourceOverviewUseCase, GetAdminOverviewUseCase,
-    GetAdminProductListingOverviewUseCase,
+    GetAdminProductListingOverviewUseCase, GetAdminSearchFilterOverviewUseCase,
+    GetAdminUserOverviewUseCase, GetAdminWatchlistOverviewUseCase,
 };
 use async_trait::async_trait;
 use auction_service::use_cases::{
@@ -497,25 +498,30 @@ impl PublicAuctionsState {
     }
 }
 
+/// The administrator overview queries, one per overview route.
+#[derive(Clone)]
+pub struct AdminOverviewUseCases {
+    pub get_overview: Arc<dyn GetAdminOverviewUseCase>,
+    pub get_listing_source_overview: Arc<dyn GetAdminListingSourceOverviewUseCase>,
+    pub get_product_listing_overview: Arc<dyn GetAdminProductListingOverviewUseCase>,
+    pub get_user_overview: Arc<dyn GetAdminUserOverviewUseCase>,
+    pub get_search_filter_overview: Arc<dyn GetAdminSearchFilterOverviewUseCase>,
+    pub get_watchlist_overview: Arc<dyn GetAdminWatchlistOverviewUseCase>,
+}
+
 #[derive(Clone)]
 pub struct AdminOverviewState {
-    pub(crate) get_overview: Arc<dyn GetAdminOverviewUseCase>,
-    pub(crate) get_listing_source_overview: Arc<dyn GetAdminListingSourceOverviewUseCase>,
-    pub(crate) get_product_listing_overview: Arc<dyn GetAdminProductListingOverviewUseCase>,
+    pub(crate) use_cases: AdminOverviewUseCases,
     pub(crate) authenticator: Arc<dyn TokenAuthenticator>,
 }
 
 impl AdminOverviewState {
     pub fn new(
-        get_overview: Arc<dyn GetAdminOverviewUseCase>,
-        get_listing_source_overview: Arc<dyn GetAdminListingSourceOverviewUseCase>,
-        get_product_listing_overview: Arc<dyn GetAdminProductListingOverviewUseCase>,
+        use_cases: AdminOverviewUseCases,
         authenticator: Arc<dyn TokenAuthenticator>,
     ) -> Self {
         Self {
-            get_overview,
-            get_listing_source_overview,
-            get_product_listing_overview,
+            use_cases,
             authenticator,
         }
     }

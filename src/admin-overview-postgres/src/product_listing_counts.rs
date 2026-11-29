@@ -1,4 +1,4 @@
-//! ProductListing counts for the admin overview.
+//! ProductListing counts for the admin overviews.
 //!
 //! Counting every listing reads the whole table, so from [`EXACT_COUNT_LISTING_LIMIT`] estimated
 //! listings on the counts come from PostgreSQL planner statistics instead: the live tuple counter
@@ -97,7 +97,7 @@ WHERE listing_table.oid = 'product_listings'::regclass
 "#;
 
 #[derive(Debug, sqlx::FromRow)]
-pub(super) struct ProductListingCountsRow {
+struct ProductListingCountsRow {
     product_listings_total: i64,
     product_listings_active: i64,
     product_listings_withdrawn: i64,
@@ -149,7 +149,7 @@ struct ProductListingStatistics {
     availability_frequencies: [f64; 11],
 }
 
-pub(super) async fn read_product_listing_counts(
+pub(crate) async fn read_product_listing_counts(
     connection: &mut sqlx::PgConnection,
 ) -> Result<AdminOverviewProductListings, AdminOverviewReadError> {
     let statistics =

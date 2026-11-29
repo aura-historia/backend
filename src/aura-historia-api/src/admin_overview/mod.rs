@@ -1,11 +1,14 @@
 mod listing_sources;
 mod product_listings;
+mod search_filters;
 #[cfg(test)]
 mod test_support;
+mod users;
+mod watchlist;
 
 use crate::{auth::protected_context, error::ApiError, state::AdminOverviewState};
 use admin_overview_service::{
-    AdminOverviewQueryError, ByListingSourceType,
+    AdminCountDistribution, AdminOverviewQueryError, AdminWindowCounts, ByListingSourceType,
     use_cases::get_admin_overview::{
         AdminOverview, AdminOverviewActiveListingAvailabilityCounts,
         AdminOverviewContentNoticeStateCounts, AdminOverviewContentNotices,
@@ -26,6 +29,9 @@ use serde::Serialize;
 
 pub(crate) use listing_sources::get_admin_listing_source_overview;
 pub(crate) use product_listings::get_admin_product_listing_overview;
+pub(crate) use search_filters::get_admin_search_filter_overview;
+pub(crate) use users::get_admin_user_overview;
+pub(crate) use watchlist::get_admin_watchlist_overview;
 
 const ADMIN_OVERVIEW_SCHEMA_VERSION: u8 = 1;
 
@@ -50,11 +56,53 @@ impl<T, U: Into<T>> From<ByListingSourceType<U>> for ListingSourceTypeData<T> {
     }
 }
 
+/// Counts per window before the read or a stored calculation, as the admin overviews report them.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WindowCountsData {
+    last_24_hours: u64,
+    last_7_days: u64,
+    last_30_days: u64,
+}
+
+impl From<AdminWindowCounts> for WindowCountsData {
+    fn from(value: AdminWindowCounts) -> Self {
+        Self {
+            last_24_hours: value.last_24_hours,
+            last_7_days: value.last_7_days,
+            last_30_days: value.last_30_days,
+        }
+    }
+}
+
+/// Distribution of a count over the members of a group, as the admin overviews report them.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CountDistributionData {
+    mean: f64,
+    median: f64,
+    p90: f64,
+    max: u64,
+}
+
+impl From<AdminCountDistribution> for CountDistributionData {
+    fn from(value: AdminCountDistribution) -> Self {
+        Self {
+            mean: value.mean,
+            median: value.median,
+            p90: value.p90,
+            max: value.max,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AdminOverviewData {
     schema_version: u8,
     users: AdminOverviewUsersData,
+    search_filters: AdminOverviewSearchFiltersData,
+    watchlist: AdminOverviewWatchlistData,
     partnership_applications: AdminOverviewPartnershipApplicationsData,
     content_notices: AdminOverviewContentNoticesData,
     parties: AdminOverviewCountData,
@@ -75,6 +123,20 @@ struct AdminOverviewUsersData {
     total: u64,
     by_tier: AdminOverviewUserTierCountsData,
     by_role: AdminOverviewUserRoleCountsData,
+    with_marketing_consent: u64,
+    signups_last_7_days: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminOverviewSearchFiltersData {
+    active: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminOverviewWatchlistData {
+    active_entries: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -176,6 +238,12 @@ impl From<AdminOverview> for AdminOverviewData {
         Self {
             schema_version: ADMIN_OVERVIEW_SCHEMA_VERSION,
             users: value.users.into(),
+            search_filters: AdminOverviewSearchFiltersData {
+                active: value.search_filters.active,
+            },
+            watchlist: AdminOverviewWatchlistData {
+                active_entries: value.watchlist.active_entries,
+            },
             partnership_applications: value.partnership_applications.into(),
             content_notices: value.content_notices.into(),
             parties: AdminOverviewCountData {
@@ -196,6 +264,8 @@ impl From<AdminOverviewUsers> for AdminOverviewUsersData {
             total: value.total,
             by_tier: value.by_tier.into(),
             by_role: value.by_role.into(),
+            with_marketing_consent: value.with_marketing_consent,
+            signups_last_7_days: value.signups_last_7_days,
         }
     }
 }
@@ -332,7 +402,7 @@ pub(crate) async fn get_admin_overview(
         Ok(context) => context,
         Err(response) => return *response,
     };
-    respond::<AdminOverviewData, _>(state.get_overview.execute(&context).await)
+    respond::<AdminOverviewData, _>(state.use_cases.get_overview.execute(&context).await)
 }
 
 /// The caller's operation context, or the no-store response that rejects its credentials.
@@ -365,8 +435,9 @@ fn no_store(mut response: Response) -> Response {
 mod tests {
     use super::*;
     use crate::admin_overview::test_support::{
-        FakeAuthenticator, Unused, router_with_authenticator,
+        FakeAuthenticator, router_with_authenticator, unused_use_cases,
     };
+    use crate::state::AdminOverviewUseCases;
     use application::{
         error::static_error,
         operation_context::{OperationContext, Principal},
@@ -410,12 +481,13 @@ mod tests {
         reject_auth: bool,
     ) -> Router {
         router_with_authenticator(
-            Arc::new(FakeGetAdminOverviewUseCase {
-                requests,
-                outcome: Arc::new(Mutex::new(Some(outcome))),
-            }),
-            Arc::new(Unused),
-            Arc::new(Unused),
+            AdminOverviewUseCases {
+                get_overview: Arc::new(FakeGetAdminOverviewUseCase {
+                    requests,
+                    outcome: Arc::new(Mutex::new(Some(outcome))),
+                }),
+                ..unused_use_cases()
+            },
             FakeAuthenticator {
                 user_id: UserId::new(),
                 reject: reject_auth,
@@ -450,7 +522,13 @@ mod tests {
                     ultimate: 1,
                 },
                 by_role: AdminOverviewUserRoleCounts { user: 2, admin: 1 },
+                with_marketing_consent: 2,
+                signups_last_7_days: 1,
             },
+            watchlist:
+                admin_overview_service::use_cases::get_admin_overview::AdminOverviewWatchlist {
+                    active_entries: 5,
+                },
             content_notices: AdminOverviewContentNotices {
                 total: 4,
                 by_state: AdminOverviewContentNoticeStateCounts { submitted: 4 },
@@ -483,8 +561,12 @@ mod tests {
                 "users": {
                     "total": 3,
                     "byTier": { "free": 1, "pro": 1, "ultimate": 1 },
-                    "byRole": { "user": 2, "admin": 1 }
+                    "byRole": { "user": 2, "admin": 1 },
+                    "withMarketingConsent": 2,
+                    "signupsLast7Days": 1
                 },
+                "searchFilters": { "active": 0 },
+                "watchlist": { "activeEntries": 5 },
                 "partnershipApplications": {
                     "total": 0,
                     "byState": {

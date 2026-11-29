@@ -3,6 +3,7 @@ use crate::{
     listing_source_type_breakdown::ByListingSourceType,
     ports::{AdminProductListingOverviewReader, AdminProductListingOverviewReaderFactory},
     query_error::AdminOverviewQueryError,
+    use_cases::get_admin_overview::AdminOverviewProductListings,
 };
 use application::{
     operation_context::OperationContext,
@@ -10,9 +11,12 @@ use application::{
 };
 use user_service::ports::UserAdminReaderFactory;
 
-/// Content statistics of the active ProductListings, overall and by the type of their source.
+/// ProductListing counts, the same as the admin overview's, and content statistics of the
+/// active ProductListings, overall and by the type of their source.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AdminProductListingOverview {
+    pub counts: AdminOverviewProductListings,
+    /// How [`Self::all`] and [`Self::by_type`] were measured.
     pub measurement: AdminProductListingMeasurement,
     pub all: AdminProductListingContentStatistics,
     pub by_type: ByListingSourceType<AdminProductListingContentStatistics>,
@@ -54,8 +58,26 @@ pub struct AdminProductListingCoverage {
     pub description: f64,
     pub images: f64,
     pub availability: f64,
+    /// Shares by availability; they add up to [`Self::availability`].
+    pub by_availability: AdminAvailabilityShares,
     pub embedding: f64,
     pub price: AdminPriceKindShares,
+}
+
+/// Shares of the measured listings per current source availability.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct AdminAvailabilityShares {
+    pub available: f64,
+    pub in_stock: f64,
+    pub limited_availability: f64,
+    pub back_order: f64,
+    pub made_to_order: f64,
+    pub pre_order: f64,
+    pub pre_sale: f64,
+    pub unavailable: f64,
+    pub reserved: f64,
+    pub out_of_stock: f64,
+    pub sold_out: f64,
 }
 
 /// Shares of the measured listings by asking-price kind; they add up to one.
@@ -181,6 +203,10 @@ mod tests {
 
     fn overview() -> AdminProductListingOverview {
         AdminProductListingOverview {
+            counts: AdminOverviewProductListings {
+                total: 9,
+                ..Default::default()
+            },
             measurement: AdminProductListingMeasurement::Sample,
             all: AdminProductListingContentStatistics {
                 listings: 7,

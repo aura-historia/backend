@@ -6,12 +6,11 @@ use crate::row_mapping::{
     listing_source_type,
 };
 use admin_overview_service::{
-    ByListingSourceType,
+    AdminCountDistribution, ByListingSourceType,
     ports::AdminOverviewReadError,
     use_cases::get_admin_listing_source_overview::{
-        AdminListingCountDistribution, AdminListingSourceActivity,
-        AdminListingSourceGroupStatistics, AdminListingSourceListingStatistics,
-        AdminListingSourcePresence, AdminListingsPerSource,
+        AdminListingSourceActivity, AdminListingSourceGroupStatistics,
+        AdminListingSourceListingStatistics, AdminListingSourcePresence, AdminListingsPerSource,
     },
 };
 use application::error::box_error;
@@ -223,9 +222,9 @@ fn distribution(
     mean: Option<f64>,
     percentiles: Option<Vec<f64>>,
     max: Option<i64>,
-) -> Result<AdminListingCountDistribution, AdminOverviewRowMappingError> {
+) -> Result<AdminCountDistribution, AdminOverviewRowMappingError> {
     let [median, p90] = group_percentiles(field, percentiles, sources)?;
-    Ok(AdminListingCountDistribution {
+    Ok(AdminCountDistribution {
         mean: group_measure(field, mean, sources)?,
         median,
         p90,
@@ -335,7 +334,7 @@ mod tests {
         );
         assert_eq!(1, statistics.by_type.dealer.presence.without_listings);
         assert_eq!(
-            AdminListingCountDistribution {
+            AdminCountDistribution {
                 mean: 4.0,
                 median: 3.0,
                 p90: 7.4,

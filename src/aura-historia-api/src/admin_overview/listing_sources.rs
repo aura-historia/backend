@@ -1,10 +1,13 @@
-use super::{ListingSourceTypeData, authenticate, respond};
+use super::{
+    AdminOverviewListingSourceMethodAssignmentCountsData, CountDistributionData,
+    ListingSourceTypeData, authenticate, respond,
+};
 use crate::state::AdminOverviewState;
 use admin_overview_service::use_cases::get_admin_listing_source_overview::{
-    AdminListingCountDistribution, AdminListingSourceActivity, AdminListingSourceCountryCount,
-    AdminListingSourceCounts, AdminListingSourceGroupStatistics,
-    AdminListingSourceListingStatistics, AdminListingSourceOverview,
-    AdminListingSourcePlatformTechnologyCount, AdminListingSourcePresence, AdminListingsPerSource,
+    AdminListingSourceActivity, AdminListingSourceCountryCount, AdminListingSourceCounts,
+    AdminListingSourceGroupStatistics, AdminListingSourceListingStatistics,
+    AdminListingSourceOverview, AdminListingSourcePlatformTechnologyCount,
+    AdminListingSourcePresence, AdminListingsPerSource,
 };
 use axum::{extract::State, http::HeaderMap, response::Response};
 use serde::Serialize;
@@ -31,6 +34,8 @@ struct AdminListingSourceCountsData {
     without_country: u64,
     by_platform_technology: Vec<AdminListingSourcePlatformTechnologyCountData>,
     without_platform_technology: u64,
+    without_ingestion_method: u64,
+    method_assignments: AdminOverviewListingSourceMethodAssignmentCountsData,
 }
 
 #[derive(Debug, Serialize)]
@@ -75,20 +80,11 @@ struct AdminListingSourcePresenceData {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AdminListingsPerSourceData {
-    total: AdminListingCountDistributionData,
-    active: AdminListingCountDistributionData,
-    withdrawn: AdminListingCountDistributionData,
-    active_sold_or_unavailable: AdminListingCountDistributionData,
-    active_other: AdminListingCountDistributionData,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AdminListingCountDistributionData {
-    mean: f64,
-    median: f64,
-    p90: f64,
-    max: u64,
+    total: CountDistributionData,
+    active: CountDistributionData,
+    withdrawn: CountDistributionData,
+    active_sold_or_unavailable: CountDistributionData,
+    active_other: CountDistributionData,
 }
 
 #[derive(Debug, Serialize)]
@@ -122,6 +118,8 @@ impl From<AdminListingSourceCounts> for AdminListingSourceCountsData {
                 .map(Into::into)
                 .collect(),
             without_platform_technology: value.without_platform_technology,
+            without_ingestion_method: value.without_ingestion_method,
+            method_assignments: value.method_assignments.into(),
         }
     }
 }
@@ -188,17 +186,6 @@ impl From<AdminListingsPerSource> for AdminListingsPerSourceData {
     }
 }
 
-impl From<AdminListingCountDistribution> for AdminListingCountDistributionData {
-    fn from(value: AdminListingCountDistribution) -> Self {
-        Self {
-            mean: value.mean,
-            median: value.median,
-            p90: value.p90,
-            max: value.max,
-        }
-    }
-}
-
 impl From<AdminListingSourceActivity> for AdminListingSourceActivityData {
     fn from(value: AdminListingSourceActivity) -> Self {
         Self {
@@ -218,16 +205,23 @@ pub(crate) async fn get_admin_listing_source_overview(
         Err(response) => return *response,
     };
     respond::<AdminListingSourceOverviewData, _>(
-        state.get_listing_source_overview.execute(&context).await,
+        state
+            .use_cases
+            .get_listing_source_overview
+            .execute(&context)
+            .await,
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin_overview::test_support::{Unused, get, test_router};
+    use crate::admin_overview::test_support::{get, test_router, unused_use_cases};
+    use crate::state::AdminOverviewUseCases;
+    use admin_overview_service::use_cases::get_admin_overview::AdminOverviewListingSourceMethodAssignmentCounts;
     use admin_overview_service::{
-        AdminOverviewQueryError, ByListingSourceType, GetAdminListingSourceOverviewUseCase,
+        AdminCountDistribution, AdminOverviewQueryError, ByListingSourceType,
+        GetAdminListingSourceOverviewUseCase,
     };
     use application::operation_context::OperationContext;
     use axum::http::StatusCode;
@@ -268,15 +262,20 @@ mod tests {
                 sources: 2,
             }],
             without_platform_technology: 2,
+            without_ingestion_method: 1,
+            method_assignments: AdminOverviewListingSourceMethodAssignmentCounts {
+                web_crawl: 2,
+                shopify: 1,
+                ..Default::default()
+            },
         }
     }
 
     async fn overview_body(overview: AdminListingSourceOverview) -> serde_json::Value {
-        let router = test_router(
-            Arc::new(Unused),
-            Arc::new(Fixed(overview)),
-            Arc::new(Unused),
-        );
+        let router = test_router(AdminOverviewUseCases {
+            get_listing_source_overview: Arc::new(Fixed(overview)),
+            ..unused_use_cases()
+        });
         let (status, body) = get(router, "/v1/admin/listing-sources/overview").await;
         assert_eq!(StatusCode::OK, status);
         body
@@ -301,7 +300,11 @@ mod tests {
                     "byCountry": [{ "country": "DE", "sources": 3 }],
                     "withoutCountry": 1,
                     "byPlatformTechnology": [{ "platformTechnology": "SHOPIFY", "sources": 2 }],
-                    "withoutPlatformTechnology": 2
+                    "withoutPlatformTechnology": 2,
+                    "withoutIngestionMethod": 1,
+                    "methodAssignments": {
+                        "webCrawl": 2, "shopify": 1, "woocommerce": 0, "partnerApi": 0
+                    }
                 }
             }),
             body
@@ -317,7 +320,7 @@ mod tests {
                 without_listings: 1,
             },
             listings_per_source: AdminListingsPerSource {
-                total: AdminListingCountDistribution {
+                total: AdminCountDistribution {
                     mean: 2.5,
                     median: 2.0,
                     p90: 3.6,

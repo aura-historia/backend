@@ -4,6 +4,7 @@
 //! diagnostics and tests live in its own module.
 
 mod admin_listing_source_statistics;
+mod admin_user_engagement_statistics;
 mod expiry_cleanups;
 mod listing_geography_recovery;
 mod public_catalogue_overview;
@@ -14,8 +15,14 @@ mod test_support;
 
 use crate::OpsError;
 use admin_listing_source_statistics::run_admin_listing_source_statistics_refresh;
-use admin_overview_postgres::SqlxAdminListingSourceStatisticsRefresherFactory;
-use admin_overview_service::RefreshAdminListingSourceStatisticsHandler;
+use admin_overview_postgres::{
+    SqlxAdminListingSourceStatisticsRefresherFactory,
+    SqlxAdminUserEngagementStatisticsRefresherFactory,
+};
+use admin_overview_service::{
+    RefreshAdminListingSourceStatisticsHandler, RefreshAdminUserEngagementStatisticsHandler,
+};
+use admin_user_engagement_statistics::run_admin_user_engagement_statistics_refresh;
 use expiry_cleanups::run_expiry_cleanups;
 use geo_postgres::SqlxResolutionRepositoryFactory;
 use geo_service::resolution::MaintainResolutionsHandler;
@@ -71,9 +78,9 @@ const GEOCODING_PROVIDER: Option<Dependency> = Some(Dependency::AmazonLocation);
 pub(crate) async fn run() -> Result<Value, OpsError> {
     let batch_size =
         cleanup_batch_size_from_env().map_err(|error| OpsError::Config(error.into()))?;
-    // The pool's statement timeout bounds every step; the catalogue overview and listing source
-    // statistics refreshes raise it for their own transaction only (`set_config(.., true)`), so
-    // their full aggregates are not cut off at the pool's bound.
+    // The pool's statement timeout bounds every step; the catalogue overview and admin statistics
+    // refreshes raise it for their own transaction only (`set_config(.., true)`), so their full
+    // aggregates are not cut off at the pool's bound.
     let pool = crate::pool().await?;
 
     let credentials = CleanupExpiredCredentialsAndProviderReceiptsHandler::new(
@@ -119,8 +126,12 @@ pub(crate) async fn run() -> Result<Value, OpsError> {
         SqlxPublicCatalogueOverviewRefresherFactory::new(),
     );
     let listing_source_statistics = RefreshAdminListingSourceStatisticsHandler::new(
-        SqlxUnitOfWork::new(pool),
+        SqlxUnitOfWork::new(pool.clone()),
         SqlxAdminListingSourceStatisticsRefresherFactory::new(),
+    );
+    let user_engagement_statistics = RefreshAdminUserEngagementStatisticsHandler::new(
+        SqlxUnitOfWork::new(pool),
+        SqlxAdminUserEngagementStatisticsRefresherFactory::new(),
     );
 
     let mut steps =
@@ -133,6 +144,7 @@ pub(crate) async fn run() -> Result<Value, OpsError> {
     // Last: when due, the full aggregates must not delay bounded maintenance work.
     steps.push(run_public_catalogue_overview_refresh(&overview).await);
     steps.push(run_admin_listing_source_statistics_refresh(&listing_source_statistics).await);
+    steps.push(run_admin_user_engagement_statistics_refresh(&user_engagement_statistics).await);
     report(steps)
 }
 

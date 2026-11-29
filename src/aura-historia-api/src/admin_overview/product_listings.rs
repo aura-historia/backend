@@ -1,8 +1,9 @@
-use super::{ListingSourceTypeData, authenticate, respond};
+use super::{AdminOverviewProductListingsData, ListingSourceTypeData, authenticate, respond};
 use crate::state::AdminOverviewState;
 use admin_overview_service::use_cases::get_admin_product_listing_overview::{
-    AdminPriceKindShares, AdminProductListingContentStatistics, AdminProductListingCoverage,
-    AdminProductListingMeasurement, AdminProductListingOverview, AdminValueDistribution,
+    AdminAvailabilityShares, AdminPriceKindShares, AdminProductListingContentStatistics,
+    AdminProductListingCoverage, AdminProductListingMeasurement, AdminProductListingOverview,
+    AdminValueDistribution,
 };
 use axum::{extract::State, http::HeaderMap, response::Response};
 use serde::Serialize;
@@ -13,6 +14,7 @@ const ADMIN_PRODUCT_LISTING_OVERVIEW_SCHEMA_VERSION: u8 = 1;
 #[serde(rename_all = "camelCase")]
 struct AdminProductListingOverviewData {
     schema_version: u8,
+    counts: AdminOverviewProductListingsData,
     measurement: AdminProductListingMeasurementData,
     all: AdminProductListingContentStatisticsData,
     by_type: ListingSourceTypeData<AdminProductListingContentStatisticsData>,
@@ -51,8 +53,43 @@ struct AdminProductListingCoverageData {
     description: f64,
     images: f64,
     availability: f64,
+    by_availability: AdminAvailabilitySharesData,
     embedding: f64,
     price: AdminPriceKindSharesData,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminAvailabilitySharesData {
+    available: f64,
+    in_stock: f64,
+    limited_availability: f64,
+    back_order: f64,
+    made_to_order: f64,
+    pre_order: f64,
+    pre_sale: f64,
+    unavailable: f64,
+    reserved: f64,
+    out_of_stock: f64,
+    sold_out: f64,
+}
+
+impl From<AdminAvailabilityShares> for AdminAvailabilitySharesData {
+    fn from(value: AdminAvailabilityShares) -> Self {
+        Self {
+            available: value.available,
+            in_stock: value.in_stock,
+            limited_availability: value.limited_availability,
+            back_order: value.back_order,
+            made_to_order: value.made_to_order,
+            pre_order: value.pre_order,
+            pre_sale: value.pre_sale,
+            unavailable: value.unavailable,
+            reserved: value.reserved,
+            out_of_stock: value.out_of_stock,
+            sold_out: value.sold_out,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -68,6 +105,7 @@ impl From<AdminProductListingOverview> for AdminProductListingOverviewData {
     fn from(value: AdminProductListingOverview) -> Self {
         Self {
             schema_version: ADMIN_PRODUCT_LISTING_OVERVIEW_SCHEMA_VERSION,
+            counts: value.counts.into(),
             measurement: value.measurement.into(),
             all: value.all.into(),
             by_type: value.by_type.into(),
@@ -114,6 +152,7 @@ impl From<AdminProductListingCoverage> for AdminProductListingCoverageData {
             description: value.description,
             images: value.images,
             availability: value.availability,
+            by_availability: value.by_availability.into(),
             embedding: value.embedding,
             price: value.price.into(),
         }
@@ -140,14 +179,22 @@ pub(crate) async fn get_admin_product_listing_overview(
         Err(response) => return *response,
     };
     respond::<AdminProductListingOverviewData, _>(
-        state.get_product_listing_overview.execute(&context).await,
+        state
+            .use_cases
+            .get_product_listing_overview
+            .execute(&context)
+            .await,
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin_overview::test_support::{Unused, get, test_router};
+    use crate::admin_overview::test_support::{get, test_router, unused_use_cases};
+    use crate::state::AdminOverviewUseCases;
+    use admin_overview_service::use_cases::get_admin_overview::{
+        AdminOverviewProductListingLifecycleCounts, AdminOverviewProductListings,
+    };
     use admin_overview_service::{
         AdminOverviewQueryError, ByListingSourceType, GetAdminProductListingOverviewUseCase,
     };
@@ -183,6 +230,11 @@ mod tests {
                 description: 0.75,
                 images: 0.875,
                 availability: 0.5,
+                by_availability: AdminAvailabilityShares {
+                    available: 0.375,
+                    sold_out: 0.125,
+                    ..Default::default()
+                },
                 embedding: 1.0,
                 price: AdminPriceKindShares {
                     monetary: 0.5,
@@ -193,10 +245,17 @@ mod tests {
             },
             ..Default::default()
         };
-        let router = test_router(
-            Arc::new(Unused),
-            Arc::new(Unused),
-            Arc::new(Fixed(AdminProductListingOverview {
+        let router = test_router(AdminOverviewUseCases {
+            get_product_listing_overview: Arc::new(Fixed(AdminProductListingOverview {
+                counts: AdminOverviewProductListings {
+                    total: 12,
+                    by_lifecycle: AdminOverviewProductListingLifecycleCounts {
+                        active: 10,
+                        withdrawn: 2,
+                    },
+                    active_without_availability: 10,
+                    ..Default::default()
+                },
                 measurement: AdminProductListingMeasurement::Sample,
                 all: statistics,
                 by_type: ByListingSourceType {
@@ -204,13 +263,21 @@ mod tests {
                     ..Default::default()
                 },
             })),
-        );
+            ..unused_use_cases()
+        });
 
         let (status, body) = get(router, "/v1/admin/product-listings/overview").await;
 
         assert_eq!(StatusCode::OK, status);
         assert_eq!(json!(1), body["schemaVersion"]);
         assert_eq!(json!("SAMPLE"), body["measurement"]);
+        assert_eq!(json!(12), body["counts"]["total"]);
+        assert_eq!(
+            json!({ "active": 10, "withdrawn": 2 }),
+            body["counts"]["byLifecycle"]
+        );
+        assert_eq!(json!(10), body["counts"]["activeWithoutAvailability"]);
+        assert_eq!(json!(0), body["counts"]["activeAvailability"]["soldOut"]);
         let zero = json!({ "mean": 0.0, "p10": 0.0, "median": 0.0, "p90": 0.0 });
         assert_eq!(
             json!({
@@ -223,6 +290,11 @@ mod tests {
                     "description": 0.75,
                     "images": 0.875,
                     "availability": 0.5,
+                    "byAvailability": {
+                        "available": 0.375, "inStock": 0.0, "limitedAvailability": 0.0,
+                        "backOrder": 0.0, "madeToOrder": 0.0, "preOrder": 0.0, "preSale": 0.0,
+                        "unavailable": 0.0, "reserved": 0.0, "outOfStock": 0.0, "soldOut": 0.125
+                    },
                     "embedding": 1.0,
                     "price": { "monetary": 0.5, "range": 0.125, "onRequest": 0.25, "none": 0.125 }
                 }

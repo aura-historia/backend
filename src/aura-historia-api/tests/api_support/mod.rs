@@ -8,11 +8,13 @@ use fakes::{
 
 use admin_overview_postgres::{
     SqlxAdminListingSourceOverviewReaderFactory, SqlxAdminOverviewReaderFactory,
-    SqlxAdminProductListingOverviewReaderFactory,
+    SqlxAdminProductListingOverviewReaderFactory, SqlxAdminSearchFilterOverviewReaderFactory,
+    SqlxAdminUserOverviewReaderFactory, SqlxAdminWatchlistOverviewReaderFactory,
 };
 use admin_overview_service::{
     GetAdminListingSourceOverviewHandler, GetAdminOverviewHandler,
-    GetAdminProductListingOverviewHandler,
+    GetAdminProductListingOverviewHandler, GetAdminSearchFilterOverviewHandler,
+    GetAdminUserOverviewHandler, GetAdminWatchlistOverviewHandler,
 };
 use application::operation_context::OperationContext;
 use application::transaction::{Transaction, UnitOfWork};
@@ -33,11 +35,11 @@ use aura_historia_api::auth::{
     TokenAuthenticator, TransportPrincipal, UserAuthenticationAuthenticator,
 };
 use aura_historia_api::state::{
-    AdminOverviewState, AppState, AsyncPartnerProductListingsState, AuctionsState, BillingState,
-    ListingSourcesState, NewsletterState, NotificationsState, OAuthState, PartiesState,
-    PartnerProductListingsState, PartnershipApplicationsState, PartnershipsState,
-    ProductListingsState, PublicAuctionsState, PublicListingSourceReadBudget, SearchFiltersState,
-    UsersState, WatchlistState, WebhooksState,
+    AdminOverviewState, AdminOverviewUseCases, AppState, AsyncPartnerProductListingsState,
+    AuctionsState, BillingState, ListingSourcesState, NewsletterState, NotificationsState,
+    OAuthState, PartiesState, PartnerProductListingsState, PartnershipApplicationsState,
+    PartnershipsState, ProductListingsState, PublicAuctionsState, PublicListingSourceReadBudget,
+    SearchFiltersState, UsersState, WatchlistState, WebhooksState,
 };
 use aura_historia_api::{app, state};
 use billing_service::ports::{
@@ -2033,21 +2035,38 @@ async fn test_state(
         .with_admin_product_listings(admin_product_listings_state)
         .with_public_auctions(public_auctions_state)
         .with_admin_overview(AdminOverviewState::new(
-            Arc::new(GetAdminOverviewHandler::new(
-                unit_of_work.clone(),
-                SqlxAdminOverviewReaderFactory::new(),
-                user_postgres::SqlxUserAdminReaderFactory::new(),
-            )),
-            Arc::new(GetAdminListingSourceOverviewHandler::new(
-                unit_of_work.clone(),
-                SqlxAdminListingSourceOverviewReaderFactory::new(),
-                user_postgres::SqlxUserAdminReaderFactory::new(),
-            )),
-            Arc::new(GetAdminProductListingOverviewHandler::new(
-                unit_of_work.clone(),
-                SqlxAdminProductListingOverviewReaderFactory::new(),
-                user_postgres::SqlxUserAdminReaderFactory::new(),
-            )),
+            AdminOverviewUseCases {
+                get_overview: Arc::new(GetAdminOverviewHandler::new(
+                    unit_of_work.clone(),
+                    SqlxAdminOverviewReaderFactory::new(),
+                    user_postgres::SqlxUserAdminReaderFactory::new(),
+                )),
+                get_listing_source_overview: Arc::new(GetAdminListingSourceOverviewHandler::new(
+                    unit_of_work.clone(),
+                    SqlxAdminListingSourceOverviewReaderFactory::new(),
+                    user_postgres::SqlxUserAdminReaderFactory::new(),
+                )),
+                get_product_listing_overview: Arc::new(GetAdminProductListingOverviewHandler::new(
+                    unit_of_work.clone(),
+                    SqlxAdminProductListingOverviewReaderFactory::new(),
+                    user_postgres::SqlxUserAdminReaderFactory::new(),
+                )),
+                get_user_overview: Arc::new(GetAdminUserOverviewHandler::new(
+                    unit_of_work.clone(),
+                    SqlxAdminUserOverviewReaderFactory::new(),
+                    user_postgres::SqlxUserAdminReaderFactory::new(),
+                )),
+                get_search_filter_overview: Arc::new(GetAdminSearchFilterOverviewHandler::new(
+                    unit_of_work.clone(),
+                    SqlxAdminSearchFilterOverviewReaderFactory::new(),
+                    user_postgres::SqlxUserAdminReaderFactory::new(),
+                )),
+                get_watchlist_overview: Arc::new(GetAdminWatchlistOverviewHandler::new(
+                    unit_of_work.clone(),
+                    SqlxAdminWatchlistOverviewReaderFactory::new(),
+                    user_postgres::SqlxUserAdminReaderFactory::new(),
+                )),
+            },
             Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
         ))
         .with_public_overview(state::PublicOverviewState::new(Arc::new(

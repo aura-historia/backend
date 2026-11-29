@@ -2,17 +2,17 @@ use admin_overview_postgres::{
     SqlxAdminListingSourceOverviewReaderFactory, SqlxAdminListingSourceStatisticsRefresherFactory,
 };
 use admin_overview_service::{
-    ByListingSourceType,
+    AdminCountDistribution, ByListingSourceType,
     ports::{
         AdminListingSourceOverviewReader, AdminListingSourceOverviewReaderFactory,
         AdminListingSourceStatisticsRefresher, AdminListingSourceStatisticsRefresherFactory,
     },
     use_cases::{
         get_admin_listing_source_overview::{
-            AdminListingCountDistribution, AdminListingSourceActivity,
-            AdminListingSourceGroupStatistics, AdminListingSourceOverview,
-            AdminListingSourcePresence,
+            AdminListingSourceActivity, AdminListingSourceGroupStatistics,
+            AdminListingSourceOverview, AdminListingSourcePresence,
         },
+        get_admin_overview::AdminOverviewListingSourceMethodAssignmentCounts,
         refresh_admin_listing_source_statistics::AdminListingSourceStatisticsRefresh,
     },
 };
@@ -22,6 +22,17 @@ use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_post
 use uuid::Uuid;
 
 mod support;
+
+async fn execute_with(pool: &sqlx::PgPool, statement: &'static str, id: Uuid, value: &str) {
+    if let Err(error) = sqlx::query(statement)
+        .bind(id)
+        .bind(value)
+        .execute(pool)
+        .await
+    {
+        panic!("failed to execute `{statement}`: {error}");
+    }
+}
 
 use support::{
     ListingSeed, SourceSeed, locate_listing_source, seed_listing_source, seed_party,
@@ -77,11 +88,7 @@ async fn seed_listings(pool: &sqlx::PgPool, listing_source_id: Uuid, seeds: &[Li
     }
 }
 
-fn assert_distribution(
-    expected: (f64, f64, f64, u64),
-    actual: AdminListingCountDistribution,
-    name: &str,
-) {
+fn assert_distribution(expected: (f64, f64, f64, u64), actual: AdminCountDistribution, name: &str) {
     let (mean, median, p90, max) = expected;
     let close = |expected: f64, actual: f64| (expected - actual).abs() < 1e-9;
     assert!(
@@ -119,6 +126,15 @@ async fn should_count_current_sources_live_before_the_first_calculation() {
     locate_listing_source(&pool, shopify_dealer, party_id, "FR").await;
     locate_listing_source(&pool, german_auction_house, party_id, "DE").await;
     seed_product_listing(&pool, shopify_dealer, ListingSeed::ACTIVE).await;
+    for method in ["SHOPIFY", "PARTNER_API"] {
+        execute_with(
+            &pool,
+            "INSERT INTO listing_source_ingestion_methods (listing_source_id, ingestion_method) VALUES ($1, $2)",
+            shopify_dealer,
+            method,
+        )
+        .await;
+    }
 
     let overview = read_overview().await;
 
@@ -147,6 +163,16 @@ async fn should_count_current_sources_live_before_the_first_calculation() {
         .collect();
     assert_eq!(vec![("SHOPIFY", 2)], platforms);
     assert_eq!(1, sources.without_platform_technology);
+    assert_eq!(2, sources.without_ingestion_method);
+    assert_eq!(
+        AdminOverviewListingSourceMethodAssignmentCounts {
+            web_crawl: 0,
+            shopify: 1,
+            woocommerce: 0,
+            partner_api: 1,
+        },
+        sources.method_assignments
+    );
     assert_eq!(None, overview.listing_statistics);
 }
 

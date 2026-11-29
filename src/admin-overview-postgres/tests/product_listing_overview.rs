@@ -1,9 +1,16 @@
 use admin_overview_postgres::SqlxAdminProductListingOverviewReaderFactory;
 use admin_overview_service::{
     ports::{AdminProductListingOverviewReader, AdminProductListingOverviewReaderFactory},
-    use_cases::get_admin_product_listing_overview::{
-        AdminPriceKindShares, AdminProductListingContentStatistics, AdminProductListingCoverage,
-        AdminProductListingMeasurement, AdminProductListingOverview, AdminValueDistribution,
+    use_cases::{
+        get_admin_overview::{
+            AdminOverviewActiveListingAvailabilityCounts,
+            AdminOverviewProductListingLifecycleCounts, AdminOverviewProductListings,
+        },
+        get_admin_product_listing_overview::{
+            AdminAvailabilityShares, AdminPriceKindShares, AdminProductListingContentStatistics,
+            AdminProductListingCoverage, AdminProductListingMeasurement,
+            AdminProductListingOverview, AdminValueDistribution,
+        },
     },
 };
 use application::transaction::{Transaction, UnitOfWork};
@@ -105,6 +112,22 @@ async fn should_measure_every_active_listing_of_a_small_catalogue_in_characters(
 
     let overview = read_overview().await;
 
+    assert_eq!(
+        AdminOverviewProductListings {
+            total: 5,
+            by_lifecycle: AdminOverviewProductListingLifecycleCounts {
+                active: 4,
+                withdrawn: 1,
+            },
+            active_availability: AdminOverviewActiveListingAvailabilityCounts {
+                available: 1,
+                sold_out: 1,
+                ..Default::default()
+            },
+            active_without_availability: 2,
+        },
+        overview.counts
+    );
     assert_eq!(AdminProductListingMeasurement::Exact, overview.measurement);
     let all = overview.all;
     assert_eq!(4, all.listings);
@@ -121,6 +144,11 @@ async fn should_measure_every_active_listing_of_a_small_catalogue_in_characters(
             description: 0.5,
             images: 0.75,
             availability: 0.5,
+            by_availability: AdminAvailabilityShares {
+                available: 0.25,
+                sold_out: 0.25,
+                ..Default::default()
+            },
             embedding: 0.5,
             price: AdminPriceKindShares {
                 monetary: 0.25,
