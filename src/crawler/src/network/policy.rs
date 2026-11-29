@@ -304,7 +304,15 @@ pub fn redirect_target(
             PublicTargetError::InvalidRedirect(format!("HTTP {status} without a Location header"))
         })?;
     current_url.join(&location).map_err(|error| {
-        let excerpt: String = location.chars().take(MAX_LOCATION_EXCERPT_CHARS).collect();
+        // The query and fragment may carry a session or login token, so only what precedes them
+        // is quoted.
+        let excerpt: String = location
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(MAX_LOCATION_EXCERPT_CHARS)
+            .collect();
         PublicTargetError::InvalidRedirect(format!(
             "HTTP {status} Location `{}` is no URL ({error})",
             excerpt.escape_debug()
@@ -809,6 +817,30 @@ mod tests {
         assert_eq!(
             target.map(|url| url.to_string()),
             Ok("https://www.nordicpark.co.kr/shop/main.html?word=%B0%A1".to_owned())
+        );
+    }
+
+    /// A Location that is no URL is quoted up to its query, which may carry a session or login
+    /// token the crawler must not log.
+    #[test]
+    fn redirect_target_should_quote_no_query_of_a_location_that_is_no_url() {
+        let current = Url::parse("https://shop.example/item/1").unwrap();
+
+        let refused = redirect(
+            &current,
+            302,
+            Some(b"https://[::1/login?session=s3cr3t#t0k3n"),
+        )
+        .unwrap_err()
+        .to_string();
+
+        assert!(
+            refused.contains("HTTP 302 Location `https://[::1/login`"),
+            "{refused}"
+        );
+        assert!(
+            !refused.contains("s3cr3t") && !refused.contains("t0k3n"),
+            "{refused}"
         );
     }
 

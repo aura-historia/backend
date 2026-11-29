@@ -541,9 +541,6 @@ struct AppliedLabel {
     retry_at: Option<OffsetDateTime>,
 }
 
-/// The park the final-round author's report calls for at once: one that could not work the review
-/// or handed it over. A staged candidate and `NOTHING_TO_STAGE` go to the final-round reviewer,
-/// who judges whether author and reviewer still disagree.
 /// The park the approval guard's `failed` checks call for before the final-round reviewer runs: a
 /// `NO_PATTERN` candidate, which no agent may approve, parks the source as one whose URLs no
 /// pattern tells apart, and an approval that would only close one more round of the crawler's
@@ -571,6 +568,9 @@ fn refusal_park(failed: &[String], author: Option<&AuthorReport>) -> Option<Park
     })
 }
 
+/// The park the final-round author's report calls for at once: one that could not work the review
+/// or handed it over. A staged candidate and `NOTHING_TO_STAGE` go to the final-round reviewer,
+/// who judges whether author and reviewer still disagree.
 fn author_park(author: Option<&AuthorReport>, artifact: ReviewArtifact) -> Option<Park> {
     let Some(report) = author else {
         return Some(unresolved(
