@@ -495,7 +495,9 @@ impl UrlMetadataRepositoryImpl {
     /// produces onto the spelling it does (`docs/crawler/networking.md#stored-urls`): a row whose
     /// URL differs from its own [`CrawledUrl`] spelling, such as one stored before a query
     /// parameter counted as presentation, is a duplicate of that spelling. It moves there while
-    /// no row has the spelling and is retired as `DUPLICATE` otherwise, as
+    /// no row has the spelling and is retired as `DUPLICATE` otherwise; of several rows with one
+    /// spelling, a row whose listing was captured moves first, then the one scraped last, so the
+    /// row that survives keeps the capture identity, as
     /// [`Self::collapse_duplicate_rows`] does for a canonicalized page. One query reads the
     /// source's rows, so the spider calls it once per pass of the source, not per URL. The read
     /// runs outside a transaction: only a source with such a row opens one, which locks and
@@ -509,7 +511,8 @@ impl UrlMetadataRepositoryImpl {
             "SELECT url FROM listing_source_urls \
              WHERE listing_source_id = $1 AND url_class = $2 \
                AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD') \
-             ORDER BY url COLLATE \"C\"",
+             ORDER BY last_captured_raw_input_sha256 IS NULL, last_scraped DESC NULLS LAST, \
+                      url COLLATE \"C\"",
         )
         .bind(uuid::Uuid::from(*listing_source_id))
         .bind(UrlClass::ProductListing.as_str())

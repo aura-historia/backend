@@ -9,6 +9,7 @@ use crawler::spider::classification::url_metadata_repository::{
 use crawler::spider::crawl_frontier_repository::{
     CrawlFrontierRepository, CrawlFrontierRepositoryImpl,
 };
+use crawler::spider::crawled_root::CrawledRoot;
 use listing_source_core::ListingSourceId;
 use test_api::*;
 use url::Url;
@@ -1491,4 +1492,92 @@ async fn should_keep_a_url_ruled_an_empty_document_other_until_the_verdict_expir
     .unwrap();
     crawl().await.unwrap();
     assert_eq!(stored_class(&pool, &legacy).await, "product");
+}
+
+/// A MakeShop shop links one product under dozens of parameter variants (#3168: geochangsa stored
+/// 47,019 product rows for 2,237 products). A pass collapses them onto the URL with the
+/// `branduid` alone, and the row whose listing was captured is the one that moves there, so the
+/// capture identity survives; the other variants retire as `DUPLICATE`. The frontier a truncated
+/// crawl left is crawled in that spelling, once per product.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_collapse_makeshop_product_variants_onto_the_branduid_keeping_the_captured_row() {
+    const MAKESHOP: &str = "https://makeshop.example.com/shop/shopdetail.html";
+    let pool = get_postgres_client().await;
+    let repository = CrawlFrontierRepositoryImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_source(&pool, listing_source_id, "makeshop.example.com").await;
+    let variant = |query: &str| format!("{MAKESHOP}?{query}");
+    let captured = variant("branduid=7&xcode=002&mcode=001&GfDT=bm93");
+    for query in [
+        "branduid=7&search=&xcode=001&GfDT=aaaa",
+        "branduid=7&xcode=002&mcode=001&GfDT=bm93",
+        "xcode=011&branduid=7&current_category=011",
+    ] {
+        sqlx::query(
+            "INSERT INTO listing_source_urls (listing_source_id, url, raw_source_record_key, url_class) \
+             VALUES ($1, $2, $2, 'product')",
+        )
+        .bind(listing_source_id.as_uuid())
+        .bind(variant(query))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "UPDATE listing_source_urls SET last_captured_raw_input_sha256 = decode(repeat('04', 32), 'hex') \
+         WHERE url = $1",
+    )
+    .bind(&captured)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    repository
+        .collapse_unnormalized_product_urls(&listing_source_id)
+        .await
+        .unwrap();
+
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT url, raw_source_record_key, crawler_disposition FROM listing_source_urls \
+         WHERE listing_source_id = $1 AND crawler_disposition = 'ACTIVE'",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [(variant("branduid=7"), captured.clone(), "ACTIVE".to_owned())]
+    );
+    assert_eq!(
+        dispositions(&pool, listing_source_id)
+            .await
+            .iter()
+            .filter(|(_, disposition)| disposition == "DUPLICATE")
+            .count(),
+        2
+    );
+
+    let root = CrawledRoot::new(
+        listing_source_id,
+        "https://makeshop.example.com/".to_owned(),
+    );
+    repository
+        .replace_frontier(
+            &root,
+            &[
+                Url::parse(&variant("branduid=8&GfDT=x")).unwrap(),
+                Url::parse(&variant("branduid=8&xcode=003")).unwrap(),
+                Url::parse(&variant("branduid=9&GfDT=y")).unwrap(),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        repository.load_frontier(&listing_source_id).await.unwrap(),
+        [
+            Url::parse(&variant("branduid=8")).unwrap(),
+            Url::parse(&variant("branduid=9")).unwrap(),
+        ]
+    );
 }
