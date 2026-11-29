@@ -11,7 +11,7 @@ use crate::spider::utils::url::{CrawledUrl, legacy_spelling_renames, stored_spel
 use async_trait::async_trait;
 use listing_source_core::ListingSourceId;
 use sqlx::{FromRow, PgPool, Row};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use time::OffsetDateTime;
 
 #[derive(Debug, Clone)]
@@ -495,10 +495,11 @@ impl UrlMetadataRepositoryImpl {
     /// produces onto the spelling it does (`docs/crawler/networking.md#stored-urls`): a row whose
     /// URL differs from its own [`CrawledUrl`] spelling, such as one stored before a query
     /// parameter counted as presentation, is a duplicate of that spelling. It moves there while
-    /// no row has the spelling and is retired as `DUPLICATE` otherwise; of several rows with one
-    /// spelling, a row whose listing was captured moves first, then the one scraped last, so the
-    /// row that survives keeps the capture identity, as
-    /// [`Self::collapse_duplicate_rows`] does for a canonicalized page. One query reads the
+    /// no row has the spelling, or while the row there is retired, or uncaptured where it is
+    /// captured, and is retired as `DUPLICATE` otherwise; of several rows with one spelling,
+    /// a row whose listing was captured moves first, then the one scraped last, so the row that
+    /// survives keeps the capture identity, as [`Self::collapse_duplicate_rows`] does for a
+    /// canonicalized page. One query reads the
     /// source's rows, so the spider calls it once per pass of the source, not per URL. The read
     /// runs outside a transaction: only a source with such a row opens one, which locks and
     /// re-reads the rows it changes, so a pass that has nothing to collapse holds no lock and
@@ -546,9 +547,11 @@ impl UrlMetadataRepositoryImpl {
 
     /// Moves or retires the rows a canonicalized page was stored under before
     /// (`docs/crawler/networking.md#canonical-product-urls`). While no spelling of the canonical
-    /// URL has a row, the first such row moves there and keeps its scrape state and raw-capture
-    /// identity; every other row of the duplicate is recorded `DUPLICATE`, so neither the
-    /// scraper nor a later crawl selects it again. A row already retired stays as it is.
+    /// URL has a row, one such row moves there, a row whose listing was captured first, and keeps
+    /// its scrape state and raw-capture identity. A row the canonical URL already has gives way
+    /// to it when that row is retired or when only the moving row carries a capture ([`Collapse::place`]). Every other row of the duplicate is recorded `DUPLICATE`, so
+    /// neither the scraper nor a later crawl selects it again. A row already retired stays as it
+    /// is.
     async fn collapse_duplicate_rows(
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         listing_source_id: ListingSourceId,
@@ -561,8 +564,9 @@ impl UrlMetadataRepositoryImpl {
             .iter()
             .flat_map(|duplicate| duplicate.spellings.iter().map(ToString::to_string))
             .collect::<Vec<_>>();
-        let stored_duplicates = sqlx::query_scalar::<_, String>(
-            "SELECT url FROM listing_source_urls \
+        // Each stored spelling of a duplicate, and whether its listing was captured.
+        let stored_duplicates = sqlx::query_as::<_, (String, bool)>(
+            "SELECT url, last_captured_raw_input_sha256 IS NOT NULL FROM listing_source_urls \
              WHERE url = ANY($2::text[]) AND listing_source_id = $1 \
                AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD') \
              ORDER BY url FOR UPDATE",
@@ -573,7 +577,7 @@ impl UrlMetadataRepositoryImpl {
         .await
         .map_err(database_error)?
         .into_iter()
-        .collect::<HashSet<_>>();
+        .collect::<HashMap<_, _>>();
         if stored_duplicates.is_empty() {
             return Ok(());
         }
@@ -582,36 +586,70 @@ impl UrlMetadataRepositoryImpl {
             .flat_map(|duplicate| CrawledUrl::new(duplicate.canonical.clone()).page_spellings())
             .map(String::from)
             .collect::<Vec<_>>();
-        let mut stored_targets = sqlx::query_scalar::<_, String>(
-            "SELECT url FROM listing_source_urls WHERE url = ANY($1::text[]) ORDER BY url FOR UPDATE",
+        let mut targets_by_page = HashMap::<url::Url, Vec<StoredTarget>>::new();
+        for (url, source, live, captured) in sqlx::query_as::<_, (String, uuid::Uuid, bool, bool)>(
+            "SELECT url, listing_source_id, crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD'), \
+                    last_captured_raw_input_sha256 IS NOT NULL \
+             FROM listing_source_urls WHERE url = ANY($1::text[]) ORDER BY url FOR UPDATE",
         )
         .bind(&target_spellings)
         .fetch_all(&mut **transaction)
         .await
         .map_err(database_error)?
-        .into_iter()
-        .filter_map(|url| url::Url::parse(&url).ok())
-        .map(|url| CrawledUrl::new(url).page_spelling())
-        .collect::<HashSet<_>>();
+        {
+            let Ok(parsed) = url::Url::parse(&url) else {
+                continue;
+            };
+            targets_by_page
+                .entry(CrawledUrl::new(parsed).page_spelling())
+                .or_default()
+                .push(StoredTarget {
+                    replaceable: source == uuid::Uuid::from(listing_source_id)
+                        && !stored_duplicates.contains_key(&url),
+                    url,
+                    live,
+                    captured,
+                });
+        }
 
-        let mut moves = Vec::<(String, String)>::new();
-        let mut retired = Vec::<String>::new();
-        let mut handled = HashSet::<String>::new();
-        for duplicate in duplicates {
-            let target_page = CrawledUrl::new(duplicate.canonical.clone()).page_spelling();
-            for spelling in &duplicate.spellings {
-                let spelling = spelling.to_string();
-                if !stored_duplicates.contains(&spelling) || !handled.insert(spelling.clone()) {
-                    continue;
-                }
-                if stored_targets.insert(target_page.clone()) {
-                    moves.push((spelling, duplicate.canonical.to_string()));
-                } else {
-                    retired.push(spelling);
+        let mut collapse = Collapse::default();
+        // A captured spelling claims its page before an uncaptured one, so the capture identity
+        // survives whichever spelling a duplicate lists first.
+        for captured_first in [true, false] {
+            for duplicate in duplicates {
+                let target_page = CrawledUrl::new(duplicate.canonical.clone()).page_spelling();
+                for spelling in &duplicate.spellings {
+                    let spelling = spelling.to_string();
+                    if stored_duplicates.get(&spelling) != Some(&captured_first) {
+                        continue;
+                    }
+                    collapse.place(
+                        spelling,
+                        captured_first,
+                        &duplicate.canonical,
+                        target_page.clone(),
+                        &mut targets_by_page,
+                    );
                 }
             }
         }
+        let Collapse {
+            replaced,
+            moves,
+            retired,
+            ..
+        } = collapse;
 
+        if !replaced.is_empty() {
+            sqlx::query(
+                "DELETE FROM listing_source_urls WHERE url = ANY($2::text[]) AND listing_source_id = $1",
+            )
+            .bind(uuid::Uuid::from(listing_source_id))
+            .bind(&replaced)
+            .execute(&mut **transaction)
+            .await
+            .map_err(database_error)?;
+        }
         let (sources, targets): (Vec<String>, Vec<String>) = moves.into_iter().unzip();
         let moved = sqlx::query(
             "UPDATE listing_source_urls AS stored SET url = input.target, updated = NOW() \
@@ -851,6 +889,74 @@ fn canonical_batch(links: &[DiscoveredUrl]) -> Vec<(url::Url, UrlClass)> {
                 .then(|| (canonical.clone(), link.url_class)),
         })
         .collect()
+}
+
+/// A stored row under a spelling of the page a duplicate collapses onto.
+struct StoredTarget {
+    url: String,
+    /// Whether the row belongs to the collapsing ListingSource and is no row of the duplicate,
+    /// so the collapse may delete it for a row that keeps more.
+    replaceable: bool,
+    /// Whether the row is active or dormant, not retired. Its class is left to the write that
+    /// collapses onto it, which may make a product of it.
+    live: bool,
+    /// Whether its listing was captured.
+    captured: bool,
+}
+
+/// What [`UrlMetadataRepositoryImpl::collapse_duplicate_rows`] does with each stored spelling of a
+/// duplicate.
+#[derive(Default)]
+struct Collapse {
+    /// The target rows deleted for a spelling that moves onto their URL.
+    replaced: Vec<String>,
+    /// Each spelling that moves, with the URL it moves to.
+    moves: Vec<(String, String)>,
+    /// The spellings retired as `DUPLICATE`.
+    retired: Vec<String>,
+    /// The pages a spelling already moved onto in this collapse.
+    claimed: HashSet<url::Url>,
+    /// The spellings already placed, since one may be listed by several duplicates.
+    placed: HashSet<String>,
+}
+
+impl Collapse {
+    /// Places `spelling`, whose listing was `captured` or not, a duplicate of `canonical`, whose
+    /// page is `target_page`. It moves onto `canonical` while no row has the page. A single row the
+    /// page has already gives way when it is retired or when only `spelling` carries a capture: it is deleted and `spelling` moves onto its URL,
+    /// so a captured listing is never retired in favour of a row that does not carry it. Any other
+    /// spelling retires as `DUPLICATE`.
+    fn place(
+        &mut self,
+        spelling: String,
+        captured: bool,
+        canonical: &url::Url,
+        target_page: url::Url,
+        targets_by_page: &mut HashMap<url::Url, Vec<StoredTarget>>,
+    ) {
+        if !self.placed.insert(spelling.clone()) {
+            return;
+        }
+        if self.claimed.contains(&target_page) {
+            self.retired.push(spelling);
+            return;
+        }
+        match targets_by_page.get(&target_page).map(Vec::as_slice) {
+            None | Some([]) => {}
+            Some([target])
+                if target.replaceable && (!target.live || (captured && !target.captured)) =>
+            {
+                self.replaced.push(target.url.clone());
+                targets_by_page.remove(&target_page);
+            }
+            Some(_) => {
+                self.retired.push(spelling);
+                return;
+            }
+        }
+        self.claimed.insert(target_page);
+        self.moves.push((spelling, canonical.to_string()));
+    }
 }
 
 /// The rows a canonicalized page may have been stored under, and the spelling its canonical URL

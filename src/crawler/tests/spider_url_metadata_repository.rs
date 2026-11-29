@@ -1494,6 +1494,102 @@ async fn should_keep_a_url_ruled_an_empty_document_other_until_the_verdict_expir
     assert_eq!(stored_class(&pool, &legacy).await, "product");
 }
 
+/// The row a shop's current spelling already has gives way to a captured variant when it carries
+/// no capture, and to any variant when it is retired, so the collapse never retires the only row
+/// that carries a listing (#3191 review: a bare MakeShop row stored and retired as a duplicate
+/// of the captured variant before the spelling changed). A captured row there keeps its place.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_move_a_captured_variant_onto_a_current_spelling_whose_row_carries_no_capture() {
+    const MAKESHOP: &str = "https://giveway.example.com/shop/shopdetail.html";
+    let pool = get_postgres_client().await;
+    let repository = CrawlFrontierRepositoryImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_source(&pool, listing_source_id, "giveway.example.com").await;
+    let url = |query: &str| format!("{MAKESHOP}?{query}");
+    // (url, disposition, class, captured)
+    for (stored, disposition, class, captured) in [
+        // a bare row retired as a duplicate of the captured variant
+        (url("branduid=1"), "DUPLICATE", "product", false),
+        (
+            url("branduid=1&xcode=002&GfDT=a"),
+            "ACTIVE",
+            "product",
+            true,
+        ),
+        // a bare active row that was never captured
+        (url("branduid=2"), "ACTIVE", "product", false),
+        (url("branduid=2&xcode=003"), "ACTIVE", "product", true),
+        // a retired bare row and an uncaptured variant
+        (url("branduid=3"), "DUPLICATE", "product", false),
+        (url("branduid=3&xcode=004"), "ACTIVE", "product", false),
+        // a captured bare row keeps its place
+        (url("branduid=4"), "ACTIVE", "product", true),
+        (url("branduid=4&xcode=005"), "ACTIVE", "product", true),
+    ] {
+        sqlx::query(
+            "INSERT INTO listing_source_urls \
+             (listing_source_id, url, raw_source_record_key, url_class, crawler_disposition, \
+              last_captured_raw_input_sha256) \
+             VALUES ($1, $2, $2, $3, $4, CASE WHEN $5 THEN decode(repeat('04', 32), 'hex') END)",
+        )
+        .bind(listing_source_id.as_uuid())
+        .bind(&stored)
+        .bind(class)
+        .bind(disposition)
+        .bind(captured)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    repository
+        .collapse_unnormalized_product_urls(&listing_source_id)
+        .await
+        .unwrap();
+
+    let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT url, raw_source_record_key, url_class, crawler_disposition FROM listing_source_urls \
+         WHERE listing_source_id = $1 ORDER BY url COLLATE \"C\"",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let row = |stored: String, key: String, class: &str, disposition: &str| {
+        (stored, key, class.to_owned(), disposition.to_owned())
+    };
+    assert_eq!(
+        rows,
+        vec![
+            row(
+                url("branduid=1"),
+                url("branduid=1&xcode=002&GfDT=a"),
+                "product",
+                "ACTIVE"
+            ),
+            row(
+                url("branduid=2"),
+                url("branduid=2&xcode=003"),
+                "product",
+                "ACTIVE"
+            ),
+            row(
+                url("branduid=3"),
+                url("branduid=3&xcode=004"),
+                "product",
+                "ACTIVE"
+            ),
+            row(url("branduid=4"), url("branduid=4"), "product", "ACTIVE"),
+            row(
+                url("branduid=4&xcode=005"),
+                url("branduid=4&xcode=005"),
+                "product",
+                "DUPLICATE"
+            ),
+        ]
+    );
+}
+
 /// A MakeShop shop links one product under dozens of parameter variants (#3168: geochangsa stored
 /// 47,019 product rows for 2,237 products). A pass collapses them onto the URL with the
 /// `branduid` alone, and the row whose listing was captured is the one that moves there, so the
