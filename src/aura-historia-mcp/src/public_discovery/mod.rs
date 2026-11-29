@@ -239,7 +239,7 @@ mod tests {
         .structured_content
         .unwrap();
         assert_eq!(
-            json!({"listingSourceId":source_id(),"listingSourceSlugId":"museum-source","name":"Museum Source","operator":{"name":"Museum Operator","partner":true},"url":"https://museum.example.test/","viewLink":{"url":"https://museum.example.test/?utm_source=aura_historia&utm_medium=referral","affiliate":false},"image":"https://museum.example.test/card.jpg"}),
+            json!({"listingSourceId":source_id(),"listingSourceSlugId":"museum-source","name":"Museum Source","type":"DEALER","operator":{"name":"Museum Operator","partner":true},"url":"https://museum.example.test/","viewLink":{"url":"https://museum.example.test/?utm_source=aura_historia&utm_medium=referral","affiliate":false},"image":"https://museum.example.test/card.jpg"}),
             detail
         );
         let search = call(&registry, "searchPublicListingSources", json!({}))
@@ -622,6 +622,9 @@ mod tests {
                 listing_source_id: source_id(),
                 listing_source_slug_id: ListingSourceSlugId::raw("museum-source").unwrap(),
                 name: ListingSourceName::try_from("Museum Source").unwrap(),
+                listing_source_type: listing_source_core::ListingSourceType::Dealer,
+                country: None,
+                subdivision: None,
                 operator: PublicListingSourceOperatorSummary {
                     name: PartyName::try_from("Museum Operator").unwrap(),
                     partner: true,

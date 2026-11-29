@@ -14,7 +14,7 @@ const EVENT: &str = "backend_cleanup.admin_listing_source_statistics.refreshed";
 
 /// The use case recalculates only once the stored calculation is due, so most runs skip the
 /// full aggregate.
-pub(crate) async fn run_admin_listing_source_statistics_refresh(
+pub(super) async fn run_admin_listing_source_statistics_refresh(
     refresh: &dyn RefreshAdminListingSourceStatisticsUseCase,
 ) -> Step {
     let started_at = Instant::now();
@@ -81,11 +81,10 @@ fn refresh_failure(error: &RefreshAdminListingSourceStatisticsError) -> FailureD
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cleanup::test_support::SENTINEL;
     use admin_overview_service::use_cases::refresh_admin_listing_source_statistics::AdminListingSourceStatisticsRefresh;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use test_api::CapturedLogs;
-
-    const SENTINEL: &str = "SENTINEL_PAYLOAD_TOKEN_person@example.com";
 
     struct RecordingRefresh {
         calls: AtomicUsize,

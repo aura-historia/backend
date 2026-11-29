@@ -1,4 +1,7 @@
-use super::public_listing_source::{PublicListingSourceRow, map_public_listing_source};
+use super::public_listing_source::{
+    PublicListingSourceRow, map_public_listing_source, public_card_columns, public_card_joins,
+    source_location,
+};
 use application::error::box_error;
 use listing_source_service::{
     ports::{
@@ -8,8 +11,8 @@ use listing_source_service::{
     use_cases::queries::{
         public_listing_source::PublicListingSourceSummary,
         search_public_listing_sources::{
-            PublicListingSourceSearchPage, PublicListingSourceSearchPosition,
-            SearchPublicListingSourcesRequest,
+            PublicListingSourceSearchFilter, PublicListingSourceSearchPage,
+            PublicListingSourceSearchPosition, SearchPublicListingSourcesRequest,
         },
     },
 };
@@ -17,9 +20,33 @@ use platform_postgres::SqlxTransaction;
 use sqlx::{Postgres, QueryBuilder};
 
 const STATEMENT_TIMEOUT: &str = "150ms";
-const BROWSE_SQL: &str = "SELECT s.listing_source_id, s.listing_source_slug_id, s.name, p.name AS operator_name, operator_partnership.partnership_id IS NOT NULL AS operator_partner, s.url, s.image, s.referral_configuration, 0::smallint AS match_tier, s.name_search FROM listing_sources s JOIN parties p ON p.party_id = s.operator_party_id LEFT JOIN partnerships operator_partnership ON operator_partnership.party_id = s.operator_party_id AND operator_partnership.business_state = 'ACTIVE' WHERE TRUE";
-const PREFIX_SQL_AFTER_INPUT: &str = "::text AS prefix_pattern), candidates AS (SELECT s.listing_source_id, CASE WHEN s.name_search = i.query THEN 0::smallint ELSE 1::smallint END AS match_tier FROM listing_sources s CROSS JOIN input i WHERE s.name_search LIKE i.prefix_pattern ESCAPE E'\\\\' UNION ALL SELECT s.listing_source_id, CASE WHEN p.name_search = i.query THEN 3::smallint ELSE 4::smallint END AS match_tier FROM parties p JOIN listing_sources s ON s.operator_party_id = p.party_id CROSS JOIN input i WHERE p.name_search LIKE i.prefix_pattern ESCAPE E'\\\\'), best AS (SELECT listing_source_id, min(match_tier) AS match_tier FROM candidates GROUP BY listing_source_id) SELECT s.listing_source_id, s.listing_source_slug_id, s.name, p.name AS operator_name, operator_partnership.partnership_id IS NOT NULL AS operator_partner, s.url, s.image, s.referral_configuration, b.match_tier, s.name_search FROM best b JOIN listing_sources s ON s.listing_source_id = b.listing_source_id JOIN parties p ON p.party_id = s.operator_party_id LEFT JOIN partnerships operator_partnership ON operator_partnership.party_id = s.operator_party_id AND operator_partnership.business_state = 'ACTIVE' WHERE TRUE";
-const CONTAINS_SQL_AFTER_INPUT: &str = "::text AS contains_pattern), candidates AS (SELECT s.listing_source_id, CASE WHEN s.name_search = i.query THEN 0::smallint WHEN s.name_search LIKE i.prefix_pattern ESCAPE E'\\\\' THEN 1::smallint ELSE 2::smallint END AS match_tier FROM listing_sources s CROSS JOIN input i WHERE s.name_search LIKE i.contains_pattern ESCAPE E'\\\\' UNION ALL SELECT s.listing_source_id, CASE WHEN p.name_search = i.query THEN 3::smallint WHEN p.name_search LIKE i.prefix_pattern ESCAPE E'\\\\' THEN 4::smallint ELSE 5::smallint END AS match_tier FROM parties p JOIN listing_sources s ON s.operator_party_id = p.party_id CROSS JOIN input i WHERE p.name_search LIKE i.contains_pattern ESCAPE E'\\\\'), best AS (SELECT listing_source_id, min(match_tier) AS match_tier FROM candidates GROUP BY listing_source_id) SELECT s.listing_source_id, s.listing_source_slug_id, s.name, p.name AS operator_name, operator_partnership.partnership_id IS NOT NULL AS operator_partner, s.url, s.image, s.referral_configuration, b.match_tier, s.name_search FROM best b JOIN listing_sources s ON s.listing_source_id = b.listing_source_id JOIN parties p ON p.party_id = s.operator_party_id LEFT JOIN partnerships operator_partnership ON operator_partnership.party_id = s.operator_party_id AND operator_partnership.business_state = 'ACTIVE' WHERE TRUE";
+
+// Each query first selects the `page` CTE (`listing_source_id`, `match_tier`, `name_search`):
+// the ranked source IDs of one page, continuing with [`push_page_scope`]. It then builds the cards
+// of just that page with [`CARDS_OF_PAGE`], so a text match on thousands of sources locates only
+// the sources it returns.
+
+/// Every source at match tier zero.
+const BROWSE_SQL: &str = "WITH page AS (SELECT s.listing_source_id, 0::smallint AS match_tier, s.name_search FROM listing_sources s";
+/// Follows the bound `query` and `prefix_pattern` of the `input` CTE.
+const PREFIX_SQL_AFTER_INPUT: &str = "::text AS prefix_pattern), candidates AS (SELECT s.listing_source_id, CASE WHEN s.name_search = i.query THEN 0::smallint ELSE 1::smallint END AS match_tier FROM listing_sources s CROSS JOIN input i WHERE s.name_search LIKE i.prefix_pattern ESCAPE E'\\\\' UNION ALL SELECT s.listing_source_id, CASE WHEN p.name_search = i.query THEN 3::smallint ELSE 4::smallint END AS match_tier FROM parties p JOIN listing_sources s ON s.operator_party_id = p.party_id CROSS JOIN input i WHERE p.name_search LIKE i.prefix_pattern ESCAPE E'\\\\'), best AS (SELECT listing_source_id, min(match_tier) AS match_tier FROM candidates GROUP BY listing_source_id), page AS (SELECT b.listing_source_id, b.match_tier, s.name_search FROM best b JOIN listing_sources s ON s.listing_source_id = b.listing_source_id";
+/// Follows the bound `query`, `prefix_pattern` and `contains_pattern` of the `input` CTE.
+const CONTAINS_SQL_AFTER_INPUT: &str = "::text AS contains_pattern), candidates AS (SELECT s.listing_source_id, CASE WHEN s.name_search = i.query THEN 0::smallint WHEN s.name_search LIKE i.prefix_pattern ESCAPE E'\\\\' THEN 1::smallint ELSE 2::smallint END AS match_tier FROM listing_sources s CROSS JOIN input i WHERE s.name_search LIKE i.contains_pattern ESCAPE E'\\\\' UNION ALL SELECT s.listing_source_id, CASE WHEN p.name_search = i.query THEN 3::smallint WHEN p.name_search LIKE i.prefix_pattern ESCAPE E'\\\\' THEN 4::smallint ELSE 5::smallint END AS match_tier FROM parties p JOIN listing_sources s ON s.operator_party_id = p.party_id CROSS JOIN input i WHERE p.name_search LIKE i.contains_pattern ESCAPE E'\\\\'), best AS (SELECT listing_source_id, min(match_tier) AS match_tier FROM candidates GROUP BY listing_source_id), page AS (SELECT b.listing_source_id, b.match_tier, s.name_search FROM best b JOIN listing_sources s ON s.listing_source_id = b.listing_source_id";
+const BROWSE_ORDER: &str =
+    " ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT ";
+const RANKED_ORDER: &str =
+    " ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT ";
+/// Closes the `page` CTE and builds its cards in rank order.
+const CARDS_OF_PAGE: &str = concat!(
+    ") SELECT ",
+    public_card_columns!(),
+    ", page.match_tier, page.name_search FROM page JOIN listing_sources s ON s.listing_source_id = page.listing_source_id",
+    public_card_joins!(),
+    " LEFT JOIN",
+    source_location!(),
+    " ORDER BY page.match_tier ASC, page.name_search COLLATE \"C\" ASC, page.listing_source_id ASC"
+);
+const SOURCE_LOCATION: &str = source_location!();
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SqlxPublicListingSourceSearchReaderFactory;
@@ -73,8 +100,8 @@ impl PublicListingSourceSearchReader for SqlxPublicListingSourceSearchReader<'_>
     ) -> Result<PublicListingSourceSearchPage, PublicListingSourceSearchReadError> {
         set_statement_timeout(self.connection).await?;
 
-        let rows = if request.query().is_browse() {
-            browse(self.connection, request).await?
+        let builder = if request.query().is_browse() {
+            browse(request)
         } else {
             let normalized_query = normalize_query(
                 self.connection,
@@ -82,15 +109,18 @@ impl PublicListingSourceSearchReader for SqlxPublicListingSourceSearchReader<'_>
             )
             .await?;
             if normalized_query.is_empty() {
-                Vec::new()
+                return page(Vec::new(), request.page_size());
             } else if has_three_consecutive_alphanumeric(&normalized_query) {
-                contains(self.connection, request, &normalized_query).await?
+                contains(request, &normalized_query)
             } else {
-                prefix(self.connection, request, &normalized_query).await?
+                prefix(request, &normalized_query)
             }
         };
 
-        page(rows, request.page_size())
+        page(
+            fetch(self.connection, builder, request.filter()).await?,
+            request.page_size(),
+        )
     }
 }
 
@@ -116,11 +146,24 @@ async fn normalize_query(
         .map_err(temporary)
 }
 
-async fn browse(
+/// A filtered search is planned for its values each time: how many sources a type or place
+/// matches ranges from none to nearly all, and one cached plan cannot serve both.
+async fn fetch(
     connection: &mut sqlx::PgConnection,
-    request: &SearchPublicListingSourcesRequest,
+    mut builder: QueryBuilder<Postgres>,
+    filter: &PublicListingSourceSearchFilter,
 ) -> Result<Vec<PublicListingSourceSearchRow>, PublicListingSourceSearchReadError> {
+    builder
+        .build_query_as::<PublicListingSourceSearchRow>()
+        .persistent(filter.is_unrestricted())
+        .fetch_all(connection)
+        .await
+        .map_err(temporary)
+}
+
+fn browse(request: &SearchPublicListingSourcesRequest) -> QueryBuilder<Postgres> {
     let mut builder = QueryBuilder::<Postgres>::new(BROWSE_SQL);
+    push_page_scope(&mut builder, request.filter());
     if let Some(continuation) = request.continuation() {
         let position = continuation.position();
         builder.push(" AND (s.name_search COLLATE \"C\" > ");
@@ -131,21 +174,13 @@ async fn browse(
         builder.push_bind(position.listing_source_id().into_uuid());
         builder.push("))");
     }
-    builder.push(" ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT ");
+    builder.push(BROWSE_ORDER);
     builder.push_bind(i64::from(request.page_size()) + 1);
-
+    builder.push(CARDS_OF_PAGE);
     builder
-        .build_query_as::<PublicListingSourceSearchRow>()
-        .fetch_all(connection)
-        .await
-        .map_err(temporary)
 }
 
-async fn prefix(
-    connection: &mut sqlx::PgConnection,
-    request: &SearchPublicListingSourcesRequest,
-    query: &str,
-) -> Result<Vec<PublicListingSourceSearchRow>, PublicListingSourceSearchReadError> {
+fn prefix(request: &SearchPublicListingSourcesRequest, query: &str) -> QueryBuilder<Postgres> {
     let prefix_pattern = format!("{}%", escaped_like(query));
     let mut builder = QueryBuilder::<Postgres>::new("WITH input AS (SELECT ");
     builder
@@ -153,22 +188,11 @@ async fn prefix(
         .push("::text AS query, ")
         .push_bind(prefix_pattern)
         .push(PREFIX_SQL_AFTER_INPUT);
-    push_text_cursor(&mut builder, request);
-    builder.push(" ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT ");
-    builder.push_bind(i64::from(request.page_size()) + 1);
-
+    push_ranked_scope(&mut builder, request);
     builder
-        .build_query_as::<PublicListingSourceSearchRow>()
-        .fetch_all(connection)
-        .await
-        .map_err(temporary)
 }
 
-async fn contains(
-    connection: &mut sqlx::PgConnection,
-    request: &SearchPublicListingSourcesRequest,
-    query: &str,
-) -> Result<Vec<PublicListingSourceSearchRow>, PublicListingSourceSearchReadError> {
+fn contains(request: &SearchPublicListingSourcesRequest, query: &str) -> QueryBuilder<Postgres> {
     let escaped = escaped_like(query);
     let prefix_pattern = format!("{escaped}%");
     let contains_pattern = format!("%{escaped}%");
@@ -180,15 +204,67 @@ async fn contains(
         .push("::text AS prefix_pattern, ")
         .push_bind(contains_pattern)
         .push(CONTAINS_SQL_AFTER_INPUT);
-    push_text_cursor(&mut builder, request);
-    builder.push(" ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT ");
-    builder.push_bind(i64::from(request.page_size()) + 1);
-
+    push_ranked_scope(&mut builder, request);
     builder
-        .build_query_as::<PublicListingSourceSearchRow>()
-        .fetch_all(connection)
-        .await
-        .map_err(temporary)
+}
+
+/// Applies the filter to the sources `s` of the page. Only a location filter locates them, with an
+/// inner join so the planner can also start from the location defaults.
+fn push_page_scope(builder: &mut QueryBuilder<Postgres>, filter: &PublicListingSourceSearchFilter) {
+    if filter.requires_location() {
+        builder.push(" JOIN").push(SOURCE_LOCATION);
+    }
+    builder.push(" WHERE TRUE");
+    // One type compares with `=`, so browsing it walks the type's index in browse order.
+    match filter.types() {
+        [] => {}
+        [source_type] => {
+            builder
+                .push(" AND s.listing_source_type = ")
+                .push_bind(source_type.as_str());
+        }
+        types => {
+            builder
+                .push(" AND s.listing_source_type = ANY(")
+                .push_bind(
+                    types
+                        .iter()
+                        .map(|source_type| source_type.as_str())
+                        .collect::<Vec<_>>(),
+                )
+                .push(")");
+        }
+    }
+    if let Some(country) = filter.country() {
+        push_located_in(builder, "country", country.alpha2());
+    }
+    if let Some(subdivision) = filter.subdivision() {
+        push_located_in(builder, "subdivision", subdivision.as_str());
+    }
+}
+
+/// Matches the derived `fact` of [`source_location`]: the submitted value, otherwise the resolved
+/// one.
+fn push_located_in(builder: &mut QueryBuilder<Postgres>, fact: &'static str, code: &'static str) {
+    builder
+        .push(format!(" AND (located.submitted_{fact} = "))
+        .push_bind(code)
+        .push(format!(
+            " OR (located.submitted_{fact} IS NULL AND located.resolved_{fact} = "
+        ))
+        .push_bind(code)
+        .push("))");
+}
+
+fn push_ranked_scope(
+    builder: &mut QueryBuilder<Postgres>,
+    request: &SearchPublicListingSourcesRequest,
+) {
+    push_page_scope(builder, request.filter());
+    push_text_cursor(builder, request);
+    builder.push(RANKED_ORDER);
+    builder.push_bind(i64::from(request.page_size()) + 1);
+    builder.push(CARDS_OF_PAGE);
 }
 
 fn push_text_cursor(
@@ -310,16 +386,18 @@ mod tests {
     use super::*;
     use crate::SqlxPublicListingSourceDetailsReaderFactory;
     use application::operation_context::{CorrelationId, OperationContext, Principal, RequestId};
+    use geo::{CountryCode, SubdivisionCode};
     use listing_source_core::ListingSourceSlugId;
+    use listing_source_core::ListingSourceType;
     use listing_source_service::use_cases::queries::{
         get_public_listing_source_by_slug::{
             GetPublicListingSourceBySlugHandler, GetPublicListingSourceBySlugRequest,
             GetPublicListingSourceBySlugUseCase,
         },
         search_public_listing_sources::{
-            PublicListingSourceSearchQuery, SearchPublicListingSourcesHandler,
-            SearchPublicListingSourcesRequest, SearchPublicListingSourcesResult,
-            SearchPublicListingSourcesUseCase,
+            PublicListingSourceSearchContinuation, PublicListingSourceSearchQuery,
+            SearchPublicListingSourcesHandler, SearchPublicListingSourcesRequest,
+            SearchPublicListingSourcesResult, SearchPublicListingSourcesUseCase,
         },
     };
     use party_service::discovery::{
@@ -542,6 +620,103 @@ mod tests {
         assert_eq!(1_001, seen.len());
     }
 
+    #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+    async fn should_filter_by_type_and_location_default_in_alphabetical_order() {
+        let pool = get_postgres_client().await;
+        let operator = uuid::Uuid::now_v7();
+        insert_party(&pool, operator, "located-operator", "Located Operator").await;
+        let bavaria = insert_location(&pool, operator, Some(("DE", Some("DE-BY"))), "ACTIVE").await;
+        let geocoded_bavaria = insert_location(&pool, operator, Some(("DE", None)), "ACTIVE").await;
+        bind_accepted_resolution(&pool, geocoded_bavaria, "DE", "DE-BY").await;
+        let berlin = insert_location(&pool, operator, Some(("DE", Some("DE-BE"))), "ACTIVE").await;
+        let retired =
+            insert_location(&pool, operator, Some(("DE", Some("DE-BY"))), "RETIRED").await;
+        let unknown = insert_location(&pool, operator, None, "ACTIVE").await;
+        for (slug, name, source_type, location, evidence) in [
+            ("hotel", "Hotel Antiques", "DEALER", Some(bavaria), true),
+            ("alpha", "Alpha Antiques", "DEALER", Some(bavaria), true),
+            (
+                "bravo",
+                "Bravo Antiques",
+                "DEALER",
+                Some(geocoded_bavaria),
+                true,
+            ),
+            (
+                "charlie",
+                "Charlie Antiques",
+                "AUCTION_HOUSE",
+                Some(bavaria),
+                true,
+            ),
+            ("delta", "Delta Antiques", "DEALER", Some(berlin), true),
+            ("echo", "Echo Antiques", "DEALER", None, false),
+            ("foxtrot", "Foxtrot Antiques", "DEALER", Some(retired), true),
+            ("golf", "Golf Antiques", "DEALER", Some(bavaria), false),
+            ("india", "India Antiques", "DEALER", Some(unknown), true),
+        ] {
+            let id = uuid::Uuid::now_v7();
+            insert_source(&pool, id, slug, name, operator).await;
+            set_type(&pool, id, source_type).await;
+            if let Some(location) = location {
+                select_location(&pool, id, operator, location, evidence).await;
+            }
+        }
+        let bavarian_dealers = || {
+            PublicListingSourceSearchFilter::new(
+                [ListingSourceType::Dealer],
+                Some(CountryCode::DEU),
+                Some(subdivision("DE-BY")),
+            )
+            .unwrap_or_else(|error| panic!("valid test filter: {error}"))
+        };
+
+        for query in [None, Some("lo"), Some("antiques")] {
+            let first = search(&pool, filtered_request(query, bavarian_dealers(), 2, None)).await;
+            assert_eq!(vec!["alpha", "bravo"], slugs(&first), "{query:?}");
+            let second = search(
+                &pool,
+                filtered_request(query, bavarian_dealers(), 2, first.continuation),
+            )
+            .await;
+            assert_eq!(vec!["hotel"], slugs(&second), "{query:?}");
+            assert_eq!(None, second.continuation, "{query:?}");
+        }
+
+        let in_germany = PublicListingSourceSearchFilter::new([], Some(CountryCode::DEU), None)
+            .unwrap_or_else(|error| panic!("valid test filter: {error}"));
+        let germany = search(&pool, filtered_request(None, in_germany, 50, None)).await;
+        assert_eq!(
+            vec!["alpha", "bravo", "charlie", "delta", "hotel"],
+            slugs(&germany)
+        );
+
+        let all = search(&pool, request(None, 50, None)).await;
+        let location = |slug: &str| {
+            all.items
+                .iter()
+                .find(|item| item.listing_source_slug_id.as_ref() == slug)
+                .map(|item| {
+                    (
+                        item.listing_source_type,
+                        item.country.map(|country| country.alpha2()),
+                        item.subdivision.map(|subdivision| subdivision.as_str()),
+                    )
+                })
+                .unwrap_or_else(|| panic!("{slug} is listed"))
+        };
+        let dealer = ListingSourceType::Dealer;
+        assert_eq!((dealer, Some("DE"), Some("DE-BY")), location("bravo"));
+        assert_eq!(
+            (ListingSourceType::AuctionHouse, Some("DE"), Some("DE-BY")),
+            location("charlie")
+        );
+        assert_eq!((dealer, Some("DE"), Some("DE-BE")), location("delta"));
+        for unlocated in ["echo", "foxtrot", "golf", "india"] {
+            assert_eq!((dealer, None, None), location(unlocated), "{unlocated}");
+        }
+    }
+
     const PERFORMANCE_SOURCE_COUNTS: [i64; 3] = [1_000, 10_000, 100_000];
     const PERFORMANCE_SOURCES_PER_OPERATOR: i64 = 20;
     const PERFORMANCE_WARMUP_SAMPLE_COUNT: usize = 3;
@@ -615,7 +790,7 @@ mod tests {
         pool: &sqlx::PgPool,
         scenario: PerformanceScenario,
     ) -> Vec<PerformanceTimingResult> {
-        sqlx::query("TRUNCATE TABLE listing_sources, parties RESTART IDENTITY CASCADE")
+        sqlx::query("TRUNCATE TABLE listing_source_location_defaults, party_locations, listing_sources, parties RESTART IDENTITY CASCADE")
             .execute(pool)
             .await
             .unwrap_or_else(|error| panic!("reset performance scenario: {error}"));
@@ -624,10 +799,16 @@ mod tests {
             .execute(pool)
             .await
             .unwrap_or_else(|error| panic!("analyze performance parties: {error}"));
-        sqlx::query("ANALYZE listing_sources")
-            .execute(pool)
-            .await
-            .unwrap_or_else(|error| panic!("analyze performance listing sources: {error}"));
+        for table in [
+            "party_locations",
+            "listing_source_location_defaults",
+            "listing_sources",
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(format!("ANALYZE {table}")))
+                .execute(pool)
+                .await
+                .unwrap_or_else(|error| panic!("analyze performance {table}: {error}"));
+        }
 
         let source_count = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM listing_sources")
             .fetch_one(pool)
@@ -726,13 +907,60 @@ mod tests {
         pool: &sqlx::PgPool,
         scenario: PerformanceScenario,
     ) -> Vec<PerformanceTimingResult> {
+        let unfiltered = PublicListingSourceSearchFilter::default;
+        let bavarian_dealers = || {
+            PublicListingSourceSearchFilter::new(
+                [ListingSourceType::Dealer],
+                Some(CountryCode::DEU),
+                Some(subdivision("DE-BY")),
+            )
+            .unwrap_or_else(|error| panic!("valid performance filter: {error}"))
+        };
+        let in_austria = || {
+            PublicListingSourceSearchFilter::new([], Some(CountryCode::AUT), None)
+                .unwrap_or_else(|error| panic!("valid performance filter: {error}"))
+        };
+        let nowhere = || {
+            PublicListingSourceSearchFilter::new(
+                [ListingSourceType::AuctionHouse],
+                Some(CountryCode::JPN),
+                None,
+            )
+            .unwrap_or_else(|error| panic!("valid performance filter: {error}"))
+        };
         let mut results = Vec::new();
         for (operation, timing) in [
-            ("browse", measure_search_handler(pool, None).await),
-            ("prefix", measure_search_handler(pool, Some("mu")).await),
+            (
+                "browse",
+                measure_search_handler(pool, None, unfiltered(), true).await,
+            ),
+            (
+                "prefix",
+                measure_search_handler(pool, Some("mu"), unfiltered(), true).await,
+            ),
             (
                 "contains",
-                measure_search_handler(pool, Some("auction")).await,
+                measure_search_handler(pool, Some("auction"), unfiltered(), true).await,
+            ),
+            (
+                "browse-type-country-subdivision",
+                measure_search_handler(pool, None, bavarian_dealers(), true).await,
+            ),
+            (
+                "browse-minority-country",
+                measure_search_handler(pool, None, in_austria(), true).await,
+            ),
+            (
+                "browse-without-matches",
+                measure_search_handler(pool, None, nowhere(), false).await,
+            ),
+            (
+                "contains-type-country-subdivision",
+                measure_search_handler(pool, Some("auction"), bavarian_dealers(), true).await,
+            ),
+            (
+                "prefix-without-matches",
+                measure_search_handler(pool, Some("mu"), nowhere(), false).await,
             ),
             ("slug", measure_slug_handler(pool).await),
         ] {
@@ -766,14 +994,20 @@ mod tests {
         );
     }
 
-    async fn measure_search_handler(pool: &sqlx::PgPool, query: Option<&str>) -> PerformanceTiming {
+    async fn measure_search_handler(
+        pool: &sqlx::PgPool,
+        query: Option<&str>,
+        filter: PublicListingSourceSearchFilter,
+        expect_matches: bool,
+    ) -> PerformanceTiming {
         let mut samples = Vec::with_capacity(PERFORMANCE_TIMING_SAMPLE_COUNT);
         for sample_index in 0..(PERFORMANCE_WARMUP_SAMPLE_COUNT + PERFORMANCE_TIMING_SAMPLE_COUNT) {
             let started = Instant::now();
-            let result = search(pool, request(query, 21, None)).await;
-            assert!(
+            let result = search(pool, filtered_request(query, filter.clone(), 21, None)).await;
+            assert_eq!(
+                expect_matches,
                 !result.items.is_empty(),
-                "timed search must return fixtures"
+                "timed search must match the fixtures it expects"
             );
             if sample_index >= PERFORMANCE_WARMUP_SAMPLE_COUNT {
                 samples.push(started.elapsed());
@@ -872,6 +1106,24 @@ mod tests {
         .execute(pool)
         .await
         .unwrap_or_else(|error| panic!("seed performance listing sources: {error}"));
+
+        // One site per operator: every tenth in Austria, the others alternately in Bavaria and
+        // Berlin. Nine in ten sources select their operator's site.
+        sqlx::query(
+            "INSERT INTO party_locations (party_location_id, party_id, label, geography, lifecycle, created_actor, updated_actor) SELECT ('00000000-0000-7002-8000-' || lpad(operator_index::text, 12, '0'))::uuid, ('00000000-0000-7000-8000-' || lpad(operator_index::text, 12, '0'))::uuid, 'Site', jsonb_build_object('reference_release', 'iso-codes-4.20.1', 'address_text', 'Site', 'country', CASE WHEN operator_index % 10 = 0 THEN 'AT' ELSE 'DE' END, 'subdivision', CASE WHEN operator_index % 10 = 0 THEN 'AT-9' WHEN operator_index % 2 = 0 THEN 'DE-BY' ELSE 'DE-BE' END, 'postal_code', NULL), 'ACTIVE', 'SERVICE:test', 'SERVICE:test' FROM generate_series(0, $1) AS operator_index",
+        )
+        .bind(scenario.operator_count - 1)
+        .execute(pool)
+        .await
+        .unwrap_or_else(|error| panic!("seed performance party locations: {error}"));
+        sqlx::query(
+            "INSERT INTO listing_source_location_defaults (listing_source_id, party_id, party_location_id, business_evidence, revision, updated_actor) SELECT ('00000000-0000-7001-8000-' || lpad(source_index::text, 12, '0'))::uuid, ('00000000-0000-7000-8000-' || lpad((source_index % $1)::text, 12, '0'))::uuid, ('00000000-0000-7002-8000-' || lpad((source_index % $1)::text, 12, '0'))::uuid, '{\"scope\": \"ASSOCIATED_BUSINESS\", \"reference\": \"performance\"}'::jsonb, 2, 'SERVICE:test' FROM generate_series(0, $2) AS source_index WHERE source_index % 10 <> 9",
+        )
+        .bind(scenario.operator_count)
+        .bind(scenario.source_count - 1)
+        .execute(pool)
+        .await
+        .unwrap_or_else(|error| panic!("seed performance location defaults: {error}"));
     }
 
     async fn performance_cursor(pool: &sqlx::PgPool, query: &'static str) -> PerformanceCursor {
@@ -922,42 +1174,42 @@ mod tests {
             connection,
             &performance_statement_name("public_listing_source_browse_first", scenario),
             "bigint",
-            &format!("{BROWSE_SQL} ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $1"),
+            &format!("{BROWSE_SQL} WHERE TRUE ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $1{CARDS_OF_PAGE}"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_browse_later", scenario),
             "text, uuid, bigint",
-            &format!("{BROWSE_SQL} AND (s.name_search COLLATE \"C\" > $1 COLLATE \"C\" OR (s.name_search COLLATE \"C\" = $1 COLLATE \"C\" AND s.listing_source_id > $2)) ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $3"),
+            &format!("{BROWSE_SQL} WHERE TRUE AND (s.name_search COLLATE \"C\" > $1 COLLATE \"C\" OR (s.name_search COLLATE \"C\" = $1 COLLATE \"C\" AND s.listing_source_id > $2)) ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $3{CARDS_OF_PAGE}"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_prefix_first", scenario),
             "text, text, bigint",
-            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $3"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} WHERE TRUE ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $3{CARDS_OF_PAGE}"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_prefix_later", scenario),
             "text, text, smallint, text, uuid, bigint",
-            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} AND (b.match_tier > $3 OR (b.match_tier = $3 AND s.name_search COLLATE \"C\" > $4 COLLATE \"C\") OR (b.match_tier = $3 AND s.name_search COLLATE \"C\" = $4 COLLATE \"C\" AND s.listing_source_id > $5)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $6"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} WHERE TRUE AND (b.match_tier > $3 OR (b.match_tier = $3 AND s.name_search COLLATE \"C\" > $4 COLLATE \"C\") OR (b.match_tier = $3 AND s.name_search COLLATE \"C\" = $4 COLLATE \"C\" AND s.listing_source_id > $5)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $6{CARDS_OF_PAGE}"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_contains_first", scenario),
             "text, text, text, bigint",
-            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $4"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} WHERE TRUE ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $4{CARDS_OF_PAGE}"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_contains_later", scenario),
             "text, text, text, smallint, text, uuid, bigint",
-            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} AND (b.match_tier > $4 OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" > $5 COLLATE \"C\") OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" = $5 COLLATE \"C\" AND s.listing_source_id > $6)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $7"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} WHERE TRUE AND (b.match_tier > $4 OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" > $5 COLLATE \"C\") OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" = $5 COLLATE \"C\" AND s.listing_source_id > $6)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $7{CARDS_OF_PAGE}"),
         )
         .await;
         prepare_performance_query(
@@ -1029,11 +1281,26 @@ mod tests {
     fn request(
         query: Option<&str>,
         size: u8,
-        continuation: Option<listing_source_service::use_cases::queries::search_public_listing_sources::PublicListingSourceSearchContinuation>,
+        continuation: Option<PublicListingSourceSearchContinuation>,
+    ) -> SearchPublicListingSourcesRequest {
+        filtered_request(
+            query,
+            PublicListingSourceSearchFilter::default(),
+            size,
+            continuation,
+        )
+    }
+
+    fn filtered_request(
+        query: Option<&str>,
+        filter: PublicListingSourceSearchFilter,
+        size: u8,
+        continuation: Option<PublicListingSourceSearchContinuation>,
     ) -> SearchPublicListingSourcesRequest {
         SearchPublicListingSourcesRequest::new(
             PublicListingSourceSearchQuery::new(query.map(ToOwned::to_owned))
                 .unwrap_or_else(|error| panic!("valid test query: {error}")),
+            filter,
             size,
             continuation,
         )
@@ -1083,6 +1350,120 @@ mod tests {
             .execute(pool)
             .await
             .unwrap_or_else(|error| panic!("set test source website: {error}"));
+    }
+
+    async fn set_type(pool: &sqlx::PgPool, id: uuid::Uuid, source_type: &str) {
+        sqlx::query(
+            "UPDATE listing_sources SET listing_source_type = $2 WHERE listing_source_id = $1",
+        )
+        .bind(id)
+        .bind(source_type)
+        .execute(pool)
+        .await
+        .unwrap_or_else(|error| panic!("set test source type: {error}"));
+    }
+
+    async fn insert_location(
+        pool: &sqlx::PgPool,
+        party_id: uuid::Uuid,
+        submitted: Option<(&str, Option<&str>)>,
+        lifecycle: &str,
+    ) -> uuid::Uuid {
+        let location_id = uuid::Uuid::now_v7();
+        let geography = submitted.map(|(country, subdivision)| {
+            serde_json::json!({"reference_release": "iso-codes-4.20.1", "address_text": "Site", "country": country, "subdivision": subdivision, "postal_code": null})
+        });
+        sqlx::query("INSERT INTO party_locations (party_location_id, party_id, label, geography, lifecycle, created_actor, updated_actor) VALUES ($1, $2, 'Site', $3, $4, 'SERVICE:test', 'SERVICE:test')")
+            .bind(location_id)
+            .bind(party_id)
+            .bind(geography)
+            .bind(lifecycle)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|error| panic!("insert test party location: {error}"));
+        location_id
+    }
+
+    /// Selects the location as the source's default, with business-association evidence when
+    /// `evidence` is set.
+    async fn select_location(
+        pool: &sqlx::PgPool,
+        source_id: uuid::Uuid,
+        party_id: uuid::Uuid,
+        location_id: uuid::Uuid,
+        evidence: bool,
+    ) {
+        let business = evidence.then(
+            || serde_json::json!({"scope": "ASSOCIATED_BUSINESS", "reference": "source catalogue"}),
+        );
+        sqlx::query("INSERT INTO listing_source_location_defaults (listing_source_id, party_id, party_location_id, business_evidence, revision, updated_actor) VALUES ($1, $2, $3, $4, 2, 'SERVICE:test')")
+            .bind(source_id)
+            .bind(party_id)
+            .bind(location_id)
+            .bind(business)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|error| panic!("insert test location default: {error}"));
+    }
+
+    /// Accepted geocoding of the location's first revision, in the shape `geo-postgres` stores.
+    async fn bind_accepted_resolution(
+        pool: &sqlx::PgPool,
+        location_id: uuid::Uuid,
+        country: &str,
+        subdivision: &str,
+    ) {
+        const PROFILE: &str = "PUBLIC_LISTING_SOURCE_SEARCH_TEST";
+        sqlx::query(
+            "INSERT INTO geo_resolution_provider_controls (profile) VALUES ($1) ON CONFLICT DO NOTHING",
+        )
+        .bind(PROFILE)
+        .execute(pool)
+        .await
+        .unwrap_or_else(|error| panic!("insert test geocoding profile: {error}"));
+        let resolution_id = uuid::Uuid::now_v7();
+        let evidence = serde_json::json!({
+            "status": "ACCEPTED",
+            "accepted_index": 0,
+            "candidates": [{
+                "description": {"reference_release": "iso-codes-4.20.1", "address_text": null, "country": country, "subdivision": subdivision, "postal_code": null},
+                "position": null,
+                "acceptable": true,
+                "provider": "TEST",
+                "product": "TEST",
+                "data_source": "TEST",
+                "region": "TEST",
+                "profile": PROFILE,
+                "external_reference": "synthetic-site",
+                "attribution_url": "https://example.test/attribution"
+            }],
+        });
+        sqlx::query("INSERT INTO geo_resolutions (resolution_id, fingerprint, profile, policy_version, scope_key, input, generation, status, evidence) VALUES ($1, $2, $3, 'PRECISION_FIRST_V1', $2, '{}', 1, 'ACCEPTED', $4)")
+            .bind(resolution_id)
+            .bind(resolution_id.simple().to_string().repeat(2))
+            .bind(PROFILE)
+            .bind(evidence)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|error| panic!("insert test geocoding resolution: {error}"));
+        sqlx::query("INSERT INTO geo_resolution_bindings (subject_kind, subject_id, resolution_id, input_revision, guard) VALUES ('PARTY_LOCATION', $1, $2, 1, 1)")
+            .bind(location_id)
+            .bind(resolution_id)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|error| panic!("bind test geocoding resolution: {error}"));
+    }
+
+    fn subdivision(code: &str) -> SubdivisionCode {
+        SubdivisionCode::new(code).unwrap_or_else(|error| panic!("valid test subdivision: {error}"))
+    }
+
+    fn slugs(result: &SearchPublicListingSourcesResult) -> Vec<&str> {
+        result
+            .items
+            .iter()
+            .map(|item| item.listing_source_slug_id.as_ref())
+            .collect()
     }
 
     async fn insert_source(

@@ -95,6 +95,10 @@ fn should_agree_on_shared_source_input_shapes_and_run_semantic_constructors() {
         json!({"size":0}),
         json!({"size":51}),
         json!({"searchAfter":"invalid"}),
+        json!({"country":"XX"}),
+        json!({"country":"de"}),
+        json!({"subdivision":"DE-XX"}),
+        json!({"country":"AT","subdivision":"DE-BY"}),
     ] {
         let input = serde_json::from_value::<SearchPublicListingSourcesData>(value).unwrap();
         assert!(SearchPublicListingSourcesRequest::try_from(input).is_err());
@@ -152,6 +156,9 @@ fn should_expose_exact_public_source_fields_and_omit_absent_images_and_urls() {
         listing_source_id: source_id(),
         listing_source_slug_id: ListingSourceSlugId::raw("museum-source").unwrap(),
         name: ListingSourceName::try_from("Museum Source").unwrap(),
+        listing_source_type: listing_source_core::ListingSourceType::Dealer,
+        country: None,
+        subdivision: None,
         operator: PublicListingSourceOperatorSummary {
             name: PartyName::try_from("Museum Operator").unwrap(),
             partner: true,
@@ -161,7 +168,7 @@ fn should_expose_exact_public_source_fields_and_omit_absent_images_and_urls() {
     };
     let detail = output(PublicListingSourceData::from(source.clone()));
     assert_eq!(
-        json!({"listingSourceId":source_id(),"listingSourceSlugId":"museum-source","name":"Museum Source","operator":{"name":"Museum Operator","partner":true}}),
+        json!({"listingSourceId":source_id(),"listingSourceSlugId":"museum-source","name":"Museum Source","type":"DEALER","operator":{"name":"Museum Operator","partner":true}}),
         detail
     );
     let collection = output(PublicListingSourceSearchCollectionData::new(
@@ -192,6 +199,9 @@ fn should_expose_view_link_next_to_url_when_the_source_has_a_website() {
         listing_source_id: source_id(),
         listing_source_slug_id: ListingSourceSlugId::raw("museum-source").unwrap(),
         name: ListingSourceName::try_from("Museum Source").unwrap(),
+        listing_source_type: listing_source_core::ListingSourceType::AuctionHouse,
+        country: Some(geo::CountryCode::DEU),
+        subdivision: Some(geo::SubdivisionCode::new("DE-BY").unwrap()),
         operator: PublicListingSourceOperatorSummary {
             name: PartyName::try_from("Museum Operator").unwrap(),
             partner: false,
@@ -212,6 +222,9 @@ fn should_expose_view_link_next_to_url_when_the_source_has_a_website() {
             "listingSourceId": source_id(),
             "listingSourceSlugId": "museum-source",
             "name": "Museum Source",
+            "type": "AUCTION_HOUSE",
+            "country": "DE",
+            "subdivision": "DE-BY",
             "operator": {"name": "Museum Operator", "partner": false},
             "url": "https://museum.example.test/",
             "viewLink": {
@@ -236,6 +249,9 @@ fn should_expose_profile_location_next_to_the_source_card_without_address_text()
         listing_source_id: source_id(),
         listing_source_slug_id: ListingSourceSlugId::raw("museum-source").unwrap(),
         name: ListingSourceName::try_from("Museum Source").unwrap(),
+        listing_source_type: listing_source_core::ListingSourceType::Dealer,
+        country: Some(geo::CountryCode::DEU),
+        subdivision: Some(geo::SubdivisionCode::new("DE-BY").unwrap()),
         operator: PublicListingSourceOperatorSummary {
             name: PartyName::try_from("Museum Operator").unwrap(),
             partner: false,
@@ -263,7 +279,7 @@ fn should_expose_profile_location_next_to_the_source_card_without_address_text()
         },
     ));
     assert_eq!(
-        json!({"listingSourceId":source_id(),"listingSourceSlugId":"museum-source","name":"Museum Source","operator":{"name":"Museum Operator","partner":false},"location":{"country":"DE","subdivision":"DE-BY","roles":["BUSINESS_PREMISES"],"point":{"latitude":48.137,"longitude":11.575},"precision":"PREMISES","attribution":{"provider":"Provider","attributionUrl":"https://example.test/attribution"}}}),
+        json!({"listingSourceId":source_id(),"listingSourceSlugId":"museum-source","name":"Museum Source","type":"DEALER","country":"DE","subdivision":"DE-BY","operator":{"name":"Museum Operator","partner":false},"location":{"country":"DE","subdivision":"DE-BY","roles":["BUSINESS_PREMISES"],"point":{"latitude":48.137,"longitude":11.575},"precision":"PREMISES","attribution":{"provider":"Provider","attributionUrl":"https://example.test/attribution"}}}),
         located
     );
     assert_eq!(

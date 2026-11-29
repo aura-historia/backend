@@ -13478,7 +13478,7 @@ paths:
   /v1/listing-sources:
     get:
       summary: Search public ListingSources
-      description: Anonymous, literal partial-name search and browse of every persisted ListingSource. Optional valid credentials never widen the public representation; invalid supplied credentials are rejected. Query values are NFC/Unicode-whitespace canonicalized. One scalar and punctuation-only input return a terminal empty collection.
+      description: Anonymous, literal partial-name search and browse of every persisted ListingSource, optionally narrowed by `type`, `country` and `subdivision`; filters combine with each other and with `query`. Browsing is alphabetical; text matches keep their ranking. Optional valid credentials never widen the public representation; invalid supplied credentials are rejected. Query values are NFC/Unicode-whitespace canonicalized. One scalar and punctuation-only input return a terminal empty collection.
       operationId: searchPublicListingSources
       tags:
         - ListingSources
@@ -13492,7 +13492,31 @@ paths:
           schema:
             type: string
             maxLength: 256
-          description: Optional contiguous literal text. Only `query`, `size`, and `searchAfter` are accepted once; unknown or repeated parameters return 400.
+          description: Optional contiguous literal text. Only `type` may be repeated; `query`, `country`, `subdivision`, `size` and `searchAfter` are accepted once. Unknown or repeated parameters return 400.
+        - name: type
+          in: query
+          style: form
+          explode: true
+          description: Only sources of these types; repeat the parameter for several (`type=DEALER&type=AUCTION_HOUSE`). Omitted matches every type. Unknown values return `400 BAD_QUERY_PARAMETER_VALUE`.
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/ListingSourceType"
+          example:
+            - DEALER
+        - name: country
+          in: query
+          description: Only sources located in this country, an uppercase ISO 3166-1 alpha-2 code. A source is located by its location default, derived like the administrator `country` filter (an active default location with business-association or advertised-inventory evidence, using its submitted country, otherwise its accepted geocoding). Sources without one never match. Lowercase, alpha-3 and unknown codes return `400 BAD_QUERY_PARAMETER_VALUE`.
+          schema:
+            type: string
+            pattern: "^[A-Z]{2}$"
+          example: DE
+        - name: subdivision
+          in: query
+          description: Only sources located in this ISO 3166-2 subdivision, through the location default like `country`. With `country`, it must belong to that country. Unknown codes and a subdivision of another country return `400 BAD_QUERY_PARAMETER_VALUE`.
+          schema:
+            type: string
+          example: DE-BY
         - name: size
           in: query
           schema:
@@ -13504,7 +13528,7 @@ paths:
           in: query
           schema:
             type: string
-          description: Opaque URL-safe base64 continuation from this endpoint. Omit on the first page and restart after a query or size change.
+          description: Opaque URL-safe base64 continuation from this endpoint. Omit on the first page and restart after a change of `query`, filters or `size`.
       responses:
         "200":
           description: Anonymous successful 200 responses without Authorization use `public, max-age=0, s-maxage=300, stale-if-error=0`; any request with Authorization and all errors use `private, no-store`.
@@ -28358,6 +28382,7 @@ components:
         - listingSourceId
         - listingSourceSlugId
         - name
+        - type
         - operator
       properties:
         listingSourceId:
@@ -28368,6 +28393,17 @@ components:
           description: Immutable navigation slug.
         name:
           type: string
+        type:
+          $ref: "#/components/schemas/ListingSourceType"
+        country:
+          type: string
+          pattern: "^[A-Z]{2}$"
+          description: Uppercase ISO 3166-1 alpha-2 country where the source is located, from its location default as the `country` filter derives it. Omitted when the source has no location default or its country is unknown.
+          example: DE
+        subdivision:
+          type: string
+          description: ISO 3166-2 subdivision where the source is located, derived like `country`. Omitted when the source has no location default or its subdivision is unknown.
+          example: DE-BY
         operator:
           $ref: "#/components/schemas/PublicListingSourceOperatorData"
         url:

@@ -428,6 +428,9 @@ mod tests {
             listing_source_id: ListingSourceId::new(),
             listing_source_slug_id: ListingSourceSlugId::raw("source")?,
             name: ListingSourceName::try_from("Source")?,
+            listing_source_type: listing_source_core::ListingSourceType::Dealer,
+            country: None,
+            subdivision: None,
             operator: PublicListingSourceOperatorSummary {
                 name: PartyName::try_from("Operator")?,
                 partner: false,

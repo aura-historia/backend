@@ -217,6 +217,9 @@ fn should_preserve_saved_search_response_and_match_snapshot_schemas() {
         listing_source_slug_id: listing_source_core::ListingSourceSlugId::raw("referenced")
             .unwrap(),
         name: listing_source_core::ListingSourceName::try_from("Referenced").unwrap(),
+        listing_source_type: listing_source_core::ListingSourceType::Dealer,
+        country: None,
+        subdivision: None,
         operator: PublicListingSourceOperatorSummary {
             name: "Operator".try_into().unwrap(),
             partner: false,
@@ -235,6 +238,7 @@ fn should_preserve_saved_search_response_and_match_snapshot_schemas() {
             "listingSourceId": listing_source.listing_source_id,
             "listingSourceSlugId": "referenced",
             "name": "Referenced",
+            "type": "DEALER",
             "operator": {"name": "Operator", "partner": false}
         }]),
         value["listingSources"]
