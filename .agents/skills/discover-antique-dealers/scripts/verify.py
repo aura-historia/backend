@@ -11,6 +11,7 @@ from pathlib import Path
 
 from api import AuraApi, PRODUCTION, read_ledger
 from inventory import expected_inventory_reference
+from postal_subdivisions import reconciled_geography
 
 ROOT = Path(__file__).resolve().parents[4]
 LEDGER = ROOT / "data/dealer-discovery/countries/DE/dealers.jsonl"
@@ -67,7 +68,8 @@ def check_location(api, row, ids, index):
     expected = value(row, "locations", [])[index]
     require(location["partyId"] == ids["partyId"] and location["lifecycle"] == "ACTIVE",
             "Location owner or lifecycle differs")
-    require(location["geography"] == expected["geography"], "Location geography differs")
+    require(reconciled_geography(expected.get("geography"), location.get("geography")),
+            "Location geography differs")
     require(set(location["roles"]) == set(expected["roles"])
             and len(location["roles"]) == len(expected["roles"]), "Location roles differ")
 

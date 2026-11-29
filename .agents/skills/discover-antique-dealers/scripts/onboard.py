@@ -12,6 +12,7 @@ from urllib.parse import urlencode, urlsplit
 
 from api import AuraApi, canonical_host, read_ledger
 from inventory import expected_inventory_reference
+from postal_subdivisions import with_derived_subdivision
 from verify import (LEDGER, check_identity, check_location, check_location_default, check_party_fields,
                     check_profile, check_shipping_default, now, require, shipping_terms,
                     value, verify_dealer)
@@ -132,7 +133,10 @@ def ensure_locations(api, ledger, row, ids):
     for index in range(len(known), len(locations)):
         checkpoint(ledger, row, ids, pendingOperation={"method": "POST", "path": path,
                                                      "locationIndex": index})
-        created = api.request("POST", path, locations[index])
+        body = locations[index]
+        if body.get("geography"):
+            body = body | {"geography": with_derived_subdivision(body["geography"])}
+        created = api.request("POST", path, body)
         known.append(created["id"])
         checkpoint(ledger, row, ids, pendingOperation=None)
         check_location(api, row, ids, index)

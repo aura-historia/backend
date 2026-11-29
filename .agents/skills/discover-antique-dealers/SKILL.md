@@ -191,6 +191,22 @@ python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credentia
 python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credential-file FILE --apply
 ```
 
+Onboarding adds the top-level ISO 3166-2 subdivision that a location's postal code derives
+([postal_subdivisions.py](scripts/postal_subdivisions.py)); keep the ledger's reviewed
+geography as observed. The [subdivision reconciler](scripts/subdivisions.py) does the same
+for every active Party location, and also uses geocoding candidates when no postal code was
+submitted ([rules](../../../docs/geography.md#subdivisions-from-postal-codes-3187)). It is
+read-only by default; `--apply` writes and `--country`, `--party` and `--limit` bound a run.
+Each write starts a paid geocoding resolution, so it re-applies reviewed selections itself.
+
+```sh
+python3 .agents/skills/discover-antique-dealers/scripts/subdivisions.py --credential-file FILE --report plan.jsonl
+```
+
+Regenerate the table with `scripts/build_postal_subdivisions.py` (its docstring lists the
+GeoNames downloads), rerun `test_subdivisions.py` and update the release in
+`docs/geography.md`.
+
 Read back every created resource and selected defaults. Validate the ledger with
 `scripts/api.py audit`, update the index's run summary, frontier and lessons, and report
 added/excluded/deferred counts, enrichment gaps and actual paid-tool spend. Configuring

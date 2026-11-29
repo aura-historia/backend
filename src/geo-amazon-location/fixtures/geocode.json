@@ -3,7 +3,7 @@
     "name": "german_dealer_premises",
     "query": "  Friedrichstraße 1\r\nBerlin, Deutschland  ",
     "response": {"ResultItems": [{"PlaceId": "synthetic-de", "PlaceType": "PointAddress", "Title": "Berlin", "Position": [13.405, 52.52], "Address": {"Country": {"Code2": "DE", "Code3": "DEU"}, "Region": {"Code": "BE", "Name": "Berlin"}}, "MatchScores": {"Overall": 0.97}}]},
-    "countries": ["DE"], "precisions": ["PREMISES"], "subdivisions": [null], "issues": ["UnsupportedSubdivision"]
+    "countries": ["DE"], "precisions": ["PREMISES"], "subdivisions": ["DE-BE"], "issues": []
   },
   {
     "name": "british_dealer_street",
@@ -30,10 +30,10 @@
       {"PlaceId": "synthetic-us-1", "PlaceType": "Locality", "Title": "Springfield", "Position": [-89.65, 39.78], "Address": {"Country": {"Code2": "US", "Code3": "USA"}, "Region": {"Code": "IL"}}},
       {"PlaceId": "synthetic-us-2", "PlaceType": "Locality", "Title": "Springfield", "Position": [-72.59, 42.10], "Address": {"Country": {"Code2": "US", "Code3": "USA"}, "Region": {"Code": "MA"}}}
     ]},
-    "countries": ["US", "US"], "precisions": ["LOCALITY", "LOCALITY"], "subdivisions": [null, null], "issues": ["UnsupportedSubdivision"]
+    "countries": ["US", "US"], "precisions": ["LOCALITY", "LOCALITY"], "subdivisions": ["US-IL", "US-MA"], "issues": []
   },
   {
-    "name": "canadian_documented_region",
+    "name": "canadian_reviewed_region",
     "query": "Vancouver, British Columbia, Canada",
     "response": {"ResultItems": [{"PlaceId": "synthetic-ca", "PlaceType": "Locality", "Title": "Vancouver", "Position": [-123.12, 49.28], "Address": {"Country": {"Code2": "CA", "Code3": "CAN"}, "Region": {"Code": "BC", "Name": "British Columbia"}}}]},
     "countries": ["CA"], "precisions": ["LOCALITY"], "subdivisions": ["CA-BC"], "issues": []
