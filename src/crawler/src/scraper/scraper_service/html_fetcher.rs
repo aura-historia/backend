@@ -152,6 +152,10 @@ pub enum FetchError {
     /// page's own robots directives forbid capturing it.
     #[error("page directives refuse capture: final_url={final_url}, details={details}")]
     PageDirectiveRefused { final_url: Url, details: String },
+    /// The shop answered `final_url`, the URL the fetch ended on after any redirects, with a
+    /// `media_type` that is no HTML document; the body was not read.
+    #[error("the answer is no HTML page: final_url={final_url}, content_type={media_type}")]
+    NotHtml { final_url: Url, media_type: String },
 }
 
 impl FetchError {
@@ -162,6 +166,7 @@ impl FetchError {
             FetchError::RobotsRefused { refusal, .. } => robots_refusal_kind(*refusal),
             FetchError::RedirectDisallowed { .. } => NetworkErrorKind::RobotsDisallowed,
             FetchError::PageDirectiveRefused { .. } => NetworkErrorKind::PageDirectiveDisallowed,
+            FetchError::NotHtml { .. } => NetworkErrorKind::NotHtml,
         }
     }
 
@@ -170,7 +175,8 @@ impl FetchError {
             FetchError::Network { .. }
             | FetchError::RobotsRefused { .. }
             | FetchError::RedirectDisallowed { .. }
-            | FetchError::PageDirectiveRefused { .. } => None,
+            | FetchError::PageDirectiveRefused { .. }
+            | FetchError::NotHtml { .. } => None,
             FetchError::NetworkWithMetadata { status, .. } => *status,
         }
     }
@@ -180,7 +186,8 @@ impl FetchError {
             FetchError::Network { .. }
             | FetchError::RobotsRefused { .. }
             | FetchError::RedirectDisallowed { .. }
-            | FetchError::PageDirectiveRefused { .. } => None,
+            | FetchError::PageDirectiveRefused { .. }
+            | FetchError::NotHtml { .. } => None,
             FetchError::NetworkWithMetadata { retry_after, .. } => *retry_after,
         }
     }
@@ -487,6 +494,15 @@ impl ReqwestHtmlFetcher {
         }
         self.record_domain_success_latency(domain, started.elapsed());
         let final_url = response.url().clone();
+        if let Some(media_type) = non_html_media_type(response.headers()) {
+            return Err(FetchAttemptError {
+                error: FetchError::NotHtml {
+                    final_url,
+                    media_type,
+                },
+            }
+            .into());
+        }
         let headers = response.headers().clone();
         // The body is read even when the header refuses capture, since a challenge page sends
         // such a header too; a body that cannot be read leaves the header's refusal standing.
@@ -748,6 +764,23 @@ fn bot_challenge_fetch_error(
                 challenge.vendor, challenge.evidence
             ),
         },
+    }
+}
+
+/// The media type `headers` declare for a page answer when it is no HTML document: anything but
+/// `text/html` and `application/xhtml+xml`, the types a browser renders as a page. `None` when the
+/// answer declares no readable `Content-Type`, which is read as HTML, as a browser sniffs it.
+fn non_html_media_type(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    let content_type = headers.get(reqwest::header::CONTENT_TYPE)?.to_str().ok()?;
+    let media_type = content_type
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    match media_type.as_str() {
+        "" | "text/html" | "application/xhtml+xml" => None,
+        _ => Some(media_type),
     }
 }
 
@@ -1668,6 +1701,72 @@ mod tests {
         let error = unthrottled_fetcher().fetch(&shop.url).await.unwrap_err();
 
         assert_eq!(error.kind(), NetworkErrorKind::PageDirectiveDisallowed);
+    }
+
+    /// The JPEG a WordPress attachment link redirects to (viebahnfinearts.com, #3152), declared
+    /// larger than any page the fetcher reads: refused by its type, its body is never read.
+    const IMAGE_ANSWER: &str = "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: 999999999\r\nConnection: close\r\n\r\n";
+
+    #[tokio::test]
+    async fn should_refuse_an_answer_that_is_no_html_document_without_reading_it() {
+        let shop = spawn_shop(
+            robots_status("404 Not Found"),
+            vec![
+                redirect_to("/wp-content/uploads/armchairs.jpg"),
+                IMAGE_ANSWER,
+            ],
+            Duration::ZERO,
+        )
+        .await;
+
+        let error = unthrottled_fetcher().fetch(&shop.url).await.unwrap_err();
+
+        let FetchError::NotHtml {
+            final_url,
+            media_type,
+        } = &error
+        else {
+            panic!("expected no HTML page, got {error:?}");
+        };
+        assert_eq!(
+            final_url,
+            &shop.url_with_path("/wp-content/uploads/armchairs.jpg")
+        );
+        assert_eq!(media_type, "image/jpeg");
+        assert_eq!(error.kind(), NetworkErrorKind::NotHtml);
+        assert_eq!(shop.page_requests().len(), 2, "a refusal is not retried");
+    }
+
+    /// A browser renders these as a page, and sniffs an answer that declares no type.
+    #[tokio::test]
+    async fn should_read_an_html_xhtml_or_undeclared_answer_as_a_page() {
+        for content_type in [
+            "Content-Type: text/html; charset=UTF-8\r\n",
+            "Content-Type: TEXT/HTML\r\n",
+            "Content-Type: application/xhtml+xml\r\n",
+            "",
+        ] {
+            let response: &'static str = Box::leak(
+                format!(
+                    "HTTP/1.1 200 OK\r\n{content_type}Content-Length: 15\r\nConnection: close\r\n\r\n<html>ok</html>"
+                )
+                .into_boxed_str(),
+            );
+            let shop = spawn_shop(
+                robots_status("404 Not Found"),
+                vec![response],
+                Duration::ZERO,
+            )
+            .await;
+
+            let fetched = unthrottled_fetcher().fetch(&shop.url).await;
+
+            assert_eq!(
+                fetched.map(|page| page.html).ok().as_deref(),
+                Some("<html>ok</html>"),
+                "{content_type:?}"
+            );
+        }
     }
 
     /// Cloudflare's challenge page says `noindex, nofollow` in its head and its header; it is the

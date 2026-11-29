@@ -81,6 +81,15 @@ pub struct ScrapeRequest {
     pub mode: ScrapeMode,
 }
 
+impl ScrapeRequest {
+    /// Whether a scrape captured this URL's listing: it carries the identity or the raw input of
+    /// that capture.
+    pub(crate) fn has_captured_listing(&self) -> bool {
+        self.last_source_listing_id.is_some()
+            || self.expected_last_captured_raw_input_sha256.is_some()
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum DomainFetchHealth {
     #[default]
@@ -311,6 +320,7 @@ pub(crate) fn scrape_health_for_fetch_error(
             NetworkErrorKind::HttpStatus(_)
                 | NetworkErrorKind::BotChallenge
                 | NetworkErrorKind::PageDirectiveDisallowed
+                | NetworkErrorKind::NotHtml
         ) =>
         {
             DomainFetchHealth::Responsive
@@ -361,6 +371,7 @@ pub(crate) fn scrape_health_for_scraper_error(error: &ScraperError) -> DomainFet
         ScraperError::ProductListingRemoved(_)
         | ScraperError::NotProductPage { .. }
         | ScraperError::EmptyDocument { .. }
+        | ScraperError::NonHtmlAnswer { .. }
         | ScraperError::RedirectToKnownProduct { .. }
         | ScraperError::RedirectDestinationLookup(_)
         | ScraperError::RedirectDestinationUnsettled { .. }

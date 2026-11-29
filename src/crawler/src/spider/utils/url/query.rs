@@ -45,9 +45,9 @@ const FOLLOWED_PARAMETERS: &[ParameterName] = &[
     Exact("variant"),
 ];
 
-/// Facets, sort orders, grid or list views and currencies: the page the shop also links without
-/// them, shown in another form. Spider does not follow links carrying
-/// them, so facet combinations do not spend the crawl budget.
+/// Facets, sort orders, grid or list views, currencies and share buttons: the page the shop also
+/// links without them, shown in another form or handed to a social network. Spider does not
+/// follow links carrying them, so facet combinations do not spend the crawl budget.
 ///
 /// `view` is not among them: Joomla and VirtueMart route pages through it
 /// (`option=com_virtuemart&view=productdetails`). Neither are page sizes (`limit`), since offset
@@ -79,6 +79,9 @@ const PRESENTATION_PARAMETERS: &[ParameterName] = &[
     Exact("currency"),
     Exact("currency_code"),
     Exact("cur"),
+    // share buttons: WordPress Jetpack and Sharedaddy link each page with `?share=<network>`,
+    // which redirects to the network's share dialog (#3150)
+    Exact("share"),
 ];
 
 impl ParameterName {
@@ -227,6 +230,14 @@ mod tests {
                 "https://example.com/products/1?fbclid=x&utm_source=mail",
                 "https://example.com/products/1",
             ),
+            (
+                "https://shop.antik-stilbruch.de/produkt/amethystfarbener-anhaenger-mit-kette?share=jetpack-whatsapp",
+                "https://shop.antik-stilbruch.de/produkt/amethystfarbener-anhaenger-mit-kette",
+            ),
+            (
+                "https://stugalove.de/50er-cocktailsessel?share=facebook",
+                "https://stugalove.de/50er-cocktailsessel",
+            ),
         ] {
             assert_eq!(stripped(fetched), stored, "{fetched}");
         }
@@ -317,6 +328,8 @@ mod tests {
             "https://example.com/shop/?product_cat=lamps&#038;orderby=price",
             "https://antikmoebel.de/moebel?page=8&#38;currency=EUR",
             "https://antikmoebel.de/moebel?page=8&#x26;currency=EUR",
+            "https://stugalove.de/50er-cocktailsessel?share=facebook",
+            "https://shop.antik-stilbruch.de/produkt/anhaenger?share=jetpack-whatsapp",
         ] {
             assert!(pattern.is_match(refused), "{refused}");
         }
@@ -328,6 +341,8 @@ mod tests {
             "https://example.com/c?q=currency=EUR",
             "https://example.com/c?a=variant",
             "https://example.com/c?id=1#sort=price",
+            "https://example.com/share/products/1",
+            "https://example.com/products/1?shared=1",
         ] {
             assert!(!pattern.is_match(followed), "{followed}");
         }
