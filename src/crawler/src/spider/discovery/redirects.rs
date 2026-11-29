@@ -74,7 +74,7 @@ impl RedirectFollower {
         headers: Option<&HeaderMap>,
         found: &FoundLinks,
     ) -> Option<String> {
-        let location = location_text(headers?.get(LOCATION)?)?;
+        let location = location_text(headers?.get(LOCATION)?);
         let resolved = Url::parse(page_url).ok()?.join(location.trim()).ok()?;
         let hop = self.hops.get(page_url).copied().unwrap_or(0) + 1;
         if hop > MAX_REDIRECT_HOPS || validate_public_http_url(&resolved).is_err() {

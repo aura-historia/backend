@@ -7,7 +7,7 @@
 use crate::CrawlerReviewPageId;
 use crate::network::policy::url_on_crawl_host;
 use crate::review::captured_identity_sample::{
-    CapturedIdentityOutcome, CapturedIdentityPage, CapturedIdentitySample,
+    CapturedIdentityOutcome, CapturedIdentityPage, CapturedIdentitySample, CapturedPageLoss,
 };
 use crate::review::model::{
     CrawlerReviewPage, LiveMatrixEvaluation, SchemaMatrix, SchemaPageReference, UrlPatternDecision,
@@ -92,6 +92,14 @@ pub enum FailedApprovalCheck {
         sample_total: usize,
         pages: Vec<CapturedIdentityPage>,
     },
+    /// Captured product URLs of the ListingSource outside the review pages, sampled by the live
+    /// matrix, that the live schemas extract and the candidate no longer extracts, or extracts
+    /// without a title: approval would stop updating their listings, and each page would open the
+    /// next review, which is how a repair for one page breaks another (#3168, cause D).
+    CapturedPagesBroken {
+        sample_total: usize,
+        pages: Vec<BrokenCapturedPage>,
+    },
     /// The live matrix sampled captured product URLs of the ListingSource but could fetch none of
     /// them, so it shows nothing about the identities approval would derive from them.
     CapturedIdentitySampleNotFetched {
@@ -140,6 +148,14 @@ pub enum FailedApprovalCheck {
     /// pattern is under way, and approval would rule every page that opened the review no product
     /// page: one more round of the loop, which the next such page would repeat.
     NonProductLoopUnresolved,
+}
+
+/// A sampled captured product page an approval would break, and what it would lose: `page` when
+/// no candidate schema extracts it any more, `title` when the one that does fills no title.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BrokenCapturedPage {
+    pub url: String,
+    pub lost: &'static str,
 }
 
 /// The states of a `NO_SOLD_PAGE_TESTED` refusal, each as `'state' → CODE`, `→ CODE mentioned` or
@@ -300,6 +316,19 @@ impl fmt::Display for FailedApprovalCheck {
                     .collect::<Vec<_>>()
                     .join("; ")
             ),
+            Self::CapturedPagesBroken {
+                sample_total,
+                pages,
+            } => write!(
+                formatter,
+                "the candidate no longer extracts {} of the {sample_total} captured product page(s) sampled that the live schemas extract ({}): approval would stop updating their listings and each would open the next review; keep the rules that read them, and add a schema for the page that failed instead of rewriting one that works",
+                pages.len(),
+                pages
+                    .iter()
+                    .map(|page| format!("{} loses its {}", page.url, page.lost))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
             Self::CapturedIdentitySampleNotFetched { sample_total } => write!(
                 formatter,
                 "none of the {sample_total} captured product URL(s) sampled could be fetched, so nothing shows that the candidate keeps their identities; evaluate the matrix again"
@@ -439,8 +468,34 @@ pub(crate) fn product_schema_approval_checks(
     }
     if let Some(sample) = &evaluation.captured_identity_sample {
         failed.extend(captured_identity_check(sample));
+        failed.extend(captured_pages_broken_check(sample));
     }
     failed
+}
+
+/// The refusal of a candidate that breaks a sampled captured page: one the live schemas extract
+/// that no candidate schema extracts, or extracts without a title. A lost price, state or images
+/// blocks nothing, since a repair may rightly drop a rule that read the wrong element; the live
+/// evaluation shows them to the reviewer instead.
+fn captured_pages_broken_check(sample: &CapturedIdentitySample) -> Option<FailedApprovalCheck> {
+    let pages: Vec<BrokenCapturedPage> = sample
+        .losses()
+        .filter_map(|(page, loss)| {
+            let lost = match loss {
+                CapturedPageLoss::Page => "page",
+                CapturedPageLoss::Fields(fields) if fields.contains(&"title") => "title",
+                CapturedPageLoss::Fields(_) => return None,
+            };
+            Some(BrokenCapturedPage {
+                url: page.url.clone(),
+                lost,
+            })
+        })
+        .collect();
+    (!pages.is_empty()).then_some(FailedApprovalCheck::CapturedPagesBroken {
+        sample_total: sample.pages.len(),
+        pages,
+    })
 }
 
 /// The check the matrix's captured-identity `sample` fails, if any.
@@ -724,7 +779,9 @@ fn expired_check(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::review::captured_identity_sample::{CapturedProductUrl, SampledCapturedPage};
+    use crate::review::captured_identity_sample::{
+        CapturedFields, CapturedProductUrl, SampledCapturedPage,
+    };
     use crate::review::model::PAGE_ROLE_PRIMARY;
     use crate::review::schema_evaluation::{
         evaluate_schema_matrix_for_live_review_pages, schema_matrix_deterministic_approval_ok,
@@ -843,6 +900,7 @@ mod tests {
     fn with_captured_sample(
         mut matrix: SchemaMatrix,
         schemas: &[ProductCssSelectorSchema],
+        live: &[ProductCssSelectorSchema],
         captured: &[(&str, &str, Option<String>)],
     ) -> SchemaMatrix {
         let sampled: Vec<SampledCapturedPage> = captured
@@ -860,7 +918,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .captured_identity_sample =
-            Some(CapturedIdentitySample::evaluate(schemas, &[], &sampled));
+            Some(CapturedIdentitySample::evaluate(schemas, live, &sampled));
         matrix
     }
 
@@ -1528,6 +1586,65 @@ mod tests {
         );
     }
 
+    /// A repair for the review's page that no longer extracts a captured page the live schemas
+    /// extract would stop updating that listing and open the next review: the guard refuses it.
+    #[test]
+    fn should_refuse_a_candidate_that_breaks_a_captured_page_the_live_schemas_extract() {
+        let pages = [product_page("chair", "h2", "Chair")];
+        let candidate = [schema("h2")];
+        let (_, lamp_html) = product_page("lamp", "h1", "Lamp");
+        let matrix = with_captured_sample(
+            live_matrix(&candidate, &[], &pages, Duration::ZERO),
+            &candidate,
+            &[schema("h1")],
+            &[("lamp", "lamp", Some(lamp_html))],
+        );
+
+        let refused = checks(Some(&matrix), &review_pages(&pages));
+
+        assert_eq!(
+            refused,
+            vec![FailedApprovalCheck::CapturedPagesBroken {
+                sample_total: 1,
+                pages: vec![BrokenCapturedPage {
+                    url: "https://shop.example/products/lamp".to_owned(),
+                    lost: "page",
+                }],
+            }]
+        );
+        assert!(
+            refused[0]
+                .to_string()
+                .contains("products/lamp loses its page")
+        );
+    }
+
+    /// A repair may rightly drop a rule that read the wrong element, so lost images block
+    /// nothing; the live evaluation shows it to the reviewer instead.
+    #[test]
+    fn should_not_refuse_a_candidate_that_only_drops_images_the_live_schemas_extract() {
+        let pages = [product_page("chair", "h1", "Chair")];
+        let mut without_images = schema("h1");
+        without_images.images = None;
+        let candidate = [without_images];
+        let (_, lamp_html) = product_page("lamp", "h1", "Lamp");
+        let matrix = with_captured_sample(
+            live_matrix(&candidate, &[], &pages, Duration::ZERO),
+            &candidate,
+            &[schema("h1")],
+            &[("lamp", "lamp", Some(lamp_html))],
+        );
+
+        let refused = checks(Some(&matrix), &review_pages(&pages));
+
+        assert!(
+            !refused
+                .iter()
+                .any(|check| matches!(check, FailedApprovalCheck::CapturedPagesBroken { .. })),
+            "{refused:?}"
+        );
+    }
+
     /// The review's own pages were never captured, so only the sample of the ListingSource's
     /// captured URLs shows that the candidate's identity rule contradicts the captured listings.
     #[test]
@@ -1539,6 +1656,7 @@ mod tests {
         let matrix = with_captured_sample(
             live_matrix(&schemas, &[], &pages, Duration::ZERO),
             &schemas,
+            &[],
             &[
                 ("lamp-0815", "SKU-0815", Some(lamp_html)),
                 ("vase", "vase", Some(vase_html)),
@@ -1559,6 +1677,13 @@ mod tests {
                     },
                     live_title: None,
                     candidate_title: Some("Lamp".to_owned()),
+                    live_fields: None,
+                    candidate_fields: Some(CapturedFields {
+                        title: true,
+                        price: false,
+                        state: true,
+                        images: true,
+                    }),
                 }],
             }]
         );
@@ -1575,6 +1700,7 @@ mod tests {
         let matrix = with_captured_sample(
             live_matrix(&schemas, &[], &pages, Duration::ZERO),
             &schemas,
+            &[],
             &[("vase", "vase", Some(vase_html)), ("gone", "gone", None)],
         );
 
@@ -1588,6 +1714,7 @@ mod tests {
         let matrix = with_captured_sample(
             live_matrix(&schemas, &[], &pages, Duration::ZERO),
             &schemas,
+            &[],
             &[("vase", "vase", None), ("lamp", "lamp", None)],
         );
 
@@ -1654,6 +1781,7 @@ mod tests {
         let matrix = with_captured_sample(
             live_matrix(&schemas, &[], &pages, Duration::ZERO),
             &schemas,
+            &[],
             &[("vase", vase.url.as_str(), Some(vase_html))],
         );
 
@@ -1673,6 +1801,7 @@ mod tests {
         let matrix = with_captured_sample(
             live_matrix(&schemas, &[], &pages, Duration::ZERO),
             &schemas,
+            &[],
             &[("vase", "SKU-0815", Some(vase_html))],
         );
 
@@ -1709,6 +1838,7 @@ mod tests {
         let matrix = with_captured_sample(
             live_matrix(&schemas, &[], &pages, Duration::ZERO),
             &schemas,
+            &[],
             &[(
                 "vase",
                 "https://shop.example/images/vase.jpg",

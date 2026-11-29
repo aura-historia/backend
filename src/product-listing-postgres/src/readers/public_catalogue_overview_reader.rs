@@ -18,18 +18,18 @@ struct SqlxPublicCatalogueOverviewReader<'tx> {
     connection: &'tx mut sqlx::PgConnection,
 }
 
-#[derive(Debug, sqlx::FromRow)]
+#[derive(Debug, Clone, Copy, sqlx::FromRow)]
 pub(crate) struct PublicCatalogueOverviewRow {
-    as_of: OffsetDateTime,
-    sources_indexed: i64,
-    dealer_sources_indexed: i64,
-    auction_house_sources_indexed: i64,
-    marketplace_sources_indexed: i64,
-    auction_platform_sources_indexed: i64,
-    live_objects: i64,
-    countries: i64,
-    languages: i64,
-    new_objects_last_7_days: i64,
+    pub(crate) as_of: OffsetDateTime,
+    pub(crate) sources_indexed: i64,
+    pub(crate) dealer_sources_indexed: i64,
+    pub(crate) auction_house_sources_indexed: i64,
+    pub(crate) marketplace_sources_indexed: i64,
+    pub(crate) auction_platform_sources_indexed: i64,
+    pub(crate) live_objects: i64,
+    pub(crate) countries: i64,
+    pub(crate) languages: i64,
+    pub(crate) new_objects_last_7_days: i64,
 }
 
 #[derive(Debug, thiserror::Error)]

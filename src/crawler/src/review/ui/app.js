@@ -4897,6 +4897,7 @@ function renderCoverageSection(matrix) {
       <div class="small muted">${escapeHtml(coverageSentences(matrix, coverage))}</div>
       ${capturedIdentityChanges(matrix).length ? `<div class="small tone-warn">${escapeHtml(identityChangeWarning(capturedIdentityChanges(matrix)))}</div>` : ''}
       ${capturedTitleChanges(matrix).length ? `<div class="small tone-warn">${escapeHtml(titleChangeNote(capturedTitleChanges(matrix)))}</div>` : ''}
+      ${capturedPageLosses(matrix).length ? `<div class="small tone-warn">${escapeHtml(pageLossNote(capturedPageLosses(matrix)))}</div>` : ''}
       <div class="actions">
         <button onclick="reevaluateMatrix()" title="Evaluate the saved candidate on the live review pages" type="button">Evaluate on live pages</button>
         ${matrix.live_evaluation ? `<span class="small muted">evaluated ${evaluated ? timeBadge(evaluated, 'Evaluated') : 'never'}</span>` : ''}
@@ -5850,6 +5851,28 @@ function identityChangeWarning(changes) {
 function capturedTitleChanges(matrix) {
     const pages = matrix?.live_evaluation?.captured_identity_sample?.pages || [];
     return pages.filter(page => page.live_title && page.live_title !== page.candidate_title);
+}
+
+// The sampled captured listings the live schemas extract on which the candidate the matrix
+// evaluated extracts nothing, or leaves a field empty the live schemas fill, each with what it
+// loses: 'page', or the fields by name.
+function capturedPageLosses(matrix) {
+    const pages = matrix?.live_evaluation?.captured_identity_sample?.pages || [];
+    return pages.flatMap(page => {
+        const live = page.live_fields;
+        if (!live) return [];
+        const candidate = page.candidate_fields;
+        if (!candidate) return [{url: page.url, lost: ['page']}];
+        const lost = ['title', 'price', 'state', 'images'].filter(field => live[field] && !candidate[field]);
+        return lost.length ? [{url: page.url, lost}] : [];
+    });
+}
+
+// What the candidate breaks on sampled captured listings, naming up to three. An agent approval
+// refuses a lost page or title; a lost price, state or images asks the reviewer to look.
+function pageLossNote(losses) {
+    const named = losses.slice(0, 3).map(loss => `${loss.url}: loses ${loss.lost.join(', ')}`).join('; ');
+    return `Captured pages: the candidate extracts less than the live schemas from ${losses.length} sampled captured listing${losses.length === 1 ? '' : 's'} (${named}). Approving it stops updating what they lose, and each page would open the next review.`;
 }
 
 // How the candidate changes the titles of sampled captured listings, naming up to three. A title

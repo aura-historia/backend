@@ -118,8 +118,7 @@ impl SitemapFetcher for CrawlSitemapFetcher {
                 response
                     .headers()
                     .get("location")
-                    .and_then(location_text)
-                    .map(str::to_owned),
+                    .map(|location| location_text(location).into_owned()),
             );
         }
         if !response.status().is_success() {

@@ -473,7 +473,8 @@ impl ReqwestHtmlFetcher {
         let status = response.status();
         if status.is_redirection() {
             self.record_domain_success_latency(domain, started.elapsed());
-            let next_url = redirect_target(url, &response).map_err(public_target_fetch_error)?;
+            let next_url = redirect_target(url, status, response.headers())
+                .map_err(public_target_fetch_error)?;
             return Ok(Hop::Redirect(next_url));
         }
         if !status.is_success() {
