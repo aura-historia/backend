@@ -191,8 +191,11 @@ and the `monitoring` stack deployed:
 
 ## Deploys
 
-The [Deploy workflow](../../.github/workflows/deploy.yml) deploys a commit on `develop`, named by
-branch, tag or SHA:
+Every deploy is a backend release: an immutable GitHub release whose tag,
+`backend-YYYYMMDD-HHMM` in UTC, names a commit on `develop`. Publishing the release starts the
+[Deploy workflow](../../.github/workflows/deploy.yml). The workflow refuses any other ref and
+any tag without a published, immutable full release. Other releases, such as the crawler's, do
+not start it:
 
 1. It builds the commit's image with the same image and Compose smoke tests as a pull request.
    A separate job, the only one allowed to write the package, publishes it as
@@ -222,16 +225,20 @@ branch, tag or SHA:
      `/var/lib/aura-historia/prod/deploys.log` and removes unused application images built
      more than 30 days ago.
 
-Run it from the Actions tab or with `gh workflow run deploy.yml --ref <branch> -f ref=<commit>`.
-`--ref` selects the workflow definition, which must come from a branch the `prod` environment
-allows; `ref` selects what is deployed. One deploy runs at a time.
+Release with [`release.sh [<commit>]`](release.sh) from a clone, by default the tip of
+`develop`. It names the release after the current minute and asks GitHub for release notes
+since the previous backend release. Without that starting tag GitHub would start them at the
+newest release of any kind. The notes list the pull requests merged in between, not commits
+pushed directly. One deploy runs at a time.
 `sudo /usr/local/sbin/aura-prod-deploy status` shows the deployed commit, the last deployments
 and the last deploy's log.
 
-**Rollback** is a deploy of an earlier commit. Migrations only expand the schema, so the
-earlier code runs on the newer schema and the deploy applies no migration. The deploy refuses
-a commit whose migrations the database lacks while it also has migrations that commit does
-not know. A migration that runs outside a transaction never deploys; the migrator refuses it,
+**Rollback** redeploys an earlier release:
+`gh workflow run deploy.yml --ref backend-YYYYMMDD-HHMM`. A redeploy runs that release's own
+workflow definition, because the definition comes from the tagged commit. Migrations only
+expand the schema, so the earlier code runs on the newer schema and the deploy applies no
+migration. The deploy refuses a commit whose migrations the database lacks while it also has
+migrations that commit does not know. A migration that runs outside a transaction never deploys; the migrator refuses it,
 and it needs a reviewed manual procedure.
 
 **Changes a deploy does not apply.** It restarts only `api-a`, `api-b`, the worker and `mcp`.
@@ -256,8 +263,10 @@ the build; the units, tmpfiles and `docker/`
 - `sudo host/install.sh deploy < deploy.pub` installs the user, the script and the key's
   public half. Rerun it, from the stable checkout, after a deploy that changes those files and
   to rotate the key.
-- The `prod` GitHub environment requires a reviewer, allows the workflow only from the deploy
-  branches, and holds the secrets `PROD_DEPLOY_SSH_KEY` (the private key) and `PROD_DEPLOY_HOST` (the
+- The `prod` GitHub environment requires a reviewer and admits only `backend-*` tags. A tag
+  ruleset lets only repository admins create, move or delete `backend-*` tags, so no other
+  writer can start a deploy. The repository's release immutability locks a published release's
+  tag. The environment holds the secrets `PROD_DEPLOY_SSH_KEY` (the private key) and `PROD_DEPLOY_HOST` (the
   host's address) and the variable `PROD_DEPLOY_KNOWN_HOSTS`: the host's ed25519 key as
   `aura-prod ssh-ed25519 …`, under an alias so the address is never logged.
 - GitHub's runners have no fixed addresses, so port 22 stays open; SSH must accept keys only

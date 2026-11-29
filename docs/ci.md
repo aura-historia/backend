@@ -76,8 +76,8 @@ Give concurrent runs separate output directories.
 
 ## Release images
 
-The [deploy workflow](../.github/workflows/deploy.yml) builds the image for the commit it
-deploys through the [image checks](../.github/workflows/container-images.yml), with the same
+The [deploy workflow](../.github/workflows/deploy.yml) starts when a backend release is
+published. It builds the image for the release's commit through the [image checks](../.github/workflows/container-images.yml), with the same
 image and prod Compose smoke tests as a pull request, and publishes it to GHCR only when they
 pass. It runs no Rust, infrastructure or MJML suites itself: deploy commits that passed them
 on their pull request. The [host deploy runbook](../host/prod/README.md#deploys) owns the rest.

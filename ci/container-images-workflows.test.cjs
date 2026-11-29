@@ -23,8 +23,11 @@ test('automatic image and email workflows retain local checks without an AWS pub
 
 test('the deploy workflow publishes only tested images and deploys them through the protected environment', () => {
   const deploy = read('.github/workflows/deploy.yml');
-  assert.match(deploy, /^on:\n  workflow_dispatch:/m);
+  // A published release deploys, a dispatch on its tag redeploys; nothing else starts it.
+  assert.match(deploy, /^on:\n  release:\n    types: \[published\]\n  workflow_dispatch:\n\n/m);
   assert.doesNotMatch(deploy, /^  (push|pull_request|schedule):/m);
+  assert.match(deploy, /\^backend-\(\[0-9\]\{8\}\)-\(\[0-9\]\{2\}\)\(\[0-9\]\{2\}\)\$/);
+  assert.match(deploy, /\[\[ \$\{release\} != "false false true" \]\]/);
   // AWS credentials only in the approved deploy job, and only for publishing the trigger zips.
   assert.equal(deploy.match(/id-token:\s*write/g)?.length, 1);
   assert.match(deploy, /role-to-assume: \$\{\{ secrets\.PROD_TRIGGER_PUBLISHER_ROLE_ARN \}\}/);

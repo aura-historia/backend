@@ -1,18 +1,18 @@
 name: Deploy
-run-name: Deploy ${{ inputs.ref }} to prod
-# Builds the image for one commit, publishes it to GHCR and deploys it to the prod host over SSH
-# (host/prod/README.md#deploys); deploying an earlier commit is the rollback. It also publishes
-# the commit's Cognito trigger zips, which an operator's `cdk deploy` of the identity stack
-# selects by commit (docs/infra.md#deploying-the-cdk-stacks). The `prod` environment's
-# reviewers approve every deploy; its branch policy limits which branches may run this
-# workflow, and DEPLOY_BRANCHES which commits it deploys.
+run-name: Deploy ${{ github.ref_name }} to prod
+# Deploys the commit of one backend release to the prod host over SSH (host/prod/README.md#deploys):
+# an immutable GitHub release whose tag is `backend-YYYYMMDD-HHMM` (UTC) on a commit of a deploy
+# branch. Publishing the release starts the deploy; running this workflow on the tag of an earlier
+# release redeploys it, which is the rollback. Both run this file as of the tagged commit. It builds
+# the commit's image, publishes it to GHCR, and publishes the commit's Cognito trigger zips, which
+# an operator's `cdk deploy` of the identity stack selects by commit
+# (docs/infra.md#deploying-the-cdk-stacks). The `prod` environment's reviewers approve every
+# deploy; its deployment policy admits only `backend-*` tags, and DEPLOY_BRANCHES limits which
+# commits deploy.
 on:
+  release:
+    types: [published]
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Branch, tag or commit to deploy, on a deploy branch (an earlier commit rolls back)
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -29,7 +29,9 @@ env:
 
 jobs:
   resolve:
-    name: Resolve ${{ inputs.ref }}
+    name: Resolve ${{ github.ref_name }}
+    # Other releases, such as the crawler's, do not deploy the backend.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'backend-')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -39,9 +41,32 @@ jobs:
       sha: ${{ steps.commit.outputs.sha }}
       image: ${{ steps.image.outputs.image }}
     steps:
+      - name: Require a published, immutable backend release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ ${GITHUB_REF} != refs/tags/* ]]; then
+            echo "::error::run this workflow on a backend release tag, not ${GITHUB_REF}"
+            exit 1
+          fi
+          tag="${GITHUB_REF#refs/tags/}"
+          if ! [[ ${tag} =~ ^backend-([0-9]{8})-([0-9]{2})([0-9]{2})$ ]] ||
+            [[ "$(date -u -d "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}:${BASH_REMATCH[3]}" +backend-%Y%m%d-%H%M 2>/dev/null)" != "${tag}" ]]; then
+            echo "::error::${tag} is not named backend-YYYYMMDD-HHMM"
+            exit 1
+          fi
+          if ! release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" \
+            --jq '[.draft, .prerelease, .immutable] | map(tostring) | join(" ")')"; then
+            echo "::error::${tag} has no published release"
+            exit 1
+          fi
+          if [[ ${release} != "false false true" ]]; then
+            echo "::error::the release ${tag} is not a published, immutable full release (draft, prerelease, immutable: ${release})"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
       - name: Resolve the commit on a deploy branch
@@ -208,7 +233,7 @@ jobs:
           chmod 0600 ~/.ssh/deploy
           # The host's key is pinned under an alias, so the host's address appears in no variable.
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          echo "Deploying \`${SHA}\` as \`${IMAGE}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Deploying release \`${GITHUB_REF_NAME}\`, commit \`${SHA}\`, as \`${IMAGE}\`" >> "$GITHUB_STEP_SUMMARY"
           # The deploy runs as a unit on the host and finishes even if this connection drops;
           # `status` over the same key shows its outcome.
           ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
