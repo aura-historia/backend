@@ -7,7 +7,7 @@ use application::pagination::Cursor;
 use party_core::{party_id::PartyId, party_location_id::PartyLocationId};
 use party_service::discovery::{
     DiscoverPartyLocationsRequest, DiscoverPartyLocationsResult, PartyLocationDiscoveryCursor,
-    PublicPartyLocation,
+    PublicLocationAttribution, PublicPartyLocation,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -78,7 +78,9 @@ pub struct PublicPartyLocationData {
     party_partner: bool,
     #[schemars(schema_with = "crate::wire::schema::party_location_id")]
     location_id: PartyLocationId,
-    label: String,
+    /// Structured site use; free-text location labels are never public.
+    #[schemars(schema_with = "management::roles_schema")]
+    roles: Vec<&'static str>,
     basis: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     country: Option<&'static str>,
@@ -90,12 +92,40 @@ pub struct PublicPartyLocationData {
     precision: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     distance_km: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attribution: Option<PublicLocationAttributionData>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
-struct PointData {
+pub(crate) struct PointData {
     latitude: f64,
     longitude: f64,
+}
+
+impl From<geo::GeoPoint> for PointData {
+    fn from(point: geo::GeoPoint) -> Self {
+        Self {
+            latitude: point.latitude_degrees(),
+            longitude: point.longitude_degrees(),
+        }
+    }
+}
+
+/// Credit to display next to geography derived from geocoding provider evidence.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PublicLocationAttributionData {
+    provider: String,
+    attribution_url: String,
+}
+
+impl From<PublicLocationAttribution> for PublicLocationAttributionData {
+    fn from(value: PublicLocationAttribution) -> Self {
+        Self {
+            provider: value.provider,
+            attribution_url: value.attribution_url,
+        }
+    }
 }
 
 impl From<PublicPartyLocation> for PublicPartyLocationData {
@@ -105,16 +135,14 @@ impl From<PublicPartyLocation> for PublicPartyLocationData {
             party_name: value.party_name,
             party_partner: value.party_partner,
             location_id: value.location_id,
-            label: value.label,
+            roles: value.roles.iter().map(|role| role.as_str()).collect(),
             basis: value.basis,
             country: value.country.map(|country| country.alpha2()),
             subdivision: value.subdivision.map(|subdivision| subdivision.as_str()),
-            point: value.position.map(|position| PointData {
-                latitude: position.point().latitude_degrees(),
-                longitude: position.point().longitude_degrees(),
-            }),
+            point: value.position.map(|position| position.point().into()),
             precision: value.position.map(|position| position.precision().as_str()),
             distance_km: value.distance_km,
+            attribution: value.attribution.map(Into::into),
         }
     }
 }

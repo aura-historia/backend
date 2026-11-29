@@ -1,7 +1,7 @@
 use application::pagination::{Cursor, CursoredResult};
 use aura_historia_contracts::{
     listing_sources::{
-        GetPublicListingSourceBySlugData, PublicListingSourceData,
+        GetPublicListingSourceBySlugData, PublicListingSourceData, PublicListingSourceProfileData,
         PublicListingSourceSearchCollectionData, SearchPublicListingSourcesData,
         cursor::{SourceCursorError, encode_continuation, parse_continuation},
     },
@@ -12,16 +12,21 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId, ViewLink};
 use listing_source_service::use_cases::queries::{
     public_listing_source::{
-        PublicListingSourceOperatorSummary, PublicListingSourceSummary, PublicListingSourceWebsite,
+        PublicListingSourceLocation, PublicListingSourceOperatorSummary,
+        PublicListingSourceProfile, PublicListingSourceSummary, PublicListingSourceWebsite,
     },
     search_public_listing_sources::{
         PublicListingSourceSearchContinuation, PublicListingSourceSearchPosition,
         SearchPublicListingSourcesRequest, SearchPublicListingSourcesResult,
     },
 };
-use party_core::{party_id::PartyId, party_location_id::PartyLocationId, party_name::PartyName};
+use party_core::{
+    party_id::PartyId, party_location::PartyLocationRole, party_location_id::PartyLocationId,
+    party_name::PartyName,
+};
 use party_service::discovery::{
-    DiscoverPartyLocationsRequest, PartyLocationDiscoveryCursor, PublicPartyLocation,
+    DiscoverPartyLocationsRequest, PartyLocationDiscoveryCursor, PublicLocationAttribution,
+    PublicPartyLocation,
 };
 use product_listing_service::use_cases::PublicCatalogueOverview;
 use schemars::{JsonSchema, generate::SchemaSettings};
@@ -231,6 +236,63 @@ fn should_expose_view_link_next_to_url_when_the_source_has_a_website() {
     );
 }
 
+fn attribution() -> PublicLocationAttribution {
+    PublicLocationAttribution {
+        provider: "Provider".into(),
+        attribution_url: "https://example.test/attribution".into(),
+    }
+}
+
+#[test]
+fn should_expose_profile_location_next_to_the_source_card_without_address_text() {
+    let source = PublicListingSourceSummary {
+        listing_source_id: source_id(),
+        listing_source_slug_id: ListingSourceSlugId::raw("museum-source").unwrap(),
+        name: ListingSourceName::try_from("Museum Source").unwrap(),
+        listing_source_type: listing_source_core::ListingSourceType::Dealer,
+        country: Some(geo::CountryCode::DEU),
+        subdivision: Some(geo::SubdivisionCode::new("DE-BY").unwrap()),
+        operator: PublicListingSourceOperatorSummary {
+            name: PartyName::try_from("Museum Operator").unwrap(),
+            partner: false,
+        },
+        website: None,
+        image: None,
+    };
+    let located = output(PublicListingSourceProfileData::from(
+        PublicListingSourceProfile {
+            source: source.clone(),
+            location: Some(PublicListingSourceLocation {
+                country: Some(geo::CountryCode::DEU),
+                subdivision: Some(geo::SubdivisionCode::new("DE-BY").unwrap()),
+                roles: [PartyLocationRole::BusinessPremises].into(),
+                position: Some(
+                    geo::SpatialPosition::new(
+                        geo::GeoPoint::new(48.137, 11.575).unwrap(),
+                        geo::SpatialPrecision::Premises,
+                        None,
+                    )
+                    .unwrap(),
+                ),
+                attribution: Some(attribution()),
+            }),
+        },
+    ));
+    assert_eq!(
+        json!({"listingSourceId":source_id(),"listingSourceSlugId":"museum-source","name":"Museum Source","type":"DEALER","country":"DE","subdivision":"DE-BY","operator":{"name":"Museum Operator","partner":false},"location":{"country":"DE","subdivision":"DE-BY","roles":["BUSINESS_PREMISES"],"point":{"latitude":48.137,"longitude":11.575},"precision":"PREMISES","attribution":{"provider":"Provider","attributionUrl":"https://example.test/attribution"}}}),
+        located
+    );
+    assert_eq!(
+        output(PublicListingSourceData::from(source.clone())),
+        output(PublicListingSourceProfileData::from(
+            PublicListingSourceProfile {
+                source,
+                location: None,
+            }
+        ))
+    );
+}
+
 #[test]
 fn should_describe_complete_geography_and_location_cursor_shapes() {
     let fixtures = fixture();
@@ -261,7 +323,11 @@ fn should_keep_all_public_location_context_and_cursor_fields_in_output_schema() 
             party_id: "pty_01h455vb4pex5vy7enb1p677vn".parse::<PartyId>().unwrap(),
             party_name: "Museum Operator".into(),
             location_id: location_id(),
-            label: "Gallery".into(),
+            roles: [
+                PartyLocationRole::BusinessPremises,
+                PartyLocationRole::Warehouse,
+            ]
+            .into(),
             country: Some(geo::CountryCode::DEU),
             subdivision: Some(geo::SubdivisionCode::new("DE-BY").unwrap()),
             position: Some(
@@ -273,6 +339,12 @@ fn should_keep_all_public_location_context_and_cursor_fields_in_output_schema() 
                 .unwrap(),
             ),
             basis: "ACCEPTED_DERIVED",
+            derived: party_service::discovery::DerivedLocationFields {
+                country: true,
+                subdivision: true,
+                position: true,
+            },
+            attribution: Some(attribution()),
             distance_km: Some(23.5),
             party_partner: true,
         }],
@@ -287,7 +359,7 @@ fn should_keep_all_public_location_context_and_cursor_fields_in_output_schema() 
     };
     let result = output(DiscoverPartyLocationsResultData::from(result));
     assert_eq!(
-        json!({"items":[{"partyId":"pty_01h455vb4pex5vy7enb1p677vn","partyName":"Museum Operator","partyPartner":true,"locationId":location_id(),"label":"Gallery","country":"DE","subdivision":"DE-BY","point":{"latitude":48.137,"longitude":11.575},"basis":"ACCEPTED_DERIVED","precision":"LOCALITY","distanceKm":23.5}],"size":1,"searchAfter":{"locationId":location_id(),"distanceKm":23.5}}),
+        json!({"items":[{"partyId":"pty_01h455vb4pex5vy7enb1p677vn","partyName":"Museum Operator","partyPartner":true,"locationId":location_id(),"roles":["BUSINESS_PREMISES","WAREHOUSE"],"country":"DE","subdivision":"DE-BY","point":{"latitude":48.137,"longitude":11.575},"basis":"ACCEPTED_DERIVED","precision":"LOCALITY","distanceKm":23.5,"attribution":{"provider":"Provider","attributionUrl":"https://example.test/attribution"}}],"size":1,"searchAfter":{"locationId":location_id(),"distanceKm":23.5}}),
         result
     );
 }

@@ -358,7 +358,7 @@ impl TryFrom<ReferralConfigurationData> for ReferralConfiguration {
 }
 
 pub(crate) use aura_historia_contracts::listing_sources::{
-    PublicListingSourceData, PublicListingSourceSearchCollectionData,
+    PublicListingSourceProfileData, PublicListingSourceSearchCollectionData,
 };
 
 fn map_required_patch<T, U>(

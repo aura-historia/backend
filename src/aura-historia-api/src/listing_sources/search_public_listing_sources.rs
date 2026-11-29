@@ -371,7 +371,7 @@ mod tests {
             listing_source_service::use_cases::queries::get_public_listing_source_by_slug::GetPublicListingSourceBySlugResult,
             GetPublicListingSourceBySlugError,
         >{
-            Ok(listing_source_service::use_cases::queries::public_listing_source::PublicListingSourceSummary {
+            Ok(listing_source_service::use_cases::queries::public_listing_source::PublicListingSourceProfile { location: None, source: listing_source_service::use_cases::queries::public_listing_source::PublicListingSourceSummary {
                 listing_source_id: ListingSourceId::new(),
                 listing_source_slug_id: request.slug_id,
                 name: ListingSourceName::try_from("Source")
@@ -386,7 +386,7 @@ mod tests {
                 },
                 website: None,
                 image: None,
-            })
+            }})
         }
     }
 

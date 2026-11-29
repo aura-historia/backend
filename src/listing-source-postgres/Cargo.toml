@@ -27,6 +27,7 @@ uuid = { workspace = true }
 openssl = { workspace = true, features = ["vendored"] }
 
 [dev-dependencies]
+party-service = { workspace = true }
 serial_test = { workspace = true }
 test-api = { workspace = true, features = ["postgres"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
