@@ -1,3 +1,4 @@
+use crate::regions;
 use application::error::{box_error, static_error};
 use aws_sdk_geoplaces::{
     operation::{geocode::GeocodeOutput, get_place::GetPlaceOutput},
@@ -5,7 +6,7 @@ use aws_sdk_geoplaces::{
 };
 use geo::{
     CountryCode, DerivedGeography, GeoPoint, GeographicDescription, PostalCode, SpatialPosition,
-    SpatialPrecision, SubdivisionCode, country_from_code, reference::ReferenceRelease,
+    SpatialPrecision, country_from_code, reference::ReferenceRelease,
 };
 use geo_service::geocoding::{
     CandidateIssue, CandidateSet, GeocodingCandidate, GeocodingError, GeocodingFailure,
@@ -185,19 +186,11 @@ fn map_candidate(
         issues.push(CandidateIssue::InconsistentComponents);
     }
 
-    // AWS documents Region.Code as an abbreviation, not ISO 3166-2. The only approved
-    // compatibility mapping is its documented Canadian BC example. Never prefix arbitrary
-    // provider codes with the country or guess a code from a localized region name.
+    // AWS documents Region.Code as an abbreviation, not ISO 3166-2; only reviewed codes map.
     let region = item.address.and_then(|a| a.region.as_ref());
-    let subdivision = match (country, region.and_then(|r| r.code.as_deref())) {
-        (Some(CountryCode::CAN), Some("BC")) => Some(SubdivisionCode::new("CA-BC").map_err(
-            |source| GeocodingError {
-                kind: GeocodingFailure::InvalidResponse,
-                source: box_error(source),
-            },
-        )?),
-        _ => None,
-    };
+    let subdivision = country
+        .zip(region.and_then(|r| r.code.as_deref()))
+        .and_then(|(country, code)| regions::subdivision(country, code));
     if (region.is_some() && subdivision.is_none())
         || item.address.is_some_and(|a| a.sub_region.is_some())
     {

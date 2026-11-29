@@ -2,6 +2,7 @@
 //! Autocomplete for address suggestions. Credentials/SDK clients are injected.
 mod config;
 mod mapping;
+mod regions;
 mod suggestions;
 
 pub use config::{
@@ -580,7 +581,7 @@ mod tests {
     async fn unsupported_subdivision_cannot_verify_a_hard_constraint() {
         let server = MockServer::start().await;
         let mut response = canada();
-        response["ResultItems"][0]["Address"]["Region"]["Code"] = json!("ON");
+        response["ResultItems"][0]["Address"]["Region"]["Code"] = json!("ZZ");
         mount(&server, success(response, "Core"), 1).await;
         let request = request().with_constraint(
             GeographicConstraint::new(None, Some(SubdivisionCode::new("CA-ON").unwrap())).unwrap(),

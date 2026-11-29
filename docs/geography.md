@@ -113,8 +113,9 @@ keyset traversal and reevaluate authority on every page.
 
 ### Subdivisions from postal codes (#3187)
 
-The geocoder derives no subdivisions (see [Geocoding capability](#geocoding-capability)), so
-operator tooling asserts them. Each covered country uses one level, the top-level ISO 3166-2
+The geocoder derives subdivisions only for reviewed region codes, only in new resolutions,
+and never for GB or IT (see [Geocoding capability](#geocoding-capability)). Operator tooling
+therefore asserts them. Each covered country uses one level, the top-level ISO 3166-2
 code: German Länder, Austrian states, Swiss cantons, Dutch provinces, Belgian regions, French
 regions (Corsica is `FR-20R`), Italian regions, Spanish autonomous communities, the UK
 countries and US states. Search matches codes exactly, so a finer code such as `FR-75C` is
@@ -193,10 +194,15 @@ stale or malformed reference with a validation error or not found; that is an or
 outcome, never a configuration failure. AWS longitude/latitude arrays are explicitly
 mapped; invalid coordinates fail. Point addresses map to premises; interpolated addresses
 to street; estimated/inferred addresses and POIs remain broader evidence. Provider region
-abbreviations are not ISO subdivisions. Only the reviewed Canadian `BC` → `CA-BC` mapping
-is supported; further mappings require explicit review. External PlaceIds stay provider
+abbreviations are not ISO subdivisions. Only codes in the reviewed
+[region table](../src/geo-amazon-location/src/regions.rs) map, one-to-one to the top-level
+code of AT, BE, CA, CH, DE, ES, FR, NL and US. The provider returns no region code for GB, IT
+or JP, so no subdivision is derived there. Unlisted codes derive none and never get a country
+prefix. Further mappings require the same sampled review. External PlaceIds stay provider
 references. Interpretation profiles are immutable and changes require deliberate cache
-invalidation. Synthetic adapter tests establish protocol behavior, not worldwide accuracy.
+invalidation. A region mapping that only fills previously absent subdivisions keeps the
+profile: retained evidence without them stays valid, only less complete, and is never
+re-resolved for it. Synthetic adapter tests establish protocol behavior, not worldwide accuracy.
 
 ### Provider terms and retention gate
 
