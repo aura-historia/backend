@@ -169,20 +169,16 @@ impl CrawlerReviewRepository {
                 let going_live = read_product_schemas_going_live(&mut transaction, &review).await?;
                 let pages = fetch_review_pages(&mut *transaction, review_id).await?;
                 let matrix = stored_schema_matrix(&review.validation_summary).and_then(Result::ok);
-                let configuration_sha256 = going_live.live.fingerprint()?;
-                let no_sold_page_recorded =
-                    has_no_sold_page_record(&mut *transaction, review_id).await?;
-                Ok(product_schema_approval_checks(
+                guarded_product_schema_checks(
+                    &mut transaction,
+                    review_id,
+                    &review,
+                    &pages,
                     matrix.as_ref(),
-                    &CurrentReview {
-                        candidate_version: review.candidate_version,
-                        configuration_sha256: &configuration_sha256,
-                        pages: &pages,
-                        no_sold_page_recorded,
-                    },
-                    OffsetDateTime::now_utc(),
+                    &going_live.live,
                     self.agent_decisions.limits().max_matrix_age(),
-                ))
+                )
+                .await
             }
             other => Err(ReviewRepositoryError::UnsupportedArtifact(
                 review_id,
@@ -256,16 +252,19 @@ impl CrawlerReviewRepository {
                 let pages = fetch_review_pages(&mut *transaction, review_id).await?;
                 let matrix = stored_schema_matrix(&review.validation_summary).and_then(Result::ok);
                 if guarded {
-                    guard_agent_product_schema_approval(
-                        &mut transaction,
+                    refuse_failed_checks(
                         review_id,
-                        &review,
-                        &pages,
-                        matrix.as_ref(),
-                        &going_live.live,
-                        self.agent_decisions.limits().max_matrix_age(),
-                    )
-                    .await?;
+                        guarded_product_schema_checks(
+                            &mut transaction,
+                            review_id,
+                            &review,
+                            &pages,
+                            matrix.as_ref(),
+                            &going_live.live,
+                            self.agent_decisions.limits().max_matrix_age(),
+                        )
+                        .await?,
+                    )?;
                 }
                 let coverage = check_approval_coverage(
                     review_id,
@@ -580,10 +579,10 @@ fn agent_decision_wait(seconds_left: &[f64], limit: NonZeroU32) -> Option<Durati
     ))
 }
 
-/// Refuses a review agent's approval of a product-schema review that fails a check of the
-/// [approval guard](crate::review::approval_guard), against what approval would make live now
-/// and the review's current pages.
-async fn guard_agent_product_schema_approval(
+/// The checks of the [approval guard](crate::review::approval_guard) a review agent's approval of
+/// the product-schema review `review_id` fails, against `going_live`, what approval would make
+/// live now, and the review's current `pages`.
+async fn guarded_product_schema_checks(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
     review: &ReviewUnderVerdict,
@@ -591,23 +590,20 @@ async fn guard_agent_product_schema_approval(
     matrix: Option<&SchemaMatrix>,
     going_live: &ProductSchemaReviewCandidate,
     max_matrix_age: Duration,
-) -> Result<(), ReviewRepositoryError> {
+) -> Result<Vec<FailedApprovalCheck>, ReviewRepositoryError> {
     let configuration_sha256 = going_live.fingerprint()?;
     let no_sold_page_recorded = has_no_sold_page_record(&mut **transaction, review_id).await?;
-    refuse_failed_checks(
-        review_id,
-        product_schema_approval_checks(
-            matrix,
-            &CurrentReview {
-                candidate_version: review.candidate_version,
-                configuration_sha256: &configuration_sha256,
-                pages,
-                no_sold_page_recorded,
-            },
-            OffsetDateTime::now_utc(),
-            max_matrix_age,
-        ),
-    )
+    Ok(product_schema_approval_checks(
+        matrix,
+        &CurrentReview {
+            candidate_version: review.candidate_version,
+            configuration_sha256: &configuration_sha256,
+            pages,
+            no_sold_page_recorded,
+        },
+        OffsetDateTime::now_utc(),
+        max_matrix_age,
+    ))
 }
 
 fn refuse_failed_checks(

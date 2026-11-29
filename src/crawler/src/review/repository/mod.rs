@@ -432,10 +432,6 @@ fn human_required_cause(
 /// API's 30-second request deadline, so reviewer pages may only add a few fetches.
 pub const MAX_REVIEWER_ADDED_PAGES: usize = 4;
 
-/// The roles of the review pages that rejecting their review gives no verdict on: reviewer-added
-/// and waiting pages only test the candidate.
-const ROLES_NO_REJECTION_JUDGES: [&str; 2] = [PAGE_ROLE_REVIEWER_ADDED, PAGE_ROLE_WAITING_PAGE];
-
 /// Upper bound on the pages that wait on one pending review. They show the reviewer the template
 /// variants that need the schema, but every matrix refresh refetches them too; further failing
 /// pages still wait on the review without being attached.
@@ -1629,10 +1625,6 @@ async fn persist_approved_schema_edit(
     })
 }
 
-/// Attaches `pages` to the pending review `review_id` as waiting pages, whatever role they were
-/// collected under: once per page under the reviewer-page identity, up to [`MAX_WAITING_PAGES`].
-/// Drops the cached schema matrix when a page was attached, so the next refresh covers it. The
-/// caller holds the review row lock.
 /// Commits the transaction that opened the pending `manual_schema_required` review `review_id`,
 /// handing the review to a human in it when `listing_source_id`'s latest such reviews show the
 /// [non-product page loop](non_product_loop), so no agent ever works it.
@@ -1791,6 +1783,10 @@ async fn place_schema_review(
     )?))
 }
 
+/// Attaches `pages` to the pending review `review_id` as waiting pages, whatever role they were
+/// collected under: once per page under the reviewer-page identity, up to [`MAX_WAITING_PAGES`].
+/// Drops the cached schema matrix when a page was attached, so the next refresh covers it. The
+/// caller holds the review row lock.
 async fn attach_waiting_pages(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
