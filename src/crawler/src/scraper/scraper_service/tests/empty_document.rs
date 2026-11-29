@@ -47,8 +47,17 @@ fn auto_scraper(
     id: ListingSourceId,
     candidates: MockScraperCandidateService,
 ) -> ScraperServiceImpl {
+    auto_scraper_serving(EMPTY_DOCUMENT, id, candidates)
+}
+
+/// [`auto_scraper`] with the shop answering `html`.
+fn auto_scraper_serving(
+    html: &'static str,
+    id: ListingSourceId,
+    candidates: MockScraperCandidateService,
+) -> ScraperServiceImpl {
     ScraperServiceImpl::new_with_schema_seed_pages(
-        Box::new(fetcher_returning(EMPTY_DOCUMENT)),
+        Box::new(fetcher_returning(html)),
         Box::new(schema_service_without_generation(Some(cached_schemas(
             id,
             vec![stale_schema()],
@@ -93,6 +102,43 @@ async fn should_keep_a_captured_listing_whose_page_answers_an_empty_document() {
     assert!(
         matches!(&result, Err(ScraperError::EmptyDocument { url: reported }) if *reported == url),
         "{result:?}"
+    );
+}
+
+/// A deleted product's answer that only alerts and navigates to the homepage removes the captured
+/// listing, as a redirect to the homepage does.
+#[tokio::test]
+async fn should_remove_a_captured_listing_whose_page_only_navigates_to_the_homepage() {
+    let id = listing_source_id();
+    let url = product_url();
+    let mut candidates = MockScraperCandidateService::new();
+    candidates.expect_set_class().never();
+    let service = auto_scraper_serving(
+        "<script>alert('Product not found');parent.location.href='/';</script>",
+        id,
+        candidates,
+    );
+
+    let result = service
+        .scrape(ScrapeRequest {
+            last_source_listing_id: Some("SKU-42".to_owned()),
+            expected_last_captured_raw_input_sha256: Some(vec![4; 32]),
+            ..normal_request(&id, &url)
+        })
+        .await
+        .result;
+
+    let Err(ScraperError::ProductListingRemoved(removal)) = result else {
+        panic!("expected a removal, got {result:?}");
+    };
+    assert_eq!(removal.url, url);
+    assert_eq!(
+        removal.evidence.kind,
+        crate::scraper::scraper_service::RemovalEvidenceKind::RedirectToHomepage
+    );
+    assert_eq!(
+        removal.evidence.final_url.as_ref().map(Url::as_str),
+        Some("https://example.com/")
     );
 }
 

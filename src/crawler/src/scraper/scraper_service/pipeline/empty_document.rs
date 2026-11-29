@@ -52,19 +52,28 @@ static HOMEPAGE_NAVIGATION: LazyLock<Regex> = LazyLock::new(|| {
         .expect("homepage navigation regex")
 });
 
-/// Whether `html` is an empty document: it holds no text outside `<script>` and `<style>`, title
-/// included, and nothing that shows or carries content without text; its only code, if any,
-/// alerts and navigates to the homepage. Any lookalike fails closed and is not empty: a script
-/// that loads or runs other code (a JavaScript-rendered shell, a bot check), a form control (an
-/// access check, a login wall), a meta refresh, metadata a schema could read, an event handler,
-/// media or a link.
-pub(crate) fn is_empty_document(html: &str) -> bool {
+/// What an [`empty_document`] is: a blank page, or one whose only code sends the browser to the
+/// homepage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EmptyDocument {
+    /// Nothing but markup without content, such as an empty body.
+    Blank,
+    /// Its only script shows alerts and navigates to the shop's homepage, the way an HTTP redirect
+    /// to the homepage answers a removed product.
+    NavigatesToHomepage,
+}
+
+/// What an empty document `html` is, `None` for any other page: it holds no text outside
+/// `<script>` and `<style>`, title included, and nothing that shows or carries content without
+/// text; its only code, if any, alerts and navigates to the homepage. Any lookalike fails closed
+/// and is not empty: a script that loads or runs other code (a JavaScript-rendered shell, a bot
+/// check), a form control (an access check, a login wall), a meta refresh, metadata a schema
+/// could read, an event handler, media or a link.
+pub(crate) fn empty_document(html: &str) -> Option<EmptyDocument> {
     let document = Html::parse_document(html);
-    !document
-        .tree
-        .root()
-        .descendants()
-        .any(|node| match node.value() {
+    let mut navigates_to_homepage = false;
+    for node in document.tree.root().descendants() {
+        let shows_content = match node.value() {
             Node::Text(text) => {
                 !text.trim().is_empty()
                     && !node
@@ -72,35 +81,68 @@ pub(crate) fn is_empty_document(html: &str) -> bool {
                         .and_then(|parent| parent.value().as_element())
                         .is_some_and(|parent| matches!(parent.name(), "script" | "style"))
             }
-            Node::Element(element) => element_shows_content(element, || {
-                node.children()
-                    .filter_map(|child| child.value().as_text())
-                    .map(|text| &**text)
-                    .collect::<String>()
-            }),
+            Node::Element(element) => {
+                let code = || {
+                    node.children()
+                        .filter_map(|child| child.value().as_text())
+                        .map(|text| &**text)
+                        .collect::<String>()
+                };
+                match element_content(element, code) {
+                    ElementContent::None => false,
+                    ElementContent::HomepageNavigation => {
+                        navigates_to_homepage = true;
+                        false
+                    }
+                    ElementContent::Content => true,
+                }
+            }
             _ => false,
-        })
+        };
+        if shows_content {
+            return None;
+        }
+    }
+    Some(if navigates_to_homepage {
+        EmptyDocument::NavigatesToHomepage
+    } else {
+        EmptyDocument::Blank
+    })
 }
 
-/// Whether `element` shows or carries content on its own, apart from text nodes below it.
-/// `text` reads the text it holds, which a script runs as code.
-fn element_shows_content(element: &Element, text: impl FnOnce() -> String) -> bool {
+/// What an element shows or carries on its own, apart from text nodes below it.
+enum ElementContent {
+    None,
+    /// A script whose only code alerts and navigates to the homepage.
+    HomepageNavigation,
+    Content,
+}
+
+/// What `element` shows or carries on its own; `code` reads the text it holds, which a script
+/// runs.
+fn element_content(element: &Element, code: impl FnOnce() -> String) -> ElementContent {
     if element
         .attrs()
         .any(|(name, value)| name.starts_with("on") && !value.trim().is_empty())
     {
-        return true;
+        return ElementContent::Content;
     }
     match element.name() {
-        "script" => element.attr("src").is_some() || runs_code(&text()),
-        "meta" => meta_carries_content(element),
-        name => CONTENT_ELEMENTS.contains(&name),
+        "script" if element.attr("src").is_some() => ElementContent::Content,
+        "script" => {
+            let code = code();
+            if code.trim().is_empty() {
+                ElementContent::None
+            } else if HOMEPAGE_NAVIGATION.is_match(&code) {
+                ElementContent::HomepageNavigation
+            } else {
+                ElementContent::Content
+            }
+        }
+        "meta" if meta_carries_content(element) => ElementContent::Content,
+        name if CONTENT_ELEMENTS.contains(&name) => ElementContent::Content,
+        _ => ElementContent::None,
     }
-}
-
-/// Whether inline script `code` does anything but alert and navigate to the homepage.
-fn runs_code(code: &str) -> bool {
-    !code.trim().is_empty() && !HOMEPAGE_NAVIGATION.is_match(code)
 }
 
 /// Whether a `<meta>` element is more than a rendering or response hint: a refresh, which
@@ -126,7 +168,11 @@ fn meta_carries_content(element: &Element) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_empty_document;
+    use super::{EmptyDocument, empty_document};
+
+    fn is_empty_document(html: &str) -> bool {
+        empty_document(html).is_some()
+    }
 
     #[test]
     fn should_read_a_document_without_title_text_or_content_as_empty() {
@@ -142,6 +188,21 @@ mod tests {
         ] {
             assert!(is_empty_document(html), "{html:?}");
         }
+    }
+
+    #[test]
+    fn should_tell_a_homepage_navigation_from_a_blank_page() {
+        assert_eq!(empty_document(""), Some(EmptyDocument::Blank));
+        assert_eq!(
+            empty_document("<html><body><script> </script></body></html>"),
+            Some(EmptyDocument::Blank)
+        );
+        assert_eq!(
+            empty_document(
+                "<script type=\"text/javascript\">alert('상품이 존재하지 않습니다.');parent.location.href='/';</script>"
+            ),
+            Some(EmptyDocument::NavigatesToHomepage)
+        );
     }
 
     #[test]
