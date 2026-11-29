@@ -4546,8 +4546,7 @@ mod tests {
             scraper_candidates,
             redirect_ends_scrape(ScraperError::NonHtmlAnswer {
                 url,
-                final_url: url::Url::parse("https://example.com/uploads/armchairs.jpg").unwrap(),
-                media_type: "image/jpeg".to_owned(),
+                details: "the URL answers image/jpeg, no HTML page".to_owned(),
             }),
         );
 

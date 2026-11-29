@@ -51,14 +51,11 @@ pub enum ScraperError {
     #[error("page answered an empty document while scraping '{url}'")]
     EmptyDocument { url: Url },
 
-    /// The URL of a captured listing answered with no HTML document at `final_url`, which no
-    /// removal evidence shows (`docs/crawler/networking.md#non-html-answers`).
-    #[error("URL answered {media_type}, no HTML page, while scraping '{url}': final={final_url}")]
-    NonHtmlAnswer {
-        url: Url,
-        final_url: Url,
-        media_type: String,
-    },
+    /// The URL of a captured listing answered with no HTML document, which no removal evidence
+    /// shows; `details` name the media type and the URL the fetch ended on
+    /// (`docs/crawler/networking.md#non-html-answers`).
+    #[error("URL answered no HTML page while scraping '{url}': {details}")]
+    NonHtmlAnswer { url: Url, details: String },
 
     /// The product URL redirects to a product URL its ListingSource stores under its own row, so
     /// the URL is that page's duplicate (`docs/crawler/networking.md#duplicate-targets`).

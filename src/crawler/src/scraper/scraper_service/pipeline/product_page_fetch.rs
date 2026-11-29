@@ -114,19 +114,13 @@ impl ScraperServiceImpl {
         media_type: String,
     ) -> ScraperError {
         let url = request.url.clone();
+        let details = format!("the URL answers {media_type}, no HTML page: final={final_url}");
         if request.has_captured_listing() {
-            return ScraperError::NonHtmlAnswer {
-                url,
-                final_url,
-                media_type,
-            };
+            return ScraperError::NonHtmlAnswer { url, details };
         }
         self.rule_no_product_page_best_effort(&request.listing_source_id, &url)
             .await;
-        ScraperError::NotProductPage {
-            url,
-            details: format!("the URL answers {media_type}, no HTML page: final={final_url}"),
-        }
+        ScraperError::NotProductPage { url, details }
     }
 
     /// Fetches the page `request` names on `domain` and records the transport observation. A
@@ -482,14 +476,16 @@ mod tests {
 
             let (result, health) = scrape(candidates, request).await;
 
-            assert!(
-                matches!(
-                    &result,
-                    Err(ScraperError::NonHtmlAnswer { url: reported, final_url, media_type })
-                        if *reported == url && *final_url == image() && media_type == "image/jpeg"
-                ),
-                "{result:?}"
-            );
+            let Err(ScraperError::NonHtmlAnswer {
+                url: reported,
+                details,
+            }) = result
+            else {
+                panic!("expected a kept listing, got {result:?}");
+            };
+            assert_eq!(reported, url);
+            assert!(details.contains("image/jpeg"), "{details}");
+            assert!(details.contains(image().as_str()), "{details}");
             assert_eq!(health, DomainFetchHealth::Responsive);
         }
     }
