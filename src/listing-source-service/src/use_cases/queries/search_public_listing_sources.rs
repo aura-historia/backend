@@ -141,7 +141,7 @@ impl PublicListingSourceSearchFilter {
         })
     }
 
-    /// Distinct types in code order; empty when every type matches.
+    /// Distinct types sorted by their codes; empty when every type matches.
     pub fn types(&self) -> &[ListingSourceType] {
         &self.types
     }
@@ -916,6 +916,25 @@ mod tests {
         );
         assert!(!filter.is_unrestricted());
         assert!(PublicListingSourceSearchFilter::default().is_unrestricted());
+        Ok(())
+    }
+
+    #[test]
+    fn should_keep_the_binding_of_unfiltered_searches_from_before_filters_existed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let binding = query_binding(
+            &query(Some("Müller"))?,
+            &PublicListingSourceSearchFilter::default(),
+            21,
+        );
+
+        assert_eq!(
+            "14f03b8da5feaeb4a2c5f7883fd7a89685fdcdf8f3ee30adc718ee4ba9fcea0b",
+            binding
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        );
         Ok(())
     }
 

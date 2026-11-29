@@ -215,17 +215,25 @@ fn push_page_scope(builder: &mut QueryBuilder<Postgres>, filter: &PublicListingS
         builder.push(" JOIN").push(SOURCE_LOCATION);
     }
     builder.push(" WHERE TRUE");
-    if !filter.types().is_empty() {
-        builder
-            .push(" AND s.listing_source_type = ANY(")
-            .push_bind(
-                filter
-                    .types()
-                    .iter()
-                    .map(|source_type| source_type.as_str())
-                    .collect::<Vec<_>>(),
-            )
-            .push(")");
+    // One type compares with `=`, so browsing it walks the type's index in browse order.
+    match filter.types() {
+        [] => {}
+        [source_type] => {
+            builder
+                .push(" AND s.listing_source_type = ")
+                .push_bind(source_type.as_str());
+        }
+        types => {
+            builder
+                .push(" AND s.listing_source_type = ANY(")
+                .push_bind(
+                    types
+                        .iter()
+                        .map(|source_type| source_type.as_str())
+                        .collect::<Vec<_>>(),
+                )
+                .push(")");
+        }
     }
     if let Some(country) = filter.country() {
         push_located_in(builder, "country", country.alpha2());
