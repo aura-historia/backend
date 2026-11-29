@@ -28353,7 +28353,7 @@ components:
           description: "`true` while the operator Party has an active Aura Historia Partnership, otherwise `false`, including after a Partnership is dissolved. Derived from current Partnership state when the response is built, so it can lag a Partnership change by up to the source and response cache lifetimes. Unrelated to ingestion methods (`PARTNER_API`) and referral configuration."
     PublicListingSourceData:
       type: object
-      description: Allowlisted public ListingSource card used by public collection search, exact slug lookup and the `listingSources` of a saved search filter. It omits Party identifiers/contact, ingestion/provider/referral configuration, timestamps, versions, and search metadata. The only trace of the referral configuration is `viewLink`.
+      description: Allowlisted public ListingSource card used by public collection search, the exact slug lookup's profile and the `listingSources` of a saved search filter. It omits Party identifiers/contact, ingestion/provider/referral configuration, timestamps, versions, and search metadata. The only trace of the referral configuration is `viewLink`.
       required:
         - listingSourceId
         - listingSourceSlugId
@@ -30532,11 +30532,13 @@ components:
       type: object
       required: [roles]
       description: >-
-        Normalized geography of the active site the provider's location default selects,
-        whichever of business association or advertised inventory it asserts. Omitted when the
-        source has no default, the site is retired or the site has no public geography. There is
-        never address text, label or applicability evidence. `point` and `precision` appear only
-        when the site's roles include `BUSINESS_PREMISES` and the point has `PREMISES` precision.
+        Normalized geography of the active site the provider's location default selects, when
+        the default asserts business association or advertised inventory there. Omitted when the
+        source has no default, the default asserts neither, the site is retired or the site has
+        no public geography. There is never address text, label or applicability evidence.
+        `point` and `precision` appear only when the site's roles include `BUSINESS_PREMISES` and
+        the point has `PREMISES` precision. `attribution` follows the returned values, so a
+        withheld derived point needs none.
       properties:
         country: {type: string, description: ISO 3166-1 alpha-2 code.}
         subdivision: {type: string, description: ISO 3166-2 code.}

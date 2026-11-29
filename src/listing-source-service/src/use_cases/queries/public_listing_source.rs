@@ -1,6 +1,8 @@
 use geo::{CountryCode, SpatialPosition, SpatialPrecision, SubdivisionCode};
 use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId, ViewLink};
 use party_core::{party_location::PartyLocationRole, party_name::PartyName};
+#[cfg(test)]
+use party_service::discovery::DerivedLocationFields;
 use party_service::discovery::{PublicLocationAttribution, PublicPartyLocation};
 use std::collections::BTreeSet;
 use url::Url;
@@ -50,6 +52,7 @@ pub struct PublicListingSourceLocation {
     /// Only a business premises located at premises precision, so a profile never pins a
     /// private, warehouse or correspondence address, or an approximate point, on a map.
     pub position: Option<SpatialPosition>,
+    /// Present whenever a returned value, after withholding the point, is provider-derived.
     pub attribution: Option<PublicLocationAttribution>,
 }
 
@@ -58,14 +61,18 @@ impl From<PublicPartyLocation> for PublicListingSourceLocation {
         let business_premises = location
             .roles
             .contains(&PartyLocationRole::BusinessPremises);
+        let position = location.position.filter(|position| {
+            business_premises && position.precision() == SpatialPrecision::Premises
+        });
+        let derived = location.derived;
+        let returns_derived =
+            derived.country || derived.subdivision || (derived.position && position.is_some());
         Self {
             country: location.country,
             subdivision: location.subdivision,
-            position: location.position.filter(|position| {
-                business_premises && position.precision() == SpatialPrecision::Premises
-            }),
+            position,
             roles: location.roles,
-            attribution: location.attribution,
+            attribution: location.attribution.filter(|_| returns_derived),
         }
     }
 }
@@ -93,6 +100,11 @@ mod tests {
                     .unwrap(),
             ),
             basis: "ACCEPTED_DERIVED",
+            derived: DerivedLocationFields {
+                country: true,
+                subdivision: true,
+                position: true,
+            },
             attribution: Some(PublicLocationAttribution {
                 provider: "Provider".to_owned(),
                 attribution_url: "https://example.test/attribution".to_owned(),
@@ -146,5 +158,28 @@ mod tests {
             assert_eq!(None, location.position, "{precision:?}");
             assert_eq!(Some(CountryCode::DEU), location.country);
         }
+    }
+
+    #[test]
+    fn should_drop_attribution_when_the_only_derived_value_was_the_withheld_point() {
+        let mut warehouse =
+            party_location([PartyLocationRole::Warehouse], SpatialPrecision::Premises);
+        warehouse.derived = DerivedLocationFields {
+            country: false,
+            subdivision: false,
+            position: true,
+        };
+        let mut pinned = warehouse.clone();
+        pinned.roles = BTreeSet::from([PartyLocationRole::BusinessPremises]);
+
+        assert_eq!(
+            None,
+            PublicListingSourceLocation::from(warehouse).attribution
+        );
+        assert!(
+            PublicListingSourceLocation::from(pinned)
+                .attribution
+                .is_some()
+        );
     }
 }

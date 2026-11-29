@@ -323,6 +323,11 @@ fn should_keep_all_public_location_context_and_cursor_fields_in_output_schema() 
                 .unwrap(),
             ),
             basis: "ACCEPTED_DERIVED",
+            derived: party_service::discovery::DerivedLocationFields {
+                country: true,
+                subdivision: true,
+                position: true,
+            },
             attribution: Some(attribution()),
             distance_km: Some(23.5),
             party_partner: true,

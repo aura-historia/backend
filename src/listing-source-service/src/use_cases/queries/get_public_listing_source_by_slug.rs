@@ -3,7 +3,9 @@ use application::{
     operation_context::OperationContext,
     transaction::{Transaction, TransactionError, UnitOfWork},
 };
-use listing_source_core::{ListingSourceId, ListingSourceSlugId};
+use listing_source_core::{
+    ListingSourceId, ListingSourceSlugId, location_default::SourceLocationMeaning,
+};
 use party_service::discovery::{
     DiscoverPartyLocationsError, PublicPartyLocationReader, PublicPartyLocationReaderFactory,
 };
@@ -114,11 +116,8 @@ where
             .await?;
         let profile = match source {
             None => None,
-            Some(source) => match self.location(&mut tx, source.listing_source_id).await {
-                Err(DiscoverPartyLocationsError::InconsistentSnapshot) => {
-                    return Ok(Err(InconsistentSnapshot));
-                }
-                Err(error) => return Err(error.into()),
+            Some(source) => match self.location(&mut tx, source.listing_source_id).await? {
+                Err(InconsistentSnapshot) => return Ok(Err(InconsistentSnapshot)),
                 Ok(location) => Some(PublicListingSourceProfile { source, location }),
             },
         };
@@ -128,30 +127,38 @@ where
         Ok(Ok(profile))
     }
 
-    /// The active site the source's default selects, regardless of which meanings it asserts.
+    /// The active site the source's default selects, when the default asserts at least one
+    /// meaning there; a selection without evidence establishes nothing about the source.
     async fn location(
         &self,
         tx: &mut U::Tx,
         source_id: ListingSourceId,
-    ) -> Result<Option<PublicListingSourceLocation>, DiscoverPartyLocationsError> {
+    ) -> Result<
+        Result<Option<PublicListingSourceLocation>, InconsistentSnapshot>,
+        GetPublicListingSourceBySlugError,
+    > {
         let default = self
             .location_defaults
             .in_transaction(tx)
             .get(source_id)
-            .await
-            .map_err(location_default_error)?;
-        let Some(assignment) = default
-            .assignment
-            .filter(|_| default.eligibility == Some(SelectedLocationEligibility::Active))
-        else {
-            return Ok(None);
+            .await?;
+        let Some(assignment) = default.assignment.filter(|assignment| {
+            default.eligibility == Some(SelectedLocationEligibility::Active)
+                && (assignment.applies_to(SourceLocationMeaning::AssociatedBusiness)
+                    || assignment.applies_to(SourceLocationMeaning::AdvertisedInventory))
+        }) else {
+            return Ok(Ok(None));
         };
-        Ok(self
+        match self
             .locations
             .in_transaction(tx)
             .find(assignment.location_id())
-            .await?
-            .map(Into::into))
+            .await
+        {
+            Err(DiscoverPartyLocationsError::InconsistentSnapshot) => Ok(Err(InconsistentSnapshot)),
+            Err(error) => Err(error.into()),
+            Ok(location) => Ok(Ok(location.map(Into::into))),
+        }
     }
 }
 
@@ -196,12 +203,19 @@ where
 }
 
 /// A source deleted after its card was read leaves only an internal inconsistency to report.
-fn location_default_error(error: LocationDefaultError) -> DiscoverPartyLocationsError {
-    match error {
-        LocationDefaultError::TemporarilyUnavailable { source } => {
-            DiscoverPartyLocationsError::Read(source)
+impl From<LocationDefaultError> for GetPublicListingSourceBySlugError {
+    fn from(value: LocationDefaultError) -> Self {
+        match value {
+            LocationDefaultError::TemporarilyUnavailable { source } => {
+                Self::TemporarilyUnavailable { source }
+            }
+            LocationDefaultError::InvalidPersistedState { source } => {
+                Self::InvalidReadModel { source }
+            }
+            error => Self::Internal {
+                source: box_error(error),
+            },
         }
-        error => DiscoverPartyLocationsError::InvalidState(box_error(error)),
     }
 }
 
@@ -252,7 +266,7 @@ mod tests {
     };
     use geo::CountryCode;
     use listing_source_core::ListingSourceName;
-    use listing_source_core::location_default::SourceLocationAssignment;
+    use listing_source_core::location_default::{SourceLocationAssignment, SourceLocationEvidence};
     use party_core::party_name::PartyName;
     use party_core::{
         party_id::PartyId, party_location::PartyLocationRole, party_location_id::PartyLocationId,
@@ -426,6 +440,7 @@ mod tests {
     #[derive(Clone)]
     struct FakeLocationDefaults {
         selected: Option<(PartyLocationId, SelectedLocationEligibility)>,
+        asserts_business: bool,
     }
 
     impl LocationDefaultReaderFactory<FakeTransaction> for FakeLocationDefaults {
@@ -447,7 +462,14 @@ mod tests {
                 source_id,
                 revision: LocationDefaultRevision::INITIAL,
                 assignment: self.selected.map(|(id, _)| {
-                    SourceLocationAssignment::new(id, None, None)
+                    let business = self.asserts_business.then(|| {
+                        SourceLocationEvidence::new(
+                            "https://dealer.example/impressum".to_owned(),
+                            SourceLocationMeaning::AssociatedBusiness,
+                        )
+                        .unwrap_or_else(|error| panic!("valid evidence: {error}"))
+                    });
+                    SourceLocationAssignment::new(id, business, None)
                         .unwrap_or_else(|error| panic!("valid assignment: {error}"))
                 }),
                 eligibility: self.selected.map(|(_, eligibility)| eligibility),
@@ -514,6 +536,7 @@ mod tests {
             subdivision: None,
             position: None,
             basis: "CALLER_ASSERTED",
+            derived: Default::default(),
             attribution: None,
             distance_km: None,
         }
@@ -537,7 +560,10 @@ mod tests {
             outcome,
             begin_fails,
             commit_fails,
-            FakeLocationDefaults { selected: None },
+            FakeLocationDefaults {
+                selected: None,
+                asserts_business: false,
+            },
             FakeLocations::new(None, 0),
         )
     }
@@ -571,6 +597,15 @@ mod tests {
         eligibility: SelectedLocationEligibility,
         locations: FakeLocations,
     ) -> Result<TestHandler, Box<dyn std::error::Error>> {
+        selected_handler(state, eligibility, true, locations)
+    }
+
+    fn selected_handler(
+        state: Arc<Mutex<State>>,
+        eligibility: SelectedLocationEligibility,
+        asserts_business: bool,
+        locations: FakeLocations,
+    ) -> Result<TestHandler, Box<dyn std::error::Error>> {
         let location_id = locations
             .location
             .as_ref()
@@ -582,6 +617,7 @@ mod tests {
             false,
             FakeLocationDefaults {
                 selected: Some((location_id, eligibility)),
+                asserts_business,
             },
             locations,
         )
@@ -619,6 +655,8 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let retired = FakeLocations::new(Some(party_location(PartyLocationId::new())), 0);
         let retired_reads = Arc::clone(&retired.reads);
+        let unasserted = FakeLocations::new(Some(party_location(PartyLocationId::new())), 0);
+        let unasserted_reads = Arc::clone(&unasserted.reads);
         let cases = [
             handler(Arc::new(Mutex::new(State::default())), None, false, false)?,
             located_handler(
@@ -631,6 +669,12 @@ mod tests {
                 SelectedLocationEligibility::Active,
                 FakeLocations::new(None, 0),
             )?,
+            selected_handler(
+                Arc::new(Mutex::new(State::default())),
+                SelectedLocationEligibility::Active,
+                false,
+                unasserted,
+            )?,
         ];
         for handler in cases {
             let profile = handler
@@ -640,7 +684,30 @@ mod tests {
             assert_eq!(None, profile.location);
         }
         assert_eq!(0, retired_reads.load(Ordering::SeqCst));
+        assert_eq!(0, unasserted_reads.load(Ordering::SeqCst));
         Ok(())
+    }
+
+    #[test]
+    fn should_report_transient_location_reads_as_temporarily_unavailable() {
+        assert!(matches!(
+            GetPublicListingSourceBySlugError::from(LocationDefaultError::TemporarilyUnavailable {
+                source: static_error("pool timeout"),
+            }),
+            GetPublicListingSourceBySlugError::TemporarilyUnavailable { .. }
+        ));
+        assert!(matches!(
+            GetPublicListingSourceBySlugError::from(DiscoverPartyLocationsError::Read(
+                static_error("pool timeout")
+            )),
+            GetPublicListingSourceBySlugError::TemporarilyUnavailable { .. }
+        ));
+        assert!(matches!(
+            GetPublicListingSourceBySlugError::from(DiscoverPartyLocationsError::InvalidState(
+                static_error("corrupt roles")
+            )),
+            GetPublicListingSourceBySlugError::InvalidReadModel { .. }
+        ));
     }
 
     #[tokio::test]

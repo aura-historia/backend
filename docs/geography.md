@@ -141,11 +141,11 @@ lock order. Protected reads retain retired references for traceability without r
 location content; public inheritance excludes them.
 
 A source's public profile shows where the source is located: the public geography and roles
-of the active site its default selects, whichever meaning the default asserts. A profile
+of the active site its default selects, once the default asserts either meaning there; a
+selection without evidence establishes nothing. Eligibility is public discovery's. A profile
 pins a point only for a `BUSINESS_PREMISES` site located at premises precision, so it never
-puts a private, warehouse or correspondence address, or an approximate point, on a map. It
-reads the site with public discovery's eligibility in one transaction and, like discovery,
-rereads once when the location and its resolution evidence disagree.
+puts a private, warehouse or correspondence address, or an approximate point, on a map;
+attribution follows the values actually returned.
 
 Assignment, applicability changes and clear require the current independent CAS revision.
 No-ops are silent; clear retains a revision tombstone. Assignment and applicability changes

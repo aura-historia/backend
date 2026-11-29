@@ -4,7 +4,7 @@ use geo::{
     data::geography_data::{GeographicDescriptionData, SpatialPositionData},
 };
 use geo_service::resolution::{
-    ResolutionReader, ResolutionSubject, ResolutionView, RetentionPurpose,
+    ResolutionError, ResolutionReader, ResolutionSubject, ResolutionView, RetentionPurpose,
 };
 use party_core::party_location_id::PartyLocationId;
 use party_service::discovery::*;
@@ -168,7 +168,10 @@ impl Reader<'_> {
             geo_postgres::SqlxResolutionRepositoryFactory::on_connection(self.connection)
                 .inspect_many(&subjects)
                 .await
-                .map_err(invalid)?;
+                .map_err(|error| match error {
+                    ResolutionError::Storage(source) => DiscoverPartyLocationsError::Read(source),
+                    error => invalid(error),
+                })?;
         if resolutions.len() != rows.len() {
             return Err(corrupt());
         }
@@ -242,9 +245,12 @@ fn decode_row(
     {
         return Err(DiscoverPartyLocationsError::InconsistentSnapshot);
     }
-    let derived = (submitted.as_ref().and_then(|d| d.country()).is_none() && country.is_some())
-        || (submitted.as_ref().and_then(|d| d.subdivision()).is_none() && subdivision.is_some())
-        || (submitted_position.is_none() && position.is_some());
+    let derived = DerivedLocationFields {
+        country: submitted.as_ref().and_then(|d| d.country()).is_none() && country.is_some(),
+        subdivision: submitted.as_ref().and_then(|d| d.subdivision()).is_none()
+            && subdivision.is_some(),
+        position: submitted_position.is_none() && position.is_some(),
+    };
     let asserted = submitted.is_some() || submitted_position.is_some();
     Ok(Decoded {
         location: PublicPartyLocation {
@@ -256,15 +262,16 @@ fn decode_row(
             country,
             subdivision,
             position,
-            basis: if derived && asserted {
+            basis: if derived.any() && asserted {
                 "MIXED_ASSERTED_AND_DERIVED"
-            } else if derived {
+            } else if derived.any() {
                 "ACCEPTED_DERIVED"
             } else {
                 "CALLER_ASSERTED"
             },
+            derived,
             attribution: candidate
-                .filter(|_| derived)
+                .filter(|_| derived.any())
                 .map(|c| PublicLocationAttribution {
                     provider: c.provider.clone(),
                     attribution_url: c.attribution_url.clone(),

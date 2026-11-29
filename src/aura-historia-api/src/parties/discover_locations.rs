@@ -89,6 +89,11 @@ mod tests {
                         .unwrap(),
                     ),
                     basis: "ACCEPTED_DERIVED",
+                    derived: party_service::discovery::DerivedLocationFields {
+                        country: true,
+                        subdivision: true,
+                        position: true,
+                    },
                     attribution: Some(party_service::discovery::PublicLocationAttribution {
                         provider: "Provider".to_owned(),
                         attribution_url: "https://example.test/attribution".to_owned(),

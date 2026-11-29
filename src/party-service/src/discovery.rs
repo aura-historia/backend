@@ -34,9 +34,22 @@ pub struct PublicPartyLocation {
     pub subdivision: Option<SubdivisionCode>,
     pub position: Option<SpatialPosition>,
     pub basis: &'static str,
+    /// Which returned values come from geocoding provider evidence rather than the caller.
+    pub derived: DerivedLocationFields,
     /// Present whenever any returned geography is derived from geocoding provider evidence.
     pub attribution: Option<PublicLocationAttribution>,
     pub distance_km: Option<f64>,
+}
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DerivedLocationFields {
+    pub country: bool,
+    pub subdivision: bool,
+    pub position: bool,
+}
+impl DerivedLocationFields {
+    pub fn any(self) -> bool {
+        self.country || self.subdivision || self.position
+    }
 }
 /// The provider credit to show next to provider-derived geography.
 #[derive(Debug, Clone, PartialEq, Eq)]

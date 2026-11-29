@@ -126,7 +126,7 @@ async fn should_expose_public_collection_and_exact_slug_detail_anonymously() {
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
-async fn should_locate_public_slug_detail_at_its_default_site_and_pin_only_business_premises() {
+async fn should_locate_public_slug_detail_at_its_active_default_site() {
     let (listing_source_id, party_id, slug_id) = seed_listing_source_for_search(
         "Located Public Dealer",
         "Located Operator",
@@ -183,18 +183,6 @@ async fn should_locate_public_slug_detail_at_its_default_site_and_pin_only_busin
             "point": {"latitude": 48.137, "longitude": 11.575},
             "precision": "PREMISES"
         }),
-        detail().await["location"]
-    );
-
-    sqlx::query(
-        "UPDATE party_locations SET roles='{WAREHOUSE,CORRESPONDENCE}' WHERE party_location_id=$1",
-    )
-    .bind(location_id)
-    .execute(&pool)
-    .await
-    .unwrap_or_else(|error| panic!("change PartyLocation roles: {error}"));
-    assert_eq!(
-        json!({"country": "DE", "subdivision": "DE-BY", "roles": ["WAREHOUSE", "CORRESPONDENCE"]}),
         detail().await["location"]
     );
 
