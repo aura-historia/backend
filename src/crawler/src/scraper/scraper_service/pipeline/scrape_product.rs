@@ -802,10 +802,7 @@ impl ScraperServiceImpl {
                 return Err(redirect_to_non_product_page(page));
             }
             self.keep_non_product_page_out_of_authoring(page).await?;
-            self.keep_placeholder_page_out_of_authoring(page, extracted.product_schemas())
-                .await?;
-            let ctx = page.with_existing_schemas(extracted.product_schemas());
-            self.wait_instead_of_authoring(&ctx).await?;
+            // The placeholder check judges the page by the schemas, so it reads the live ones.
             if let Some(live) = self
                 .live_schemas_changed_once(&mut reread, page, &extracted)
                 .await?
@@ -813,6 +810,10 @@ impl ScraperServiceImpl {
                 extracted = live;
                 continue;
             }
+            self.keep_placeholder_page_out_of_authoring(page, extracted.product_schemas())
+                .await?;
+            let ctx = page.with_existing_schemas(extracted.product_schemas());
+            self.wait_instead_of_authoring(&ctx).await?;
             let ctx = page.with_existing_schemas(extracted.product_schemas());
             debug!(
                 domain = page.domain,

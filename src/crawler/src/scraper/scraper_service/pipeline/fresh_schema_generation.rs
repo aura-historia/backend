@@ -146,9 +146,8 @@ impl ScraperServiceImpl {
     /// Keeps a [placeholder page](is_placeholder_page) of the template the cached `schemas`
     /// describe out of schema authoring, as an empty document is kept out: a never-captured URL is
     /// classified other with an expiring verdict and the scrape fails as no product page; a
-    /// captured listing, whose page a shop may blank once the item is gone, is never withdrawn on
-    /// it and fails as [`ScraperError::PlaceholderPage`], so it stays and is scraped again at its
-    /// interval. `Ok` for any other page.
+    /// captured listing, whose page the shop blanked once the item was gone, is withdrawn as
+    /// removed ([`placeholder_page_removal`]). `Ok` for any other page.
     pub(crate) async fn keep_placeholder_page_out_of_authoring(
         &self,
         page: FetchedPage<'_>,
@@ -160,9 +159,7 @@ impl ScraperServiceImpl {
             return Ok(());
         }
         if captured {
-            return Err(ScraperError::PlaceholderPage {
-                url: page.requested_url.clone(),
-            });
+            return Err(placeholder_page_removal(page));
         }
         self.rule_no_product_page_best_effort(page.listing_source_id, page.requested_url)
             .await;
@@ -313,6 +310,28 @@ fn homepage_navigation_removal(page: FetchedPage<'_>) -> ScraperError {
         RemovalEvidence::page(
             RemovalEvidenceKind::RedirectToHomepage,
             homepage,
+            Some(page.status),
+        ),
+        Vec::new(),
+    )
+}
+
+/// The removal of a captured listing whose page became a placeholder of the product template: a
+/// shop that keeps the template at the product's URL with its title, price and availability
+/// blanked shows the item is gone, as tresor-am-roemer.com does for sold items (#3168). The
+/// scrape batch's mass-removal guard holds the removals back when most of its pages turn into
+/// placeholders at once.
+fn placeholder_page_removal(page: FetchedPage<'_>) -> ScraperError {
+    ScraperError::product_listing_removed(
+        page.requested_url.clone(),
+        format!(
+            "the page became a placeholder of the product template: the title the cached schemas \
+             read is empty and no price, availability or product markup shows: original={}",
+            page.requested_url
+        ),
+        RemovalEvidence::page(
+            RemovalEvidenceKind::PlaceholderPage,
+            page.url.clone(),
             Some(page.status),
         ),
         Vec::new(),

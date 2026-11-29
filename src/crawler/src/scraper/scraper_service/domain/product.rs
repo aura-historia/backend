@@ -361,7 +361,6 @@ pub(crate) fn scrape_health_for_scraper_error(error: &ScraperError) -> DomainFet
         ScraperError::ProductListingRemoved(_)
         | ScraperError::NotProductPage { .. }
         | ScraperError::EmptyDocument { .. }
-        | ScraperError::PlaceholderPage { .. }
         | ScraperError::RedirectToKnownProduct { .. }
         | ScraperError::RedirectDestinationLookup(_)
         | ScraperError::RedirectDestinationUnsettled { .. }

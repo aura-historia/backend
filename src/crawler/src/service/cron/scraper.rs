@@ -1872,9 +1872,7 @@ impl NonHttpFailureRecord {
             ScraperError::PendingSchemaReview { review_id, .. } => {
                 Self::SchemaReviewWait(*review_id)
             }
-            ScraperError::EmptyDocument { .. } | ScraperError::PlaceholderPage { .. } => {
-                Self::ScrapedWithoutCapture
-            }
+            ScraperError::EmptyDocument { .. } => Self::ScrapedWithoutCapture,
             ScraperError::SchemaRegenerationExhausted { .. }
             | ScraperError::FreshSchemaImplausible { .. }
             | ScraperError::SchemaClassificationRejected { .. }
@@ -2099,7 +2097,6 @@ async fn record_batch_error_state(ctx: &ScrapeBatchContext, error: &ScraperError
         ScraperError::ProductListingRemoved(_)
             | ScraperError::NotProductPage { .. }
             | ScraperError::EmptyDocument { .. }
-            | ScraperError::PlaceholderPage { .. }
             | ScraperError::RedirectToKnownProduct { .. }
             | ScraperError::PendingSchemaReview { .. }
     ) || is_robots_rules_refusal(error)
@@ -2122,7 +2119,6 @@ fn scraper_error_kind(e: &ScraperError) -> &'static str {
         ScraperError::ProductListingRemoved(_) => "ProductListingRemoved",
         ScraperError::NotProductPage { .. } => "NotProductPage",
         ScraperError::EmptyDocument { .. } => "EmptyDocument",
-        ScraperError::PlaceholderPage { .. } => "PlaceholderPage",
         // These labels are persisted as `last_error_kind` of a URL left at a redirect.
         ScraperError::RedirectToKnownProduct { .. } => "RedirectToKnownProduct",
         ScraperError::RedirectDestinationUnsettled { .. } => "RedirectDestinationUnsettled",
@@ -4490,16 +4486,10 @@ mod tests {
         }
     }
 
-    /// An empty document or a placeholder page never withdraws a captured listing: the scrape is
-    /// recorded without a capture, under its own kind, so the listing stays and the URL returns at
-    /// its interval.
-    #[rstest::rstest]
-    #[case::empty_document("EmptyDocument")]
-    #[case::placeholder_page("PlaceholderPage")]
+    /// An empty document never withdraws a captured listing: the scrape is recorded without a
+    /// capture, under its own kind, so the listing stays and the URL returns at its interval.
     #[tokio::test]
-    async fn should_keep_a_captured_listing_whose_page_shows_no_product(
-        #[case] kind: &'static str,
-    ) {
+    async fn should_keep_a_captured_listing_whose_page_answers_an_empty_document() {
         let url = url::Url::parse("https://example.com/detail.asp?autonumber=7").unwrap();
         let mut candidate = scraper_candidate("ListingSource", url.clone());
         candidate.last_captured_raw_input_sha256 = Some(vec![4; 32]);
@@ -4510,23 +4500,22 @@ mod tests {
         scraper_candidates
             .expect_mark_scraped_without_capture()
             .once()
-            .withf(move |_, received_url, recorded, _, expected| {
+            .withf(move |_, received_url, kind, _, expected| {
                 *received_url == expected_url
-                    && recorded == kind
+                    && kind == "EmptyDocument"
                     && expected == &Some([4_u8; 32].as_slice())
             })
             .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
-        let error = match kind {
-            "EmptyDocument" => ScraperError::EmptyDocument { url },
-            _ => ScraperError::PlaceholderPage { url },
-        };
-        let ctx = scrape_candidate_context(scraper_candidates, redirect_ends_scrape(error));
+        let ctx = scrape_candidate_context(
+            scraper_candidates,
+            redirect_ends_scrape(ScraperError::EmptyDocument { url }),
+        );
 
         let outcome = scrape_candidate(candidate, &ctx).await;
 
         assert!(outcome.capture.is_none());
         assert!(outcome.removal.is_none());
-        assert_eq!(outcome.failure_kind.as_deref(), Some(kind));
+        assert_eq!(outcome.failure_kind.as_deref(), Some("EmptyDocument"));
     }
 
     /// Whether `next_retry_at`, written by a call that started at `before`, lies `delay` after

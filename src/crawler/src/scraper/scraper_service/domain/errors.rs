@@ -51,12 +51,6 @@ pub enum ScraperError {
     #[error("page answered an empty document while scraping '{url}'")]
     EmptyDocument { url: Url },
 
-    /// The page of a captured listing answered a placeholder of the product template, its title
-    /// element empty and no price shown, which no removal evidence shows either
-    /// (`docs/crawler/extraction-and-review.md#placeholder-pages`).
-    #[error("page answered a placeholder of the product template while scraping '{url}'")]
-    PlaceholderPage { url: Url },
-
     /// The product URL redirects to a product URL its ListingSource stores under its own row, so
     /// the URL is that page's duplicate (`docs/crawler/networking.md#duplicate-targets`).
     #[error("redirects to '{destination}', a product URL of its ListingSource")]
@@ -258,6 +252,10 @@ pub enum RemovalEvidenceKind {
     RemovedPageTemplate,
     /// Fresh schema generation classified the page as removed.
     RemovedPageClassification,
+    /// The page of a captured listing became a placeholder of the ListingSource's product
+    /// template, as a shop blanks a product once it is gone
+    /// (`docs/crawler/extraction-and-review.md#placeholder-pages`).
+    PlaceholderPage,
     /// The page's robots directives kept refusing its capture for the withdrawal grace period
     /// (`docs/crawler/networking.md#page-robots-directives`): the shop no longer offers it to
     /// the crawler, which says nothing about whether it sold.
@@ -277,6 +275,7 @@ impl RemovalEvidenceKind {
             Self::RedirectToSharedPage => "REDIRECT_TO_SHARED_PAGE",
             Self::RemovedPageTemplate => "REMOVED_PAGE_TEMPLATE",
             Self::RemovedPageClassification => "REMOVED_PAGE_CLASSIFICATION",
+            Self::PlaceholderPage => "PLACEHOLDER_PAGE",
             Self::PersistentPageDirectiveRefusal => "PERSISTENT_PAGE_DIRECTIVE_REFUSAL",
         }
     }

@@ -1,12 +1,18 @@
 //! A placeholder of the ListingSource's product template, such as tresor-am-roemer.com's unfilled
 //! `/produkt/158157/`, is kept out of schema authoring when its listing was never captured: it
 //! opens no review and costs no LLM call, and its URL takes the expiring no-product verdict. A
-//! captured listing is kept without authoring either.
+//! captured listing is withdrawn as removed, without authoring either.
 
-use super::manual_schema_authoring::{cached_schemas, schema_service_without_generation};
+use super::manual_schema_authoring::{
+    cached_schemas, insert_listing_source, schema_service_approving_during_scrape,
+    schema_service_without_generation, scraper_with_review_gate,
+};
 use super::*;
+use crate::authoring::CrawlerAuthoringMode;
+use crate::review::repository::CrawlerReviewRepository;
 use crate::scraper::css_selector::rule::{ExtractionCardinality, ExtractionKind, ExtractionRule};
 use crate::scraper::scraper_service::ScraperError;
+use test_api::IntegrationTestService as _;
 
 fn placeholder_url() -> Url {
     Url::parse("https://example.com/produkt/158157/").unwrap()
@@ -82,10 +88,10 @@ async fn should_rule_a_never_captured_placeholder_no_product_page_without_author
     );
 }
 
-/// A captured listing whose page turned into a placeholder, as tresor's sold items do, is kept:
-/// no verdict, no authoring, and the scrape ends as a placeholder answer.
+/// A captured listing whose page turned into a placeholder, as tresor's sold items do, is
+/// withdrawn as removed: no verdict, no authoring.
 #[tokio::test]
-async fn should_keep_a_captured_listing_whose_page_became_a_placeholder_without_authoring() {
+async fn should_remove_a_captured_listing_whose_page_became_a_placeholder_without_authoring() {
     let id = listing_source_id();
     let mut candidates = MockScraperCandidateService::new();
     candidates.expect_rule_no_product_page().never();
@@ -102,8 +108,53 @@ async fn should_keep_a_captured_listing_whose_page_became_a_placeholder_without_
         .await
         .result;
 
+    let Err(ScraperError::ProductListingRemoved(removal)) = result else {
+        panic!("expected a removal, got {result:?}");
+    };
+    assert_eq!(removal.url, placeholder_url());
+    assert_eq!(
+        removal.evidence.kind,
+        crate::scraper::scraper_service::RemovalEvidenceKind::PlaceholderPage
+    );
+}
+
+/// The placeholder check judges a page by the live schemas: a page the schemas read before an
+/// approval take for a placeholder, but whose title the schemas the approval made live during the
+/// scrape read, is no placeholder. It goes on to authoring, here a manual review, instead of
+/// taking the 30-day no-product verdict (#3191 review).
+#[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]
+async fn should_judge_a_placeholder_by_the_schemas_approved_during_the_scrape() {
+    let pool = test_api::get_postgres_client().await;
+    let id = insert_listing_source(&pool).await;
+    let mut fetcher = MockHtmlFetcher::new();
+    fetcher.expect_fetch().once().returning(|_| {
+        Box::pin(async { Ok(fetch_result_for(PLACEHOLDER.to_owned(), placeholder_url())) })
+    });
+    let mut candidates = MockScraperCandidateService::new();
+    candidates.expect_rule_no_product_page().never();
+    let approved = ProductCssSelectorSchema {
+        title: Some(rule("head title")),
+        price: None,
+        ..woocommerce_schema()
+    };
+    let service = scraper_with_review_gate(
+        fetcher,
+        schema_service_approving_during_scrape(
+            cached_schemas(id, vec![woocommerce_schema()]),
+            cached_schemas(id, vec![approved]),
+        ),
+        CrawlerReviewRepository::new(pool.clone()),
+        candidates,
+        CrawlerAuthoringMode::Agent,
+    );
+
+    let result = service
+        .scrape(normal_request(&id, &placeholder_url()))
+        .await
+        .result;
+
     assert!(
-        matches!(&result, Err(ScraperError::PlaceholderPage { url }) if *url == placeholder_url()),
+        matches!(result, Err(ScraperError::PendingSchemaReview { .. })),
         "{result:?}"
     );
 }
