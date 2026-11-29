@@ -62,6 +62,59 @@ pub struct CapturedIdentityPage {
     /// The same of the schemas approval would make live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate_title: Option<String>,
+    /// The fields the extraction the live schemas would capture from the page fills; `None` when
+    /// the page was not fetched or no live schema applies, and in a sample stored before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_fields: Option<CapturedFields>,
+    /// The same of the schemas approval would make live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_fields: Option<CapturedFields>,
+}
+
+/// Which product fields an extraction fills.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapturedFields {
+    pub title: bool,
+    pub price: bool,
+    pub state: bool,
+    pub images: bool,
+}
+
+impl CapturedFields {
+    fn of(raw: &RawExtractedProduct) -> Self {
+        let filled =
+            |value: &Option<String>| value.as_deref().is_some_and(|v| !v.trim().is_empty());
+        Self {
+            title: raw.title().is_some_and(|title| !title.trim().is_empty()),
+            price: filled(&raw.price),
+            state: filled(&raw.state),
+            images: !raw.images.is_empty(),
+        }
+    }
+
+    /// The fields `self` fills that `other` leaves empty, by name.
+    fn missing_in(self, other: Self) -> Vec<&'static str> {
+        [
+            ("title", self.title, other.title),
+            ("price", self.price, other.price),
+            ("state", self.state, other.state),
+            ("images", self.images, other.images),
+        ]
+        .into_iter()
+        .filter(|(_, here, there)| *here && !*there)
+        .map(|(name, _, _)| name)
+        .collect()
+    }
+}
+
+/// What approving the candidate would lose on a captured page the live schemas extract.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CapturedPageLoss {
+    /// No schema approval would make live extracts the page: its listing would stop updating and
+    /// the page would open the next review.
+    Page,
+    /// The candidate extracts the page but leaves these fields empty, which the live schemas fill.
+    Fields(Vec<&'static str>),
 }
 
 impl CapturedIdentityPage {
@@ -69,6 +122,17 @@ impl CapturedIdentityPage {
     /// which capture one: approving it adds or drops text on a captured title, or loses it.
     pub(crate) fn title_changes(&self) -> bool {
         self.live_title.is_some() && self.live_title != self.candidate_title
+    }
+
+    /// What approving the candidate would lose on this page, `None` when it keeps everything the
+    /// live schemas extract, or when the live schemas extract nothing from it.
+    pub(crate) fn loss(&self) -> Option<CapturedPageLoss> {
+        let live = self.live_fields?;
+        let Some(candidate) = self.candidate_fields else {
+            return Some(CapturedPageLoss::Page);
+        };
+        let lost = live.missing_in(candidate);
+        (!lost.is_empty()).then_some(CapturedPageLoss::Fields(lost))
     }
 }
 
@@ -119,6 +183,14 @@ impl CapturedIdentitySample {
         self.pages.iter().filter(|page| page.title_changes())
     }
 
+    /// The sampled pages and what approving the candidate would lose on each
+    /// ([`CapturedIdentityPage::loss`]).
+    pub(crate) fn losses(&self) -> impl Iterator<Item = (&CapturedIdentityPage, CapturedPageLoss)> {
+        self.pages
+            .iter()
+            .filter_map(|page| page.loss().map(|loss| (page, loss)))
+    }
+
     /// Whether the sample holds pages but none of them could be fetched, so it shows nothing.
     pub(crate) fn fetched_none(&self) -> bool {
         !self.pages.is_empty()
@@ -151,7 +223,7 @@ fn evaluate_page(
     live_schemas: &[ProductCssSelectorSchema],
     sampled: &SampledCapturedPage,
 ) -> CapturedIdentityPage {
-    let (outcome, live_title, candidate_title) = match sampled.html.as_deref() {
+    let (outcome, live, candidate) = match sampled.html.as_deref() {
         None => (CapturedIdentityOutcome::NotFetched, None, None),
         Some(raw_html) => {
             let html = Html::parse_document(raw_html);
@@ -160,33 +232,39 @@ fn evaluate_page(
                     &plausible_extractions(schemas, &html),
                     &sampled.page.captured_identity,
                 ),
-                selected_title(live_schemas, raw_html, &html),
-                selected_title(schemas, raw_html, &html),
+                selected_extraction(live_schemas, raw_html, &html),
+                selected_extraction(schemas, raw_html, &html),
             )
         }
+    };
+    let title = |raw: &Option<RawExtractedProduct>| {
+        raw.as_ref()
+            .and_then(RawExtractedProduct::title)
+            .map(|title| title.trim().to_owned())
     };
     CapturedIdentityPage {
         url: sampled.page.url.to_string(),
         captured_identity: sampled.page.captured_identity.clone(),
         outcome,
-        live_title,
-        candidate_title,
+        live_title: title(&live),
+        candidate_title: title(&candidate),
+        live_fields: live.as_ref().map(CapturedFields::of),
+        candidate_fields: candidate.as_ref().map(CapturedFields::of),
     }
 }
 
-/// The trimmed title of the extraction runtime selection would capture from the page with
-/// `schemas`, ranked offline ([`rank_applicable_schemas`]); `None` when no schema applies or the
-/// selected one extracts no title.
-fn selected_title(
+/// The extraction runtime selection would capture from the page with `schemas`, ranked offline
+/// ([`rank_applicable_schemas`]); `None` when no schema applies.
+fn selected_extraction(
     schemas: &[ProductCssSelectorSchema],
     raw_html: &str,
     html: &Html,
-) -> Option<String> {
+) -> Option<RawExtractedProduct> {
     let selected = rank_applicable_schemas(schemas, raw_html)
         .into_iter()
         .next()?;
     let SchemaExtraction { raw, .. } = schemas.get(selected.schema_index)?.extract(html).ok()?;
-    raw.title().map(|title| title.trim().to_owned())
+    Some(raw)
 }
 
 /// What each of `schemas` that runtime selection could use extracts from `html`, in schema order:
@@ -303,7 +381,63 @@ mod tests {
                 },
                 live_title: None,
                 candidate_title: Some("Botanical print rose".to_owned()),
+                live_fields: None,
+                candidate_fields: Some(CapturedFields {
+                    title: true,
+                    price: false,
+                    state: true,
+                    images: true,
+                }),
             }]
+        );
+    }
+
+    fn fields(title: bool, price: bool, state: bool, images: bool) -> CapturedFields {
+        CapturedFields {
+            title,
+            price,
+            state,
+            images,
+        }
+    }
+
+    fn with_fields(
+        live: Option<CapturedFields>,
+        candidate: Option<CapturedFields>,
+    ) -> CapturedIdentityPage {
+        CapturedIdentityPage {
+            url: "https://shop.example/products/rose".to_owned(),
+            captured_identity: "rose".to_owned(),
+            outcome: CapturedIdentityOutcome::Agrees,
+            live_title: None,
+            candidate_title: None,
+            live_fields: live,
+            candidate_fields: candidate,
+        }
+    }
+
+    #[test]
+    fn should_tell_what_the_candidate_loses_on_a_page_the_live_schemas_extract() {
+        let all = fields(true, true, true, true);
+
+        assert_eq!(
+            with_fields(Some(all), None).loss(),
+            Some(CapturedPageLoss::Page)
+        );
+        assert_eq!(
+            with_fields(Some(all), Some(fields(true, false, true, false))).loss(),
+            Some(CapturedPageLoss::Fields(vec!["price", "images"]))
+        );
+        assert_eq!(with_fields(Some(all), Some(all)).loss(), None);
+        assert_eq!(
+            with_fields(Some(fields(true, false, false, false)), Some(all)).loss(),
+            None,
+            "a field the candidate adds is no loss"
+        );
+        assert_eq!(
+            with_fields(None, None).loss(),
+            None,
+            "nothing is lost where the live schemas extract nothing, or in a sample stored before"
         );
     }
 
@@ -373,6 +507,8 @@ mod tests {
             },
             live_title: None,
             candidate_title: None,
+            live_fields: None,
+            candidate_fields: None,
         })
         .unwrap();
 
@@ -508,6 +644,8 @@ mod tests {
                 outcome,
                 live_title: None,
                 candidate_title: None,
+                live_fields: None,
+                candidate_fields: None,
             }
         }
 
