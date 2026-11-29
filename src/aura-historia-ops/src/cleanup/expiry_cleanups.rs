@@ -13,18 +13,32 @@ use serde_json::json;
 use std::time::Instant;
 use user_service::use_cases::{CleanupConsentWorkflowError, CleanupConsentWorkflowUseCase};
 
-/// Runs each cleanup even when an earlier one failed.
+const CREDENTIALS: &str = "expiredCredentials";
+const CONSENT: &str = "consentWorkflow";
+const RESOLUTION: &str = "geographicResolution";
+
+/// Runs each cleanup even when an earlier one failed. Each step reports its duration since the
+/// first one started.
 pub(super) async fn run_expiry_cleanups(
     cleanup: &(dyn CleanupExpiredCredentialsAndProviderReceiptsUseCase + Send + Sync),
     consent_cleanup: &(dyn CleanupConsentWorkflowUseCase + Send + Sync),
     geography_cleanup: &dyn MaintainResolutionsUseCase,
     batch_size: ExpiryCleanupBatchSize,
 ) -> [Step; 3] {
-    const CREDENTIALS: &str = "expiredCredentials";
-    const CONSENT: &str = "consentWorkflow";
-    const RESOLUTION: &str = "geographicResolution";
     let started_at = Instant::now();
-    let credential_step = match cleanup.execute(batch_size).await {
+    [
+        run_expired_credential_cleanup(cleanup, batch_size, started_at).await,
+        run_consent_workflow_cleanup(consent_cleanup, batch_size, started_at).await,
+        run_geographic_resolution_maintenance(geography_cleanup, batch_size, started_at).await,
+    ]
+}
+
+async fn run_expired_credential_cleanup(
+    cleanup: &(dyn CleanupExpiredCredentialsAndProviderReceiptsUseCase + Send + Sync),
+    batch_size: ExpiryCleanupBatchSize,
+    started_at: Instant,
+) -> Step {
+    match cleanup.execute(batch_size).await {
         Ok(counts) => {
             tracing::info!(
                 event = "backend_cleanup.expired_credentials.completed",
@@ -68,8 +82,15 @@ pub(super) async fn run_expiry_cleanups(
             );
             Step::failed(CREDENTIALS)
         }
-    };
-    let consent_step = match consent_cleanup.execute(batch_size.get() as u16).await {
+    }
+}
+
+async fn run_consent_workflow_cleanup(
+    cleanup: &(dyn CleanupConsentWorkflowUseCase + Send + Sync),
+    batch_size: ExpiryCleanupBatchSize,
+    started_at: Instant,
+) -> Step {
+    match cleanup.execute(batch_size.get() as u16).await {
         Ok(counts) => {
             tracing::info!(
                 event = "backend_cleanup.consent_workflow.completed",
@@ -107,14 +128,21 @@ pub(super) async fn run_expiry_cleanups(
             );
             Step::failed(CONSENT)
         }
-    };
+    }
+}
+
+async fn run_geographic_resolution_maintenance(
+    maintenance: &dyn MaintainResolutionsUseCase,
+    batch_size: ExpiryCleanupBatchSize,
+    started_at: Instant,
+) -> Step {
     let context = OperationContext {
         principal: Principal::Service("backend-cleanup-worker".into()),
         request_id: "backend-cleanup".into(),
         correlation_id: "backend-cleanup".into(),
     };
     let geography_limit = batch_size.get().min(100) as u32;
-    let resolution_step = match geography_cleanup.execute(&context, geography_limit).await {
+    match maintenance.execute(&context, geography_limit).await {
         Ok(counts) => {
             tracing::info!(
                 event = "backend_cleanup.geographic_resolution.completed",
@@ -150,8 +178,7 @@ pub(super) async fn run_expiry_cleanups(
             );
             Step::failed(RESOLUTION)
         }
-    };
-    [credential_step, consent_step, resolution_step]
+    }
 }
 
 fn expired_credential_failure(error: &ExpiredCredentialCleanupError) -> FailureDiagnostic {
