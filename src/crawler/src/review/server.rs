@@ -157,6 +157,8 @@ impl ReviewServer {
             agent_repair_round_window_days = agent_limits.repair_round_window_days.get(),
             agent_no_pattern_max_age_days = agent_limits.no_pattern_max_age_days.get(),
             agent_park_max_age_days = agent_limits.park_max_age_days.get(),
+            agent_max_manual_reviews_per_source_per_day =
+                agent_limits.max_manual_reviews_per_source_per_day.get(),
             max_concurrent_live_jobs = self.live_jobs.limit().get(),
             "Crawler review console listening"
         );
