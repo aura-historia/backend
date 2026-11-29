@@ -138,6 +138,15 @@ impl CrawlFrontierRepository for CrawlFrontierRepositoryImpl {
             .fetch_all(&self.pool)
             .await?,
         )?;
+        // A URL stored before its spelling changed, such as a MakeShop product URL with its
+        // category and tracking parameters, is crawled in the spelling the crawler stores, once,
+        // and judged retired or not in that spelling.
+        let mut loaded = HashSet::new();
+        let frontier: Vec<Url> = frontier
+            .into_iter()
+            .map(|url| CrawledUrl::new(url).as_url().clone())
+            .filter(|url| loaded.insert(url.clone()))
+            .collect();
         // Storage may keep a retired page under either trailing-slash spelling.
         let spellings_of = |url: &Url| CrawledUrl::new(url.clone()).page_spellings();
         let mut retired = HashSet::new();

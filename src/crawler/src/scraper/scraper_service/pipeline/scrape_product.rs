@@ -201,6 +201,33 @@ impl ScraperServiceImpl {
         }
     }
 
+    /// Classifies the never-captured URL as other on the verdict that it answers a page with no
+    /// product. A failed write only lets the next crawl store the URL as a product URL again, so
+    /// it is logged instead of failing the scrape.
+    #[tracing::instrument(skip(self), fields(listing_source_id = %listing_source_id, url = %url))]
+    pub(crate) async fn rule_no_product_page_best_effort(
+        &self,
+        listing_source_id: &ListingSourceId,
+        url: &Url,
+    ) {
+        match self
+            .candidate_service
+            .rule_no_product_page(listing_source_id, url)
+            .await
+        {
+            Ok(CrawlerUrlWriteOutcome::Applied) => {}
+            Ok(CrawlerUrlWriteOutcome::NoopStale) => {
+                debug!(
+                    crawler_url_write_outcome = "stale_noop",
+                    "Skipped stale no-product verdict"
+                );
+            }
+            Err(error) => {
+                warn_in_source!(error = %error, "Failed to record the no-product verdict");
+            }
+        }
+    }
+
     /// Records a scrape that skipped extraction because neither the page nor the scraper
     /// context changed since the last scrape. A failed write only delays the next scrape's
     /// skip, so it is logged instead of failing the scrape.
@@ -775,8 +802,7 @@ impl ScraperServiceImpl {
                 return Err(redirect_to_non_product_page(page));
             }
             self.keep_non_product_page_out_of_authoring(page).await?;
-            let ctx = page.with_existing_schemas(extracted.product_schemas());
-            self.wait_instead_of_authoring(&ctx).await?;
+            // The placeholder check judges the page by the schemas, so it reads the live ones.
             if let Some(live) = self
                 .live_schemas_changed_once(&mut reread, page, &extracted)
                 .await?
@@ -784,6 +810,10 @@ impl ScraperServiceImpl {
                 extracted = live;
                 continue;
             }
+            self.keep_placeholder_page_out_of_authoring(page, extracted.product_schemas())
+                .await?;
+            let ctx = page.with_existing_schemas(extracted.product_schemas());
+            self.wait_instead_of_authoring(&ctx).await?;
             let ctx = page.with_existing_schemas(extracted.product_schemas());
             debug!(
                 domain = page.domain,

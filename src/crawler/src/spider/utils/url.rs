@@ -23,6 +23,7 @@ impl CrawledUrl {
         let _ = url.set_username("");
         let _ = url.set_password(None);
         query::drop_non_identity_parameters(&mut url);
+        query::keep_makeshop_product_id_only(&mut url);
         Self(url)
     }
 

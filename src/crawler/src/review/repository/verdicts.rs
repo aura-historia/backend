@@ -7,6 +7,7 @@
 //! without them.
 
 use super::classifier_rejection::{admit_classification_actor, admit_classifier_rejection};
+use super::non_product_loop::UnresolvedNonProductLoop;
 use super::not_product_pages::retire_marked_pages;
 use super::rearm::rearm_pages_for_new_configuration;
 use super::rejected_pages::RejectedPages;
@@ -169,20 +170,16 @@ impl CrawlerReviewRepository {
                 let going_live = read_product_schemas_going_live(&mut transaction, &review).await?;
                 let pages = fetch_review_pages(&mut *transaction, review_id).await?;
                 let matrix = stored_schema_matrix(&review.validation_summary).and_then(Result::ok);
-                let configuration_sha256 = going_live.live.fingerprint()?;
-                let no_sold_page_recorded =
-                    has_no_sold_page_record(&mut *transaction, review_id).await?;
-                Ok(product_schema_approval_checks(
+                guarded_product_schema_checks(
+                    &mut transaction,
+                    review_id,
+                    &review,
+                    &pages,
                     matrix.as_ref(),
-                    &CurrentReview {
-                        candidate_version: review.candidate_version,
-                        configuration_sha256: &configuration_sha256,
-                        pages: &pages,
-                        no_sold_page_recorded,
-                    },
-                    OffsetDateTime::now_utc(),
+                    &going_live.live,
                     self.agent_decisions.limits().max_matrix_age(),
-                ))
+                )
+                .await
             }
             other => Err(ReviewRepositoryError::UnsupportedArtifact(
                 review_id,
@@ -256,16 +253,19 @@ impl CrawlerReviewRepository {
                 let pages = fetch_review_pages(&mut *transaction, review_id).await?;
                 let matrix = stored_schema_matrix(&review.validation_summary).and_then(Result::ok);
                 if guarded {
-                    guard_agent_product_schema_approval(
-                        &mut transaction,
+                    refuse_failed_checks(
                         review_id,
-                        &review,
-                        &pages,
-                        matrix.as_ref(),
-                        &going_live.live,
-                        self.agent_decisions.limits().max_matrix_age(),
-                    )
-                    .await?;
+                        guarded_product_schema_checks(
+                            &mut transaction,
+                            review_id,
+                            &review,
+                            &pages,
+                            matrix.as_ref(),
+                            &going_live.live,
+                            self.agent_decisions.limits().max_matrix_age(),
+                        )
+                        .await?,
+                    )?;
                 }
                 let coverage = check_approval_coverage(
                     review_id,
@@ -341,6 +341,7 @@ impl CrawlerReviewRepository {
             .await?;
         }
         if actor.is_agent() {
+            refuse_rejection_in_unresolved_loop(&mut transaction, review_id).await?;
             check_agent_decision_rate(
                 &mut transaction,
                 self.agent_decisions.limits().max_decisions_per_hour,
@@ -480,6 +481,20 @@ fn admit_rejection(actor: ReviewActor, notes: Option<&str>) -> Result<(), Review
     Ok(())
 }
 
+/// Refuses an agent's rejection of a review held for an
+/// [unresolved non-product page loop](UnresolvedNonProductLoop): a rejection rules every page that
+/// opened the review no product page, one more round of the loop. The caller holds the review's
+/// row lock.
+async fn refuse_rejection_in_unresolved_loop(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    review_id: CrawlerReviewId,
+) -> Result<(), ReviewRepositoryError> {
+    match UnresolvedNonProductLoop::of_review(&mut **transaction, review_id).await? {
+        Some(_) => Err(ReviewRepositoryError::NonProductLoopUnresolved(review_id)),
+        None => Ok(()),
+    }
+}
+
 /// Refuses an agent's approval of a review whose candidate or pages the same agent changed: no
 /// agent approves its own work. Every event of a pending review records a candidate version up to
 /// the one being approved, so each change it records is part of what the approval makes live. The
@@ -580,10 +595,11 @@ fn agent_decision_wait(seconds_left: &[f64], limit: NonZeroU32) -> Option<Durati
     ))
 }
 
-/// Refuses a review agent's approval of a product-schema review that fails a check of the
-/// [approval guard](crate::review::approval_guard), against what approval would make live now
-/// and the review's current pages.
-async fn guard_agent_product_schema_approval(
+/// The checks of the [approval guard](crate::review::approval_guard) a review agent's approval of
+/// the product-schema review `review_id` fails, against `going_live`, what approval would make
+/// live now, and the review's current `pages`, and the refusal of an approval that would only
+/// close one more round of an [unresolved non-product page loop](UnresolvedNonProductLoop).
+async fn guarded_product_schema_checks(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
     review: &ReviewUnderVerdict,
@@ -591,23 +607,25 @@ async fn guard_agent_product_schema_approval(
     matrix: Option<&SchemaMatrix>,
     going_live: &ProductSchemaReviewCandidate,
     max_matrix_age: Duration,
-) -> Result<(), ReviewRepositoryError> {
+) -> Result<Vec<FailedApprovalCheck>, ReviewRepositoryError> {
     let configuration_sha256 = going_live.fingerprint()?;
     let no_sold_page_recorded = has_no_sold_page_record(&mut **transaction, review_id).await?;
-    refuse_failed_checks(
-        review_id,
-        product_schema_approval_checks(
-            matrix,
-            &CurrentReview {
-                candidate_version: review.candidate_version,
-                configuration_sha256: &configuration_sha256,
-                pages,
-                no_sold_page_recorded,
-            },
-            OffsetDateTime::now_utc(),
-            max_matrix_age,
-        ),
+    let unresolved_loop =
+        UnresolvedNonProductLoop::of_review(&mut **transaction, review_id).await?;
+    Ok(product_schema_approval_checks(
+        matrix,
+        &CurrentReview {
+            candidate_version: review.candidate_version,
+            configuration_sha256: &configuration_sha256,
+            pages,
+            no_sold_page_recorded,
+        },
+        OffsetDateTime::now_utc(),
+        max_matrix_age,
     )
+    .into_iter()
+    .chain(unresolved_loop.and_then(|unresolved| unresolved.approval_check(pages)))
+    .collect())
 }
 
 fn refuse_failed_checks(
@@ -1047,7 +1065,8 @@ pub(super) async fn release_work_waiting_on(
 /// Classifies the ListingSource's stored URLs with the pattern decision that just went live, as the
 /// spider would on its next crawl, so URLs a crawl stored while the review was pending need no
 /// second crawl from the root. Sold URLs keep their class, as a re-crawl leaves them, and a page
-/// a rejection covers stays `other`, as the spider stores it. A URL that becomes a product while
+/// a rejection covers, or a standing no-product verdict, stays `other`, as the spider stores
+/// it. A URL that becomes a product while
 /// stored under a spelling the crawler no longer produces is collapsed onto its current spelling,
 /// as a spider pass collapses product rows (`docs/crawler/networking.md#stored-urls`).
 async fn reclassify_source_urls(
@@ -1056,8 +1075,9 @@ async fn reclassify_source_urls(
     pattern: Option<&ProductUrlPattern>,
     url_classifier: UrlClassifier,
 ) -> Result<u64, ReviewRepositoryError> {
-    let stored = sqlx::query_as::<_, (String, String)>(
-        "SELECT url, url_class FROM listing_source_urls \
+    let stored = sqlx::query_as::<_, (String, String, bool)>(
+        "SELECT url, url_class, COALESCE(no_product_until > NOW(), FALSE) \
+         FROM listing_source_urls \
          WHERE listing_source_id = $1 AND crawler_disposition = 'ACTIVE'",
     )
     .bind(uuid::Uuid::from(*listing_source_id))
@@ -1066,8 +1086,8 @@ async fn reclassify_source_urls(
     let rejected = RejectedPages::load(&mut **transaction, listing_source_id).await?;
     let (urls, classes): (Vec<String>, Vec<String>) = stored
         .into_iter()
-        .filter_map(|(url, current_class)| {
-            let class = if rejected.covers(&url) {
+        .filter_map(|(url, current_class, empty_document)| {
+            let class = if empty_document || rejected.covers(&url) {
                 UrlClass::Other
             } else {
                 url_classifier.classify(&url, pattern)

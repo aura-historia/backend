@@ -801,7 +801,7 @@ async fn should_open_manual_review_when_an_empty_title_element_comes_with_anothe
 
 /// The schema cache serves `stale` on the first read and `approved` on every later one, as when a
 /// review is approved while the page is scraped. Generation fails the test.
-fn schema_service_approving_during_scrape(
+pub(super) fn schema_service_approving_during_scrape(
     stale: ListingSourceProductSchema,
     approved: ListingSourceProductSchema,
 ) -> MockProductListingSchemaService {

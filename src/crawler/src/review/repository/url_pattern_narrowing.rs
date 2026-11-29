@@ -7,7 +7,9 @@
 //! `docs/crawler/extraction-and-review.md` (narrowing the URL pattern).
 
 use super::human_edit::stored_url_sample;
+use super::non_product_loop::is_held_for_non_product_loop;
 use super::repair_rounds::{human_required, rounds_under_lock};
+use super::review_events::{ReviewMutation, commit_with_event};
 use super::review_log::{ReviewLogEntry, log_committed_review};
 use super::url_pattern_sample::{MAX_SAMPLE_URLS, candidate_product_count, insert_sample_urls};
 use super::verdicts::{captured_product_urls, lock_live_url_pattern};
@@ -19,8 +21,8 @@ use crate::CrawlerReviewId;
 use crate::review::agent_decisions::FinalRound;
 use crate::review::approval_guard::captured_product_url_check;
 use crate::review::model::{
-    ARTIFACT_PRODUCT_SCHEMA, CrawlerReviewPage, ReviewActor, STATUS_PENDING_REVIEW,
-    UrlPatternDecision, UrlPatternReviewCandidate,
+    ARTIFACT_PRODUCT_SCHEMA, ARTIFACT_URL_PATTERN, CrawlerReviewPage, ReviewActor,
+    STATUS_PENDING_REVIEW, UrlPatternDecision, UrlPatternReviewCandidate,
 };
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use crate::spider::classification::url_classifier::UrlClassifier;
@@ -137,6 +139,69 @@ impl CrawlerReviewRepository {
             exclude: narrowed.exclude_source().unwrap_or_default().to_owned(),
             excluded_review_pages,
         })
+    }
+
+    /// The pattern the pending `url_pattern_narrowing` review of the ListingSource would make live,
+    /// `None` while none is pending. A candidate that does not decode or compile fails, since the
+    /// crawler stored it itself.
+    pub async fn pending_narrowed_url_pattern(
+        &self,
+        listing_source_id: &ListingSourceId,
+    ) -> Result<Option<ProductUrlPattern>, ReviewRepositoryError> {
+        let Some(payload) = sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT candidate_payload FROM crawler_reviews \
+             WHERE listing_source_id = $1 AND artifact_type = $2 AND reason = $3 AND status = $4",
+        )
+        .bind(listing_source_id.as_uuid())
+        .bind(ARTIFACT_URL_PATTERN)
+        .bind(URL_PATTERN_NARROWING_REASON)
+        .bind(STATUS_PENDING_REVIEW)
+        .fetch_optional(&self.pool)
+        .await?
+        else {
+            return Ok(None);
+        };
+        UrlPatternReviewCandidate::deserialize(&payload)
+            .map_err(|_| ReviewRepositoryError::InvalidUrlPatternCandidate)?
+            .validated_pattern()
+            .map_err(|_| ReviewRepositoryError::InvalidUrlPatternCandidate)
+    }
+
+    /// Records, on the product-schema review `review_id` the crawler holds for the
+    /// [non-product page loop](super::non_product_loop), `actor`'s account in `notes` of why no
+    /// exclusion of the URL pattern separates the review's pages from the shop's products, such as
+    /// placeholder pages under the product URL shape. Until a human acts on the review, the console
+    /// then admits the agents' verdict that rules its pages no product pages. Taken from the actor
+    /// that may propose an exclusion, on a review held for the loop only.
+    pub async fn record_no_url_pattern_exclusion(
+        &self,
+        review_id: CrawlerReviewId,
+        actor: ReviewActor,
+        notes: &str,
+    ) -> Result<(), ReviewRepositoryError> {
+        let notes = notes.trim();
+        if notes.is_empty() || notes.chars().count() > MAX_EXCLUSION_CHARS {
+            return Err(ReviewRepositoryError::InvalidUrlPatternExclusion(format!(
+                "notes must say in 1 to {MAX_EXCLUSION_CHARS} characters which URL shape the review's pages share with the shop's products"
+            )));
+        }
+        let mut transaction = self.pool.begin().await?;
+        self.lock_review_for_narrowing(&mut transaction, review_id, actor)
+            .await?;
+        if !is_held_for_non_product_loop(&mut *transaction, review_id).await? {
+            return Err(ReviewRepositoryError::NotHeldForNonProductLoop(review_id));
+        }
+        sqlx::query("UPDATE crawler_reviews SET updated = NOW() WHERE review_id = $1")
+            .bind(review_id.as_uuid())
+            .execute(&mut *transaction)
+            .await?;
+        commit_with_event(
+            transaction,
+            review_id,
+            actor,
+            ReviewMutation::NoUrlPatternExclusionRecorded { notes },
+        )
+        .await
     }
 
     /// Locks the product-schema review `review_id` for a proposal by `actor` and answers its

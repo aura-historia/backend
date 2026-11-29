@@ -12,6 +12,9 @@
 use crate::scraper::css_selector::product_schema::{
     ProductCssSelectorSchema, RawExtractedProduct, SchemaExtraction,
 };
+use crate::scraper::css_selector::removed_page_schema::{
+    RemovedPageSchema, RemovedPageVerdict, match_removed_page, removed_page_verdict,
+};
 use crate::scraper::plausibility::{
     PlausibilityFindings, capturable_identity, is_link_or_path_identity,
 };
@@ -62,6 +65,63 @@ pub struct CapturedIdentityPage {
     /// The same of the schemas approval would make live.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate_title: Option<String>,
+    /// The fields the extraction the live schemas would capture from the page fills; `None` when
+    /// the page was not fetched or no live schema applies, and in a sample stored before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_fields: Option<CapturedFields>,
+    /// The same of the schemas approval would make live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_fields: Option<CapturedFields>,
+    /// Whether the removed-page templates approval would make live capture the page as removed,
+    /// as the scraper's removal guard weighs them against the candidate's extractions.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub candidate_removes: bool,
+}
+
+/// Which product fields an extraction fills.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapturedFields {
+    pub title: bool,
+    pub price: bool,
+    pub state: bool,
+    pub images: bool,
+}
+
+impl CapturedFields {
+    fn of(raw: &RawExtractedProduct) -> Self {
+        let filled =
+            |value: &Option<String>| value.as_deref().is_some_and(|v| !v.trim().is_empty());
+        Self {
+            title: raw.title().is_some_and(|title| !title.trim().is_empty()),
+            price: filled(&raw.price),
+            state: filled(&raw.state),
+            images: !raw.images.is_empty(),
+        }
+    }
+
+    /// The fields `self` fills that `other` leaves empty, by name.
+    fn missing_in(self, other: Self) -> Vec<&'static str> {
+        [
+            ("title", self.title, other.title),
+            ("price", self.price, other.price),
+            ("state", self.state, other.state),
+            ("images", self.images, other.images),
+        ]
+        .into_iter()
+        .filter(|(_, here, there)| *here && !*there)
+        .map(|(name, _, _)| name)
+        .collect()
+    }
+}
+
+/// What approving the candidate would lose on a captured page the live schemas extract.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CapturedPageLoss {
+    /// No schema approval would make live extracts the page: its listing would stop updating and
+    /// the page would open the next review.
+    Page,
+    /// The candidate extracts the page but leaves these fields empty, which the live schemas fill.
+    Fields(Vec<&'static str>),
 }
 
 impl CapturedIdentityPage {
@@ -69,6 +129,21 @@ impl CapturedIdentityPage {
     /// which capture one: approving it adds or drops text on a captured title, or loses it.
     pub(crate) fn title_changes(&self) -> bool {
         self.live_title.is_some() && self.live_title != self.candidate_title
+    }
+
+    /// What approving the candidate would lose on this page, `None` when it keeps everything the
+    /// live schemas extract, when the live schemas extract nothing from it, or when the candidate's
+    /// removed-page templates capture it as removed, as for a sold page a repair now recognizes.
+    pub(crate) fn loss(&self) -> Option<CapturedPageLoss> {
+        if self.candidate_removes {
+            return None;
+        }
+        let live = self.live_fields?;
+        let Some(candidate) = self.candidate_fields else {
+            return Some(CapturedPageLoss::Page);
+        };
+        let lost = live.missing_in(candidate);
+        (!lost.is_empty()).then_some(CapturedPageLoss::Fields(lost))
     }
 }
 
@@ -88,18 +163,19 @@ pub enum CapturedIdentityOutcome {
 }
 
 impl CapturedIdentitySample {
-    /// Evaluates `schemas`, the ones approval would make live, and the ListingSource's
-    /// `live_schemas` on each sampled page. An extraction a rejecting plausibility finding
-    /// withdraws is left out, as runtime selection never captures it.
+    /// Evaluates `schemas` and `removed_page_schemas`, the ones approval would make live, and the
+    /// ListingSource's `live_schemas` on each sampled page. An extraction a rejecting
+    /// plausibility finding withdraws is left out, as runtime selection never captures it.
     pub(crate) fn evaluate(
         schemas: &[ProductCssSelectorSchema],
+        removed_page_schemas: &[RemovedPageSchema],
         live_schemas: &[ProductCssSelectorSchema],
         pages: &[SampledCapturedPage],
     ) -> Self {
         Self {
             pages: pages
                 .iter()
-                .map(|sampled| evaluate_page(schemas, live_schemas, sampled))
+                .map(|sampled| evaluate_page(schemas, removed_page_schemas, live_schemas, sampled))
                 .collect(),
         }
     }
@@ -117,6 +193,14 @@ impl CapturedIdentitySample {
     /// ([`CapturedIdentityPage::title_changes`]).
     pub(crate) fn title_changes(&self) -> impl Iterator<Item = &CapturedIdentityPage> {
         self.pages.iter().filter(|page| page.title_changes())
+    }
+
+    /// The sampled pages and what approving the candidate would lose on each
+    /// ([`CapturedIdentityPage::loss`]).
+    pub(crate) fn losses(&self) -> impl Iterator<Item = (&CapturedIdentityPage, CapturedPageLoss)> {
+        self.pages
+            .iter()
+            .filter_map(|page| page.loss().map(|loss| (page, loss)))
     }
 
     /// Whether the sample holds pages but none of them could be fetched, so it shows nothing.
@@ -148,11 +232,12 @@ impl CapturedIdentitySample {
 
 fn evaluate_page(
     schemas: &[ProductCssSelectorSchema],
+    removed_page_schemas: &[RemovedPageSchema],
     live_schemas: &[ProductCssSelectorSchema],
     sampled: &SampledCapturedPage,
 ) -> CapturedIdentityPage {
-    let (outcome, live_title, candidate_title) = match sampled.html.as_deref() {
-        None => (CapturedIdentityOutcome::NotFetched, None, None),
+    let (outcome, live, candidate, candidate_removes) = match sampled.html.as_deref() {
+        None => (CapturedIdentityOutcome::NotFetched, None, None, false),
         Some(raw_html) => {
             let html = Html::parse_document(raw_html);
             (
@@ -160,33 +245,68 @@ fn evaluate_page(
                     &plausible_extractions(schemas, &html),
                     &sampled.page.captured_identity,
                 ),
-                selected_title(live_schemas, raw_html, &html),
-                selected_title(schemas, raw_html, &html),
+                selected_extraction(live_schemas, raw_html, &html),
+                selected_extraction(schemas, raw_html, &html),
+                removes(schemas, removed_page_schemas, sampled, &html),
             )
         }
+    };
+    let title = |raw: &Option<RawExtractedProduct>| {
+        raw.as_ref()
+            .and_then(RawExtractedProduct::title)
+            .map(|title| title.trim().to_owned())
     };
     CapturedIdentityPage {
         url: sampled.page.url.to_string(),
         captured_identity: sampled.page.captured_identity.clone(),
         outcome,
-        live_title,
-        candidate_title,
+        live_title: title(&live),
+        candidate_title: title(&candidate),
+        live_fields: live.as_ref().map(CapturedFields::of),
+        candidate_fields: candidate.as_ref().map(CapturedFields::of),
+        candidate_removes,
     }
 }
 
-/// The trimmed title of the extraction runtime selection would capture from the page with
-/// `schemas`, ranked offline ([`rank_applicable_schemas`]); `None` when no schema applies or the
-/// selected one extracts no title.
-fn selected_title(
+/// Whether `removed_page_schemas` capture the sampled page as removed, weighed against what
+/// `schemas` extract from it as the scraper's removal guard weighs them.
+fn removes(
+    schemas: &[ProductCssSelectorSchema],
+    removed_page_schemas: &[RemovedPageSchema],
+    sampled: &SampledCapturedPage,
+    html: &Html,
+) -> bool {
+    let matches = match_removed_page(removed_page_schemas.iter().cloned(), html);
+    if matches.is_empty() {
+        return false;
+    }
+    let extractions: Vec<RawExtractedProduct> = schemas
+        .iter()
+        .filter_map(|schema| schema.extract(html).ok().map(|extraction| extraction.raw))
+        .collect();
+    matches!(
+        removed_page_verdict(
+            matches,
+            &extractions,
+            sampled.page.url.as_str(),
+            Some(&sampled.page.captured_identity),
+        ),
+        RemovedPageVerdict::Removed { .. }
+    )
+}
+
+/// The extraction runtime selection would capture from the page with `schemas`, ranked offline
+/// ([`rank_applicable_schemas`]); `None` when no schema applies.
+fn selected_extraction(
     schemas: &[ProductCssSelectorSchema],
     raw_html: &str,
     html: &Html,
-) -> Option<String> {
+) -> Option<RawExtractedProduct> {
     let selected = rank_applicable_schemas(schemas, raw_html)
         .into_iter()
         .next()?;
     let SchemaExtraction { raw, .. } = schemas.get(selected.schema_index)?.extract(html).ok()?;
-    raw.title().map(|title| title.trim().to_owned())
+    Some(raw)
 }
 
 /// What each of `schemas` that runtime selection could use extracts from `html`, in schema order:
@@ -290,6 +410,7 @@ mod tests {
         let sample = CapturedIdentitySample::evaluate(
             &[schema_with_identity("dl.facts dd:last-child")],
             &[],
+            &[],
             &[page("rose", "f_42759492", "f_42759492", "BG-13692-3-54")],
         );
 
@@ -303,7 +424,65 @@ mod tests {
                 },
                 live_title: None,
                 candidate_title: Some("Botanical print rose".to_owned()),
+                live_fields: None,
+                candidate_fields: Some(CapturedFields {
+                    title: true,
+                    price: false,
+                    state: true,
+                    images: true,
+                }),
+                candidate_removes: false,
             }]
+        );
+    }
+
+    fn fields(title: bool, price: bool, state: bool, images: bool) -> CapturedFields {
+        CapturedFields {
+            title,
+            price,
+            state,
+            images,
+        }
+    }
+
+    fn with_fields(
+        live: Option<CapturedFields>,
+        candidate: Option<CapturedFields>,
+    ) -> CapturedIdentityPage {
+        CapturedIdentityPage {
+            url: "https://shop.example/products/rose".to_owned(),
+            captured_identity: "rose".to_owned(),
+            outcome: CapturedIdentityOutcome::Agrees,
+            live_title: None,
+            candidate_title: None,
+            live_fields: live,
+            candidate_fields: candidate,
+            candidate_removes: false,
+        }
+    }
+
+    #[test]
+    fn should_tell_what_the_candidate_loses_on_a_page_the_live_schemas_extract() {
+        let all = fields(true, true, true, true);
+
+        assert_eq!(
+            with_fields(Some(all), None).loss(),
+            Some(CapturedPageLoss::Page)
+        );
+        assert_eq!(
+            with_fields(Some(all), Some(fields(true, false, true, false))).loss(),
+            Some(CapturedPageLoss::Fields(vec!["price", "images"]))
+        );
+        assert_eq!(with_fields(Some(all), Some(all)).loss(), None);
+        assert_eq!(
+            with_fields(Some(fields(true, false, false, false)), Some(all)).loss(),
+            None,
+            "a field the candidate adds is no loss"
+        );
+        assert_eq!(
+            with_fields(None, None).loss(),
+            None,
+            "nothing is lost where the live schemas extract nothing, or in a sample stored before"
         );
     }
 
@@ -311,6 +490,7 @@ mod tests {
     fn should_agree_when_every_schema_derives_the_captured_identity() {
         let sample = CapturedIdentitySample::evaluate(
             &[schema_with_identity(".sku"), schema_with_identity(".sku")],
+            &[],
             &[],
             &[page("rose", "f_1", "f_1", "BG-1")],
         );
@@ -326,6 +506,7 @@ mod tests {
                 schema_with_identity(".sku"),
                 schema_with_identity("dl.facts dd"),
             ],
+            &[],
             &[],
             &[page("rose", "f_1", "f_1", "BG-1")],
         );
@@ -343,6 +524,7 @@ mod tests {
         let sample = CapturedIdentitySample::evaluate(
             &[schema_with_identity(".missing")],
             &[],
+            &[],
             &[page("rose", "f_1", "f_1", "BG-1")],
         );
 
@@ -355,8 +537,12 @@ mod tests {
     fn should_tell_a_sample_whose_pages_were_all_unfetched() {
         let mut unfetched = page("rose", "f_1", "f_1", "BG-1");
         unfetched.html = None;
-        let sample =
-            CapturedIdentitySample::evaluate(&[schema_with_identity(".sku")], &[], &[unfetched]);
+        let sample = CapturedIdentitySample::evaluate(
+            &[schema_with_identity(".sku")],
+            &[],
+            &[],
+            &[unfetched],
+        );
 
         assert_eq!(sample.pages[0].outcome, CapturedIdentityOutcome::NotFetched);
         assert!(sample.fetched_none());
@@ -373,6 +559,9 @@ mod tests {
             },
             live_title: None,
             candidate_title: None,
+            live_fields: None,
+            candidate_fields: None,
+            candidate_removes: false,
         })
         .unwrap();
 
@@ -386,6 +575,44 @@ mod tests {
                 identities: vec!["https://shop.example/products/rose".to_owned()],
             }
         );
+    }
+
+    /// A captured page that a repair recognizes as sold through a removed-page template is no
+    /// loss: approval withdraws its listing as removed rather than leaving it unextracted.
+    #[test]
+    fn should_not_count_a_captured_page_the_candidate_templates_capture_as_removed() {
+        let mut sold = page("rose", "f_1", "f_1", "BG-1");
+        sold.html = Some(
+            "<html><body><h1>Botanical print rose</h1><span class=\"sku\">f_1</span>\
+             <span class=\"state\">Sold</span><img src=\"rose.jpg\">\
+             <p class=\"notice\">This item has been sold</p></body></html>"
+                .to_owned(),
+        );
+        let live = [schema_with_identity(".sku")];
+        let repaired = [ProductCssSelectorSchema {
+            title: Some(rule("h1.product-title")),
+            ..schema_with_identity(".sku")
+        }];
+        let sold_template = RemovedPageSchema {
+            selector: CssSelector::from("p.notice".to_owned()),
+            text: Some("This item has been sold".to_owned()),
+            regex: None,
+        };
+
+        let without_template =
+            CapturedIdentitySample::evaluate(&repaired, &[], &live, std::slice::from_ref(&sold));
+        let with_template =
+            CapturedIdentitySample::evaluate(&repaired, &[sold_template], &live, &[sold]);
+
+        assert_eq!(
+            without_template
+                .losses()
+                .map(|(_, loss)| loss)
+                .collect::<Vec<_>>(),
+            vec![CapturedPageLoss::Page]
+        );
+        assert!(with_template.pages[0].candidate_removes);
+        assert_eq!(with_template.losses().count(), 0);
     }
 
     mod captured_titles {
@@ -417,6 +644,7 @@ mod tests {
         fn should_show_the_titles_the_live_schemas_and_the_candidate_extract() {
             let sample = CapturedIdentitySample::evaluate(
                 &[schema_with_title(".page-title")],
+                &[],
                 &[schema_with_title("h1")],
                 &[page_with_titles()],
             );
@@ -437,6 +665,7 @@ mod tests {
         fn should_show_no_change_when_the_candidate_captures_the_live_title() {
             let sample = CapturedIdentitySample::evaluate(
                 &[schema_with_title("h1"), schema_with_title("h1")],
+                &[],
                 &[schema_with_title("h1")],
                 &[page_with_titles()],
             );
@@ -454,6 +683,7 @@ mod tests {
         fn should_show_no_change_when_a_schema_selection_passes_over_changes() {
             let sample = CapturedIdentitySample::evaluate(
                 &[schema_with_title("h1")],
+                &[],
                 &[schema_with_title("h1"), schema_with_title(".page-title")],
                 &[page_with_titles()],
             );
@@ -471,6 +701,7 @@ mod tests {
         fn should_show_no_change_where_no_live_schema_extracts_a_title() {
             let sample = CapturedIdentitySample::evaluate(
                 &[schema_with_title(".page-title")],
+                &[],
                 &[schema_with_title(".missing")],
                 &[page_with_titles()],
             );
@@ -508,6 +739,9 @@ mod tests {
                 outcome,
                 live_title: None,
                 candidate_title: None,
+                live_fields: None,
+                candidate_fields: None,
+                candidate_removes: false,
             }
         }
 

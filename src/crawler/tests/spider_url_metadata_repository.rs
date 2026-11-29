@@ -1,3 +1,4 @@
+use crawler::scraper::candidate_service::{ScraperCandidateService, ScraperCandidateServiceImpl};
 use crawler::spider::classification::product_url_pattern::ProductUrlPattern;
 use crawler::spider::classification::url_metadata::{
     CrawlerDisposition, CrawlerUrlWriteOutcome, UrlClass,
@@ -8,6 +9,7 @@ use crawler::spider::classification::url_metadata_repository::{
 use crawler::spider::crawl_frontier_repository::{
     CrawlFrontierRepository, CrawlFrontierRepositoryImpl,
 };
+use crawler::spider::crawled_root::CrawledRoot;
 use listing_source_core::ListingSourceId;
 use test_api::*;
 use url::Url;
@@ -1424,4 +1426,254 @@ async fn should_refuse_a_batch_classified_under_a_pattern_an_approval_replaced_m
         )
         .await
         .unwrap();
+}
+
+async fn stored_class(pool: &sqlx::PgPool, url: &Url) -> String {
+    sqlx::query_scalar("SELECT url_class FROM listing_source_urls WHERE url = $1")
+        .bind(url.as_str())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// The scraper's verdict that a never-captured URL answers an empty document keeps it `other`
+/// through crawls, which would otherwise store it as a product URL again and have it fetched every
+/// crawl, until the verdict expires and the next crawl stores it by its class again. A captured
+/// listing takes no verdict.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_keep_a_url_ruled_an_empty_document_other_until_the_verdict_expires() {
+    let pool = get_postgres_client().await;
+    let repository = UrlMetadataRepositoryImpl::new(pool.clone());
+    let candidates = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_source(&pool, listing_source_id, "legacy.example.com").await;
+    let legacy = Url::parse("https://legacy.example.com/detail.asp?autonumber=7").unwrap();
+    let captured = Url::parse("https://legacy.example.com/detail.asp?autonumber=8").unwrap();
+    let links = discovered(
+        &[legacy.clone(), captured.clone()],
+        &[UrlClass::ProductListing, UrlClass::ProductListing],
+    );
+    let crawl = || repository.upsert_links_batch(&listing_source_id, &links, None);
+    crawl().await.unwrap();
+    sqlx::query(
+        "UPDATE listing_source_urls SET last_captured_raw_input_sha256 = decode(repeat('04', 32), 'hex') \
+         WHERE url = $1",
+    )
+    .bind(captured.as_str())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        candidates
+            .rule_no_product_page(&listing_source_id, &legacy)
+            .await
+            .unwrap(),
+        CrawlerUrlWriteOutcome::Applied
+    );
+    assert_eq!(
+        candidates
+            .rule_no_product_page(&listing_source_id, &captured)
+            .await
+            .unwrap(),
+        CrawlerUrlWriteOutcome::NoopStale
+    );
+    crawl().await.unwrap();
+    assert_eq!(stored_class(&pool, &legacy).await, "other");
+    assert_eq!(stored_class(&pool, &captured).await, "product");
+
+    sqlx::query(
+        "UPDATE listing_source_urls SET no_product_until = NOW() - INTERVAL '1 second' \
+         WHERE url = $1",
+    )
+    .bind(legacy.as_str())
+    .execute(&pool)
+    .await
+    .unwrap();
+    crawl().await.unwrap();
+    assert_eq!(stored_class(&pool, &legacy).await, "product");
+}
+
+/// The row a shop's current spelling already has gives way to a captured variant when it carries
+/// no capture, and to any variant when it is retired, so the collapse never retires the only row
+/// that carries a listing (#3191 review: a bare MakeShop row stored and retired as a duplicate
+/// of the captured variant before the spelling changed). A captured row there keeps its place.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_move_a_captured_variant_onto_a_current_spelling_whose_row_carries_no_capture() {
+    const MAKESHOP: &str = "https://giveway.example.com/shop/shopdetail.html";
+    let pool = get_postgres_client().await;
+    let repository = CrawlFrontierRepositoryImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_source(&pool, listing_source_id, "giveway.example.com").await;
+    let url = |query: &str| format!("{MAKESHOP}?{query}");
+    // (url, disposition, class, captured)
+    for (stored, disposition, class, captured) in [
+        // a bare row retired as a duplicate of the captured variant
+        (url("branduid=1"), "DUPLICATE", "product", false),
+        (
+            url("branduid=1&xcode=002&GfDT=a"),
+            "ACTIVE",
+            "product",
+            true,
+        ),
+        // a bare active row that was never captured
+        (url("branduid=2"), "ACTIVE", "product", false),
+        (url("branduid=2&xcode=003"), "ACTIVE", "product", true),
+        // a retired bare row and an uncaptured variant
+        (url("branduid=3"), "DUPLICATE", "product", false),
+        (url("branduid=3&xcode=004"), "ACTIVE", "product", false),
+        // a captured bare row keeps its place
+        (url("branduid=4"), "ACTIVE", "product", true),
+        (url("branduid=4&xcode=005"), "ACTIVE", "product", true),
+    ] {
+        sqlx::query(
+            "INSERT INTO listing_source_urls \
+             (listing_source_id, url, raw_source_record_key, url_class, crawler_disposition, \
+              last_captured_raw_input_sha256) \
+             VALUES ($1, $2, $2, $3, $4, CASE WHEN $5 THEN decode(repeat('04', 32), 'hex') END)",
+        )
+        .bind(listing_source_id.as_uuid())
+        .bind(&stored)
+        .bind(class)
+        .bind(disposition)
+        .bind(captured)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    repository
+        .collapse_unnormalized_product_urls(&listing_source_id)
+        .await
+        .unwrap();
+
+    let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT url, raw_source_record_key, url_class, crawler_disposition FROM listing_source_urls \
+         WHERE listing_source_id = $1 ORDER BY url COLLATE \"C\"",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let row = |stored: String, key: String, class: &str, disposition: &str| {
+        (stored, key, class.to_owned(), disposition.to_owned())
+    };
+    assert_eq!(
+        rows,
+        vec![
+            row(
+                url("branduid=1"),
+                url("branduid=1&xcode=002&GfDT=a"),
+                "product",
+                "ACTIVE"
+            ),
+            row(
+                url("branduid=2"),
+                url("branduid=2&xcode=003"),
+                "product",
+                "ACTIVE"
+            ),
+            row(
+                url("branduid=3"),
+                url("branduid=3&xcode=004"),
+                "product",
+                "ACTIVE"
+            ),
+            row(url("branduid=4"), url("branduid=4"), "product", "ACTIVE"),
+            row(
+                url("branduid=4&xcode=005"),
+                url("branduid=4&xcode=005"),
+                "product",
+                "DUPLICATE"
+            ),
+        ]
+    );
+}
+
+/// A MakeShop shop links one product under dozens of parameter variants (#3168: geochangsa stored
+/// 47,019 product rows for 2,237 products). A pass collapses them onto the URL with the
+/// `branduid` alone, and the row whose listing was captured is the one that moves there, so the
+/// capture identity survives; the other variants retire as `DUPLICATE`. The frontier a truncated
+/// crawl left is crawled in that spelling, once per product.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_collapse_makeshop_product_variants_onto_the_branduid_keeping_the_captured_row() {
+    const MAKESHOP: &str = "https://makeshop.example.com/shop/shopdetail.html";
+    let pool = get_postgres_client().await;
+    let repository = CrawlFrontierRepositoryImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_source(&pool, listing_source_id, "makeshop.example.com").await;
+    let variant = |query: &str| format!("{MAKESHOP}?{query}");
+    let captured = variant("branduid=7&xcode=002&mcode=001&GfDT=bm93");
+    for query in [
+        "branduid=7&search=&xcode=001&GfDT=aaaa",
+        "branduid=7&xcode=002&mcode=001&GfDT=bm93",
+        "xcode=011&branduid=7&current_category=011",
+    ] {
+        sqlx::query(
+            "INSERT INTO listing_source_urls (listing_source_id, url, raw_source_record_key, url_class) \
+             VALUES ($1, $2, $2, 'product')",
+        )
+        .bind(listing_source_id.as_uuid())
+        .bind(variant(query))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "UPDATE listing_source_urls SET last_captured_raw_input_sha256 = decode(repeat('04', 32), 'hex') \
+         WHERE url = $1",
+    )
+    .bind(&captured)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    repository
+        .collapse_unnormalized_product_urls(&listing_source_id)
+        .await
+        .unwrap();
+
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT url, raw_source_record_key, crawler_disposition FROM listing_source_urls \
+         WHERE listing_source_id = $1 AND crawler_disposition = 'ACTIVE'",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [(variant("branduid=7"), captured.clone(), "ACTIVE".to_owned())]
+    );
+    assert_eq!(
+        dispositions(&pool, listing_source_id)
+            .await
+            .iter()
+            .filter(|(_, disposition)| disposition == "DUPLICATE")
+            .count(),
+        2
+    );
+
+    let root = CrawledRoot::new(
+        listing_source_id,
+        "https://makeshop.example.com/".to_owned(),
+    );
+    repository
+        .replace_frontier(
+            &root,
+            &[
+                Url::parse(&variant("branduid=8&GfDT=x")).unwrap(),
+                Url::parse(&variant("branduid=8&xcode=003")).unwrap(),
+                Url::parse(&variant("branduid=9&GfDT=y")).unwrap(),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        repository.load_frontier(&listing_source_id).await.unwrap(),
+        [
+            Url::parse(&variant("branduid=8")).unwrap(),
+            Url::parse(&variant("branduid=9")).unwrap(),
+        ]
+    );
 }

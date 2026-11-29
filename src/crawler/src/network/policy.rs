@@ -21,8 +21,10 @@ pub enum PublicTargetError {
     Resolution,
     #[error("target does not resolve exclusively to public addresses")]
     UnsafeResolution,
-    #[error("redirect target is invalid")]
-    InvalidRedirect,
+    /// The answer was a redirect without a `Location` this request could follow; the text says
+    /// which status and what the header held, so a failure the crawler records is diagnosable.
+    #[error("redirect target is invalid: {0}")]
+    InvalidRedirect(String),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -261,25 +263,61 @@ pub async fn public_http_client(
         .map_err(CrawlerClientError::Build)
 }
 
-/// A `Location` value as text. Shops send non-ASCII targets as raw UTF-8, which `HeaderValue::to_str`
-/// refuses; `Url::join` percent-encodes them. Bytes that are not UTF-8 yield `None`, so the redirect
-/// is refused rather than guessed.
-pub fn location_text(value: &reqwest::header::HeaderValue) -> Option<&str> {
-    std::str::from_utf8(value.as_bytes()).ok()
+/// A `Location` value as text. Shops send non-ASCII targets as raw bytes, which
+/// `HeaderValue::to_str` refuses: raw UTF-8, which `Url::join` percent-encodes, or the bytes of
+/// another encoding, such as a Korean shop's EUC-KR. Bytes that are not UTF-8 are percent-encoded
+/// one by one, as browsers send them back, so the shop reads its own bytes again; no byte is
+/// reinterpreted, so no encoding is guessed.
+pub fn location_text(value: &reqwest::header::HeaderValue) -> std::borrow::Cow<'_, str> {
+    let bytes = value.as_bytes();
+    match std::str::from_utf8(bytes) {
+        Ok(text) => std::borrow::Cow::Borrowed(text),
+        Err(_) => std::borrow::Cow::Owned(
+            bytes
+                .iter()
+                .map(|&byte| {
+                    if byte.is_ascii() {
+                        char::from(byte).to_string()
+                    } else {
+                        format!("%{byte:02X}")
+                    }
+                })
+                .collect(),
+        ),
+    }
 }
 
+/// The longest excerpt of a `Location` an invalid-redirect failure names.
+const MAX_LOCATION_EXCERPT_CHARS: usize = 200;
+
+/// Where a redirect answered with `status` and `headers` to a request of `current_url` leads.
 pub fn redirect_target(
     current_url: &Url,
-    response: &reqwest::Response,
+    status: reqwest::StatusCode,
+    headers: &reqwest::header::HeaderMap,
 ) -> Result<Url, PublicTargetError> {
-    let location = response
-        .headers()
+    let status = status.as_u16();
+    let location = headers
         .get(reqwest::header::LOCATION)
-        .and_then(location_text)
-        .ok_or(PublicTargetError::InvalidRedirect)?;
-    current_url
-        .join(location)
-        .map_err(|_| PublicTargetError::InvalidRedirect)
+        .map(location_text)
+        .ok_or_else(|| {
+            PublicTargetError::InvalidRedirect(format!("HTTP {status} without a Location header"))
+        })?;
+    current_url.join(&location).map_err(|error| {
+        // The query and fragment may carry a session or login token, so only what precedes them
+        // is quoted.
+        let excerpt: String = location
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .take(MAX_LOCATION_EXCERPT_CHARS)
+            .collect();
+        PublicTargetError::InvalidRedirect(format!(
+            "HTTP {status} Location `{}` is no URL ({error})",
+            excerpt.escape_debug()
+        ))
+    })
 }
 
 pub fn is_same_or_www_host(left: &Url, right: &Url) -> bool {
@@ -376,7 +414,7 @@ pub fn network_error_kind_for_public_target_error(error: PublicTargetError) -> N
         | PublicTargetError::IpLiteral
         | PublicTargetError::InvalidPort
         | PublicTargetError::UnsafeResolution
-        | PublicTargetError::InvalidRedirect => NetworkErrorKind::UnsafeTarget,
+        | PublicTargetError::InvalidRedirect(_) => NetworkErrorKind::UnsafeTarget,
     }
 }
 
@@ -742,7 +780,7 @@ mod tests {
         let location = HeaderValue::from_bytes("/products/好樣本".as_bytes()).unwrap();
         let base = Url::parse("https://shop.example/collections/all/products/x").unwrap();
 
-        let target = base.join(location_text(&location).unwrap()).unwrap();
+        let target = base.join(&location_text(&location)).unwrap();
 
         assert_eq!(
             target.as_str(),
@@ -750,11 +788,90 @@ mod tests {
         );
     }
 
-    #[test]
-    fn location_text_should_refuse_the_target_when_it_is_not_utf8() {
-        let location = HeaderValue::from_bytes(b"/products/\xff\xfe").unwrap();
+    fn redirect(
+        current: &Url,
+        status: u16,
+        location: Option<&[u8]>,
+    ) -> Result<Url, PublicTargetError> {
+        let mut headers = reqwest::header::HeaderMap::new();
+        if let Some(location) = location {
+            headers.insert(
+                reqwest::header::LOCATION,
+                HeaderValue::from_bytes(location).unwrap(),
+            );
+        }
+        redirect_target(
+            current,
+            reqwest::StatusCode::from_u16(status).unwrap(),
+            &headers,
+        )
+    }
 
-        assert_eq!(location_text(&location), None);
+    #[test]
+    fn redirect_target_should_follow_a_location_of_raw_euc_kr_bytes() {
+        let current =
+            Url::parse("https://www.nordicpark.co.kr/shop/shopdetail.html?branduid=1").unwrap();
+
+        let target = redirect(&current, 302, Some(b"/shop/main.html?word=\xb0\xa1"));
+
+        assert_eq!(
+            target.map(|url| url.to_string()),
+            Ok("https://www.nordicpark.co.kr/shop/main.html?word=%B0%A1".to_owned())
+        );
+    }
+
+    /// A Location that is no URL is quoted up to its query, which may carry a session or login
+    /// token the crawler must not log.
+    #[test]
+    fn redirect_target_should_quote_no_query_of_a_location_that_is_no_url() {
+        let current = Url::parse("https://shop.example/item/1").unwrap();
+
+        let refused = redirect(
+            &current,
+            302,
+            Some(b"https://[::1/login?session=s3cr3t#t0k3n"),
+        )
+        .unwrap_err()
+        .to_string();
+
+        assert!(
+            refused.contains("HTTP 302 Location `https://[::1/login`"),
+            "{refused}"
+        );
+        assert!(
+            !refused.contains("s3cr3t") && !refused.contains("t0k3n"),
+            "{refused}"
+        );
+    }
+
+    /// A refusal names the status and what the header held, so a recorded failure says why.
+    #[test]
+    fn redirect_target_should_name_the_status_of_a_redirect_without_a_location() {
+        let current = Url::parse("https://shop.example/item/1").unwrap();
+
+        let refused = redirect(&current, 304, None).unwrap_err();
+
+        assert_eq!(
+            refused.to_string(),
+            "redirect target is invalid: HTTP 304 without a Location header"
+        );
+    }
+
+    /// A Korean shop sends its EUC-KR bytes raw; they go back to it percent-encoded as they were.
+    #[test]
+    fn location_text_should_percent_encode_the_bytes_of_a_target_that_is_not_utf8() {
+        let location =
+            HeaderValue::from_bytes(b"/shop/shopdetail.html?branduid=1&search=\xc3\xbb\xb5\xbf")
+                .unwrap();
+        let base =
+            Url::parse("https://www.nordicpark.co.kr/shop/shopdetail.html?branduid=1").unwrap();
+
+        let target = base.join(&location_text(&location)).unwrap();
+
+        assert_eq!(
+            target.as_str(),
+            "https://www.nordicpark.co.kr/shop/shopdetail.html?branduid=1&search=%C3%BB%B5%BF"
+        );
     }
 
     /// Every request to a shop identifies the crawler and sends the crawler request headers and

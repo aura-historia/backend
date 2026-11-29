@@ -320,9 +320,9 @@ async fn robots_txt_step(
     let location = response
         .headers()
         .get("location")
-        .and_then(crate::network::policy::location_text);
+        .map(crate::network::policy::location_text);
     Ok(
-        match RobotsFetchStep::for_unsuccessful(status.as_u16(), location, robots_url) {
+        match RobotsFetchStep::for_unsuccessful(status.as_u16(), location.as_deref(), robots_url) {
             RobotsFetchStep::Policy(RobotsPolicy::Unreachable) => RobotsStep::Unreachable(
                 RobotsUnreachable::new(robots_url, UnreachableCause::Status(status.as_u16())),
             ),

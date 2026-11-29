@@ -140,6 +140,24 @@ impl ScraperServiceImpl {
             .map_err(review_error_to_schema_service_error)
     }
 
+    /// The URL pattern the ListingSource's pending narrowing review would make live, `None` without
+    /// a review gate or a pending narrowing.
+    pub(crate) async fn pending_narrowed_url_pattern(
+        &self,
+        listing_source_id: &listing_source_core::ListingSourceId,
+    ) -> Result<
+        Option<crate::spider::classification::product_url_pattern::ProductUrlPattern>,
+        ProductListingSchemaServiceError,
+    > {
+        let Some(review_repository) = &self.review_repository else {
+            return Ok(None);
+        };
+        review_repository
+            .pending_narrowed_url_pattern(listing_source_id)
+            .await
+            .map_err(review_error_to_schema_service_error)
+    }
+
     /// The fetcher's view of `domain` for a failure of `kind`, attached only
     /// to failures that may open the scrape circuit so its event can report
     /// how fast the shop was answering.

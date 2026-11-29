@@ -15,7 +15,7 @@ use crawler::review::model::{
     HandoverCategory, HandoverCause, HandoverReason, PAGE_ROLE_PRIMARY, PageSize,
     PendingReviewSummary, PendingReviewTotals, ReviewActor, ReviewEventAction, ReviewWaiting,
     STATUS_APPROVED, STATUS_PENDING_REVIEW, SampleLabelInput, SampleUrlLabel,
-    SchemaReviewPageInput, UrlPatternDecision,
+    SchemaReviewPageInput, SourceLabel, SourceLabelRequest, UrlPatternDecision,
 };
 use crawler::review::page_coverage::IncompleteCoverage;
 use crawler::review::readers::{
@@ -3406,4 +3406,156 @@ async fn should_not_hold_the_next_manual_review_when_a_latest_rejection_was_revo
     .await;
 
     assert_eq!(agent_rounds(&repository, next).await, (0, false));
+}
+
+/// The review cap: in `agent` mode the manual schema review that brings a ListingSource's reviews of
+/// the last 24 hours to `CRAWLER_REVIEW_AGENT_MAX_MANUAL_REVIEWS_PER_SOURCE_PER_DAY` parks the source
+/// in the same transaction, as the crawler, with an expiring `AGENTS_UNRESOLVED` label that names
+/// the loop. Where a human works the reviews, nothing is parked.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_park_a_source_once_its_manual_reviews_of_the_day_reach_the_cap() {
+    let pool = get_postgres_client().await;
+    let cap = 3;
+    let agent =
+        CrawlerReviewRepository::new(pool.clone()).with_agent_decisions(agent_mode(AgentLimits {
+            max_manual_reviews_per_source_per_day: NonZeroU32::new(cap).unwrap(),
+            ..AgentLimits::default()
+        }));
+    let manual = CrawlerReviewRepository::new(pool.clone());
+    let label = |listing_source_id: ListingSourceId| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (Option<String>, Option<String>, bool, bool)>(
+                "SELECT source_label, source_labelled_by, source_label_retry_at IS NOT NULL, \
+                        crawl_enabled \
+                 FROM listing_sources WHERE listing_source_id = $1",
+            )
+            .bind(listing_source_id.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+
+    for (repository, host) in [
+        (&agent, "capped.example.com"),
+        (&manual, "manual.example.com"),
+    ] {
+        let listing_source_id = listing_source_on(&pool, host).await;
+        for slug in 1..cap {
+            let review = pending_review(
+                repository,
+                &listing_source_id,
+                "manual_schema_required",
+                &[schema("h1")],
+                vec![page(&format!("loop-{slug}"))],
+            )
+            .await;
+            assert_eq!(
+                label(listing_source_id).await.0,
+                None,
+                "{host} after {slug}"
+            );
+            repository
+                .reject_review(review, ReviewActor::Human, Some("no product page"), None)
+                .await
+                .unwrap();
+        }
+        pending_review(
+            repository,
+            &listing_source_id,
+            "manual_schema_required",
+            &[schema("h1")],
+            vec![page("loop-last")],
+        )
+        .await;
+
+        let (label, labelled_by, expires, crawl_enabled) = label(listing_source_id).await;
+        if std::ptr::eq(repository, &agent) {
+            assert_eq!(label.as_deref(), Some("AGENTS_UNRESOLVED"));
+            assert_eq!(labelled_by.as_deref(), Some("SYSTEM"));
+            assert!(expires, "the cap's park expires like an agent's");
+            assert!(!crawl_enabled);
+        } else {
+            assert_eq!(label, None, "no cap where a human works the reviews");
+            assert!(crawl_enabled);
+        }
+    }
+}
+
+/// The review cap stands back for a human: a human's clear of its park starts the count afresh,
+/// so the next review does not park the source again at once, and a label a human set stays
+/// whatever the count (#3191 review).
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_count_the_review_cap_from_a_human_clear_and_keep_a_human_label() {
+    let pool = get_postgres_client().await;
+    let cap = 2;
+    let repository =
+        CrawlerReviewRepository::new(pool.clone()).with_agent_decisions(agent_mode(AgentLimits {
+            max_manual_reviews_per_source_per_day: NonZeroU32::new(cap).unwrap(),
+            ..AgentLimits::default()
+        }));
+    let label = |listing_source_id: ListingSourceId| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (Option<String>, Option<String>)>(
+                "SELECT source_label, source_labelled_by FROM listing_sources \
+                 WHERE listing_source_id = $1",
+            )
+            .bind(listing_source_id.as_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let open_and_reject = |listing_source_id: ListingSourceId, slug: &'static str| {
+        let repository = repository.clone();
+        async move {
+            let review = pending_review(
+                &repository,
+                &listing_source_id,
+                "manual_schema_required",
+                &[schema("h1")],
+                vec![page(slug)],
+            )
+            .await;
+            repository
+                .reject_review(review, ReviewActor::Human, Some("no product page"), None)
+                .await
+                .unwrap();
+        }
+    };
+
+    let cleared = listing_source_on(&pool, "cleared.example.com").await;
+    open_and_reject(cleared, "loop-1").await;
+    open_and_reject(cleared, "loop-2").await;
+    assert_eq!(label(cleared).await.0.as_deref(), Some("AGENTS_UNRESOLVED"));
+    repository
+        .clear_source_label(&cleared, ReviewActor::Human)
+        .await
+        .unwrap();
+    open_and_reject(cleared, "loop-3").await;
+    assert_eq!(label(cleared).await, (None, None), "the clear stands");
+    open_and_reject(cleared, "loop-4").await;
+    assert_eq!(
+        label(cleared).await.0.as_deref(),
+        Some("AGENTS_UNRESOLVED"),
+        "a full count after the clear parks it again"
+    );
+
+    let labelled = listing_source_on(&pool, "labelled.example.com").await;
+    repository
+        .label_source(
+            &labelled,
+            ReviewActor::Human,
+            &SourceLabelRequest::new(SourceLabel::NotAnEshop, None).unwrap(),
+        )
+        .await
+        .unwrap();
+    open_and_reject(labelled, "loop-1").await;
+    open_and_reject(labelled, "loop-2").await;
+    assert_eq!(
+        label(labelled).await,
+        (Some("NOT_AN_ESHOP".to_owned()), Some("HUMAN".to_owned()))
+    );
 }

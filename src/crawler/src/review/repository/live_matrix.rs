@@ -122,6 +122,7 @@ impl CrawlerReviewRepository {
             );
             let sample = CapturedIdentitySample::evaluate(
                 &going_live.schemas,
+                &going_live.removed_page_schemas,
                 &live_schemas,
                 &captured_sample,
             );

@@ -1156,7 +1156,7 @@ fn refused_redirect_reason(rule: &PublicTargetError) -> &'static str {
         PublicTargetError::UnsafeResolution => {
             "crawl-root redirect target refused: it does not resolve exclusively to public addresses"
         }
-        PublicTargetError::InvalidRedirect => {
+        PublicTargetError::InvalidRedirect(_) => {
             "crawl-root redirect target refused: invalid redirect"
         }
     }
@@ -1438,13 +1438,8 @@ async fn follow_crawl_root(
                 "crawl-root redirect response has no location",
             )
         })?;
-        let location = location_text(location).ok_or_else(|| {
-            SpiderDiscoveryError::preflight(
-                CrawlFailureKind::RedirectProblem,
-                "crawl-root redirect location is invalid",
-            )
-        })?;
-        chain.current = root_redirect_target(&chain.configured, &chain.current, location)?;
+        let location = location_text(location);
+        chain.current = root_redirect_target(&chain.configured, &chain.current, &location)?;
         chain.arrival = RootArrival::Redirect;
     }
 

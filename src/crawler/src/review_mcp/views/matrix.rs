@@ -2,6 +2,7 @@
 //! from the console's matrix.
 
 use super::{note, timestamp, value};
+use crate::review::captured_identity_sample::CapturedPageLoss;
 use crate::review::model::{
     LinkIdentity, LiveMatrixEvaluation, PriceTextOnState, RemovedPageTemplateMatch,
     RemovedPageTemplateOutcome, SchemaPageEvaluation, SchemaPageReference, SelectorFieldEvaluation,
@@ -39,6 +40,22 @@ pub struct LiveEvaluationView {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(default)]
     pub title_changes: Vec<TitleChangeView>,
+    /// Sampled captured product pages of the shop the live schemas extract on which the candidate
+    /// extracts nothing, or leaves fields empty the live schemas fill. A lost page or title fails
+    /// the approval guard (`CAPTURED_PAGES_BROKEN`); a lost price, state or images blocks nothing,
+    /// since a repair may drop a rule that read the wrong element: say why, or keep the rule.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub captured_page_losses: Vec<CapturedPageLossView>,
+}
+
+/// What the candidate would lose on one captured product page the live schemas extract.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CapturedPageLossView {
+    pub url: String,
+    /// `page` when no candidate schema extracts it, otherwise the fields left empty: `title`,
+    /// `price`, `state`, `images`.
+    pub lost: Vec<&'static str>,
 }
 
 /// The titles the live schemas and the candidate would capture from one captured product page.
@@ -254,6 +271,18 @@ impl LiveEvaluationView {
                         live_title: value(page.live_title.as_deref()?),
                         candidate_title: page.candidate_title.as_deref().map(value),
                     })
+                })
+                .collect(),
+            captured_page_losses: evaluation
+                .captured_identity_sample
+                .iter()
+                .flat_map(|sample| sample.losses())
+                .map(|(page, loss)| CapturedPageLossView {
+                    url: page.url.clone(),
+                    lost: match loss {
+                        CapturedPageLoss::Page => vec!["page"],
+                        CapturedPageLoss::Fields(fields) => fields,
+                    },
                 })
                 .collect(),
         }
@@ -696,6 +725,45 @@ mod tests {
                 "live_title": "Holztisch",
                 "candidate_title": "Holztisch | VIADUKT*3",
             }])
+        );
+        assert!(
+            view["live_evaluation"]["captured_page_losses"].is_null(),
+            "a sample stored before the fields lists no loss"
+        );
+    }
+
+    #[test]
+    fn should_list_what_the_candidate_loses_on_sampled_captured_pages() {
+        let all = json!({ "title": true, "price": true, "state": true, "images": true });
+        let sampled = |url: &str, candidate: serde_json::Value| {
+            json!({
+                "url": url, "captured_identity": "1", "outcome": "AGREES",
+                "live_fields": all, "candidate_fields": candidate,
+            })
+        };
+        let matrix = decoded(json!({
+            "review_id": null,
+            "candidates": [],
+            "live_evaluation": {
+                "candidate_version": 3, "configuration_sha256": "x",
+                "fetched_at": "2026-11-23T12:00:00Z",
+                "captured_identity_sample": { "pages": [
+                    sampled("https://shop.example/a", serde_json::Value::Null),
+                    sampled("https://shop.example/b", json!({ "title": true, "price": true, "state": false, "images": true })),
+                    sampled("https://shop.example/c", all.clone()),
+                ]},
+            },
+            "not_evaluated_pages": [],
+        }));
+
+        let view = json!(MatrixView::of(matrix));
+
+        assert_eq!(
+            view["live_evaluation"]["captured_page_losses"],
+            json!([
+                { "url": "https://shop.example/a", "lost": ["page"] },
+                { "url": "https://shop.example/b", "lost": ["state"] },
+            ])
         );
     }
 }

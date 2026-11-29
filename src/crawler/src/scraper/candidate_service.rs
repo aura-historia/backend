@@ -397,6 +397,10 @@ pub struct ListingSourceLlmUsage {
 // Trait
 // ---------------------------------------------------------------------------
 
+/// How long, in days, the verdict that a never-captured URL answers a page with no product keeps the
+/// URL `other` before a crawl stores it by the pattern again and the scraper checks it once more.
+pub const NO_PRODUCT_VERDICT_DAYS: i32 = 30;
+
 #[async_trait]
 #[mockall::automock]
 pub trait ScraperCandidateService: Send + Sync {
@@ -513,6 +517,14 @@ pub trait ScraperCandidateService: Send + Sync {
         url: &Url,
         url_class: UrlClass,
         expected_last_captured_raw_input_sha256: Option<&[u8]>,
+    ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error>;
+    /// Classifies the URL, whose listing was never captured, as other on the verdict that it
+    /// answers a page with no product, such as an empty document, and keeps it other through crawls and URL-pattern approvals for
+    /// [`NO_PRODUCT_VERDICT_DAYS`].
+    async fn rule_no_product_page(
+        &self,
+        listing_source_id: &ListingSourceId,
+        url: &Url,
     ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error>;
     #[allow(clippy::too_many_arguments)]
     async fn mark_fetch_failure(
@@ -1856,6 +1868,34 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
         .execute(&self.pool)
         .await?;
 
+        Ok(if result.rows_affected() == 1 {
+            CrawlerUrlWriteOutcome::Applied
+        } else {
+            CrawlerUrlWriteOutcome::NoopStale
+        })
+    }
+
+    async fn rule_no_product_page(
+        &self,
+        listing_source_id: &ListingSourceId,
+        url: &Url,
+    ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error> {
+        let result = sqlx::query(
+            "UPDATE listing_source_urls
+             SET url_class = 'other',
+                 next_retry_at = NULL,
+                 no_product_until = NOW() + make_interval(days => $3),
+                 updated = NOW()
+             WHERE listing_source_id = $1
+               AND url = $2
+               AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
+               AND last_captured_raw_input_sha256 IS NULL",
+        )
+        .bind(uuid::Uuid::from(*listing_source_id))
+        .bind(url.to_string())
+        .bind(NO_PRODUCT_VERDICT_DAYS)
+        .execute(&self.pool)
+        .await?;
         Ok(if result.rows_affected() == 1 {
             CrawlerUrlWriteOutcome::Applied
         } else {
