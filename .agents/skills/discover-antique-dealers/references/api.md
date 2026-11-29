@@ -32,7 +32,8 @@ summaries put URLs under `presentation`; names/contacts are substring searches, 
   enrichment uses `{"image":"https://…"}`. Read back metadata and empty ingestion after
   updates, preserving the source and operator IDs.
 - `POST /v1/parties/{id}/locations`: `label`, explicit `roles`, optional `geography`
-  with `referenceRelease=iso-codes-4.20.1`, `addressText`, `country`, `postalCode`.
+  with `referenceRelease=iso-codes-4.20.1`, `addressText`, `country`, `postalCode` and
+  the `subdivision` onboarding derives from the postal code.
   Evidence is `{reference: URL,observedAt: RFC3339,scope: SITE_DESCRIPTION |
   REGISTERED_ADDRESS | CORRESPONDENCE_ADDRESS}`. List before retrying uncertain POSTs;
   locations have no creation key. Do not infer visitor or inventory availability.

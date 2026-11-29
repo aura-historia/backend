@@ -111,6 +111,28 @@ This explicit management CAS is a narrow exception to ordinarily hidden storage 
 Minimal committed revision signals carry no address, point or evidence. Lists use bounded
 keyset traversal and reevaluate authority on every page.
 
+### Subdivisions from postal codes (#3187)
+
+The geocoder derives no subdivisions (see [Geocoding capability](#geocoding-capability)), so
+operator tooling asserts them. Each covered country uses one level, the top-level ISO 3166-2
+code: German Länder, Austrian states, Swiss cantons, Dutch provinces, Belgian regions, French
+regions (Corsica is `FR-20R`), Italian regions, Spanish autonomous communities, the UK
+countries and US states. Search matches codes exactly, so a finer code such as `FR-75C` is
+replaced by its top-level parent (`FR-IDF`).
+
+The [subdivision reconciler](../.agents/skills/discover-antique-dealers/scripts/subdivisions.py)
+derives the code from the submitted postal code. Without one, it uses the postal codes of the
+location's geocoding candidates in the same country, but only when they all agree. It skips
+postcodes listed under several subdivisions and never overwrites an asserted code. It writes
+through the location-management API, so revision checks, listing geography and search apply as
+for any correction. Dealer onboarding adds the same derived code when it creates a location.
+Changing an assertion starts a new paid geocoding resolution. The reconciler then re-applies a
+reviewed candidate selection to the candidate at the same position.
+
+The derivation table is generated from [GeoNames postal codes](https://download.geonames.org/export/zip/)
+(CC BY 4.0, attribution to GeoNames; GB data contains Royal Mail data), downloaded
+2026-11-29. Its metadata records the release, the source files and their hashes.
+
 ## ListingSource location defaults (#2000)
 
 A source selects zero or one explicit operator-owned PartyLocation. There is no Party
