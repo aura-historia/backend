@@ -272,8 +272,8 @@ seller-location discovery (`GET /v1/party-locations`) is REST-only.
 | `listAuctions` | Source, format, reported status, schedule range, `timeRole`, sort/order, `pageSize`, `searchAfter`; returns the public auction directory. |
 | `getAuction` | `auctionId`; returns source metadata, schedule, reported status/counts, visible count and catalogue/outbound links. |
 | `getAuctionCatalogue` | `auctionId`, language/currency, `pageSize`, `searchAfter`; returns public lots with existing listing presentation. |
-| `searchPublicListingSources` | `query`, `size` (default 21, 1–50), `searchAfter`; absent/blank text browses and insufficient text returns no matches. |
-| `getPublicListingSourceBySlug` | `listingSourceSlugId`; returns the public source card, operator name and optional URL, view URL and image. |
+| `searchPublicListingSources` | `query`, `type` (array), `country`, `subdivision`, `size` (default 21, 1–50), `searchAfter`; absent/blank text browses and insufficient text returns no matches. Filters match as on `GET /v1/listing-sources`. |
+| `getPublicListingSourceBySlug` | `listingSourceSlugId`; returns the public source card: type, optional country and subdivision, operator name and optional URL, view URL and image. |
 | `getPublicOverview` | Empty object; returns `asOf` and every stored public catalogue aggregate. An uncalculated overview is temporarily unavailable. |
 
 Search retains geography, shipping, all identifier inclusion/exclusion sets, price/date ranges,

@@ -1251,6 +1251,31 @@
           },
           "type": "object"
         },
+        "ListingSourceTypeData": {
+          "description": "The primary sales model of a provider.",
+          "oneOf": [
+            {
+              "const": "DEALER",
+              "description": "Sells its operator's own or consigned inventory at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_HOUSE",
+              "description": "Sells its operator's own or consigned inventory by auction.",
+              "type": "string"
+            },
+            {
+              "const": "MARKETPLACE",
+              "description": "Hosts other sellers who sell at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_PLATFORM",
+              "description": "Hosts other sellers who sell by auction.",
+              "type": "string"
+            }
+          ]
+        },
         "NumberRangeSchema": {
           "properties": {
             "max": {
@@ -1523,6 +1548,13 @@
         },
         "PublicListingSourceData": {
           "properties": {
+            "country": {
+              "description": "Uppercase ISO 3166-1 alpha-2 country where the provider is located, from its location default; omitted without one or when its country is unknown.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "image": {
               "anyOf": [
                 {
@@ -1546,6 +1578,16 @@
             },
             "operator": {
               "$ref": "#/$defs/PublicListingSourceOperatorData"
+            },
+            "subdivision": {
+              "description": "ISO 3166-2 subdivision where the provider is located, from its location default; omitted without one or when its subdivision is unknown.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "$ref": "#/$defs/ListingSourceTypeData"
             },
             "url": {
               "anyOf": [
@@ -1575,6 +1617,7 @@
             "listingSourceId",
             "listingSourceSlugId",
             "name",
+            "type",
             "operator"
           ],
           "type": "object"
@@ -10143,7 +10186,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Get the public profile of one provider (a dealer, auction house, marketplace or auction platform) by its listingSourceSlugId, the last segment of an Aura Historia provider page URL (/shops/{slug}): name, operator, website and image. Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address.",
+    "description": "Get the public profile of one provider (a dealer, auction house, marketplace or auction platform) by its listingSourceSlugId, the last segment of an Aura Historia provider page URL (/shops/{slug}): name, type, country and subdivision where it is located, operator, website and image. Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -10162,6 +10205,31 @@
     "name": "getPublicListingSourceBySlug",
     "outputSchema": {
       "$defs": {
+        "ListingSourceTypeData": {
+          "description": "The primary sales model of a provider.",
+          "oneOf": [
+            {
+              "const": "DEALER",
+              "description": "Sells its operator's own or consigned inventory at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_HOUSE",
+              "description": "Sells its operator's own or consigned inventory by auction.",
+              "type": "string"
+            },
+            {
+              "const": "MARKETPLACE",
+              "description": "Hosts other sellers who sell at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_PLATFORM",
+              "description": "Hosts other sellers who sell by auction.",
+              "type": "string"
+            }
+          ]
+        },
         "PublicListingSourceOperatorData": {
           "description": "The Party that operates a ListingSource, as shown wherever a source is presented publicly.",
           "properties": {
@@ -10201,6 +10269,13 @@
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "country": {
+          "description": "Uppercase ISO 3166-1 alpha-2 country where the provider is located, from its location default; omitted without one or when its country is unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "image": {
           "anyOf": [
             {
@@ -10224,6 +10299,16 @@
         },
         "operator": {
           "$ref": "#/$defs/PublicListingSourceOperatorData"
+        },
+        "subdivision": {
+          "description": "ISO 3166-2 subdivision where the provider is located, from its location default; omitted without one or when its subdivision is unknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "$ref": "#/$defs/ListingSourceTypeData"
         },
         "url": {
           "anyOf": [
@@ -10253,6 +10338,7 @@
         "listingSourceId",
         "listingSourceSlugId",
         "name",
+        "type",
         "operator"
       ],
       "title": "PublicListingSourceData",
@@ -12563,6 +12649,31 @@
           },
           "type": "object"
         },
+        "ListingSourceTypeData": {
+          "description": "The primary sales model of a provider.",
+          "oneOf": [
+            {
+              "const": "DEALER",
+              "description": "Sells its operator's own or consigned inventory at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_HOUSE",
+              "description": "Sells its operator's own or consigned inventory by auction.",
+              "type": "string"
+            },
+            {
+              "const": "MARKETPLACE",
+              "description": "Hosts other sellers who sell at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_PLATFORM",
+              "description": "Hosts other sellers who sell by auction.",
+              "type": "string"
+            }
+          ]
+        },
         "NumberRangeSchema": {
           "properties": {
             "max": {
@@ -12835,6 +12946,13 @@
         },
         "PublicListingSourceData": {
           "properties": {
+            "country": {
+              "description": "Uppercase ISO 3166-1 alpha-2 country where the provider is located, from its location default; omitted without one or when its country is unknown.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "image": {
               "anyOf": [
                 {
@@ -12858,6 +12976,16 @@
             },
             "operator": {
               "$ref": "#/$defs/PublicListingSourceOperatorData"
+            },
+            "subdivision": {
+              "description": "ISO 3166-2 subdivision where the provider is located, from its location default; omitted without one or when its subdivision is unknown.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "$ref": "#/$defs/ListingSourceTypeData"
             },
             "url": {
               "anyOf": [
@@ -12887,6 +13015,7 @@
             "listingSourceId",
             "listingSourceSlugId",
             "name",
+            "type",
             "operator"
           ],
           "type": "object"
@@ -13274,6 +13403,31 @@
           },
           "type": "object"
         },
+        "ListingSourceTypeData": {
+          "description": "The primary sales model of a provider.",
+          "oneOf": [
+            {
+              "const": "DEALER",
+              "description": "Sells its operator's own or consigned inventory at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_HOUSE",
+              "description": "Sells its operator's own or consigned inventory by auction.",
+              "type": "string"
+            },
+            {
+              "const": "MARKETPLACE",
+              "description": "Hosts other sellers who sell at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_PLATFORM",
+              "description": "Hosts other sellers who sell by auction.",
+              "type": "string"
+            }
+          ]
+        },
         "NumberRangeSchema": {
           "properties": {
             "max": {
@@ -13546,6 +13700,13 @@
         },
         "PublicListingSourceData": {
           "properties": {
+            "country": {
+              "description": "Uppercase ISO 3166-1 alpha-2 country where the provider is located, from its location default; omitted without one or when its country is unknown.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "image": {
               "anyOf": [
                 {
@@ -13569,6 +13730,16 @@
             },
             "operator": {
               "$ref": "#/$defs/PublicListingSourceOperatorData"
+            },
+            "subdivision": {
+              "description": "ISO 3166-2 subdivision where the provider is located, from its location default; omitted without one or when its subdivision is unknown.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "$ref": "#/$defs/ListingSourceTypeData"
             },
             "url": {
               "anyOf": [
@@ -13598,6 +13769,7 @@
             "listingSourceId",
             "listingSourceSlugId",
             "name",
+            "type",
             "operator"
           ],
           "type": "object"
@@ -21306,11 +21478,47 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Search the providers whose listings Aura Historia indexes (dealers, auction houses, marketplaces and auction platforms) by name. Without a query it browses all providers; a query too short to match returns no results. Returns 1 to 50 providers per page (default 21); pass the returned searchAfter unchanged, with the same query and size, to get the next page. Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address.",
+    "description": "Search the providers whose listings Aura Historia indexes (dealers, auction houses, marketplaces and auction platforms) by name, and narrow them by type and by the country or subdivision where they are located. Without a query it browses all providers alphabetically; a query too short to match returns no results. Each provider has its type and, when known, its country and subdivision. Returns 1 to 50 providers per page (default 21); pass the returned searchAfter unchanged, with the same query, filters and size, to get the next page. Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address.",
     "inputSchema": {
+      "$defs": {
+        "ListingSourceTypeData": {
+          "description": "The primary sales model of a provider.",
+          "oneOf": [
+            {
+              "const": "DEALER",
+              "description": "Sells its operator's own or consigned inventory at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_HOUSE",
+              "description": "Sells its operator's own or consigned inventory by auction.",
+              "type": "string"
+            },
+            {
+              "const": "MARKETPLACE",
+              "description": "Hosts other sellers who sell at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_PLATFORM",
+              "description": "Hosts other sellers who sell by auction.",
+              "type": "string"
+            }
+          ]
+        }
+      },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
+        "country": {
+          "default": null,
+          "description": "Only providers located in this country, an uppercase ISO 3166-1 alpha-2 code such as `DE`. A provider is located by its location default; providers without one never match.",
+          "pattern": "^[A-Z]{2}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "query": {
           "default": null,
           "description": "Optional source-name text; omission or whitespace browses, insufficient text returns no matches.",
@@ -21321,7 +21529,7 @@
         },
         "searchAfter": {
           "default": null,
-          "description": "Continuation from the previous page: pass back exactly as returned, with the same `query` and `size`.",
+          "description": "Continuation from the previous page: pass back exactly as returned, with the same `query`, filters and `size`.",
           "type": [
             "string",
             "null"
@@ -21329,11 +21537,27 @@
         },
         "size": {
           "default": 21,
-          "description": "Number of providers per page, from 1 to 50 (default 21); continuations are bound to the query and page size.",
+          "description": "Number of providers per page, from 1 to 50 (default 21); continuations are bound to the query, filters and page size.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,
           "type": "integer"
+        },
+        "subdivision": {
+          "default": null,
+          "description": "Only providers located in this subdivision, an ISO 3166-2 code such as `DE-BY`. It must belong to `country` when both are given.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "default": [],
+          "description": "Only providers of these types; omitted or empty includes every type.",
+          "items": {
+            "$ref": "#/$defs/ListingSourceTypeData"
+          },
+          "type": "array"
         }
       },
       "title": "SearchPublicListingSourcesData",
@@ -21342,8 +21566,40 @@
     "name": "searchPublicListingSources",
     "outputSchema": {
       "$defs": {
+        "ListingSourceTypeData": {
+          "description": "The primary sales model of a provider.",
+          "oneOf": [
+            {
+              "const": "DEALER",
+              "description": "Sells its operator's own or consigned inventory at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_HOUSE",
+              "description": "Sells its operator's own or consigned inventory by auction.",
+              "type": "string"
+            },
+            {
+              "const": "MARKETPLACE",
+              "description": "Hosts other sellers who sell at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_PLATFORM",
+              "description": "Hosts other sellers who sell by auction.",
+              "type": "string"
+            }
+          ]
+        },
         "PublicListingSourceData": {
           "properties": {
+            "country": {
+              "description": "Uppercase ISO 3166-1 alpha-2 country where the provider is located, from its location default; omitted without one or when its country is unknown.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "image": {
               "anyOf": [
                 {
@@ -21367,6 +21623,16 @@
             },
             "operator": {
               "$ref": "#/$defs/PublicListingSourceOperatorData"
+            },
+            "subdivision": {
+              "description": "ISO 3166-2 subdivision where the provider is located, from its location default; omitted without one or when its subdivision is unknown.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "$ref": "#/$defs/ListingSourceTypeData"
             },
             "url": {
               "anyOf": [
@@ -21396,6 +21662,7 @@
             "listingSourceId",
             "listingSourceSlugId",
             "name",
+            "type",
             "operator"
           ],
           "type": "object"
@@ -25706,6 +25973,31 @@
           },
           "type": "object"
         },
+        "ListingSourceTypeData": {
+          "description": "The primary sales model of a provider.",
+          "oneOf": [
+            {
+              "const": "DEALER",
+              "description": "Sells its operator's own or consigned inventory at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_HOUSE",
+              "description": "Sells its operator's own or consigned inventory by auction.",
+              "type": "string"
+            },
+            {
+              "const": "MARKETPLACE",
+              "description": "Hosts other sellers who sell at fixed prices.",
+              "type": "string"
+            },
+            {
+              "const": "AUCTION_PLATFORM",
+              "description": "Hosts other sellers who sell by auction.",
+              "type": "string"
+            }
+          ]
+        },
         "NumberRangeSchema": {
           "properties": {
             "max": {
@@ -25978,6 +26270,13 @@
         },
         "PublicListingSourceData": {
           "properties": {
+            "country": {
+              "description": "Uppercase ISO 3166-1 alpha-2 country where the provider is located, from its location default; omitted without one or when its country is unknown.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "image": {
               "anyOf": [
                 {
@@ -26001,6 +26300,16 @@
             },
             "operator": {
               "$ref": "#/$defs/PublicListingSourceOperatorData"
+            },
+            "subdivision": {
+              "description": "ISO 3166-2 subdivision where the provider is located, from its location default; omitted without one or when its subdivision is unknown.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "$ref": "#/$defs/ListingSourceTypeData"
             },
             "url": {
               "anyOf": [
@@ -26030,6 +26339,7 @@
             "listingSourceId",
             "listingSourceSlugId",
             "name",
+            "type",
             "operator"
           ],
           "type": "object"

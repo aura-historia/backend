@@ -2,6 +2,13 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-11-29 — Public provider directory filters (#3185)
+
+- **New filters:** `GET /v1/listing-sources` (`searchPublicListingSources`) accepts `type` (repeatable, any of `DEALER`, `AUCTION_HOUSE`, `MARKETPLACE`, `AUCTION_PLATFORM`), `country` (uppercase ISO 3166-1 alpha-2) and `subdivision` (ISO 3166-2). They combine with each other and with `query`. A source is located by its location default, derived like the administrator `country` filter; a source without one never matches `country` or `subdivision`. A `subdivision` outside the given `country`, an unknown code or type, or a repeated `country`/`subdivision` returns `400 BAD_QUERY_PARAMETER_VALUE` with that parameter as `source.field`.
+- **Ordering and paging:** unchanged. Browsing stays alphabetical, text matches keep their ranking, and anonymous responses keep `s-maxage=300`. A `searchAfter` is bound to the filters as well as to `query` and `size`; one used with other filters returns `400`. Continuations of unfiltered searches issued before this change stay valid.
+- **Additive:** `PublicListingSourceData` has a required `type` and optional `country` and `subdivision`, where the source is located. Like other absent values they are omitted, not `null`, when the source has no location default or the fact is unknown. This applies to `GET /v1/listing-sources`, `GET /v1/listing-sources/by-slug/{listingSourceSlugId}` and the `listingSources` of saved search filters.
+- **MCP:** `searchPublicListingSources` accepts `type` (array), `country` and `subdivision`, and `searchPublicListingSources`, `getPublicListingSourceBySlug` and the saved-search tools return the new fields. [`mcp-tools.json`](mcp-tools.json) is updated; no tool was renamed or removed.
+
 ## 2026-11-29 — Admin ListingSource and ProductListing overviews (#3181)
 
 - **New endpoint:** `GET /v1/admin/listing-sources/overview` (`getAdminListingSourceOverview`, tag `Administration`) returns `sources`, which is **live and exact**: the total, by type, by country (with `withoutCountry`) and by platform technology (with `withoutPlatformTechnology`). It also returns `listingStatistics`, which comes from a **stored calculation, exact as of its `asOf`**, recalculated about every six hours. That calculation gives, overall and by source type:

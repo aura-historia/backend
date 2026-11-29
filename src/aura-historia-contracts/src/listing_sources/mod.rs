@@ -2,12 +2,17 @@
 pub mod cursor;
 pub mod location_default;
 
-use listing_source_core::{ListingSourceId, ListingSourceSlugId};
+use geo::{
+    InvalidCountryCode, InvalidSubdivisionCode, SubdivisionCode, country_from_code,
+    reference::ReferenceRelease,
+};
+use listing_source_core::{ListingSourceId, ListingSourceSlugId, ListingSourceType};
 use listing_source_service::use_cases::queries::{
     get_public_listing_source_by_slug::GetPublicListingSourceBySlugRequest,
     public_listing_source::PublicListingSourceSummary,
     search_public_listing_sources::{
-        DEFAULT_PUBLIC_LISTING_SOURCE_SEARCH_PAGE_SIZE, PublicListingSourceSearchQuery,
+        DEFAULT_PUBLIC_LISTING_SOURCE_SEARCH_PAGE_SIZE, PublicListingSourceSearchFilter,
+        PublicListingSourceSearchFilterError, PublicListingSourceSearchQuery,
         PublicListingSourceSearchQueryError, SearchPublicListingSourcesRequest,
         SearchPublicListingSourcesRequestError, SearchPublicListingSourcesResult,
     },
@@ -23,10 +28,20 @@ pub struct SearchPublicListingSourcesData {
     /// Optional source-name text; omission or whitespace browses, insufficient text returns no matches.
     #[serde(default)]
     pub query: Option<String>,
-    /// Number of providers per page, from 1 to 50 (default 21); continuations are bound to the query and page size.
+    /// Only providers of these types; omitted or empty includes every type.
+    #[serde(default, rename = "type")]
+    pub types: Vec<ListingSourceTypeData>,
+    /// Only providers located in this country, an uppercase ISO 3166-1 alpha-2 code such as `DE`. A provider is located by its location default; providers without one never match.
+    #[serde(default)]
+    #[schemars(regex(pattern = r"^[A-Z]{2}$"))]
+    pub country: Option<String>,
+    /// Only providers located in this subdivision, an ISO 3166-2 code such as `DE-BY`. It must belong to `country` when both are given.
+    #[serde(default)]
+    pub subdivision: Option<String>,
+    /// Number of providers per page, from 1 to 50 (default 21); continuations are bound to the query, filters and page size.
     #[serde(default = "default_size")]
     pub size: u8,
-    /// Continuation from the previous page: pass back exactly as returned, with the same `query` and `size`.
+    /// Continuation from the previous page: pass back exactly as returned, with the same `query`, filters and `size`.
     #[serde(default)]
     pub search_after: Option<String>,
 }
@@ -35,10 +50,52 @@ fn default_size() -> u8 {
     DEFAULT_PUBLIC_LISTING_SOURCE_SEARCH_PAGE_SIZE
 }
 
+/// The primary sales model of a provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ListingSourceTypeData {
+    /// Sells its operator's own or consigned inventory at fixed prices.
+    Dealer,
+    /// Sells its operator's own or consigned inventory by auction.
+    AuctionHouse,
+    /// Hosts other sellers who sell at fixed prices.
+    Marketplace,
+    /// Hosts other sellers who sell by auction.
+    AuctionPlatform,
+}
+
+impl From<ListingSourceType> for ListingSourceTypeData {
+    fn from(value: ListingSourceType) -> Self {
+        match value {
+            ListingSourceType::Dealer => Self::Dealer,
+            ListingSourceType::AuctionHouse => Self::AuctionHouse,
+            ListingSourceType::Marketplace => Self::Marketplace,
+            ListingSourceType::AuctionPlatform => Self::AuctionPlatform,
+        }
+    }
+}
+
+impl From<ListingSourceTypeData> for ListingSourceType {
+    fn from(value: ListingSourceTypeData) -> Self {
+        match value {
+            ListingSourceTypeData::Dealer => Self::Dealer,
+            ListingSourceTypeData::AuctionHouse => Self::AuctionHouse,
+            ListingSourceTypeData::Marketplace => Self::Marketplace,
+            ListingSourceTypeData::AuctionPlatform => Self::AuctionPlatform,
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SourceSearchInputError {
     #[error("Query parameter is invalid.")]
     Query(#[source] PublicListingSourceSearchQueryError),
+    #[error("Country must be an uppercase ISO 3166-1 alpha-2 code.")]
+    Country(#[source] InvalidCountryCode),
+    #[error("Subdivision must be an ISO 3166-2 code.")]
+    Subdivision(#[source] InvalidSubdivisionCode),
+    #[error("Subdivision must belong to the requested country.")]
+    Filter(#[source] PublicListingSourceSearchFilterError),
     #[error(transparent)]
     Cursor(#[from] cursor::SourceCursorError),
     #[error("Search continuation is invalid for this request.")]
@@ -51,6 +108,8 @@ impl SourceSearchInputError {
     pub fn field(&self) -> &'static str {
         match self {
             Self::Query(_) => "query",
+            Self::Country(_) => "country",
+            Self::Subdivision(_) | Self::Filter(_) => "subdivision",
             Self::Size(_) => "size",
             Self::Cursor(_) | Self::Continuation(_) => "searchAfter",
         }
@@ -62,12 +121,30 @@ impl TryFrom<SearchPublicListingSourcesData> for SearchPublicListingSourcesReque
     fn try_from(data: SearchPublicListingSourcesData) -> Result<Self, Self::Error> {
         let query = PublicListingSourceSearchQuery::new(data.query)
             .map_err(SourceSearchInputError::Query)?;
+        let country = data
+            .country
+            .as_deref()
+            .map(|code| country_from_code(code, ReferenceRelease::CURRENT))
+            .transpose()
+            .map_err(SourceSearchInputError::Country)?;
+        let subdivision = data
+            .subdivision
+            .as_deref()
+            .map(SubdivisionCode::new)
+            .transpose()
+            .map_err(SourceSearchInputError::Subdivision)?;
+        let filter = PublicListingSourceSearchFilter::new(
+            data.types.into_iter().map(Into::into),
+            country,
+            subdivision,
+        )
+        .map_err(SourceSearchInputError::Filter)?;
         let continuation = data
             .search_after
             .as_deref()
             .map(cursor::parse_continuation)
             .transpose()?;
-        Self::new(query, data.size, continuation).map_err(|source| match source {
+        Self::new(query, filter, data.size, continuation).map_err(|source| match source {
             source @ SearchPublicListingSourcesRequestError::PageSizeOutOfRange { .. } => {
                 SourceSearchInputError::Size(source)
             }
@@ -99,6 +176,14 @@ pub struct PublicListingSourceData {
     listing_source_id: ListingSourceId,
     listing_source_slug_id: String,
     name: String,
+    #[serde(rename = "type")]
+    listing_source_type: ListingSourceTypeData,
+    /// Uppercase ISO 3166-1 alpha-2 country where the provider is located, from its location default; omitted without one or when its country is unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    country: Option<&'static str>,
+    /// ISO 3166-2 subdivision where the provider is located, from its location default; omitted without one or when its subdivision is unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subdivision: Option<&'static str>,
     operator: PublicListingSourceOperatorData,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "crate::wire::schema::optional_source_url")]
@@ -121,6 +206,9 @@ impl From<PublicListingSourceSummary> for PublicListingSourceData {
             listing_source_id: value.listing_source_id,
             listing_source_slug_id: value.listing_source_slug_id.to_string(),
             name: value.name.to_string(),
+            listing_source_type: value.listing_source_type.into(),
+            country: value.country.map(|country| country.alpha2()),
+            subdivision: value.subdivision.map(SubdivisionCode::as_str),
             operator: PublicListingSourceOperatorData::new(
                 &value.operator.name,
                 value.operator.partner,

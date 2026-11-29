@@ -152,6 +152,9 @@ mod tests {
             listing_source_slug_id: ListingSourceSlugId::raw(format!("source-{}", id.as_uuid()))
                 .unwrap(),
             name: ListingSourceName::try_from("Source").unwrap(),
+            listing_source_type: listing_source_core::ListingSourceType::Dealer,
+            country: None,
+            subdivision: None,
             operator: PublicListingSourceOperatorSummary {
                 name: "Operator".try_into().unwrap(),
                 partner: false,
