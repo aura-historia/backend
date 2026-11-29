@@ -493,3 +493,19 @@ Enrichment 2026-11-15 (`2026-11-15-us-enrich-<shard>`): the 63 dealers above wer
 
 
 Run `2026-11-16-us-antiquehaus`: added Antique Haus (theantiquehaus.com, Shopify) on the user's request with logo and a US/Canada delivery profile. No postal address, phone or legal entity is published, so no location was recorded and US home is inferred from shipping scope, USD and CST live sales. Ingestion empty, spend $0.
+
+## Parallel run 2026-11-28 (orchestrated; owner write-up: [owner-review-2026-11-28-us](../../owner-review-2026-11-28-us/README.md))
+
+Run ids `2026-11-28-us-par-<shard>` (`q-us-N` new leads, `rc-us-N` re-checks) plus `2026-11-28-us-policy-b-auction-recheck` (19 auction-excluded dealers re-opened as DEFERRED under Policy B) and `2026-11-28-us-owner-removal`. Shard ledgers were merged by one writer; every new source has empty ingestion and the full live read-back (`verify.py`, FULL, 2026-11-29) passed.
+
+- Counts: ADDED 367 → **489** (246 new, 124 removed after a policy audit of all live dealers), DEFERRED 202 → 288, EXCLUDED 50 → 830. Estimated ceiling about 700–1,450 qualifying dealers (coverage 20–35%); discovery was stopped before the ceiling, not because of it.
+- The earlier US runs admitted dealers by "art and antiques relevance". Audited against today's policy, 163 of 367 failed (new-goods mixes about 90, contemporary art about 40, post-war art 10, outside scope 13, other 10); 124 clear cases were removed, the rest are owner questions.
+
+Lessons for the next US run:
+- **Frames beat searches.** Trade-association and fair lists (NAADAA, ADA, AADLA, Winter Show, NHADA, MADA, MapRecord) are already mostly in the ledger (coverage 75–100%); rare-book (ILAB, Ephemera Society, PADA), coin, militaria/relic, tribal/Asian and regional-trail frames are mostly new. Harvest agents often list marketplaces and wholesale gem/bullion sellers: triage before qualifying.
+- **Yield per 28-lead chunk is 3–11 added.** Most rejections are `NO_INSPECTABLE_STOCK` (brochure sites, PDF-only catalogues, photo galleries), `NEW_GOODS_MIX` (dedicated reproduction, custom, artisan, gift or upcycled sections hide inside antique shops), `OUTSIDE_SPECIALIST_ANTIQUES_SCOPE` (estate jewellery, coins/bullion, mid-century and 1970s–90s stock, modern books), `MARKETPLACE_ONLY_STOCK` (1stDibs, Ruby Lane, Biblio, eBay) and `NO_RECENT_STOCK_ACTIVITY` (static sites untouched for years).
+- **Measure cheaply:** Shopify `/products.json`, WooCommerce `/wp-json/wc/store/products`, Squarespace `?format=json` (also shows added dates and sold quantity), sitemap `lastmod`, HTTP `Last-Modified` and image timestamps date stock; store APIs include sold archives, so count only in-stock items. Wix/GoDaddy slideshows and Canva sites need a headless render.
+- **Edges throttle:** a shared Fastly service answered HTTP 429 to our IP for about 235 ILAB bookseller sites, GoDaddy blocked heavy sampling, Cloudflare challenged many shops. Never bypass; defer with a review date and retry later. Triage with 3 workers, bulk store-API paging at a low rate.
+- **API quirks:** the listing-source URL of a bare host is stored with a trailing slash, so write `https://host/` in the ledger row (otherwise onboarding stops with "Source presentation differs" after the Party and source exist; append a corrected REVIEWED row and rerun, it resumes from the journaled IDs). US subdivisions (`US-CA`) are accepted. GIF logos, white-on-transparent PNGs and inline SVGs are omitted rather than guessed.
+- **Operators:** a US business may be the separate LLC of a foreign Party already live (govirarebooks.com / libreriagovi.com) or share an owner with a live dealer (William Reese Company / James Cummins Bookseller): check `known.py name` and the live Party before creating a Party, and use the existing-operator flow for second storefronts.
+- **Safety:** crawl-enabled sources were never auto-removed; the data-deleting `purge.py` phases need an explicit instruction.

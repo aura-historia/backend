@@ -1,26 +1,26 @@
 {
-  "run": "2026-11-28-IT-full",
-  "verifiedAt": "2026-11-28T12:08:57.433190Z",
+  "run": "2026-11-29-IT-full",
+  "verifiedAt": "2026-11-29T06:57:38.718315Z",
   "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-11-28T12:08:57.433190Z",
-  "dealersCheckedThisRun": 391,
+  "fullVerifiedAt": "2026-11-29T06:57:38.718315Z",
+  "dealersCheckedThisRun": 473,
   "dealersReused": 0,
   "counts": {
-    "parties": 391,
-    "listingSources": 391,
-    "locations": 464,
-    "logos": 323,
-    "identifiedPlatforms": 308,
-    "deliveryProfiles": 192,
-    "emptyIngestionMethods": 391,
+    "parties": 471,
+    "listingSources": 473,
+    "locations": 558,
+    "logos": 378,
+    "identifiedPlatforms": 373,
+    "deliveryProfiles": 229,
+    "emptyIngestionMethods": 473,
     "ingestionConfigured": 0,
-    "excluded": 323,
-    "deferred": 164
+    "excluded": 600,
+    "deferred": 136
   },
   "environmentCounts": {
-    "parties": 5176,
-    "listingSources": 5224
+    "parties": 5924,
+    "listingSources": 5982
   },
   "paidDataSpendUsd": 1.12,
   "checks": [
@@ -41,7 +41,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.088854Z",
+      "verifiedAt": "2026-11-29T06:56:58.132333Z",
       "observationDigest": "8f567b602248f8eff04c071694809e348df9cffddb662422bc92c32b6ddfb4db"
     },
     {
@@ -54,7 +54,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.001666Z",
+      "verifiedAt": "2026-11-29T06:56:58.052290Z",
       "observationDigest": "83100d1ff5c47a1153fe8e178736fba9008e2e05a85bfd177124bbaa946919cc"
     },
     {
@@ -67,7 +67,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.052171Z",
+      "verifiedAt": "2026-11-29T06:56:58.088406Z",
       "observationDigest": "a3baa5341a9ec3ca354e43a4d229ca91eec0bc550ce3b6924ddc8a2b9df02bc4"
     },
     {
@@ -80,7 +80,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.270479Z",
+      "verifiedAt": "2026-11-29T06:56:58.297542Z",
       "observationDigest": "204dc8f0cf4a8cf70373d9a71e7ca81a1dc997e282833f38094609d5ec7a3c66"
     },
     {
@@ -93,8 +93,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.310597Z",
+      "verifiedAt": "2026-11-29T06:56:58.332328Z",
       "observationDigest": "8bfa9bf03e37652f379ae048e16d8c038d4f9b7fe8a3dcb07b9b22a3c73da898"
+    },
+    {
+      "domain": "gn-artgallery.com",
+      "listingSourceId": "ls_01m8h4f1ade92byg96xbhxyfrq",
+      "partyId": "pty_01m8h4f1ace178jpt2y9x2bhyn",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:56:58.375975Z",
+      "observationDigest": "45a0522b0e3cb4af1aa38aab340eab8f1af5b899e6272fc3155d7a130d9c3a8e"
     },
     {
       "domain": "arrediantiquariato.it",
@@ -106,7 +119,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.405703Z",
+      "verifiedAt": "2026-11-29T06:56:58.645197Z",
       "observationDigest": "9422628bef970c680a43a1542164ce87ca65000147bca34b63a8998be7d6e921"
     },
     {
@@ -119,8 +132,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.559700Z",
+      "verifiedAt": "2026-11-29T06:56:58.688803Z",
       "observationDigest": "8a4b80c498ec13caeaff8196d33e2c928f808d0ad39d4ca981ca16e981a4a9c1"
+    },
+    {
+      "domain": "robertoloriaantiquariato.it",
+      "listingSourceId": "ls_01m8h4retjey59e0e1gv6d7xny",
+      "partyId": "pty_01m8h4retheb6s593qkjbft495",
+      "locations": 1,
+      "logo": true,
+      "platform": "FLAZIO",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:56:58.652316Z",
+      "observationDigest": "c1066b3d97f95d9dbba9b3a860119777772f15853ab6ea0865330c852e58bc7f"
     },
     {
       "domain": "ghilli.it",
@@ -132,7 +158,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.526538Z",
+      "verifiedAt": "2026-11-29T06:56:58.843891Z",
       "observationDigest": "bcff46bebda114b4aaa9fe67ef1add514438e5f16ae24432df74f64924eac822"
     },
     {
@@ -145,7 +171,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.702252Z",
+      "verifiedAt": "2026-11-29T06:56:58.920533Z",
       "observationDigest": "eb6e3d14bdce873af74ed8e4f262de93823b3fc4aef533e8327118775561da3a"
     },
     {
@@ -158,7 +184,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.734329Z",
+      "verifiedAt": "2026-11-29T06:56:58.878391Z",
       "observationDigest": "12700e9db1a9c9a3b4183278943b05ffac0a5781b781d3f52adc68eaf99514e1"
     },
     {
@@ -171,7 +197,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.815914Z",
+      "verifiedAt": "2026-11-29T06:56:59.119757Z",
       "observationDigest": "4bcada5e3f386cdbded02e92f1b58b3dad8c28019d21bef651fae6e4ef1755fe"
     },
     {
@@ -184,7 +210,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.920518Z",
+      "verifiedAt": "2026-11-29T06:56:59.122726Z",
       "observationDigest": "fe01ce52e899d90612e22cc760b71099ca50528fc4340ae258ca3dbf58018bfe"
     },
     {
@@ -197,7 +223,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:22.954009Z",
+      "verifiedAt": "2026-11-29T06:56:59.154266Z",
       "observationDigest": "3d81caed9e9a3b661964954a60271a218e45e19c87557c09bb4f7d3720b0f2c4"
     },
     {
@@ -210,7 +236,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:23.097911Z",
+      "verifiedAt": "2026-11-29T06:56:59.382386Z",
       "observationDigest": "60c8b4718eb817c920dbe3d40e44393f3b1916a1bf8152839b6cf69839f3f231"
     },
     {
@@ -223,7 +249,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:23.183937Z",
+      "verifiedAt": "2026-11-29T06:56:59.385733Z",
       "observationDigest": "def4db5b3a8911c9e7fd4a738c949749b68b24860566898e4bfbb5d300c1757c"
     },
     {
@@ -236,7 +262,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:23.275937Z",
+      "verifiedAt": "2026-11-29T06:56:59.469816Z",
       "observationDigest": "bbcb508e8f252d9bce9f7d69b26f56fef483001552b03cf8158d8092c91e319c"
     },
     {
@@ -249,7 +275,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:23.325285Z",
+      "verifiedAt": "2026-11-29T06:56:59.631006Z",
       "observationDigest": "d8315ac4ef235ba4f7a4786a15a23aadd2e7a4df5c01fe5ed8100ffc75f85da5"
     },
     {
@@ -262,7 +288,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:23.472391Z",
+      "verifiedAt": "2026-11-29T06:56:59.694398Z",
       "observationDigest": "ede9eafbb6835ba77f1c274b3539e2ea9ef2f340dfc5336f797e7472ff1d36ce"
     },
     {
@@ -275,7 +301,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:23.559637Z",
+      "verifiedAt": "2026-11-29T06:56:59.748285Z",
       "observationDigest": "c9cee28d6fac5d8cb3655601826bbdc0d89a5221a3c2688f30c04df238493dad"
     },
     {
@@ -288,7 +314,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:23.611449Z",
+      "verifiedAt": "2026-11-29T06:56:59.874484Z",
       "observationDigest": "91db3d5f6a94232a451065d033c300e51da16319fa40b27bc9718bde372f5e48"
     },
     {
@@ -301,7 +327,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:23.672009Z",
+      "verifiedAt": "2026-11-29T06:56:59.851007Z",
       "observationDigest": "7a4f91d9c5166be1d8e3da0a2e4a55e67748b99383b28552ad92a2f5a77566e9"
     },
     {
@@ -314,7 +340,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:23.810000Z",
+      "verifiedAt": "2026-11-29T06:56:59.957741Z",
       "observationDigest": "51c8412477c8d6a97514de7db694649dae24486cc1b678b49b30928a3aa85a3d"
     },
     {
@@ -327,7 +353,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:23.939607Z",
+      "verifiedAt": "2026-11-29T06:57:00.128366Z",
       "observationDigest": "f9e5a4dcde3074228921f5b9a917ac76c85126581207a836865fce7af7ccbf7b"
     },
     {
@@ -340,7 +366,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:23.891822Z",
+      "verifiedAt": "2026-11-29T06:57:00.086547Z",
       "observationDigest": "92bdff085924f4dd8a37d2ae41e0e910480cc6bf18812f845399f0fd31d4f555"
     },
     {
@@ -353,7 +379,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:24.046243Z",
+      "verifiedAt": "2026-11-29T06:57:00.147131Z",
       "observationDigest": "d83c03b331fd6ec7506334479c736c5182c5c558ff1cec5e46dc777faa4ceaf8"
     },
     {
@@ -366,7 +392,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:24.174031Z",
+      "verifiedAt": "2026-11-29T06:57:00.331708Z",
       "observationDigest": "c105b43282a8cb160baa9d5abab27da4aab943b55e94092ec210a28501ceebea"
     },
     {
@@ -379,7 +405,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:24.156623Z",
+      "verifiedAt": "2026-11-29T06:57:00.348069Z",
       "observationDigest": "000636f55d3d6a5f4691ce9e41106b882b199a7b06e54e5edac4aa568df01be4"
     },
     {
@@ -392,7 +418,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:24.293942Z",
+      "verifiedAt": "2026-11-29T06:57:00.363446Z",
       "observationDigest": "adb9054b26a3277005cb5515a141c9b46ec1519501757baa64a60f20cc975eb7"
     },
     {
@@ -405,7 +431,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:24.340870Z",
+      "verifiedAt": "2026-11-29T06:57:00.522829Z",
       "observationDigest": "08416d8a97f5de5311777b628f8c701304eef9e92e4b99e1c8ba5ae8c28ac5f0"
     },
     {
@@ -418,7 +444,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:24.444317Z",
+      "verifiedAt": "2026-11-29T06:57:00.633526Z",
       "observationDigest": "38f67e1b7d9c4d9d07c56f7b45ab53a103a0ea1797d2743efa1aaef4c09271da"
     },
     {
@@ -431,7 +457,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:24.575370Z",
+      "verifiedAt": "2026-11-29T06:57:00.637510Z",
       "observationDigest": "cfef5492f8981f2458cbfa4cd2248c80153c1002ed3841a6d0c6f4a43c4679c6"
     },
     {
@@ -444,7 +470,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:24.623717Z",
+      "verifiedAt": "2026-11-29T06:57:00.784820Z",
       "observationDigest": "8be1ff8f8698b618350aadfab0fea94971fae6830c362901d20c8a32e1ad631f"
     },
     {
@@ -457,7 +483,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:24.714494Z",
+      "verifiedAt": "2026-11-29T06:57:00.897129Z",
       "observationDigest": "6ca7dad805ad35298d613362c33c774c588d434a03f111593c55113393c398f3"
     },
     {
@@ -470,7 +496,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:24.818651Z",
+      "verifiedAt": "2026-11-29T06:57:00.844210Z",
       "observationDigest": "a60189b8c1e91869ee511233f1e78311e69a1b7e7a46094a9f11dd3d04dec0be"
     },
     {
@@ -483,7 +509,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:24.925873Z",
+      "verifiedAt": "2026-11-29T06:57:01.044640Z",
       "observationDigest": "e4a80900bdd03bebd950e542c58d0a57a84773414bef286c21c9ac197a78dc58"
     },
     {
@@ -496,7 +522,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:24.972113Z",
+      "verifiedAt": "2026-11-29T06:57:01.056620Z",
       "observationDigest": "c183ea1b0d1739c1afcdfc04f1c28ed498181f4792dae06f95b37e1a4390af24"
     },
     {
@@ -509,7 +535,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:25.096689Z",
+      "verifiedAt": "2026-11-29T06:57:01.148990Z",
       "observationDigest": "002cb50a6d0f8c9945551159d8b8d6052abd1724c4fc12ab13317204807c5182"
     },
     {
@@ -522,7 +548,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:25.220147Z",
+      "verifiedAt": "2026-11-29T06:57:01.292955Z",
       "observationDigest": "514768e862fe715b56e008832652b7549f780b59566287415e3c2a1ad80782f7"
     },
     {
@@ -535,7 +561,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:25.273101Z",
+      "verifiedAt": "2026-11-29T06:57:01.309363Z",
       "observationDigest": "6277477029f7fde834d63aceb9c6ff938459e2fbeec09b8035d32be17fb14de5"
     },
     {
@@ -548,7 +574,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:25.438847Z",
+      "verifiedAt": "2026-11-29T06:57:01.431925Z",
       "observationDigest": "40ce27a4f56e1968a56c0c632a23eb754acc7293c43ce1deeb3a9865f48ef141"
     },
     {
@@ -561,7 +587,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:25.446697Z",
+      "verifiedAt": "2026-11-29T06:57:01.487158Z",
       "observationDigest": "73395e08c8789b509ca3c1ba9d436593638a7638b6d8116e5c11a0dcc921f28a"
     },
     {
@@ -574,7 +600,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:25.584957Z",
+      "verifiedAt": "2026-11-29T06:57:01.586988Z",
       "observationDigest": "6d6c15b99f14a6229c6b1ef07c6c2ff7d9749e66fce02a7ce39bd79c54945b1d"
     },
     {
@@ -587,7 +613,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:25.677793Z",
+      "verifiedAt": "2026-11-29T06:57:01.647722Z",
       "observationDigest": "ef13a6522533793469e2b4379caacb7f5e68b43621503dbf15830c81b01e6156"
     },
     {
@@ -600,7 +626,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:25.731432Z",
+      "verifiedAt": "2026-11-29T06:57:01.732972Z",
       "observationDigest": "5b30e128b6ab1046047f5f75dc63a538888786bade6297fb75a8ef1dba223f4a"
     },
     {
@@ -613,7 +639,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:25.821927Z",
+      "verifiedAt": "2026-11-29T06:57:01.779536Z",
       "observationDigest": "9f6da6a9ba567f8a03f37b998a286e950f004ec2b1435284af0095cc2275b6d0"
     },
     {
@@ -626,7 +652,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.002531Z",
+      "verifiedAt": "2026-11-29T06:57:01.901805Z",
       "observationDigest": "8b8f4e2d56d51cfdbdd80a4cff368774d1d9f7d9044783b0fc41dc44df03f551"
     },
     {
@@ -639,7 +665,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.005821Z",
+      "verifiedAt": "2026-11-29T06:57:01.956146Z",
       "observationDigest": "558dbb5f8309aa8f2fc23e33a7cde7388c2accb9164a6e1431bdc07063958299"
     },
     {
@@ -652,7 +678,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.043839Z",
+      "verifiedAt": "2026-11-29T06:57:01.974351Z",
       "observationDigest": "8961d835f343b475622418ebcb3716bd59cd28f5fb33f105e178e8b96ec6c536"
     },
     {
@@ -665,8 +691,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.281811Z",
+      "verifiedAt": "2026-11-29T06:57:02.165122Z",
       "observationDigest": "598218d4483cb78b6d26d9a3be2e4538ea3daf4ba9529173b9309dc04b7b86be"
+    },
+    {
+      "domain": "antichitacosta.it",
+      "listingSourceId": "ls_01m8h3bav9ewntfhvfny9azcbv",
+      "partyId": "pty_01m8h3bav8e64r0qvss7108q4r",
+      "locations": 2,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:02.211874Z",
+      "observationDigest": "5d6353a4737b1f526b6590e4a57ad89adf5522d263176ac8fd3f9cae88abda76"
     },
     {
       "domain": "studiobenacense.it",
@@ -678,7 +717,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.235878Z",
+      "verifiedAt": "2026-11-29T06:57:02.190790Z",
       "observationDigest": "664d36338805852e1a4440510264b31f7e4f25627de0c2d21e92d8bb517b03ae"
     },
     {
@@ -691,7 +730,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.324350Z",
+      "verifiedAt": "2026-11-29T06:57:02.384603Z",
       "observationDigest": "c3738da07cda43830c1972438f612d133e1cea0116a1bc331c2176eb1e3bbe5b"
     },
     {
@@ -704,7 +743,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.471151Z",
+      "verifiedAt": "2026-11-29T06:57:02.381209Z",
       "observationDigest": "4cc46d60265c64db8d730da514c888469dc8e404db48a5fca3e9bf6fa74b2519"
     },
     {
@@ -717,7 +756,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.561496Z",
+      "verifiedAt": "2026-11-29T06:57:02.437559Z",
       "observationDigest": "12632a0a9593135dad6e622ccb91ca9a8ae56f29d3d0ecf9dbf2e65e52a1b215"
     },
     {
@@ -730,7 +769,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.593244Z",
+      "verifiedAt": "2026-11-29T06:57:02.627337Z",
       "observationDigest": "24fa4eced2cca87c450d80073fe01f0bfb7dd3fcfb1e3a28d1bbc88781745791"
     },
     {
@@ -743,7 +782,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.748653Z",
+      "verifiedAt": "2026-11-29T06:57:02.631734Z",
       "observationDigest": "e52cb5d2426fbc6c3c52aab1d3cabaeac19837440fae951e820c1a94064b682f"
     },
     {
@@ -756,7 +795,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.837317Z",
+      "verifiedAt": "2026-11-29T06:57:02.676691Z",
       "observationDigest": "52c196ff958babd9edca55be95e85fa9b1bcb4aa679b5d4e14c538f0bc8eff7f"
     },
     {
@@ -769,7 +808,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.837853Z",
+      "verifiedAt": "2026-11-29T06:57:02.815868Z",
       "observationDigest": "507d836d8376bb4c48097b291f64d90f694bbf18257bc45454d5e26126cd2ab3"
     },
     {
@@ -782,7 +821,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:26.923359Z",
+      "verifiedAt": "2026-11-29T06:57:02.795415Z",
       "observationDigest": "854558385f0ab0ebbd7a1a21ea3845794b5a3f64b616f978c8cd9c27f1ee399f"
     },
     {
@@ -795,7 +834,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:27.065492Z",
+      "verifiedAt": "2026-11-29T06:57:02.885638Z",
       "observationDigest": "f576680de0776243b694dc43db509f1f0728453a0cd1f0e21d4ea8e8104a4dac"
     },
     {
@@ -808,7 +847,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:27.103932Z",
+      "verifiedAt": "2026-11-29T06:57:03.262236Z",
       "observationDigest": "5d1b9c0c00240ed918bfa280859d2eb821a222ac50a6c69486f8d45bb9de852e"
     },
     {
@@ -821,7 +860,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:27.204601Z",
+      "verifiedAt": "2026-11-29T06:57:03.089504Z",
       "observationDigest": "6b020893965ab33bf7288428349ccae0613832a4a5afda6865c2d8092d9796a0"
     },
     {
@@ -834,7 +873,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:27.349426Z",
+      "verifiedAt": "2026-11-29T06:57:03.142982Z",
       "observationDigest": "fa915552919da26f305343adadac9f7978f8b1fc0cb8ca2a75353a29e3ad3e37"
     },
     {
@@ -847,7 +886,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:27.342138Z",
+      "verifiedAt": "2026-11-29T06:57:03.296959Z",
       "observationDigest": "fdab36a18fc6d42434566fb731d498388458185f5f9ea76c5991dbe97692dcce"
     },
     {
@@ -860,7 +899,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:27.432526Z",
+      "verifiedAt": "2026-11-29T06:57:03.336966Z",
       "observationDigest": "1a2f87eb7ac0da5ccd9f8c28939d10663cc491f4806e34be01ca617b9056321f"
     },
     {
@@ -873,7 +912,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:27.595023Z",
+      "verifiedAt": "2026-11-29T06:57:03.540993Z",
       "observationDigest": "cf74f3d4a4355ea15749ddfc4f9d5e56242c451c50e1218fbf24a3d97937e65f"
     },
     {
@@ -886,7 +925,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:27.598681Z",
+      "verifiedAt": "2026-11-29T06:57:03.634055Z",
       "observationDigest": "b85c012634434d8962d80e2f8ad9947cb625077b5b811f296fabfd078089c8a7"
     },
     {
@@ -899,7 +938,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:27.705658Z",
+      "verifiedAt": "2026-11-29T06:57:03.669845Z",
       "observationDigest": "3d34e28bf2c9efb0228c0f9e449949ac752052b3ad9d5764fff1baaf2a680be4"
     },
     {
@@ -912,7 +951,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:27.888213Z",
+      "verifiedAt": "2026-11-29T06:57:03.869511Z",
       "observationDigest": "9a597a8d36fc2cb9ede992c2efee6dbf97b5f8c4fd26420f15da93f9cef96981"
     },
     {
@@ -925,7 +964,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:27.890376Z",
+      "verifiedAt": "2026-11-29T06:57:03.916568Z",
       "observationDigest": "21b501da3608e9a8a12aa3efee63f6b7d17a07714901f1cf17834568acbf3afc"
     },
     {
@@ -938,7 +977,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:27.966995Z",
+      "verifiedAt": "2026-11-29T06:57:03.888410Z",
       "observationDigest": "95449727653d4a75e09464e0e1b65641225314d99349adc2a5298fbbf6c10629"
     },
     {
@@ -951,7 +990,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:28.266816Z",
+      "verifiedAt": "2026-11-29T06:57:04.099738Z",
       "observationDigest": "94eca16ef6f14e8a5b529898b220380abe53d470db6fc2dda07399dfd0d4d1f8"
     },
     {
@@ -964,7 +1003,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:28.276866Z",
+      "verifiedAt": "2026-11-29T06:57:04.112518Z",
       "observationDigest": "b3b26ef9685d34b010eb700548736554dbf7a9ccfd0a80bce34608cea204255a"
     },
     {
@@ -977,7 +1016,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:28.360469Z",
+      "verifiedAt": "2026-11-29T06:57:04.141859Z",
       "observationDigest": "30763997b00472205517e5b4fc0724c81a9b09d70278a1b7b8eb6efbcacce29b"
     },
     {
@@ -990,7 +1029,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:28.521884Z",
+      "verifiedAt": "2026-11-29T06:57:04.374574Z",
       "observationDigest": "ef71d84af24dba4359064db151717a4bc0de2d317cae68aef29e0797202e766b"
     },
     {
@@ -1003,7 +1042,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:28.531604Z",
+      "verifiedAt": "2026-11-29T06:57:04.397389Z",
       "observationDigest": "049d2ec10a702d1581a8633cae973f3e6d7a6973f48a19ada18ea44ca6493869"
     },
     {
@@ -1016,7 +1055,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:28.615667Z",
+      "verifiedAt": "2026-11-29T06:57:04.442343Z",
       "observationDigest": "8704e765d7021ff2082d879da52a505fdab7f96d5a6df90c406f7e5d7faf3beb"
     },
     {
@@ -1029,7 +1068,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:28.887912Z",
+      "verifiedAt": "2026-11-29T06:57:04.730977Z",
       "observationDigest": "db6201b6e0b23fe31164eb8d6b73ec8e6ffdd8a5aadfa97490567a8b920b9274"
     },
     {
@@ -1042,7 +1081,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:28.770868Z",
+      "verifiedAt": "2026-11-29T06:57:04.621144Z",
       "observationDigest": "7f74b0ac5a6c27934c0391183e12948025ca16d0e41eae456717ab17d1172d59"
     },
     {
@@ -1055,7 +1094,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:28.857431Z",
+      "verifiedAt": "2026-11-29T06:57:04.665728Z",
       "observationDigest": "c4f539a10ae827c4765e45ab832bfd6e9babb03d4c0a301d8a985b8f55902e9a"
     },
     {
@@ -1068,8 +1107,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:29.050613Z",
+      "verifiedAt": "2026-11-29T06:57:04.908160Z",
       "observationDigest": "3ad98a918ecd6dc1164e6fbdf92358ffb3ae8dab9fc1002b0d6fbf1baf9be06a"
+    },
+    {
+      "domain": "libreriacesaretti.com",
+      "listingSourceId": "ls_01m8h4sy93efzbvgakn45w5jtd",
+      "partyId": "pty_01m8h4sy92ew7sxj0qkstxs3aa",
+      "locations": 1,
+      "logo": false,
+      "platform": "DUDA",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:04.904526Z",
+      "observationDigest": "83578893d55c08e2870d5427d4044f2d03e4fa359ff3463de98b510d3ea90673"
     },
     {
       "domain": "libreriaantiquariapiemontese.it",
@@ -1081,7 +1133,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:29.144522Z",
+      "verifiedAt": "2026-11-29T06:57:05.022001Z",
       "observationDigest": "ef047cf123bf477c8b3d82783d2ee22d7463293b8bfafca1d11e7d4ff6e241ca"
     },
     {
@@ -1094,7 +1146,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:29.148292Z",
+      "verifiedAt": "2026-11-29T06:57:05.163253Z",
       "observationDigest": "f47bc469f76288a42cf7ea01c5a67be1ea94bd15d073540abed8f0f99ac6d672"
     },
     {
@@ -1107,7 +1159,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:29.327255Z",
+      "verifiedAt": "2026-11-29T06:57:05.160273Z",
       "observationDigest": "f673814102d38316e7ce8dc9c20df36acb0ccc68aec4c4c5b28749d0d4207775"
     },
     {
@@ -1120,7 +1172,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:29.410054Z",
+      "verifiedAt": "2026-11-29T06:57:05.249562Z",
       "observationDigest": "6f11460e66dfee1a846cd9e68617ea325549499916470ec8eda2d9e1828f1928"
     },
     {
@@ -1133,7 +1185,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:29.385633Z",
+      "verifiedAt": "2026-11-29T06:57:05.359773Z",
       "observationDigest": "991c922908f2f2babea0e420c9b0f76c570a7a75b73d820f48f863334b2d3873"
     },
     {
@@ -1146,7 +1198,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:29.662097Z",
+      "verifiedAt": "2026-11-29T06:57:05.449890Z",
       "observationDigest": "f3ede819db4a714f96b4dcc0d215016b8dafd4cf0ca1d6fa1b3cab14d303f40b"
     },
     {
@@ -1159,7 +1211,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:29.691380Z",
+      "verifiedAt": "2026-11-29T06:57:05.498078Z",
       "observationDigest": "c5753e3c50f94336b284a7d5559c4c0f6418fb55ed1f3d220012e8bffa7aa3e0"
     },
     {
@@ -1172,7 +1224,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:29.770858Z",
+      "verifiedAt": "2026-11-29T06:57:05.626348Z",
       "observationDigest": "abf28305595cee6a294ca351cbdcf51efd72b7918b14eb06d7e65e0246653066"
     },
     {
@@ -1185,7 +1237,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:30.001996Z",
+      "verifiedAt": "2026-11-29T06:57:05.670055Z",
       "observationDigest": "118d27a5f7f793a511c5be8335648bdd0e7deb2013d590f654b84cc767e9064e"
     },
     {
@@ -1198,7 +1250,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:30.057739Z",
+      "verifiedAt": "2026-11-29T06:57:05.722075Z",
       "observationDigest": "9f30a4901036f2b49a892839dc44f7d128c0288a549f4e594002076926a5d20e"
     },
     {
@@ -1211,7 +1263,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:30.132339Z",
+      "verifiedAt": "2026-11-29T06:57:05.853446Z",
       "observationDigest": "0f9aa1640e860b8728bf69d99e8be0ee3f070da56698bdf3625af835cd842ef6"
     },
     {
@@ -1224,7 +1276,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:30.335729Z",
+      "verifiedAt": "2026-11-29T06:57:05.912830Z",
       "observationDigest": "47bd0d97a36560082e38ac8882e37259935bd2848ddd28c502ae908808dde424"
     },
     {
@@ -1237,7 +1289,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:30.383161Z",
+      "verifiedAt": "2026-11-29T06:57:05.979407Z",
       "observationDigest": "738009e936ec247f134f116ca159b455b5e593a4d037221a671821fcfc417831"
     },
     {
@@ -1250,7 +1302,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:30.423035Z",
+      "verifiedAt": "2026-11-29T06:57:06.109542Z",
       "observationDigest": "0e80dd740d052479b6b27e0c3de8e6421ab526796b39fd18ab7f4c1136ba3669"
     },
     {
@@ -1263,7 +1315,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:30.595079Z",
+      "verifiedAt": "2026-11-29T06:57:06.117053Z",
       "observationDigest": "56625968e3dd04f15c773db97f401050997b5af91312d6911c7f9c4326752ae0"
     },
     {
@@ -1276,7 +1328,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:30.693010Z",
+      "verifiedAt": "2026-11-29T06:57:06.215786Z",
       "observationDigest": "9d00b4ad99a1af3f0a49551cd2cc871b7ed517a6123d2a263497564297deca54"
     },
     {
@@ -1289,7 +1341,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:30.718811Z",
+      "verifiedAt": "2026-11-29T06:57:06.420520Z",
       "observationDigest": "f5790a51eb6a22426576a0be12276e56b069f6eeb30092d8420cc9246b748915"
     },
     {
@@ -1302,7 +1354,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:30.878162Z",
+      "verifiedAt": "2026-11-29T06:57:06.405497Z",
       "observationDigest": "f76b35d63a5861181c8952b29af839162eea7cf33154c53202470a1d1454f125"
     },
     {
@@ -1315,7 +1367,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:30.989284Z",
+      "verifiedAt": "2026-11-29T06:57:06.756838Z",
       "observationDigest": "0e97cc90cd23964c95d98cdc1b906e0b8fe8fcf41e320b462f3175f36e5a1872"
     },
     {
@@ -1328,7 +1380,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:30.965786Z",
+      "verifiedAt": "2026-11-29T06:57:06.655186Z",
       "observationDigest": "def256b10478d5d37b7f62acd2fcace348ea30a21ab6d8413b9842596c772fdb"
     },
     {
@@ -1341,7 +1393,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:31.222743Z",
+      "verifiedAt": "2026-11-29T06:57:06.726729Z",
       "observationDigest": "2f737748c214327b272f99ececaa6ab9e75b92bb2375f33d8b97c72f4a7adaee"
     },
     {
@@ -1354,7 +1406,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:31.315647Z",
+      "verifiedAt": "2026-11-29T06:57:06.934741Z",
       "observationDigest": "a5cceb312ed03744877a6189394fa0341ee8951810b5b89ed4fe30c8ccaa4a2e"
     },
     {
@@ -1367,7 +1419,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:31.281972Z",
+      "verifiedAt": "2026-11-29T06:57:06.977343Z",
       "observationDigest": "862cb4a3365ea365861a656100487331c9aab8b8053b8d28fee22c9a1f0ed9b0"
     },
     {
@@ -1380,7 +1432,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:31.522522Z",
+      "verifiedAt": "2026-11-29T06:57:06.979549Z",
       "observationDigest": "391334d124aebda9e1c09a0b5a48c2a1782065ab700b76ac8654d6f9ca9a7862"
     },
     {
@@ -1393,7 +1445,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:31.618307Z",
+      "verifiedAt": "2026-11-29T06:57:07.253526Z",
       "observationDigest": "c0d8d990128e1ed3df4e3567d0168c0a027ac8122598d22e735735eaff5cc8ce"
     },
     {
@@ -1406,7 +1458,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:31.625023Z",
+      "verifiedAt": "2026-11-29T06:57:07.299718Z",
       "observationDigest": "d85f642306fbdd5e3dde37498fff00b58b08679763f238e80359d38c14870206"
     },
     {
@@ -1419,7 +1471,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:31.822951Z",
+      "verifiedAt": "2026-11-29T06:57:07.321576Z",
       "observationDigest": "a7a8de0865cf8c21c8ef2fcdb230f7aada9944d05b6bbef361ec7b3984a041b1"
     },
     {
@@ -1432,7 +1484,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:31.905004Z",
+      "verifiedAt": "2026-11-29T06:57:07.540128Z",
       "observationDigest": "e3fda2748c283adb539c28bfdccc275f3a0455d82885fc6ed5cb7dac9a4cecfb"
     },
     {
@@ -1445,7 +1497,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:31.859596Z",
+      "verifiedAt": "2026-11-29T06:57:07.541716Z",
       "observationDigest": "93375351b7adbcec5070e3d31aee14e754435501d47afe2c2a0f12476ac5ee85"
     },
     {
@@ -1458,7 +1510,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:32.037977Z",
+      "verifiedAt": "2026-11-29T06:57:07.555965Z",
       "observationDigest": "c005bc244c3a6321bec733018156e8e3a96d7264b5c9c733c4c94d1a87f0c568"
     },
     {
@@ -1471,7 +1523,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:32.120661Z",
+      "verifiedAt": "2026-11-29T06:57:07.793288Z",
       "observationDigest": "0b2f73517d5f9c90bbd44002526115c372c745dd0c7bdf93a28115cb82fe5051"
     },
     {
@@ -1484,7 +1536,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:32.197317Z",
+      "verifiedAt": "2026-11-29T06:57:07.833341Z",
       "observationDigest": "8074642f6546b983ee2683a17f26d2f847dd7cb11432112c9d9744cdad4c0ccf"
     },
     {
@@ -1497,7 +1549,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:32.304619Z",
+      "verifiedAt": "2026-11-29T06:57:07.805889Z",
       "observationDigest": "e727d55e5b2f1432d43e195c8c93fc6d2a17eb792c6b0fecf960892eb3eb45bd"
     },
     {
@@ -1510,7 +1562,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:32.405643Z",
+      "verifiedAt": "2026-11-29T06:57:08.036333Z",
       "observationDigest": "bb0518f538a28f35e9ec708ddc3333d23d4d0056ef3495bf6e366d6be505def1"
     },
     {
@@ -1523,7 +1575,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:32.432204Z",
+      "verifiedAt": "2026-11-29T06:57:08.000982Z",
       "observationDigest": "e14e8490dab45e89e7db138e2efb79a295e545e77535e1f5dda28d282fad7683"
     },
     {
@@ -1536,7 +1588,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:32.532264Z",
+      "verifiedAt": "2026-11-29T06:57:08.033506Z",
       "observationDigest": "8a64947f65764a28d04330dba1fbb92c6361517e9107022782ae13b0b075a829"
     },
     {
@@ -1549,7 +1601,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:32.657796Z",
+      "verifiedAt": "2026-11-29T06:57:08.298286Z",
       "observationDigest": "164a44f3e5329820167e606c60cf3c78eaa740fed95c62e4481c436b8d3b1ee9"
     },
     {
@@ -1562,7 +1614,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:32.656931Z",
+      "verifiedAt": "2026-11-29T06:57:08.286407Z",
       "observationDigest": "1f511af9a15976e68bc6623cd8afe3450c10a3fce38c33ab165da1a22ec9d22b"
     },
     {
@@ -1575,7 +1627,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:32.843109Z",
+      "verifiedAt": "2026-11-29T06:57:08.365158Z",
       "observationDigest": "5f2107960fdc711060e360580aab25b4e1a96531d90295c7a8feeeea1e70a2ca"
     },
     {
@@ -1588,7 +1640,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:32.868315Z",
+      "verifiedAt": "2026-11-29T06:57:08.495779Z",
       "observationDigest": "2d0648c830d017953f1986a75b5988f517e8e0a63334036a346db73478a20b8d"
     },
     {
@@ -1601,7 +1653,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:32.918306Z",
+      "verifiedAt": "2026-11-29T06:57:08.537525Z",
       "observationDigest": "3d9f36e581238f0c0c252c26909c311b2c02dedce9b27afef403d4dc020656c7"
     },
     {
@@ -1614,7 +1666,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:33.094039Z",
+      "verifiedAt": "2026-11-29T06:57:08.561061Z",
       "observationDigest": "6af4718b37e4c03d5e68088bcf5488bba1bd654a68b8e9894d580f7f79088982"
     },
     {
@@ -1627,7 +1679,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:33.109739Z",
+      "verifiedAt": "2026-11-29T06:57:08.688462Z",
       "observationDigest": "cd4f244a836a36c35fafe5bc3a58eb53672a824b7622211b7d4d7f390be2f29a"
     },
     {
@@ -1640,7 +1692,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:33.191195Z",
+      "verifiedAt": "2026-11-29T06:57:08.755432Z",
       "observationDigest": "b548ad2c8cdb5b73272ea69eedd8bb79a989f17fc99f6fb572d2ac90678e1469"
     },
     {
@@ -1653,7 +1705,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:33.378059Z",
+      "verifiedAt": "2026-11-29T06:57:08.783303Z",
       "observationDigest": "5408bcd5074ea0d86afac8f52d78916dcf88cc97a775ff8b1ba807015248ad56"
     },
     {
@@ -1666,7 +1718,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:33.378698Z",
+      "verifiedAt": "2026-11-29T06:57:08.911640Z",
       "observationDigest": "c80aac0b003b9a4913449294159f32372b257909c7f7f2d43cd151f6ce999121"
     },
     {
@@ -1679,7 +1731,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:33.626272Z",
+      "verifiedAt": "2026-11-29T06:57:09.110350Z",
       "observationDigest": "528e2fa2be741aafa165d87edbc6e7ca913fd343395d69dca62612a19ffc9c98"
     },
     {
@@ -1692,8 +1744,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:33.643293Z",
+      "verifiedAt": "2026-11-29T06:57:08.983243Z",
       "observationDigest": "e2b40b8da2c48ed1b615be3e1c45c49d78e7bdc86b957c0a591acc1d409e1ca3"
+    },
+    {
+      "domain": "bibliopathos.it",
+      "listingSourceId": "ls_01m8h3bf36ev6swxx7j4ptpzt5",
+      "partyId": "pty_01m8h3bf35eqvatj4wc48r45dv",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:09.172980Z",
+      "observationDigest": "c0b83f7576c944379ab7543b9088030bae04df138c7d5d43f34b2837673758b4"
     },
     {
       "domain": "libriantichixodo.it",
@@ -1705,7 +1770,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:33.749465Z",
+      "verifiedAt": "2026-11-29T06:57:09.262924Z",
       "observationDigest": "d10cc923a08aaa2c135298d726baada9efcaa7b6609be62fd4394b7f6493ec8c"
     },
     {
@@ -1718,7 +1783,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:33.916664Z",
+      "verifiedAt": "2026-11-29T06:57:09.313893Z",
       "observationDigest": "ed85f113086537a4ceccb12d6d6c0736956ca5f47f25df0fe713d9c06b32191a"
     },
     {
@@ -1731,7 +1796,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:33.990225Z",
+      "verifiedAt": "2026-11-29T06:57:09.424749Z",
       "observationDigest": "da74b2f0cfeb6262f067016385132323c1318b3ccae9103297fa839086bcd3ac"
     },
     {
@@ -1744,7 +1809,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:34.086338Z",
+      "verifiedAt": "2026-11-29T06:57:09.526763Z",
       "observationDigest": "a5f106e0326b0d28a18d101a260d38b8fb179a7cc38c20fdae052fd4fe6ffa1e"
     },
     {
@@ -1757,7 +1822,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:34.227376Z",
+      "verifiedAt": "2026-11-29T06:57:09.571250Z",
       "observationDigest": "44d683c5b5c3059a49f7dd732e107765f0f7fbbfe251f7a4207ee5e4def8e765"
     },
     {
@@ -1770,7 +1835,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:34.291254Z",
+      "verifiedAt": "2026-11-29T06:57:09.691989Z",
       "observationDigest": "e0f0b1677fbc9377acc5da639ddf2f22f765744e3ec11b7eaf4c84342eb3ab5f"
     },
     {
@@ -1783,7 +1848,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:34.367385Z",
+      "verifiedAt": "2026-11-29T06:57:09.790380Z",
       "observationDigest": "4927d992dc10d08cac05fed49bed488efff62e6d510a9ae1e7dc4db41bf7ae00"
     },
     {
@@ -1796,7 +1861,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:34.521825Z",
+      "verifiedAt": "2026-11-29T06:57:09.831557Z",
       "observationDigest": "731ed461929bbfd16a0bce4ee3980169cb264679d66ab4bd3c8226fe3b1e73c2"
     },
     {
@@ -1809,7 +1874,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:34.557951Z",
+      "verifiedAt": "2026-11-29T06:57:09.895548Z",
       "observationDigest": "eb4f966dfede67e9a433d6d567f6ed88ea2502f8d6877266e2bdab34fd35620e"
     },
     {
@@ -1822,7 +1887,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:34.689081Z",
+      "verifiedAt": "2026-11-29T06:57:10.011369Z",
       "observationDigest": "0c383344a3e89d699a6e920a1c62790005e21248fd4c05d2c36f37b857344a6e"
     },
     {
@@ -1835,8 +1900,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:34.856885Z",
+      "verifiedAt": "2026-11-29T06:57:10.065854Z",
       "observationDigest": "65a26e6e92b144169ce29bcfcc7984403e4ddfbe52b7dd4b92c13983d1407964"
+    },
+    {
+      "domain": "romaduearte.it",
+      "listingSourceId": "ls_01m8h4rfmrezfrgq43eqzen7aj",
+      "partyId": "pty_01m8h4rfmqeber4edtb9e3j19z",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:10.146015Z",
+      "observationDigest": "1f93a677e39a6b2016d061d9b890b3403fdfcd36f47cfe17a4814bacfabde312"
     },
     {
       "domain": "ajassa.com",
@@ -1848,7 +1926,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:34.907491Z",
+      "verifiedAt": "2026-11-29T06:57:10.262859Z",
       "observationDigest": "c05cc738ce698b7ebc3fc08d3572d081b4002dd3e01ce8d3ba95b732bc6690e1"
     },
     {
@@ -1861,7 +1939,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:35.007569Z",
+      "verifiedAt": "2026-11-29T06:57:10.312049Z",
       "observationDigest": "10b8eda2d994717b0534c13a0262f7e35b78696fba6747d2e3149bc3d6cf3727"
     },
     {
@@ -1874,7 +1952,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:35.131817Z",
+      "verifiedAt": "2026-11-29T06:57:10.384180Z",
       "observationDigest": "d8a4f73ca582a17ea076b6084c426741605c0e96746dd432526aa3d2fc1bf3fb"
     },
     {
@@ -1887,7 +1965,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:35.298460Z",
+      "verifiedAt": "2026-11-29T06:57:10.600670Z",
       "observationDigest": "d3a3280198be4a256e75ed70467edbb4c33d2e488e436fbee6849ee3c93be7fe"
     },
     {
@@ -1900,7 +1978,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:35.340534Z",
+      "verifiedAt": "2026-11-29T06:57:10.611115Z",
       "observationDigest": "59718241c9970f9d82b2711f55ef2ba1824222afd83a67c81013bc8e51b647c8"
     },
     {
@@ -1913,7 +1991,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:35.371499Z",
+      "verifiedAt": "2026-11-29T06:57:10.596933Z",
       "observationDigest": "e9587e82b9c4bb1eac7c1a8fec81336ee2c09503ec0575c46f53c7497a895868"
     },
     {
@@ -1926,7 +2004,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:35.516946Z",
+      "verifiedAt": "2026-11-29T06:57:10.850162Z",
       "observationDigest": "386bae767b9342f167fb57106c30cc32cd24e9b5a89dbb402b4dbad0525f9b16"
     },
     {
@@ -1939,7 +2017,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:35.589328Z",
+      "verifiedAt": "2026-11-29T06:57:10.879751Z",
       "observationDigest": "ef3caeb5a5a5eaf83fd10399fba920717b38a2d76f6224e67cbb98344f6feeeb"
     },
     {
@@ -1952,7 +2030,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:35.589058Z",
+      "verifiedAt": "2026-11-29T06:57:10.853190Z",
       "observationDigest": "7c2a6d68da408b0d106e34739769cc34d56f0845598a7cd343ff131de76838f8"
     },
     {
@@ -1965,7 +2043,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:35.800148Z",
+      "verifiedAt": "2026-11-29T06:57:11.075944Z",
       "observationDigest": "5c372af41a367386c6cafb1277d706c3a499e5d0e14c67290cae43d4efc8a3cd"
     },
     {
@@ -1978,7 +2056,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:36.056996Z",
+      "verifiedAt": "2026-11-29T06:57:11.173072Z",
       "observationDigest": "20aff9519c1a220a47beaa18406670065febda75b7ed7b1888cf269aced7da1e"
     },
     {
@@ -1991,7 +2069,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:35.970616Z",
+      "verifiedAt": "2026-11-29T06:57:11.168871Z",
       "observationDigest": "a46e702f19956276b5f5d27f487bae145dd8e53b7b64803e59a9756f6e1c8aee"
     },
     {
@@ -2004,7 +2082,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:36.121289Z",
+      "verifiedAt": "2026-11-29T06:57:11.331164Z",
       "observationDigest": "106aa79616c7bd0cf47632c208086fc0a27c1154dc07e47336d4d06fc6b0a8ed"
     },
     {
@@ -2017,7 +2095,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:36.317046Z",
+      "verifiedAt": "2026-11-29T06:57:11.414502Z",
       "observationDigest": "7ffa9580c458c47712adb6ae141065e23db753ed4e71c99d322a1a3c7e71e6c1"
     },
     {
@@ -2030,8 +2108,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:36.368639Z",
+      "verifiedAt": "2026-11-29T06:57:11.418190Z",
       "observationDigest": "70517565cb49da314bf99fbd2557a566fbe59f6534ff8adbbe0e477a31aab6d6"
+    },
+    {
+      "domain": "biolchini-antiques.com",
+      "listingSourceId": "ls_01m8h4ew3zeq1a51rx7yknqf4c",
+      "partyId": "pty_01m8h4ew3yeew81xrzvwkcbqdm",
+      "locations": 1,
+      "logo": false,
+      "platform": "WEBSITE_X5",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:11.602226Z",
+      "observationDigest": "dafc8c60ea8f087e84a7fbb438db9c7e32c16d5eb16124068815c44c6dbece44"
     },
     {
       "domain": "alessandrobiffanti.com",
@@ -2043,7 +2134,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:36.439110Z",
+      "verifiedAt": "2026-11-29T06:57:11.697417Z",
       "observationDigest": "7b4adf9af62f5d45f1ab96577ee3bad00644f292cc45d8f2acdd391d5b74a6e4"
     },
     {
@@ -2056,7 +2147,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:36.606228Z",
+      "verifiedAt": "2026-11-29T06:57:11.700737Z",
       "observationDigest": "88680800042223160a9c83f0e1f621b0ffaa348de8d0f069d656b505e559668d"
     },
     {
@@ -2069,7 +2160,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:36.645877Z",
+      "verifiedAt": "2026-11-29T06:57:11.838639Z",
       "observationDigest": "ccfcbb3b629f6932c9534289d102499fe889f12e245821df6468dbe87d9fffc8"
     },
     {
@@ -2082,7 +2173,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:36.722078Z",
+      "verifiedAt": "2026-11-29T06:57:11.942725Z",
       "observationDigest": "73f8f6c2734f4e0198944e5942556b12550828f76cd015512af8d533545bf2be"
     },
     {
@@ -2095,8 +2186,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:36.861289Z",
+      "verifiedAt": "2026-11-29T06:57:11.946022Z",
       "observationDigest": "09dc69ead117b88ffdd604c8591c84e73460d7941230a14617fd6d25d7621607"
+    },
+    {
+      "domain": "galloriturchi.com",
+      "listingSourceId": "ls_01m8h4stjde10azratqb234nms",
+      "partyId": "pty_01m8h4stjce63vkkzmz67vjma6",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:12.131676Z",
+      "observationDigest": "53754fa796d911e2421230723efee05da34f76894e79d987da4aa5e73c772294"
     },
     {
       "domain": "galleriarobertoducci.com",
@@ -2108,7 +2212,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:36.910014Z",
+      "verifiedAt": "2026-11-29T06:57:12.251705Z",
       "observationDigest": "6e2e9e2b0c1e98066c140a4bbb16a7db65cd93e7b4b5270b61e8e9c2013d4431"
     },
     {
@@ -2121,7 +2225,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:36.948851Z",
+      "verifiedAt": "2026-11-29T06:57:12.214863Z",
       "observationDigest": "3321f4c891c7050bc0efbe0122dbd5cdaeb22a1d81cf25a25517c3202c13ee72"
     },
     {
@@ -2134,7 +2238,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:37.118324Z",
+      "verifiedAt": "2026-11-29T06:57:12.437318Z",
       "observationDigest": "b80ac356c7ce779fd3ec9345ee594a6f9e29e35b541876cf32184d756c990ce5"
     },
     {
@@ -2147,7 +2251,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:37.163417Z",
+      "verifiedAt": "2026-11-29T06:57:12.520652Z",
       "observationDigest": "b2365eba6d148a40fb1277ddc8bafb76f21164f7bf933a3878b90ee70f37458c"
     },
     {
@@ -2160,7 +2264,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:37.284073Z",
+      "verifiedAt": "2026-11-29T06:57:12.641873Z",
       "observationDigest": "88b7e7f887489487f8ba7fd6126f5d02a02daee60b4ac9c25b48c2ff3127908a"
     },
     {
@@ -2173,7 +2277,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:37.364944Z",
+      "verifiedAt": "2026-11-29T06:57:12.691351Z",
       "observationDigest": "ff217fd54c44edbadb02b414758f8a2766e0e98cefe2bd18305cd439aed7b3dc"
     },
     {
@@ -2186,7 +2290,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:37.444670Z",
+      "verifiedAt": "2026-11-29T06:57:12.767285Z",
       "observationDigest": "0ba6d737f6d4b4ae78ea869aa4a1b3898aa9ac17647fb8796aedf30390304da9"
     },
     {
@@ -2199,7 +2303,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:37.518427Z",
+      "verifiedAt": "2026-11-29T06:57:12.876964Z",
       "observationDigest": "c90496c4fa0fc4a3067145f79dcf8d4f231b0b118b8e3512803f7eedd8aeb1ac"
     },
     {
@@ -2212,7 +2316,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:37.619147Z",
+      "verifiedAt": "2026-11-29T06:57:12.967638Z",
       "observationDigest": "ce33b5fbf94e9c11fc682de419301d45e8801c027ebf3cdb59e31f52616d16b6"
     },
     {
@@ -2225,7 +2329,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:37.670270Z",
+      "verifiedAt": "2026-11-29T06:57:13.020063Z",
       "observationDigest": "55daae2d2923c384af9b3ccea34f970a1400def1568908daedf024746dc5d789"
     },
     {
@@ -2238,7 +2342,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:37.739175Z",
+      "verifiedAt": "2026-11-29T06:57:13.115524Z",
       "observationDigest": "07b40634910be6a62099bf5709f9ebcd3e1fca319bcd58ccc683316f77fe4a42"
     },
     {
@@ -2251,7 +2355,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:37.888370Z",
+      "verifiedAt": "2026-11-29T06:57:13.242517Z",
       "observationDigest": "d3ca761a5e03bed6f950f8c17586f3065981eb79e329d559c8f6dbaff98d564a"
     },
     {
@@ -2264,7 +2368,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:37.891443Z",
+      "verifiedAt": "2026-11-29T06:57:13.252150Z",
       "observationDigest": "ee4e9428ce76846071d03a66c81a49233c7306c7b8dfb60222ba5ef1ad249c26"
     },
     {
@@ -2277,7 +2381,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:37.972385Z",
+      "verifiedAt": "2026-11-29T06:57:13.378031Z",
       "observationDigest": "65ca9940af5db631b2034e1f45bdbbc5386606ec3a6fb84976b46317300e4c0b"
     },
     {
@@ -2290,7 +2394,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:38.213262Z",
+      "verifiedAt": "2026-11-29T06:57:13.615610Z",
       "observationDigest": "c79421b5e2b49e38547728b4d84445cbf573e04b17dd9c79b0e9b028b9106998"
     },
     {
@@ -2303,7 +2407,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:38.207840Z",
+      "verifiedAt": "2026-11-29T06:57:13.620487Z",
       "observationDigest": "e62d22ee4ef118a094f841dd89ca7f7fbbe30ed6b6c480f3cfb2503d4d3df980"
     },
     {
@@ -2316,7 +2420,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:38.281527Z",
+      "verifiedAt": "2026-11-29T06:57:13.745749Z",
       "observationDigest": "e601cf7289a938e3a773aa0eac065334255a326cc72791ac72265e2207c82b66"
     },
     {
@@ -2329,7 +2433,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:38.534412Z",
+      "verifiedAt": "2026-11-29T06:57:13.959789Z",
       "observationDigest": "4d30b7bf80fbae40df4445a2b2eba3e999a95eac74aca18b95364e8ea64c0f04"
     },
     {
@@ -2342,7 +2446,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:38.445938Z",
+      "verifiedAt": "2026-11-29T06:57:13.887079Z",
       "observationDigest": "34d4c5a26dbe9852ca697a315d940288ab0e9003f00465bebc9499af00b533ab"
     },
     {
@@ -2355,7 +2459,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:38.584495Z",
+      "verifiedAt": "2026-11-29T06:57:14.038026Z",
       "observationDigest": "6373b05ac85697bedc9373993e45e26692537b8126dd23743168e84d6bb4169d"
     },
     {
@@ -2368,7 +2472,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:38.678443Z",
+      "verifiedAt": "2026-11-29T06:57:14.126802Z",
       "observationDigest": "45f92a67268759ef89dd3a15ef85edf94871fff52a48bde42be73ca66ee92125"
     },
     {
@@ -2381,7 +2485,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:38.816131Z",
+      "verifiedAt": "2026-11-29T06:57:14.255004Z",
       "observationDigest": "5b8f67e998e0b2605895e79fc2ea1cb9b373772107ae5e5ca13b762150623480"
     },
     {
@@ -2394,7 +2498,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:38.871550Z",
+      "verifiedAt": "2026-11-29T06:57:14.347500Z",
       "observationDigest": "92bac7ccfc0ec2d3efb60953b2086c96ec71aa4abc15de0556c488b3610a6fbb"
     },
     {
@@ -2407,8 +2511,34 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:38.982047Z",
+      "verifiedAt": "2026-11-29T06:57:14.489207Z",
       "observationDigest": "e1d703ea39b031e26c66f716a2c8ce99ce77d725d872dbe38ae9cb4c9c81db39"
+    },
+    {
+      "domain": "mearinifineart.com",
+      "listingSourceId": "ls_01m8h4ez8teex99v54na6zzt6v",
+      "partyId": "pty_01m8h4ez8sep88js2fcvaw8wfe",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:14.541753Z",
+      "observationDigest": "7b0c704f3fc127c00cc7d05d7019f93238bcbac91a1c887f78d511d481cd0e34"
+    },
+    {
+      "domain": "antiquascrinium.it",
+      "listingSourceId": "ls_01m8h4ey4te9jaq15w5e13efav",
+      "partyId": "pty_01m8h4ey4respr2dr4zkwpdwy0",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:14.623586Z",
+      "observationDigest": "d074135436879b17d9d72107fb1e924d4e46d29ba2071a4748ced5f46802ba66"
     },
     {
       "domain": "libreriacanesi.it",
@@ -2420,7 +2550,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:39.038244Z",
+      "verifiedAt": "2026-11-29T06:57:14.730583Z",
       "observationDigest": "59b0a6c90c0670ddd6e1932b652342cd321a2d0bb5c80e6687031b91e360acf0"
     },
     {
@@ -2433,7 +2563,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:39.075159Z",
+      "verifiedAt": "2026-11-29T06:57:14.781471Z",
       "observationDigest": "59b9e33717828a7203d0c37b8259ca07c63dd543ef3cb0c1a0eefc592cfb5098"
     },
     {
@@ -2446,7 +2576,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:39.228611Z",
+      "verifiedAt": "2026-11-29T06:57:14.877628Z",
       "observationDigest": "1b715f9bdd5fae2721e10e5ee2a84b2852f6d453f635bb8f70cdc35c88bddb6e"
     },
     {
@@ -2459,7 +2589,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:39.281485Z",
+      "verifiedAt": "2026-11-29T06:57:15.003715Z",
       "observationDigest": "c69f13206006af097e515e236024742bd14fe36cb221cebf09d4f1b67d3ff446"
     },
     {
@@ -2472,7 +2602,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:39.281900Z",
+      "verifiedAt": "2026-11-29T06:57:15.015980Z",
       "observationDigest": "5601ea0b970c69527baf2c36d9ab57de9e224965c08fc6f491eebc56c7b19d73"
     },
     {
@@ -2485,7 +2615,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:39.521190Z",
+      "verifiedAt": "2026-11-29T06:57:15.181325Z",
       "observationDigest": "ec628730b3dc789f9ed04ae163f7d0e8cba65c3f8d1d55f56d833d21bcd146a1"
     },
     {
@@ -2498,8 +2628,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:39.533816Z",
+      "verifiedAt": "2026-11-29T06:57:15.250016Z",
       "observationDigest": "b6f2f7eb1f49309aad2d207510ff7e83a1e714159a4dbf1d349f60769592394b"
+    },
+    {
+      "domain": "contebiancamano.com",
+      "listingSourceId": "ls_01m8h4f09xenktty80j885h9cd",
+      "partyId": "pty_01m8h4f09we3zscg8492ha94ft",
+      "locations": 1,
+      "logo": true,
+      "platform": "DUDA",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:15.255546Z",
+      "observationDigest": "e3cca14cec3d3bd40faa6db72dd60df5d015ad00449ae12b50fae7b7b89307f6"
     },
     {
       "domain": "galleriamossini.it",
@@ -2511,7 +2654,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:39.533003Z",
+      "verifiedAt": "2026-11-29T06:57:15.393847Z",
       "observationDigest": "943a60004918bfa42578d13808c04893f8b1987353cc1d220b52af2724dcbaea"
     },
     {
@@ -2524,7 +2667,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:39.733166Z",
+      "verifiedAt": "2026-11-29T06:57:15.435951Z",
       "observationDigest": "972f4a2fab772c1c1ca8ca2b3afbd9c7e2074f8a6e941d38d866aacdaf0ddf22"
     },
     {
@@ -2537,7 +2680,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:39.783871Z",
+      "verifiedAt": "2026-11-29T06:57:15.498283Z",
       "observationDigest": "56fc7d17b7eb295aedfeb254207767ed627afe54fd6cb1c0fe1cde4b615eb2ac"
     },
     {
@@ -2550,7 +2693,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:39.791460Z",
+      "verifiedAt": "2026-11-29T06:57:15.643563Z",
       "observationDigest": "d62f643995cca0e94a457426e7b358f93a4112bb9ba13eacae44fa3919ec6208"
     },
     {
@@ -2563,7 +2706,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:40.030770Z",
+      "verifiedAt": "2026-11-29T06:57:15.705409Z",
       "observationDigest": "df773fbebedfd2690d4f587246304f102e8ce0cc8d674e02cf29c8add87d00d8"
     },
     {
@@ -2576,7 +2719,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:40.037744Z",
+      "verifiedAt": "2026-11-29T06:57:15.714664Z",
       "observationDigest": "b98c10ed0b126e51fa2a52c3dabbc7960fc0923cd222a6b36e50fafb02dea0de"
     },
     {
@@ -2589,7 +2732,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:40.080929Z",
+      "verifiedAt": "2026-11-29T06:57:15.900193Z",
       "observationDigest": "8595754fd19283a937b756c801f49a043f0572e897b3f8d82d13ef08b28fbc4a"
     },
     {
@@ -2602,7 +2745,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:40.278574Z",
+      "verifiedAt": "2026-11-29T06:57:15.930551Z",
       "observationDigest": "498c4ffc8965923c79e3304ee6fdca4e6629695392bebfea622c4e6a12b43c0f"
     },
     {
@@ -2615,7 +2758,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:40.293814Z",
+      "verifiedAt": "2026-11-29T06:57:15.936203Z",
       "observationDigest": "cabe9d161b33c04ee710293f124b338e5f7e88954b3af8258a54477957aaa912"
     },
     {
@@ -2628,7 +2771,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:40.348407Z",
+      "verifiedAt": "2026-11-29T06:57:16.161458Z",
       "observationDigest": "fcf6650158f478e9715cec4d67e2af44b426223fc775f9b03d49ac677db7b7a8"
     },
     {
@@ -2641,7 +2784,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:40.533919Z",
+      "verifiedAt": "2026-11-29T06:57:16.188344Z",
       "observationDigest": "32fb786b792467781b8472261043739ff3905985c24ebf7aa630797c98540071"
     },
     {
@@ -2654,7 +2797,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:40.588471Z",
+      "verifiedAt": "2026-11-29T06:57:16.235382Z",
       "observationDigest": "1919ce69825d22e323647fba599ebcd1a838bd0febe2a71bf092476477ef8029"
     },
     {
@@ -2667,8 +2810,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:40.668944Z",
-      "observationDigest": "186227c714594d70ac650540b18a65d0e416fdee8f40ad75e26b6739b0c15db6"
+      "verifiedAt": "2026-11-29T06:57:16.445953Z",
+      "observationDigest": "a94f7cb0314d0343f2981ee6243c953d70aa762490b0475ceb41decd6dbb1774"
     },
     {
       "domain": "marri.it",
@@ -2680,7 +2823,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:40.813924Z",
+      "verifiedAt": "2026-11-29T06:57:16.486157Z",
       "observationDigest": "546751a3503e25c6a07f68dec2a519ef6c3d84bc4f3a481c63838dccdcc88a65"
     },
     {
@@ -2693,7 +2836,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:40.827978Z",
+      "verifiedAt": "2026-11-29T06:57:16.492846Z",
       "observationDigest": "ddf7f0c1c5ff69f4a759977aa33e661721d26a031e11909f8412df42e4ed709e"
     },
     {
@@ -2706,7 +2849,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:40.951105Z",
+      "verifiedAt": "2026-11-29T06:57:16.749119Z",
       "observationDigest": "e8d7bafb48fef2d7ccbef4e459fcf8c6fbae9d2dda94360dc43bbc0a91a48c76"
     },
     {
@@ -2719,7 +2862,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:41.096766Z",
+      "verifiedAt": "2026-11-29T06:57:16.779714Z",
       "observationDigest": "ab305450efc07289e576f59062ec63896c986a6f83b80a5294b87505033cdc9c"
     },
     {
@@ -2732,7 +2875,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:41.063211Z",
+      "verifiedAt": "2026-11-29T06:57:16.735013Z",
       "observationDigest": "dbb73471c644e3885770d306701d1477ae5da2575496bc8c8f6db1aa5ce4db98"
     },
     {
@@ -2745,7 +2888,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:41.250444Z",
+      "verifiedAt": "2026-11-29T06:57:17.062347Z",
       "observationDigest": "a2b927202c470d40a53162faf8adf565551dc4248add64a8e84ecfbe1e9b8abd"
     },
     {
@@ -2758,7 +2901,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:41.336816Z",
+      "verifiedAt": "2026-11-29T06:57:17.020550Z",
       "observationDigest": "8eabd8d19dafe6929557989324772cd4f699400a7cc6b16d3709d50bca213fa3"
     },
     {
@@ -2771,7 +2914,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:41.419955Z",
+      "verifiedAt": "2026-11-29T06:57:17.103617Z",
       "observationDigest": "1a1f43f552fcde3575bc366635bb60e4e3917e0a8980d45f1385b4bc5d00ea2b"
     },
     {
@@ -2784,7 +2927,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:41.461131Z",
+      "verifiedAt": "2026-11-29T06:57:17.242561Z",
       "observationDigest": "983feb09e28ba6d2a3c849615db21b2c6b3910cd8168398daa70054b8c58aeb9"
     },
     {
@@ -2797,7 +2940,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:41.600117Z",
+      "verifiedAt": "2026-11-29T06:57:17.331136Z",
       "observationDigest": "bfc93f9e1ce32c5a39977cd19109e52a0b14daa3cd8c52452c813d2702afba5e"
     },
     {
@@ -2810,7 +2953,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:41.682449Z",
+      "verifiedAt": "2026-11-29T06:57:17.367016Z",
       "observationDigest": "fb0fc54f75b69d9fbf515d6c452da7f8e138e902ce6275ac153a0f40abd32676"
     },
     {
@@ -2823,8 +2966,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:41.715877Z",
-      "observationDigest": "6ec7b5804b311d7cca2e107e1dbf5e712ae91e283228f960a62226779ddeba48"
+      "verifiedAt": "2026-11-29T06:57:17.493761Z",
+      "observationDigest": "3f617d365e8f97310ccd9c422ce73b3a640fd56b60a787d8b1c4689644f3c932"
     },
     {
       "domain": "galleriadarteanticadibattista.com",
@@ -2836,7 +2979,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:41.879694Z",
+      "verifiedAt": "2026-11-29T06:57:17.574433Z",
       "observationDigest": "8d5e1d167af61a9c6c21a66f6c33787ad80fb0b94a6257997829d9588c2166fc"
     },
     {
@@ -2849,7 +2992,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:41.997258Z",
+      "verifiedAt": "2026-11-29T06:57:17.669379Z",
       "observationDigest": "297ad86cabe99b82b6e8c37492638b47f30c6727271d620c80257bc374610b38"
     },
     {
@@ -2862,7 +3005,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:41.985060Z",
+      "verifiedAt": "2026-11-29T06:57:17.756838Z",
       "observationDigest": "2923752d87c65410a75ba3565b78512974c54a11e9b6c8447263f011fead945a"
     },
     {
@@ -2875,7 +3018,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:42.227729Z",
+      "verifiedAt": "2026-11-29T06:57:17.938203Z",
       "observationDigest": "da226883579f79d82c9ca7c19d331d93bd2aced5f8b9f10e2a626f733283e5e6"
     },
     {
@@ -2888,7 +3031,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:42.289583Z",
+      "verifiedAt": "2026-11-29T06:57:17.981205Z",
       "observationDigest": "d79340faaa4f7f72eb4fbda72a562fc26156895b6b2bb0655225a0f39d0e2b2c"
     },
     {
@@ -2901,7 +3044,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:42.269596Z",
+      "verifiedAt": "2026-11-29T06:57:18.012594Z",
       "observationDigest": "4b079112e2eb79ff0417ce637ee69011dccbd03a8a7d1b7ab79d401368a10391"
     },
     {
@@ -2914,7 +3057,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:42.535754Z",
+      "verifiedAt": "2026-11-29T06:57:18.234353Z",
       "observationDigest": "16e306b682d80403a18b112684f1afadca064af25e6325a774b1f88702caa3e5"
     },
     {
@@ -2927,8 +3070,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:42.589677Z",
-      "observationDigest": "cbb65c38873e8f030a1b04aaefcd6fc15bfedb9cb6c3f138ee0eb622423861cf"
+      "verifiedAt": "2026-11-29T06:57:18.273961Z",
+      "observationDigest": "bc93e90bb7f2f8e6e2424ed106a35427ba6f20fab9388e97155d5a64b054b0e6"
     },
     {
       "domain": "bfacchini.it",
@@ -2940,7 +3083,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:42.550309Z",
+      "verifiedAt": "2026-11-29T06:57:18.276473Z",
       "observationDigest": "56554302053a9f3fee331268e64b8a0957c3b06e57a364a33983ad19b1a5cf3c"
     },
     {
@@ -2953,7 +3096,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:42.804010Z",
+      "verifiedAt": "2026-11-29T06:57:18.492861Z",
       "observationDigest": "535f0adfa376d08bef9f9e3e6fbbdd3024e2cad7ba658185f53a8a25d5cf8248"
     },
     {
@@ -2966,7 +3109,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:42.882209Z",
+      "verifiedAt": "2026-11-29T06:57:18.584187Z",
       "observationDigest": "23312340add1ff2e30c375023c8a207fe026a0a4141e6e8230899e5fd9307cfb"
     },
     {
@@ -2979,8 +3122,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:42.873241Z",
-      "observationDigest": "68c538ad8e447bed45bc0613965664b9df196fe2db0c612b3867d951e0e76509"
+      "verifiedAt": "2026-11-29T06:57:18.531277Z",
+      "observationDigest": "7981d54f0cabb1100128314383f09002c6f2def320968f24caeaa3ebfc19a82e"
     },
     {
       "domain": "callirestauro.com",
@@ -2992,8 +3135,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:43.130401Z",
-      "observationDigest": "83000d96b3343d178f73fa4671751cd05c32d33210514cebdec6d97233463cd4"
+      "verifiedAt": "2026-11-29T06:57:18.813599Z",
+      "observationDigest": "e929876427bae37cde1cb5385dcd81850daaaf35f807ab776a8b94adadbc2f22"
     },
     {
       "domain": "lottocentospoleto.it",
@@ -3005,7 +3148,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:43.199941Z",
+      "verifiedAt": "2026-11-29T06:57:18.890618Z",
       "observationDigest": "427f10cb043785e446423e9f97ec9b157aeba6d586b0f47e9df27202e4fe51bd"
     },
     {
@@ -3018,7 +3161,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:43.175480Z",
+      "verifiedAt": "2026-11-29T06:57:18.894139Z",
       "observationDigest": "c15b913639620772bc1c60a459dedea40fe5742c57f63ae867b27e73759ac9fd"
     },
     {
@@ -3031,7 +3174,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:43.366752Z",
+      "verifiedAt": "2026-11-29T06:57:19.028202Z",
       "observationDigest": "fcdfdefbad4c24844d3723fb2cf345a0a70152e9d770fbca3e434fa2b320a9a5"
     },
     {
@@ -3044,7 +3187,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:43.421284Z",
+      "verifiedAt": "2026-11-29T06:57:19.112211Z",
       "observationDigest": "239679aafca3dbb44bffcede50d8522909a32b51fc2257e265f2701cd0139ef9"
     },
     {
@@ -3057,8 +3200,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:43.454641Z",
-      "observationDigest": "2086c2dae25af8e315a9672b2d248b2465eb5053e4c93b6a0cf65c30daf8d651"
+      "verifiedAt": "2026-11-29T06:57:19.120123Z",
+      "observationDigest": "1db2efc0932a68b66d6cc757af22620321b098dd61b735b9167c62f3660569de"
+    },
+    {
+      "domain": "antichitaitaliane.it",
+      "listingSourceId": "ls_01m8h3bcr3e7ftvn83pxqa7mr0",
+      "partyId": "pty_01m8h3bcqrefg8zw90jspycf1f",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:19.276703Z",
+      "observationDigest": "cadc82f178fa64eb08d563ac0633d820f526474e6ae01102aa6e65c65b813a20"
     },
     {
       "domain": "antichitamissaglia.it",
@@ -3070,8 +3226,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:43.655707Z",
+      "verifiedAt": "2026-11-29T06:57:19.402328Z",
       "observationDigest": "965a6e7c5b82158ee5119ae3607358b078a244a2612620541fe21b2e4ccc4bc0"
+    },
+    {
+      "domain": "redibronzo.it",
+      "listingSourceId": "ls_01m8h4rcnqe18sdvqdn28eaj05",
+      "partyId": "pty_01m8h4rcnpegrsdfa40hgf858x",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:19.356233Z",
+      "observationDigest": "0542171d12ab7236abb45bbc29612c7a179ada7316899d1659685aad2de188df"
     },
     {
       "domain": "alicefineart.com",
@@ -3083,7 +3252,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:43.719320Z",
+      "verifiedAt": "2026-11-29T06:57:19.553304Z",
       "observationDigest": "202582b36329d1d975320111628a2310555a20d0cf9cacb5f0c7dbdae0b8a9a4"
     },
     {
@@ -3096,7 +3265,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:43.704238Z",
+      "verifiedAt": "2026-11-29T06:57:19.587698Z",
       "observationDigest": "bbe7b47fe0298694d0d4512014fb97e6a1d8168d86983d266e8e9f4450050e6a"
     },
     {
@@ -3109,7 +3278,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:43.925645Z",
+      "verifiedAt": "2026-11-29T06:57:19.686235Z",
       "observationDigest": "84c7ea11986627d7e3df366784ecfc60fdfc04dc9bd2629f801b6f4e70979cdb"
     },
     {
@@ -3122,7 +3291,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:43.967309Z",
+      "verifiedAt": "2026-11-29T06:57:19.834954Z",
       "observationDigest": "3c6f7d19b2ccfbd1cef4f183fa6879c69868b6ab70f9e9a1f27a20b3ec6e7815"
     },
     {
@@ -3135,7 +3304,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:43.973115Z",
+      "verifiedAt": "2026-11-29T06:57:19.863541Z",
       "observationDigest": "779c52d4db6bd7a2de01ac4c3bfb238cf7b475bb1b5cb11b8cd000cf0e4bf436"
     },
     {
@@ -3148,8 +3317,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:44.213999Z",
-      "observationDigest": "bc9704ea4934f36c449cf5163f1b98e88fc1df3d5da6fd821b85e5a7990896fa"
+      "verifiedAt": "2026-11-29T06:57:19.953813Z",
+      "observationDigest": "2a9f25d25a69a7226a75e6649df81ea000391430129f13f97bd093d5dc060da3"
     },
     {
       "domain": "antiquariatocannatella.it",
@@ -3161,7 +3330,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:44.247296Z",
+      "verifiedAt": "2026-11-29T06:57:20.092384Z",
       "observationDigest": "5ee8c011baa4dab8ce7180489b8296e79671e8711bb2bd8019f78e755c621e4d"
     },
     {
@@ -3174,8 +3343,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:44.262968Z",
+      "verifiedAt": "2026-11-29T06:57:20.119968Z",
       "observationDigest": "79681fe6a1da63af62fd7bfd29595b210df55d88dcd516bb19cbd7dc8bb5c81a"
+    },
+    {
+      "domain": "mondoanticomessina.it",
+      "listingSourceId": "ls_01m8h4ex4ge3898bnxse70n2w3",
+      "partyId": "pty_01m8h4ex4feyyvr4crq3nds87j",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:20.182209Z",
+      "observationDigest": "a0f9b841249d51a039bcb39b5a2c5c65b9e483712ba8fce9f7ad3f6a6e812896"
     },
     {
       "domain": "galleria-ammendolea.com",
@@ -3187,7 +3369,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:44.421731Z",
+      "verifiedAt": "2026-11-29T06:57:20.330376Z",
       "observationDigest": "aaf2e3175512a3bea35489586cf29ab869c008849fced77729fc8987d71c5d79"
     },
     {
@@ -3200,8 +3382,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:44.534668Z",
-      "observationDigest": "2ba3131ee18669f92d304647b1252b43e422b1dc6433d3d0d7e88985dfe2c704"
+      "verifiedAt": "2026-11-29T06:57:20.404131Z",
+      "observationDigest": "835fb979b28b71a5743c4bfbe5b69ae1c7a879dee9e0fba2dd306ee908822fc1"
     },
     {
       "domain": "antichitalapieve.it",
@@ -3213,7 +3395,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:44.549079Z",
+      "verifiedAt": "2026-11-29T06:57:20.478017Z",
       "observationDigest": "a5a430b24149068dd5d4040cd74322733cb2d046195db8db94fb491b89d336cb"
     },
     {
@@ -3226,7 +3408,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:44.717954Z",
+      "verifiedAt": "2026-11-29T06:57:20.610975Z",
       "observationDigest": "939a9727770be82afc573feeb39269d1c5763d84429c2344471d4198f0b15fdc"
     },
     {
@@ -3239,8 +3421,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:44.812737Z",
-      "observationDigest": "7bc13bd61d508774ab8e6d3cd0938644c2da325b82e6c7a4c232fe12ec6d3a86"
+      "verifiedAt": "2026-11-29T06:57:20.641577Z",
+      "observationDigest": "3f56b2b42105805cf46514f1e3e818245e58d19ac0a757561d74c46291a005f4"
+    },
+    {
+      "domain": "antichitafirenze.com",
+      "listingSourceId": "ls_01m8h4etr9en5v3ph0rns29mxz",
+      "partyId": "pty_01m8h4etr8egsbtastpwqns9t3",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:20.751359Z",
+      "observationDigest": "d009a4ef34fdb7e3171dee041c687a378256711184e089c0e6240d66875feef1"
     },
     {
       "domain": "antiquesmoglia.com",
@@ -3252,7 +3447,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:44.815916Z",
+      "verifiedAt": "2026-11-29T06:57:20.856212Z",
       "observationDigest": "7967ab613021636492a643b6711080e0311bba651745905ae3a945c160ba6ad9"
     },
     {
@@ -3265,7 +3460,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:44.952865Z",
+      "verifiedAt": "2026-11-29T06:57:20.893473Z",
       "observationDigest": "79fa5bea6fe3b839668b8de01c4315413ef36e3f489c7fadebc51180720f7725"
     },
     {
@@ -3278,8 +3473,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:45.041460Z",
-      "observationDigest": "ac2be8aeb5ef68392e54a91e2c128aa3da1e838aee0c55543d6eaf58c8a9e27f"
+      "verifiedAt": "2026-11-29T06:57:20.985853Z",
+      "observationDigest": "8aea02df641dd8c1c01a356a796daf8ef2dfff427caaf5163b941999c7d89f1e"
     },
     {
       "domain": "arabafenicelucca.it",
@@ -3291,7 +3486,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:45.050038Z",
+      "verifiedAt": "2026-11-29T06:57:21.071241Z",
       "observationDigest": "5cfd6021203fbc10d9b40af62a51ccb054f0bf0bd9cd243571ee9f5fd405529f"
     },
     {
@@ -3304,7 +3499,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:45.256798Z",
+      "verifiedAt": "2026-11-29T06:57:21.193714Z",
       "observationDigest": "0de8a40dca99ed09cd7dd0d8ab831b75c97407ffd19f379e65462bc19fe7a09d"
     },
     {
@@ -3317,7 +3512,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:45.275223Z",
+      "verifiedAt": "2026-11-29T06:57:21.220138Z",
       "observationDigest": "f22024f66032c029393122891ae3168bd63ecc00462f1de91fb6362b633f37d4"
     },
     {
@@ -3330,7 +3525,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:45.282627Z",
+      "verifiedAt": "2026-11-29T06:57:21.322555Z",
       "observationDigest": "eeffbc0ae7004fb2244a8b8f62a40c20f4afb702c11c3955185c6440042cb31f"
     },
     {
@@ -3343,8 +3538,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:45.524329Z",
-      "observationDigest": "134fc588ebff495ad062a2c3f8394ace0afd88ef6ac32305cb9984d648cce5ad"
+      "verifiedAt": "2026-11-29T06:57:21.430555Z",
+      "observationDigest": "5b36ccb7335a738f8ea701c9a92e04acb38eb3c0e50afe0ffb01ce73954a3e35"
     },
     {
       "domain": "berardiarte.it",
@@ -3356,7 +3551,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:45.551436Z",
+      "verifiedAt": "2026-11-29T06:57:21.461380Z",
       "observationDigest": "0067436ac605df41370afa57135ea05b6f756ff7147c9234def17fc873e3c316"
     },
     {
@@ -3369,7 +3564,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:45.599765Z",
+      "verifiedAt": "2026-11-29T06:57:21.620998Z",
       "observationDigest": "33934c40500aeee52428cb51b28caa52433c8581ae0ab6e694251fd8534149fb"
     },
     {
@@ -3382,7 +3577,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:45.784029Z",
+      "verifiedAt": "2026-11-29T06:57:21.751314Z",
       "observationDigest": "76fb9fb5d41767b1cd4ae65daa343a9ede7dd37a596ffae1f857d4e6460ee7c1"
     },
     {
@@ -3395,8 +3590,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:45.787735Z",
-      "observationDigest": "c4124d41477e126a15b25989e19634773fd29fb94e50aabc9f7282114ad5dc1b"
+      "verifiedAt": "2026-11-29T06:57:21.718852Z",
+      "observationDigest": "ce50936cbd3698250d7d574d50f673795f08970e572ef36e1d4bdeb8d8d01cb0"
     },
     {
       "domain": "borrelliantichita.it",
@@ -3408,8 +3603,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:45.852743Z",
-      "observationDigest": "0b50323e877e1018b788f3b3e72ff14cff8a8e3c94a28cb9214029988df9cf48"
+      "verifiedAt": "2026-11-29T06:57:21.927691Z",
+      "observationDigest": "7f79a4a4312ac049a793823e439b21acaca59a8b1b843d290d5c676eb599aa03"
+    },
+    {
+      "domain": "antichitapassioniesegreti.com",
+      "listingSourceId": "ls_01m8h3be0tejqr2k381a9g7e6r",
+      "partyId": "pty_01m8h3be0re2gvee4epsqk7s93",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:21.966783Z",
+      "observationDigest": "e1dc6cd4d1fc9baac341f559074eee3990804bfb661b481646c385cbde886010"
     },
     {
       "domain": "brozzettiantichita.com",
@@ -3421,7 +3629,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:46.065201Z",
+      "verifiedAt": "2026-11-29T06:57:22.043373Z",
       "observationDigest": "55db7c3c132e78ba028bbd33de584d1dd03e5fa59c7b7ecf2f169b1e27e51abe"
     },
     {
@@ -3434,7 +3642,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:46.069304Z",
+      "verifiedAt": "2026-11-29T06:57:22.189544Z",
       "observationDigest": "d802b7dae449f3ca539065dd85d7d00a9c7b4008efc5cfe38415d655935eefe6"
     },
     {
@@ -3447,7 +3655,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:46.102882Z",
+      "verifiedAt": "2026-11-29T06:57:22.192635Z",
       "observationDigest": "6f3f004d3d05be32ae74b7f73089ff5c765e2cf6fbec1d250e7e947622881abf"
     },
     {
@@ -3460,8 +3668,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:46.351577Z",
-      "observationDigest": "9932f99b1d9def7b2afb53d727f1e75325cfd07472bc6053ae13299df5a5e704"
+      "verifiedAt": "2026-11-29T06:57:22.328844Z",
+      "observationDigest": "d2865531983ac1d78dc83ff79ef99cd86fe6c92b7c311b9979d5af10e36e68a3"
     },
     {
       "domain": "digart.it",
@@ -3473,7 +3681,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:46.321363Z",
+      "verifiedAt": "2026-11-29T06:57:22.477932Z",
       "observationDigest": "77cfe40178da5bb5f02ed5962bebe30cc79214d0d44340e0e4833cfe4640ca93"
     },
     {
@@ -3486,7 +3694,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:46.390697Z",
+      "verifiedAt": "2026-11-29T06:57:22.540389Z",
       "observationDigest": "c33b631fdcd90fb91be6ca75eed8d1c35dc201d34971206963a0650536d571d1"
     },
     {
@@ -3499,7 +3707,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:46.556193Z",
+      "verifiedAt": "2026-11-29T06:57:22.593509Z",
       "observationDigest": "b61bb945d003c1f4e027df0777f77798350f4cea9112a54ca244e3b084105d0f"
     },
     {
@@ -3512,8 +3720,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:46.648213Z",
-      "observationDigest": "93264509d87ee58181b1e98902e100e77e0f32b5459185f05ee4809290413a4d"
+      "verifiedAt": "2026-11-29T06:57:22.782554Z",
+      "observationDigest": "6192d9014405154e43e8781cc5f23eaab49ee8a4c8e1e584b5c7ecd0951145b0"
+    },
+    {
+      "domain": "giustiantichita.it",
+      "listingSourceId": "ls_01m8h4svwxe3bavd5prmd8fj49",
+      "partyId": "pty_01m8h4svwwe3t972jy5jd3f8wj",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:22.788614Z",
+      "observationDigest": "40acd5b952f59b89f20ace5be9ab08ffa84ad42527c6c7d1a20451121c79cad9"
     },
     {
       "domain": "gioielligradara.it",
@@ -3525,8 +3746,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:46.651938Z",
+      "verifiedAt": "2026-11-29T06:57:22.850131Z",
       "observationDigest": "8afb291f5bdf932bc2b50437ff58ad58e43ce9f883cbd574dc11ded8a7d831fe"
+    },
+    {
+      "domain": "galleriacesaro.com",
+      "listingSourceId": "ls_01m8h4ssr4e6bre1h1eg05rcx7",
+      "partyId": "pty_01m8h4ssr3evsvxv27fm2bs747",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:23.062151Z",
+      "observationDigest": "fd97943b8b9d556062d22f63e6240c86b1df95b5ee52f9694316706583e3530f"
     },
     {
       "domain": "kinskygallery.com",
@@ -3538,7 +3772,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:46.859380Z",
+      "verifiedAt": "2026-11-29T06:57:23.110960Z",
       "observationDigest": "cdccfd242d2aa565087a87d16545407b2053481b3f183c4ef785fdadf312ca65"
     },
     {
@@ -3551,7 +3785,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:46.973883Z",
+      "verifiedAt": "2026-11-29T06:57:23.204788Z",
       "observationDigest": "684492b6bc7b8700764914c14cf60f09b5f35f82e14bb208f2d98cec1cb289a6"
     },
     {
@@ -3564,7 +3798,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:46.910934Z",
+      "verifiedAt": "2026-11-29T06:57:23.323912Z",
       "observationDigest": "5826ea0c2670c2ed6a60ce1d363ce4b7c05a414ddc5ffac01bf98e9c0151b492"
     },
     {
@@ -3577,8 +3811,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.077645Z",
-      "observationDigest": "c75db552931ea9b395c0c6128acd05219cb23cfc3eb917cafd249887a889c8b1"
+      "verifiedAt": "2026-11-29T06:57:23.376915Z",
+      "observationDigest": "57e9098db3524f0c638d5b1c0ce41be0a7be039a6b3bd548ce360d8194aa59c7"
     },
     {
       "domain": "leardiniluperio.com",
@@ -3590,7 +3824,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.108060Z",
+      "verifiedAt": "2026-11-29T06:57:23.453946Z",
       "observationDigest": "0266eee7d163967da902c0219cf4da9b2b1b705f5e87839b2e1178b8b1a4c154"
     },
     {
@@ -3603,7 +3837,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.179358Z",
+      "verifiedAt": "2026-11-29T06:57:23.542383Z",
       "observationDigest": "fa7318bac36916a89dcd228a0084f0f90a69fc6dfa4acd254b9c03b8b1626422"
     },
     {
@@ -3616,8 +3850,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.302856Z",
+      "verifiedAt": "2026-11-29T06:57:23.581842Z",
       "observationDigest": "39faf1faa6b0a52423c8790403bf686edd16681a909dce26374766e92eedefd5"
+    },
+    {
+      "domain": "twpvintage.com",
+      "listingSourceId": "ls_01m8h4rdmhey290tfjt2rysf0n",
+      "partyId": "pty_01m8h4rdmge079zqfajkkwfz49",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:23.716978Z",
+      "observationDigest": "3799559da359db53a825aeca45f4fccec5e77706af586efe0bb3c57c771e2c90"
     },
     {
       "domain": "milaneantiques.com",
@@ -3629,7 +3876,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.333424Z",
+      "verifiedAt": "2026-11-29T06:57:23.789531Z",
       "observationDigest": "c6ff9e77651713024c610fce9cc5cea3fdacd7282feab1a3ebabd12f6ea497ba"
     },
     {
@@ -3642,7 +3889,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.407409Z",
+      "verifiedAt": "2026-11-29T06:57:23.837289Z",
       "observationDigest": "00097bc55875dcefc92fb73f4eb8a51bc71f9e9830dafeb81d9f7f899b5000b7"
     },
     {
@@ -3655,8 +3902,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.521539Z",
-      "observationDigest": "0d8ec2d68105233f2b68a2d6d49c76c43e05c8378e5bd0b99f079fde272806db"
+      "verifiedAt": "2026-11-29T06:57:23.982878Z",
+      "observationDigest": "0ef471c7da5e3fcd18258cf3371f58d49e71834db09777542e7bc66b13c1602c"
     },
     {
       "domain": "mtgallery.it",
@@ -3668,7 +3915,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.562846Z",
+      "verifiedAt": "2026-11-29T06:57:24.065812Z",
       "observationDigest": "005d23a9c53c8fd2e130f49a339b68b4125b696ac0b60c511ab0874c4e917bd8"
     },
     {
@@ -3681,7 +3928,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.617934Z",
+      "verifiedAt": "2026-11-29T06:57:24.118404Z",
       "observationDigest": "6cb20f27ac74428c5ae24be361fd47c3e3585ab717402bc1280611945f31e49e"
     },
     {
@@ -3694,7 +3941,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.762858Z",
+      "verifiedAt": "2026-11-29T06:57:24.283365Z",
       "observationDigest": "a8a74c520cb328d9c049ef15890b558e1e93df7aed940bb5228fd68a901a11ae"
     },
     {
@@ -3707,8 +3954,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.808433Z",
-      "observationDigest": "73781dc4163882c5a01a37ea5524ec669b674407eff8eab5c17c929e9669259e"
+      "verifiedAt": "2026-11-29T06:57:24.376592Z",
+      "observationDigest": "e0fb98457f75fd8c98190c9df1c47267eb92aaf42748929b80ef7d3a6819238c"
     },
     {
       "domain": "palazzotorlo.it",
@@ -3720,7 +3967,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.850627Z",
+      "verifiedAt": "2026-11-29T06:57:24.429185Z",
       "observationDigest": "db0a24eb1e5a000c74c2bd09840719239e3414577f949daae50691e31486351c"
     },
     {
@@ -3733,7 +3980,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.985348Z",
+      "verifiedAt": "2026-11-29T06:57:24.598547Z",
       "observationDigest": "91a4cc2c100687ab4d1b6f7b199dbf8fed12bb13d8915396893ec3f3f9a9af4e"
     },
     {
@@ -3746,7 +3993,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:47.996830Z",
+      "verifiedAt": "2026-11-29T06:57:24.645627Z",
       "observationDigest": "20f5cc3ac8d9054c67fe7441d261f678078b46968342841bed4e22f55c1006b3"
     },
     {
@@ -3759,7 +4006,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.074844Z",
+      "verifiedAt": "2026-11-29T06:57:24.717503Z",
       "observationDigest": "515850155b4e2d9e6efafff4e94a9ca16e4b076688b56ec5a2dd23d249324fa4"
     },
     {
@@ -3772,7 +4019,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.177723Z",
+      "verifiedAt": "2026-11-29T06:57:24.822073Z",
       "observationDigest": "3b59d108bb4e3f12181748d15bf517c0f33d6c3308ecbd894ba09292d5a56b79"
     },
     {
@@ -3785,7 +4032,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.223246Z",
+      "verifiedAt": "2026-11-29T06:57:24.912133Z",
       "observationDigest": "8d20bf571017ebd7dd4dd31286a20bd9e889a7859949b49a88ac902cbf3c2975"
     },
     {
@@ -3798,7 +4045,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.302277Z",
+      "verifiedAt": "2026-11-29T06:57:24.978697Z",
       "observationDigest": "9630ef77ac57589c667f7eb8afefa6b0448053b2916796761994807caeffb5e2"
     },
     {
@@ -3811,7 +4058,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.379546Z",
+      "verifiedAt": "2026-11-29T06:57:25.031266Z",
       "observationDigest": "1f3f0c3eef53d7e7e87823de890306be88f883cd69b76b3df370377a2923dd66"
     },
     {
@@ -3824,7 +4071,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.459355Z",
+      "verifiedAt": "2026-11-29T06:57:25.172671Z",
       "observationDigest": "58517f9b032587f0fa2b49a6a5b5dcd50e9ca03dd749f79871f02365fb044aba"
     },
     {
@@ -3837,7 +4084,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.571012Z",
+      "verifiedAt": "2026-11-29T06:57:25.312014Z",
       "observationDigest": "70de296835c74244401fd8d8e1a53c64785bc6f570ca5568bcf3e75adaeb9055"
     },
     {
@@ -3850,7 +4097,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.580748Z",
+      "verifiedAt": "2026-11-29T06:57:25.288439Z",
       "observationDigest": "ad29125cbd25d951bd4f71e46e41a6f54c150a52ffc40790aa1c043ad39d2d7f"
     },
     {
@@ -3863,7 +4110,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.682574Z",
+      "verifiedAt": "2026-11-29T06:57:25.480730Z",
       "observationDigest": "db2ebecda0cbb283b76c39532f36b306a7cde8386f717619d9beb535e5f8f25b"
     },
     {
@@ -3876,7 +4123,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.761370Z",
+      "verifiedAt": "2026-11-29T06:57:25.538050Z",
       "observationDigest": "41d012c4f0f6ef1b6007ce30db860e0dc163ab53f7c9b22fe4b5072d86af7ff6"
     },
     {
@@ -3889,7 +4136,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.770469Z",
+      "verifiedAt": "2026-11-29T06:57:25.568191Z",
       "observationDigest": "7515d74d1baf155f89d9d85da9ab06d9f0bc131af61ffba68a359b5c34f83956"
     },
     {
@@ -3902,7 +4149,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.920157Z",
+      "verifiedAt": "2026-11-29T06:57:25.782560Z",
       "observationDigest": "0bcc84544cc7e72f09ce105875508de906906d89de24057339451991adefeee5"
     },
     {
@@ -3915,7 +4162,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:48.985551Z",
+      "verifiedAt": "2026-11-29T06:57:25.793518Z",
       "observationDigest": "e43234b5fef7b10f05802004842022dfca81ad4a2f81ad07a0670652372f1a72"
     },
     {
@@ -3928,7 +4175,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:49.043183Z",
+      "verifiedAt": "2026-11-29T06:57:25.865302Z",
       "observationDigest": "6d851b39fb9736aab066a15073e858805d58d76140f229260fbb9b046e801395"
     },
     {
@@ -3941,7 +4188,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:49.209699Z",
+      "verifiedAt": "2026-11-29T06:57:26.107626Z",
       "observationDigest": "bf2ee77f4d1b84f560b7d05fd77e6f0617efdedfb118f1ff34f2d05adc0c8c13"
     },
     {
@@ -3954,7 +4201,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:49.257335Z",
+      "verifiedAt": "2026-11-29T06:57:26.112029Z",
       "observationDigest": "266d0ef21d5d3ac57a5976fce68daf37c2aa150b4ab5725ede41e36b4ffe6c12"
     },
     {
@@ -3967,8 +4214,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:49.260358Z",
-      "observationDigest": "258f9501233061daeace6d7ff437852db7469569f5f9b4167dfe61b55bd4f087"
+      "verifiedAt": "2026-11-29T06:57:26.148447Z",
+      "observationDigest": "05f317c615636bc972731486cb5873db2dcb785259bfa1edf673fe6046d1bbc1"
     },
     {
       "domain": "antichitaponteduro.com",
@@ -3980,7 +4227,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:49.495020Z",
+      "verifiedAt": "2026-11-29T06:57:26.391933Z",
       "observationDigest": "8d2edc2974e3997cc249b826ab8f8ad21a40e1832d3bd13b23468879b30a6dea"
     },
     {
@@ -3993,8 +4240,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:49.538788Z",
-      "observationDigest": "b9f305c38fa4536e824805df8877995b91689f3e4e236f4c1e1a3a8239b4ec73"
+      "verifiedAt": "2026-11-29T06:57:26.394523Z",
+      "observationDigest": "5e3754b52c1ffa412b1dc83aace3d5dbebeb5a0e5c740d98756f1147e216f810"
     },
     {
       "domain": "artearredoandriollo.it",
@@ -4006,7 +4253,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:49.552037Z",
+      "verifiedAt": "2026-11-29T06:57:26.436673Z",
       "observationDigest": "f7914d4c37616b65f50f9d5567e268b59fe81b8de52624765c334e837ef1db00"
     },
     {
@@ -4019,7 +4266,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:49.777012Z",
+      "verifiedAt": "2026-11-29T06:57:26.689193Z",
       "observationDigest": "4b747617dbb6b2350dbf219f891a50bb1a869dea2e327508184cdcf52cdc295a"
     },
     {
@@ -4032,7 +4279,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:49.830899Z",
+      "verifiedAt": "2026-11-29T06:57:26.700277Z",
       "observationDigest": "f2a707bff8ea2ef9ef75790073a8d4e17cd39ce477fc8bbe33701a113b3b9e43"
     },
     {
@@ -4045,7 +4292,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:49.842006Z",
+      "verifiedAt": "2026-11-29T06:57:26.737530Z",
       "observationDigest": "81d38dba1765985f90489fdfffca81fde9db76ddaff6bf6121a34b55aa215ba5"
     },
     {
@@ -4058,7 +4305,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:50.081120Z",
+      "verifiedAt": "2026-11-29T06:57:27.004736Z",
       "observationDigest": "de4f7b20b2e3bbc4a0bc636aaf71446c099c7c97250877306f0c4b259e807b8f"
     },
     {
@@ -4071,7 +4318,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:50.129573Z",
+      "verifiedAt": "2026-11-29T06:57:27.009403Z",
       "observationDigest": "cccb3f47f9c341d05a3bae0b5a881e4fabc3376edf807b76e103da0a95fbd634"
     },
     {
@@ -4084,7 +4331,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:50.139127Z",
+      "verifiedAt": "2026-11-29T06:57:27.047126Z",
       "observationDigest": "45bf81ef3c6c8cb910ca7a87e0ca1b108e4912d68fb5c33972ff955e2f75bfa8"
     },
     {
@@ -4097,7 +4344,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:50.419815Z",
+      "verifiedAt": "2026-11-29T06:57:27.332964Z",
       "observationDigest": "b464728aae3c8057aea7cfb3ecb02ae00f99cf029c7391b1e60f99b0eb6d71dc"
     },
     {
@@ -4110,7 +4357,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:50.390590Z",
+      "verifiedAt": "2026-11-29T06:57:27.231734Z",
       "observationDigest": "df1a39d47260999a53f0c66960291fa1f2d98ae4e278b8ec8eb7c8b342944aca"
     },
     {
@@ -4123,7 +4370,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:50.402346Z",
+      "verifiedAt": "2026-11-29T06:57:27.281443Z",
       "observationDigest": "5b5ca9bdabe67bd9154564709efaea7bba1c065d258026cecb2502714f535590"
     },
     {
@@ -4136,7 +4383,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:50.627372Z",
+      "verifiedAt": "2026-11-29T06:57:27.523409Z",
       "observationDigest": "0fa65d080985a1e1f3c3604ffec0803444cf4da70063eb492cc0d917b55e8c36"
     },
     {
@@ -4149,7 +4396,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:50.642245Z",
+      "verifiedAt": "2026-11-29T06:57:27.562207Z",
       "observationDigest": "8b0af843a19cbccf916b701a20f76557fd6ea5d7026aeefaed5acb22a252eaad"
     },
     {
@@ -4162,7 +4409,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:50.666821Z",
+      "verifiedAt": "2026-11-29T06:57:27.606229Z",
       "observationDigest": "c70f9be4843eb19336399026362d6edf626b6c4ba6ba7a30160f24b9d8fb54e7"
     },
     {
@@ -4175,7 +4422,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:50.860931Z",
+      "verifiedAt": "2026-11-29T06:57:27.734045Z",
       "observationDigest": "c36bff358a07733ced0308970c39fbc3703fb41f88397088c41bf7ae36382e3e"
     },
     {
@@ -4188,7 +4435,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:50.907792Z",
+      "verifiedAt": "2026-11-29T06:57:27.795806Z",
       "observationDigest": "3d3ac20b04b22f62c24eb175ec128ce749a4bef27df9248c3bb1a6914bef7715"
     },
     {
@@ -4201,7 +4448,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:50.894613Z",
+      "verifiedAt": "2026-11-29T06:57:27.799119Z",
       "observationDigest": "0012a499719314674db72421969865b1b55193678cab3e856fe9f223320ca3af"
     },
     {
@@ -4214,7 +4461,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:51.141663Z",
+      "verifiedAt": "2026-11-29T06:57:27.953755Z",
       "observationDigest": "f609b1f85ec062c80ee5ddc2c7a098c38c86d2d431203d9a93cde00f72ce3782"
     },
     {
@@ -4227,8 +4474,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:51.178194Z",
+      "verifiedAt": "2026-11-29T06:57:28.036602Z",
       "observationDigest": "e9366b5e2383be5b4f5715103ba64a2d3467a53fc9a5023da9b8276478b3568a"
+    },
+    {
+      "domain": "numismaticavaresina.it",
+      "listingSourceId": "ls_01m8j1w974e9eve9nqvzt0k163",
+      "partyId": "pty_01m8j1w973ehja1syvg81sc8yq",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:28.069271Z",
+      "observationDigest": "6965ec22efa2a0594ec73db818cf2784185b9ac59993216b58952a593401f593"
     },
     {
       "domain": "veroantico.altervista.org",
@@ -4240,7 +4500,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:51.243367Z",
+      "verifiedAt": "2026-11-29T06:57:28.224689Z",
       "observationDigest": "79b868e1356cc09567d463b6e29bc05c3c4e80d24924152a5da0912448698971"
     },
     {
@@ -4253,7 +4513,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:51.431678Z",
+      "verifiedAt": "2026-11-29T06:57:28.309863Z",
       "observationDigest": "0b5ca51c5dcb6ab9ca1b75e3521777e631d2736289684b4fd859e63a8c026e89"
     },
     {
@@ -4266,7 +4526,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:51.491288Z",
+      "verifiedAt": "2026-11-29T06:57:28.390825Z",
       "observationDigest": "4b0f2d30fe54560901cbec8100de8a45e14ff646e8787db93bf9f2761171a3cb"
     },
     {
@@ -4279,7 +4539,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:51.525896Z",
+      "verifiedAt": "2026-11-29T06:57:28.514642Z",
       "observationDigest": "99491e27346e766a5165de4113e891ad2456cac7e0d2dd3382c86789032a1192"
     },
     {
@@ -4292,7 +4552,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:51.696890Z",
+      "verifiedAt": "2026-11-29T06:57:28.550450Z",
       "observationDigest": "fc734c800961a787229753c35894ee4b6b864e6f2e5957ae65b3633521299cb1"
     },
     {
@@ -4305,7 +4565,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:51.768443Z",
+      "verifiedAt": "2026-11-29T06:57:28.618575Z",
       "observationDigest": "6ee1d93ce01a4ee45d7cf2c6f4e81eba9af80b134b0443d1757697e6c5d69108"
     },
     {
@@ -4318,7 +4578,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:51.803489Z",
+      "verifiedAt": "2026-11-29T06:57:28.705402Z",
       "observationDigest": "549a9032e58e6b9e4ee93e7e6d87283a3fcfa8584ef8274b38590585b898fcf5"
     },
     {
@@ -4331,7 +4591,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:51.966152Z",
+      "verifiedAt": "2026-11-29T06:57:28.743126Z",
       "observationDigest": "63c2f3df514ff302139eceb3dc0d044f9c518a7947a0b2c685018c0e2b7fb40a"
     },
     {
@@ -4344,7 +4604,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:52.012212Z",
+      "verifiedAt": "2026-11-29T06:57:28.826436Z",
       "observationDigest": "0a530c0a8c41080b53768d8eeeda3398435045227b67cec3840eaf8b915db602"
     },
     {
@@ -4357,7 +4617,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:52.042669Z",
+      "verifiedAt": "2026-11-29T06:57:28.956155Z",
       "observationDigest": "f2baf62c2b673548eb53238a900f0ed7c1ebf54f61dbed510f884b1efd85587a"
     },
     {
@@ -4370,7 +4630,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:52.236715Z",
+      "verifiedAt": "2026-11-29T06:57:29.054268Z",
       "observationDigest": "563921dcecec504f80199665d6e7f7118cec86205062f2e41d70e0b931b85f10"
     },
     {
@@ -4383,7 +4643,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:52.284254Z",
+      "verifiedAt": "2026-11-29T06:57:29.135548Z",
       "observationDigest": "8b84417e19e0fd0756f0703ec06080318e2c8bdc629dbf2dce8d607be95f6b1b"
     },
     {
@@ -4396,7 +4656,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:52.280564Z",
+      "verifiedAt": "2026-11-29T06:57:29.207971Z",
       "observationDigest": "82a19d7832a81b852f72fdc4c1be8d6fb87cfb7691887cdcb2b0ce758c0e5861"
     },
     {
@@ -4409,7 +4669,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:52.515579Z",
+      "verifiedAt": "2026-11-29T06:57:29.339882Z",
       "observationDigest": "55887722090aa37cac40b951569c5eb1664f0de252ffceb91af7fffb02ae9fb4"
     },
     {
@@ -4422,7 +4682,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:52.537913Z",
+      "verifiedAt": "2026-11-29T06:57:29.387948Z",
       "observationDigest": "28b89b5351d01d7652d1688bfefc18d179138d570a01c5838b7f0c2920c6a94d"
     },
     {
@@ -4435,7 +4695,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:52.655261Z",
+      "verifiedAt": "2026-11-29T06:57:29.589473Z",
       "observationDigest": "ca15ab56a694a85393f191f5b674f51a1c12819c858dc5a5b44254954868d406"
     },
     {
@@ -4448,7 +4708,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:52.810609Z",
+      "verifiedAt": "2026-11-29T06:57:29.616284Z",
       "observationDigest": "6de8a22c5fd98f12fc65e7bc567b08bc5cc231de9fa5911babd29538081a8fc6"
     },
     {
@@ -4461,7 +4721,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:52.825354Z",
+      "verifiedAt": "2026-11-29T06:57:29.651839Z",
       "observationDigest": "8fd967c8ab00b8a617443b467e323b4e6527cdfddc0408e8d9977cdc8b4bd15b"
     },
     {
@@ -4474,7 +4734,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:52.915509Z",
+      "verifiedAt": "2026-11-29T06:57:29.789034Z",
       "observationDigest": "93abb8e5cb4924aab30b7bb4ff8ee463b8fc2d06335e2c99058ee4e6c4f13e23"
     },
     {
@@ -4487,7 +4747,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:53.094774Z",
+      "verifiedAt": "2026-11-29T06:57:29.841038Z",
       "observationDigest": "a2ee97b1f3452e5b9ab1bd93052f3d78b7eed83c2b475a8c79bbf55b5642ea83"
     },
     {
@@ -4500,7 +4760,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:53.102785Z",
+      "verifiedAt": "2026-11-29T06:57:29.878141Z",
       "observationDigest": "32ad84baacdbe205dd6612bcb435a35064e10dc1e84cc8bf61292e80554e98ce"
     },
     {
@@ -4513,7 +4773,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:53.178692Z",
+      "verifiedAt": "2026-11-29T06:57:30.024999Z",
       "observationDigest": "97f2ba6adc46f7a7b98663b72e0e636f4b09bb5c7843c33df18f8a06cb19c6ae"
     },
     {
@@ -4526,7 +4786,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:53.320627Z",
+      "verifiedAt": "2026-11-29T06:57:30.051562Z",
       "observationDigest": "b9ba424f6013460510007348d562184524ee5e4bc7f89ec65932bdcc86f97ecb"
     },
     {
@@ -4539,7 +4799,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:53.331422Z",
+      "verifiedAt": "2026-11-29T06:57:30.094073Z",
       "observationDigest": "16a2c622796f2318d00cfa4c58c72587d741fe9a986f5e07150293423f0f10ce"
     },
     {
@@ -4552,7 +4812,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:53.430296Z",
+      "verifiedAt": "2026-11-29T06:57:30.227724Z",
       "observationDigest": "f1b2459d6b2624f58291baa7dfbe3c077b97a74707c1536b2d601a88c8f1f30e"
     },
     {
@@ -4565,7 +4825,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:53.617701Z",
+      "verifiedAt": "2026-11-29T06:57:30.295724Z",
       "observationDigest": "daf3f8cf03042f31f3df402c7785c5eccc49071201f6484aa0cff0119f45cb91"
     },
     {
@@ -4578,7 +4838,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:53.663202Z",
+      "verifiedAt": "2026-11-29T06:57:30.391296Z",
       "observationDigest": "a83373736c9b23ae6da9bf3bb045d0b4480a9a7566c3724624e1736355b77686"
     },
     {
@@ -4591,7 +4851,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:53.659465Z",
+      "verifiedAt": "2026-11-29T06:57:30.480148Z",
       "observationDigest": "ccc73f8d170d1635e13c08d682b118a96272d1815d76cf2cd3337d9dc3440a8e"
     },
     {
@@ -4604,7 +4864,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:53.911496Z",
+      "verifiedAt": "2026-11-29T06:57:30.549596Z",
       "observationDigest": "ccb838f9a4a5c2d7bec265e86232a75e7a5f92e9e95ad9a60f72e93c4a1d83b7"
     },
     {
@@ -4617,7 +4877,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:53.965900Z",
+      "verifiedAt": "2026-11-29T06:57:30.654670Z",
       "observationDigest": "076e8993dfe4b33072f0b79600d4f194421c0981dfd3a989b2ec528d38e3352b"
     },
     {
@@ -4630,7 +4890,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.016411Z",
+      "verifiedAt": "2026-11-29T06:57:30.753929Z",
       "observationDigest": "59eec682d95a22dacfea6908bae026c8039f0b91598b58563152962c7d0d94d3"
     },
     {
@@ -4643,7 +4903,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.277785Z",
+      "verifiedAt": "2026-11-29T06:57:30.869738Z",
       "observationDigest": "7f1957127ecd95083370e5fb266c5ce14b21d92908b60c756c75ff18702c7d1e"
     },
     {
@@ -4656,7 +4916,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.240426Z",
+      "verifiedAt": "2026-11-29T06:57:30.905994Z",
       "observationDigest": "cdb328f61bf18db8a4e476f15297fa37f7d91ccd48baf8595a11088238e89681"
     },
     {
@@ -4669,7 +4929,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.295803Z",
+      "verifiedAt": "2026-11-29T06:57:31.027055Z",
       "observationDigest": "ab0b6d02985f9b36191102c8a9dc3580affb2f6e9f2d113a5c788fa870b0bf78"
     },
     {
@@ -4682,7 +4942,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.505377Z",
+      "verifiedAt": "2026-11-29T06:57:31.146885Z",
       "observationDigest": "56224a6c9e9eb35ab793e09caeee022034035c9b5fa3b60f6afb35dcb45abcd5"
     },
     {
@@ -4695,8 +4955,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.496827Z",
+      "verifiedAt": "2026-11-29T06:57:31.134174Z",
       "observationDigest": "58102a53b3bb00aaa26657b428be50c8847e77b6418041623de053c8a9b63b6d"
+    },
+    {
+      "domain": "gioielleriapennisi.com",
+      "listingSourceId": "ls_01m8j1vt3ke2j8fnnwt7cerg24",
+      "partyId": "pty_01m8j1vt3hew8shydznacsp0tc",
+      "locations": 1,
+      "logo": false,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:31.311541Z",
+      "observationDigest": "4ff4c41dc9140dccab31b59a1222b5773f2f97438c09f7bc9875a01dd3862432"
     },
     {
       "domain": "parvizyar.com",
@@ -4708,7 +4981,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.507978Z",
+      "verifiedAt": "2026-11-29T06:57:31.353339Z",
       "observationDigest": "a9dba47e24e8be3dcb79bc89fdd82ee5c23f7edf43b0743dc676426bfc0e4dd4"
     },
     {
@@ -4721,7 +4994,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.725378Z",
+      "verifiedAt": "2026-11-29T06:57:31.375891Z",
       "observationDigest": "dd0a253f32452e45e0a3a0bb555a03945c09d434f07d5b7d9ce4cd23b635e95e"
     },
     {
@@ -4734,7 +5007,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.735118Z",
+      "verifiedAt": "2026-11-29T06:57:31.502017Z",
       "observationDigest": "6e87d7da799d031f226c25870b37324df722ff2fbab96c170b9b652fb56bf4da"
     },
     {
@@ -4747,7 +5020,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.730823Z",
+      "verifiedAt": "2026-11-29T06:57:31.541784Z",
       "observationDigest": "88c01a9b455223acb3317d414e3519b4a87c51602d7c58948c467f8839a5218d"
     },
     {
@@ -4760,7 +5033,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.964349Z",
+      "verifiedAt": "2026-11-29T06:57:31.564009Z",
       "observationDigest": "373d7dca7c3551c99397b6aa0eb5ba1f1cdc89164192b6b9c6d77cc68b59b459"
     },
     {
@@ -4773,7 +5046,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.969211Z",
+      "verifiedAt": "2026-11-29T06:57:31.689655Z",
       "observationDigest": "f179ecb3f8682fe40d85d0a48c191d9cf1ad3a8d2a92552ac3f5ffe55fd3f9b6"
     },
     {
@@ -4786,7 +5059,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:54.973218Z",
+      "verifiedAt": "2026-11-29T06:57:31.731394Z",
       "observationDigest": "3a1d9e62ec2bdf246c1ffac250244aec999144f9e17348f6131e56c5c7fa35af"
     },
     {
@@ -4799,7 +5072,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:55.241200Z",
+      "verifiedAt": "2026-11-29T06:57:31.760035Z",
       "observationDigest": "8d9b755f424ba55c9357ef9437a39850e4499a359c1711d76032153893f667fc"
     },
     {
@@ -4812,7 +5085,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:55.244170Z",
+      "verifiedAt": "2026-11-29T06:57:31.929632Z",
       "observationDigest": "ad6bc287ddecbd80bb4a3e4576910f2d3fa9e55b4780c97eecf06a64c1fba02b"
     },
     {
@@ -4825,7 +5098,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:55.289964Z",
+      "verifiedAt": "2026-11-29T06:57:32.053259Z",
       "observationDigest": "c322892a1ad664b88889efff837640ae74a3edac13dad445f6b324caab7995fe"
     },
     {
@@ -4838,7 +5111,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:55.493044Z",
+      "verifiedAt": "2026-11-29T06:57:32.033195Z",
       "observationDigest": "a8d6f03837a0afd22c7bb200108902bcdf2fe72224860db4be7b436ea849e01d"
     },
     {
@@ -4851,7 +5124,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:55.544657Z",
+      "verifiedAt": "2026-11-29T06:57:32.264785Z",
       "observationDigest": "95f835d0b6a9f8f0bd940626f5e7046a319c88dc55278e87b3e3ee77380ce11d"
     },
     {
@@ -4864,7 +5137,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:55.614156Z",
+      "verifiedAt": "2026-11-29T06:57:32.368678Z",
       "observationDigest": "5528aad03efcecab0ef8dcc9174c9084577a06772d4a6ba8ed36a0a0e68cdda5"
     },
     {
@@ -4877,7 +5150,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:55.742953Z",
+      "verifiedAt": "2026-11-29T06:57:32.312216Z",
       "observationDigest": "36253a708cbf7ad2efd358de5d7be24a61b1f100fe0555f2b137ee6bc85ec261"
     },
     {
@@ -4890,7 +5163,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:55.836347Z",
+      "verifiedAt": "2026-11-29T06:57:32.510430Z",
       "observationDigest": "ac1cee6e81d73df554afdd3dbe82b36f384f63e4914c4f9d656f213345dc19ee"
     },
     {
@@ -4903,7 +5176,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:55.913306Z",
+      "verifiedAt": "2026-11-29T06:57:32.547176Z",
       "observationDigest": "36ec79bdd71cbc92fb1506cdc845ddda74f315a16ca146f11662800f5930aada"
     },
     {
@@ -4916,7 +5189,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:56.007894Z",
+      "verifiedAt": "2026-11-29T06:57:32.559608Z",
       "observationDigest": "56129419905d06aa91c76b558bb48828b31c3e317079f352ffe968d3fedd03d7"
     },
     {
@@ -4929,7 +5202,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:56.154671Z",
+      "verifiedAt": "2026-11-29T06:57:32.817901Z",
       "observationDigest": "b0430a15cec095ce67705dbd8771d6d1d3199b608afda679f060efb8e43ed9c1"
     },
     {
@@ -4942,7 +5215,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:56.182081Z",
+      "verifiedAt": "2026-11-29T06:57:32.842114Z",
       "observationDigest": "2af0e860c13c06c9e636e1cf75b98534f9f85d9f6e98a1a51482461616ca52ac"
     },
     {
@@ -4955,7 +5228,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:56.347280Z",
+      "verifiedAt": "2026-11-29T06:57:32.897732Z",
       "observationDigest": "5beb96af53cb6dddbc477ea60af0dcc24a2c4fa7d416223c0fb3fc1dc252df30"
     },
     {
@@ -4968,7 +5241,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:56.397543Z",
+      "verifiedAt": "2026-11-29T06:57:33.016400Z",
       "observationDigest": "e6e5cbd11d226239da8ad1f3f6f0606b169d64ca42d3182985a39405dbd8b554"
     },
     {
@@ -4981,7 +5254,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:56.422054Z",
+      "verifiedAt": "2026-11-29T06:57:33.030195Z",
       "observationDigest": "a97a77f7c1d66aea44c8dfa9e75d6ebe4a78af80571bf86882540b587eead72e"
     },
     {
@@ -4994,7 +5267,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:56.563762Z",
+      "verifiedAt": "2026-11-29T06:57:33.092464Z",
       "observationDigest": "1bc3f93ae5f8208aa56f07a16f0cc2088a0ac648ed4f7f94e7495a773af51ad1"
     },
     {
@@ -5007,7 +5280,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:56.669753Z",
+      "verifiedAt": "2026-11-29T06:57:33.489570Z",
       "observationDigest": "87b9329ba783d077d0d9c041a4a4ccee955602e6d6692ff38686b4145fe5f64c"
     },
     {
@@ -5020,7 +5293,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:56.697025Z",
+      "verifiedAt": "2026-11-29T06:57:33.285007Z",
       "observationDigest": "7c90118d10f6a1b69593bb643ab166479c2f581edbd5543452d89b556d024779"
     },
     {
@@ -5033,8 +5306,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:56.868284Z",
+      "verifiedAt": "2026-11-29T06:57:33.366183Z",
       "observationDigest": "2f70824c6f66193593b5e4c18acfa619c115163d8a4edc26e073f63038fd706e"
+    },
+    {
+      "domain": "francodellorto.com",
+      "listingSourceId": "ls_01m8j1vv7ge7atwvdsrdzxwx99",
+      "partyId": "pty_01m8j1vv7fe9armegn074wpcbn",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:33.485600Z",
+      "observationDigest": "15fcd0bf09a48a75bf17c33279a3b7cafee6aaddf3f0e43bcce5d443763dfeab"
     },
     {
       "domain": "lacasadelcollezionista.it",
@@ -5046,7 +5332,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:56.928259Z",
+      "verifiedAt": "2026-11-29T06:57:33.591327Z",
       "observationDigest": "54dbefe3aab016caeaba001fda58b9e96e624999714b055c9ba4cd16a5d43a15"
     },
     {
@@ -5059,7 +5345,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:56.970240Z",
+      "verifiedAt": "2026-11-29T06:57:33.707433Z",
       "observationDigest": "d1a27d8c446ca30666eeac32bb5761589130dc794b74e248dc03e346d785bac0"
     },
     {
@@ -5072,7 +5358,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:57.173327Z",
+      "verifiedAt": "2026-11-29T06:57:33.710442Z",
       "observationDigest": "e0fcaf3838184c8ea0c751ff079af27042f986b0b97ba9aae52f44942306066b"
     },
     {
@@ -5085,7 +5371,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:57.188931Z",
+      "verifiedAt": "2026-11-29T06:57:33.778709Z",
       "observationDigest": "c70ac9cb51f3168e0544389f4b346964e16e2730360de94ccfa315b239fbe26a"
     },
     {
@@ -5098,7 +5384,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:57.219499Z",
+      "verifiedAt": "2026-11-29T06:57:33.895798Z",
       "observationDigest": "9318d9040066f1b5bba429a1b31760fd84add34879fdddae8bb358a17382007d"
     },
     {
@@ -5111,8 +5397,788 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-28T12:08:57.427549Z",
+      "verifiedAt": "2026-11-29T06:57:33.898707Z",
       "observationDigest": "484ad5f02056323b80e5246bf04d389466b7022e7dc21e7c7c814abfb2119ac4"
+    },
+    {
+      "domain": "gozzini.eu",
+      "listingSourceId": "ls_01m8h4swyhepdv4gcfeermbfp8",
+      "partyId": "pty_01m8h4swygepvrw8fjty9hgqjj",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:34.030948Z",
+      "observationDigest": "b7d6341ca549291461682822b89f972ff779b3e3235dcfe269e2b4b1b92dd891"
+    },
+    {
+      "domain": "expertise-firenze.it",
+      "listingSourceId": "ls_01m8hy6ygrebsb4sfv96580axt",
+      "partyId": "pty_01m6k9vqyme319vkr2qd7vmrym",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:34.126404Z",
+      "observationDigest": "b722f925946ecda0e88a8352270b1b54bb48e2401d013cd2cfc97730b3f095e8"
+    },
+    {
+      "domain": "antichitaoratorio.com",
+      "listingSourceId": "ls_01m8hbq4qaebnvr699e4yq9ecr",
+      "partyId": "pty_01m8hbq4q9ey1r6hshjqc9m5sy",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:34.130003Z",
+      "observationDigest": "c0f41fa72e5362cafbd78b3b691c8621a43e6533c663b809e0eb38f2e19bff4e"
+    },
+    {
+      "domain": "antichitapisellibalzano.it",
+      "listingSourceId": "ls_01m8hbq5zfe7aap340tmgmxz9x",
+      "partyId": "pty_01m8hbq5zeebctzhhfqrr9esq9",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:34.230502Z",
+      "observationDigest": "a14426469cce6552df9cf2bc4cb40921c94b3e3ca5cb57852a53bc73dac57a74"
+    },
+    {
+      "domain": "biblionumis.it",
+      "listingSourceId": "ls_01m8hbq754e3ss0hj8bq21dycd",
+      "partyId": "pty_01m8hbq751eb7sqjky5fqpw9t9",
+      "locations": 1,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:34.350857Z",
+      "observationDigest": "bde7271fc61b05e79480432265e9354e1b17029a2c0f2f4a210f81f3d176b6ef"
+    },
+    {
+      "domain": "danilodalfonso.com",
+      "listingSourceId": "ls_01m8hbq8rse9vt6hzme65nczm1",
+      "partyId": "pty_01m8hbq8rqe1evt70713mwydfk",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:34.319831Z",
+      "observationDigest": "9be56f94bbf6c599fe8d4a0b5e8d2c0f16daa53fe2f8ae9d5af588e25804b3a9"
+    },
+    {
+      "domain": "ferraglia.com",
+      "listingSourceId": "ls_01m8hbq9xwer58mkem5f8b0fzs",
+      "partyId": "pty_01m8hbq9xvew39qeetyr0d7s5v",
+      "locations": 3,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:34.533369Z",
+      "observationDigest": "5ee9ce5a199096e1a1cd8801bd94ba91d8e2e09ecd0bd45a439a3b42f9034334"
+    },
+    {
+      "domain": "fioriniantichita.it",
+      "listingSourceId": "ls_01m8hbwdyzetetzvdgndas7m4b",
+      "partyId": "pty_01m8hbwdyye7t862f0wg9r1eq8",
+      "locations": 1,
+      "logo": true,
+      "platform": "SQUARESPACE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:34.554140Z",
+      "observationDigest": "513edb5eb8273f9cce8800aab4e86ab1c59f15f8cc113a171347202892943b61"
+    },
+    {
+      "domain": "gillgioie.it",
+      "listingSourceId": "ls_01m8hbwf18eag83tk58jaem2g4",
+      "partyId": "pty_01m8hbwf16en3sjyc50nxmaj8r",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:34.588175Z",
+      "observationDigest": "91d77eee280a34ce62fffdedcd681ca03c105e8f82d6e1d50959774c508797b1"
+    },
+    {
+      "domain": "ilrealecollezionismo.it",
+      "listingSourceId": "ls_01m8hbwg0seh5bjnyxwgxradm3",
+      "partyId": "pty_01m8hbwg0re3vsjt2tpkphbbws",
+      "locations": 2,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:34.782558Z",
+      "observationDigest": "f7b85027b10a539b7010ef94f936eed9c0ebfdffdaca4bba5bfc080a13ac9e08"
+    },
+    {
+      "domain": "moruzzi.it",
+      "listingSourceId": "ls_01m8hbwhk8eqzaj49tw54fw99n",
+      "partyId": "pty_01m8hbwhk7ebrs4yhjf41a69ja",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:34.773738Z",
+      "observationDigest": "f9ab925cefd5025b46867ff430aea8671ae02d275fd80f0761f48de8acc5d757"
+    },
+    {
+      "domain": "robertaebasta.com",
+      "listingSourceId": "ls_01m8hbwjpqe78tm2gjg3bxw0bx",
+      "partyId": "pty_01m8hbwjppexpssk6m6jy6h9ee",
+      "locations": 3,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:34.874531Z",
+      "observationDigest": "af05527748e21d259ac6a68bc1c86dcdee6397e348518abc5512c99f781fe07b"
+    },
+    {
+      "domain": "icharta.com",
+      "listingSourceId": "ls_01m8hbwm24e629hjrbdyq8vbe7",
+      "partyId": "pty_01m8hbwm23e7haxyvc1x71kxrw",
+      "locations": 1,
+      "logo": true,
+      "platform": "BIGCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:35.009909Z",
+      "observationDigest": "18f28771e983c0ad1d7a25599d7c9dbf2265a9ac40c58b1de02f15457c401573"
+    },
+    {
+      "domain": "anticousato.com",
+      "listingSourceId": "ls_01m8hbwn2be7fb64147csh63ky",
+      "partyId": "pty_01m8hbwn29ejgt95qhqc1jtpkx",
+      "locations": 1,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:35.018729Z",
+      "observationDigest": "911ed9eea3738a47f664ad309fd52206bf8aa3b49bd41cc456443960f92a22a0"
+    },
+    {
+      "domain": "arsantiqua-online.com",
+      "listingSourceId": "ls_01m8hd8q1se468vxzxfc0g9k6p",
+      "partyId": "pty_01m8hd8q1nekc8pbp6yj69ba1g",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:35.116975Z",
+      "observationDigest": "d9194ee85cd884e1eccf321c35dee0d2e90bb7c99b1b984f6ba0d604bcd11a03"
+    },
+    {
+      "domain": "bottegadarteantica.it",
+      "listingSourceId": "ls_01m8hd8r9fefxag46bbwb7kqyx",
+      "partyId": "pty_01m8hd8r9eecv9szz0j0cxdge9",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:35.200363Z",
+      "observationDigest": "20b9cb8c255904e4edc37f31c5eb2614bb25bb4fec2b658ab8289efda0c7f9a2"
+    },
+    {
+      "domain": "filatelianumismaticacavalieri.it",
+      "listingSourceId": "ls_01m8hd8s5sersvxxmvz9fgyj0h",
+      "partyId": "pty_01m8hd8s5res49wa43xndp63wk",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:35.275243Z",
+      "observationDigest": "86b77d5a32be31d08ae90bed1d1a8cd9b2532db2bf265d9bcd0f72fcbbeebf17"
+    },
+    {
+      "domain": "artecollezione.it",
+      "listingSourceId": "ls_01m8hd8t8hemwv6a31dw0mmkyr",
+      "partyId": "pty_01m8hd8t8gesjbnznbt0xbe8yd",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:35.399462Z",
+      "observationDigest": "771e55462616ef1dd56279d86814f39390997a9f646a1c9b260b84ec4d91246e"
+    },
+    {
+      "domain": "arscoinsroma.it",
+      "listingSourceId": "ls_01m8hd8v9he3nvbwda4sd9c4p7",
+      "partyId": "pty_01m8hd8v9getra1ybwfpv3s904",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:35.423541Z",
+      "observationDigest": "d62ae48ddf2dc0d75f9d585f48ecbc42781a9164b1dadfb74f25fa77dfb5d6d8"
+    },
+    {
+      "domain": "cartamoneta.com",
+      "listingSourceId": "ls_01m8hd8w3key8tx9z00bsn9ecn",
+      "partyId": "pty_01m8hd8w3jerw8qnmk40mj8g9r",
+      "locations": 2,
+      "logo": true,
+      "platform": "MAGENTO",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:35.580019Z",
+      "observationDigest": "b89696a1bd5ee60b7a60ca1a141818787d86dc1783e2df2f372b2543605db8a4"
+    },
+    {
+      "domain": "ercolegloriashop.it",
+      "listingSourceId": "ls_01m8hd8xa6e9atb0pe53d3yk7x",
+      "partyId": "pty_01m8hd8xa5ebe9wb2w4334dngw",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:35.717544Z",
+      "observationDigest": "ca881cd44387425adff392bcbfd5fe327b918e893841f05a8e0824c55d090c17"
+    },
+    {
+      "domain": "carettoeocchinegro.com",
+      "listingSourceId": "ls_01m8hd8yeae798kzyt6ce50a78",
+      "partyId": "pty_01m8hd8ye9emnbwtxs3x02xh1a",
+      "locations": 2,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:35.746638Z",
+      "observationDigest": "3a1c68c6337cc6248368dd82550123a3e9d87b9f219458dafc7fff2b440a5f66"
+    },
+    {
+      "domain": "monetarium.it",
+      "listingSourceId": "ls_01m8j1jcnnebea5hn48ts7hn3c",
+      "partyId": "pty_01m8j1jcnkedtvmq7enkked3e7",
+      "locations": 2,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:35.955273Z",
+      "observationDigest": "b56da931fee60935cf7b5893350076702016f1f03039b81c8da7ee842c3e77e0"
+    },
+    {
+      "domain": "radiorurale.it",
+      "listingSourceId": "ls_01m8hy8md6eb09hb16tswnk8w0",
+      "partyId": "pty_01m8dy5rcgesgaxzgyvmaj05d4",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:35.998254Z",
+      "observationDigest": "af553e674c7b879343ae4b2bae4133a5d6d54e951d666f36549e434d573745e4"
+    },
+    {
+      "domain": "venicecoins.com",
+      "listingSourceId": "ls_01m8hd2c6aef98zbnabv9dvys5",
+      "partyId": "pty_01m8hd2c69ex2awtk78gm43p5z",
+      "locations": 1,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.039805Z",
+      "observationDigest": "6ad7baabd0e7874ef54a1befceb9a0e63635dc5a744d52000096b9c8a4eaf6a5"
+    },
+    {
+      "domain": "tinianumismatica.com",
+      "listingSourceId": "ls_01m8hd2d83eh7axfdfj0nqn3y1",
+      "partyId": "pty_01m8hd2d82e99ae9xezs30bww4",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.187447Z",
+      "observationDigest": "a4933f96b4c4827c53b12abb573b8ec6b8462dc48da0c7655c27be83aa7608d2"
+    },
+    {
+      "domain": "ricordiebalocchi.com",
+      "listingSourceId": "ls_01m8hd2f3de51tfd51rnv4zv32",
+      "partyId": "pty_01m8hd2f3ce3y8c9katef0h4ab",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.190477Z",
+      "observationDigest": "176975af736df250d88b7a2cd3c1bef89ac1beaf17761e485b1db73f5fb3ccc9"
+    },
+    {
+      "domain": "rosatiarmi.it",
+      "listingSourceId": "ls_01m8hd2g23e8qv0rkmpmgt2mpw",
+      "partyId": "pty_01m8hd2g21eeytakhfarc0wg24",
+      "locations": 1,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.225375Z",
+      "observationDigest": "4367f95a64a7091b69e8187b386547650a8a81e632758767a83dbaad80caa32c"
+    },
+    {
+      "domain": "shop.monetaio.it",
+      "listingSourceId": "ls_01m8j1jb4eekzazys37fm32gk3",
+      "partyId": "pty_01m8j1jb4aer0b2edtkweyvtsp",
+      "locations": 1,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.418221Z",
+      "observationDigest": "414592dddfce9a4704dfb9c37dacdc8079151cafaea3b83fb243f46eb527f9f1"
+    },
+    {
+      "domain": "antichitazanon.com",
+      "listingSourceId": "ls_01m8jea5m6es8vbbywxjpzkd8v",
+      "partyId": "pty_01m8jea5m5e9pbvf6kg2vmpxrg",
+      "locations": 1,
+      "logo": true,
+      "platform": "TYPO3",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.432429Z",
+      "observationDigest": "d3ab39506106d4423fed065e35654ead17b0d8020052d94362d728455faa070d"
+    },
+    {
+      "domain": "antichitapiacenza.com",
+      "listingSourceId": "ls_01m8jea6xrec7rhd19j4a76c55",
+      "partyId": "pty_01m8jea6xqechbqy809v7che94",
+      "locations": 2,
+      "logo": false,
+      "platform": "GOOGLE_SITES",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.464217Z",
+      "observationDigest": "e9be4b83023bd76b31b49cd1069ee20d7f86d21a9cfc068b7f91ce9ae68e3276"
+    },
+    {
+      "domain": "antiquariatosanremo.it",
+      "listingSourceId": "ls_01m8jea87se6ktzreck7ey7rb5",
+      "partyId": "pty_01m8jea87rep5ardtamr6jgqw8",
+      "locations": 1,
+      "logo": false,
+      "platform": "UMBRACO",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.629944Z",
+      "observationDigest": "3a6c54671fe38de4c586816d217fde5d4d9c6dd6524923ac708de70a03b558ef"
+    },
+    {
+      "domain": "antiquesparforce.com",
+      "listingSourceId": "ls_01m8jea9f5e59vh0vmqqr8w2sp",
+      "partyId": "pty_01m8jea9f4eyxv3xzyb7qhdxbg",
+      "locations": 2,
+      "logo": false,
+      "platform": "ARTLOGIC",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.679724Z",
+      "observationDigest": "1705b3f3a99d04181886745f8a54d4e4f47e135550154bb5a49308c089b3da7c"
+    },
+    {
+      "domain": "castigliagallery.com",
+      "listingSourceId": "ls_01m8jeaan0e248rec54g3k4vh2",
+      "partyId": "pty_01m8jeaamzew7txbcxpxgtbt0g",
+      "locations": 1,
+      "logo": true,
+      "platform": "WIX",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.709490Z",
+      "observationDigest": "be40261f2499bcb0a2b3a3b85334c78bd9dbba6298098a4744ff1b6b83932ce3"
+    },
+    {
+      "domain": "900edesign.it",
+      "listingSourceId": "ls_01m8jegf5senz9166gcxnxw2r4",
+      "partyId": "pty_01m8jegf5qetjarnn6g0km1hc7",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.860312Z",
+      "observationDigest": "5ed642d2f289f6ae9a63493697dda7e6000f7078b49a84436e17bfc69d0be762"
+    },
+    {
+      "domain": "cenzigalleriadarte.com",
+      "listingSourceId": "ls_01m8jek35perarmw2qen4shbx0",
+      "partyId": "pty_01m8jek35mezptp4skbc4g0a4q",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.925092Z",
+      "observationDigest": "fdb3f92a147c68b9e52a5523b28c4a5a3748506b2b51ed5d617d52dbb690732f"
+    },
+    {
+      "domain": "internationalantiques.eu",
+      "listingSourceId": "ls_01m8jek49jenpbr05rjkcxa9jy",
+      "partyId": "pty_01m8jek49he67bkh5h9t7cmp7r",
+      "locations": 2,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:36.998427Z",
+      "observationDigest": "6886976327232ea647aaf94690448e66dd974797ff902c5323adff2d86a8ae81"
+    },
+    {
+      "domain": "ivancassaniantichita.it",
+      "listingSourceId": "ls_01m8jek5hqe1zse1b9kwd3k6gq",
+      "partyId": "pty_01m8jek5hpe3x9b4f9hj71yqpg",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:37.148532Z",
+      "observationDigest": "f383af38f619c25561e44160cd67dad2672f215536dcffc23ad03be9b7a10a7c"
+    },
+    {
+      "domain": "galleriarecta.it",
+      "listingSourceId": "ls_01m8jek6k0ek8byn0yxjt83522",
+      "partyId": "pty_01m8jek6jze0ev85h98x33r31p",
+      "locations": 1,
+      "logo": true,
+      "platform": "SNAPCMS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:37.169396Z",
+      "observationDigest": "5c3a48b48fb8633e96c76b0638c189802ef261bcc959cbbafe8bc5b57e87f8fe"
+    },
+    {
+      "domain": "ilrigattieredimartini.it",
+      "listingSourceId": "ls_01m8jek7c2efgajb9jbktp1e60",
+      "partyId": "pty_01m8jek7c1efqb5kg36pdqgjyd",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:37.244493Z",
+      "observationDigest": "9e38386751d19127266450affcfe37d776983c26dff44f8a39a25018f16f424b"
+    },
+    {
+      "domain": "lamps60.com",
+      "listingSourceId": "ls_01m8jek8cte8rasvfd0d1h5ya1",
+      "partyId": "pty_01m8jek8cseg0rgceakakg31rj",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:37.372600Z",
+      "observationDigest": "b6907c58044a57cb29c9a9f3606cff9ad69993490015ba2d6b6b7d6692d1a9bc"
+    },
+    {
+      "domain": "marcoagosti.com",
+      "listingSourceId": "ls_01m8jfyjwdew9bhzwgby5bcmgf",
+      "partyId": "pty_01m8jfyjwce6s8brzv0p7x81kd",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:37.395492Z",
+      "observationDigest": "9ea535ee2685f4addf4e0d2b246d4fc36b5470380518719b56efbc1597ac06df"
+    },
+    {
+      "domain": "oasiantichita.com",
+      "listingSourceId": "ls_01m8jfykr6e7wvz1qg9sm31cmt",
+      "partyId": "pty_01m8jfykr4ev5t0z9np4bezffg",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:37.484255Z",
+      "observationDigest": "206d62264e17f70430e96edaed5a0566b7f8cad12eec8238318f5d9c286d0d6d"
+    },
+    {
+      "domain": "pamiantichita.it",
+      "listingSourceId": "ls_01m8jfymh4eby9kfmgsc635rxt",
+      "partyId": "pty_01m8jfymh3eamasrxgj53dwc6k",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:37.607983Z",
+      "observationDigest": "71d1d2a28ee42929c54eb20e58ae0e696911bc43d39577d463cb4429061e4e80"
+    },
+    {
+      "domain": "preciousandantique.com",
+      "listingSourceId": "ls_01m8jfyn9pegjs3q5ewvymy6ww",
+      "partyId": "pty_01m8jfyn9ne74tbzz4saksndn7",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:37.659004Z",
+      "observationDigest": "df07555815df7bb50f03ddd6dc70e13d27082d9784c5d9b18ac1f6949feccf70"
+    },
+    {
+      "domain": "quadreria.it",
+      "listingSourceId": "ls_01m8jg43kkezpbep768a17bdta",
+      "partyId": "pty_01m8jg43kje44bpc4cz2cs6mjz",
+      "locations": 2,
+      "logo": true,
+      "platform": "CONCRETE5",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:37.734446Z",
+      "observationDigest": "b9f9ce9e1ce8fd56ebfc81f7b1f0c166707f1213bca867ff79318e54c3158471"
+    },
+    {
+      "domain": "toptimemusa.com",
+      "listingSourceId": "ls_01m8jg44ghef190dqv4q59mdv4",
+      "partyId": "pty_01m8jg44ghef190dqv4kt9cn5q",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:37.830414Z",
+      "observationDigest": "7d3ef8358c2bc13c4ee2e353e2dfb5a3d794f1f45feee0f02a02eda89696975e"
+    },
+    {
+      "domain": "teakfurniture.it",
+      "listingSourceId": "ls_01m8jg45gde2mr9vt0hb1b0kwa",
+      "partyId": "pty_01m8jg45gde2mr9vt0h5w7484b",
+      "locations": 2,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:37.893593Z",
+      "observationDigest": "48119b967d3c2b75556c93c4a5f5ab3c49bd6665d687418cda3763f6d2d5b711"
+    },
+    {
+      "domain": "rachtiangallery.com",
+      "listingSourceId": "ls_01m8jg46fret6a9bwz1vyz06tb",
+      "partyId": "pty_01m8jg46fqerhtg8znh27m8s08",
+      "locations": 1,
+      "logo": false,
+      "platform": "SHOPIFY",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:37.935988Z",
+      "observationDigest": "b13dcd8736f9de649c5b34e6eb4f42a97557536c194ae667c33a1a229c71cb0f"
+    },
+    {
+      "domain": "fabbri-arte.com",
+      "listingSourceId": "ls_01m8jycstme41bp9pfc63c6zev",
+      "partyId": "pty_01m8jycsteeygteqtgtxs7cyqn",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:38.029427Z",
+      "observationDigest": "e2478fdb58dfe51cb2e914c6b4113301f2c459cbe6bf693bd6d10612353c7d6d"
+    },
+    {
+      "domain": "corderoantichita.com",
+      "listingSourceId": "ls_01m8jyctwyeqr8wd46nk7ss5my",
+      "partyId": "pty_01m8jyctwwe5c8q5f4j6wy3t9h",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:38.081897Z",
+      "observationDigest": "012b20e36e62b4d90de1ba6a651e8b8b97fcee5753c1016f2080542554ebd9b9"
+    },
+    {
+      "domain": "artdeco-galuchat.it",
+      "listingSourceId": "ls_01m8jycw02ezwvn045xf1e284a",
+      "partyId": "pty_01m8jycvzzerztq90sb1xv81r5",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:38.160968Z",
+      "observationDigest": "cc6335cd01ab8ab219b1fa2c434cc9ef01a75035148766a00e6be235396eea94"
+    },
+    {
+      "domain": "formemoderne.com",
+      "listingSourceId": "ls_01m8jyytg8ea79amw27em3nebp",
+      "partyId": "pty_01m8jyytg7ex4vazh73gh3sdre",
+      "locations": 1,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:38.270369Z",
+      "observationDigest": "5045362031b5a2fe785aeaaa0167951721ffab6859e9c82e5b2d63601ab10006"
+    },
+    {
+      "domain": "gilistra.it",
+      "listingSourceId": "ls_01m8jyyvzkevea836qvhx72492",
+      "partyId": "pty_01m8jyyvzfecfa5st5ptfn22ya",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:38.282068Z",
+      "observationDigest": "36123d57138abb967296e6cb9d48135dafc3b853b4ba002a7ac176e9b57489e9"
+    },
+    {
+      "domain": "libreriaonofri.com",
+      "listingSourceId": "ls_01m8jyyx6nep7s6fkfvq6rrdre",
+      "partyId": "pty_01m8jyyx68eaarcfvh0enkyr8h",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:38.359689Z",
+      "observationDigest": "cb4fe1c5743eeee65418efa66aaf148cbf574cd7892eabbe0df5125625ceaed6"
+    },
+    {
+      "domain": "malusardi.com",
+      "listingSourceId": "ls_01m8jyyya3en4bhgm68xz34sc9",
+      "partyId": "pty_01m8jyyya2exp9hn1jb9vna719",
+      "locations": 1,
+      "logo": true,
+      "platform": "TYPO3",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:38.485953Z",
+      "observationDigest": "941e6d42e2eae0eb136750161e148e777fe71db647457a478dfe8a8859dba8b7"
+    },
+    {
+      "domain": "iermanogalerie.it",
+      "listingSourceId": "ls_01m8jyyzdeeqqbmtxn72jmddac",
+      "partyId": "pty_01m8jyyzdaeppavb241ysyw5r0",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:38.497397Z",
+      "observationDigest": "0e15f532d8c6eed4f9578e859961ada4aaa0ddda8c6b48f28cf715d91142d94c"
+    },
+    {
+      "domain": "ottocento.it",
+      "listingSourceId": "ls_01m8k0rf3ve66vtkpanhqsf0qz",
+      "partyId": "pty_01m8k0rf3reky9aj3w0g4qcp55",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:38.576040Z",
+      "observationDigest": "902da1d51afff296135fabc9e313eb4f3e5e51fbfd195fc27b9bdc992f9463b5"
+    },
+    {
+      "domain": "officinadeiricordi.it",
+      "listingSourceId": "ls_01m8k0rg3ye6w9vcfaj86wvp5k",
+      "partyId": "pty_01m8k0rg3sekxt3bqfg2xd2qgf",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:38.714118Z",
+      "observationDigest": "6988eb16df88f8e1a0e5475e7ed8672c7bf0ac011f90aae1c2e8282221cbb249"
+    },
+    {
+      "domain": "numismaticagrimoldi.it",
+      "listingSourceId": "ls_01m8k0rhbaehgaj03xz8zwzxxd",
+      "partyId": "pty_01m8k0rhb7e1w92x8je4fgj175",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-11-29T06:57:38.694649Z",
+      "observationDigest": "498e85761982059d0e592369e2e940b42c856c4ee6bf66f805e7db2795a5df3f"
     }
   ]
 }

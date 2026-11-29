@@ -231,3 +231,96 @@ Italy is at its ceiling for practical purposes. The UK is probably 10-30% short,
 - **Two new-goods borderline deferrals:** mdaantiques.com (8-10% hand-decorated pieces of unclear age) and the 4 UK dealers without any published email or phone (decoinstylevintage.co.uk, fetchandfound.co.uk, rettendonantiques.com, vintagemetalware.co.uk).
 - Nothing is committed.
 
+## Fourth wave: owner decisions applied, pool re-checks and round 16 (2026-11-28)
+The owner decided: clear the PO-box inventory defaults, set default roles on locations with empty roles, decide the remaining owner calls myself, and continue in all three countries until the ceiling is reached.
+
+### Decisions applied
+- **PO-box defaults cleared:** the single-location inventory policy no longer asserts stock at a location whose only role is `CORRESPONDENCE`. 298 policy assertions were cleared platform-wide (127 in UK/FR/IT, about 170 in other countries' ledgers); explicit first-party inventory evidence was never touched, and `inventory.py` follows the same rule, so new onboardings do not set it either.
+- **Empty roles set:** all 213 locations on 211 live dealer Parties had no role (Italy 85, UK 60, Netherlands 35, Canada 30, others 3). Default roles were set from the stored labels: 205 `BUSINESS_PREMISES`, 8 `CORRESPONDENCE` (labels saying the address is contact-only or the premises use is unverified). The ledger rows carry the roles; every touched ledger verified against the backend.
+- **Other owner calls (orchestrator, recorded in the brief):** operator identity is best-effort (trading name when the site names no seller; a ceased registry entry with no visible successor still defers); old "stock unverified" deferrals are re-measured fresh; own publications count as new goods (5% limit); auction share is decided from the site itself; hosted or marketplace-only catalogues are excluded; a dealer whose only contact is a web form is onboarded with the contact channel recorded (Policy G).
+
+### Work done
+| Stage | UK | France | Italy |
+| --- | --- | --- | --- |
+| Re-check of the legacy deferred pool (old runs, stricter standard) | 11 of 62 | 28 of 308 | 20 of 92 |
+| Contact-form-only dealers re-checked | 10 of 22 | 4 of 10 | - |
+| Round 16: new directory, portal, fair and association frames (about 1,450 new leads) | 178 of 709 | 98 of 502 | 24 of 123 |
+| Second-storefront handoffs | 2 | 1 | 2 |
+| Removed after a deeper audit of thin-evidence additions | 3 | 2 | 0 |
+
+Round 16 used frames not used before: Antiques Atlas, Sellingantiques, the Salvo and Decorative Fair lists, theantiquestores and bookshop directories, militaria, medal and horology dealer lists (UK); l-antiquaire.com, Artisans Monumentum, BRAFA, ILAB France, SNCAO and philately and militaria directories (France); Florence and Piedmont lists and city directories (Italy). Yield by chunk fell from about 35% (UK) and 25% (France) at the start to 3-8% in the last UK chunks. All 373 dealers of this wave are listed in `gfi-added-4.tsv`.
+
+### Progress (listing sources in the country ledgers, live and verified; full read-back of every managed dealer)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the first campaign | 502 | 491 | 375 |
+| After the second wave | 739 | 531 | 388 |
+| After the third wave | 834 | 532 | 391 |
+| **Now** | **1,031** | **661** | **437** |
+| Change since the start | +745 (3.6 times) | +201 (+44%) | +105 (+32%) |
+| Added by the whole campaign / removed as out of policy | 778 / 33 | 282 / 81 | 131 / 26 |
+| Excluded in the ledger / still deferred | 1,553 / 502 | 1,334 / 326 | 470 / 97 |
+
+### Distance to the ceiling (updated)
+Round 16 doubled as a coverage measurement: the share of the qualifying dealers found in each new frame that were already in the ledger when the frame was harvested was **UK 72% (498 of 689, CI 69-75%), France 67% (228 of 342, CI 62-71%), Italy 72% (62 of 86, CI 62-80%)**. Against the ledgers of that time (about 845, 560 and 411) this puts the eligible, findable population at about **UK 1,170 (1,125-1,225), France 840 (790-900), Italy 570 (515-660)**. The earlier search-frame estimates (UK about 800, France about 540, Italy about 400) were too low, because directories and fairs reach dealers that searches do not. The figures below combine both views.
+
+| | Live now | Ceiling (best range) | Share reached |
+| --- | --- | --- | --- |
+| UK | 1,031 | about 1,150-1,250 | about 83-90% |
+| France | 661 | about 800-900 | about 73-83% |
+| Italy | 437 | about 480-570 | about 77-91% |
+
+**Where I stopped, and why.** The pools that worked are exhausted: every round-16 lead has a decision, the legacy deferred pools were re-checked (the last French chunks were skipped at 0-2% yield), and the late UK chunks yielded only 1-5 dealers per 28 domains. What remains is mostly (a) dealers behind bot walls that are never bypassed (round 16 alone left 118 UK, 37 French and 18 Italian dealers deferred as unreachable, re-check dates from 2027-01-12), (b) dealers listed only in long-tail frames with low qualifying rates (for example the roughly 5,900 small-town profiles of l-antiquaire.com, the theantiquestores county pages, medal and horology dealer lists) and (c) dealers no frame lists. A further round would cost about as much as this one for an expected 50-100 more dealers, mostly in France.
+
+### Still open for the owner
+- **Weapons:** deactivated-guns.co.uk and Arundel Militaria (about 2% live firearms) are live; no rule covers firearms trade beyond "historical militaria is fine".
+- **Human-remains rule edge cases:** shops were excluded for a single sold skeleton (fleetingfoxantiques.co.uk), human teeth in 2-3 of about 145 objects (meyeroceanic.art), one human-bone arrow-point lot (voyageursetcurieux.com): the rule excludes regardless of share.
+- **Dedicated-section rule edge cases:** Centurion militaria (reproduction category of 2 of 1,142 items) and Dixons medals (about 2% new) were excluded under "a dedicated new-goods section counts even when tiny"; antikobjet.fr (0.9%) likewise.
+- **Borderline keeps** (basis recorded per dealer): robertaebasta.com (41% dated pre-1970, 44% undated), didierlegall.fr (51%), cj-artasie.com (19% dated, Asian antiques), gillgioie.it (9% modern jewellery section), fioriniantichita.it, tinianumismatica.com and marcmaison.art (newest items 18-20 months old), coachhouseantiquesandart.co.uk (living makers about 8-12%).
+- **Deferred pools:** UK 502, France 326, Italy 97, mostly unreachable hosts; re-check dates run from 2027-01-12.
+- The owner's `countries/US` ledger shows uncommitted changes that are not from this campaign.
+- Nothing is committed by this campaign.
+
+## Fifth wave: share-based new-goods rule, round 17 and handoffs (2026-11-28/29)
+The owner ruled that firearms are fine, that tiny new-goods sections (0.2%, 0.9%) are negligible and no reason for exclusion, that the borderline keeps are mine to decide (all stay), and asked for another round with very thorough coverage in the UK, France and Italy (the US ledger belongs to another agent and was left alone).
+
+### Rulings applied (Policy H in the brief)
+- **New goods are judged by share only.** Up to about 5% of current items is negligible, a dedicated category or section of any size is no reason by itself; above about 5% the dealer is `NEW_GOODS_MIX` with the measured counts. Services (bespoke, repair, replica) mentioned in text without catalogue items do not count. Living-artist works keep their 10% tolerance. Coin dealers: mint issues dated 2020 or later count as new, older modern coins count only against the pre-1970 share.
+- **346 earlier new-goods exclusions were reopened and re-measured** (UK 210, France 96, Italy 40): **42 now qualify** (UK 27, France 10, Italy 5, for example antiquarian fire-surround, rug, jewellery and bookseller dealers whose new share is 0.2-5%); the other 304 held on the numbers (shares from about 6% to 100%).
+- **Round 17** used frames not used before: Proantic France (about 2,000 department pages), Mercanteinfiera fair profiles, the native sites of dealers we hold only through hosted catalogues, theantiquestores.com, antiqueswebsite.co.uk, the medal, horology, arms and photograph dealer lists (including archived copies of dead fair pages), the Antiques Boutique and Militaria Zone dealer pages, the remaining l-antiquaire.com profiles and Artisans Monumentum categories. About 1,540 new leads plus 296 earlier frontier leads were triaged; **236 dealers added** (UK 119, France 85, Italy 32) from 1,216 decided (about 19%, falling from 30% in the first chunks to 5-10% in the last).
+- **Second storefronts:** 9 more were onboarded under their existing Parties (UK 3, France 3, Italy 3); about 25 other candidates were aliases, mirrors, editions or out of policy.
+- **Audit of thin-evidence additions:** 7 removed (UK 2, France 4, Italy 1: cushions made up from old textile at 95% of the catalogue, 'Neuf' reissues at 13%, undated or below-majority stock, a catalogue unchanged since May 2023); the other 20 audited dealers stay, including the near-limit cases.
+
+### Progress (listing sources in the country ledgers, live and verified; full read-back of every managed dealer on 2026-11-29)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the second wave | 739 | 531 | 388 |
+| After the third wave | 834 | 532 | 391 |
+| After the fourth wave | 1,031 | 661 | 437 |
+| **Now** | **1,177** | **754** | **473** |
+| Change since the start | +891 (4.1 times) | +294 (+64%) | +141 (+42%) |
+| Added by the whole campaign / removed as out of policy | 926 / 35 | 379 / 85 | 168 / 27 |
+| Excluded in the ledger / still deferred | 1,887 / 701 | 1,625 / 379 | 600 / 136 |
+
+All 275 dealers of this wave are listed in `gfi-added-5.tsv`.
+
+### Distance to the ceiling (updated again)
+Round 17 repeated the coverage measurement with frames chosen for reach: the share of the qualifying dealers found in each frame that were already in the ledger at harvest time was **UK 64% (197 of 309, CI 58-69%; 19% on the plain portal lists, 61-76% on specialist and marketplace frames), France 73% (220 of 303, CI 67-77%), Italy 82% (140 of 171, CI 75-87%)**. Against the ledgers of that time (about 1,060, 670 and 440) the eligible, findable population is about **UK 1,500-1,800, France 870-1,000, Italy 510-590**.
+
+| | Live now | Ceiling (best range) | Share reached |
+| --- | --- | --- | --- |
+| UK | 1,177 | about 1,350-1,800 | about 65-87% |
+| France | 754 | about 880-1,000 | about 75-86% |
+| Italy | 473 | about 520-600 | about 79-91% |
+
+The UK estimate keeps rising because every new type of frame (portals, dealer-platform client lists, specialist lists) reaches a long tail of small dealers that searches and associations never listed; UK dealers are the least concentrated. France and Italy converge: their estimates moved by 5-10% between rounds. Further UK rounds still pay (the plain-portal frames found 22 new qualifying dealers against 5 known), but the yield per lead is now 5-10% in the late chunks, and about a third of all leads end deferred as unreachable (bot walls that are never bypassed; UK deferred pool 701, re-check dates from 2027-01-12).
+
+### Still open for the owner
+- All earlier borderline keeps stay (decided). Near-limit cases added this wave are recorded in each ledger basis (for example formesutiles.com and galeriebleumagenta.com at 44-74% depending on whether circa-1970 counts, stonesby.net at 12% post-1970 works, scaviationcollectibles.co.uk at 7% on a 14-item shop).
+- Own-publication rule edge: dipintiantichi.info (old masters) was excluded because its own exhibition catalogues are 20% of purchasable entries.
+- Human-remains rule edge cases (single sold skeleton, relics, teeth in 2-3 objects) are excluded as before.
+- Deferred pools: UK 701, France 379, Italy 136, mostly unreachable hosts.
+- Nothing is committed by this campaign.
+
