@@ -65,7 +65,8 @@ pub struct AdminWatchedListings {
     pub max_watchers: u64,
 }
 
-/// Watchlist notifications created in each window before `as_of`.
+/// Watchlist notifications kept at `as_of`, by the window before `as_of` they were created in.
+/// Notifications that users deleted, or that were removed with their account, are not counted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AdminWatchlistAlerts {
     pub as_of: OffsetDateTime,

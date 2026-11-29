@@ -210,7 +210,7 @@ impl AdminUserEngagementStatisticsRefresher for SqlxAdminUserEngagementStatistic
         })?;
         store(self.connection, calculation)
             .await
-            .map_err(temporary)?;
+            .map_err(store_failure)?;
         Ok(Some(refresh))
     }
 }
@@ -263,6 +263,20 @@ async fn store(
         .execute(&mut *connection)
         .await?;
     Ok(())
+}
+
+/// A constraint rejecting the calculation is invalid state, not an outage.
+fn store_failure(source: sqlx::Error) -> AdminUserEngagementStatisticsRefreshError {
+    let check_violation = source
+        .as_database_error()
+        .is_some_and(|error| error.code().as_deref() == Some("23514"));
+    if check_violation {
+        AdminUserEngagementStatisticsRefreshError::InvalidReadModel {
+            source: box_error(source),
+        }
+    } else {
+        temporary(source)
+    }
 }
 
 fn temporary(source: sqlx::Error) -> AdminUserEngagementStatisticsRefreshError {

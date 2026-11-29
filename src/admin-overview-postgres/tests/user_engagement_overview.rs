@@ -198,6 +198,27 @@ async fn should_count_saved_searches_live_before_the_first_calculation() {
         },
     )
     .await;
+    let edited = seed_search_filter(
+        &pool,
+        pro_user,
+        SearchFilterSeed {
+            state: "INACTIVE_BY_USER",
+            intent_translated: false,
+            intent_translation_attempted: true,
+            ..SearchFilterSeed::active()
+        },
+    )
+    .await;
+    // Reactivated after its attempt failed: pending, but not failed since its update.
+    if let Err(error) = sqlx::query(
+        "UPDATE search_filters SET state = 'ACTIVE', updated = now() + interval '1 hour' WHERE user_search_filter_id = $1",
+    )
+    .bind(edited)
+    .execute(&pool)
+    .await
+    {
+        panic!("failed to update search filter: {error}");
+    }
     seed_matching_run(&pool, 48, "COMPLETED", &[(free_user, priced, 0)]).await;
     seed_matching_run(&pool, 30, "INTERRUPTED", &[]).await;
     seed_matching_run(
@@ -211,19 +232,19 @@ async fn should_count_saved_searches_live_before_the_first_calculation() {
     let overview = read_search_filter_overview().await;
 
     let filters = overview.filters;
-    assert_eq!(5, filters.total);
+    assert_eq!(6, filters.total);
     assert_eq!(
         AdminSearchFilterStateCounts {
-            active: 4,
+            active: 5,
             inactive_by_user: 0,
             inactive_by_restricted_plan: 1,
         },
         filters.by_state
     );
-    assert_eq!(3, filters.active_with_notifications);
+    assert_eq!(4, filters.active_with_notifications);
     assert_eq!(
         ByMatchingEvidencePolicy {
-            text_only: 2,
+            text_only: 3,
             text_and_one_image: 1,
             enhanced_text_and_four_images: 1,
         },
@@ -234,7 +255,7 @@ async fn should_count_saved_searches_live_before_the_first_calculation() {
         .iter()
         .map(|entry| (entry.language.as_str(), entry.filters))
         .collect();
-    assert_eq!(vec![("de", 3), ("en", 1)], languages);
+    assert_eq!(vec![("de", 4), ("en", 1)], languages);
     assert_eq!(
         AdminWindowCounts {
             last_24_hours: 1,
@@ -244,17 +265,18 @@ async fn should_count_saved_searches_live_before_the_first_calculation() {
         filters.created
     );
     // The located search has text and failed its last attempt; the enhanced one is pending
-    // through its description; the pro user's search has nothing to translate.
+    // through its description; the edited one failed only before its update; the pro user's
+    // empty search has nothing to translate.
     assert_eq!(
         AdminIntentTranslationCounts {
-            pending: 2,
+            pending: 3,
             failed: 1,
         },
         filters.intent_translation
     );
     assert_eq!(
         AdminSearchFilterComposition {
-            text: 2,
+            text: 3,
             enhanced_description: 1,
             price: 1,
             geography: 1,
@@ -266,9 +288,9 @@ async fn should_count_saved_searches_live_before_the_first_calculation() {
     );
     assert_eq!(
         AdminCountDistribution {
-            mean: 2.0,
-            median: 2.0,
-            p90: 2.8,
+            mean: 2.5,
+            median: 2.5,
+            p90: 2.9,
             max: 3,
         },
         overview.per_user.active_filters_per_user

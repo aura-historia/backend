@@ -65,7 +65,7 @@ pub struct AdminSearchFilterLanguageCount {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct AdminIntentTranslationCounts {
     pub pending: u64,
-    /// The pending ones whose last translation attempt failed.
+    /// The pending ones whose translation failed since the saved search was last updated.
     pub failed: u64,
 }
 
@@ -127,6 +127,8 @@ pub struct AdminSearchFilterMatchStatistics {
     pub as_of: OffsetDateTime,
     /// Matches kept at `as_of`, of saved searches in any state.
     pub total: u64,
+    /// Matches kept at `as_of` by the window they were created in; matches removed with their
+    /// saved search or listing are not counted.
     pub created: AdminWindowCounts,
     /// Matches created in the 168 hours before `as_of`, over the saved searches active at
     /// `as_of`, including those without matches.

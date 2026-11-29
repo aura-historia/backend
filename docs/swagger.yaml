@@ -28111,7 +28111,7 @@ components:
           required: [pending, failed]
           properties:
             pending: { type: integer, format: int64, minimum: 0 }
-            failed: { type: integer, format: int64, minimum: 0, description: The pending ones whose last translation attempt failed. }
+            failed: { type: integer, format: int64, minimum: 0, description: The pending ones whose translation failed since the saved search was last updated. }
     AdminActivationStateCountsData:
       type: object
       description: Count per activation state.
@@ -28211,7 +28211,7 @@ components:
           description: When the stored calculation's snapshot was taken.
         total: { type: integer, format: int64, minimum: 0, description: Matches kept at `asOf`, of saved searches in any state. }
         created:
-          description: Matches created in each window.
+          description: Matches kept at `asOf` by the window they were created in; matches removed with their saved search or listing are not counted.
           allOf:
             - $ref: "#/components/schemas/AdminWindowCountsData"
         perActiveFilterLast7Days:
@@ -28323,7 +28323,11 @@ components:
         maxWatchers: { type: integer, format: int64, minimum: 0, description: The most active entries of one listing. }
     AdminWatchlistAlertsData:
       type: object
-      description: "**Stored calculation, exact as of `asOf`.** Watchlist notifications created in each window before `asOf`."
+      description: |
+        **Stored calculation, exact as of `asOf`.** Watchlist notifications kept at `asOf`, by
+        the window before `asOf` they were created in. Notifications that users deleted, or that
+        were removed with their account, are not counted, so a window can shrink between
+        calculations.
       required: [asOf, priceChanged, availabilityChanged]
       properties:
         asOf:

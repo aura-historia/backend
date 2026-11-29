@@ -4,7 +4,9 @@
 -- state derived from search_filter_matches, search_filters and notifications: a
 -- recalculation replaces the one row, which exists once the first calculation committed.
 --
--- Windows count the 24, 168 and 720 hours before `as_of`. The per-filter match distribution
+-- Windows count the 24, 168 and 720 hours before `as_of`, over the matches and notifications
+-- kept at `as_of`: rows deleted earlier, with their saved search, listing or account or by the
+-- user, are not counted. The per-filter match distribution
 -- covers the saved searches active at `as_of`, including those without matches, and is NULL
 -- exactly when none was active. Feedback counts the matches created in the 720 hours before
 -- `as_of`, by the matching evidence policy of their saved search at `as_of`.
