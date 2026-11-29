@@ -1,7 +1,7 @@
 use crate::auth::TokenAuthenticator;
 use admin_overview_service::{
     GetAdminListingSourceOverviewUseCase, GetAdminOverviewUseCase,
-    GetAdminProductListingOverviewUseCase,
+    GetAdminProductListingOverviewUseCase, GetAdminUserOverviewUseCase,
 };
 use async_trait::async_trait;
 use auction_service::use_cases::{
@@ -503,6 +503,7 @@ pub struct AdminOverviewUseCases {
     pub get_overview: Arc<dyn GetAdminOverviewUseCase>,
     pub get_listing_source_overview: Arc<dyn GetAdminListingSourceOverviewUseCase>,
     pub get_product_listing_overview: Arc<dyn GetAdminProductListingOverviewUseCase>,
+    pub get_user_overview: Arc<dyn GetAdminUserOverviewUseCase>,
 }
 
 #[derive(Clone)]

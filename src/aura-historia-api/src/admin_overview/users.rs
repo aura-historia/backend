@@ -1,0 +1,377 @@
+use super::{
+    AdminOverviewUserRoleCountsData, AdminOverviewUserTierCountsData, WindowCountsData,
+    authenticate, respond,
+};
+use crate::state::AdminOverviewState;
+use admin_overview_service::use_cases::get_admin_user_overview::{
+    AdminBrowsingDestinationCounts, AdminCountryCount, AdminCurrencyCount, AdminLanguageCount,
+    AdminMeasurementUnitCounts, AdminUserAccounts, AdminUserDeletions, AdminUserEngagement,
+    AdminUserMarketingConsent, AdminUserOverview, AdminUserPreferences,
+};
+use axum::{extract::State, http::HeaderMap, response::Response};
+use serde::Serialize;
+
+const ADMIN_USER_OVERVIEW_SCHEMA_VERSION: u8 = 1;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminUserOverviewData {
+    schema_version: u8,
+    accounts: AdminUserAccountsData,
+    marketing_consent: AdminUserMarketingConsentData,
+    engagement: AdminUserEngagementData,
+    preferences: AdminUserPreferencesData,
+    deletions: AdminUserDeletionsData,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminUserAccountsData {
+    total: u64,
+    by_tier: AdminOverviewUserTierCountsData,
+    by_role: AdminOverviewUserRoleCountsData,
+    suspended: u64,
+    paying: u64,
+    stripe_customers_on_free: u64,
+    signups: WindowCountsData,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminUserMarketingConsentData {
+    with_consent: u64,
+    without_consent: u64,
+    with_consent_by_tier: AdminOverviewUserTierCountsData,
+    granted: WindowCountsData,
+    withdrawn: WindowCountsData,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminUserEngagementData {
+    with_active_watchlist: u64,
+    with_active_search_filter: u64,
+    with_both: u64,
+    with_neither: u64,
+    with_connected_app: u64,
+    with_connected_app_used_last_7_days: u64,
+    with_personal_access_token: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminUserPreferencesData {
+    by_language: Vec<AdminLanguageCountData>,
+    without_language: u64,
+    by_currency: Vec<AdminCurrencyCountData>,
+    without_currency: u64,
+    by_measurement_unit: AdminMeasurementUnitCountsData,
+    without_measurement_unit: u64,
+    browsing_destination: AdminBrowsingDestinationCountsData,
+    showing_sensitive_content: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminLanguageCountData {
+    language: &'static str,
+    users: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminCurrencyCountData {
+    currency: &'static str,
+    users: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminMeasurementUnitCountsData {
+    metric: u64,
+    imperial: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminBrowsingDestinationCountsData {
+    address: u64,
+    by_country: Vec<AdminCountryCountData>,
+    none: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminCountryCountData {
+    country: &'static str,
+    users: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminUserDeletionsData {
+    deleted: WindowCountsData,
+    provider_deletion_pending: u64,
+}
+
+impl From<AdminUserOverview> for AdminUserOverviewData {
+    fn from(value: AdminUserOverview) -> Self {
+        Self {
+            schema_version: ADMIN_USER_OVERVIEW_SCHEMA_VERSION,
+            accounts: value.accounts.into(),
+            marketing_consent: value.marketing_consent.into(),
+            engagement: value.engagement.into(),
+            preferences: value.preferences.into(),
+            deletions: value.deletions.into(),
+        }
+    }
+}
+
+impl From<AdminUserAccounts> for AdminUserAccountsData {
+    fn from(value: AdminUserAccounts) -> Self {
+        Self {
+            total: value.total,
+            by_tier: value.by_tier.into(),
+            by_role: value.by_role.into(),
+            suspended: value.suspended,
+            paying: value.paying,
+            stripe_customers_on_free: value.stripe_customers_on_free,
+            signups: value.signups.into(),
+        }
+    }
+}
+
+impl From<AdminUserMarketingConsent> for AdminUserMarketingConsentData {
+    fn from(value: AdminUserMarketingConsent) -> Self {
+        Self {
+            with_consent: value.with_consent,
+            without_consent: value.without_consent,
+            with_consent_by_tier: value.with_consent_by_tier.into(),
+            granted: value.granted.into(),
+            withdrawn: value.withdrawn.into(),
+        }
+    }
+}
+
+impl From<AdminUserEngagement> for AdminUserEngagementData {
+    fn from(value: AdminUserEngagement) -> Self {
+        Self {
+            with_active_watchlist: value.with_active_watchlist,
+            with_active_search_filter: value.with_active_search_filter,
+            with_both: value.with_both,
+            with_neither: value.with_neither,
+            with_connected_app: value.with_connected_app,
+            with_connected_app_used_last_7_days: value.with_connected_app_used_last_7_days,
+            with_personal_access_token: value.with_personal_access_token,
+        }
+    }
+}
+
+impl From<AdminUserPreferences> for AdminUserPreferencesData {
+    fn from(value: AdminUserPreferences) -> Self {
+        Self {
+            by_language: value.by_language.into_iter().map(Into::into).collect(),
+            without_language: value.without_language,
+            by_currency: value.by_currency.into_iter().map(Into::into).collect(),
+            without_currency: value.without_currency,
+            by_measurement_unit: value.by_measurement_unit.into(),
+            without_measurement_unit: value.without_measurement_unit,
+            browsing_destination: value.browsing_destination.into(),
+            showing_sensitive_content: value.showing_sensitive_content,
+        }
+    }
+}
+
+impl From<AdminLanguageCount> for AdminLanguageCountData {
+    fn from(value: AdminLanguageCount) -> Self {
+        Self {
+            language: value.language.as_str(),
+            users: value.users,
+        }
+    }
+}
+
+impl From<AdminCurrencyCount> for AdminCurrencyCountData {
+    fn from(value: AdminCurrencyCount) -> Self {
+        Self {
+            currency: value.currency.as_str(),
+            users: value.users,
+        }
+    }
+}
+
+impl From<AdminMeasurementUnitCounts> for AdminMeasurementUnitCountsData {
+    fn from(value: AdminMeasurementUnitCounts) -> Self {
+        Self {
+            metric: value.metric,
+            imperial: value.imperial,
+        }
+    }
+}
+
+impl From<AdminBrowsingDestinationCounts> for AdminBrowsingDestinationCountsData {
+    fn from(value: AdminBrowsingDestinationCounts) -> Self {
+        Self {
+            address: value.address,
+            by_country: value.by_country.into_iter().map(Into::into).collect(),
+            none: value.none,
+        }
+    }
+}
+
+impl From<AdminCountryCount> for AdminCountryCountData {
+    fn from(value: AdminCountryCount) -> Self {
+        Self {
+            country: value.country.alpha2(),
+            users: value.users,
+        }
+    }
+}
+
+impl From<AdminUserDeletions> for AdminUserDeletionsData {
+    fn from(value: AdminUserDeletions) -> Self {
+        Self {
+            deleted: value.deleted.into(),
+            provider_deletion_pending: value.provider_deletion_pending,
+        }
+    }
+}
+
+pub(crate) async fn get_admin_user_overview(
+    State(state): State<AdminOverviewState>,
+    headers: HeaderMap,
+) -> Response {
+    let context = match authenticate(&state, &headers).await {
+        Ok(context) => context,
+        Err(response) => return *response,
+    };
+    respond::<AdminUserOverviewData, _>(state.use_cases.get_user_overview.execute(&context).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::admin_overview::test_support::{get, test_router, unused_use_cases};
+    use crate::state::AdminOverviewUseCases;
+    use admin_overview_service::{
+        AdminOverviewQueryError, AdminWindowCounts, GetAdminUserOverviewUseCase,
+        use_cases::get_admin_overview::AdminOverviewUserTierCounts,
+    };
+    use application::operation_context::OperationContext;
+    use axum::http::StatusCode;
+    use geo::CountryCode;
+    use localization::Language;
+    use money::Currency;
+    use serde_json::json;
+    use std::sync::Arc;
+
+    struct Fixed(AdminUserOverview);
+
+    #[async_trait::async_trait]
+    impl GetAdminUserOverviewUseCase for Fixed {
+        async fn execute(
+            &self,
+            _: &OperationContext,
+        ) -> Result<AdminUserOverview, AdminOverviewQueryError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn should_return_versioned_user_counts() {
+        let router = test_router(AdminOverviewUseCases {
+            get_user_overview: Arc::new(Fixed(AdminUserOverview {
+                accounts: AdminUserAccounts {
+                    total: 4,
+                    signups: AdminWindowCounts {
+                        last_24_hours: 1,
+                        last_7_days: 2,
+                        last_30_days: 3,
+                    },
+                    ..Default::default()
+                },
+                marketing_consent: AdminUserMarketingConsent {
+                    with_consent: 1,
+                    without_consent: 3,
+                    with_consent_by_tier: AdminOverviewUserTierCounts {
+                        pro: 1,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                preferences: AdminUserPreferences {
+                    by_language: vec![AdminLanguageCount {
+                        language: Language::De,
+                        users: 2,
+                    }],
+                    by_currency: vec![AdminCurrencyCount {
+                        currency: Currency::Eur,
+                        users: 1,
+                    }],
+                    browsing_destination: AdminBrowsingDestinationCounts {
+                        address: 1,
+                        by_country: vec![AdminCountryCount {
+                            country: CountryCode::AUT,
+                            users: 1,
+                        }],
+                        none: 2,
+                    },
+                    ..Default::default()
+                },
+                ..Default::default()
+            })),
+            ..unused_use_cases()
+        });
+
+        let (status, body) = get(router, "/v1/admin/users/overview").await;
+
+        assert_eq!(StatusCode::OK, status);
+        let zero_windows = json!({ "last24Hours": 0, "last7Days": 0, "last30Days": 0 });
+        assert_eq!(
+            json!({
+                "schemaVersion": 1,
+                "accounts": {
+                    "total": 4,
+                    "byTier": { "free": 0, "pro": 0, "ultimate": 0 },
+                    "byRole": { "user": 0, "admin": 0 },
+                    "suspended": 0,
+                    "paying": 0,
+                    "stripeCustomersOnFree": 0,
+                    "signups": { "last24Hours": 1, "last7Days": 2, "last30Days": 3 }
+                },
+                "marketingConsent": {
+                    "withConsent": 1,
+                    "withoutConsent": 3,
+                    "withConsentByTier": { "free": 0, "pro": 1, "ultimate": 0 },
+                    "granted": zero_windows,
+                    "withdrawn": zero_windows
+                },
+                "engagement": {
+                    "withActiveWatchlist": 0,
+                    "withActiveSearchFilter": 0,
+                    "withBoth": 0,
+                    "withNeither": 0,
+                    "withConnectedApp": 0,
+                    "withConnectedAppUsedLast7Days": 0,
+                    "withPersonalAccessToken": 0
+                },
+                "preferences": {
+                    "byLanguage": [{ "language": "de", "users": 2 }],
+                    "withoutLanguage": 0,
+                    "byCurrency": [{ "currency": "EUR", "users": 1 }],
+                    "withoutCurrency": 0,
+                    "byMeasurementUnit": { "metric": 0, "imperial": 0 },
+                    "withoutMeasurementUnit": 0,
+                    "browsingDestination": {
+                        "address": 1,
+                        "byCountry": [{ "country": "AT", "users": 1 }],
+                        "none": 2
+                    },
+                    "showingSensitiveContent": 0
+                },
+                "deletions": { "deleted": zero_windows, "providerDeletionPending": 0 }
+            }),
+            body
+        );
+    }
+}

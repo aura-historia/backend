@@ -57,11 +57,11 @@ use crate::state::{
 use crate::transport::with_transport_middleware;
 use admin_overview_postgres::{
     SqlxAdminListingSourceOverviewReaderFactory, SqlxAdminOverviewReaderFactory,
-    SqlxAdminProductListingOverviewReaderFactory,
+    SqlxAdminProductListingOverviewReaderFactory, SqlxAdminUserOverviewReaderFactory,
 };
 use admin_overview_service::{
     GetAdminListingSourceOverviewHandler, GetAdminOverviewHandler,
-    GetAdminProductListingOverviewHandler,
+    GetAdminProductListingOverviewHandler, GetAdminUserOverviewHandler,
 };
 use auction_postgres::{
     SqlxAdminAuctionSearchReader, SqlxAuctionDetailsReader, SqlxAuctionEventAppenderFactory,
@@ -1067,6 +1067,10 @@ fn compose_app(
                     "/v1/admin/product-listings/overview",
                     get(admin_overview::get_admin_product_listing_overview),
                 )
+                .route(
+                    "/v1/admin/users/overview",
+                    get(admin_overview::get_admin_user_overview),
+                )
                 .with_state(admin_overview),
         );
     }
@@ -1576,6 +1580,11 @@ async fn app_state_from_config_and_runtime(
     let get_admin_product_listing_overview = GetAdminProductListingOverviewHandler::new(
         unit_of_work.clone(),
         SqlxAdminProductListingOverviewReaderFactory::new(),
+        SqlxUserAdminReaderFactory::new(),
+    );
+    let get_admin_user_overview = GetAdminUserOverviewHandler::new(
+        unit_of_work.clone(),
+        SqlxAdminUserOverviewReaderFactory::new(),
         SqlxUserAdminReaderFactory::new(),
     );
     let public_overview = runtime.public_overview();
@@ -2344,6 +2353,7 @@ async fn app_state_from_config_and_runtime(
                 get_overview: Arc::new(get_admin_overview),
                 get_listing_source_overview: Arc::new(get_admin_listing_source_overview),
                 get_product_listing_overview: Arc::new(get_admin_product_listing_overview),
+                get_user_overview: Arc::new(get_admin_user_overview),
             },
             Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
         ))

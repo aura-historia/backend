@@ -8,11 +8,11 @@ use fakes::{
 
 use admin_overview_postgres::{
     SqlxAdminListingSourceOverviewReaderFactory, SqlxAdminOverviewReaderFactory,
-    SqlxAdminProductListingOverviewReaderFactory,
+    SqlxAdminProductListingOverviewReaderFactory, SqlxAdminUserOverviewReaderFactory,
 };
 use admin_overview_service::{
     GetAdminListingSourceOverviewHandler, GetAdminOverviewHandler,
-    GetAdminProductListingOverviewHandler,
+    GetAdminProductListingOverviewHandler, GetAdminUserOverviewHandler,
 };
 use application::operation_context::OperationContext;
 use application::transaction::{Transaction, UnitOfWork};
@@ -2047,6 +2047,11 @@ async fn test_state(
                 get_product_listing_overview: Arc::new(GetAdminProductListingOverviewHandler::new(
                     unit_of_work.clone(),
                     SqlxAdminProductListingOverviewReaderFactory::new(),
+                    user_postgres::SqlxUserAdminReaderFactory::new(),
+                )),
+                get_user_overview: Arc::new(GetAdminUserOverviewHandler::new(
+                    unit_of_work.clone(),
+                    SqlxAdminUserOverviewReaderFactory::new(),
                     user_postgres::SqlxUserAdminReaderFactory::new(),
                 )),
             },

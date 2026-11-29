@@ -97,8 +97,8 @@ watchlist-postgres = ["application", "domain-primitives", "platform-postgres", "
 
 search-filter-postgres = ["product-listing-service", "application", "auction-core", "domain-primitives", "fxrate-core", "geo", "localization", "money", "platform-postgres", "product-listing-core", "search-filter-core", "search-filter-service", "shipping-core", "user-core"]
 
-admin-overview-service = ["application", "geo", "listing-source-core", "user-core", "user-service"]
-admin-overview-postgres = ["admin-overview-service", "application", "geo", "listing-source-core", "platform-postgres"]
+admin-overview-service = ["application", "geo", "listing-source-core", "localization", "money", "user-core", "user-service"]
+admin-overview-postgres = ["admin-overview-service", "application", "geo", "listing-source-core", "localization", "money", "platform-postgres"]
 auction-core = ["domain-primitives", "listing-source-core", "localization", "strum"]
 auction-service = ["application", "auction-core", "domain-primitives", "listing-source-core", "localization", "party-core", "user-service"]
 auction-postgres = ["application", "auction-core", "auction-service", "domain-primitives", "listing-source-core", "localization", "party-core", "platform-postgres", "strum"]

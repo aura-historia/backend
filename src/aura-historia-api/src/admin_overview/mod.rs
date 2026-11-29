@@ -2,10 +2,11 @@ mod listing_sources;
 mod product_listings;
 #[cfg(test)]
 mod test_support;
+mod users;
 
 use crate::{auth::protected_context, error::ApiError, state::AdminOverviewState};
 use admin_overview_service::{
-    AdminCountDistribution, AdminOverviewQueryError, ByListingSourceType,
+    AdminCountDistribution, AdminOverviewQueryError, AdminWindowCounts, ByListingSourceType,
     use_cases::get_admin_overview::{
         AdminOverview, AdminOverviewActiveListingAvailabilityCounts,
         AdminOverviewContentNoticeStateCounts, AdminOverviewContentNotices,
@@ -26,6 +27,7 @@ use serde::Serialize;
 
 pub(crate) use listing_sources::get_admin_listing_source_overview;
 pub(crate) use product_listings::get_admin_product_listing_overview;
+pub(crate) use users::get_admin_user_overview;
 
 const ADMIN_OVERVIEW_SCHEMA_VERSION: u8 = 1;
 
@@ -46,6 +48,25 @@ impl<T, U: Into<T>> From<ByListingSourceType<U>> for ListingSourceTypeData<T> {
             auction_house: value.auction_house.into(),
             marketplace: value.marketplace.into(),
             auction_platform: value.auction_platform.into(),
+        }
+    }
+}
+
+/// Counts per window before the read or a stored calculation, as the admin overviews report them.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WindowCountsData {
+    last_24_hours: u64,
+    last_7_days: u64,
+    last_30_days: u64,
+}
+
+impl From<AdminWindowCounts> for WindowCountsData {
+    fn from(value: AdminWindowCounts) -> Self {
+        Self {
+            last_24_hours: value.last_24_hours,
+            last_7_days: value.last_7_days,
+            last_30_days: value.last_30_days,
         }
     }
 }

@@ -2,6 +2,7 @@
 
 use super::{
     get_admin_listing_source_overview, get_admin_overview, get_admin_product_listing_overview,
+    get_admin_user_overview,
 };
 use crate::{
     auth::{AuthError, AuthMethod, RequestMetadata, TokenAuthenticator, TransportPrincipal},
@@ -9,11 +10,12 @@ use crate::{
 };
 use admin_overview_service::{
     AdminOverviewQueryError, GetAdminListingSourceOverviewUseCase, GetAdminOverviewUseCase,
-    GetAdminProductListingOverviewUseCase,
+    GetAdminProductListingOverviewUseCase, GetAdminUserOverviewUseCase,
     use_cases::{
         get_admin_listing_source_overview::AdminListingSourceOverview,
         get_admin_overview::AdminOverview,
         get_admin_product_listing_overview::AdminProductListingOverview,
+        get_admin_user_overview::AdminUserOverview,
     },
 };
 use application::operation_context::OperationContext;
@@ -85,12 +87,23 @@ impl GetAdminProductListingOverviewUseCase for Unused {
     }
 }
 
+#[async_trait::async_trait]
+impl GetAdminUserOverviewUseCase for Unused {
+    async fn execute(
+        &self,
+        _: &OperationContext,
+    ) -> Result<AdminUserOverview, AdminOverviewQueryError> {
+        unreachable!("this test does not read the user overview")
+    }
+}
+
 /// Use cases that fail the test when reached, for the routes a test does not exercise.
 pub(super) fn unused_use_cases() -> AdminOverviewUseCases {
     AdminOverviewUseCases {
         get_overview: Arc::new(Unused),
         get_listing_source_overview: Arc::new(Unused),
         get_product_listing_overview: Arc::new(Unused),
+        get_user_overview: Arc::new(Unused),
     }
 }
 
@@ -118,6 +131,10 @@ pub(super) fn router_with_authenticator(
         .route(
             "/v1/admin/product-listings/overview",
             get_route(get_admin_product_listing_overview),
+        )
+        .route(
+            "/v1/admin/users/overview",
+            get_route(get_admin_user_overview),
         )
         .with_state(AdminOverviewState::new(use_cases, Arc::new(authenticator)))
 }

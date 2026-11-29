@@ -1,5 +1,6 @@
 //! Maps stored aggregates into overview values, failing closed on values no valid state yields.
 
+use admin_overview_service::AdminWindowCounts;
 use geo::{CountryCode, InvalidCountryCode, country_from_code, reference::ReferenceRelease};
 use listing_source_core::{
     InvalidListingSourceType, ListingSourceType, PlatformTechnology, PlatformTechnologyError,
@@ -110,6 +111,27 @@ pub(crate) fn group_count(
     }
 }
 
+/// Counts of each window, which must contain the shorter ones.
+pub(crate) fn windows(
+    field: &'static str,
+    last_24_hours: i64,
+    last_7_days: i64,
+    last_30_days: i64,
+) -> Result<AdminWindowCounts, AdminOverviewRowMappingError> {
+    let counts = AdminWindowCounts {
+        last_24_hours: count(field, last_24_hours)?,
+        last_7_days: count(field, last_7_days)?,
+        last_30_days: count(field, last_30_days)?,
+    };
+    if counts.last_24_hours > counts.last_7_days || counts.last_7_days > counts.last_30_days {
+        return Err(AdminOverviewRowMappingError::Measure {
+            field,
+            reason: "a window counts more than a longer one",
+        });
+    }
+    Ok(counts)
+}
+
 pub(crate) fn listing_source_type(
     value: &str,
 ) -> Result<ListingSourceType, AdminOverviewRowMappingError> {
@@ -159,6 +181,14 @@ mod tests {
             Ok([1.5, 9.0])
         ));
         assert!(group_percentiles::<2>("percentiles", None, 3).is_err());
+    }
+
+    #[test]
+    fn should_reject_windows_where_a_shorter_one_counts_more() {
+        assert!(matches!(windows("signups", 1, 2, 2), Ok(_)));
+        assert!(windows("signups", 3, 2, 2).is_err());
+        assert!(windows("signups", 1, 3, 2).is_err());
+        assert!(windows("signups", -1, 2, 2).is_err());
     }
 
     #[test]

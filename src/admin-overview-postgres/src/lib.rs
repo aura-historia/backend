@@ -6,8 +6,10 @@ mod product_listing_counts;
 mod product_listing_overview_reader;
 mod row_mapping;
 mod stored_calculation;
+mod user_overview_reader;
 
 pub use admin_overview_reader::*;
 pub use listing_source_overview_reader::SqlxAdminListingSourceOverviewReaderFactory;
 pub use listing_source_statistics_refresher::SqlxAdminListingSourceStatisticsRefresherFactory;
 pub use product_listing_overview_reader::SqlxAdminProductListingOverviewReaderFactory;
+pub use user_overview_reader::SqlxAdminUserOverviewReaderFactory;
