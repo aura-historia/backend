@@ -215,7 +215,7 @@ pub(crate) async fn get_admin_listing_source_overview(
 ) -> Response {
     let context = match authenticate(&state, &headers).await {
         Ok(context) => context,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     respond::<AdminListingSourceOverviewData, _>(
         state.get_listing_source_overview.execute(&context).await,

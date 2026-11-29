@@ -330,7 +330,7 @@ pub(crate) async fn get_admin_overview(
 ) -> Response {
     let context = match authenticate(&state, &headers).await {
         Ok(context) => context,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     respond::<AdminOverviewData, _>(state.get_overview.execute(&context).await)
 }
@@ -339,11 +339,11 @@ pub(crate) async fn get_admin_overview(
 async fn authenticate(
     state: &AdminOverviewState,
     headers: &HeaderMap,
-) -> Result<OperationContext, Response> {
+) -> Result<OperationContext, Box<Response>> {
     protected_context(state.authenticator.as_ref(), headers)
         .await
         .map(|(context, _)| context)
-        .map_err(|response| no_store(*response))
+        .map_err(|response| Box::new(no_store(*response)))
 }
 
 /// Every admin overview is private, uncached administrator data.

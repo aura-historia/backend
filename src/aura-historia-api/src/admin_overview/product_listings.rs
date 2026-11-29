@@ -137,7 +137,7 @@ pub(crate) async fn get_admin_product_listing_overview(
 ) -> Response {
     let context = match authenticate(&state, &headers).await {
         Ok(context) => context,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     respond::<AdminProductListingOverviewData, _>(
         state.get_product_listing_overview.execute(&context).await,
