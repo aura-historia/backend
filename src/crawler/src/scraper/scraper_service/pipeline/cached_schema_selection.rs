@@ -2,7 +2,7 @@ use crate::scraper::css_selector::product_schema::{
     ApplySchemaError, ListingSourceProductSchema, OptionalMisses, ProductCssSelectorSchema,
     RawExtractedProduct, SchemaApplication,
 };
-use crate::scraper::plausibility::PlausibilityFindings;
+use crate::scraper::plausibility::{PageTitleSlots, PlausibilityFindings};
 use crate::scraper::scraper_service::extraction::schema_candidates::{
     AppliedSchemaCandidate, CheckedSchemaCandidate, rank_checked_candidates,
 };
@@ -112,6 +112,8 @@ fn log_cached_schema_application<'e>(
 pub(crate) struct ExtractedSchemaSet {
     schemas: ListingSourceProductSchema,
     applications: Vec<SchemaApplication>,
+    /// What the page shows where a product's name goes, for the plausibility checks.
+    titles: PageTitleSlots,
 }
 
 impl ExtractedSchemaSet {
@@ -125,6 +127,7 @@ impl ExtractedSchemaSet {
         Self {
             schemas,
             applications,
+            titles: PageTitleSlots::of(page),
         }
     }
 
@@ -226,7 +229,7 @@ impl ScraperServiceImpl {
         let applied_schema_count = candidates.len();
         let mut checked_candidates = Vec::new();
         for candidate in candidates {
-            let findings = PlausibilityFindings::of(&candidate.raw);
+            let findings = PlausibilityFindings::of(&candidate.raw, &extracted.titles);
             if findings.rejects_candidate() {
                 debug!(
                     candidate_schema_index = candidate.schema_index,

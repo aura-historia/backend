@@ -1,5 +1,5 @@
 use crate::scraper::css_selector::product_schema::{ProductCssSelectorSchema, RawExtractedProduct};
-use crate::scraper::plausibility::PlausibilityFindings;
+use crate::scraper::plausibility::{PageTitleSlots, PlausibilityFindings};
 use crate::scraper::scraper_service::image_validation::filter_image_urls_offline;
 use scraper::Html;
 
@@ -179,10 +179,11 @@ pub fn rank_applicable_schemas(
 ) -> Vec<RankedSchemaCandidate> {
     let parsed = Html::parse_document(html);
     let candidates = collect_applicable_candidates(schemas, &parsed);
+    let titles = PageTitleSlots::of(&parsed);
     let base_url = url::Url::parse("https://example.com/").expect("static ranking base URL");
     let mut checked_candidates = Vec::new();
     for candidate in candidates {
-        let findings = PlausibilityFindings::of(&candidate.raw);
+        let findings = PlausibilityFindings::of(&candidate.raw, &titles);
         if findings.rejects_candidate() {
             continue;
         }
@@ -490,7 +491,7 @@ mod tests {
         raw: RawExtractedProduct,
         validated_image_urls: Vec<String>,
     ) -> CheckedSchemaCandidate<'a> {
-        let findings = PlausibilityFindings::of(&raw);
+        let findings = PlausibilityFindings::of(&raw, &PageTitleSlots::default());
         CheckedSchemaCandidate::new(
             AppliedSchemaCandidate {
                 schema_index,

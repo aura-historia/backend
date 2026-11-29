@@ -115,13 +115,18 @@ pub struct PageExtraction<'a> {
     /// Whether capture keeps any image of `raw`, as far as the image URLs show. The
     /// caller decides it with capture's own image validation.
     pub has_capturable_image: bool,
+    /// Whether the page shows an image of its own, such as a product photo, rather than only
+    /// the logo, icons and placeholder every review page shows. The caller decides it from the
+    /// pages' markup.
+    pub shows_own_image: bool,
 }
 
 impl CrossPageFindings {
     /// Compares the extractions of `pages`, each of a different product of the ListingSource
     /// named `listing_source_name`, and returns the findings of each page in the order of
     /// `pages`. Blank values are left to the per-page checks; an `images` rule without a
-    /// capturable image on any page is reported on every page. Without a name, as for the pages
+    /// capturable image on any page is reported on every page, unless no page shows an image of its
+    /// own: a shop that shows only a placeholder has no product photo to capture. Without a name, as for the pages
     /// schema generation was given, no title is checked for it.
     pub fn of(pages: &[PageExtraction<'_>], listing_source_name: Option<&str>) -> Vec<Self> {
         let identity_keys = keyed_values(pages, |page| {
@@ -151,7 +156,8 @@ impl CrossPageFindings {
                 || shares_a_key(sharing, &image_groups)
         });
         let mut title_segments = shared_title_segments(pages, &title_groups);
-        let no_image_on_any_page = !pages.iter().any(|page| page.has_capturable_image);
+        let no_image_on_any_page = !pages.iter().any(|page| page.has_capturable_image)
+            && pages.iter().any(|page| page.shows_own_image);
 
         use CrossPageCheck::{ListingSourceName, RepeatedAcrossPages, SharedTitleSegment};
         use PlausibilityField::{Images, SourceListingId, Title};
@@ -364,6 +370,7 @@ mod tests {
                 url,
                 raw,
                 has_capturable_image: true,
+                shows_own_image: true,
             })
             .collect();
         CrossPageFindings::of(&pages, Some(listing_source_name))
@@ -385,6 +392,7 @@ mod tests {
                 url,
                 raw,
                 has_capturable_image: *has_capturable_image,
+                shows_own_image: true,
             })
             .collect();
         CrossPageFindings::of(&pages, None)
@@ -881,6 +889,40 @@ mod tests {
             let findings = findings_with_capturable_images(&pages(), &[true, false]);
 
             assert_eq!(findings, vec![vec![], vec![]]);
+        }
+
+        /// Antiquarische Zeitungen (#3162) shows the same placeholder on every product page: no
+        /// page shows an image of its own, so no `images` rule has a photo to capture.
+        #[test]
+        fn should_not_report_a_missing_image_when_no_page_shows_an_image_of_its_own() {
+            let pages = pages();
+            let extractions = |shows_own_image: [bool; 2]| {
+                pages
+                    .iter()
+                    .zip(shows_own_image)
+                    .map(|((url, raw), shows_own_image)| PageExtraction {
+                        url,
+                        raw,
+                        has_capturable_image: false,
+                        shows_own_image,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let findings = |shows_own_image| {
+                CrossPageFindings::of(&extractions(shows_own_image), None)
+                    .into_iter()
+                    .map(|findings| findings.as_slice().to_vec())
+                    .collect::<Vec<_>>()
+            };
+
+            assert_eq!(findings([false, false]), vec![vec![], vec![]]);
+            assert_eq!(
+                findings([false, true]),
+                vec![
+                    vec![CrossPageFinding::no_image_on_any_page()],
+                    vec![CrossPageFinding::no_image_on_any_page()],
+                ]
+            );
         }
 
         /// A matrix of one page, such as the triggering page of a fresh generation, has no

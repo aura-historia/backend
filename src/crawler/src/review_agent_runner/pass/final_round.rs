@@ -14,12 +14,13 @@ use crate::review::model::{
 };
 use crate::review_agent_runner::parking::{self, FinalRoundOutcome, ParkingEvent, ParkingRecord};
 use crate::review_agent_runner::queue::{
-    QueuedReview, ReviewArtifact, TrailEvent, approval_failures, hand_to_human, review_trail,
-    waits_for_human,
+    QueuedReview, ReviewArtifact, ShopAnswer, TrailEvent, approval_failures, hand_to_human,
+    review_trail, shop_answer, waits_for_human,
 };
 use crate::review_agent_runner::reports::{
     AgentReport, AuthorAction, AuthorReport, ReviewerReport, TrailVerdict,
 };
+use crate::review_agent_runner::state::QualificationFailures;
 use crate::review_mcp::{AgentRole, ConsoleError};
 use serde::Deserialize;
 use std::fmt::Write as _;
@@ -32,6 +33,9 @@ const MAX_TRAIL_EVENTS: usize = 30;
 const MAX_TRAIL_NOTE_CHARS: usize = 600;
 /// The guard's refusal of an agent's `NO_PATTERN`, which only a label resolves.
 const NO_PATTERN_NEEDS_HUMAN: &str = "NO_PATTERN_NEEDS_HUMAN";
+/// The most runs in a row a final round waits for a shop that does not answer before it parks the
+/// source as any other round that ends undecided.
+const MAX_UNREACHABLE_SHOP_WAITS: u32 = 3;
 /// The console's refusal of an agent verdict that would only close one more round of the
 /// crawler's non-product page loop, which only a narrowing of the URL pattern or a label ends.
 const NON_PRODUCT_LOOP_UNRESOLVED: &str = "NON_PRODUCT_LOOP_UNRESOLVED";
@@ -322,8 +326,13 @@ impl Pass<'_> {
     }
 
     /// Parks the review's source with `park`'s label and note as the author agent, and records
-    /// how the final round ended.
+    /// how the final round ended. An `AGENTS_UNRESOLVED` park waits instead while the shop does not
+    /// answer ([`Self::waits_for_shop`]).
     async fn park(&self, review: &QueuedReview, park: Park) {
+        if park.label == SourceLabel::AgentsUnresolved && self.waits_for_shop(review).await {
+            self.finish_final_round(review, FinalRoundOutcome::Open, None);
+            return;
+        }
         match self.trail_check(review).await {
             TrailCheck::Runs(_) => {}
             TrailCheck::HumanTookOver => {
@@ -361,6 +370,48 @@ impl Pass<'_> {
                 self.cool_down(review);
             }
         }
+    }
+
+    /// Whether the round on `review` waits for its shop instead of parking it: the shop did not
+    /// answer the console's live fetch of a review page, which says nothing about the agents'
+    /// work, so the review cools down and the next run goes on with the round. A shop that does not
+    /// answer on [`MAX_UNREACHABLE_SHOP_WAITS`] runs in a row is parked as before, so a site that
+    /// is gone does not hold its review open; one the console cannot ask about is parked at once.
+    async fn waits_for_shop(&self, review: &QueuedReview) -> bool {
+        let answer = shop_answer(self.console, review.review_id).await;
+        let waits = self.with(|shared| {
+            let waits = shared
+                .state
+                .unreachable_shops
+                .get(&review.review_id)
+                .map_or(0, |waited| waited.in_a_row);
+            if answer != ShopAnswer::Unreachable || waits >= MAX_UNREACHABLE_SHOP_WAITS {
+                shared.state.unreachable_shops.remove(&review.review_id);
+                return None;
+            }
+            shared.state.unreachable_shops.insert(
+                review.review_id,
+                QualificationFailures {
+                    in_a_row: waits + 1,
+                    until: OffsetDateTime::now_utc() + self.settings.cooldown,
+                },
+            );
+            Some(waits + 1)
+        });
+        let Some(waits) = waits else {
+            return false;
+        };
+        info!(
+            event = "crawler.review_agent.final_round_waits_for_shop",
+            review_id = %review.review_id,
+            listing_source_id = %review.listing_source_id,
+            listing_source_name = review.listing_source_name.as_deref(),
+            waits,
+            max_waits = MAX_UNREACHABLE_SHOP_WAITS,
+            "The shop did not answer when the final round would have parked its source; the review cools down and the next run goes on with the round"
+        );
+        self.cool_down(review);
+        true
     }
 
     /// Parks the source of `review`, whose final round ended on an earlier run without a park,

@@ -225,6 +225,12 @@ fn names_thumbnail(url: &Url) -> bool {
     url.as_str().to_ascii_lowercase().contains("thumb")
 }
 
+/// Whether an image of `width` by `height` pixels is too small for capture to keep, such as an
+/// icon or a loading spinner.
+pub(crate) fn is_small_image(width: usize, height: usize) -> bool {
+    validation_for_dimensions(width, height) == ImageValidation::Invalid
+}
+
 fn validation_for_dimensions(width: usize, height: usize) -> ImageValidation {
     let longest = width.max(height);
     let shortest = width.min(height);

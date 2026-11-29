@@ -2,7 +2,7 @@ use crate::review::model::{PAGE_ROLE_TRIGGERING_GENERATION_PAGE, SchemaReviewPag
 use crate::scraper::css_selector::product_schema::{
     ListingSourceProductSchema, ProductCssSelectorSchema,
 };
-use crate::scraper::plausibility::PlausibilityFindings;
+use crate::scraper::plausibility::{PageTitleSlots, PlausibilityFindings};
 use crate::scraper::scraper_service::domain::errors::{
     RemovalEvidence, RemovalEvidenceKind, ScraperError,
 };
@@ -235,7 +235,8 @@ impl ScraperServiceImpl {
         let (generated_schema, reapplied, evaluation) =
             self.generate_single_schema_for_page(&ctx).await?;
 
-        let findings = PlausibilityFindings::of(&reapplied);
+        let titles = PageTitleSlots::of(&scraper::Html::parse_document(ctx.html));
+        let findings = PlausibilityFindings::of(&reapplied, &titles);
         if findings.rejects_candidate() {
             return Err(ScraperError::FreshSchemaImplausible {
                 url: ctx.url.clone(),

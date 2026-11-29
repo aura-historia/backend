@@ -1,12 +1,14 @@
 use crate::CrawlerReviewId;
 use crate::review::model::{
-    ApprovalExemptions, CrawlerReviewPage, LinkIdentity, MatchedRemovedPageTemplate,
+    ApprovalExemptions, CrawlerReviewPage, LinkIdentity, MatchedRemovedPageTemplate, PageSignals,
     PriceTextOnState, RemovedPageTemplateMatch, RemovedPageTemplateOutcome,
     SchemaCandidateEvaluation, SchemaMatrix, SchemaPageEvaluation, SchemaPageReference,
     SchemaReviewPageInput, SelectorFieldEvaluation,
 };
 use crate::review::page_content_checks::candidate_has_sold_state;
-use crate::review::page_signals::page_signals as signals_of_page;
+use crate::review::page_signals::{
+    image_references as page_image_references, mark_own_images, page_signals as signals_of_page,
+};
 use crate::scraper::css_selector::product_schema::{
     ApplySchemaError, ProductCssSelectorSchema, RawExtractedProduct, SchemaExtraction,
 };
@@ -16,8 +18,8 @@ use crate::scraper::css_selector::removed_page_schema::{
 };
 use crate::scraper::css_selector::rule::ExtractionRule;
 use crate::scraper::plausibility::{
-    CrossPageFindings, IdentityAgreementFindings, PageExtraction, PlausibilityFindings,
-    price_text_on_most_states,
+    CrossPageFindings, IdentityAgreementFindings, PageExtraction, PageTitleSlots,
+    PlausibilityFindings, price_text_on_most_states,
 };
 use crate::scraper::scraper_service::image_validation::filter_image_urls_offline;
 use scraper::{Html, Selector};
@@ -154,17 +156,16 @@ fn evaluate_matrix(
         .collect();
     let mut removed_page_matches = Vec::new();
     let mut page_signals = Vec::with_capacity(pages.len());
+    let mut image_references = Vec::with_capacity(pages.len());
     for page in pages {
         let html = parse_page(page.raw_html);
-        page_signals.push(signals_of_page(
-            page.page_reference.clone(),
-            page.url,
-            &html,
-        ));
+        image_references.push(page_image_references(page.raw_html, &html));
+        let signals = signals_of_page(page.page_reference.clone(), page.url, &html);
         let mut page_evaluations: Vec<SchemaPageEvaluation> = schemas
             .iter()
-            .map(|schema| evaluate_schema_page(schema, page, &html))
+            .map(|schema| evaluate_schema_page(schema, page, &html, &signals.titles))
             .collect();
+        page_signals.push(signals);
         add_identity_agreement_findings(&mut page_evaluations, page.captured_identity);
         removed_page_matches.extend(removed_page_match(
             removed_page_schemas,
@@ -176,6 +177,7 @@ fn evaluate_matrix(
             candidate.pages.push(evaluation);
         }
     }
+    mark_own_images(&mut page_signals, &image_references);
     let mut matrix = SchemaMatrix {
         review_id,
         listing_source_name: listing_source_name.map(str::to_owned),
@@ -210,6 +212,7 @@ pub(crate) fn stored_schema_matrix(
 /// replacing the ones a cached matrix was stored with. A finding that now rejects the extraction
 /// fails the page as it would at runtime; a page that failed stays failed.
 fn evaluate_page_findings(matrix: &mut SchemaMatrix) {
+    let no_titles = PageTitleSlots::default();
     for page in matrix
         .candidates
         .iter_mut()
@@ -218,7 +221,12 @@ fn evaluate_page_findings(matrix: &mut SchemaMatrix) {
         let Some(extracted) = &page.extracted else {
             continue;
         };
-        let findings = PlausibilityFindings::of(extracted);
+        let titles = matrix
+            .page_signals
+            .iter()
+            .find(|signals| signals.page_reference == page.page_reference)
+            .map_or(&no_titles, |signals| &signals.titles);
+        let findings = PlausibilityFindings::of(extracted, titles);
         if let Some(rejection) = findings.rejection_reason() {
             page.apply_ok = false;
             page.error = Some(rejection);
@@ -235,7 +243,11 @@ fn evaluate_page_findings(matrix: &mut SchemaMatrix) {
 fn evaluate_cross_page_findings(matrix: &mut SchemaMatrix) {
     let listing_source_name = matrix.listing_source_name.as_deref();
     for candidate in &mut matrix.candidates {
-        add_cross_page_findings(&mut candidate.pages, listing_source_name);
+        add_cross_page_findings(
+            &mut candidate.pages,
+            &matrix.page_signals,
+            listing_source_name,
+        );
     }
 }
 
@@ -301,9 +313,14 @@ fn matched_template(
 }
 
 /// Compares one candidate's extractions of the review pages, each of a different
-/// product of the ListingSource named `listing_source_name`. An extraction a rejecting finding
-/// withdrew takes part too: its selectors still produced it.
-fn add_cross_page_findings(pages: &mut [SchemaPageEvaluation], listing_source_name: Option<&str>) {
+/// product of the ListingSource named `listing_source_name`, with what `page_signals` tell of
+/// each page. An extraction a rejecting finding withdrew takes part too: its selectors still
+/// produced it.
+fn add_cross_page_findings(
+    pages: &mut [SchemaPageEvaluation],
+    page_signals: &[PageSignals],
+    listing_source_name: Option<&str>,
+) {
     let (page_indices, extractions): (Vec<usize>, Vec<PageExtraction<'_>>) = pages
         .iter()
         .enumerate()
@@ -315,6 +332,10 @@ fn add_cross_page_findings(pages: &mut [SchemaPageEvaluation], listing_source_na
                     url: &page.url,
                     raw,
                     has_capturable_image: has_capturable_image(&page.url, raw),
+                    shows_own_image: page_signals
+                        .iter()
+                        .find(|signals| signals.page_reference == page.page_reference)
+                        .is_none_or(|signals| signals.shows_own_image),
                 },
             ))
         })
@@ -585,6 +606,7 @@ fn evaluate_schema_page(
     schema: &ProductCssSelectorSchema,
     page: &MatrixPage<'_>,
     html: &Html,
+    titles: &PageTitleSlots,
 ) -> SchemaPageEvaluation {
     let extraction = schema.extract(html);
     let fields = evaluate_schema_fields(
@@ -598,7 +620,7 @@ fn evaluate_schema_page(
     // apply error; every finding stays listed for the reviewer.
     let (apply_ok, extracted, error, plausibility_findings) = match extraction {
         Ok(SchemaExtraction { raw: extracted, .. }) => {
-            let findings = PlausibilityFindings::of(&extracted);
+            let findings = PlausibilityFindings::of(&extracted, titles);
             let rejection = findings.rejection_reason();
             (rejection.is_none(), Some(extracted), rejection, findings)
         }
@@ -2097,6 +2119,45 @@ mod tests {
 
             assert_eq!(cross_page_findings_of(&matrix, 0), vec![vec![], vec![]]);
             assert!(schema_matrix_deterministic_approval_ok(&matrix));
+        }
+
+        /// Antiquarische Zeitungen (#3162): every product page shows the shop's logo and the same
+        /// placeholder, also as `og:image`, so a candidate without an `images` rule has no photo
+        /// to miss; a page that shows a photo of its own, here in a lazy-loading attribute,
+        /// still makes the missing image a finding.
+        #[test]
+        fn should_not_miss_an_image_on_a_shop_that_shows_only_a_placeholder() {
+            let placeholder_page = |path: &str, extra_html: &str| SchemaReviewPageInput {
+                url: format!("https://shop.example/products/{path}"),
+                role: PAGE_ROLE_SEED.to_string(),
+                raw_html: format!(
+                    "<html><head><meta property=\"og:image\" content=\"https://shop.example/media/placeholder/default/mappe.jpg\"></head><body><img src=\"/logo.png\"><span id=\"product-id\">{path}</span><h1>Product {path}</h1><span id=\"state\">Available</span><img class=\"photo\" src=\"/media/placeholder/default/mappe.jpg\" {extra_html}></body></html>"
+                ),
+            };
+            let without_images = ProductCssSelectorSchema {
+                images: None,
+                ..schema("h1")
+            };
+
+            let pages = vec![placeholder_page("chair", ""), placeholder_page("table", "")];
+            let matrix = evaluate_schema_matrix_for_inputs(
+                None,
+                std::slice::from_ref(&without_images),
+                &pages,
+            );
+
+            assert_eq!(cross_page_findings_of(&matrix, 0), vec![vec![], vec![]]);
+
+            let pages = vec![
+                placeholder_page("chair", "data-src=\"/media/chair-1200.webp\""),
+                placeholder_page("table", ""),
+            ];
+            let matrix = evaluate_schema_matrix_for_inputs(None, &[without_images], &pages);
+
+            assert_eq!(
+                cross_page_findings_of(&matrix, 0),
+                vec![no_image_on_any_page(), no_image_on_any_page()]
+            );
         }
 
         /// Harrison Antique Furniture's lightbox gallery: an image link per photo, then

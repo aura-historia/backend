@@ -1611,9 +1611,18 @@ fn live_url_fetch_error(url: &str, error: &FetchError) -> HttpResponse {
 /// the page says so and carries `reason` `BOT_CHALLENGE`, so a reviewer does not read it as the
 /// page failing a schema. A robots.txt refusal carries `reason` `ROBOTS_DISALLOWED`, or
 /// `ROBOTS_CRAWL_DELAY_TOO_LONG` when its `Crawl-delay` is longer than the crawler honours, with
-/// the refusing rule quoted in the details.
+/// the refusing rule quoted in the details. A shop that did not answer at all, its page or its
+/// robots.txt timing out or its host refusing the connection or not resolving, carries `reason`
+/// `HOST_UNREACHABLE`, so the review agent runner waits for the shop instead of parking it.
 fn live_fetch_failure(url: &str, failed: &str, error: &FetchError) -> HttpResponse {
-    let body = if error.kind() == NetworkErrorKind::BotChallenge {
+    let body = if is_host_unreachable(error.kind()) {
+        json!({
+            "error": format!("the shop did not answer {url}; retry later"),
+            "reason": "HOST_UNREACHABLE",
+            "url": url,
+            "details": error.to_string(),
+        })
+    } else if error.kind() == NetworkErrorKind::BotChallenge {
         json!({
             "error": format!("the shop answered {url} with a bot challenge instead of the page; retry later"),
             "reason": "BOT_CHALLENGE",
@@ -1642,6 +1651,19 @@ fn live_fetch_failure(url: &str, failed: &str, error: &FetchError) -> HttpRespon
         })
     };
     HttpResponse::json(502, &body)
+}
+
+/// Whether a fetch failed because the shop did not answer at all, which says nothing about its
+/// pages and may pass.
+fn is_host_unreachable(kind: NetworkErrorKind) -> bool {
+    matches!(
+        kind,
+        NetworkErrorKind::Timeout
+            | NetworkErrorKind::Connect
+            | NetworkErrorKind::DnsTimeout
+            | NetworkErrorKind::DnsResolution
+            | NetworkErrorKind::RobotsUnreachable
+    )
 }
 
 /// The live identity rules a review answers: the looked-up rules, or none when the lookup failed.
@@ -1791,11 +1813,30 @@ mod tests {
             );
         }
 
+        /// #3162: a shop that timed out or refused the connection says nothing about its pages.
+        #[rstest::rstest]
+        #[case::timeout(NetworkErrorKind::Timeout)]
+        #[case::refused_connection(NetworkErrorKind::Connect)]
+        #[case::unresolved_host(NetworkErrorKind::DnsResolution)]
+        #[case::dns_timeout(NetworkErrorKind::DnsTimeout)]
+        fn should_name_a_shop_that_did_not_answer(#[case] kind: NetworkErrorKind) {
+            let error = FetchError::Network {
+                kind,
+                details: "operation timed out".to_owned(),
+            };
+
+            let (status, body) = body_of(live_url_fetch_error("https://shop.example/p/1", &error));
+
+            assert!(status.starts_with("HTTP/1.1 502"), "{status}");
+            assert_eq!(body["reason"], "HOST_UNREACHABLE");
+            assert_eq!(body["url"], "https://shop.example/p/1");
+        }
+
         #[test]
         fn should_keep_the_answer_of_any_other_fetch_failure() {
             let error = FetchError::Network {
-                kind: NetworkErrorKind::Connect,
-                details: "connection refused".to_owned(),
+                kind: NetworkErrorKind::HttpStatus(500),
+                details: "server error".to_owned(),
             };
 
             let (_, body) = body_of(live_url_fetch_error("https://shop.example/p/1", &error));
@@ -3021,14 +3062,18 @@ Origin: http://127.0.0.1:7878/x
         async fn should_show_a_cross_page_check_added_after_the_matrix_was_cached() {
             let fetcher = PacedFetcher::new(None);
             let fixture = fixture(fetcher.clone()).await;
-            let thumbnail_page = PAGE_HTML.replace("src=\"a.jpg\"", "src=\"a-100x100.jpg\"");
+            // Each product shows a thumbnail of its own, so the shop shows product photos.
+            let thumbnail_page = |index: usize| {
+                PAGE_HTML.replace("src=\"a.jpg\"", &format!("src=\"a-{index}-100x100.jpg\""))
+            };
             let pages: Vec<_> = CrawlerReviewRepository::new(fixture.pool.clone())
                 .get_review(fixture.review_id)
                 .await
                 .unwrap_or_else(|error| panic!("read review: {error}"))
                 .pages
                 .into_iter()
-                .map(|page| (page, thumbnail_page.clone()))
+                .enumerate()
+                .map(|(index, page)| (page, thumbnail_page(index)))
                 .collect();
             let evaluated = evaluate_schema_matrix_for_live_review_pages(
                 fixture.review_id,

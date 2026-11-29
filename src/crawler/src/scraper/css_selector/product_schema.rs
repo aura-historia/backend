@@ -781,7 +781,8 @@ mod tests {
         HtmlAttributeName, IMAGE_CANDIDATE_SEPARATOR,
     };
     use crate::scraper::plausibility::{
-        PlausibilityCheck, PlausibilityField, PlausibilityFinding, PlausibilityFindings,
+        PageTitleSlots, PlausibilityCheck, PlausibilityField, PlausibilityFinding,
+        PlausibilityFindings,
     };
 
     #[test]
@@ -2617,7 +2618,7 @@ mod tests {
                 ("rawYear".to_string(), vec![String::new()]),
             ])
         );
-        let findings = PlausibilityFindings::of(&result);
+        let findings = PlausibilityFindings::of(&result, &PageTitleSlots::of(&html));
         assert_eq!(
             findings.as_slice(),
             [
@@ -2757,7 +2758,11 @@ mod tests {
         let raw = json_ld_schema().extract(&page).unwrap().raw;
         assert_eq!(raw.state.as_deref(), Some("https://schema.org/InStock"));
         assert_eq!(raw.price.as_deref(), Some("1850.00 USD"));
-        assert!(PlausibilityFindings::of(&raw).as_slice().is_empty());
+        assert!(
+            PlausibilityFindings::of(&raw, &PageTitleSlots::of(&page))
+                .as_slice()
+                .is_empty()
+        );
     }
 
     #[test]

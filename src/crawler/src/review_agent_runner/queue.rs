@@ -10,7 +10,7 @@ use crate::review::model::{
     PendingReviewPage, PendingReviewSummary, RepairRequest, ReviewActor, ReviewEventAction,
 };
 use crate::review_mcp::{ConsoleClient, ConsoleError};
-use crate::{CrawlerReviewEventId, CrawlerReviewId};
+use crate::{CrawlerReviewEventId, CrawlerReviewId, CrawlerReviewPageId};
 use listing_source_core::ListingSourceId;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -227,10 +227,11 @@ struct ReviewDetail {
     events: Vec<TrailEvent>,
 }
 
-/// A page of the review, with the key the runner reads: `fetched`, when the page was stored on
-/// the review, which no later fetch changes.
+/// A page of the review, with the keys the runner reads: its id, and `fetched`, when the page was
+/// stored on the review, which no later fetch changes.
 #[derive(Debug, Deserialize)]
 struct DetailPage {
+    review_page_id: CrawlerReviewPageId,
     #[serde(with = "time::serde::rfc3339")]
     fetched: OffsetDateTime,
 }
@@ -304,6 +305,43 @@ fn judged_by_reviewer(events: &[TrailEvent], pages: &[DetailPage], candidate_ver
             && event.candidate_version == candidate_version
             && pages.iter().all(|page| page.fetched <= event.created)
     })
+}
+
+/// Whether the shop of a review answers the console now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShopAnswer {
+    Answers,
+    /// The console's live fetch of the review's first page failed as `HOST_UNREACHABLE`.
+    Unreachable,
+    /// The console could not tell, such as for a review without pages, one whose pages only a
+    /// human opens, or a console that refused or failed the request otherwise.
+    Unknown,
+}
+
+/// Whether the shop of `review_id` answers: the console's page projection of the review's first
+/// page, a live fetch, read with the author agent's token.
+pub async fn shop_answer(console: &ConsoleClient, review_id: CrawlerReviewId) -> ShopAnswer {
+    let Ok(detail) = review_detail(console, review_id).await else {
+        return ShopAnswer::Unknown;
+    };
+    let Some(page) = detail.pages.first() else {
+        return ShopAnswer::Unknown;
+    };
+    let projection = console
+        .get(&format!(
+            "/api/reviews/{review_id}/page-projection?page={}",
+            page.review_page_id
+        ))
+        .await;
+    match projection {
+        Ok(_) => ShopAnswer::Answers,
+        Err(ConsoleError::Refused(refusal))
+            if refusal.status == 502 && refusal.body["reason"] == "HOST_UNREACHABLE" =>
+        {
+            ShopAnswer::Unreachable
+        }
+        Err(_) => ShopAnswer::Unknown,
+    }
 }
 
 /// The approval-guard checks an agent approval of the review `review_id`'s current candidate
@@ -531,6 +569,7 @@ mod tests {
 
     fn page_joined(seconds_after_the_verdict: i64) -> DetailPage {
         DetailPage {
+            review_page_id: CrawlerReviewPageId::new(),
             fetched: OffsetDateTime::UNIX_EPOCH
                 + Duration::days(10_000)
                 + Duration::seconds(seconds_after_the_verdict),

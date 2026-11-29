@@ -3,14 +3,18 @@
 //! above zero the offers of the page's own JSON-LD item
 //! state and its content shows, and a block of prose in a description element. They are conservative heuristics over the
 //! page's own content, so a shop that shows neither never needs the rule; the approval guard
-//! (`docs/crawler/extraction-and-review.md`) compares them with the rules of the candidate.
+//! (`docs/crawler/extraction-and-review.md`) compares them with the rules of the candidate. Across
+//! the review pages they also tell whether the shop shows a product photo at all
+//! ([`mark_own_images`]).
 
 use crate::review::model::{PageSignals, SchemaPageReference};
 use crate::review::product_markup::json_ld_scripts;
 use crate::scraper::css_selector::rule::{JsonLdOfferProperty, json_ld_offer_value};
-use crate::scraper::plausibility::is_price_text;
+use crate::scraper::plausibility::{PageTitleSlots, is_price_text};
+use crate::scraper::scraper_service::image_validation::is_small_image;
 use regex::Regex;
-use scraper::{ElementRef, Html, node::Element};
+use scraper::{ElementRef, Html, Selector, node::Element};
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 /// A number as a page writes it, its thousands grouped by an apostrophe, a dot, a comma or a
@@ -53,6 +57,69 @@ pub(crate) fn page_signals(
         url: url.to_owned(),
         shows_price_text: shown.price_text,
         shows_description_block: shown.description_block,
+        titles: PageTitleSlots::of(html),
+        shows_own_image: true,
+    }
+}
+
+/// An image file a page's markup names anywhere, in an attribute, a lazy-loading `data-*`
+/// attribute, a style or a script such as its JSON-LD, by its path without scheme and host.
+static IMAGE_REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)(?:(?:https?:)?//[a-z0-9.-]+)?([a-z0-9_./%~+-]*\.(?:jpe?g|png|gif|webp|avif))\b",
+    )
+    .unwrap_or_else(|error| panic!("{error}"))
+});
+
+/// The image files `raw_html`, parsed as `html`, names ([`IMAGE_REFERENCE`]), JSON-escaped
+/// slashes included, but for an `<img>` whose declared `width` and `height` show an image too small
+/// for capture to keep, such as a loading spinner a search form shows on some pages.
+pub(crate) fn image_references(raw_html: &str, html: &Html) -> HashSet<String> {
+    let mut references = image_paths(&raw_html.replace("\\/", "/"));
+    for small in html
+        .select(&SIZED_IMAGES)
+        .filter(|image| declares_small_size(*image))
+        .filter_map(|image| image.value().attr("src"))
+        .flat_map(image_paths)
+    {
+        references.remove(&small);
+    }
+    references
+}
+
+static SIZED_IMAGES: LazyLock<Selector> = LazyLock::new(|| {
+    Selector::parse("img[src][width][height]").unwrap_or_else(|error| panic!("{error}"))
+});
+
+fn image_paths(text: &str) -> HashSet<String> {
+    IMAGE_REFERENCE
+        .captures_iter(text)
+        .map(|captures| captures[1].to_owned())
+        .collect()
+}
+
+fn declares_small_size(image: ElementRef<'_>) -> bool {
+    let pixels = |name: &str| image.value().attr(name)?.trim().parse::<usize>().ok();
+    matches!((pixels("width"), pixels("height")), (Some(width), Some(height)) if is_small_image(width, height))
+}
+
+/// Marks each page that names an image file not every other review page names, by
+/// `references`, the [`image_references`] of each page in `signals` order. A shop's logo, icons
+/// and the placeholder it shows for a product without photos are named on every page, while a
+/// product photo, a lazy-loaded gallery image or another product's teaser differs per page; so
+/// when no page names an image of its own, the shop shows no product photo and an `images` rule
+/// has nothing to capture. A single page proves nothing and stays marked as showing one.
+pub(crate) fn mark_own_images(signals: &mut [PageSignals], references: &[HashSet<String>]) {
+    if references.len() < 2 {
+        return;
+    }
+    for (index, page) in signals.iter_mut().enumerate() {
+        page.shows_own_image = references[index].iter().any(|reference| {
+            references
+                .iter()
+                .enumerate()
+                .any(|(other, names)| other != index && !names.contains(reference))
+        });
     }
 }
 
@@ -240,6 +307,65 @@ mod tests {
         #[case] expected: Option<&str>,
     ) {
         assert_eq!(whole_amount(price).as_deref(), expected, "{price}");
+    }
+
+    #[test]
+    fn should_name_each_image_file_by_its_path_but_a_small_declared_image() {
+        let raw_html = r#"<img src="https://shop.example/a/logo.png"><img data-src="/a/photo-1.JPG?v=2"><script>{"image":"https:\/\/cdn.example\/b\/photo-2.webp"}</script><div style="background:url(//cdn.example/c.gif)"></div><a href="/page.html">x</a><img src="/skin/images/loading.gif" width="20" height="20"><img src="/a/photo-3.jpg" width="800" height="600">"#;
+        let references = image_references(raw_html, &Html::parse_document(raw_html));
+
+        assert_eq!(
+            references,
+            HashSet::from(
+                [
+                    "/a/logo.png",
+                    "/a/photo-1.JPG",
+                    "/b/photo-2.webp",
+                    "/c.gif",
+                    "/a/photo-3.jpg"
+                ]
+                .map(str::to_owned)
+            )
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::only_shared_images(
+        vec![vec!["/logo.png", "/placeholder.jpg"], vec!["/logo.png", "/placeholder.jpg"]],
+        &[false, false]
+    )]
+    #[case::one_page_with_a_photo(
+        vec![vec!["/logo.png", "/chair.jpg"], vec!["/logo.png"]],
+        &[true, false]
+    )]
+    #[case::a_single_page(vec![vec!["/logo.png"]], &[true])]
+    fn should_mark_a_page_that_names_an_image_of_its_own(
+        #[case] pages: Vec<Vec<&str>>,
+        #[case] expected: &[bool],
+    ) {
+        let references: Vec<HashSet<String>> = pages
+            .iter()
+            .map(|names| names.iter().map(|name| (*name).to_owned()).collect())
+            .collect();
+        let mut signals: Vec<PageSignals> = (0..pages.len())
+            .map(|page_index| {
+                page_signals(
+                    SchemaPageReference::Input { page_index },
+                    "https://shop.example/item",
+                    &Html::parse_document("<html></html>"),
+                )
+            })
+            .collect();
+
+        mark_own_images(&mut signals, &references);
+
+        assert_eq!(
+            signals
+                .iter()
+                .map(|page| page.shows_own_image)
+                .collect::<Vec<_>>(),
+            expected
+        );
     }
 
     const PROSE: &str = "A Georgian oak chest of drawers with original brass handles, restored in 2019 and in very good condition.";
