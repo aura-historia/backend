@@ -1,4 +1,7 @@
-use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId, ViewLink};
+use geo::{CountryCode, SubdivisionCode};
+use listing_source_core::{
+    ListingSourceId, ListingSourceName, ListingSourceSlugId, ListingSourceType, ViewLink,
+};
 use party_core::party_name::PartyName;
 use url::Url;
 
@@ -8,6 +11,11 @@ pub struct PublicListingSourceSummary {
     pub listing_source_id: ListingSourceId,
     pub listing_source_slug_id: ListingSourceSlugId,
     pub name: ListingSourceName,
+    pub listing_source_type: ListingSourceType,
+    /// Country of the source's location default, absent without one or when it is unknown.
+    pub country: Option<CountryCode>,
+    /// Subdivision of the source's location default, absent without one or when it is unknown.
+    pub subdivision: Option<SubdivisionCode>,
     pub operator: PublicListingSourceOperatorSummary,
     pub website: Option<PublicListingSourceWebsite>,
     pub image: Option<Url>,

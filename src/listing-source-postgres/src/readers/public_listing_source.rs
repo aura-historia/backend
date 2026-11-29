@@ -1,5 +1,9 @@
 use crate::persisted_referral::{self, PersistedReferralConfigurationError};
 use domain_primitives::object_id::ObjectIdError;
+use geo::{
+    CountryCode, GeographicDescription, SubdivisionCode, country_from_code,
+    reference::ReferenceRelease,
+};
 use listing_source_core::{
     ListingSourceId, ListingSourceName, ListingSourceSlugId, ReferralConfiguration,
     ReferralUrlError, view_link,
@@ -10,10 +14,37 @@ use listing_source_service::use_cases::queries::public_listing_source::{
 use party_core::party_name::PartyName;
 use url::Url;
 
-/// Columns of [`PublicListingSourceRow`], read from the source `s` and [`public_card_joins`].
+/// Columns of [`PublicListingSourceRow`], read from the source `s`, [`public_card_joins`] and
+/// [`source_location`].
 macro_rules! public_card_columns {
     () => {
-        "s.listing_source_id, s.listing_source_slug_id, s.name, p.name AS operator_name, operator_partnership.partnership_id IS NOT NULL AS operator_partner, s.url, s.image, s.referral_configuration"
+        "s.listing_source_id, s.listing_source_slug_id, s.name, s.listing_source_type, located.country AS location_country, located.subdivision AS location_subdivision, p.name AS operator_name, operator_partnership.partnership_id IS NOT NULL AS operator_partner, s.url, s.image, s.referral_configuration"
+    };
+}
+
+/// `LATERAL` subquery `located` with where the source `s` is located, joined with a preceding
+/// `JOIN` or `LEFT JOIN`. It applies the derivation of the administrator `country` filter
+/// (`docs/geography.md`): an active location default with business-association or
+/// advertised-inventory evidence; per fact the submitted value, otherwise the accepted geocoding
+/// candidate bound to the location's current revision. A source without one has no row.
+///
+/// `country` and `subdivision` are the derived facts. Filters compare the `submitted_*` and
+/// `resolved_*` parts separately so the planner can estimate them from the statistics on the
+/// submitted geography; it cannot estimate the combined value.
+macro_rules! source_location {
+    () => {
+        " LATERAL (SELECT location.geography->>'country' AS submitted_country, accepted.candidate->'description'->>'country' AS resolved_country, \
+COALESCE(location.geography->>'country', accepted.candidate->'description'->>'country') AS country, \
+location.geography->>'subdivision' AS submitted_subdivision, accepted.candidate->'description'->>'subdivision' AS resolved_subdivision, \
+COALESCE(location.geography->>'subdivision', accepted.candidate->'description'->>'subdivision') AS subdivision \
+FROM listing_source_location_defaults location_default \
+JOIN party_locations location ON location.party_location_id = location_default.party_location_id AND location.party_id = location_default.party_id \
+LEFT JOIN geo_resolution_bindings binding ON binding.subject_kind = 'PARTY_LOCATION' AND binding.subject_id = location.party_location_id AND binding.guard = location.revision AND binding.input_revision = location.input_revision \
+LEFT JOIN geo_resolutions resolution ON resolution.resolution_id = binding.resolution_id AND NOT resolution.erased \
+LEFT JOIN LATERAL (SELECT resolution.evidence->'candidates'->COALESCE(CASE WHEN binding.selected_generation = resolution.generation THEN binding.selected_candidate END, (resolution.evidence->>'accepted_index')::integer) AS candidate) accepted ON TRUE \
+WHERE location_default.listing_source_id = s.listing_source_id \
+AND location.lifecycle = 'ACTIVE' \
+AND (location_default.business_evidence IS NOT NULL OR location_default.inventory_evidence IS NOT NULL)) located ON TRUE"
     };
 }
 
@@ -24,13 +55,16 @@ macro_rules! public_card_joins {
     };
 }
 
-pub(super) use {public_card_columns, public_card_joins};
+pub(super) use {public_card_columns, public_card_joins, source_location};
 
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct PublicListingSourceRow {
     pub(super) listing_source_id: uuid::Uuid,
     pub(super) listing_source_slug_id: String,
     pub(super) name: String,
+    pub(super) listing_source_type: String,
+    pub(super) location_country: Option<String>,
+    pub(super) location_subdivision: Option<String>,
     pub(super) operator_name: String,
     pub(super) operator_partner: bool,
     pub(super) url: Option<String>,
@@ -46,6 +80,14 @@ pub(super) enum PublicListingSourceMappingError {
     ListingSourceSlug(#[source] listing_source_core::InvalidListingSourceSlug),
     #[error("invalid public ListingSource name persisted")]
     ListingSourceName(#[source] listing_source_core::ListingSourceNameError),
+    #[error("invalid public ListingSource type persisted")]
+    ListingSourceType(#[source] listing_source_core::InvalidListingSourceType),
+    #[error("invalid public ListingSource location country persisted")]
+    LocationCountry(#[source] geo::InvalidCountryCode),
+    #[error("invalid public ListingSource location subdivision persisted")]
+    LocationSubdivision(#[source] geo::InvalidSubdivisionCode),
+    #[error("inconsistent public ListingSource location persisted")]
+    Location(#[source] geo::InvalidGeographicDescription),
     #[error("invalid public operator name persisted")]
     OperatorName(#[source] party_core::party_name::PartyNameError),
     #[error("invalid public presentation URL persisted")]
@@ -63,6 +105,10 @@ pub(super) fn map_public_listing_source(
 ) -> Result<PublicListingSourceSummary, PublicListingSourceMappingError> {
     let referral_configuration = persisted_referral::from_json(row.referral_configuration.as_ref())
         .map_err(PublicListingSourceMappingError::ReferralConfiguration)?;
+    let (country, subdivision) = map_location(
+        row.location_country.as_deref(),
+        row.location_subdivision.as_deref(),
+    )?;
     Ok(PublicListingSourceSummary {
         listing_source_id: ListingSourceId::try_from(row.listing_source_id)
             .map_err(PublicListingSourceMappingError::ListingSourceId)?,
@@ -70,6 +116,12 @@ pub(super) fn map_public_listing_source(
             .map_err(PublicListingSourceMappingError::ListingSourceSlug)?,
         name: ListingSourceName::try_from(row.name)
             .map_err(PublicListingSourceMappingError::ListingSourceName)?,
+        listing_source_type: row
+            .listing_source_type
+            .parse()
+            .map_err(PublicListingSourceMappingError::ListingSourceType)?,
+        country,
+        subdivision,
         operator: PublicListingSourceOperatorSummary {
             name: PartyName::try_from(row.operator_name)
                 .map_err(PublicListingSourceMappingError::OperatorName)?,
@@ -78,6 +130,26 @@ pub(super) fn map_public_listing_source(
         website: map_website(row.url, referral_configuration.as_ref())?,
         image: map_public_url(row.image)?,
     })
+}
+
+/// Location facts are stored and derived in the current reference release, like the
+/// administrator `country` filter reads them.
+fn map_location(
+    country: Option<&str>,
+    subdivision: Option<&str>,
+) -> Result<(Option<CountryCode>, Option<SubdivisionCode>), PublicListingSourceMappingError> {
+    let release = ReferenceRelease::CURRENT;
+    let country = country
+        .map(|code| country_from_code(code, release))
+        .transpose()
+        .map_err(PublicListingSourceMappingError::LocationCountry)?;
+    let subdivision = subdivision
+        .map(|code| SubdivisionCode::from_code(code, release))
+        .transpose()
+        .map_err(PublicListingSourceMappingError::LocationSubdivision)?;
+    GeographicDescription::new_in_release(release, None, country, subdivision, None)
+        .map_err(PublicListingSourceMappingError::Location)?;
+    Ok((country, subdivision))
 }
 
 fn map_website(
@@ -117,6 +189,9 @@ mod tests {
             listing_source_id: uuid::Uuid::now_v7(),
             listing_source_slug_id: "source".to_owned(),
             name: "Source".to_owned(),
+            listing_source_type: "DEALER".to_owned(),
+            location_country: None,
+            location_subdivision: None,
             operator_name: "Operator".to_owned(),
             operator_partner: false,
             url: url.map(ToOwned::to_owned),
@@ -213,6 +288,50 @@ mod tests {
                 map_public_listing_source(row(Some(value), None)),
                 Err(PublicListingSourceMappingError::UnsafeUrl)
             ));
+        }
+    }
+
+    #[test]
+    fn should_map_type_and_location_of_the_source() {
+        let mut located = row(None, None);
+        located.listing_source_type = "AUCTION_HOUSE".to_owned();
+        located.location_country = Some("DE".to_owned());
+        located.location_subdivision = Some("DE-BY".to_owned());
+
+        let summary = map_public_listing_source(located)
+            .unwrap_or_else(|error| panic!("map public source: {error}"));
+
+        assert_eq!(
+            listing_source_core::ListingSourceType::AuctionHouse,
+            summary.listing_source_type
+        );
+        assert_eq!(Some(CountryCode::DEU), summary.country);
+        assert_eq!(
+            Some("DE-BY"),
+            summary.subdivision.map(SubdivisionCode::as_str)
+        );
+    }
+
+    #[test]
+    fn should_reject_invalid_or_inconsistent_persisted_location() {
+        for (country, subdivision) in [
+            (Some("de"), None),
+            (None, Some("DE-XX")),
+            (Some("AT"), Some("DE-BY")),
+        ] {
+            let mut located = row(None, None);
+            located.location_country = country.map(ToOwned::to_owned);
+            located.location_subdivision = subdivision.map(ToOwned::to_owned);
+
+            assert!(
+                matches!(
+                    map_public_listing_source(located),
+                    Err(PublicListingSourceMappingError::LocationCountry(_)
+                        | PublicListingSourceMappingError::LocationSubdivision(_)
+                        | PublicListingSourceMappingError::Location(_))
+                ),
+                "{country:?} {subdivision:?}"
+            );
         }
     }
 

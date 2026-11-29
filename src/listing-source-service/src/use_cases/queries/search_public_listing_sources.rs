@@ -3,7 +3,8 @@ use application::{
     operation_context::OperationContext,
     transaction::{Transaction, TransactionError, UnitOfWork},
 };
-use listing_source_core::ListingSourceId;
+use geo::{CountryCode, SubdivisionCode};
+use listing_source_core::{ListingSourceId, ListingSourceType};
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 
@@ -23,6 +24,7 @@ pub const MAX_PUBLIC_LISTING_SOURCE_SEARCH_POSITION_NAME_UTF8_BYTES: usize = 2_0
 
 const CURSOR_NAMESPACE: &[u8] = b"public-listing-source-search";
 const SORT_IDENTITY: &[u8] = b"match_tier:name_search:C:listing_source_id";
+const FILTER_IDENTITY: &[u8] = b"filter:types:country:subdivision";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicListingSourceSearchQuery {
@@ -107,6 +109,68 @@ pub enum PublicListingSourceSearchQueryError {
     NonWhitespaceControlCharacter,
 }
 
+/// Restricts a public search to sources of some types and to where sources are located. A source
+/// is located by its location default, as in the administrator search (`docs/geography.md`); a
+/// source without one never matches a country or subdivision.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PublicListingSourceSearchFilter {
+    types: Vec<ListingSourceType>,
+    country: Option<CountryCode>,
+    subdivision: Option<SubdivisionCode>,
+}
+
+impl PublicListingSourceSearchFilter {
+    /// No types match every type. A subdivision given with a country must belong to it.
+    pub fn new(
+        types: impl IntoIterator<Item = ListingSourceType>,
+        country: Option<CountryCode>,
+        subdivision: Option<SubdivisionCode>,
+    ) -> Result<Self, PublicListingSourceSearchFilterError> {
+        if let (Some(country), Some(subdivision)) = (country, subdivision)
+            && subdivision.country() != country
+        {
+            return Err(PublicListingSourceSearchFilterError::SubdivisionOutsideCountry);
+        }
+        let mut types = types.into_iter().collect::<Vec<_>>();
+        types.sort_unstable_by_key(|source_type| source_type.as_str());
+        types.dedup();
+        Ok(Self {
+            types,
+            country,
+            subdivision,
+        })
+    }
+
+    /// Distinct types in code order; empty when every type matches.
+    pub fn types(&self) -> &[ListingSourceType] {
+        &self.types
+    }
+
+    pub const fn country(&self) -> Option<CountryCode> {
+        self.country
+    }
+
+    pub const fn subdivision(&self) -> Option<SubdivisionCode> {
+        self.subdivision
+    }
+
+    /// Whether only located sources can match.
+    pub const fn requires_location(&self) -> bool {
+        self.country.is_some() || self.subdivision.is_some()
+    }
+
+    /// Whether every source matches.
+    pub fn is_unrestricted(&self) -> bool {
+        self.types.is_empty() && !self.requires_location()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum PublicListingSourceSearchFilterError {
+    #[error("public listing source search subdivision is not in the requested country")]
+    SubdivisionOutsideCountry,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicListingSourceSearchPosition {
     match_tier: u8,
@@ -185,6 +249,7 @@ impl PublicListingSourceSearchContinuation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchPublicListingSourcesRequest {
     query: PublicListingSourceSearchQuery,
+    filter: PublicListingSourceSearchFilter,
     page_size: u8,
     continuation: Option<PublicListingSourceSearchContinuation>,
 }
@@ -192,6 +257,7 @@ pub struct SearchPublicListingSourcesRequest {
 impl SearchPublicListingSourcesRequest {
     pub fn new(
         query: PublicListingSourceSearchQuery,
+        filter: PublicListingSourceSearchFilter,
         page_size: u8,
         continuation: Option<PublicListingSourceSearchContinuation>,
     ) -> Result<Self, SearchPublicListingSourcesRequestError> {
@@ -214,13 +280,14 @@ impl SearchPublicListingSourcesRequest {
                     },
                 );
             }
-            if continuation.binding != query_binding(&query, page_size) {
+            if continuation.binding != query_binding(&query, &filter, page_size) {
                 return Err(SearchPublicListingSourcesRequestError::ContinuationBindingMismatch);
             }
         }
 
         Ok(Self {
             query,
+            filter,
             page_size,
             continuation,
         })
@@ -228,6 +295,10 @@ impl SearchPublicListingSourcesRequest {
 
     pub fn query(&self) -> &PublicListingSourceSearchQuery {
         &self.query
+    }
+
+    pub fn filter(&self) -> &PublicListingSourceSearchFilter {
+        &self.filter
     }
 
     pub const fn page_size(&self) -> u8 {
@@ -239,7 +310,7 @@ impl SearchPublicListingSourcesRequest {
     }
 
     fn binding(&self) -> [u8; 32] {
-        query_binding(&self.query, self.page_size)
+        query_binding(&self.query, &self.filter, self.page_size)
     }
 }
 
@@ -251,7 +322,9 @@ pub enum SearchPublicListingSourcesRequestError {
     ContinuationForInsufficientInput,
     #[error("public listing source browse continuation must have match tier zero")]
     InvalidBrowseMatchTier { match_tier: u8 },
-    #[error("public listing source search continuation does not match the query and page size")]
+    #[error(
+        "public listing source search continuation does not match the query, filters and page size"
+    )]
     ContinuationBindingMismatch,
 }
 
@@ -446,7 +519,11 @@ const fn is_unicode_white_space(character: char) -> bool {
     )
 }
 
-fn query_binding(query: &PublicListingSourceSearchQuery, page_size: u8) -> [u8; 32] {
+fn query_binding(
+    query: &PublicListingSourceSearchQuery,
+    filter: &PublicListingSourceSearchFilter,
+    page_size: u8,
+) -> [u8; 32] {
     let mut hasher = Sha256::new();
     write_binding_part(&mut hasher, CURSOR_NAMESPACE);
     write_binding_part(&mut hasher, query.mode_identity());
@@ -456,6 +533,34 @@ fn query_binding(query: &PublicListingSourceSearchQuery, page_size: u8) -> [u8; 
     );
     write_binding_part(&mut hasher, SORT_IDENTITY);
     write_binding_part(&mut hasher, &[page_size]);
+    // An unrestricted search keeps the binding it had before filters existed, so continuations
+    // issued before then stay valid.
+    if !filter.is_unrestricted() {
+        write_binding_part(&mut hasher, FILTER_IDENTITY);
+        let types = filter
+            .types()
+            .iter()
+            .map(|source_type| source_type.as_str())
+            .collect::<Vec<_>>()
+            .join(",");
+        write_binding_part(&mut hasher, types.as_bytes());
+        write_binding_part(
+            &mut hasher,
+            filter
+                .country()
+                .map(|country| country.alpha2())
+                .unwrap_or_default()
+                .as_bytes(),
+        );
+        write_binding_part(
+            &mut hasher,
+            filter
+                .subdivision()
+                .map(SubdivisionCode::as_str)
+                .unwrap_or_default()
+                .as_bytes(),
+        );
+    }
     hasher.finalize().into()
 }
 
@@ -620,6 +725,7 @@ mod tests {
     ) -> Result<SearchPublicListingSourcesRequest, Box<dyn std::error::Error>> {
         SearchPublicListingSourcesRequest::new(
             query(value)?,
+            PublicListingSourceSearchFilter::default(),
             DEFAULT_PUBLIC_LISTING_SOURCE_SEARCH_PAGE_SIZE,
             None,
         )
@@ -631,6 +737,9 @@ mod tests {
             listing_source_id: ListingSourceId::new(),
             listing_source_slug_id: ListingSourceSlugId::raw("source")?,
             name: ListingSourceName::try_from("Source")?,
+            listing_source_type: ListingSourceType::Dealer,
+            country: None,
+            subdivision: None,
             operator: PublicListingSourceOperatorSummary {
                 name: PartyName::try_from("Operator")?,
                 partner: false,
@@ -716,35 +825,134 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let position =
             PublicListingSourceSearchPosition::new(0, "source".to_owned(), ListingSourceId::new())?;
-        let initial = SearchPublicListingSourcesRequest::new(query(Some("  Müller\t"))?, 21, None)?;
+        let unfiltered = PublicListingSourceSearchFilter::default;
+        let initial = SearchPublicListingSourcesRequest::new(
+            query(Some("  Müller\t"))?,
+            unfiltered(),
+            21,
+            None,
+        )?;
         let continuation =
             PublicListingSourceSearchContinuation::new(initial.binding(), position.clone());
 
         assert!(
             SearchPublicListingSourcesRequest::new(
                 query(Some("Müller"))?,
+                unfiltered(),
                 21,
                 Some(continuation.clone())
             )
             .is_ok()
         );
         assert!(matches!(
-            SearchPublicListingSourcesRequest::new(query(Some("Müller"))?, 22, Some(continuation)),
+            SearchPublicListingSourcesRequest::new(
+                query(Some("Müller"))?,
+                unfiltered(),
+                22,
+                Some(continuation)
+            ),
             Err(SearchPublicListingSourcesRequestError::ContinuationBindingMismatch)
         ));
 
         let browse = PublicListingSourceSearchQuery::new(None)?;
         let continuation = PublicListingSourceSearchContinuation::new([9; 32], position.clone());
         assert!(matches!(
-            SearchPublicListingSourcesRequest::new(browse, 21, Some(continuation)),
+            SearchPublicListingSourcesRequest::new(browse, unfiltered(), 21, Some(continuation)),
             Err(SearchPublicListingSourcesRequestError::ContinuationBindingMismatch)
         ));
         let insufficient = PublicListingSourceSearchQuery::new(Some("m".to_owned()))?;
         let continuation = PublicListingSourceSearchContinuation::new([0; 32], position);
         assert!(matches!(
-            SearchPublicListingSourcesRequest::new(insufficient, 21, Some(continuation)),
+            SearchPublicListingSourcesRequest::new(
+                insufficient,
+                unfiltered(),
+                21,
+                Some(continuation)
+            ),
             Err(SearchPublicListingSourcesRequestError::ContinuationForInsufficientInput)
         ));
+        Ok(())
+    }
+
+    fn bavarian(
+        types: &[ListingSourceType],
+    ) -> Result<PublicListingSourceSearchFilter, Box<dyn std::error::Error>> {
+        Ok(PublicListingSourceSearchFilter::new(
+            types.iter().copied(),
+            Some(CountryCode::DEU),
+            Some(SubdivisionCode::new("DE-BY")?),
+        )?)
+    }
+
+    #[test]
+    fn should_reject_a_subdivision_outside_the_requested_country()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(
+            Err(PublicListingSourceSearchFilterError::SubdivisionOutsideCountry),
+            PublicListingSourceSearchFilter::new(
+                [],
+                Some(CountryCode::AUT),
+                Some(SubdivisionCode::new("DE-BY")?)
+            )
+        );
+        let subdivision_only =
+            PublicListingSourceSearchFilter::new([], None, Some(SubdivisionCode::new("DE-BY")?))?;
+        assert!(subdivision_only.requires_location());
+        Ok(())
+    }
+
+    #[test]
+    fn should_keep_each_requested_type_once_in_code_order() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let filter = bavarian(&[
+            ListingSourceType::Marketplace,
+            ListingSourceType::Dealer,
+            ListingSourceType::Marketplace,
+        ])?;
+
+        assert_eq!(
+            &[ListingSourceType::Dealer, ListingSourceType::Marketplace],
+            filter.types()
+        );
+        assert!(!filter.is_unrestricted());
+        assert!(PublicListingSourceSearchFilter::default().is_unrestricted());
+        Ok(())
+    }
+
+    #[test]
+    fn should_bind_continuations_to_the_filter() -> Result<(), Box<dyn std::error::Error>> {
+        let position =
+            PublicListingSourceSearchPosition::new(0, "source".to_owned(), ListingSourceId::new())?;
+        let dealers = [ListingSourceType::Dealer, ListingSourceType::AuctionHouse];
+        let initial =
+            SearchPublicListingSourcesRequest::new(query(None)?, bavarian(&dealers)?, 21, None)?;
+        let continuation = PublicListingSourceSearchContinuation::new(initial.binding(), position);
+        let reordered = [ListingSourceType::AuctionHouse, ListingSourceType::Dealer];
+
+        assert!(
+            SearchPublicListingSourcesRequest::new(
+                query(None)?,
+                bavarian(&reordered)?,
+                21,
+                Some(continuation.clone())
+            )
+            .is_ok()
+        );
+        for other in [
+            PublicListingSourceSearchFilter::default(),
+            bavarian(&[ListingSourceType::Dealer])?,
+            PublicListingSourceSearchFilter::new(dealers, Some(CountryCode::DEU), None)?,
+        ] {
+            assert!(matches!(
+                SearchPublicListingSourcesRequest::new(
+                    query(None)?,
+                    other,
+                    21,
+                    Some(continuation.clone())
+                ),
+                Err(SearchPublicListingSourcesRequestError::ContinuationBindingMismatch)
+            ));
+        }
         Ok(())
     }
 
@@ -752,7 +960,12 @@ mod tests {
     fn should_reject_out_of_range_page_sizes_and_positions()
     -> Result<(), Box<dyn std::error::Error>> {
         assert!(matches!(
-            SearchPublicListingSourcesRequest::new(query(Some("mu"))?, 0, None),
+            SearchPublicListingSourcesRequest::new(
+                query(Some("mu"))?,
+                PublicListingSourceSearchFilter::default(),
+                0,
+                None
+            ),
             Err(SearchPublicListingSourcesRequestError::PageSizeOutOfRange { .. })
         ));
         assert!(matches!(

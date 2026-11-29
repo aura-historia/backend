@@ -298,8 +298,8 @@ mod tests {
             GetPublicListingSourceBySlugError, GetPublicListingSourceBySlugRequest,
         },
         search_public_listing_sources::{
-            PublicListingSourceSearchQuery, SearchPublicListingSourcesError,
-            SearchPublicListingSourcesRequest,
+            PublicListingSourceSearchFilter, PublicListingSourceSearchQuery,
+            SearchPublicListingSourcesError, SearchPublicListingSourcesRequest,
         },
     };
     use std::{error::Error, process::Command, sync::Arc};
@@ -317,6 +317,7 @@ mod tests {
     fn search(query: Option<&str>) -> Result<SearchPublicListingSourcesRequest, TestError> {
         Ok(SearchPublicListingSourcesRequest::new(
             PublicListingSourceSearchQuery::new(query.map(str::to_owned))?,
+            PublicListingSourceSearchFilter::default(),
             21,
             None,
         )?)

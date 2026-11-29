@@ -4,7 +4,9 @@
     {"query": null},
     {"query": "   ", "size": 1},
     {"query": "a", "size": 21},
-    {"query": "museum", "size": 50}
+    {"query": "museum", "size": 50},
+    {"type": ["DEALER", "AUCTION_HOUSE"], "country": "DE", "subdivision": "DE-BY"},
+    {"type": [], "subdivision": "AT-9"}
   ],
   "invalidSourceSearchShapes": [
     {"size": "21"},
@@ -12,6 +14,8 @@
     {"size": 256},
     {"query": true},
     {"searchAfter": {}},
+    {"type": "DEALER"},
+    {"type": ["dealer"]},
     {"grants": []}
   ],
   "locationInputs": [

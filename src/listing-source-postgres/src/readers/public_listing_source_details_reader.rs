@@ -1,5 +1,6 @@
 use super::public_listing_source::{
     PublicListingSourceRow, map_public_listing_source, public_card_columns, public_card_joins,
+    source_location,
 };
 use application::error::box_error;
 use listing_source_core::{ListingSourceId, ListingSourceSlugId};
@@ -18,6 +19,8 @@ pub(super) const DETAIL_BY_SLUG_SQL: &str = concat!(
     public_card_columns!(),
     " FROM listing_sources s",
     public_card_joins!(),
+    " LEFT JOIN",
+    source_location!(),
     " WHERE s.listing_source_slug_id = $1"
 );
 const DETAILS_BY_IDS_SQL: &str = concat!(
@@ -25,6 +28,8 @@ const DETAILS_BY_IDS_SQL: &str = concat!(
     public_card_columns!(),
     " FROM listing_sources s",
     public_card_joins!(),
+    " LEFT JOIN",
+    source_location!(),
     " WHERE s.listing_source_id = ANY($1) ORDER BY s.listing_source_id"
 );
 

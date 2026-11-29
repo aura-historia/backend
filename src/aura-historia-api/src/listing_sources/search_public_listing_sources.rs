@@ -3,12 +3,13 @@ use crate::auth::{OptionalAuthExtractor, request_metadata};
 use crate::error::{ApiError, BAD_QUERY_PARAMETER_VALUE, LISTING_SOURCE_INTERNAL_ERROR};
 use crate::state::ListingSourcesState;
 use aura_historia_contracts::listing_sources::{
-    SearchPublicListingSourcesData, SourceSearchInputError,
+    ListingSourceTypeData, SearchPublicListingSourcesData, SourceSearchInputError,
     cursor::{SourceCursorError, encode_continuation},
 };
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
+use listing_source_core::ListingSourceType;
 use listing_source_service::use_cases::queries::search_public_listing_sources::{
     DEFAULT_PUBLIC_LISTING_SOURCE_SEARCH_PAGE_SIZE, SearchPublicListingSourcesRequest,
 };
@@ -132,11 +133,20 @@ fn parse_request(raw_query: Option<&str>) -> Result<SearchPublicListingSourcesRe
     }
 
     let mut query = None;
+    let mut types = Vec::new();
+    let mut country = None;
+    let mut subdivision = None;
     let mut size = None;
     let mut search_after = None;
     for (field, value) in url::form_urlencoded::parse(raw_query.as_bytes()) {
         let (field, target): (&'static str, &mut Option<String>) = match field.as_ref() {
+            "type" => {
+                types.push(parse_type(&value)?);
+                continue;
+            }
             "query" => ("query", &mut query),
+            "country" => ("country", &mut country),
+            "subdivision" => ("subdivision", &mut subdivision),
             "size" => ("size", &mut size),
             "searchAfter" => ("searchAfter", &mut search_after),
             _ => return Err(bad_query("query", "Unknown query parameter.")),
@@ -148,10 +158,25 @@ fn parse_request(raw_query: Option<&str>) -> Result<SearchPublicListingSourcesRe
 
     SearchPublicListingSourcesRequest::try_from(SearchPublicListingSourcesData {
         query,
+        types,
+        country,
+        subdivision,
         size: parse_page_size(size.as_deref())?,
         search_after,
     })
     .map_err(input_error)
+}
+
+fn parse_type(value: &str) -> Result<ListingSourceTypeData, ApiError> {
+    value
+        .parse::<ListingSourceType>()
+        .map(Into::into)
+        .map_err(|_| {
+            bad_query(
+                "type",
+                "Type must be DEALER, AUCTION_HOUSE, MARKETPLACE or AUCTION_PLATFORM.",
+            )
+        })
 }
 
 fn input_error(error: SourceSearchInputError) -> ApiError {
@@ -351,6 +376,9 @@ mod tests {
                 listing_source_slug_id: request.slug_id,
                 name: ListingSourceName::try_from("Source")
                     .unwrap_or_else(|error| panic!("valid ListingSource name: {error}")),
+                listing_source_type: listing_source_core::ListingSourceType::Dealer,
+                country: None,
+                subdivision: None,
                 operator: listing_source_service::use_cases::queries::public_listing_source::PublicListingSourceOperatorSummary {
                     name: party_core::party_name::PartyName::try_from("Operator")
                         .unwrap_or_else(|error| panic!("valid operator name: {error}")),
@@ -419,6 +447,45 @@ mod tests {
         assert_eq!(21, request.page_size());
         assert_eq!(Some("mul"), request.query().canonical_text());
         Ok(())
+    }
+
+    #[test]
+    fn should_parse_repeated_types_country_and_subdivision() -> Result<(), ApiError> {
+        let request = parse_request(Some(
+            "type=MARKETPLACE&country=DE&type=DEALER&subdivision=DE-BY&type=DEALER",
+        ))?;
+
+        let filter = request.filter();
+        assert_eq!(
+            &[ListingSourceType::Dealer, ListingSourceType::Marketplace],
+            filter.types()
+        );
+        assert_eq!(Some("DE"), filter.country().map(|country| country.alpha2()));
+        assert_eq!(
+            Some("DE-BY"),
+            filter.subdivision().map(|subdivision| subdivision.as_str())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn should_reject_invalid_filters_on_their_field() {
+        for (query, field) in [
+            ("type=dealer", "type"),
+            ("type=SELLER", "type"),
+            ("country=de", "country"),
+            ("country=DEU", "country"),
+            ("country=DE&country=AT", "country"),
+            ("subdivision=DE-XX", "subdivision"),
+            ("country=AT&subdivision=DE-BY", "subdivision"),
+        ] {
+            let Err(error) = parse_request(Some(query)) else {
+                panic!("{query} is rejected");
+            };
+            let problem = serde_json::to_value(&error)
+                .unwrap_or_else(|error| panic!("serialize problem: {error}"));
+            assert_eq!(field, problem["source"]["field"], "{query}");
+        }
     }
 
     #[test]

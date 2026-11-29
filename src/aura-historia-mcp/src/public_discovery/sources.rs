@@ -17,7 +17,7 @@ pub(super) fn operations(
     let search = OperationDefinition::new(
         "searchPublicListingSources",
         "Search listing sources",
-        "Search the providers whose listings Aura Historia indexes (dealers, auction houses, marketplaces and auction platforms) by name. Without a query it browses all providers; a query too short to match returns no results. Returns 1 to 50 providers per page (default 21); pass the returned searchAfter unchanged, with the same query and size, to get the next page.",
+        "Search the providers whose listings Aura Historia indexes (dealers, auction houses, marketplaces and auction platforms) by name, and narrow them by type and by the country or subdivision where they are located. Without a query it browses all providers alphabetically; a query too short to match returns no results. Each provider has its type and, when known, its country and subdivision. Returns 1 to 50 providers per page (default 21); pass the returned searchAfter unchanged, with the same query, filters and size, to get the next page.",
         read_policy(),
         move |input: SearchPublicListingSourcesData, invocation| {
             let search = services.search.clone();
@@ -49,7 +49,7 @@ pub(super) fn operations(
     let detail = OperationDefinition::new(
         "getPublicListingSourceBySlug",
         "Get listing source",
-        "Get the public profile of one provider (a dealer, auction house, marketplace or auction platform) by its listingSourceSlugId, the last segment of an Aura Historia provider page URL (/shops/{slug}): name, operator, website and image.",
+        "Get the public profile of one provider (a dealer, auction house, marketplace or auction platform) by its listingSourceSlugId, the last segment of an Aura Historia provider page URL (/shops/{slug}): name, type, country and subdivision where it is located, operator, website and image.",
         read_policy(),
         move |input: GetPublicListingSourceBySlugData, invocation| {
             let get = services.get_by_slug.clone();
