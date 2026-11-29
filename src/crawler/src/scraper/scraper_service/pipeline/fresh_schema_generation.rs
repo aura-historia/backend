@@ -169,7 +169,7 @@ impl ScraperServiceImpl {
         Err(ScraperError::NotProductPage {
             url: page.requested_url.clone(),
             details: "the page is a placeholder of the product template: the title the cached \
-                      schemas read is empty and no price or product markup shows"
+                      schemas read is empty and no price, availability or product markup shows"
                 .to_owned(),
         })
     }

@@ -14,9 +14,11 @@ use scraper::Html;
 
 /// Whether `html` is a placeholder of the product template the cached `schemas` describe: at least
 /// one schema is cached, the page describes no product by its structured data, and on the page
-/// every schema's title rule, a text rule, finds its element only empty while its price and
-/// estimate rules read nothing. Fails closed: a schema without a title rule or with an attribute or
-/// structured-data title rule, a title element the page lacks, and any price make it no placeholder.
+/// every schema's title rule, a text rule, finds its element only empty while its price, estimate
+/// and state rules read nothing. Fails closed: a schema without a title rule or with an attribute or
+/// structured-data title rule, a title element the page lacks, and any price or availability make it
+/// no placeholder: an empty title is no reason to skip schema work while the schema reads another
+/// value of the item.
 pub(crate) fn is_placeholder_page(html: &str, schemas: &[ProductCssSelectorSchema]) -> bool {
     if schemas.is_empty() || describes_one_product(html) {
         return false;
@@ -27,7 +29,8 @@ pub(crate) fn is_placeholder_page(html: &str, schemas: &[ProductCssSelectorSchem
         .all(|schema| shows_template_unfilled(schema, &document))
 }
 
-/// Whether `document` shows `schema`'s template with its title element empty and no price.
+/// Whether `document` shows `schema`'s template with its title element empty and no price or
+/// availability.
 fn shows_template_unfilled(schema: &ProductCssSelectorSchema, document: &Html) -> bool {
     let Some(title) = &schema.title else {
         return false;
@@ -47,6 +50,7 @@ fn shows_template_unfilled(schema: &ProductCssSelectorSchema, document: &Html) -
         && reads_nothing(&schema.price)
         && reads_nothing(&schema.price_estimate_min)
         && reads_nothing(&schema.price_estimate_max)
+        && reads_nothing(&schema.state)
 }
 
 #[cfg(test)]
@@ -63,7 +67,8 @@ mod tests {
         }
     }
 
-    /// The live schema of a WooCommerce shop such as tresor-am-roemer.com.
+    /// The live schema of a WooCommerce shop such as tresor-am-roemer.com, which reads a sold
+    /// notice as the state.
     fn woocommerce_schema() -> ProductCssSelectorSchema {
         ProductCssSelectorSchema {
             source_listing_id: None,
@@ -72,7 +77,7 @@ mod tests {
             price: Some(rule(".summary .price")),
             price_estimate_min: None,
             price_estimate_max: None,
-            state: None,
+            state: Some(rule(".stock")),
             images: None,
             raw_attributes: Default::default(),
             sanitize: Default::default(),
@@ -117,6 +122,10 @@ mod tests {
     #[case::a_price_without_a_title(
         "<h1 class=\"product_title entry-title\"></h1>\
          <p class=\"price\"><span class=\"amount\">80,00&nbsp;€</span></p>"
+    )]
+    #[case::an_availability_without_a_title(
+        "<h1 class=\"product_title entry-title\"></h1><p class=\"price\"></p>\
+         <p class=\"stock\">Verkauft</p>"
     )]
     #[case::another_template_without_the_title_element(
         "<h2 class=\"listing-heading\">Neuzugänge</h2><p class=\"price\"></p>"
