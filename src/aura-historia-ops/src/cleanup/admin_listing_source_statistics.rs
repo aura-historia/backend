@@ -14,7 +14,7 @@ const EVENT: &str = "backend_cleanup.admin_listing_source_statistics.refreshed";
 
 /// The use case recalculates only once the stored calculation is due, so most runs skip the
 /// full aggregate.
-pub(crate) async fn run_admin_listing_source_statistics_refresh(
+pub(super) async fn run_admin_listing_source_statistics_refresh(
     refresh: &dyn RefreshAdminListingSourceStatisticsUseCase,
 ) -> Step {
     let started_at = Instant::now();
