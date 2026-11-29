@@ -4,6 +4,7 @@ use crate::{
     listing_source_type_breakdown::ByListingSourceType,
     ports::{AdminListingSourceOverviewReader, AdminListingSourceOverviewReaderFactory},
     query_error::AdminOverviewQueryError,
+    use_cases::get_admin_overview::AdminOverviewListingSourceMethodAssignmentCounts,
 };
 use application::{
     operation_context::OperationContext,
@@ -34,6 +35,9 @@ pub struct AdminListingSourceCounts {
     /// Sources per platform technology, most sources first.
     pub by_platform_technology: Vec<AdminListingSourcePlatformTechnologyCount>,
     pub without_platform_technology: u64,
+    pub without_ingestion_method: u64,
+    /// Source-method assignments: a source with several ingestion methods counts for each.
+    pub method_assignments: AdminOverviewListingSourceMethodAssignmentCounts,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

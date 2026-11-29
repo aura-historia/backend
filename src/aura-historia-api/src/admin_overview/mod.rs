@@ -76,6 +76,8 @@ impl From<AdminCountDistribution> for CountDistributionData {
 struct AdminOverviewData {
     schema_version: u8,
     users: AdminOverviewUsersData,
+    search_filters: AdminOverviewSearchFiltersData,
+    watchlist: AdminOverviewWatchlistData,
     partnership_applications: AdminOverviewPartnershipApplicationsData,
     content_notices: AdminOverviewContentNoticesData,
     parties: AdminOverviewCountData,
@@ -96,6 +98,20 @@ struct AdminOverviewUsersData {
     total: u64,
     by_tier: AdminOverviewUserTierCountsData,
     by_role: AdminOverviewUserRoleCountsData,
+    with_marketing_consent: u64,
+    signups_last_7_days: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminOverviewSearchFiltersData {
+    active: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminOverviewWatchlistData {
+    active_entries: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -197,6 +213,12 @@ impl From<AdminOverview> for AdminOverviewData {
         Self {
             schema_version: ADMIN_OVERVIEW_SCHEMA_VERSION,
             users: value.users.into(),
+            search_filters: AdminOverviewSearchFiltersData {
+                active: value.search_filters.active,
+            },
+            watchlist: AdminOverviewWatchlistData {
+                active_entries: value.watchlist.active_entries,
+            },
             partnership_applications: value.partnership_applications.into(),
             content_notices: value.content_notices.into(),
             parties: AdminOverviewCountData {
@@ -217,6 +239,8 @@ impl From<AdminOverviewUsers> for AdminOverviewUsersData {
             total: value.total,
             by_tier: value.by_tier.into(),
             by_role: value.by_role.into(),
+            with_marketing_consent: value.with_marketing_consent,
+            signups_last_7_days: value.signups_last_7_days,
         }
     }
 }
@@ -471,7 +495,13 @@ mod tests {
                     ultimate: 1,
                 },
                 by_role: AdminOverviewUserRoleCounts { user: 2, admin: 1 },
+                with_marketing_consent: 2,
+                signups_last_7_days: 1,
             },
+            watchlist:
+                admin_overview_service::use_cases::get_admin_overview::AdminOverviewWatchlist {
+                    active_entries: 5,
+                },
             content_notices: AdminOverviewContentNotices {
                 total: 4,
                 by_state: AdminOverviewContentNoticeStateCounts { submitted: 4 },
@@ -504,8 +534,12 @@ mod tests {
                 "users": {
                     "total": 3,
                     "byTier": { "free": 1, "pro": 1, "ultimate": 1 },
-                    "byRole": { "user": 2, "admin": 1 }
+                    "byRole": { "user": 2, "admin": 1 },
+                    "withMarketingConsent": 2,
+                    "signupsLast7Days": 1
                 },
+                "searchFilters": { "active": 0 },
+                "watchlist": { "activeEntries": 5 },
                 "partnershipApplications": {
                     "total": 0,
                     "byState": {

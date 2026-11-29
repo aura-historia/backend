@@ -7,6 +7,7 @@
 //! and the figures move only as the data changes. Below the limit, or before the table was ever
 //! analyzed, every listing is measured.
 
+use crate::product_listing_counts::read_product_listing_counts;
 use crate::row_mapping::{
     AdminOverviewRowMappingError, count, group_measure, group_percentiles, listing_source_type,
 };
@@ -16,9 +17,13 @@ use admin_overview_service::{
         AdminOverviewReadError, AdminProductListingOverviewReader,
         AdminProductListingOverviewReaderFactory,
     },
-    use_cases::get_admin_product_listing_overview::{
-        AdminPriceKindShares, AdminProductListingContentStatistics, AdminProductListingCoverage,
-        AdminProductListingMeasurement, AdminProductListingOverview, AdminValueDistribution,
+    use_cases::{
+        get_admin_overview::AdminOverviewProductListings,
+        get_admin_product_listing_overview::{
+            AdminAvailabilityShares, AdminPriceKindShares, AdminProductListingContentStatistics,
+            AdminProductListingCoverage, AdminProductListingMeasurement,
+            AdminProductListingOverview, AdminValueDistribution,
+        },
     },
 };
 use application::error::box_error;
@@ -42,7 +47,7 @@ const ESTIMATED_LISTINGS_SQL: &str =
 // The grouping sets yield the row of all listings, without a type and also when none is
 // measured, and one row per source type with measured listings. Ordered-set aggregates skip
 // NULL, so a length's percentiles cover the listings that have the text. SYSTEM(100) reads
-// every block.
+// every block. `availability_counts` follows the order of [`availability_shares`].
 const CONTENT_STATISTICS_SQL: &str = r#"
 WITH measured AS MATERIALIZED (
     SELECT
@@ -50,7 +55,7 @@ WITH measured AS MATERIALIZED (
         char_length(listing.title_text) AS title_length,
         char_length(listing.description_text) AS description_length,
         jsonb_array_length(listing.product_images) AS image_count,
-        listing.availability IS NOT NULL AS has_availability,
+        listing.availability,
         listing.embedding IS NOT NULL AS has_embedding,
         listing.price_kind
     FROM product_listings listing TABLESAMPLE SYSTEM ($1::real) REPEATABLE ($2::float8)
@@ -69,7 +74,20 @@ SELECT
     AVG(image_count)::float8 AS image_count_mean,
     percentile_cont(ARRAY[0.1, 0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY image_count::float8) AS image_count_percentiles,
     COUNT(*) FILTER (WHERE image_count > 0)::bigint AS with_images,
-    COUNT(*) FILTER (WHERE has_availability)::bigint AS with_availability,
+    COUNT(availability)::bigint AS with_availability,
+    ARRAY[
+        COUNT(*) FILTER (WHERE availability = 'AVAILABLE'),
+        COUNT(*) FILTER (WHERE availability = 'IN_STOCK'),
+        COUNT(*) FILTER (WHERE availability = 'LIMITED_AVAILABILITY'),
+        COUNT(*) FILTER (WHERE availability = 'BACK_ORDER'),
+        COUNT(*) FILTER (WHERE availability = 'MADE_TO_ORDER'),
+        COUNT(*) FILTER (WHERE availability = 'PRE_ORDER'),
+        COUNT(*) FILTER (WHERE availability = 'PRE_SALE'),
+        COUNT(*) FILTER (WHERE availability = 'UNAVAILABLE'),
+        COUNT(*) FILTER (WHERE availability = 'RESERVED'),
+        COUNT(*) FILTER (WHERE availability = 'OUT_OF_STOCK'),
+        COUNT(*) FILTER (WHERE availability = 'SOLD_OUT')
+    ]::bigint[] AS availability_counts,
     COUNT(*) FILTER (WHERE has_embedding)::bigint AS with_embedding,
     COUNT(*) FILTER (WHERE price_kind = 'MONETARY')::bigint AS monetary_price,
     COUNT(*) FILTER (WHERE price_kind = 'RANGE')::bigint AS range_price,
@@ -120,6 +138,8 @@ struct ContentStatisticsRow {
     image_count_percentiles: Option<Vec<f64>>,
     with_images: i64,
     with_availability: i64,
+    /// Ordered like [`availability_shares`].
+    availability_counts: Vec<i64>,
     with_embedding: i64,
     monetary_price: i64,
     range_price: i64,
@@ -132,6 +152,7 @@ impl AdminProductListingOverviewReader for SqlxAdminProductListingOverviewReader
     async fn read_product_listing_overview(
         &mut self,
     ) -> Result<AdminProductListingOverview, AdminOverviewReadError> {
+        let counts = read_product_listing_counts(self.connection).await?;
         let estimated_listings: f64 = sqlx::query_scalar(ESTIMATED_LISTINGS_SQL)
             .fetch_one(&mut *self.connection)
             .await
@@ -143,8 +164,10 @@ impl AdminProductListingOverviewReader for SqlxAdminProductListingOverviewReader
             .fetch_all(&mut *self.connection)
             .await
             .map_err(temporary)?;
-        overview(measurement, rows).map_err(|source| AdminOverviewReadError::InvalidReadModel {
-            source: box_error(source),
+        overview(counts, measurement, rows).map_err(|source| {
+            AdminOverviewReadError::InvalidReadModel {
+                source: box_error(source),
+            }
         })
     }
 }
@@ -165,6 +188,7 @@ fn measurement(estimated_listings: f64) -> (AdminProductListingMeasurement, f32)
 }
 
 fn overview(
+    counts: AdminOverviewProductListings,
     measurement: AdminProductListingMeasurement,
     rows: Vec<ContentStatisticsRow>,
 ) -> Result<AdminProductListingOverview, AdminOverviewRowMappingError> {
@@ -179,6 +203,7 @@ fn overview(
         }
     }
     Ok(AdminProductListingOverview {
+        counts,
         measurement,
         all: all.ok_or(AdminOverviewRowMappingError::Measure {
             field: "product_listing_content_statistics",
@@ -196,6 +221,11 @@ impl ContentStatisticsRow {
         let with_title = count("with_title", self.with_title)?;
         let with_description = count("with_description", self.with_description)?;
         let share = |field: &'static str, value: i64| share(field, value, listings);
+        let by_availability = availability_shares(
+            &self.availability_counts,
+            count("with_availability", self.with_availability)?,
+            listings,
+        )?;
         let price = AdminPriceKindShares {
             monetary: share("monetary_price", self.monetary_price)?,
             range: share("range_price", self.range_price)?,
@@ -227,6 +257,7 @@ impl ContentStatisticsRow {
                 description: share("with_description", self.with_description)?,
                 images: share("with_images", self.with_images)?,
                 availability: share("with_availability", self.with_availability)?,
+                by_availability,
                 embedding: share("with_embedding", self.with_embedding)?,
                 price,
             },
@@ -246,6 +277,57 @@ fn distribution(
         p10,
         median,
         p90,
+    })
+}
+
+/// The shares of the measured listings per availability, from counts that must add up to the
+/// listings with an availability.
+fn availability_shares(
+    counts: &[i64],
+    with_availability: u64,
+    listings: u64,
+) -> Result<AdminAvailabilityShares, AdminOverviewRowMappingError> {
+    let [
+        available,
+        in_stock,
+        limited_availability,
+        back_order,
+        made_to_order,
+        pre_order,
+        pre_sale,
+        unavailable,
+        reserved,
+        out_of_stock,
+        sold_out,
+    ]: [i64; 11] = counts
+        .try_into()
+        .map_err(|_| AdminOverviewRowMappingError::Measure {
+            field: "availability_counts",
+            reason: "unexpected number of availabilities",
+        })?;
+    let mut counted = 0;
+    for &value in counts {
+        counted += count("availability_counts", value)?;
+    }
+    if counted != with_availability {
+        return Err(AdminOverviewRowMappingError::Measure {
+            field: "availability_counts",
+            reason: "do not add up to the listings with an availability",
+        });
+    }
+    let share = |value: i64| share("availability_counts", value, listings);
+    Ok(AdminAvailabilityShares {
+        available: share(available)?,
+        in_stock: share(in_stock)?,
+        limited_availability: share(limited_availability)?,
+        back_order: share(back_order)?,
+        made_to_order: share(made_to_order)?,
+        pre_order: share(pre_order)?,
+        pre_sale: share(pre_sale)?,
+        unavailable: share(unavailable)?,
+        reserved: share(reserved)?,
+        out_of_stock: share(out_of_stock)?,
+        sold_out: share(sold_out)?,
     })
 }
 
@@ -287,6 +369,7 @@ mod tests {
             image_count_percentiles: Some(vec![0.3, 2.0, 4.7]),
             with_images: 3,
             with_availability: 1,
+            availability_counts: vec![0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0],
             with_embedding: 4,
             monetary_price: 2,
             range_price: 1,
@@ -309,6 +392,7 @@ mod tests {
             image_count_percentiles: None,
             with_images: 0,
             with_availability: 0,
+            availability_counts: vec![0; 11],
             with_embedding: 0,
             monetary_price: 0,
             range_price: 0,
@@ -342,12 +426,18 @@ mod tests {
 
     #[test]
     fn should_map_measured_groups_into_distributions_and_shares() {
+        let counts = AdminOverviewProductListings {
+            total: 6,
+            ..Default::default()
+        };
         let overview = overview(
+            counts.clone(),
             AdminProductListingMeasurement::Sample,
             vec![group(None), group(Some("DEALER"))],
         )
         .unwrap_or_else(|error| panic!("overview mapping failed: {error}"));
 
+        assert_eq!(counts, overview.counts);
         assert_eq!(overview.all, overview.by_type.dealer);
         assert_eq!(
             AdminProductListingContentStatistics::default(),
@@ -370,6 +460,10 @@ mod tests {
                 description: 0.5,
                 images: 0.75,
                 availability: 0.25,
+                by_availability: AdminAvailabilityShares {
+                    reserved: 0.25,
+                    ..Default::default()
+                },
                 embedding: 1.0,
                 price: AdminPriceKindShares {
                     monetary: 0.5,
@@ -384,8 +478,12 @@ mod tests {
 
     #[test]
     fn should_read_a_catalogue_without_active_listings_as_zero() {
-        let overview = overview(AdminProductListingMeasurement::Exact, vec![empty_group()])
-            .unwrap_or_else(|error| panic!("overview mapping failed: {error}"));
+        let overview = overview(
+            AdminOverviewProductListings::default(),
+            AdminProductListingMeasurement::Exact,
+            vec![empty_group()],
+        )
+        .unwrap_or_else(|error| panic!("overview mapping failed: {error}"));
 
         assert_eq!(
             AdminProductListingContentStatistics::default(),
@@ -410,8 +508,23 @@ mod tests {
                 ..group(None)
             }],
             vec![group(None), group(Some("SELLER"))],
+            vec![ContentStatisticsRow {
+                availability_counts: vec![0; 11],
+                ..group(None)
+            }],
+            vec![ContentStatisticsRow {
+                availability_counts: vec![1],
+                ..group(None)
+            }],
         ] {
-            assert!(overview(AdminProductListingMeasurement::Sample, rows).is_err());
+            assert!(
+                overview(
+                    AdminOverviewProductListings::default(),
+                    AdminProductListingMeasurement::Sample,
+                    rows
+                )
+                .is_err()
+            );
         }
     }
 }

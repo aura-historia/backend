@@ -12,6 +12,8 @@ use user_service::ports::UserAdminReaderFactory;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AdminOverview {
     pub users: AdminOverviewUsers,
+    pub search_filters: AdminOverviewSearchFilters,
+    pub watchlist: AdminOverviewWatchlist,
     pub partnership_applications: AdminOverviewPartnershipApplications,
     pub content_notices: AdminOverviewContentNotices,
     pub parties_total: u64,
@@ -25,6 +27,19 @@ pub struct AdminOverviewUsers {
     pub total: u64,
     pub by_tier: AdminOverviewUserTierCounts,
     pub by_role: AdminOverviewUserRoleCounts,
+    pub with_marketing_consent: u64,
+    /// Users created in the 168 hours before the read.
+    pub signups_last_7_days: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AdminOverviewSearchFilters {
+    pub active: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AdminOverviewWatchlist {
+    pub active_entries: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

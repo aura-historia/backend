@@ -1,6 +1,7 @@
 mod listing_statistics;
 mod source_counts;
 
+use crate::listing_source_ingestion_counts::read_listing_source_ingestion_counts;
 use admin_overview_service::{
     ports::{
         AdminListingSourceOverviewReader, AdminListingSourceOverviewReaderFactory,
@@ -43,7 +44,10 @@ impl AdminListingSourceOverviewReader for SqlxAdminListingSourceOverviewReader<'
     async fn read_listing_source_overview(
         &mut self,
     ) -> Result<AdminListingSourceOverview, AdminOverviewReadError> {
-        let sources = read_source_counts(self.connection).await?;
+        let mut sources = read_source_counts(self.connection).await?;
+        let ingestion = read_listing_source_ingestion_counts(self.connection).await?;
+        sources.without_ingestion_method = ingestion.without_ingestion_method;
+        sources.method_assignments = ingestion.method_assignments;
         let listing_statistics = read_listing_statistics(self.connection).await?;
         Ok(AdminListingSourceOverview {
             sources,

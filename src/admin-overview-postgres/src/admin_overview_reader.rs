@@ -9,7 +9,8 @@ use admin_overview_service::{
         AdminOverview, AdminOverviewContentNoticeStateCounts, AdminOverviewContentNotices,
         AdminOverviewListingSources, AdminOverviewPartnershipApplicationStateCounts,
         AdminOverviewPartnershipApplications, AdminOverviewProductListings,
-        AdminOverviewUserRoleCounts, AdminOverviewUserTierCounts, AdminOverviewUsers,
+        AdminOverviewSearchFilters, AdminOverviewUserRoleCounts, AdminOverviewUserTierCounts,
+        AdminOverviewUsers, AdminOverviewWatchlist,
     },
 };
 use application::error::box_error;
@@ -30,6 +31,10 @@ struct AdminOverviewRow {
     users_ultimate: i64,
     users_user: i64,
     users_admin: i64,
+    users_with_marketing_consent: i64,
+    users_signups_last_7_days: i64,
+    search_filters_active: i64,
+    watchlist_active_entries: i64,
     partnership_applications_total: i64,
     partnership_applications_submitted: i64,
     partnership_applications_in_review: i64,
@@ -68,8 +73,22 @@ user_counts AS (
         COUNT(*) FILTER (WHERE tier = 'PRO')::bigint AS users_pro,
         COUNT(*) FILTER (WHERE tier = 'ULTIMATE')::bigint AS users_ultimate,
         COUNT(*) FILTER (WHERE role = 'USER')::bigint AS users_user,
-        COUNT(*) FILTER (WHERE role = 'ADMIN')::bigint AS users_admin
+        COUNT(*) FILTER (WHERE role = 'ADMIN')::bigint AS users_admin,
+        COUNT(*) FILTER (WHERE marketing_email_consent)::bigint AS users_with_marketing_consent,
+        COUNT(*) FILTER (
+            WHERE created > statement_timestamp() - interval '168 hours'
+        )::bigint AS users_signups_last_7_days
     FROM users
+),
+search_filter_counts AS (
+    SELECT COUNT(*)::bigint AS search_filters_active
+    FROM search_filters
+    WHERE state = 'ACTIVE'
+),
+watchlist_counts AS (
+    SELECT COUNT(*)::bigint AS watchlist_active_entries
+    FROM product_listing_watchlist
+    WHERE state = 'ACTIVE'
 ),
 partnership_application_counts AS (
     SELECT
@@ -97,6 +116,8 @@ partnership_counts AS (
 )
 SELECT *
 FROM user_counts
+CROSS JOIN search_filter_counts
+CROSS JOIN watchlist_counts
 CROSS JOIN partnership_application_counts
 CROSS JOIN content_notice_counts
 CROSS JOIN party_counts
@@ -141,6 +162,20 @@ impl AdminOverviewRow {
                     user: count("users_user", self.users_user)?,
                     admin: count("users_admin", self.users_admin)?,
                 },
+                with_marketing_consent: count(
+                    "users_with_marketing_consent",
+                    self.users_with_marketing_consent,
+                )?,
+                signups_last_7_days: count(
+                    "users_signups_last_7_days",
+                    self.users_signups_last_7_days,
+                )?,
+            },
+            search_filters: AdminOverviewSearchFilters {
+                active: count("search_filters_active", self.search_filters_active)?,
+            },
+            watchlist: AdminOverviewWatchlist {
+                active_entries: count("watchlist_active_entries", self.watchlist_active_entries)?,
             },
             partnership_applications: AdminOverviewPartnershipApplications {
                 total: count(
@@ -196,6 +231,10 @@ mod tests {
             users_ultimate: 0,
             users_user: 0,
             users_admin: 0,
+            users_with_marketing_consent: 0,
+            users_signups_last_7_days: 0,
+            search_filters_active: 0,
+            watchlist_active_entries: 0,
             partnership_applications_total: 0,
             partnership_applications_submitted: 0,
             partnership_applications_in_review: 0,

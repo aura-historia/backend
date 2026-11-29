@@ -1,4 +1,7 @@
-use super::{CountDistributionData, ListingSourceTypeData, authenticate, respond};
+use super::{
+    AdminOverviewListingSourceMethodAssignmentCountsData, CountDistributionData,
+    ListingSourceTypeData, authenticate, respond,
+};
 use crate::state::AdminOverviewState;
 use admin_overview_service::use_cases::get_admin_listing_source_overview::{
     AdminListingSourceActivity, AdminListingSourceCountryCount, AdminListingSourceCounts,
@@ -31,6 +34,8 @@ struct AdminListingSourceCountsData {
     without_country: u64,
     by_platform_technology: Vec<AdminListingSourcePlatformTechnologyCountData>,
     without_platform_technology: u64,
+    without_ingestion_method: u64,
+    method_assignments: AdminOverviewListingSourceMethodAssignmentCountsData,
 }
 
 #[derive(Debug, Serialize)]
@@ -113,6 +118,8 @@ impl From<AdminListingSourceCounts> for AdminListingSourceCountsData {
                 .map(Into::into)
                 .collect(),
             without_platform_technology: value.without_platform_technology,
+            without_ingestion_method: value.without_ingestion_method,
+            method_assignments: value.method_assignments.into(),
         }
     }
 }
@@ -206,6 +213,7 @@ pub(crate) async fn get_admin_listing_source_overview(
 mod tests {
     use super::*;
     use crate::admin_overview::test_support::{Unused, get, test_router};
+    use admin_overview_service::use_cases::get_admin_overview::AdminOverviewListingSourceMethodAssignmentCounts;
     use admin_overview_service::{
         AdminCountDistribution, AdminOverviewQueryError, ByListingSourceType,
         GetAdminListingSourceOverviewUseCase,
@@ -249,6 +257,12 @@ mod tests {
                 sources: 2,
             }],
             without_platform_technology: 2,
+            without_ingestion_method: 1,
+            method_assignments: AdminOverviewListingSourceMethodAssignmentCounts {
+                web_crawl: 2,
+                shopify: 1,
+                ..Default::default()
+            },
         }
     }
 
@@ -282,7 +296,11 @@ mod tests {
                     "byCountry": [{ "country": "DE", "sources": 3 }],
                     "withoutCountry": 1,
                     "byPlatformTechnology": [{ "platformTechnology": "SHOPIFY", "sources": 2 }],
-                    "withoutPlatformTechnology": 2
+                    "withoutPlatformTechnology": 2,
+                    "withoutIngestionMethod": 1,
+                    "methodAssignments": {
+                        "webCrawl": 2, "shopify": 1, "woocommerce": 0, "partnerApi": 0
+                    }
                 }
             }),
             body

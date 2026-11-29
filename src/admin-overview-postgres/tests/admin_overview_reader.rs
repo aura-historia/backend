@@ -11,8 +11,9 @@ use uuid::Uuid;
 mod support;
 
 use support::{
-    ListingSeed, SourceSeed, execute, seed_listing_source, seed_party, seed_product_listing,
-    seed_product_listings_in_bulk, wait_for_reported_inserts,
+    ListingSeed, SearchFilterSeed, SourceSeed, UserSeed, WatchlistSeed, execute,
+    seed_listing_source, seed_party, seed_product_listing, seed_product_listings_in_bulk,
+    seed_search_filter, seed_user, seed_watchlist_entry, wait_for_reported_inserts,
 };
 
 const BUSINESS_SCHEMA: Postgres = Postgres::new("migrations");
@@ -35,22 +36,6 @@ async fn read_overview() -> AdminOverview {
         },
         Err(error) => panic!("failed to read overview: {error}"),
     }
-}
-
-async fn seed_user(pool: &sqlx::PgPool, tier: &str, role: &str) -> Uuid {
-    let user_id = Uuid::now_v7();
-    let result =
-        sqlx::query("INSERT INTO users (user_id, email, tier, role) VALUES ($1, $2, $3, $4)")
-            .bind(user_id)
-            .bind(format!("{user_id}@admin-overview.test"))
-            .bind(tier)
-            .bind(role)
-            .execute(pool)
-            .await;
-    if let Err(error) = result {
-        panic!("failed to seed user: {error}");
-    }
-    user_id
 }
 
 async fn add_ingestion_method(pool: &sqlx::PgPool, listing_source_id: Uuid, method: &str) {
@@ -126,9 +111,32 @@ async fn should_return_empty_overview() {
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_aggregate_representative_authoritative_data() {
     let pool = get_postgres_client().await;
-    let free_user = seed_user(&pool, "FREE", "USER").await;
-    let pro_admin = seed_user(&pool, "PRO", "ADMIN").await;
-    let _ultimate_user = seed_user(&pool, "ULTIMATE", "USER").await;
+    let free_user = seed_user(
+        &pool,
+        UserSeed {
+            marketing_email_consent: true,
+            created_hours_ago: 2,
+            ..UserSeed::FREE
+        },
+    )
+    .await;
+    let pro_admin = seed_user(
+        &pool,
+        UserSeed {
+            tier: "PRO",
+            role: "ADMIN",
+            ..UserSeed::FREE
+        },
+    )
+    .await;
+    let _ultimate_user = seed_user(
+        &pool,
+        UserSeed {
+            tier: "ULTIMATE",
+            ..UserSeed::FREE
+        },
+    )
+    .await;
     let first_party = seed_party(&pool).await;
     let second_party = seed_party(&pool).await;
     let first_source = seed_listing_source(&pool, first_party, SourceSeed::DEALER).await;
@@ -145,7 +153,7 @@ async fn should_aggregate_representative_authoritative_data() {
         Some(partnership_id),
     )
     .await;
-    seed_product_listing(
+    let available = seed_product_listing(
         &pool,
         first_source,
         ListingSeed {
@@ -155,7 +163,29 @@ async fn should_aggregate_representative_authoritative_data() {
     )
     .await;
     seed_product_listing(&pool, first_source, ListingSeed::ACTIVE).await;
-    seed_product_listing(&pool, second_source, ListingSeed::WITHDRAWN).await;
+    let withdrawn = seed_product_listing(&pool, second_source, ListingSeed::WITHDRAWN).await;
+    seed_search_filter(&pool, free_user, SearchFilterSeed::active()).await;
+    seed_search_filter(
+        &pool,
+        free_user,
+        SearchFilterSeed {
+            state: "INACTIVE_BY_USER",
+            ..SearchFilterSeed::active()
+        },
+    )
+    .await;
+    seed_watchlist_entry(&pool, free_user, available, WatchlistSeed::ACTIVE).await;
+    seed_watchlist_entry(&pool, pro_admin, available, WatchlistSeed::ACTIVE).await;
+    seed_watchlist_entry(
+        &pool,
+        pro_admin,
+        withdrawn,
+        WatchlistSeed {
+            state: "INACTIVE_BY_RESTRICTED_PLAN",
+            ..WatchlistSeed::ACTIVE
+        },
+    )
+    .await;
 
     let overview = read_overview().await;
 
@@ -165,6 +195,10 @@ async fn should_aggregate_representative_authoritative_data() {
     assert_eq!(1, overview.users.by_tier.ultimate);
     assert_eq!(2, overview.users.by_role.user);
     assert_eq!(1, overview.users.by_role.admin);
+    assert_eq!(1, overview.users.with_marketing_consent);
+    assert_eq!(1, overview.users.signups_last_7_days);
+    assert_eq!(1, overview.search_filters.active);
+    assert_eq!(2, overview.watchlist.active_entries);
     assert_eq!(2, overview.partnership_applications.total);
     assert_eq!(1, overview.partnership_applications.by_state.submitted);
     assert_eq!(1, overview.partnership_applications.by_state.approved);
