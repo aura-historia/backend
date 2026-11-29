@@ -89,12 +89,11 @@ async fn should_discover_public_locations_without_cross_location_matches_or_mana
         .await
         .unwrap();
     assert_eq!(5, result.items.len());
-    assert!(
-        result
-            .items
-            .iter()
-            .all(|i| i.party_id == party_id && i.basis == "CALLER_ASSERTED" && !i.party_partner)
-    );
+    assert!(result.items.iter().all(|i| i.party_id == party_id
+        && i.basis == "CALLER_ASSERTED"
+        && !i.party_partner
+        && i.roles == BTreeSet::from([PartyLocationRole::Warehouse])
+        && i.attribution.is_none()));
     tx.commit().await.unwrap();
     sqlx::query(
         "INSERT INTO partnerships (partnership_id, party_id, business_state) VALUES ($1, $2, 'ACTIVE')",
@@ -1322,7 +1321,20 @@ async fn public_discovery_admits_current_derived_country_and_rejects_stale_evide
             assert_eq!("ACCEPTED_DERIVED", item.basis);
             assert_eq!(Some(CountryCode::DEU), item.country);
             assert!(item.position.is_none());
+            assert_eq!(
+                Some(PublicLocationAttribution {
+                    provider: "TEST".to_owned(),
+                    attribution_url: "https://example.test/attribution".to_owned(),
+                }),
+                item.attribution
+            );
         }
+        let found = party_postgres::discovery::SqlxPublicPartyLocationReaderFactory
+            .in_transaction(&mut tx)
+            .find(location.id)
+            .await
+            .unwrap();
+        assert_eq!(result.items.first(), found.as_ref());
         tx.commit().await.unwrap();
     }
 }

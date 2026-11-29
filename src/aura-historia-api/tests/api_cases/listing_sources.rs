@@ -126,6 +126,75 @@ async fn should_expose_public_collection_and_exact_slug_detail_anonymously() {
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
+async fn should_locate_public_slug_detail_at_its_active_default_site() {
+    let (listing_source_id, party_id, slug_id) = seed_listing_source_for_search(
+        "Located Public Dealer",
+        "Located Operator",
+        "WEB_CRAWL",
+        None,
+    )
+    .await;
+    let pool = get_postgres_client().await;
+    let location_id = uuid::Uuid::now_v7();
+    sqlx::query("INSERT INTO party_locations(party_location_id,party_id,label,roles,geography,position,lifecycle,created_actor,updated_actor) VALUES($1,$2,'Internal note: no visits','{BUSINESS_PREMISES}',$3,$4,'ACTIVE','SERVICE:test','SERVICE:test')")
+        .bind(location_id)
+        .bind(party_id.into_uuid())
+        .bind(json!({
+            "reference_release": geo::reference::ReferenceRelease::CURRENT.as_str(),
+            "address_text": "Private street 1",
+            "country": "DE",
+            "subdivision": "DE-BY",
+            "postal_code": "80331"
+        }))
+        .bind(json!({
+            "point": {"latitude_degrees": 48.137, "longitude_degrees": 11.575},
+            "precision": "PREMISES",
+            "accuracy_metres": null
+        }))
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("seed public PartyLocation: {error}"));
+    sqlx::query("INSERT INTO listing_source_location_defaults(listing_source_id,party_id,party_location_id,business_evidence,revision,updated_actor) VALUES($1,$2,$3,$4,2,'SERVICE:test')")
+        .bind(listing_source_id.into_uuid())
+        .bind(party_id.into_uuid())
+        .bind(location_id)
+        .bind(json!({"reference": "https://dealer.example/impressum", "scope": "ASSOCIATED_BUSINESS"}))
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("seed source location default: {error}"));
+    let detail = || async {
+        let response = reqwest::Client::new()
+            .get(format!(
+                "{}/v1/listing-sources/by-slug/{slug_id}",
+                AURA_API.base_url()
+            ))
+            .send()
+            .await
+            .unwrap_or_else(|error| panic!("get located public ListingSource: {error}"));
+        assert_eq!(reqwest::StatusCode::OK, response.status());
+        json_response(response).await.1
+    };
+
+    assert_eq!(
+        json!({
+            "country": "DE",
+            "subdivision": "DE-BY",
+            "roles": ["BUSINESS_PREMISES"],
+            "point": {"latitude": 48.137, "longitude": 11.575},
+            "precision": "PREMISES"
+        }),
+        detail().await["location"]
+    );
+
+    sqlx::query("UPDATE party_locations SET lifecycle='RETIRED' WHERE party_location_id=$1")
+        .bind(location_id)
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("retire PartyLocation: {error}"));
+    assert!(detail().await.get("location").is_none());
+}
+
+#[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
 async fn should_reject_invalid_supplied_authentication_for_public_listing_source_collection() {
     let response = reqwest::Client::new()
         .get(format!(

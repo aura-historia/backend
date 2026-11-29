@@ -5,7 +5,10 @@ use application::{
     transaction::{Transaction, UnitOfWork},
 };
 use geo::{CountryCode, SpatialPosition, SubdivisionCode, core::discovery::GeographicQuery};
-use party_core::{party_id::PartyId, party_location_id::PartyLocationId};
+use party_core::{
+    party_id::PartyId, party_location::PartyLocationRole, party_location_id::PartyLocationId,
+};
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DiscoverPartyLocationsRequest {
@@ -25,12 +28,34 @@ pub struct PublicPartyLocation {
     /// Whether the Party currently has an active Partnership.
     pub party_partner: bool,
     pub location_id: PartyLocationId,
-    pub label: String,
+    /// Structured site use. Free-text labels are management context and never public.
+    pub roles: BTreeSet<PartyLocationRole>,
     pub country: Option<CountryCode>,
     pub subdivision: Option<SubdivisionCode>,
     pub position: Option<SpatialPosition>,
     pub basis: &'static str,
+    /// Which returned values come from geocoding provider evidence rather than the caller.
+    pub derived: DerivedLocationFields,
+    /// Present whenever any returned geography is derived from geocoding provider evidence.
+    pub attribution: Option<PublicLocationAttribution>,
     pub distance_km: Option<f64>,
+}
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DerivedLocationFields {
+    pub country: bool,
+    pub subdivision: bool,
+    pub position: bool,
+}
+impl DerivedLocationFields {
+    pub fn any(self) -> bool {
+        self.country || self.subdivision || self.position
+    }
+}
+/// The provider credit to show next to provider-derived geography.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicLocationAttribution {
+    pub provider: String,
+    pub attribution_url: String,
 }
 pub type DiscoverPartyLocationsResult =
     CursoredResult<PublicPartyLocation, PartyLocationDiscoveryCursor>;
@@ -61,6 +86,18 @@ pub trait PartyLocationDiscoveryReader: Send {
 }
 pub trait PartyLocationDiscoveryReaderFactory<Tx>: Send + Sync {
     fn in_transaction<'tx>(&'tx self, tx: &'tx mut Tx) -> impl PartyLocationDiscoveryReader + 'tx;
+}
+/// Reads one location with the same public eligibility as discovery. Absent when the location
+/// is missing, retired or has no public geography.
+#[async_trait::async_trait]
+pub trait PublicPartyLocationReader: Send {
+    async fn find(
+        &mut self,
+        location_id: PartyLocationId,
+    ) -> Result<Option<PublicPartyLocation>, DiscoverPartyLocationsError>;
+}
+pub trait PublicPartyLocationReaderFactory<Tx>: Send + Sync {
+    fn in_transaction<'tx>(&'tx self, tx: &'tx mut Tx) -> impl PublicPartyLocationReader + 'tx;
 }
 #[async_trait::async_trait]
 pub trait DiscoverPartyLocationsUseCase: Send + Sync {

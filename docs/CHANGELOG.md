@@ -2,6 +2,12 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-11-29 — Public location roles and the provider's location on its profile (#3186)
+
+- **Breaking:** items of `GET /v1/party-locations` (`discoverPartyLocations`) no longer carry the free-text `label`. They carry a required `roles` array instead, with the site's structured business use (`BUSINESS_PREMISES`, `WAREHOUSE`, `REGISTERED_ADDRESS`, `CORRESPONDENCE`; possibly empty).
+- **Additive:** those items also carry an optional `attribution` (`provider`, `attributionUrl`) whenever any returned country, subdivision or point is derived from geocoding provider evidence. Display it next to that geography.
+- **Additive:** `GET /v1/listing-sources/by-slug/{listingSourceSlugId}` (`getPublicListingSourceBySlug`, and the MCP tool of the same name) returns the new `PublicListingSourceProfileData`: the source card plus an optional `location` taken from the source's location default. It has `country`, `subdivision`, `roles` and `attribution`, and `point` with `precision` only when the site's roles include `BUSINESS_PREMISES` and the point has `PREMISES` precision. It never has address text. `attribution` is present only when a returned value is provider-derived. `location` is omitted when the source has no default, the default asserts neither business association nor advertised inventory, the selected site is retired or the site has no public geography. Caching and errors are unchanged.
+
 ## 2026-11-29 — Public provider directory filters (#3185)
 
 - **New filters:** `GET /v1/listing-sources` (`searchPublicListingSources`) accepts `type` (repeatable, any of `DEALER`, `AUCTION_HOUSE`, `MARKETPLACE`, `AUCTION_PLATFORM`), `country` (uppercase ISO 3166-1 alpha-2) and `subdivision` (ISO 3166-2). They combine with each other and with `query`. A source is located by its location default, derived like the administrator `country` filter; a source without one never matches `country` or `subdivision`. A `subdivision` outside the given `country`, an unknown code or type, or a repeated `country`/`subdivision` returns `400 BAD_QUERY_PARAMETER_VALUE` with that parameter as `source.field`.

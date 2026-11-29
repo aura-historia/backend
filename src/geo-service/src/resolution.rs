@@ -400,9 +400,13 @@ impl ResolutionView {
     /// Readers expose only evidence that is still eligible for this binding. Submitted
     /// geography remains a separate value owned by the caller's bounded context.
     pub fn accepted_geography(&self) -> Option<&DerivedGeography> {
+        self.accepted_candidate().map(|c| &c.geography)
+    }
+    /// The eligible candidate, selected or automatically accepted, with its attribution.
+    pub fn accepted_candidate(&self) -> Option<&ResolutionCandidate> {
         let e = self.evidence.as_ref()?;
         let index = self.selected_candidate.or(e.accepted_index)?;
-        e.candidates.get(index).map(|c| &c.geography)
+        e.candidates.get(index)
     }
 }
 /// The input to bind for a subject. A newly picked place wins; otherwise the currently bound

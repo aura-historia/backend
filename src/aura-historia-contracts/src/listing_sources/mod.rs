@@ -9,7 +9,9 @@ use geo::{
 use listing_source_core::{ListingSourceId, ListingSourceSlugId, ListingSourceType};
 use listing_source_service::use_cases::queries::{
     get_public_listing_source_by_slug::GetPublicListingSourceBySlugRequest,
-    public_listing_source::PublicListingSourceSummary,
+    public_listing_source::{
+        PublicListingSourceLocation, PublicListingSourceProfile, PublicListingSourceSummary,
+    },
     search_public_listing_sources::{
         DEFAULT_PUBLIC_LISTING_SOURCE_SEARCH_PAGE_SIZE, PublicListingSourceSearchFilter,
         PublicListingSourceSearchFilterError, PublicListingSourceSearchQuery,
@@ -216,6 +218,58 @@ impl From<PublicListingSourceSummary> for PublicListingSourceData {
             url,
             view_link,
             image: value.image,
+        }
+    }
+}
+
+/// A provider's public profile: its card plus where it is located.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicListingSourceProfileData {
+    #[serde(flatten)]
+    source: PublicListingSourceData,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    location: Option<PublicListingSourceLocationData>,
+}
+
+impl From<PublicListingSourceProfile> for PublicListingSourceProfileData {
+    fn from(value: PublicListingSourceProfile) -> Self {
+        Self {
+            source: value.source.into(),
+            location: value.location.map(Into::into),
+        }
+    }
+}
+
+/// Normalized geography of the site the provider's location default selects. `point` and
+/// `precision` appear only for a business premises located at `PREMISES` precision; there is
+/// never address text.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicListingSourceLocationData {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    country: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subdivision: Option<&'static str>,
+    #[schemars(schema_with = "crate::party_locations::management::roles_schema")]
+    roles: Vec<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    point: Option<crate::party_locations::PointData>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    precision: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    attribution: Option<crate::party_locations::PublicLocationAttributionData>,
+}
+
+impl From<PublicListingSourceLocation> for PublicListingSourceLocationData {
+    fn from(value: PublicListingSourceLocation) -> Self {
+        Self {
+            country: value.country.map(|country| country.alpha2()),
+            subdivision: value.subdivision.map(|subdivision| subdivision.as_str()),
+            roles: value.roles.iter().map(|role| role.as_str()).collect(),
+            point: value.position.map(|position| position.point().into()),
+            precision: value.position.map(|position| position.precision().as_str()),
+            attribution: value.attribution.map(Into::into),
         }
     }
 }

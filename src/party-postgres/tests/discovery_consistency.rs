@@ -201,7 +201,7 @@ async fn discovery_rechecks_a_detached_candidate_without_losing_page_continuatio
 
     // A stable malformed row still fails closed; retries must not discard it.
     sqlx::query(
-        "UPDATE party_locations SET label='  Noncanonical label  ' WHERE party_location_id=$1",
+        "UPDATE party_locations SET roles='{WAREHOUSE,WAREHOUSE}' WHERE party_location_id=$1",
     )
     .bind(next_id.into_uuid())
     .execute(&pool)

@@ -400,6 +400,10 @@ mod tests {
             SearchPublicListingSourcesResult, SearchPublicListingSourcesUseCase,
         },
     };
+    use party_service::discovery::{
+        DiscoverPartyLocationsError, PublicPartyLocation, PublicPartyLocationReader,
+        PublicPartyLocationReaderFactory,
+    };
     use platform_postgres::SqlxUnitOfWork;
     use std::time::{Duration, Instant};
     use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_postgres_client};
@@ -1016,9 +1020,11 @@ mod tests {
         let mut samples = Vec::with_capacity(PERFORMANCE_TIMING_SAMPLE_COUNT);
         for sample_index in 0..(PERFORMANCE_WARMUP_SAMPLE_COUNT + PERFORMANCE_TIMING_SAMPLE_COUNT) {
             let started = Instant::now();
-            let summary = GetPublicListingSourceBySlugHandler::new(
+            let profile = GetPublicListingSourceBySlugHandler::new(
                 SqlxUnitOfWork::new(pool.clone()),
                 SqlxPublicListingSourceDetailsReaderFactory::new(),
+                crate::SqlxLocationDefaultReaderFactory,
+                NoPublicLocations,
             )
             .execute(
                 &performance_operation_context(),
@@ -1031,13 +1037,35 @@ mod tests {
             .unwrap_or_else(|error| panic!("timed public slug lookup: {error}"));
             assert_eq!(
                 "performance-source-000000",
-                summary.listing_source_slug_id.as_ref()
+                profile.source.listing_source_slug_id.as_ref()
             );
             if sample_index >= PERFORMANCE_WARMUP_SAMPLE_COUNT {
                 samples.push(started.elapsed());
             }
         }
         summarize_timing(samples)
+    }
+
+    /// Performance sources have no location default, so no PartyLocation is ever read.
+    struct NoPublicLocations;
+
+    impl PublicPartyLocationReaderFactory<platform_postgres::SqlxTransaction> for NoPublicLocations {
+        fn in_transaction<'tx>(
+            &'tx self,
+            _tx: &'tx mut platform_postgres::SqlxTransaction,
+        ) -> impl PublicPartyLocationReader + 'tx {
+            NoPublicLocations
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl PublicPartyLocationReader for NoPublicLocations {
+        async fn find(
+            &mut self,
+            _location_id: party_core::party_location_id::PartyLocationId,
+        ) -> Result<Option<PublicPartyLocation>, DiscoverPartyLocationsError> {
+            unreachable!("performance sources have no location default")
+        }
     }
 
     fn summarize_timing(mut samples: Vec<Duration>) -> PerformanceTiming {

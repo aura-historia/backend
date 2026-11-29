@@ -90,8 +90,10 @@ on every page but grants nothing, and the protected location operations stay aut
 
 Active PartyLocations permit exact public geography; there is no disclosure setting.
 Retired sites are ineligible. Exact eligibility does not upgrade coarse geocoding evidence.
-Management reads, raw addresses, applicability evidence and revision tokens remain
-protected; private UserAddresses and origins never become public locations. Caller
+Public views describe a site by its structured roles; free-text labels are management
+context, written without review as public copy, and never public. Public geography derived
+from provider evidence carries that provider's attribution. Management reads, raw
+addresses, applicability evidence and revision tokens remain protected; private UserAddresses and origins never become public locations. Caller
 references establish neither verified facts nor caller authority and are never fetched
 by ordinary writes. Geographic content and evidence must not enter diagnostic logs.
 
@@ -137,6 +139,13 @@ Defaults confer no location-editing rights. Authority, source ownership and acti
 eligibility are checked together, following Party → source → user/policy → default/location
 lock order. Protected reads retain retired references for traceability without returning
 location content; public inheritance excludes them.
+
+A source's public profile shows where the source is located: the public geography and roles
+of the active site its default selects, once the default asserts either meaning there; a
+selection without evidence establishes nothing. Eligibility is public discovery's. A profile
+pins a point only for a `BUSINESS_PREMISES` site located at premises precision, so it never
+puts a private, warehouse or correspondence address, or an approximate point, on a map;
+attribution follows the values actually returned.
 
 Assignment, applicability changes and clear require the current independent CAS revision.
 No-ops are silent; clear retains a revision tombstone. Assignment and applicability changes

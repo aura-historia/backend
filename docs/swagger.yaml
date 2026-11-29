@@ -13563,7 +13563,7 @@ paths:
   /v1/listing-sources/by-slug/{listingSourceSlugId}:
     get:
       summary: Get a public ListingSource by immutable slug
-      description: Anonymous exact immutable-slug lookup. This route accepts no query parameters. Optional valid credentials never widen the public representation; invalid supplied credentials are rejected.
+      description: Anonymous exact immutable-slug lookup returning the provider's public profile, including its location when known. This route accepts no query parameters. Optional valid credentials never widen the public representation; invalid supplied credentials are rejected.
       operationId: getPublicListingSourceBySlug
       tags:
         - ListingSources
@@ -13588,7 +13588,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PublicListingSourceData"
+                $ref: "#/components/schemas/PublicListingSourceProfileData"
         "400":
           description: Invalid slug or nonempty query string. Cache-Control is no-store.
           content:
@@ -17339,7 +17339,8 @@ paths:
         Strict proximity requires PREMISES precision; approximate mode retains coarse labels.
         Ordered by distance when requested, then native location UUID ascending; otherwise
         UUID ascending. Reads current PostgreSQL locations independently of listing projection catch-up.
-        All responses are private, no-store. Management evidence, addresses and revisions stay private.
+        All responses are private, no-store. Management evidence, addresses, free-text labels
+        and revisions stay private.
       parameters:
         - name: geography
           in: query
@@ -28376,7 +28377,7 @@ components:
           description: "`true` while the operator Party has an active Aura Historia Partnership, otherwise `false`, including after a Partnership is dissolved. Derived from current Partnership state when the response is built, so it can lag a Partnership change by up to the source and response cache lifetimes. Unrelated to ingestion methods (`PARTNER_API`) and referral configuration."
     PublicListingSourceData:
       type: object
-      description: Allowlisted public ListingSource card used by public collection search, exact slug lookup and the `listingSources` of a saved search filter. It omits Party identifiers/contact, ingestion/provider/referral configuration, timestamps, versions, and search metadata. The only trace of the referral configuration is `viewLink`.
+      description: Allowlisted public ListingSource card used by public collection search, the exact slug lookup's profile and the `listingSources` of a saved search filter. It omits Party identifiers/contact, ingestion/provider/referral configuration, timestamps, versions, and search metadata. The only trace of the referral configuration is `viewLink`.
       required:
         - listingSourceId
         - listingSourceSlugId
@@ -30519,7 +30520,7 @@ components:
         distanceKm: {type: number, minimum: 0}
     PublicPartyLocationData:
       type: object
-      required: [partyId, partyName, partyPartner, locationId, label, basis]
+      required: [partyId, partyName, partyPartner, locationId, roles, basis]
       properties:
         partyId: {type: string}
         partyName: {type: string}
@@ -30527,13 +30528,60 @@ components:
           type: boolean
           description: "`true` while the Party has an active Aura Historia Partnership, otherwise `false`, including after a Partnership is dissolved."
         locationId: {type: string}
-        label: {type: string}
+        roles: {$ref: '#/components/schemas/PublicPartyLocationRoles'}
         basis: {type: string, enum: [CALLER_ASSERTED, ACCEPTED_DERIVED, MIXED_ASSERTED_AND_DERIVED]}
         country: {type: string}
         subdivision: {type: string}
         point: {$ref: '#/components/schemas/GeographicOriginData'}
         precision: {type: string, enum: [PREMISES, STREET, LOCALITY, REPRESENTATIVE]}
         distanceKm: {type: number, minimum: 0, description: Rounded display distance following evidence precision.}
+        attribution: {$ref: '#/components/schemas/PublicLocationAttribution'}
+    PublicPartyLocationRoles:
+      type: array
+      maxItems: 4
+      uniqueItems: true
+      items:
+        type: string
+        enum: [BUSINESS_PREMISES, WAREHOUSE, REGISTERED_ADDRESS, CORRESPONDENCE]
+      description: >-
+        Business use of the site, possibly empty. No assertion about listing stock, dispatch or
+        pickup. Free-text location labels are management context and never public.
+    PublicLocationAttribution:
+      type: object
+      required: [provider, attributionUrl]
+      description: >-
+        Present whenever any returned geography (country, subdivision or point) is derived from
+        geocoding provider evidence. Display it next to that geography, as for user addresses.
+      properties:
+        provider: {type: string}
+        attributionUrl: {type: string, format: uri}
+    PublicListingSourceProfileData:
+      description: >-
+        Public provider profile returned by the exact slug lookup: the public ListingSource card
+        plus, when known, where the provider is located.
+      allOf:
+        - $ref: "#/components/schemas/PublicListingSourceData"
+        - type: object
+          properties:
+            location: {$ref: '#/components/schemas/PublicListingSourceLocationData'}
+    PublicListingSourceLocationData:
+      type: object
+      required: [roles]
+      description: >-
+        Normalized geography of the active site the provider's location default selects, when
+        the default asserts business association or advertised inventory there. Omitted when the
+        source has no default, the default asserts neither, the site is retired or the site has
+        no public geography. There is never address text, label or applicability evidence.
+        `point` and `precision` appear only when the site's roles include `BUSINESS_PREMISES` and
+        the point has `PREMISES` precision. `attribution` follows the returned values, so a
+        withheld derived point needs none.
+      properties:
+        country: {type: string, description: ISO 3166-1 alpha-2 code.}
+        subdivision: {type: string, description: ISO 3166-2 code.}
+        roles: {$ref: '#/components/schemas/PublicPartyLocationRoles'}
+        point: {$ref: '#/components/schemas/GeographicOriginData'}
+        precision: {type: string, enum: [PREMISES]}
+        attribution: {$ref: '#/components/schemas/PublicLocationAttribution'}
 x-tagGroups:
   - name: Operations
     tags:

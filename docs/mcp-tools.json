@@ -10186,7 +10186,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Get the public profile of one provider (a dealer, auction house, marketplace or auction platform) by its listingSourceSlugId, the last segment of an Aura Historia provider page URL (/shops/{slug}): name, type, country and subdivision where it is located, operator, website and image. Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address.",
+    "description": "Get the public profile of one provider (a dealer, auction house, marketplace or auction platform) by its listingSourceSlugId, the last segment of an Aura Historia provider page URL (/shops/{slug}): name, type, country and subdivision where it is located, operator, website, image and, when known, its location (country, subdivision, site roles, and a point only for business premises; show `location.attribution` next to it when present). Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -10230,6 +10230,84 @@
             }
           ]
         },
+        "PointData": {
+          "properties": {
+            "latitude": {
+              "format": "double",
+              "type": "number"
+            },
+            "longitude": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "latitude",
+            "longitude"
+          ],
+          "type": "object"
+        },
+        "PublicListingSourceLocationData": {
+          "description": "Normalized geography of the site the provider's location default selects. `point` and\n`precision` appear only for a business premises located at `PREMISES` precision; there is\nnever address text.",
+          "properties": {
+            "attribution": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PublicLocationAttributionData"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "country": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "point": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PointData"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "precision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "roles": {
+              "items": {
+                "enum": [
+                  "BUSINESS_PREMISES",
+                  "WAREHOUSE",
+                  "REGISTERED_ADDRESS",
+                  "CORRESPONDENCE"
+                ],
+                "type": "string"
+              },
+              "maxItems": 4,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "subdivision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "roles"
+          ],
+          "type": "object"
+        },
         "PublicListingSourceOperatorData": {
           "description": "The Party that operates a ListingSource, as shown wherever a source is presented publicly.",
           "properties": {
@@ -10244,6 +10322,22 @@
           "required": [
             "name",
             "partner"
+          ],
+          "type": "object"
+        },
+        "PublicLocationAttributionData": {
+          "description": "Credit to display next to geography derived from geocoding provider evidence.",
+          "properties": {
+            "attributionUrl": {
+              "type": "string"
+            },
+            "provider": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider",
+            "attributionUrl"
           ],
           "type": "object"
         },
@@ -10268,6 +10362,7 @@
         }
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "A provider's public profile: its card plus where it is located.",
       "properties": {
         "country": {
           "description": "Uppercase ISO 3166-1 alpha-2 country where the provider is located, from its location default; omitted without one or when its country is unknown.",
@@ -10293,6 +10388,16 @@
         },
         "listingSourceSlugId": {
           "type": "string"
+        },
+        "location": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublicListingSourceLocationData"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "name": {
           "type": "string"
@@ -10341,7 +10446,7 @@
         "type",
         "operator"
       ],
-      "title": "PublicListingSourceData",
+      "title": "PublicListingSourceProfileData",
       "type": "object"
     },
     "title": "Get listing source"
