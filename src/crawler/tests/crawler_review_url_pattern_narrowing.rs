@@ -598,3 +598,78 @@ async fn should_refuse_closing_a_loop_review_on_its_pages_until_a_narrowing_is_u
     );
     reject().await.expect("a narrowing is under way");
 }
+
+/// When the loop's pages share the URL shape of the shop's products, no exclusion fits: the author
+/// records why, and the console then admits the verdict that rules the pages no product pages. The
+/// record is refused on a review the loop does not hold.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_admit_closing_a_loop_review_once_the_author_records_why_no_exclusion_fits() {
+    let pool = get_postgres_client().await;
+    let repository = repository(&pool);
+    let listing_source_id = shop(&pool).await;
+    let not_held = manual_schema_review(&repository, &listing_source_id, &[GALLERY[1]]).await;
+    let note = "placeholder pages share /en/product-page/<slug> with the real products";
+    assert!(matches!(
+        repository
+            .record_no_url_pattern_exclusion(not_held, ReviewActor::AgentAuthor, note)
+            .await,
+        Err(ReviewRepositoryError::NotHeldForNonProductLoop(review_id)) if review_id == not_held
+    ));
+    repository
+        .reject_review(not_held, ReviewActor::Human, Some("a gallery page"), None)
+        .await
+        .unwrap();
+    let second = manual_schema_review(
+        &repository,
+        &listing_source_id,
+        &["/en/products/gallery-clocks"],
+    )
+    .await;
+    repository
+        .reject_review(second, ReviewActor::Human, Some("a gallery page"), None)
+        .await
+        .unwrap();
+    let held = manual_schema_review(&repository, &listing_source_id, &[GALLERY[0]]).await;
+    repository
+        .start_final_round(held, ReviewActor::AgentAuthor)
+        .await
+        .expect("the loop hold is due for its final round");
+    mark_gallery_page(&repository, held).await;
+    let reject = || {
+        repository.reject_review(
+            held,
+            ReviewActor::AgentReviewer,
+            Some("the page is no product page"),
+            None,
+        )
+    };
+    assert!(matches!(
+        reject().await,
+        Err(ReviewRepositoryError::NonProductLoopUnresolved(_))
+    ));
+
+    repository
+        .record_no_url_pattern_exclusion(held, ReviewActor::AgentAuthor, note)
+        .await
+        .unwrap();
+
+    assert!(
+        !repository
+            .approval_failures(held)
+            .await
+            .unwrap()
+            .contains(&FailedApprovalCheck::NonProductLoopUnresolved)
+    );
+    reject()
+        .await
+        .expect("the author recorded why no exclusion fits");
+    let recorded = repository
+        .get_review(held)
+        .await
+        .unwrap()
+        .events
+        .into_iter()
+        .find(|event| event.action.as_str() == "NO_URL_PATTERN_EXCLUSION_RECORDED")
+        .expect("the record in the trail");
+    assert_eq!(recorded.notes.as_deref(), Some(note));
+}

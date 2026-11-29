@@ -547,8 +547,9 @@ struct AppliedLabel {
 /// The park the approval guard's `failed` checks call for before the final-round reviewer runs: a
 /// `NO_PATTERN` candidate, which no agent may approve, parks the source as one whose URLs no
 /// pattern tells apart, and an approval that would only close one more round of the crawler's
-/// non-product page loop, while the author neither narrowed the URL pattern nor labelled the
-/// source, parks it unresolved, since the reviewer could neither approve nor reject.
+/// non-product page loop, while the author neither narrowed the URL pattern, recorded why no
+/// exclusion fits nor labelled the source, parks it unresolved, since the reviewer could neither
+/// approve nor reject.
 fn refusal_park(failed: &[String], author: Option<&AuthorReport>) -> Option<Park> {
     let refused = |code: &str| failed.iter().any(|check| check == code);
     if refused(NO_PATTERN_NEEDS_HUMAN) {
@@ -563,7 +564,7 @@ fn refusal_park(failed: &[String], author: Option<&AuthorReport>) -> Option<Park
     }
     refused(NON_PRODUCT_LOOP_UNRESOLVED).then(|| {
         unresolved(
-            "The crawler's non-product page loop held the review, and the final round ruled its pages no product pages again without narrowing the URL pattern or labelling the source.",
+            "The crawler's non-product page loop held the review, and the final round ruled its pages no product pages again without narrowing the URL pattern, recording why no exclusion fits or labelling the source.",
             author,
             None,
         )

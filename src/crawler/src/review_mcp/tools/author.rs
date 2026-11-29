@@ -8,8 +8,8 @@ use super::{
 use crate::review::model::{CrawlerReviewPage, SourceLabel};
 use crate::review_mcp::errors::ToolError;
 use crate::review_mcp::views::{
-    CandidateChanged, MatrixAnswer, MatrixView, NoSoldPageRecorded, PageAdded,
-    PageMarkedNotProduct, PageRemoved, SourceLabelled, UrlPatternExclusionProposed,
+    CandidateChanged, MatrixAnswer, MatrixView, NoSoldPageRecorded, NoUrlPatternExclusionRecorded,
+    PageAdded, PageMarkedNotProduct, PageRemoved, SourceLabelled, UrlPatternExclusionProposed,
 };
 use crate::review_mcp::wire;
 use crate::scraper::css_selector::product_schema::ProductCssSelectorSchema;
@@ -39,6 +39,7 @@ const DECLARE_REMOVED_PAGE: &str = "Declare a kind of review page removed instea
 const RECORD_NO_SOLD_PAGE: &str = "Record that you looked for a sold or unavailable product page of the review's ListingSource and found none, so the console accepts a candidate tested on none. An approval needs a review page whose extracted state is sold, out of stock or unavailable (or that a removed-page template captures), or this record. Use it only after you searched: probe your state rule, and the elements where a sold label would sit, on the shop's product pages with probe_selectors, four pages per call, and open its listing pages, its sold or archive section and filters with inspect_page; when you find a sold or unavailable page, add it with add_review_page instead. urls are 8 to 50 distinct pages of the review's ListingSource you opened with inspect_page or probed with probe_selectors on this review since a human last changed or judged it (a URL off its crawl host is refused with URL_OUTSIDE_REVIEW_SOURCE; fewer or more with INVALID_REQUEST; a page not inspected so with CONFLICT and reason PAGES_NOT_INSPECTED, whose error names those pages: inspect them, or leave them out), notes say how you searched and what you saw, in a few sentences. The record changes no candidate and does not move candidate_version. A review agent's approval is judged on it as the trail shows it until a human changes or judges the review; after that, search and record again.";
 
 const PROPOSE_URL_PATTERN_EXCLUSION: &str = "Propose to narrow the live URL pattern of the review's ListingSource when the pages you marked with mark_page_not_product are non-product pages the pattern takes that share one URL shape other non-product pages of the shop have too, so each would open another review: pagination such as /page/2/, catalogue, gallery, image-attachment or blog pages, or a sub-view of a product page such as ?mode=question. exclude is a regex searched anywhere in the URL's path and ?query (in the whole URL when the pattern matches FULL_URL_SEARCH), so write it for the path and query without a leading ^, anchored on the literal segments only these pages have, such as /boutique/page/[0-9]+/?$ or [?&]mode=; no lookaround. Mark every review page it takes first. The crawler adds it to the live exclusion and opens a URL-pattern review that the reviewer decides; once approved, the URLs it takes are no longer scraped. Refused with CONFLICT and a reason when it takes a review page you did not mark (EXCLUSION_TAKES_UNMARKED_PAGES), no review page the pattern takes (EXCLUSION_TAKES_NO_REVIEW_PAGE), or a product whose listing was captured (EXCLUSION_DROPS_CAPTURED_PRODUCTS, naming them: then the shape is shared with products and you propose nothing), when the source has no matched pattern (NO_LIVE_URL_PATTERN) or a URL-pattern review of it is pending (URL_PATTERN_REVIEW_PENDING). Never propose one for a removed page, an empty page or one page whose URL shape the products share. note, 1 to 500 characters, says what the pages it takes show. It changes nothing on this review: finish the review as usual. Answers the URL-pattern review it opened and the exclusion its candidate holds.";
+const RECORD_NO_URL_PATTERN_EXCLUSION: &str = "Only on a review the crawler holds for the non-product page loop (a SYSTEM HANDED_TO_HUMAN event of reason NON_PRODUCT_PAGE_LOOP): record why no exclusion of the URL pattern separates the review's pages from the shop's products, so propose_url_pattern_exclusion cannot end the loop, for example placeholder pages or deleted products under the very URL shape real products use. notes, 1 to 500 characters, name the pages and the product URLs that share their shape. Until a human acts on the review, the console then admits the reviewer's verdict that rules the pages you marked no product pages, which it otherwise refuses with NON_PRODUCT_LOOP_UNRESOLVED. Refused with CONFLICT and reason NOT_HELD_FOR_NON_PRODUCT_LOOP on any other review. Never record it when an exclusion would fit: propose that instead.";
 const LABEL_SOURCE: &str = "Label the review's ListingSource when the crawler should not crawl the shop at all, instead of authoring a candidate for it. NOT_AN_ESHOP: the site offers no items for sale, such as a brochure site about the business or its services, a museum or collection, an artist's portfolio or exhibition pages whose works show no sign of being for sale, or a record of sold items only; a catalogue of items that can be bought or enquired about, each showing a price, price on request, an estimate or an availability status, is an e-shop and gets a candidate, whether a dealer's or gallery's enquiry-only stock, an auction house's lots or a marketplace of many sellers. NOT_AN_ANTIQUE_SHOP: the site offers items for sale, but not art or antiques (antique and vintage collectibles count as antiques; ordinary second-hand goods, new goods, new collectibles and reproductions do not; a shop qualifies when art and antiques are a significant part of what it sells; the note gives a rough share and the categories seen). URL_PATTERN_APPROACH_NOT_APPLICABLE, on a URL_PATTERN review only: the shop sells online but its product URLs cannot be told apart from its other pages by a URL pattern, such as items without a page of their own. PRODUCT_SCHEMA_APPROACH_NOT_APPLICABLE, on a PRODUCT_SCHEMA review only: no CSS or JSON-LD product schema extracts its product pages reliably. On the other kind of review either is refused with INVALID_REQUEST. ROBOTS_DISALLOWED: the shop's robots.txt refuses AuraHistoriaBot the crawl root or its product pages; quote the User-agent and Disallow lines in the note. SHOP_CLOSED: the domain is parked or for sale, or the site says the business closed; never for a single failed fetch or an outage. BOT_PROTECTION: the shop answers bot challenges instead of its pages, again and again. JAVASCRIPT_RENDERED: the product pages carry no product content without running JavaScript. LOGIN_REQUIRED: the products are behind a login. AGENTS_UNRESOLVED, in the agents' final round only (refused with CONFLICT and reason FINAL_ROUND_ONLY_LABEL otherwise): author and reviewer could not resolve the review; the note names both positions. OTHER: none of these; the note names the reason. Label only on evidence you read for this review, never on a single failed fetch, never because a candidate is hard to write, and never because of the language of the pages. note is required, 1 to 500 characters: what you read and why the shop cannot be crawled, naming the URLs. The label replaces any label the source had, which stays in its label history; it switches crawling of the whole ListingSource off at once and takes its reviews out of the agents' queue; the review stays pending. An agent's BOT_PROTECTION, JAVASCRIPT_RENDERED, LOGIN_REQUIRED, approach or AGENTS_UNRESOLVED label expires after some weeks, and the agents then try the shop again; every other label stands until a human clears it. Refused with CONFLICT and reason HUMAN_REQUIRED on a review with human_required true unless its final round started, and with CONFLICT and reason HUMAN_LABEL when a human labelled the source. After it, change nothing more and report SOURCE_LABELLED.";
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -234,6 +235,16 @@ pub(super) struct ProposeUrlPatternExclusionArguments {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct RecordNoUrlPatternExclusionArguments {
+    /// The product-schema review's id, such as `cr_01...`, as list_pending_reviews names it.
+    #[schemars(with = "String")]
+    review_id: CrawlerReviewId,
+    /// Why no exclusion fits: the review pages and the product URLs that share their shape.
+    notes: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct LabelSourceArguments {
     /// The review's id, such as `cr_01...`, as list_pending_reviews names it.
     #[schemars(with = "String")]
@@ -303,6 +314,13 @@ pub(super) fn tools() -> Result<Vec<ToolDefinition>, ToolSchemaError> {
             PROPOSE_URL_PATTERN_EXCLUSION,
             Effect::Changes,
             propose_url_pattern_exclusion,
+        )?
+        .only_for(Artifact::ProductSchema),
+        ToolDefinition::new(
+            "record_no_url_pattern_exclusion",
+            RECORD_NO_URL_PATTERN_EXCLUSION,
+            Effect::Changes,
+            record_no_url_pattern_exclusion,
         )?
         .only_for(Artifact::ProductSchema),
         ToolDefinition::new(
@@ -674,6 +692,23 @@ async fn propose_url_pattern_exclusion(
         url_pattern_review_id: proposed.url_pattern_review_id,
         exclude: proposed.exclude,
         excluded_review_pages: proposed.excluded_review_pages,
+    })
+}
+
+async fn record_no_url_pattern_exclusion(
+    arguments: RecordNoUrlPatternExclusionArguments,
+    context: Arc<ToolContext>,
+) -> Result<NoUrlPatternExclusionRecorded, ToolError> {
+    let review_id = arguments.review_id;
+    context
+        .console
+        .post(
+            &review_path(review_id, "/no-url-pattern-exclusion"),
+            &json!({ "notes": arguments.notes }),
+        )
+        .await?;
+    Ok(NoUrlPatternExclusionRecorded {
+        review_id: review_id.to_string(),
     })
 }
 

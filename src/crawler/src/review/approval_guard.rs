@@ -351,7 +351,7 @@ impl fmt::Display for FailedApprovalCheck {
 
 /// Why an agent may not close a review the non-product page loop holds by ruling its opening
 /// pages no product pages, and what ends the loop instead.
-pub(crate) const NON_PRODUCT_LOOP_UNRESOLVED: &str = "the crawler holds this review for the non-product page loop and no narrowing of the URL pattern is under way, so ruling the pages that opened it no product pages would only close one more round of the loop: when those pages share a URL shape no product has, propose an exclusion for it with propose_url_pattern_exclusion and then finish this review; otherwise label the source with label_source, naming what the pages show";
+pub(crate) const NON_PRODUCT_LOOP_UNRESOLVED: &str = "the crawler holds this review for the non-product page loop and no narrowing of the URL pattern is under way, so ruling the pages that opened it no product pages would only close one more round of the loop: when those pages share a URL shape no product has, propose an exclusion for it with propose_url_pattern_exclusion and then finish this review; when they share the URL shape of the shop's products, record why with record_no_url_pattern_exclusion and then finish it; when they show a bot check, a login wall or a page that needs JavaScript, label the source with label_source";
 
 /// What the review is now, against which a stored live matrix is current or outdated.
 pub(crate) struct CurrentReview<'a> {

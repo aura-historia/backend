@@ -4,10 +4,11 @@
 //! product page. Once the ListingSource's latest such reviews closed that way
 //! [`NON_PRODUCT_LOOP_CLOSES`] times in a row within [`NON_PRODUCT_LOOP_WINDOW_HOURS`], the
 //! crawler hands the next one it opens to a human in the same transaction. The agents' final round
-//! then works it once, and while no narrowing of the URL pattern is under way the console refuses
-//! an agent verdict that would only rule the review's opening pages no product pages
-//! ([`UnresolvedNonProductLoop`]): the round narrows the pattern, labels the source, or ends
-//! unresolved and parks it. The contract is in `docs/crawler/extraction-and-review.md`
+//! then works it once, and while no narrowing of the URL pattern is under way and the author
+//! recorded no reason why none fits, the console refuses an agent verdict that would only rule the
+//! review's opening pages no product pages ([`UnresolvedNonProductLoop`]): the round narrows the
+//! pattern, records why no exclusion fits pages of the product URL shape, labels the source, or
+//! ends unresolved and parks it. The contract is in `docs/crawler/extraction-and-review.md`
 //! (non-product page loop).
 
 use super::url_pattern_narrowing::URL_PATTERN_NARROWING_REASON;
@@ -166,17 +167,37 @@ impl NonProductLoop {
              gallery, pagination or attachment pages, or the shop answers URLs of its product \
              shape with pages that show no product, such as deleted products or placeholder \
              pages. Narrow the URL pattern with propose_url_pattern_exclusion when the pages \
-             share a URL shape no product has, then finish this review; otherwise label the \
-             source. The console refuses an agent verdict that only rules the pages that opened \
-             this review no product pages until a narrowing is under way.",
+             share a URL shape no product has, then finish this review; when they share the URL \
+             shape of the shop's products, record why with record_no_url_pattern_exclusion, then \
+             finish it; label the source only for a bot check, a login wall or a page that needs \
+             JavaScript. The console refuses an agent verdict that only rules the pages that \
+             opened this review no product pages until one of these is done.",
             self.ruled_urls.join(", ")
         )
     }
 }
 
+/// Whether the review `review_id` is held for the non-product page loop
+/// ([`held_for_non_product_loop`]).
+pub(super) async fn is_held_for_non_product_loop<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    review_id: CrawlerReviewId,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar::<_, bool>(concat!(
+        "SELECT EXISTS (SELECT 1 FROM crawler_reviews r WHERE r.review_id = $1 AND ",
+        held_for_non_product_loop!(),
+        ")"
+    ))
+    .bind(review_id.as_uuid())
+    .fetch_one(executor)
+    .await
+}
+
 /// A review the crawler holds for the non-product page loop
 /// ([`held_for_non_product_loop`]) whose ListingSource has no narrowing of its URL pattern under
-/// way: no `url_pattern_narrowing` review pending, nor one approved since the review opened. While
+/// way, no `url_pattern_narrowing` review pending nor one approved since the review opened, and
+/// whose trail records no account of why no exclusion fits
+/// (`NO_URL_PATTERN_EXCLUSION_RECORDED`), the fallback for pages of the product URL shape. While
 /// it stands, an agent verdict that rules every page that opened the review no product page would
 /// only close one more round of the loop, so the console refuses it: a rejection, which rules
 /// them all, and an approval with each of them [marked](CrawlerReviewPage::is_marked_not_product).
@@ -200,12 +221,16 @@ impl UnresolvedNonProductLoop {
                   WHERE n.listing_source_id = r.listing_source_id \
                     AND n.artifact_type = $2 AND n.reason = $3 \
                     AND (n.status = $4 \
-                         OR (n.status = 'APPROVED' AND n.reviewed >= r.created))))"
+                         OR (n.status = 'APPROVED' AND n.reviewed >= r.created))) \
+              AND NOT EXISTS ( \
+                  SELECT 1 FROM crawler_review_events x \
+                  WHERE x.review_id = r.review_id AND x.action = $5))"
         ))
         .bind(review_id.as_uuid())
         .bind(ARTIFACT_URL_PATTERN)
         .bind(URL_PATTERN_NARROWING_REASON)
         .bind(STATUS_PENDING_REVIEW)
+        .bind(ReviewEventAction::NoUrlPatternExclusionRecorded.as_str())
         .fetch_one(executor)
         .await?;
         Ok(unresolved.then_some(Self))

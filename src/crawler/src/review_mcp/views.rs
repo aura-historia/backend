@@ -405,6 +405,13 @@ pub struct UrlPatternExclusionProposed {
     pub excluded_review_pages: Vec<String>,
 }
 
+/// The account the author recorded on a review held for the non-product page loop of why no
+/// exclusion of the URL pattern fits its pages.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct NoUrlPatternExclusionRecorded {
+    pub review_id: String,
+}
+
 /// The most characters of a page's projection the qualifier reads in one answer.
 const MAX_SOURCE_PAGE_CHARS: usize = 12_000;
 

@@ -368,6 +368,10 @@ pub enum ReviewRepositoryError {
     #[error("review {0}: {msg}", msg = crate::review::approval_guard::NON_PRODUCT_LOOP_UNRESOLVED)]
     NonProductLoopUnresolved(CrawlerReviewId),
     #[error(
+        "review {0} is not held for the non-product page loop; record no URL-pattern exclusion on it"
+    )]
+    NotHeldForNonProductLoop(CrawlerReviewId),
+    #[error(
         "review {review_id} waits for a human: {}; leave it until a human changes or judges it",
         human_required_cause(*agent_rounds, *handed_to_human, *max_repair_rounds)
     )]

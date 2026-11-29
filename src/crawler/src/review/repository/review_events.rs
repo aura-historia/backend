@@ -73,6 +73,12 @@ pub(super) enum ReviewMutation<'a> {
         /// The pages the author checked, in the crawler's spelling.
         checked_urls: Vec<String>,
     },
+    /// `POST /api/reviews/{id}/no-url-pattern-exclusion`; the notes are the author's account of
+    /// why no exclusion separates the review's pages from the shop's products.
+    NoUrlPatternExclusionRecorded {
+        #[serde(skip)]
+        notes: &'a str,
+    },
     RepairRequested {
         #[serde(skip)]
         note: &'a str,
@@ -247,6 +253,9 @@ impl ReviewMutation<'_> {
             Self::PageMarkedNotProduct { .. } => ReviewEventAction::PageMarkedNotProduct,
             Self::PageNotProductCleared { .. } => ReviewEventAction::PageNotProductCleared,
             Self::NoSoldPageRecorded { .. } => ReviewEventAction::NoSoldPageRecorded,
+            Self::NoUrlPatternExclusionRecorded { .. } => {
+                ReviewEventAction::NoUrlPatternExclusionRecorded
+            }
             Self::RepairRequested { .. } => ReviewEventAction::RepairRequested,
             Self::FinalRoundStarted { .. } => ReviewEventAction::FinalRoundStarted,
             Self::HandedToHuman { .. } | Self::HandedToHumanByCrawler { .. } => {
@@ -268,7 +277,8 @@ impl ReviewMutation<'_> {
             Self::RepairRequested { note }
             | Self::HandedToHuman { note, .. }
             | Self::HandedToHumanByCrawler { note, .. } => Some(note),
-            Self::NoSoldPageRecorded { notes, .. } => Some(notes),
+            Self::NoSoldPageRecorded { notes, .. }
+            | Self::NoUrlPatternExclusionRecorded { notes } => Some(notes),
             Self::ProductSchemasApproved { notes, .. }
             | Self::UrlPatternApproved { notes, .. }
             | Self::Rejected { notes, .. }
