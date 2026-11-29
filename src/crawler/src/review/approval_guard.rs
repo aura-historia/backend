@@ -917,8 +917,12 @@ mod tests {
             .live_evaluation
             .as_mut()
             .unwrap()
-            .captured_identity_sample =
-            Some(CapturedIdentitySample::evaluate(schemas, live, &sampled));
+            .captured_identity_sample = Some(CapturedIdentitySample::evaluate(
+            schemas,
+            &[],
+            live,
+            &sampled,
+        ));
         matrix
     }
 
@@ -1684,6 +1688,7 @@ mod tests {
                         state: true,
                         images: true,
                     }),
+                    candidate_removes: false,
                 }],
             }]
         );

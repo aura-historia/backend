@@ -160,13 +160,14 @@ pub(crate) fn audit_live_schemas(
         &pages,
         &captured_identities,
     );
-    let link_identity = if CapturedIdentitySample::evaluate(live_schemas, live_schemas, sampled)
-        .keeps_captured_link_identities()
-    {
-        LinkIdentity::Captured
-    } else {
-        LinkIdentity::Blocks
-    };
+    let link_identity =
+        if CapturedIdentitySample::evaluate(live_schemas, &[], live_schemas, sampled)
+            .keeps_captured_link_identities()
+        {
+            LinkIdentity::Captured
+        } else {
+            LinkIdentity::Blocks
+        };
     let page_findings = implausible_pages(
         &matrix,
         PriceTextAcceptance::ShortOfMostPages,
