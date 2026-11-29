@@ -324,3 +324,44 @@ The UK estimate keeps rising because every new type of frame (portals, dealer-pl
 - Deferred pools: UK 701, France 379, Italy 136, mostly unreachable hosts.
 - Nothing is committed by this campaign.
 
+
+## Sixth wave: round 18, handoffs and the post-round audit (2026-11-29)
+The owner said "Continue." after the fifth wave. The WebSearch budget (200 calls) was already used up, so round 18 relied on fetched pages (member lists, platform client lists, directories) for most of its frames.
+
+### What was done
+- **Round 18 frames** (not used before): The Hoarde and Decorative Collective seller profiles, the antique-centres PDF, SLAD members, Treasure House Fair exhibitors, the Antiques and Fine Art directory, Kensington Church Street (archived copy), MilitariaMart and the Concept500 dealer list, Collect Ireland (Northern Ireland) and 61 niche WebSearch queries before the budget ended (UK); the Livre Rare Book annuaire (about 4,400 entries, 1,860 with their own site), phil-ouest and regional guides (France); fairs, quarters and platform lists (Italy). 949 new leads (UK 552, France 324, Italy 64) were qualified in 24 chunks: **163 dealers added** (UK 88, France 65, Italy 10; 7 of them were removed again by the audit below), about 17% of the leads; the late chunks yielded 10-25%, higher than the 5-10% of the end of round 17 because the new frames reach populations the earlier ones did not (militaria shops, small bookseller sites).
+- **Second storefronts onboarded under their existing Parties:** theoldbrigadeantiques.co.uk (The Old Brigade), british-military-medals.uk (British-Navy-Medals.uk operator), epsom1944.com (CS Militaria). staybrite-anodised-british-army-cap-badges.com (same operator) was excluded: only 38% of its listings are provably pre-1970.
+- **Re-check:** philately is judged by share like coins (classic stamps, covers and postal history are antique collectibles; modern issues and collector supplies count as new goods). philatelie-berck.com (74% pre-1970, supplies under 1%, last products October 2026) was reopened and added; the other French stamp shops had been excluded on measured modern-issue or new-goods shares, so nothing else was reopened.
+- **Audit of thin-evidence additions** (48 dealers, read-only re-measurement): **7 removed**: merchantandfound.com (8.1% newly made goods), maison-joubert.fr (about 11% bullion and modern coins), galerie-parallele.com (44% pre-1970), carafesetchandelles.fr (19%), hakaora.com (newest item 25.5 months old), jeffphotos.com (3 items, newest 19 months), strackbooks.nl (22,900 stock entries in 16 PDF lists, only about 61 current books itemised in HTML: a PDF-only catalogue is `NO_INSPECTABLE_STOCK`). The other 41 stay.
+- Verified live after the wave: full read-back of every managed dealer (rc 0), indexes and the known-domain snapshot regenerated, inventory assertions already consistent (nothing pending).
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-11-29)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the fifth wave | 1,177 | 754 | 473 |
+| **Now** | **1,267** | **814** | **483** |
+| Change since the start | +981 (4.4 times) | +354 (+77%) | +151 (+45%) |
+| Added by the whole campaign / removed as out of policy | 1,017 / 36 | 445 / 91 | 178 / 27 |
+| Excluded in the ledger / still deferred | 2,079 / 827 | 1,854 / 397 | 637 / 139 |
+
+The 160 dealers of this wave that are live now are listed in `gfi-added-6.tsv` (UK 90, France 60, Italy 10).
+
+### Distance to the ceiling (revised upwards)
+The same capture-recapture measurement on round 18's frames (share of the qualifying dealers found that were already in the ledger at harvest time): **UK 45% (73 of 161, 95% interval 38-53%), France 49% (62 of 126, 41-58%), Italy 69% (18 of 26, 50-83%)**; it was 64%, 73% and 82% on round 17's frames. The UK platform and militaria frames alone gave 1 known against 38 new. The drop is not a sign of a bigger shrinking effort: it means round 18's frames reached sub-populations (military collectibles, small independent booksellers on shared platforms, dealers that appear in no association) that the earlier frames had never listed, so the earlier ceiling estimates were too low. Capture-recapture assumes independent frames, which is false here, so the ranges below are indicative.
+
+| | Live now | Ceiling (indicative range) | Share reached |
+| --- | --- | --- | --- |
+| UK | 1,267 | about 1,700-2,600 | about 49-75% |
+| France | 814 | about 1,200-1,700 | about 48-68% |
+| Italy | 483 | about 520-700 | about 69-93% |
+
+Italy is nearly saturated; the UK and France are not. A further round with fetched frames (collector-society trade lists, fair exhibitor lists, portals and platform client lists for the UK; antique villages, specialist directories for France; regional associations for Italy) was started on 2026-11-29; its result is not part of the figures above.
+
+### Still open for the owner
+- **Third Reich militaria:** several UK shops sell original WWII German militaria (antiquitiesofthereich.com, wehrmachtmilitaria.co.uk, ww2-militaria.co.uk, ww2germandaggers.com, hannahsreich.co.uk, hugosreich.com; epsom1944.com is also mostly German pieces). They sell original period items and are legal historical militaria, so they were onboarded under the "firearms and militaria are fine" ruling, but whether this content fits the product's content policy is the owner's call; the sources can be removed with the guarded flow if not.
+- Borderline keeps stay (decided), for example dking.co.uk (51.8% pre-1970 of 853 books), charliebordewich.com (48.5% strict, about 53% with named period makers), jamandpop.co.uk (45% strict, about 51%), originalhomewares.com (52.6%), circamobilier.com (51%, newest item 17 months), antonioantiques.it (48% strict, 54%), holdfast.london (54%), chemin-des-philosophes.fr (57% or 51% counting each series once), martyndowner.com (two itemised items, price on request), re-bis.org (association with a SIRET selling fixed-price rare books: treated as a dealer).
+- Deferred second storefronts not onboarded: fourthreichmilitaria.com (5 items, only a shared mobile number links it to Special Badge Services), militaria-1418-3945.com (members-only login catalogue of the live Malvaux operator).
+- **Ingestion observation:** since the previous verification, ingestion (`WEB_CRAWL`) was configured at 2026-11-29 09:00 UTC on 707 French listing sources; this campaign never enables ingestion (all its sources are created with an empty list), so someone else did it. The campaign's removal guard (live ingestion must match the ledger) will refuse to remove those sources until that is cleared.
+- Deferred pools: UK 827, France 397, Italy 139, mostly unreachable hosts (bot walls are not bypassed; re-checks from 2027-01-11).
+- Nothing is committed by this campaign.
