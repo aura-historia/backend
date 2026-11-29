@@ -291,7 +291,7 @@ async fn probe_image_dimensions(url: &Url) -> ImageValidation {
         if !response.status().is_redirection() {
             break response;
         }
-        let next_url = match redirect_target(&current_url, &response) {
+        let next_url = match redirect_target(&current_url, response.status(), response.headers()) {
             Ok(url) => url,
             Err(error) => {
                 tracing::debug!("Image dimension probe rejected redirect");
@@ -362,7 +362,7 @@ fn image_validation_for_target_error(error: PublicTargetError) -> ImageValidatio
         | PublicTargetError::ResolutionTimeout
         | PublicTargetError::Resolution
         | PublicTargetError::UnsafeResolution
-        | PublicTargetError::InvalidRedirect => ImageValidation::Invalid,
+        | PublicTargetError::InvalidRedirect(_) => ImageValidation::Invalid,
     }
 }
 
