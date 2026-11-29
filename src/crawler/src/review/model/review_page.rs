@@ -20,4 +20,11 @@ impl CrawlerReviewPage {
     pub fn is_marked_not_product(&self) -> bool {
         self.not_product_reason.is_some()
     }
+
+    /// Whether the page opened its review, as a seed, primary or triggering page, so that
+    /// rejecting the review gives a verdict on it; reviewer-added and waiting pages only test the
+    /// candidate.
+    pub fn is_opening_page(&self) -> bool {
+        !super::ROLES_NO_REJECTION_JUDGES.contains(&self.role.as_str())
+    }
 }

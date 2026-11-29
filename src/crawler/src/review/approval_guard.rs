@@ -136,6 +136,10 @@ pub enum FailedApprovalCheck {
         dropped_total: usize,
         urls: Vec<String>,
     },
+    /// The crawler holds the review for the non-product page loop, no narrowing of the URL
+    /// pattern is under way, and approval would rule every page that opened the review no product
+    /// page: one more round of the loop, which the next such page would repeat.
+    NonProductLoopUnresolved,
 }
 
 /// The states of a `NO_SOLD_PAGE_TESTED` refusal, each as `'state' → CODE`, `→ CODE mentioned` or
@@ -340,9 +344,14 @@ impl fmt::Display for FailedApprovalCheck {
                 "the decision no longer takes {dropped_total} product URL(s) whose listings were captured ({}): approval would classify them as no product URLs and stop scraping their listings; take them again, for an exclusion one that matches only the non-product URLs",
                 urls.join(", ")
             ),
+            Self::NonProductLoopUnresolved => formatter.write_str(NON_PRODUCT_LOOP_UNRESOLVED),
         }
     }
 }
+
+/// Why an agent may not close a review the non-product page loop holds by ruling its opening
+/// pages no product pages, and what ends the loop instead.
+pub(crate) const NON_PRODUCT_LOOP_UNRESOLVED: &str = "the crawler holds this review for the non-product page loop and no narrowing of the URL pattern is under way, so ruling the pages that opened it no product pages would only close one more round of the loop: when those pages share a URL shape no product has, propose an exclusion for it with propose_url_pattern_exclusion and then finish this review; otherwise label the source with label_source, naming what the pages show";
 
 /// What the review is now, against which a stored live matrix is current or outdated.
 pub(crate) struct CurrentReview<'a> {

@@ -9,4 +9,12 @@ No human takes this review over. NEEDS_HUMAN is not open to you in this round: e
 - The shop shows no product pages at all, which a NO_PATTERN candidate would mean: NOT_AN_ESHOP when the site offers no items for sale, URL_PATTERN_APPROACH_NOT_APPLICABLE otherwise. Never stage NO_PATTERN: no agent may approve it.
 - Anything else you cannot resolve: AGENTS_UNRESOLVED, with your position and the reviewer's last one in the note.
 
+When the trail opens with the crawler's SYSTEM HANDED_TO_HUMAN event of reason NON_PRODUCT_PAGE_LOOP, the ListingSource's latest reviews already ruled their pages no product pages, and this review's pages are likely the next of the same kind. Until a narrowing of the URL pattern is under way, the console refuses every rejection of this review and an approval that rules each page that opened it no product page (NON_PRODUCT_LOOP_UNRESOLVED), since either would only close one more round of the loop. So:
+
+- A page that opened the review shows a product after all: stage a candidate that extracts it, as on any review.
+- The pages are non-product pages of a URL shape no product has: mark them, call propose_url_pattern_exclusion for that shape, then finish the review as usual.
+- The pages share the shape of the shop's product URLs, such as deleted products that answer an empty page or placeholder pages without a product, so no exclusion separates them: label the ListingSource. Use BOT_PROTECTION, LOGIN_REQUIRED or JAVASCRIPT_RENDERED when the pages show that obstacle, AGENTS_UNRESOLVED otherwise, and name in the note the pages and what they show.
+
+Never mark the pages and report STAGED or NOTHING_TO_STAGE without one of these: the runner then parks the ListingSource as unresolved without running the reviewer.
+
 If the current candidate already holds, say why in summary and report NOTHING_TO_STAGE: the final-round reviewer judges it once more. The labels other than NOT_AN_ESHOP expire and the agents try the shop again later, so a park is never final.

@@ -119,21 +119,37 @@ async fn schema_review(
     repository: &CrawlerReviewRepository,
     listing_source_id: &ListingSourceId,
 ) -> CrawlerReviewId {
-    let page = |path: &str| SchemaReviewPageInput {
+    let review_id =
+        manual_schema_review(repository, listing_source_id, &[GALLERY[0], CAPTURED[0]]).await;
+    mark_gallery_page(repository, review_id).await;
+    review_id
+}
+
+/// A pending manual schema review of the shop opened by its pages at `paths`.
+async fn manual_schema_review(
+    repository: &CrawlerReviewRepository,
+    listing_source_id: &ListingSourceId,
+    paths: &[&str],
+) -> CrawlerReviewId {
+    let page = |path: &&str| SchemaReviewPageInput {
         url: shop_url(path),
         role: PAGE_ROLE_TRIGGERING_GENERATION_PAGE.to_owned(),
         raw_html: "<html><body><h1>Gallery</h1></body></html>".to_owned(),
     };
-    let review_id = repository
+    repository
         .create_schema_review(
             listing_source_id,
             "manual_schema_required",
             &[schema()],
-            vec![page(GALLERY[0]), page(CAPTURED[0])],
+            paths.iter().map(page).collect(),
             serde_json::json!({}),
         )
         .await
-        .unwrap();
+        .unwrap()
+}
+
+/// Marks the review's first gallery page as no product page, as the author agent does.
+async fn mark_gallery_page(repository: &CrawlerReviewRepository, review_id: CrawlerReviewId) {
     let gallery = repository
         .get_review(review_id)
         .await
@@ -151,7 +167,6 @@ async fn schema_review(
         )
         .await
         .unwrap();
-    review_id
 }
 
 fn proposal(exclude: &str) -> UrlPatternExclusionProposal {
@@ -517,4 +532,69 @@ async fn should_refuse_an_exclusion_that_compiles_only_inside_the_live_one() {
         ),
         "{unbalanced:?}"
     );
+}
+
+/// A review the crawler holds for the non-product page loop gets one final round, which cannot
+/// close it by ruling its pages no product pages once more: the console refuses the agents'
+/// rejection and an approval with every opening page marked until a narrowing of the URL pattern
+/// is under way, and admits them once the author proposed one.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_refuse_closing_a_loop_review_on_its_pages_until_a_narrowing_is_under_way() {
+    let pool = get_postgres_client().await;
+    let repository = repository(&pool);
+    let listing_source_id = shop(&pool).await;
+    for path in ["/en/products/gallery-vases", "/en/products/gallery-clocks"] {
+        let closed = manual_schema_review(&repository, &listing_source_id, &[path]).await;
+        repository
+            .reject_review(closed, ReviewActor::Human, Some("a gallery page"), None)
+            .await
+            .unwrap();
+    }
+    let held = manual_schema_review(&repository, &listing_source_id, &[GALLERY[0]]).await;
+    repository
+        .start_final_round(held, ReviewActor::AgentAuthor)
+        .await
+        .expect("the loop hold is due for its final round");
+    mark_gallery_page(&repository, held).await;
+    let reject = || {
+        repository.reject_review(
+            held,
+            ReviewActor::AgentReviewer,
+            Some("the gallery page is no product page"),
+            None,
+        )
+    };
+
+    assert!(matches!(
+        reject().await,
+        Err(ReviewRepositoryError::NonProductLoopUnresolved(review_id)) if review_id == held
+    ));
+    assert!(
+        repository
+            .approval_failures(held)
+            .await
+            .unwrap()
+            .contains(&FailedApprovalCheck::NonProductLoopUnresolved)
+    );
+    match reviewer_approves(&repository, held).await {
+        Err(ReviewRepositoryError::AgentApprovalRefused { failed_checks, .. }) => assert!(
+            failed_checks.contains(&FailedApprovalCheck::NonProductLoopUnresolved),
+            "{failed_checks:?}"
+        ),
+        other => panic!("the approval is refused, got {other:?}"),
+    }
+
+    repository
+        .propose_url_pattern_exclusion(held, ReviewActor::AgentAuthor, &proposal("/products/"))
+        .await
+        .unwrap();
+
+    assert!(
+        !repository
+            .approval_failures(held)
+            .await
+            .unwrap()
+            .contains(&FailedApprovalCheck::NonProductLoopUnresolved)
+    );
+    reject().await.expect("a narrowing is under way");
 }

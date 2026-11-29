@@ -365,6 +365,8 @@ pub enum ReviewRepositoryError {
         review_id: CrawlerReviewId,
         failed_checks: Vec<FailedApprovalCheck>,
     },
+    #[error("review {0}: {msg}", msg = crate::review::approval_guard::NON_PRODUCT_LOOP_UNRESOLVED)]
+    NonProductLoopUnresolved(CrawlerReviewId),
     #[error(
         "review {review_id} waits for a human: {}; leave it until a human changes or judges it",
         human_required_cause(*agent_rounds, *handed_to_human, *max_repair_rounds)
@@ -1627,7 +1629,7 @@ async fn persist_approved_schema_edit(
 
 /// Commits the transaction that opened the pending `manual_schema_required` review `review_id`,
 /// handing the review to a human in it when `listing_source_id`'s latest such reviews show the
-/// [non-product page loop](non_product_loop), so no agent ever works it.
+/// [non-product page loop](non_product_loop), so only the agents' final round works it.
 async fn commit_holding_a_non_product_loop(
     mut transaction: sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,

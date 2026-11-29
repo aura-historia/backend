@@ -7,6 +7,7 @@
 //! without them.
 
 use super::classifier_rejection::{admit_classification_actor, admit_classifier_rejection};
+use super::non_product_loop::UnresolvedNonProductLoop;
 use super::not_product_pages::retire_marked_pages;
 use super::rearm::rearm_pages_for_new_configuration;
 use super::rejected_pages::RejectedPages;
@@ -340,6 +341,7 @@ impl CrawlerReviewRepository {
             .await?;
         }
         if actor.is_agent() {
+            refuse_rejection_in_unresolved_loop(&mut transaction, review_id).await?;
             check_agent_decision_rate(
                 &mut transaction,
                 self.agent_decisions.limits().max_decisions_per_hour,
@@ -479,6 +481,20 @@ fn admit_rejection(actor: ReviewActor, notes: Option<&str>) -> Result<(), Review
     Ok(())
 }
 
+/// Refuses an agent's rejection of a review held for an
+/// [unresolved non-product page loop](UnresolvedNonProductLoop): a rejection rules every page that
+/// opened the review no product page, one more round of the loop. The caller holds the review's
+/// row lock.
+async fn refuse_rejection_in_unresolved_loop(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    review_id: CrawlerReviewId,
+) -> Result<(), ReviewRepositoryError> {
+    match UnresolvedNonProductLoop::of_review(&mut **transaction, review_id).await? {
+        Some(_) => Err(ReviewRepositoryError::NonProductLoopUnresolved(review_id)),
+        None => Ok(()),
+    }
+}
+
 /// Refuses an agent's approval of a review whose candidate or pages the same agent changed: no
 /// agent approves its own work. Every event of a pending review records a candidate version up to
 /// the one being approved, so each change it records is part of what the approval makes live. The
@@ -581,7 +597,8 @@ fn agent_decision_wait(seconds_left: &[f64], limit: NonZeroU32) -> Option<Durati
 
 /// The checks of the [approval guard](crate::review::approval_guard) a review agent's approval of
 /// the product-schema review `review_id` fails, against `going_live`, what approval would make
-/// live now, and the review's current `pages`.
+/// live now, and the review's current `pages`, and the refusal of an approval that would only
+/// close one more round of an [unresolved non-product page loop](UnresolvedNonProductLoop).
 async fn guarded_product_schema_checks(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
@@ -593,6 +610,8 @@ async fn guarded_product_schema_checks(
 ) -> Result<Vec<FailedApprovalCheck>, ReviewRepositoryError> {
     let configuration_sha256 = going_live.fingerprint()?;
     let no_sold_page_recorded = has_no_sold_page_record(&mut **transaction, review_id).await?;
+    let unresolved_loop =
+        UnresolvedNonProductLoop::of_review(&mut **transaction, review_id).await?;
     Ok(product_schema_approval_checks(
         matrix,
         &CurrentReview {
@@ -603,7 +622,10 @@ async fn guarded_product_schema_checks(
         },
         OffsetDateTime::now_utc(),
         max_matrix_age,
-    ))
+    )
+    .into_iter()
+    .chain(unresolved_loop.and_then(|unresolved| unresolved.approval_check(pages)))
+    .collect())
 }
 
 fn refuse_failed_checks(
