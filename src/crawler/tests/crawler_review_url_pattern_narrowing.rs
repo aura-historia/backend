@@ -446,3 +446,75 @@ async fn should_refuse_a_crawl_batch_classified_under_the_pattern_the_narrowing_
         }
     }
 }
+
+/// On a shop with more stored URLs than a sample holds, the narrowing review's sample still holds
+/// the URLs the exclusion drops, so the reviewer judges them.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_sample_the_urls_the_exclusion_drops_on_a_large_shop() {
+    let pool = get_postgres_client().await;
+    let repository = repository(&pool);
+    let listing_source_id = shop(&pool).await;
+    sqlx::query(
+        "INSERT INTO listing_source_urls (listing_source_id, url, url_class, raw_source_record_key) \
+         SELECT $1, 'https://' || $2 || '/en/info/page-' || n, 'other', \
+                'https://' || $2 || '/en/info/page-' || n \
+         FROM generate_series(1, 5000) AS n",
+    )
+    .bind(listing_source_id.as_uuid())
+    .bind(SHOP)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let review_id = schema_review(&repository, &listing_source_id).await;
+
+    let proposed = repository
+        .propose_url_pattern_exclusion(review_id, ReviewActor::AgentAuthor, &proposal("/products/"))
+        .await
+        .unwrap();
+
+    let sample: Vec<String> = repository
+        .get_review(proposed.url_pattern_review_id)
+        .await
+        .unwrap()
+        .urls
+        .into_iter()
+        .map(|url| url.url)
+        .collect();
+    assert_eq!(sample.len(), 1_000);
+    for path in GALLERY {
+        assert!(sample.contains(&shop_url(path)), "{path} is not sampled");
+    }
+}
+
+/// The proposed exclusion compiles and is checked on its own before it joins the live one, so an
+/// unbalanced group cannot rewrite the live exclusion's alternation.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_refuse_an_exclusion_that_compiles_only_inside_the_live_one() {
+    let pool = get_postgres_client().await;
+    let repository = repository(&pool);
+    let listing_source_id = shop(&pool).await;
+    sqlx::query(
+        "UPDATE listing_sources SET url_pattern_exclude = 'gift-card' WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let review_id = schema_review(&repository, &listing_source_id).await;
+
+    let unbalanced = repository
+        .propose_url_pattern_exclusion(
+            review_id,
+            ReviewActor::AgentAuthor,
+            &proposal("/products/)|(?:.*"),
+        )
+        .await;
+
+    assert!(
+        matches!(
+            unbalanced,
+            Err(ReviewRepositoryError::InvalidUrlPatternExclusion(_))
+        ),
+        "{unbalanced:?}"
+    );
+}

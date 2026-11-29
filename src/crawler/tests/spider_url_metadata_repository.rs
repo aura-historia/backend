@@ -1382,6 +1382,25 @@ async fn should_refuse_a_batch_classified_under_a_pattern_an_approval_replaced_m
                 .await
         })
     };
+    // The batch must wait for the approval's row lock, not merely run after its commit.
+    let mut waiting = false;
+    for _ in 0..200 {
+        waiting = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity \
+             WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if waiting {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(
+        waiting,
+        "the batch did not wait for the approval's row lock"
+    );
     approval.commit().await.unwrap();
     let refused = batch.await.unwrap();
 

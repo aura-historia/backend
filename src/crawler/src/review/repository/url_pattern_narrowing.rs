@@ -9,8 +9,8 @@
 use super::human_edit::stored_url_sample;
 use super::repair_rounds::{human_required, rounds_under_lock};
 use super::review_log::{ReviewLogEntry, log_committed_review};
-use super::url_pattern_sample::{candidate_product_count, insert_sample_urls};
-use super::verdicts::{captured_product_urls, read_live_url_pattern};
+use super::url_pattern_sample::{MAX_SAMPLE_URLS, candidate_product_count, insert_sample_urls};
+use super::verdicts::{captured_product_urls, lock_live_url_pattern};
 use super::{
     CrawlerReviewRepository, ReviewPlacement, ReviewRepositoryError, fetch_review_pages,
     listing_source_id_from_uuid, place_url_pattern_review,
@@ -30,6 +30,7 @@ use listing_source_core::ListingSourceId;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
+use std::collections::HashSet;
 
 /// The reason of a URL-pattern review that narrows the live pattern by an exclusion proposed on a
 /// product-schema review.
@@ -88,11 +89,9 @@ impl CrawlerReviewRepository {
         let listing_source_id = self
             .lock_review_for_narrowing(&mut transaction, review_id, actor)
             .await?;
-        let live = read_live_url_pattern(&mut *transaction, &listing_source_id)
-            .await?
-            .ok_or(ReviewRepositoryError::ListingSourceNotFound(
-                listing_source_id,
-            ))?;
+        // Locked as an approval locks it, so no decision stored meanwhile is narrowed from a stale
+        // read and reverted by this review's approval.
+        let live = lock_live_url_pattern(&mut transaction, &listing_source_id).await?;
         let live_pattern = live
             .live_pattern()?
             .filter(|_| live.url_pattern_state == UrlPatternState::Matched.as_str())
@@ -198,7 +197,13 @@ impl CrawlerReviewRepository {
         narrowed: &ProductUrlPattern,
         proposal: serde_json::Value,
     ) -> Result<CrawlerReviewId, ReviewRepositoryError> {
-        let sample = stored_url_sample(&mut **transaction, listing_source_id).await?;
+        let sample = narrowing_sample(
+            transaction,
+            listing_source_id,
+            narrowed,
+            self.url_classifier,
+        )
+        .await?;
         let sample_urls: Vec<String> = sample.iter().map(|(url, _)| url.clone()).collect();
         let validation_summary = json!({
             "sample_count": sample.len(),
@@ -232,6 +237,40 @@ impl CrawlerReviewRepository {
     }
 }
 
+/// The most URLs the narrowed pattern drops that a narrowing review's sample opens with.
+const MAX_DROPPED_SAMPLE_URLS: usize = 200;
+
+/// The sample of a narrowing review: first up to [`MAX_DROPPED_SAMPLE_URLS`] of the
+/// ListingSource's active product URLs that `narrowed` no longer takes, in the order of a hash of
+/// the URL, so the reviewer judges what the exclusion drops on a shop of any size; then its other
+/// stored URLs as any URL-pattern review samples them, up to [`MAX_SAMPLE_URLS`] in all.
+async fn narrowing_sample(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    listing_source_id: &ListingSourceId,
+    narrowed: &ProductUrlPattern,
+    url_classifier: UrlClassifier,
+) -> Result<Vec<(String, String)>, ReviewRepositoryError> {
+    let products: Vec<(String, String)> = sqlx::query_as(
+        "SELECT url, url_class FROM listing_source_urls \
+         WHERE listing_source_id = $1 AND url_class = 'product' \
+           AND crawler_disposition = 'ACTIVE' \
+         ORDER BY md5(url), url",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_all(&mut **transaction)
+    .await?;
+    let mut sample: Vec<(String, String)> = products
+        .into_iter()
+        .filter(|(url, _)| url_classifier.classify(url, Some(narrowed)) != UrlClass::ProductListing)
+        .take(MAX_DROPPED_SAMPLE_URLS)
+        .collect();
+    let dropped: HashSet<String> = sample.iter().map(|(url, _)| url.clone()).collect();
+    let rest = stored_url_sample(&mut **transaction, listing_source_id).await?;
+    sample.extend(rest.into_iter().filter(|(url, _)| !dropped.contains(url)));
+    sample.truncate(MAX_SAMPLE_URLS as usize);
+    Ok(sample)
+}
+
 /// The live `pattern` with `exclude` added to its exclusion, as the decision a narrowing review
 /// holds and the pattern it compiles to. The live exclusion stays: either takes a URL. An
 /// exclusion that does not compile is refused.
@@ -239,6 +278,11 @@ fn narrowed_decision(
     pattern: &ProductUrlPattern,
     exclude: &str,
 ) -> Result<(UrlPatternDecision, ProductUrlPattern), ReviewRepositoryError> {
+    // On its own first, so the live exclusion's group cannot balance it or hide a scheme or host.
+    pattern
+        .clone()
+        .with_exclude(Some(exclude))
+        .map_err(|error| ReviewRepositoryError::InvalidUrlPatternExclusion(error.to_string()))?;
     let exclude = match pattern.exclude_source() {
         Some(live) => format!("(?:{live})|(?:{exclude})"),
         None => exclude.to_owned(),
