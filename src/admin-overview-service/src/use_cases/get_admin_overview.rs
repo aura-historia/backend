@@ -1,11 +1,11 @@
 use crate::{
-    admin_authorization::{AdminAuthorizationError, authorize_admin},
-    ports::{AdminOverviewReadError, AdminOverviewReader, AdminOverviewReaderFactory},
+    admin_authorization::begin_admin_overview_read,
+    ports::{AdminOverviewReader, AdminOverviewReaderFactory},
+    query_error::AdminOverviewQueryError,
 };
 use application::{
-    error::BoxError,
-    operation_context::{CredentialAuthorizationError, CredentialCapability, OperationContext},
-    transaction::{Transaction, TransactionError, UnitOfWork},
+    operation_context::OperationContext,
+    transaction::{Transaction, UnitOfWork},
 };
 use user_service::ports::UserAdminReaderFactory;
 
@@ -110,60 +110,12 @@ pub struct AdminOverviewActiveListingAvailabilityCounts {
     pub sold_out: u64,
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum GetAdminOverviewError {
-    #[error("authenticated actor required")]
-    AuthenticatedActorRequired,
-    #[error("operation not permitted")]
-    Forbidden,
-    #[error("temporary admin authorization failure")]
-    AdminAuthorizationTemporarilyUnavailable {
-        #[source]
-        source: BoxError,
-    },
-    #[error("invalid admin authorization read model")]
-    AdminAuthorizationInvalidReadModel {
-        #[source]
-        source: BoxError,
-    },
-    #[error("internal admin authorization failure")]
-    AdminAuthorizationInternal {
-        #[source]
-        source: BoxError,
-    },
-    #[error("temporary admin overview reader failure")]
-    ReaderTemporarilyUnavailable {
-        #[source]
-        source: BoxError,
-    },
-    #[error("invalid admin overview reader model")]
-    ReaderInvalidReadModel {
-        #[source]
-        source: BoxError,
-    },
-    #[error("internal admin overview reader failure")]
-    ReaderInternal {
-        #[source]
-        source: BoxError,
-    },
-    #[error("failed to begin admin overview transaction")]
-    BeginTransaction {
-        #[source]
-        source: TransactionError,
-    },
-    #[error("failed to commit admin overview transaction")]
-    CommitTransaction {
-        #[source]
-        source: TransactionError,
-    },
-}
-
 #[async_trait::async_trait]
 pub trait GetAdminOverviewUseCase: Send + Sync {
     async fn execute(
         &self,
         context: &OperationContext,
-    ) -> Result<AdminOverview, GetAdminOverviewError>;
+    ) -> Result<AdminOverview, AdminOverviewQueryError>;
 }
 
 pub struct GetAdminOverviewHandler<U, R, A> {
@@ -202,135 +154,34 @@ where
     async fn execute(
         &self,
         context: &OperationContext,
-    ) -> Result<AdminOverview, GetAdminOverviewError> {
-        context
-            .principal
-            .require_credential_capability(CredentialCapability::AdminOverviewRead)
-            .map_err(|error| match error {
-                CredentialAuthorizationError::AuthenticationRequired(_) => {
-                    GetAdminOverviewError::AuthenticatedActorRequired
-                }
-                CredentialAuthorizationError::InsufficientCapability { .. } => {
-                    GetAdminOverviewError::Forbidden
-                }
-            })?;
-        if let Some(actor_id) = context.principal.actor_id() {
-            tracing::Span::current().record("actor_id", tracing::field::display(actor_id));
-        }
-
-        let mut tx = self
-            .unit_of_work
-            .begin()
-            .await
-            .map_err(|source| GetAdminOverviewError::BeginTransaction { source })?;
-        authorize_admin(context, &mut tx, &self.admins).await?;
+    ) -> Result<AdminOverview, AdminOverviewQueryError> {
+        let mut tx = begin_admin_overview_read(context, &self.unit_of_work, &self.admins).await?;
         let overview = self.reader.in_transaction(&mut tx).read_overview().await?;
-
         tx.commit()
             .await
-            .map_err(|source| GetAdminOverviewError::CommitTransaction { source })?;
+            .map_err(|source| AdminOverviewQueryError::CommitTransaction { source })?;
 
         Ok(overview)
-    }
-}
-
-impl From<AdminAuthorizationError> for GetAdminOverviewError {
-    fn from(value: AdminAuthorizationError) -> Self {
-        match value {
-            AdminAuthorizationError::AuthenticatedActorRequired => Self::AuthenticatedActorRequired,
-            AdminAuthorizationError::Forbidden => Self::Forbidden,
-            AdminAuthorizationError::TemporarilyUnavailable { source } => {
-                Self::AdminAuthorizationTemporarilyUnavailable { source }
-            }
-            AdminAuthorizationError::InvalidReadModel { source } => {
-                Self::AdminAuthorizationInvalidReadModel { source }
-            }
-            AdminAuthorizationError::Internal { source } => {
-                Self::AdminAuthorizationInternal { source }
-            }
-        }
-    }
-}
-
-impl From<AdminOverviewReadError> for GetAdminOverviewError {
-    fn from(value: AdminOverviewReadError) -> Self {
-        match value {
-            AdminOverviewReadError::TemporarilyUnavailable { source } => {
-                Self::ReaderTemporarilyUnavailable { source }
-            }
-            AdminOverviewReadError::InvalidReadModel { source } => {
-                Self::ReaderInvalidReadModel { source }
-            }
-            AdminOverviewReadError::Internal { source } => Self::ReaderInternal { source },
-        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        ports::AdminOverviewReadError,
+        test_support::{
+            FakeAdminReaderFactory, FakeTransaction, FakeUnitOfWork, SharedState, State,
+            admin_actor, context, lock,
+        },
+    };
     use application::{
         error::static_error,
-        operation_context::{CorrelationId, Principal, RequestId},
+        operation_context::{CredentialCapability, Principal},
     };
-    use std::sync::{Arc, Mutex, MutexGuard};
+    use std::sync::{Arc, Mutex};
     use user_core::{role::UserRole, user_id::UserId};
-    use user_service::ports::{
-        UserAdminActorView, UserAdminReadError, UserAdminReader, UserAdminReaderFactory,
-    };
-
-    #[derive(Default)]
-    struct State {
-        begins: usize,
-        commits: usize,
-        admin_bindings: usize,
-        admin_reads: usize,
-        overview_bindings: usize,
-        overview_reads: usize,
-    }
-
-    #[derive(Clone)]
-    struct FakeUnitOfWork {
-        state: Arc<Mutex<State>>,
-        begin_fails: bool,
-        commit_fails: bool,
-    }
-
-    struct FakeTransaction {
-        state: Arc<Mutex<State>>,
-        commit_fails: bool,
-    }
-
-    #[async_trait::async_trait]
-    impl Transaction for FakeTransaction {
-        async fn commit(self) -> Result<(), TransactionError> {
-            if self.commit_fails {
-                return Err(TransactionError::CommitFailed(
-                    application::error::static_error("test transaction failure"),
-                ));
-            }
-            lock(&self.state).commits += 1;
-            Ok(())
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl UnitOfWork for FakeUnitOfWork {
-        type Tx = FakeTransaction;
-
-        async fn begin(&self) -> Result<Self::Tx, TransactionError> {
-            if self.begin_fails {
-                return Err(TransactionError::BeginFailed(
-                    application::error::static_error("test transaction failure"),
-                ));
-            }
-            lock(&self.state).begins += 1;
-            Ok(FakeTransaction {
-                state: Arc::clone(&self.state),
-                commit_fails: self.commit_fails,
-            })
-        }
-    }
+    use user_service::ports::UserAdminActorView;
 
     #[derive(Clone, Copy)]
     enum ReaderFailure {
@@ -339,13 +190,13 @@ mod tests {
 
     #[derive(Clone)]
     struct FakeOverviewReaderFactory {
-        state: Arc<Mutex<State>>,
+        state: SharedState,
         overview: AdminOverview,
         failure: Option<ReaderFailure>,
     }
 
     struct FakeOverviewReader {
-        state: Arc<Mutex<State>>,
+        state: SharedState,
         overview: AdminOverview,
         failure: Option<ReaderFailure>,
     }
@@ -355,7 +206,7 @@ mod tests {
             &'tx self,
             _tx: &'tx mut FakeTransaction,
         ) -> impl AdminOverviewReader + 'tx {
-            lock(&self.state).overview_bindings += 1;
+            lock(&self.state).reader_bindings += 1;
             FakeOverviewReader {
                 state: Arc::clone(&self.state),
                 overview: self.overview.clone(),
@@ -367,7 +218,7 @@ mod tests {
     #[async_trait::async_trait]
     impl AdminOverviewReader for FakeOverviewReader {
         async fn read_overview(&mut self) -> Result<AdminOverview, AdminOverviewReadError> {
-            lock(&self.state).overview_reads += 1;
+            lock(&self.state).reads += 1;
             match self.failure {
                 Some(ReaderFailure::TemporarilyUnavailable) => {
                     Err(AdminOverviewReadError::TemporarilyUnavailable {
@@ -379,76 +230,15 @@ mod tests {
         }
     }
 
-    #[derive(Clone)]
-    struct FakeAdminReaderFactory {
-        state: Arc<Mutex<State>>,
-        actor: Option<UserAdminActorView>,
-    }
-
-    struct FakeAdminReader {
-        state: Arc<Mutex<State>>,
-        actor: Option<UserAdminActorView>,
-    }
-
-    impl UserAdminReaderFactory<FakeTransaction> for FakeAdminReaderFactory {
-        fn in_transaction<'tx>(
-            &'tx self,
-            _tx: &'tx mut FakeTransaction,
-        ) -> impl UserAdminReader + 'tx {
-            lock(&self.state).admin_bindings += 1;
-            FakeAdminReader {
-                state: Arc::clone(&self.state),
-                actor: self.actor.clone(),
-            }
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl UserAdminReader for FakeAdminReader {
-        async fn find_admin_actor(
-            &mut self,
-            _user_id: UserId,
-        ) -> Result<Option<UserAdminActorView>, UserAdminReadError> {
-            lock(&self.state).admin_reads += 1;
-            Ok(self.actor.clone())
-        }
-    }
-
-    fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
-        match value.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        }
-    }
-
-    fn context(principal: Principal) -> OperationContext {
-        OperationContext {
-            principal,
-            request_id: RequestId::new("request"),
-            correlation_id: CorrelationId::new("correlation"),
-        }
-    }
-
-    fn admin_actor() -> UserAdminActorView {
-        UserAdminActorView {
-            user_id: UserId::new(),
-            role: UserRole::Admin,
-        }
-    }
-
     fn handler(
-        state: Arc<Mutex<State>>,
+        state: SharedState,
         overview: AdminOverview,
         actor: Option<UserAdminActorView>,
         reader_failure: Option<ReaderFailure>,
     ) -> GetAdminOverviewHandler<FakeUnitOfWork, FakeOverviewReaderFactory, FakeAdminReaderFactory>
     {
         GetAdminOverviewHandler::new(
-            FakeUnitOfWork {
-                state: Arc::clone(&state),
-                begin_fails: false,
-                commit_fails: false,
-            },
+            FakeUnitOfWork::new(&state),
             FakeOverviewReaderFactory {
                 state: Arc::clone(&state),
                 overview,
@@ -487,8 +277,8 @@ mod tests {
         assert_eq!(1, state.begins);
         assert_eq!(1, state.admin_bindings);
         assert_eq!(1, state.admin_reads);
-        assert_eq!(1, state.overview_bindings);
-        assert_eq!(1, state.overview_reads);
+        assert_eq!(1, state.reader_bindings);
+        assert_eq!(1, state.reads);
         assert_eq!(1, state.commits);
     }
 
@@ -499,11 +289,11 @@ mod tests {
             .execute(&context(Principal::User(UserId::new())))
             .await;
 
-        assert!(matches!(result, Err(GetAdminOverviewError::Forbidden)));
+        assert!(matches!(result, Err(AdminOverviewQueryError::Forbidden)));
         let state = lock(&state);
         assert_eq!(1, state.begins);
         assert_eq!(1, state.admin_reads);
-        assert_eq!(0, state.overview_reads);
+        assert_eq!(0, state.reads);
         assert_eq!(0, state.commits);
     }
 
@@ -516,9 +306,9 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(GetAdminOverviewError::AuthenticatedActorRequired)
+            Err(AdminOverviewQueryError::AuthenticatedActorRequired)
         ));
-        assert_eq!(0, lock(&state).overview_reads);
+        assert_eq!(0, lock(&state).reads);
     }
 
     #[tokio::test]
@@ -535,7 +325,7 @@ mod tests {
         assert_eq!(AdminOverview::default(), overview);
         let state = lock(&state);
         assert_eq!(0, state.admin_reads);
-        assert_eq!(1, state.overview_reads);
+        assert_eq!(1, state.reads);
         assert_eq!(1, state.commits);
     }
 
@@ -553,7 +343,7 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(GetAdminOverviewError::ReaderTemporarilyUnavailable { .. })
+            Err(AdminOverviewQueryError::ReaderTemporarilyUnavailable { .. })
         ));
         assert_eq!(0, lock(&state).commits);
     }
@@ -593,12 +383,12 @@ mod tests {
             .await;
             assert_eq!(allowed, result.is_ok());
             if !allowed {
-                assert!(matches!(result, Err(GetAdminOverviewError::Forbidden)));
+                assert!(matches!(result, Err(AdminOverviewQueryError::Forbidden)));
             }
             let state = lock(&state);
             assert_eq!(usize::from(scoped), state.begins);
             assert_eq!(usize::from(scoped), state.admin_reads);
-            assert_eq!(usize::from(allowed), state.overview_reads);
+            assert_eq!(usize::from(allowed), state.reads);
         }
     }
 }

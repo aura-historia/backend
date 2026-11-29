@@ -1,5 +1,5 @@
 use crate::auth::AuthError;
-use admin_overview_service::GetAdminOverviewError;
+use admin_overview_service::AdminOverviewQueryError;
 use auction_service::use_cases::{
     commands::{create_auction::CreateAuctionError, update_auction::UpdateAuctionError},
     queries::get_auction::GetAuctionError,
@@ -552,28 +552,28 @@ impl From<AuthError> for ApiError {
     }
 }
 
-impl From<GetAdminOverviewError> for ApiError {
-    fn from(error: GetAdminOverviewError) -> Self {
+impl From<AdminOverviewQueryError> for ApiError {
+    fn from(error: AdminOverviewQueryError) -> Self {
         match error {
-            GetAdminOverviewError::AuthenticatedActorRequired => {
+            AdminOverviewQueryError::AuthenticatedActorRequired => {
                 ApiError::unauthorized(INVALID_CREDENTIALS)
                     .with_header_field("Authorization")
                     .with_detail("Bearer token is required.")
             }
-            GetAdminOverviewError::Forbidden => {
+            AdminOverviewQueryError::Forbidden => {
                 ApiError::forbidden(FORBIDDEN).with_detail("Operation is not permitted.")
             }
-            GetAdminOverviewError::AdminAuthorizationTemporarilyUnavailable { .. }
-            | GetAdminOverviewError::ReaderTemporarilyUnavailable { .. }
-            | GetAdminOverviewError::BeginTransaction { .. }
-            | GetAdminOverviewError::CommitTransaction { .. } => {
+            AdminOverviewQueryError::AdminAuthorizationTemporarilyUnavailable { .. }
+            | AdminOverviewQueryError::ReaderTemporarilyUnavailable { .. }
+            | AdminOverviewQueryError::BeginTransaction { .. }
+            | AdminOverviewQueryError::CommitTransaction { .. } => {
                 ApiError::service_unavailable(ADMIN_OVERVIEW_TEMPORARILY_UNAVAILABLE)
                     .with_detail("Admin overview is temporarily unavailable.")
             }
-            GetAdminOverviewError::AdminAuthorizationInvalidReadModel { .. }
-            | GetAdminOverviewError::AdminAuthorizationInternal { .. }
-            | GetAdminOverviewError::ReaderInvalidReadModel { .. }
-            | GetAdminOverviewError::ReaderInternal { .. } => {
+            AdminOverviewQueryError::AdminAuthorizationInvalidReadModel { .. }
+            | AdminOverviewQueryError::AdminAuthorizationInternal { .. }
+            | AdminOverviewQueryError::ReaderInvalidReadModel { .. }
+            | AdminOverviewQueryError::ReaderInternal { .. } => {
                 ApiError::internal_server_error(ADMIN_OVERVIEW_INTERNAL_ERROR)
                     .with_detail("Admin overview failed internally.")
             }

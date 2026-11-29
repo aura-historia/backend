@@ -364,16 +364,18 @@ read the unit's exit status and the command's JSON report. Periodic matching sto
 two hours; its [recovery checks](durable-worker-runbook.md#periodic-matching-recovery) inspect
 what a run completed. Before a new database serves traffic, run `ops fx-refresh` once, since
 listing reads need a persisted FX snapshot, and `ops backend-cleanup` once, for the public
-catalogue overview.
+catalogue overview and the admin ListingSource statistics.
 
-The [public catalogue overview](swagger.yaml) is a rebuildable single-row PostgreSQL
-calculation. The hourly cleanup recalculates it as its last step once the stored calculation is
-at least 5 h 45 min old by the database clock, so the full scan of live listings runs about
-every six hours under its own statement timeout. Reads never aggregate listings: a failed refresh
-keeps serving the previous calculation, fails the run and is retried on the next one while still
-due. A new database answers `503` until its first calculation. Refresh duration grows with the
-live catalogue; watch its logged duration against the statement timeout before the catalogue
-outgrows it, because a refresh that keeps timing out repeats its scan every hour.
+The [public catalogue overview](swagger.yaml) and the per-ListingSource statistics of the
+[admin ListingSource overview](swagger.yaml) are rebuildable PostgreSQL calculations. The hourly
+cleanup recalculates each in one of its last steps once its stored calculation is at least
+5 h 45 min old by the database clock, so each full scan of the listings runs about every six
+hours under its own statement timeout. Reads never aggregate listings: a failed refresh keeps
+serving the previous calculation, fails the run and is retried on the next one while still due.
+Until its first calculation, a new database answers `503` for the public overview and omits
+`listingStatistics` from the admin one. Refresh duration grows with the catalogue; watch each
+step's logged duration against its statement timeout before the catalogue outgrows it, because
+a refresh that keeps timing out repeats its scan every hour.
 
 ## Rebuilding OpenSearch
 

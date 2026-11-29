@@ -1,12 +1,21 @@
+mod listing_sources;
+mod product_listings;
+#[cfg(test)]
+mod test_support;
+
 use crate::{auth::protected_context, error::ApiError, state::AdminOverviewState};
-use admin_overview_service::use_cases::get_admin_overview::{
-    AdminOverview, AdminOverviewActiveListingAvailabilityCounts,
-    AdminOverviewContentNoticeStateCounts, AdminOverviewContentNotices,
-    AdminOverviewListingSourceMethodAssignmentCounts, AdminOverviewListingSources,
-    AdminOverviewPartnershipApplicationStateCounts, AdminOverviewPartnershipApplications,
-    AdminOverviewProductListingLifecycleCounts, AdminOverviewProductListings,
-    AdminOverviewUserRoleCounts, AdminOverviewUserTierCounts, AdminOverviewUsers,
+use admin_overview_service::{
+    AdminOverviewQueryError, ByListingSourceType,
+    use_cases::get_admin_overview::{
+        AdminOverview, AdminOverviewActiveListingAvailabilityCounts,
+        AdminOverviewContentNoticeStateCounts, AdminOverviewContentNotices,
+        AdminOverviewListingSourceMethodAssignmentCounts, AdminOverviewListingSources,
+        AdminOverviewPartnershipApplicationStateCounts, AdminOverviewPartnershipApplications,
+        AdminOverviewProductListingLifecycleCounts, AdminOverviewProductListings,
+        AdminOverviewUserRoleCounts, AdminOverviewUserTierCounts, AdminOverviewUsers,
+    },
 };
+use application::operation_context::OperationContext;
 use axum::{
     Json,
     extract::State,
@@ -15,7 +24,31 @@ use axum::{
 };
 use serde::Serialize;
 
+pub(crate) use listing_sources::get_admin_listing_source_overview;
+pub(crate) use product_listings::get_admin_product_listing_overview;
+
 const ADMIN_OVERVIEW_SCHEMA_VERSION: u8 = 1;
+
+/// One value per ListingSource type, as every admin overview breaks values down.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ListingSourceTypeData<T> {
+    dealer: T,
+    auction_house: T,
+    marketplace: T,
+    auction_platform: T,
+}
+
+impl<T, U: Into<T>> From<ByListingSourceType<U>> for ListingSourceTypeData<T> {
+    fn from(value: ByListingSourceType<U>) -> Self {
+        Self {
+            dealer: value.dealer.into(),
+            auction_house: value.auction_house.into(),
+            marketplace: value.marketplace.into(),
+            auction_platform: value.auction_platform.into(),
+        }
+    }
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -295,13 +328,28 @@ pub(crate) async fn get_admin_overview(
     State(state): State<AdminOverviewState>,
     headers: HeaderMap,
 ) -> Response {
-    let (context, _) = match protected_context(state.authenticator.as_ref(), &headers).await {
-        Ok(value) => value,
-        Err(response) => return no_store(*response),
+    let context = match authenticate(&state, &headers).await {
+        Ok(context) => context,
+        Err(response) => return *response,
     };
+    respond::<AdminOverviewData, _>(state.get_overview.execute(&context).await)
+}
 
-    match state.get_overview.execute(&context).await {
-        Ok(overview) => no_store(Json(AdminOverviewData::from(overview)).into_response()),
+/// The caller's operation context, or the no-store response that rejects its credentials.
+async fn authenticate(
+    state: &AdminOverviewState,
+    headers: &HeaderMap,
+) -> Result<OperationContext, Box<Response>> {
+    protected_context(state.authenticator.as_ref(), headers)
+        .await
+        .map(|(context, _)| context)
+        .map_err(|response| Box::new(no_store(*response)))
+}
+
+/// Every admin overview is private, uncached administrator data.
+fn respond<D: Serialize + From<T>, T>(result: Result<T, AdminOverviewQueryError>) -> Response {
+    match result {
+        Ok(overview) => no_store(Json(D::from(overview)).into_response()),
         Err(error) => no_store(ApiError::from(error).into_response()),
     }
 }
@@ -316,10 +364,9 @@ fn no_store(mut response: Response) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::{
-        AuthError, AuthMethod, RequestMetadata, TokenAuthenticator, TransportPrincipal,
+    use crate::admin_overview::test_support::{
+        FakeAuthenticator, Unused, router_with_authenticator,
     };
-    use admin_overview_service::GetAdminOverviewError;
     use application::{
         error::static_error,
         operation_context::{OperationContext, Principal},
@@ -329,15 +376,12 @@ mod tests {
         body::{Body, to_bytes},
         http::{Request, StatusCode},
     };
-    use std::{
-        collections::BTreeSet,
-        sync::{Arc, Mutex, MutexGuard},
-    };
+    use std::sync::{Arc, Mutex, MutexGuard};
     use tower::ServiceExt;
     use user_core::user_id::UserId;
 
     type Requests = Arc<Mutex<Vec<OperationContext>>>;
-    type Outcome = Arc<Mutex<Option<Result<AdminOverview, GetAdminOverviewError>>>>;
+    type Outcome = Arc<Mutex<Option<Result<AdminOverview, AdminOverviewQueryError>>>>;
 
     #[derive(Clone)]
     struct FakeGetAdminOverviewUseCase {
@@ -350,59 +394,33 @@ mod tests {
         async fn execute(
             &self,
             context: &OperationContext,
-        ) -> Result<AdminOverview, GetAdminOverviewError> {
+        ) -> Result<AdminOverview, AdminOverviewQueryError> {
             lock(&self.requests).push(context.clone());
             lock(&self.outcome).take().unwrap_or_else(|| {
-                Err(GetAdminOverviewError::ReaderInternal {
+                Err(AdminOverviewQueryError::ReaderInternal {
                     source: static_error("test outcome was not configured"),
                 })
             })
         }
     }
 
-    #[derive(Clone, Copy)]
-    struct FakeAuthenticator {
-        user_id: UserId,
-        reject: bool,
-    }
-
-    #[async_trait::async_trait]
-    impl TokenAuthenticator for FakeAuthenticator {
-        async fn authenticate(
-            &self,
-            _bearer_token: &str,
-            _metadata: &RequestMetadata,
-        ) -> Result<TransportPrincipal, AuthError> {
-            if self.reject {
-                Err(AuthError::InvalidCredentials)
-            } else {
-                Ok(TransportPrincipal::User {
-                    user_id: self.user_id,
-                    auth_method: AuthMethod::CognitoJwt,
-                    capabilities: BTreeSet::new(),
-                })
-            }
-        }
-    }
-
     fn test_router(
-        outcome: Result<AdminOverview, GetAdminOverviewError>,
+        outcome: Result<AdminOverview, AdminOverviewQueryError>,
         requests: Requests,
         reject_auth: bool,
     ) -> Router {
-        let state = AdminOverviewState::new(
+        router_with_authenticator(
             Arc::new(FakeGetAdminOverviewUseCase {
                 requests,
                 outcome: Arc::new(Mutex::new(Some(outcome))),
             }),
-            Arc::new(FakeAuthenticator {
+            Arc::new(Unused),
+            Arc::new(Unused),
+            FakeAuthenticator {
                 user_id: UserId::new(),
                 reject: reject_auth,
-            }),
-        );
-        Router::new()
-            .route("/v1/admin/overview", axum::routing::get(get_admin_overview))
-            .with_state(state)
+            },
+        )
     }
 
     fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -508,7 +526,7 @@ mod tests {
     #[tokio::test]
     async fn should_map_forbidden_overview_read_without_store() {
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let response = test_router(Err(GetAdminOverviewError::Forbidden), requests, false)
+        let response = test_router(Err(AdminOverviewQueryError::Forbidden), requests, false)
             .oneshot(
                 Request::builder()
                     .uri("/v1/admin/overview")

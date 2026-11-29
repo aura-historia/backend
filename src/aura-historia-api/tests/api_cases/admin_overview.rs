@@ -10,8 +10,15 @@ use time::OffsetDateTime;
 use user_core::{access_token::Scope, tier::UserTier};
 
 async fn get_overview(token: &str) -> (reqwest::StatusCode, serde_json::Value, Option<String>) {
+    get_admin(token, "/v1/admin/overview").await
+}
+
+async fn get_admin(
+    token: &str,
+    path: &str,
+) -> (reqwest::StatusCode, serde_json::Value, Option<String>) {
     let response = reqwest::Client::new()
-        .get(format!("{}/v1/admin/overview", AURA_API.base_url()))
+        .get(format!("{}{path}", AURA_API.base_url()))
         .bearer_auth(token)
         .send()
         .await
@@ -113,4 +120,46 @@ async fn should_reject_non_admin_overview_request() {
 
     assert_eq!(Some("no-store".to_owned()), cache_control);
     assert_problem(status, &body, reqwest::StatusCode::FORBIDDEN, "FORBIDDEN");
+}
+
+#[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
+async fn should_serve_listing_source_and_product_listing_overviews_to_admins_only() {
+    let admin_id = seed_user("ADMIN").await;
+    let user_id = seed_user("USER").await;
+    seed_listing_source().await;
+    let token_for = |user_id| async move {
+        String::from(
+            seed_access_token_for(
+                user_id,
+                std::collections::HashSet::from([Scope::AdminOverviewRead]),
+            )
+            .await,
+        )
+    };
+    let admin_token = token_for(admin_id).await;
+    let user_token = token_for(user_id).await;
+
+    let (status, sources, cache_control) =
+        get_admin(&admin_token, "/v1/admin/listing-sources/overview").await;
+    assert_eq!(reqwest::StatusCode::OK, status);
+    assert_eq!(Some("no-store".to_owned()), cache_control);
+    assert_eq!(json!(1), sources["schemaVersion"]);
+    assert_eq!(json!(1), sources["sources"]["total"]);
+    assert_eq!(json!(1), sources["sources"]["withoutCountry"]);
+    assert_eq!(None, sources.get("listingStatistics"));
+
+    let (status, listings, cache_control) =
+        get_admin(&admin_token, "/v1/admin/product-listings/overview").await;
+    assert_eq!(reqwest::StatusCode::OK, status);
+    assert_eq!(Some("no-store".to_owned()), cache_control);
+    assert_eq!(json!("EXACT"), listings["measurement"]);
+    assert_eq!(json!(0), listings["all"]["listings"]);
+
+    for path in [
+        "/v1/admin/listing-sources/overview",
+        "/v1/admin/product-listings/overview",
+    ] {
+        let (status, body, _) = get_admin(&user_token, path).await;
+        assert_problem(status, &body, reqwest::StatusCode::FORBIDDEN, "FORBIDDEN");
+    }
 }
