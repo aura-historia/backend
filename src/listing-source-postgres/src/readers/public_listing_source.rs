@@ -10,6 +10,22 @@ use listing_source_service::use_cases::queries::public_listing_source::{
 use party_core::party_name::PartyName;
 use url::Url;
 
+/// Columns of [`PublicListingSourceRow`], read from the source `s` and [`public_card_joins`].
+macro_rules! public_card_columns {
+    () => {
+        "s.listing_source_id, s.listing_source_slug_id, s.name, p.name AS operator_name, operator_partnership.partnership_id IS NOT NULL AS operator_partner, s.url, s.image, s.referral_configuration"
+    };
+}
+
+/// Joins the operator `p` and its active partnership to the source `s`.
+macro_rules! public_card_joins {
+    () => {
+        " JOIN parties p ON p.party_id = s.operator_party_id LEFT JOIN partnerships operator_partnership ON operator_partnership.party_id = s.operator_party_id AND operator_partnership.business_state = 'ACTIVE'"
+    };
+}
+
+pub(super) use {public_card_columns, public_card_joins};
+
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct PublicListingSourceRow {
     pub(super) listing_source_id: uuid::Uuid,

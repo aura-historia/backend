@@ -1,4 +1,6 @@
-use super::public_listing_source::{PublicListingSourceRow, map_public_listing_source};
+use super::public_listing_source::{
+    PublicListingSourceRow, map_public_listing_source, public_card_columns, public_card_joins,
+};
 use application::error::box_error;
 use listing_source_service::{
     ports::{
@@ -17,9 +19,38 @@ use platform_postgres::SqlxTransaction;
 use sqlx::{Postgres, QueryBuilder};
 
 const STATEMENT_TIMEOUT: &str = "150ms";
-const BROWSE_SQL: &str = "SELECT s.listing_source_id, s.listing_source_slug_id, s.name, p.name AS operator_name, operator_partnership.partnership_id IS NOT NULL AS operator_partner, s.url, s.image, s.referral_configuration, 0::smallint AS match_tier, s.name_search FROM listing_sources s JOIN parties p ON p.party_id = s.operator_party_id LEFT JOIN partnerships operator_partnership ON operator_partnership.party_id = s.operator_party_id AND operator_partnership.business_state = 'ACTIVE' WHERE TRUE";
-const PREFIX_SQL_AFTER_INPUT: &str = "::text AS prefix_pattern), candidates AS (SELECT s.listing_source_id, CASE WHEN s.name_search = i.query THEN 0::smallint ELSE 1::smallint END AS match_tier FROM listing_sources s CROSS JOIN input i WHERE s.name_search LIKE i.prefix_pattern ESCAPE E'\\\\' UNION ALL SELECT s.listing_source_id, CASE WHEN p.name_search = i.query THEN 3::smallint ELSE 4::smallint END AS match_tier FROM parties p JOIN listing_sources s ON s.operator_party_id = p.party_id CROSS JOIN input i WHERE p.name_search LIKE i.prefix_pattern ESCAPE E'\\\\'), best AS (SELECT listing_source_id, min(match_tier) AS match_tier FROM candidates GROUP BY listing_source_id) SELECT s.listing_source_id, s.listing_source_slug_id, s.name, p.name AS operator_name, operator_partnership.partnership_id IS NOT NULL AS operator_partner, s.url, s.image, s.referral_configuration, b.match_tier, s.name_search FROM best b JOIN listing_sources s ON s.listing_source_id = b.listing_source_id JOIN parties p ON p.party_id = s.operator_party_id LEFT JOIN partnerships operator_partnership ON operator_partnership.party_id = s.operator_party_id AND operator_partnership.business_state = 'ACTIVE' WHERE TRUE";
-const CONTAINS_SQL_AFTER_INPUT: &str = "::text AS contains_pattern), candidates AS (SELECT s.listing_source_id, CASE WHEN s.name_search = i.query THEN 0::smallint WHEN s.name_search LIKE i.prefix_pattern ESCAPE E'\\\\' THEN 1::smallint ELSE 2::smallint END AS match_tier FROM listing_sources s CROSS JOIN input i WHERE s.name_search LIKE i.contains_pattern ESCAPE E'\\\\' UNION ALL SELECT s.listing_source_id, CASE WHEN p.name_search = i.query THEN 3::smallint WHEN p.name_search LIKE i.prefix_pattern ESCAPE E'\\\\' THEN 4::smallint ELSE 5::smallint END AS match_tier FROM parties p JOIN listing_sources s ON s.operator_party_id = p.party_id CROSS JOIN input i WHERE p.name_search LIKE i.contains_pattern ESCAPE E'\\\\'), best AS (SELECT listing_source_id, min(match_tier) AS match_tier FROM candidates GROUP BY listing_source_id) SELECT s.listing_source_id, s.listing_source_slug_id, s.name, p.name AS operator_name, operator_partnership.partnership_id IS NOT NULL AS operator_partner, s.url, s.image, s.referral_configuration, b.match_tier, s.name_search FROM best b JOIN listing_sources s ON s.listing_source_id = b.listing_source_id JOIN parties p ON p.party_id = s.operator_party_id LEFT JOIN partnerships operator_partnership ON operator_partnership.party_id = s.operator_party_id AND operator_partnership.business_state = 'ACTIVE' WHERE TRUE";
+
+/// Card columns plus the ranking position of the best name match `b`.
+macro_rules! ranked_cards {
+    () => {
+        concat!(
+            "SELECT ",
+            public_card_columns!(),
+            ", b.match_tier, s.name_search FROM best b JOIN listing_sources s ON s.listing_source_id = b.listing_source_id",
+            public_card_joins!()
+        )
+    };
+}
+
+/// Every source at match tier zero. Each reader query continues with [`push_source_scope`].
+const BROWSE_SQL: &str = concat!(
+    "SELECT ",
+    public_card_columns!(),
+    ", 0::smallint AS match_tier, s.name_search FROM listing_sources s",
+    public_card_joins!()
+);
+/// Follows the bound `query` and `prefix_pattern` of the `input` CTE.
+const PREFIX_SQL_AFTER_INPUT: &str = concat!(
+    "::text AS prefix_pattern), candidates AS (SELECT s.listing_source_id, CASE WHEN s.name_search = i.query THEN 0::smallint ELSE 1::smallint END AS match_tier FROM listing_sources s CROSS JOIN input i WHERE s.name_search LIKE i.prefix_pattern ESCAPE E'\\\\' UNION ALL SELECT s.listing_source_id, CASE WHEN p.name_search = i.query THEN 3::smallint ELSE 4::smallint END AS match_tier FROM parties p JOIN listing_sources s ON s.operator_party_id = p.party_id CROSS JOIN input i WHERE p.name_search LIKE i.prefix_pattern ESCAPE E'\\\\'), best AS (SELECT listing_source_id, min(match_tier) AS match_tier FROM candidates GROUP BY listing_source_id) ",
+    ranked_cards!()
+);
+/// Follows the bound `query`, `prefix_pattern` and `contains_pattern` of the `input` CTE.
+const CONTAINS_SQL_AFTER_INPUT: &str = concat!(
+    "::text AS contains_pattern), candidates AS (SELECT s.listing_source_id, CASE WHEN s.name_search = i.query THEN 0::smallint WHEN s.name_search LIKE i.prefix_pattern ESCAPE E'\\\\' THEN 1::smallint ELSE 2::smallint END AS match_tier FROM listing_sources s CROSS JOIN input i WHERE s.name_search LIKE i.contains_pattern ESCAPE E'\\\\' UNION ALL SELECT s.listing_source_id, CASE WHEN p.name_search = i.query THEN 3::smallint WHEN p.name_search LIKE i.prefix_pattern ESCAPE E'\\\\' THEN 4::smallint ELSE 5::smallint END AS match_tier FROM parties p JOIN listing_sources s ON s.operator_party_id = p.party_id CROSS JOIN input i WHERE p.name_search LIKE i.contains_pattern ESCAPE E'\\\\'), best AS (SELECT listing_source_id, min(match_tier) AS match_tier FROM candidates GROUP BY listing_source_id) ",
+    ranked_cards!()
+);
+const RANKED_ORDER: &str =
+    " ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT ";
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SqlxPublicListingSourceSearchReaderFactory;
@@ -73,8 +104,8 @@ impl PublicListingSourceSearchReader for SqlxPublicListingSourceSearchReader<'_>
     ) -> Result<PublicListingSourceSearchPage, PublicListingSourceSearchReadError> {
         set_statement_timeout(self.connection).await?;
 
-        let rows = if request.query().is_browse() {
-            browse(self.connection, request).await?
+        let builder = if request.query().is_browse() {
+            browse(request)
         } else {
             let normalized_query = normalize_query(
                 self.connection,
@@ -82,15 +113,15 @@ impl PublicListingSourceSearchReader for SqlxPublicListingSourceSearchReader<'_>
             )
             .await?;
             if normalized_query.is_empty() {
-                Vec::new()
+                return page(Vec::new(), request.page_size());
             } else if has_three_consecutive_alphanumeric(&normalized_query) {
-                contains(self.connection, request, &normalized_query).await?
+                contains(request, &normalized_query)
             } else {
-                prefix(self.connection, request, &normalized_query).await?
+                prefix(request, &normalized_query)
             }
         };
 
-        page(rows, request.page_size())
+        page(fetch(self.connection, builder).await?, request.page_size())
     }
 }
 
@@ -116,11 +147,20 @@ async fn normalize_query(
         .map_err(temporary)
 }
 
-async fn browse(
+async fn fetch(
     connection: &mut sqlx::PgConnection,
-    request: &SearchPublicListingSourcesRequest,
+    mut builder: QueryBuilder<Postgres>,
 ) -> Result<Vec<PublicListingSourceSearchRow>, PublicListingSourceSearchReadError> {
+    builder
+        .build_query_as::<PublicListingSourceSearchRow>()
+        .fetch_all(connection)
+        .await
+        .map_err(temporary)
+}
+
+fn browse(request: &SearchPublicListingSourcesRequest) -> QueryBuilder<Postgres> {
     let mut builder = QueryBuilder::<Postgres>::new(BROWSE_SQL);
+    push_source_scope(&mut builder);
     if let Some(continuation) = request.continuation() {
         let position = continuation.position();
         builder.push(" AND (s.name_search COLLATE \"C\" > ");
@@ -133,19 +173,10 @@ async fn browse(
     }
     builder.push(" ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT ");
     builder.push_bind(i64::from(request.page_size()) + 1);
-
     builder
-        .build_query_as::<PublicListingSourceSearchRow>()
-        .fetch_all(connection)
-        .await
-        .map_err(temporary)
 }
 
-async fn prefix(
-    connection: &mut sqlx::PgConnection,
-    request: &SearchPublicListingSourcesRequest,
-    query: &str,
-) -> Result<Vec<PublicListingSourceSearchRow>, PublicListingSourceSearchReadError> {
+fn prefix(request: &SearchPublicListingSourcesRequest, query: &str) -> QueryBuilder<Postgres> {
     let prefix_pattern = format!("{}%", escaped_like(query));
     let mut builder = QueryBuilder::<Postgres>::new("WITH input AS (SELECT ");
     builder
@@ -153,22 +184,11 @@ async fn prefix(
         .push("::text AS query, ")
         .push_bind(prefix_pattern)
         .push(PREFIX_SQL_AFTER_INPUT);
-    push_text_cursor(&mut builder, request);
-    builder.push(" ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT ");
-    builder.push_bind(i64::from(request.page_size()) + 1);
-
+    push_ranked_scope(&mut builder, request);
     builder
-        .build_query_as::<PublicListingSourceSearchRow>()
-        .fetch_all(connection)
-        .await
-        .map_err(temporary)
 }
 
-async fn contains(
-    connection: &mut sqlx::PgConnection,
-    request: &SearchPublicListingSourcesRequest,
-    query: &str,
-) -> Result<Vec<PublicListingSourceSearchRow>, PublicListingSourceSearchReadError> {
+fn contains(request: &SearchPublicListingSourcesRequest, query: &str) -> QueryBuilder<Postgres> {
     let escaped = escaped_like(query);
     let prefix_pattern = format!("{escaped}%");
     let contains_pattern = format!("%{escaped}%");
@@ -180,15 +200,23 @@ async fn contains(
         .push("::text AS prefix_pattern, ")
         .push_bind(contains_pattern)
         .push(CONTAINS_SQL_AFTER_INPUT);
-    push_text_cursor(&mut builder, request);
-    builder.push(" ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT ");
-    builder.push_bind(i64::from(request.page_size()) + 1);
-
+    push_ranked_scope(&mut builder, request);
     builder
-        .build_query_as::<PublicListingSourceSearchRow>()
-        .fetch_all(connection)
-        .await
-        .map_err(temporary)
+}
+
+/// Restricts the selected sources; every reader query continues here after its joins.
+fn push_source_scope(builder: &mut QueryBuilder<Postgres>) {
+    builder.push(" WHERE TRUE");
+}
+
+fn push_ranked_scope(
+    builder: &mut QueryBuilder<Postgres>,
+    request: &SearchPublicListingSourcesRequest,
+) {
+    push_source_scope(builder);
+    push_text_cursor(builder, request);
+    builder.push(RANKED_ORDER);
+    builder.push_bind(i64::from(request.page_size()) + 1);
 }
 
 fn push_text_cursor(
@@ -894,42 +922,42 @@ mod tests {
             connection,
             &performance_statement_name("public_listing_source_browse_first", scenario),
             "bigint",
-            &format!("{BROWSE_SQL} ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $1"),
+            &format!("{BROWSE_SQL} WHERE TRUE ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $1"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_browse_later", scenario),
             "text, uuid, bigint",
-            &format!("{BROWSE_SQL} AND (s.name_search COLLATE \"C\" > $1 COLLATE \"C\" OR (s.name_search COLLATE \"C\" = $1 COLLATE \"C\" AND s.listing_source_id > $2)) ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $3"),
+            &format!("{BROWSE_SQL} WHERE TRUE AND (s.name_search COLLATE \"C\" > $1 COLLATE \"C\" OR (s.name_search COLLATE \"C\" = $1 COLLATE \"C\" AND s.listing_source_id > $2)) ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $3"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_prefix_first", scenario),
             "text, text, bigint",
-            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $3"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} WHERE TRUE ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $3"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_prefix_later", scenario),
             "text, text, smallint, text, uuid, bigint",
-            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} AND (b.match_tier > $3 OR (b.match_tier = $3 AND s.name_search COLLATE \"C\" > $4 COLLATE \"C\") OR (b.match_tier = $3 AND s.name_search COLLATE \"C\" = $4 COLLATE \"C\" AND s.listing_source_id > $5)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $6"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} WHERE TRUE AND (b.match_tier > $3 OR (b.match_tier = $3 AND s.name_search COLLATE \"C\" > $4 COLLATE \"C\") OR (b.match_tier = $3 AND s.name_search COLLATE \"C\" = $4 COLLATE \"C\" AND s.listing_source_id > $5)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $6"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_contains_first", scenario),
             "text, text, text, bigint",
-            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $4"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} WHERE TRUE ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $4"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_contains_later", scenario),
             "text, text, text, smallint, text, uuid, bigint",
-            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} AND (b.match_tier > $4 OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" > $5 COLLATE \"C\") OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" = $5 COLLATE \"C\" AND s.listing_source_id > $6)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $7"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} WHERE TRUE AND (b.match_tier > $4 OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" > $5 COLLATE \"C\") OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" = $5 COLLATE \"C\" AND s.listing_source_id > $6)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $7"),
         )
         .await;
         prepare_performance_query(
