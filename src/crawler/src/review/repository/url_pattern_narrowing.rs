@@ -21,8 +21,8 @@ use crate::CrawlerReviewId;
 use crate::review::agent_decisions::FinalRound;
 use crate::review::approval_guard::captured_product_url_check;
 use crate::review::model::{
-    ARTIFACT_PRODUCT_SCHEMA, CrawlerReviewPage, ReviewActor, STATUS_PENDING_REVIEW,
-    UrlPatternDecision, UrlPatternReviewCandidate,
+    ARTIFACT_PRODUCT_SCHEMA, ARTIFACT_URL_PATTERN, CrawlerReviewPage, ReviewActor,
+    STATUS_PENDING_REVIEW, UrlPatternDecision, UrlPatternReviewCandidate,
 };
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use crate::spider::classification::url_classifier::UrlClassifier;
@@ -139,6 +139,32 @@ impl CrawlerReviewRepository {
             exclude: narrowed.exclude_source().unwrap_or_default().to_owned(),
             excluded_review_pages,
         })
+    }
+
+    /// The pattern the pending `url_pattern_narrowing` review of the ListingSource would make live,
+    /// `None` while none is pending. A candidate that does not decode or compile fails, since the
+    /// crawler stored it itself.
+    pub async fn pending_narrowed_url_pattern(
+        &self,
+        listing_source_id: &ListingSourceId,
+    ) -> Result<Option<ProductUrlPattern>, ReviewRepositoryError> {
+        let Some(payload) = sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT candidate_payload FROM crawler_reviews \
+             WHERE listing_source_id = $1 AND artifact_type = $2 AND reason = $3 AND status = $4",
+        )
+        .bind(listing_source_id.as_uuid())
+        .bind(ARTIFACT_URL_PATTERN)
+        .bind(URL_PATTERN_NARROWING_REASON)
+        .bind(STATUS_PENDING_REVIEW)
+        .fetch_optional(&self.pool)
+        .await?
+        else {
+            return Ok(None);
+        };
+        UrlPatternReviewCandidate::deserialize(&payload)
+            .map_err(|_| ReviewRepositoryError::InvalidUrlPatternCandidate)?
+            .validated_pattern()
+            .map_err(|_| ReviewRepositoryError::InvalidUrlPatternCandidate)
     }
 
     /// Records, on the product-schema review `review_id` the crawler holds for the
