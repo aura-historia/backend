@@ -15,12 +15,15 @@ dependencies = [
  "admin-overview-service",
  "application",
  "async-trait",
+ "geo",
+ "listing-source-core",
  "platform-postgres",
  "serde_json",
  "serial_test",
  "sqlx",
  "test-api",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "uuid",
 ]
@@ -31,7 +34,11 @@ version = "0.1.0"
 dependencies = [
  "application",
  "async-trait",
+ "geo",
+ "listing-source-core",
+ "strum 0.28.0",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tracing",
  "user-core",
@@ -592,6 +599,8 @@ dependencies = [
 name = "aura-historia-ops"
 version = "0.1.0"
 dependencies = [
+ "admin-overview-postgres",
+ "admin-overview-service",
  "application",
  "async-trait",
  "delivery-outbox",

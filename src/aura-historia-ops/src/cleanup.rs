@@ -2,7 +2,12 @@
 //! when an earlier one failed; each failure is logged once with safe diagnostic facts and the
 //! command fails after the last step, naming every failed step.
 
+mod admin_listing_source_statistics;
+
 use crate::OpsError;
+use admin_listing_source_statistics::run_admin_listing_source_statistics_refresh;
+use admin_overview_postgres::SqlxAdminListingSourceStatisticsRefresherFactory;
+use admin_overview_service::RefreshAdminListingSourceStatisticsHandler;
 use application::operation_context::{OperationContext, Principal};
 use geo_postgres::SqlxResolutionRepositoryFactory;
 use geo_service::resolution::{MaintainResolutionsHandler, MaintainResolutionsUseCase};
@@ -67,9 +72,9 @@ const LISTING_GEOGRAPHY_RECOVERY_LIMIT: u16 = 100;
 pub(crate) async fn run() -> Result<Value, OpsError> {
     let batch_size =
         cleanup_batch_size_from_env().map_err(|error| OpsError::Config(error.into()))?;
-    // The pool's statement timeout bounds every step; the catalogue overview refresh raises it
-    // for its own transaction only (`set_config(.., true)`), so the full aggregate is not cut
-    // off at the pool's bound.
+    // The pool's statement timeout bounds every step; the catalogue overview and listing source
+    // statistics refreshes raise it for their own transaction only (`set_config(.., true)`), so
+    // their full aggregates are not cut off at the pool's bound.
     let pool = crate::pool().await?;
 
     let credentials = CleanupExpiredCredentialsAndProviderReceiptsHandler::new(
@@ -111,8 +116,12 @@ pub(crate) async fn run() -> Result<Value, OpsError> {
         SqlxSavedSearchDigestStoreFactory,
     );
     let overview = RefreshPublicCatalogueOverviewHandler::new(
-        SqlxUnitOfWork::new(pool),
+        SqlxUnitOfWork::new(pool.clone()),
         SqlxPublicCatalogueOverviewRefresherFactory::new(),
+    );
+    let listing_source_statistics = RefreshAdminListingSourceStatisticsHandler::new(
+        SqlxUnitOfWork::new(pool),
+        SqlxAdminListingSourceStatisticsRefresherFactory::new(),
     );
 
     let mut steps = Vec::from(run_cleanup(&credentials, &consent, &resolutions, batch_size).await);
@@ -121,8 +130,9 @@ pub(crate) async fn run() -> Result<Value, OpsError> {
         run_saved_search_notification_recovery(&notifications, batch_size.get() as usize).await,
     );
     steps.push(run_saved_search_digest_maintenance(&digests, batch_size.get() as usize).await);
-    // Last: when due, the full aggregate must not delay bounded maintenance work.
+    // Last: when due, the full aggregates must not delay bounded maintenance work.
     steps.push(run_public_catalogue_overview_refresh(&overview).await);
+    steps.push(run_admin_listing_source_statistics_refresh(&listing_source_statistics).await);
     report(steps)
 }
 

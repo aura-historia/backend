@@ -2,6 +2,21 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-11-29 — Admin ListingSource and ProductListing overviews (#3181)
+
+- **New endpoint:** `GET /v1/admin/listing-sources/overview` (`getAdminListingSourceOverview`, tag `Administration`) returns `sources`, which is **live and exact**: the total, by type, by country (with `withoutCountry`) and by platform technology (with `withoutPlatformTechnology`). It also returns `listingStatistics`, which comes from a **stored calculation, exact as of its `asOf`**, recalculated about every six hours. That calculation gives, overall and by source type:
+  - **Presence:** sources with active listings, with only withdrawn listings, and without listings.
+  - **Listings per source:** mean, median, p90 and max of the total, active, withdrawn, active sold-out/unavailable/out-of-stock and other active listing counts.
+  - **Activity:** listings created in the last 7 days, sources that added listings in that time, and quiet sources, which have active listings but created none in 30 days.
+
+  `listingStatistics` is omitted until the first calculation is stored.
+- **New endpoint:** `GET /v1/admin/product-listings/overview` (`getAdminProductListingOverview`, tag `Administration`) returns **live** content statistics of the active ProductListings, overall and by source type:
+  - title and description length in characters, and image count, each as mean, p10, median and p90;
+  - the shares of listings with a title, description, image, availability and search embedding, and by asking-price kind.
+
+  `measurement` is `EXACT` when every active listing was measured. It is `SAMPLE` from an estimated 100,000 ProductListings on: each request then measures a stable random sample of about 10,000 listings and the figures are approximate.
+- **Access:** both endpoints need the administrator role and, for delegated credentials, the existing `admin-overview:read` scope. Responses and errors are `Cache-Control: no-store` and reuse the `ADMIN_OVERVIEW_TEMPORARILY_UNAVAILABLE` and `ADMIN_OVERVIEW_INTERNAL_ERROR` problems of `GET /v1/admin/overview`, which is unchanged.
+
 ## 2026-11-28 — Parties the caller may manage (#3174)
 
 - **New endpoint:** `GET /v1/me/parties` (`getMyManagedParties`, tag `Party`) returns `{ items, next? }` with the Parties whose locations the signed-in user may currently manage, so partner dashboards can find the `party_id` for `/v1/parties/{party_id}/locations` without admin endpoints. Each item has `partyId`, `name` and `access`, which lists every current basis: `PARTNERSHIP_MEMBER` (membership in the Party's active partnership, with or without source grants) and/or `LOCATION_GRANT` (an explicit location-management grant).

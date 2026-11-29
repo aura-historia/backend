@@ -1,0 +1,289 @@
+use admin_overview_postgres::{
+    SqlxAdminListingSourceOverviewReaderFactory, SqlxAdminListingSourceStatisticsRefresherFactory,
+};
+use admin_overview_service::{
+    ByListingSourceType,
+    ports::{
+        AdminListingSourceOverviewReader, AdminListingSourceOverviewReaderFactory,
+        AdminListingSourceStatisticsRefresher, AdminListingSourceStatisticsRefresherFactory,
+    },
+    use_cases::{
+        get_admin_listing_source_overview::{
+            AdminListingCountDistribution, AdminListingSourceActivity, AdminListingSourceOverview,
+            AdminListingSourcePresence,
+        },
+        refresh_admin_listing_source_statistics::AdminListingSourceStatisticsRefresh,
+    },
+};
+use application::transaction::{Transaction, UnitOfWork};
+use std::time::Duration;
+use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_postgres_client};
+use uuid::Uuid;
+
+mod support;
+
+use support::{
+    ListingSeed, SourceSeed, locate_listing_source, seed_listing_source, seed_party,
+    seed_product_listing,
+};
+
+const BUSINESS_SCHEMA: Postgres = Postgres::new("migrations");
+
+/// More than the 30 days after which a source with active listings counts as quiet.
+const FORTY_DAYS_IN_HOURS: i32 = 40 * 24;
+
+async fn read_overview() -> AdminListingSourceOverview {
+    let unit_of_work = platform_postgres::SqlxUnitOfWork::new(get_postgres_client().await);
+    let mut tx = unit_of_work
+        .begin()
+        .await
+        .unwrap_or_else(|error| panic!("failed to begin overview transaction: {error}"));
+    let overview = SqlxAdminListingSourceOverviewReaderFactory::new()
+        .in_transaction(&mut tx)
+        .read_listing_source_overview()
+        .await
+        .unwrap_or_else(|error| panic!("failed to read listing source overview: {error}"));
+    tx.commit()
+        .await
+        .unwrap_or_else(|error| panic!("failed to commit overview transaction: {error}"));
+    overview
+}
+
+async fn refresh(max_age: Duration) -> Option<AdminListingSourceStatisticsRefresh> {
+    let unit_of_work = platform_postgres::SqlxUnitOfWork::new(get_postgres_client().await);
+    let mut tx = unit_of_work
+        .begin()
+        .await
+        .unwrap_or_else(|error| panic!("failed to begin refresh transaction: {error}"));
+    let refresh = SqlxAdminListingSourceStatisticsRefresherFactory::new()
+        .in_transaction(&mut tx)
+        .refresh_if_older_than(max_age)
+        .await
+        .unwrap_or_else(|error| panic!("failed to refresh statistics: {error}"));
+    tx.commit()
+        .await
+        .unwrap_or_else(|error| panic!("failed to commit refresh transaction: {error}"));
+    refresh
+}
+
+async fn seed_listings(pool: &sqlx::PgPool, listing_source_id: Uuid, seeds: &[ListingSeed<'_>]) {
+    for seed in seeds {
+        seed_product_listing(pool, listing_source_id, *seed).await;
+    }
+}
+
+fn assert_distribution(
+    expected: (f64, f64, f64, u64),
+    actual: AdminListingCountDistribution,
+    name: &str,
+) {
+    let (mean, median, p90, max) = expected;
+    let close = |expected: f64, actual: f64| (expected - actual).abs() < 1e-9;
+    assert!(
+        close(mean, actual.mean)
+            && close(median, actual.median)
+            && close(p90, actual.p90)
+            && max == actual.max,
+        "{name}: expected {expected:?}, got {actual:?}"
+    );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_count_current_sources_live_before_the_first_calculation() {
+    let pool = get_postgres_client().await;
+    let party_id = seed_party(&pool).await;
+    let shopify_dealer = seed_listing_source(
+        &pool,
+        party_id,
+        SourceSeed {
+            listing_source_type: "DEALER",
+            platform_technology: Some("SHOPIFY"),
+        },
+    )
+    .await;
+    let german_auction_house = seed_listing_source(
+        &pool,
+        party_id,
+        SourceSeed {
+            listing_source_type: "AUCTION_HOUSE",
+            platform_technology: Some("SHOPIFY"),
+        },
+    )
+    .await;
+    seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
+    locate_listing_source(&pool, shopify_dealer, party_id, "FR").await;
+    locate_listing_source(&pool, german_auction_house, party_id, "DE").await;
+    seed_product_listing(&pool, shopify_dealer, ListingSeed::ACTIVE).await;
+
+    let overview = read_overview().await;
+
+    let sources = overview.sources;
+    assert_eq!(3, sources.total);
+    assert_eq!(
+        ByListingSourceType {
+            dealer: 2,
+            auction_house: 1,
+            marketplace: 0,
+            auction_platform: 0,
+        },
+        sources.by_type
+    );
+    let countries: Vec<(&str, u64)> = sources
+        .by_country
+        .iter()
+        .map(|entry| (entry.country.alpha2(), entry.sources))
+        .collect();
+    assert_eq!(vec![("DE", 1), ("FR", 1)], countries);
+    assert_eq!(1, sources.without_country);
+    let platforms: Vec<(&str, u64)> = sources
+        .by_platform_technology
+        .iter()
+        .map(|entry| (entry.platform_technology.as_ref(), entry.sources))
+        .collect();
+    assert_eq!(vec![("SHOPIFY", 2)], platforms);
+    assert_eq!(1, sources.without_platform_technology);
+    assert_eq!(None, overview.listing_statistics);
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_store_per_source_statistics_and_group_them_by_current_type() {
+    let pool = get_postgres_client().await;
+    let party_id = seed_party(&pool).await;
+    let busy_dealer = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
+    let withdrawn_dealer = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
+    let empty_dealer = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
+    let quiet_auction_house = seed_listing_source(
+        &pool,
+        party_id,
+        SourceSeed {
+            listing_source_type: "AUCTION_HOUSE",
+            platform_technology: None,
+        },
+    )
+    .await;
+    let old = ListingSeed {
+        created_hours_ago: FORTY_DAYS_IN_HOURS,
+        ..ListingSeed::ACTIVE
+    };
+    seed_listings(
+        &pool,
+        busy_dealer,
+        &[
+            ListingSeed {
+                availability: Some("SOLD_OUT"),
+                ..ListingSeed::ACTIVE
+            },
+            ListingSeed {
+                availability: Some("RESERVED"),
+                ..ListingSeed::ACTIVE
+            },
+            ListingSeed {
+                availability: Some("AVAILABLE"),
+                ..ListingSeed::ACTIVE
+            },
+            ListingSeed::WITHDRAWN,
+        ],
+    )
+    .await;
+    seed_listings(
+        &pool,
+        withdrawn_dealer,
+        &[ListingSeed {
+            lifecycle: "WITHDRAWN",
+            ..old
+        }],
+    )
+    .await;
+    seed_listings(&pool, quiet_auction_house, &[old, old]).await;
+
+    let refreshed = refresh(Duration::ZERO)
+        .await
+        .unwrap_or_else(|| panic!("expected a due refresh"));
+    let overview = read_overview().await;
+
+    assert_eq!((3, 7), (refreshed.sources, refreshed.listings));
+    assert_eq!(None, refresh(Duration::from_secs(3600)).await);
+    let Some(statistics) = overview.listing_statistics else {
+        panic!("expected stored statistics");
+    };
+    assert_eq!(refreshed.as_of, statistics.as_of);
+    let all = statistics.all;
+    assert_eq!(
+        AdminListingSourcePresence {
+            with_active_listings: 2,
+            only_withdrawn_listings: 1,
+            without_listings: 1,
+        },
+        all.presence
+    );
+    // Per source, in the order busy dealer, withdrawn dealer, quiet auction house.
+    let per_source = all.listings_per_source;
+    assert_distribution((7.0 / 3.0, 2.0, 3.6, 4), per_source.total, "total");
+    assert_distribution((5.0 / 3.0, 2.0, 2.8, 3), per_source.active, "active");
+    assert_distribution((2.0 / 3.0, 1.0, 1.0, 1), per_source.withdrawn, "withdrawn");
+    assert_distribution(
+        (1.0 / 3.0, 0.0, 0.8, 1),
+        per_source.active_sold_or_unavailable,
+        "active sold or unavailable",
+    );
+    assert_distribution(
+        (4.0 / 3.0, 2.0, 2.0, 2),
+        per_source.active_other,
+        "active other",
+    );
+    assert_eq!(
+        AdminListingSourceActivity {
+            listings_created_last_7_days: 4,
+            sources_with_new_listings_last_7_days: 1,
+            quiet_sources: 1,
+        },
+        all.activity
+    );
+    let dealers = statistics.by_type.dealer;
+    assert_eq!(
+        AdminListingSourcePresence {
+            with_active_listings: 1,
+            only_withdrawn_listings: 1,
+            without_listings: 1,
+        },
+        dealers.presence
+    );
+    assert_eq!(0, dealers.activity.quiet_sources);
+    let auction_houses = statistics.by_type.auction_house;
+    assert_eq!(1, auction_houses.presence.with_active_listings);
+    assert_eq!(1, auction_houses.activity.quiet_sources);
+    assert_distribution(
+        (2.0, 2.0, 2.0, 2),
+        auction_houses.listings_per_source.total,
+        "auction house total",
+    );
+
+    // A recalculation replaces the stored rows: the empty dealer gains a listing and the
+    // withdrawn dealer loses its only one.
+    seed_product_listing(&pool, empty_dealer, ListingSeed::ACTIVE).await;
+    sqlx::query("DELETE FROM product_listings WHERE listing_source_id = $1")
+        .bind(withdrawn_dealer)
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("failed to delete listings: {error}"));
+    let recalculated = refresh(Duration::ZERO)
+        .await
+        .unwrap_or_else(|| panic!("expected a due refresh"));
+    let presence = read_overview()
+        .await
+        .listing_statistics
+        .unwrap_or_else(|| panic!("expected stored statistics"))
+        .by_type
+        .dealer
+        .presence;
+
+    assert_eq!((3, 7), (recalculated.sources, recalculated.listings));
+    assert_eq!(
+        AdminListingSourcePresence {
+            with_active_listings: 2,
+            only_withdrawn_listings: 0,
+            without_listings: 1,
+        },
+        presence
+    );
+}

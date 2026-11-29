@@ -6,8 +6,14 @@ use fakes::{
     api_test_state, count_api_request, record_cognito_subject,
 };
 
-use admin_overview_postgres::SqlxAdminOverviewReaderFactory;
-use admin_overview_service::GetAdminOverviewHandler;
+use admin_overview_postgres::{
+    SqlxAdminListingSourceOverviewReaderFactory, SqlxAdminOverviewReaderFactory,
+    SqlxAdminProductListingOverviewReaderFactory,
+};
+use admin_overview_service::{
+    GetAdminListingSourceOverviewHandler, GetAdminOverviewHandler,
+    GetAdminProductListingOverviewHandler,
+};
 use application::operation_context::OperationContext;
 use application::transaction::{Transaction, UnitOfWork};
 use auction_postgres::{
@@ -2030,6 +2036,16 @@ async fn test_state(
             Arc::new(GetAdminOverviewHandler::new(
                 unit_of_work.clone(),
                 SqlxAdminOverviewReaderFactory::new(),
+                user_postgres::SqlxUserAdminReaderFactory::new(),
+            )),
+            Arc::new(GetAdminListingSourceOverviewHandler::new(
+                unit_of_work.clone(),
+                SqlxAdminListingSourceOverviewReaderFactory::new(),
+                user_postgres::SqlxUserAdminReaderFactory::new(),
+            )),
+            Arc::new(GetAdminProductListingOverviewHandler::new(
+                unit_of_work.clone(),
+                SqlxAdminProductListingOverviewReaderFactory::new(),
                 user_postgres::SqlxUserAdminReaderFactory::new(),
             )),
             Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,

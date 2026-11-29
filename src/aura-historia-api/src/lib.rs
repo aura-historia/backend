@@ -55,8 +55,14 @@ use crate::state::{
     WebhooksState,
 };
 use crate::transport::with_transport_middleware;
-use admin_overview_postgres::SqlxAdminOverviewReaderFactory;
-use admin_overview_service::GetAdminOverviewHandler;
+use admin_overview_postgres::{
+    SqlxAdminListingSourceOverviewReaderFactory, SqlxAdminOverviewReaderFactory,
+    SqlxAdminProductListingOverviewReaderFactory,
+};
+use admin_overview_service::{
+    GetAdminListingSourceOverviewHandler, GetAdminOverviewHandler,
+    GetAdminProductListingOverviewHandler,
+};
 use auction_postgres::{
     SqlxAdminAuctionSearchReader, SqlxAuctionDetailsReader, SqlxAuctionEventAppenderFactory,
     SqlxAuctionRepositoryFactory,
@@ -1053,6 +1059,14 @@ fn compose_app(
                     "/v1/admin/overview",
                     get(admin_overview::get_admin_overview),
                 )
+                .route(
+                    "/v1/admin/listing-sources/overview",
+                    get(admin_overview::get_admin_listing_source_overview),
+                )
+                .route(
+                    "/v1/admin/product-listings/overview",
+                    get(admin_overview::get_admin_product_listing_overview),
+                )
                 .with_state(admin_overview),
         );
     }
@@ -1552,6 +1566,16 @@ async fn app_state_from_config_and_runtime(
     let get_admin_overview = GetAdminOverviewHandler::new(
         unit_of_work.clone(),
         SqlxAdminOverviewReaderFactory::new(),
+        SqlxUserAdminReaderFactory::new(),
+    );
+    let get_admin_listing_source_overview = GetAdminListingSourceOverviewHandler::new(
+        unit_of_work.clone(),
+        SqlxAdminListingSourceOverviewReaderFactory::new(),
+        SqlxUserAdminReaderFactory::new(),
+    );
+    let get_admin_product_listing_overview = GetAdminProductListingOverviewHandler::new(
+        unit_of_work.clone(),
+        SqlxAdminProductListingOverviewReaderFactory::new(),
         SqlxUserAdminReaderFactory::new(),
     );
     let public_overview = runtime.public_overview();
@@ -2317,6 +2341,8 @@ async fn app_state_from_config_and_runtime(
         ))
         .with_admin_overview(AdminOverviewState::new(
             Arc::new(get_admin_overview),
+            Arc::new(get_admin_listing_source_overview),
+            Arc::new(get_admin_product_listing_overview),
             Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
         ))
         .with_public_overview(PublicOverviewState::new(Arc::clone(&public_overview.get)))

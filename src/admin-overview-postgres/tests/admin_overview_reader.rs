@@ -8,6 +8,13 @@ use serde_json::json;
 use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_postgres_client};
 use uuid::Uuid;
 
+mod support;
+
+use support::{
+    ListingSeed, SourceSeed, execute, seed_listing_source, seed_party, seed_product_listing,
+    seed_product_listings_in_bulk, wait_for_reported_inserts,
+};
+
 const BUSINESS_SCHEMA: Postgres = Postgres::new("migrations");
 
 async fn read_overview() -> AdminOverview {
@@ -44,38 +51,6 @@ async fn seed_user(pool: &sqlx::PgPool, tier: &str, role: &str) -> Uuid {
         panic!("failed to seed user: {error}");
     }
     user_id
-}
-
-async fn seed_party(pool: &sqlx::PgPool) -> Uuid {
-    let party_id = Uuid::now_v7();
-    let result =
-        sqlx::query("INSERT INTO parties (party_id, party_slug_id, name) VALUES ($1, $2, $3)")
-            .bind(party_id)
-            .bind(format!("party-{}", Uuid::new_v4().simple()))
-            .bind("Admin overview party")
-            .execute(pool)
-            .await;
-    if let Err(error) = result {
-        panic!("failed to seed party: {error}");
-    }
-    party_id
-}
-
-async fn seed_listing_source(pool: &sqlx::PgPool, party_id: Uuid) -> Uuid {
-    let listing_source_id = Uuid::now_v7();
-    let result = sqlx::query(
-            "INSERT INTO listing_sources (listing_source_id, listing_source_slug_id, name, operator_party_id, listing_source_type) VALUES ($1, $2, $3, $4, 'DEALER')",
-        )
-        .bind(listing_source_id)
-        .bind(format!("source-{}", Uuid::new_v4().simple()))
-        .bind("Admin overview source")
-        .bind(party_id)
-        .execute(pool)
-        .await;
-    if let Err(error) = result {
-        panic!("failed to seed listing source: {error}");
-    }
-    listing_source_id
 }
 
 async fn add_ingestion_method(pool: &sqlx::PgPool, listing_source_id: Uuid, method: &str) {
@@ -127,52 +102,6 @@ async fn seed_application(
     }
 }
 
-async fn seed_product_listing(
-    pool: &sqlx::PgPool,
-    listing_source_id: Uuid,
-    lifecycle: &str,
-    availability: Option<&str>,
-) {
-    let product_listing_id = Uuid::now_v7();
-    let event_id = Uuid::now_v7();
-    let slug_suffix = Uuid::new_v4().simple().to_string();
-    let product_listing_slug_id = format!("listing-{}", &slug_suffix[..6]);
-    let mut transaction = match pool.begin().await {
-        Ok(transaction) => transaction,
-        Err(error) => panic!("failed to begin product listing seed transaction: {error}"),
-    };
-    let listing_result = sqlx::query(
-            "INSERT INTO product_listings (product_listing_id, product_listing_title_slug_id, current_event_id, content_source_event_id, embedding_source_event_id, listing_source_id, source_listing_id, lifecycle, availability, url) VALUES ($1, $2, $3, $3, $3, $4, $5, $6, $7, $8)",
-        )
-        .bind(product_listing_id)
-        .bind(product_listing_slug_id)
-        .bind(event_id)
-        .bind(listing_source_id)
-        .bind(product_listing_id.to_string())
-        .bind(lifecycle)
-        .bind(availability)
-        .bind("https://example.test/listing")
-        .execute(&mut *transaction)
-        .await;
-    if let Err(error) = listing_result {
-        panic!("failed to seed product listing: {error}");
-    }
-    let event_result = sqlx::query(
-            "INSERT INTO product_listing_events (event_id, product_listing_id, event_type, event_group, event_type_schema_version, payload, event_time) VALUES ($1, $2, 'PRODUCT_LISTING_DISCOVERED', 'DOMAIN', 1, $3, now())",
-        )
-        .bind(event_id)
-        .bind(product_listing_id)
-        .bind(json!({}))
-        .execute(&mut *transaction)
-        .await;
-    if let Err(error) = event_result {
-        panic!("failed to seed product listing event: {error}");
-    }
-    if let Err(error) = transaction.commit().await {
-        panic!("failed to commit product listing seed transaction: {error}");
-    }
-}
-
 async fn seed_content_notice(pool: &sqlx::PgPool, listing_source_id: Uuid) {
     let content_notice_id = Uuid::now_v7();
     let result = sqlx::query(
@@ -189,77 +118,6 @@ async fn seed_content_notice(pool: &sqlx::PgPool, listing_source_id: Uuid) {
     }
 }
 
-async fn execute(pool: &sqlx::PgPool, statement: &'static str) {
-    if let Err(error) = sqlx::query(statement).execute(pool).await {
-        panic!("failed to execute `{statement}`: {error}");
-    }
-}
-
-/// Seeds listings numbered `first..=last` with one discovery event each.
-async fn seed_product_listings_in_bulk(
-    pool: &sqlx::PgPool,
-    listing_source_id: Uuid,
-    (first, last): (i64, i64),
-    lifecycle: &str,
-    availability: Option<&str>,
-) {
-    let mut transaction = match pool.begin().await {
-        Ok(transaction) => transaction,
-        Err(error) => panic!("failed to begin bulk product listing seed transaction: {error}"),
-    };
-    let listings_result = sqlx::query(
-            "INSERT INTO product_listings (product_listing_id, product_listing_title_slug_id, current_event_id, content_source_event_id, embedding_source_event_id, listing_source_id, source_listing_id, lifecycle, availability, url) SELECT md5('listing-' || n)::uuid, 'bulk-listing-' || n || '-' || substr(md5(n::text), 1, 6), md5('event-' || n)::uuid, md5('event-' || n)::uuid, md5('event-' || n)::uuid, $3, 'bulk-' || n, $4, $5, 'https://example.test/listing' FROM generate_series($1::bigint, $2::bigint) n",
-        )
-        .bind(first)
-        .bind(last)
-        .bind(listing_source_id)
-        .bind(lifecycle)
-        .bind(availability)
-        .execute(&mut *transaction)
-        .await;
-    if let Err(error) = listings_result {
-        panic!("failed to bulk seed product listings: {error}");
-    }
-    let events_result = sqlx::query(
-            "INSERT INTO product_listing_events (event_id, product_listing_id, event_type, event_group, event_type_schema_version, payload, event_time) SELECT md5('event-' || n)::uuid, md5('listing-' || n)::uuid, 'PRODUCT_LISTING_DISCOVERED', 'DOMAIN', 1, '{}'::jsonb, now() FROM generate_series($1::bigint, $2::bigint) n",
-        )
-        .bind(first)
-        .bind(last)
-        .execute(&mut *transaction)
-        .await;
-    if let Err(error) = events_result {
-        panic!("failed to bulk seed product listing events: {error}");
-    }
-    // Report the inserts to the cumulative statistics at commit, not up to 10 s later when idle.
-    let flush_result = sqlx::query("SELECT pg_stat_force_next_flush()")
-        .execute(&mut *transaction)
-        .await;
-    if let Err(error) = flush_result {
-        panic!("failed to request a statistics flush: {error}");
-    }
-    if let Err(error) = transaction.commit().await {
-        panic!("failed to commit bulk product listing seed transaction: {error}");
-    }
-}
-
-/// Committed inserts reach the cumulative statistics asynchronously; ANALYZE must run after
-/// them, or their late report would be added on top of the live count it measured.
-async fn wait_for_reported_inserts(pool: &sqlx::PgPool, expected: i64) {
-    for _ in 0..300 {
-        let reported = sqlx::query_scalar::<_, i64>(
-            "SELECT n_tup_ins FROM pg_stat_user_tables WHERE relid = 'product_listings'::regclass",
-        )
-        .fetch_one(pool)
-        .await
-        .unwrap_or_else(|error| panic!("failed to read insert statistics: {error}"));
-        if reported >= expected {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    panic!("product listing inserts were not reported to the cumulative statistics");
-}
-
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_return_empty_overview() {
     assert_eq!(AdminOverview::default(), read_overview().await);
@@ -273,8 +131,8 @@ async fn should_aggregate_representative_authoritative_data() {
     let _ultimate_user = seed_user(&pool, "ULTIMATE", "USER").await;
     let first_party = seed_party(&pool).await;
     let second_party = seed_party(&pool).await;
-    let first_source = seed_listing_source(&pool, first_party).await;
-    let second_source = seed_listing_source(&pool, second_party).await;
+    let first_source = seed_listing_source(&pool, first_party, SourceSeed::DEALER).await;
+    let second_source = seed_listing_source(&pool, second_party, SourceSeed::DEALER).await;
     add_ingestion_method(&pool, first_source, "WEB_CRAWL").await;
     add_ingestion_method(&pool, first_source, "SHOPIFY").await;
     let partnership_id = seed_partnership(&pool, first_party).await;
@@ -287,9 +145,17 @@ async fn should_aggregate_representative_authoritative_data() {
         Some(partnership_id),
     )
     .await;
-    seed_product_listing(&pool, first_source, "ACTIVE", Some("AVAILABLE")).await;
-    seed_product_listing(&pool, first_source, "ACTIVE", None).await;
-    seed_product_listing(&pool, second_source, "WITHDRAWN", None).await;
+    seed_product_listing(
+        &pool,
+        first_source,
+        ListingSeed {
+            availability: Some("AVAILABLE"),
+            ..ListingSeed::ACTIVE
+        },
+    )
+    .await;
+    seed_product_listing(&pool, first_source, ListingSeed::ACTIVE).await;
+    seed_product_listing(&pool, second_source, ListingSeed::WITHDRAWN).await;
 
     let overview = read_overview().await;
 
@@ -321,7 +187,7 @@ async fn should_aggregate_representative_authoritative_data() {
 async fn should_count_submitted_content_notices() {
     let pool = get_postgres_client().await;
     let party_id = seed_party(&pool).await;
-    let listing_source_id = seed_listing_source(&pool, party_id).await;
+    let listing_source_id = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
     seed_content_notice(&pool, listing_source_id).await;
     seed_content_notice(&pool, listing_source_id).await;
     seed_content_notice(&pool, Uuid::now_v7()).await;
@@ -341,7 +207,7 @@ async fn should_estimate_product_listing_counts_from_planner_statistics_for_larg
     )
     .await;
     let party_id = seed_party(&pool).await;
-    let source = seed_listing_source(&pool, party_id).await;
+    let source = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
     seed_product_listings_in_bulk(&pool, source, (1, 66_000), "ACTIVE", Some("AVAILABLE")).await;
     seed_product_listings_in_bulk(&pool, source, (66_001, 88_000), "ACTIVE", Some("SOLD_OUT"))
         .await;

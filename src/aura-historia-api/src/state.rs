@@ -1,5 +1,8 @@
 use crate::auth::TokenAuthenticator;
-use admin_overview_service::GetAdminOverviewUseCase;
+use admin_overview_service::{
+    GetAdminListingSourceOverviewUseCase, GetAdminOverviewUseCase,
+    GetAdminProductListingOverviewUseCase,
+};
 use async_trait::async_trait;
 use auction_service::use_cases::{
     commands::{create_auction::CreateAuctionUseCase, update_auction::UpdateAuctionUseCase},
@@ -497,16 +500,22 @@ impl PublicAuctionsState {
 #[derive(Clone)]
 pub struct AdminOverviewState {
     pub(crate) get_overview: Arc<dyn GetAdminOverviewUseCase>,
+    pub(crate) get_listing_source_overview: Arc<dyn GetAdminListingSourceOverviewUseCase>,
+    pub(crate) get_product_listing_overview: Arc<dyn GetAdminProductListingOverviewUseCase>,
     pub(crate) authenticator: Arc<dyn TokenAuthenticator>,
 }
 
 impl AdminOverviewState {
     pub fn new(
         get_overview: Arc<dyn GetAdminOverviewUseCase>,
+        get_listing_source_overview: Arc<dyn GetAdminListingSourceOverviewUseCase>,
+        get_product_listing_overview: Arc<dyn GetAdminProductListingOverviewUseCase>,
         authenticator: Arc<dyn TokenAuthenticator>,
     ) -> Self {
         Self {
             get_overview,
+            get_listing_source_overview,
+            get_product_listing_overview,
             authenticator,
         }
     }
