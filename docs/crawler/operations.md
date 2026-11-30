@@ -53,9 +53,28 @@ To run `server` against this container, start it with `db-up` and set `LOCAL_DB_
 
 The `dev` entry points wait for this container while it starts: a server on a Unix socket or on a host that resolves only to loopback addresses is retried 30 times with back-off. They fail at once on answers that waiting cannot change, an unknown database or a refused login, and on a `LOCAL_DB_URL` host that does not resolve. A server on any other host, which no dev run starts, fails startup when it has not accepted a connection within 30 seconds. A wrong port on a loopback host is indistinguishable from a starting container and still waits the full 30 attempts.
 
+## Throughput
+
+`server` reads its throughput from the environment (`/etc/crawler/crawler.env` on the host), so a restart retunes it to the host or to a shop backlog without a release. Each setting tunes the one scheduler process; none makes a second instance possible.
+
+| Variable | Default | What it bounds |
+|---|---|---|
+| `CRAWLER_SCRAPER_URLS_PER_SOURCE` | `100` | URLs one scraper batch takes from one ListingSource |
+| `CRAWLER_SPIDER_CONCURRENCY` | `70` | ListingSources crawled at once |
+| `CRAWLER_SCRAPER_CONCURRENCY` | `70` | ListingSources scraped at once |
+| `CRAWLER_PUSH_BATCH_SIZE` | `500` | Raw observations collected before they are submitted to the ingestion queue; a partial batch is submitted after 20 minutes |
+| `CRAWLER_PUSH_MAX_CONCURRENCY` | `1` | ListingSources whose observations one batch submits in parallel |
+
+Unset or empty means the default. Any other value must be a whole number from 1 to 4294967295; anything else fails startup with an error naming the variable, and no value is clamped. `Crawler cron configuration loaded` logs the effective values at startup.
+
+Each raises the connections the crawler holds:
+
+- The [crawl pool](#postgres-pools) is the spider plus the scraper concurrency plus 10, and the review pool adds 8, so the crawler database's `max_connections` must stay above `CRAWLER_SPIDER_CONCURRENCY + CRAWLER_SCRAPER_CONCURRENCY + 18` plus the sessions you open yourself. The [local database](#local-database) container allows 300.
+- The ingestion pool on the business database is `CRAWLER_PUSH_MAX_CONCURRENCY` plus 1. The business database's [connection budget](../../host/prod/postgres/postgresql.conf) gives the crawler role 8, so raise that budget before setting more than 7.
+
 ## Postgres pools
 
-The crawler holds two connection pools on its database. Spiders, scrapers and raw capture share the crawl pool, sized by `db_max_connections` (by default the spider and scraper concurrency plus 10). The review console has its own pool of at most 8 connections, opened on first use, so console reads cannot take the connections crawling waits for and saturated crawling cannot time out the console. Both wait at most 30 seconds for a connection before failing with `PoolTimedOut`.
+The crawler holds two connection pools on its database. Spiders, scrapers and raw capture share the crawl pool, sized by `db_max_connections` (by default the spider and scraper concurrency plus 10; `server` takes both from [throughput](#throughput)). The review console has its own pool of at most 8 connections, opened on first use, so console reads cannot take the connections crawling waits for and saturated crawling cannot time out the console. Both wait at most 30 seconds for a connection before failing with `PoolTimedOut`.
 
 Each pool is sampled every second and logged once a minute with `db_pool` (`crawl` or `review`), `max_connections`, `in_use_peak` (the most connections in use at one of the minute's samples), `saturated_samples` (the samples at which every connection was in use) and `samples`. A minute in which every connection was in use at a sample logs `Crawler Postgres pool had every connection in use` at WARN, a minute in which the pool was used `Crawler Postgres pool usage` at INFO, and an idle minute DEBUG, so sqlx's slow-acquire warnings and `PoolTimedOut` failures can be read against those numbers when the pool size is tuned. It is no metric: each metric and each of its dimension values is billed, and the [crawler's metrics](#metrics-and-alarms) are held to a fixed few.
 
