@@ -27913,10 +27913,9 @@ components:
     AdminUserActivityData:
       type: object
       description: |
-        The Users by the last UTC day they were active: made a successfully authenticated request
-        with the web app, or through an assistant or the website's WebMCP client with the token
-        of an OAuth connection. Personal access tokens and registered OAuth clients do not count.
-        Only the last active day is stored, so these are counts as of the read, not a history.
+        The Users by the last UTC day they were active: a request authenticated as them with the
+        web app's session or any Aura access token, including those of integrations acting for
+        them. Only the last active day is stored, so these are counts as of the read, not a history.
         Users without a recorded day, such as those not active since recording started, count in
         no window. `activeByTier` adds up to `active` in each window.
       required: [active, activeByTier]

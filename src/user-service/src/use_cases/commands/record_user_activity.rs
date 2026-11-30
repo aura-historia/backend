@@ -10,7 +10,7 @@ use user_core::user_id::UserId;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordUserActivityCommand {
-    /// The user an authentication just resolved for a request the person made.
+    /// The user an authentication just resolved for the request.
     pub user_id: UserId,
 }
 

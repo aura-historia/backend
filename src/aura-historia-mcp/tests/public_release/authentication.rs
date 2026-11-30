@@ -26,7 +26,6 @@ impl AuthenticateAccessTokenUseCase for ValidToken {
         Ok(AuthenticateAccessTokenResult {
             user_id: self.user_id,
             scopes: self.scopes.iter().copied().collect(),
-            counts_as_user_activity: false,
         })
     }
 }

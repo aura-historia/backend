@@ -29,11 +29,7 @@ impl<U: AuthenticateAccessTokenUseCase> TokenAuthenticator for AuraAccessTokenAu
             .map_err(map_access_token_error)?;
         Ok(TransportPrincipal::User {
             user_id: identity.user_id,
-            auth_method: if identity.counts_as_user_activity {
-                AuthMethod::AuraConnectionAccessToken
-            } else {
-                AuthMethod::AuraAccessToken
-            },
+            auth_method: AuthMethod::AuraAccessToken,
             capabilities: identity.capabilities,
         })
     }
@@ -68,9 +64,6 @@ mod tests {
             user_id: UserId,
             scopes: HashSet<Scope>,
         },
-        ConnectionSuccess {
-            user_id: UserId,
-        },
         NotFound,
         Expired,
         Conflict,
@@ -103,15 +96,7 @@ mod tests {
                 } => Ok(AuthenticateAccessTokenResult {
                     user_id,
                     scopes: scopes.clone(),
-                    counts_as_user_activity: false,
                 }),
-                FakeTokenOutcome::ConnectionSuccess { user_id } => {
-                    Ok(AuthenticateAccessTokenResult {
-                        user_id,
-                        scopes: HashSet::new(),
-                        counts_as_user_activity: true,
-                    })
-                }
                 FakeTokenOutcome::NotFound => Err(AuthenticateAccessTokenError::NotFound),
                 FakeTokenOutcome::Expired => Err(AuthenticateAccessTokenError::Expired),
 
@@ -191,27 +176,6 @@ mod tests {
         assert_eq!("req-1", recorded[0].0.request_id.as_str());
         assert_eq!("corr-1", recorded[0].0.correlation_id.as_str());
         assert_eq!(expected_hash, recorded[0].1.hashed_token);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn should_mark_a_connection_token_as_a_connection_access_token()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let user_id = UserId::new();
-        let (use_case, _calls) = use_case(FakeTokenOutcome::ConnectionSuccess { user_id });
-        let authenticator = AuraAccessTokenAuthenticator::new(use_case);
-
-        let principal = authenticator
-            .authenticate(&String::from(RawAccessToken::new()), &metadata())
-            .await?;
-
-        assert!(matches!(
-            principal,
-            TransportPrincipal::User {
-                auth_method: AuthMethod::AuraConnectionAccessToken,
-                ..
-            }
-        ));
         Ok(())
     }
 

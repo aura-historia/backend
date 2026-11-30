@@ -40,7 +40,7 @@ impl TransportPrincipal {
             } => Principal::User(*user_id),
             TransportPrincipal::User {
                 user_id,
-                auth_method: AuthMethod::AuraAccessToken | AuthMethod::AuraConnectionAccessToken,
+                auth_method: AuthMethod::AuraAccessToken,
                 capabilities,
             } => Principal::DelegatedUser {
                 user_id: *user_id,
@@ -60,23 +60,8 @@ impl TransportPrincipal {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AuthMethod {
-    /// The web app's session.
     CognitoJwt,
-    /// A personal access token or a registered OAuth client's token.
     AuraAccessToken,
-    /// A token of the user's OAuth connection to an assistant or the website's WebMCP client.
-    AuraConnectionAccessToken,
-}
-
-impl AuthMethod {
-    /// Whether a request authenticated this way is the person's own activity: the web app or
-    /// an assistant acting for them, not a machine such as a shop integration.
-    pub fn counts_as_user_activity(self) -> bool {
-        match self {
-            Self::CognitoJwt | Self::AuraConnectionAccessToken => true,
-            Self::AuraAccessToken => false,
-        }
-    }
 }
 
 #[derive(Debug, thiserror::Error)]

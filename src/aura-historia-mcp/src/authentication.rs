@@ -22,7 +22,7 @@ enum ChallengeScope {
 }
 
 /// Validates every supplied Aura credential against the current authoritative token store and
-/// records the user's activity day once a connection's token authenticated.
+/// records the user's activity day once a credential authenticated.
 /// This object caches use-case handles, never credentials, principals or session authority.
 pub struct AuraTokenGate {
     authentication: Arc<dyn AuthenticateAccessTokenUseCase>,
@@ -119,16 +119,14 @@ impl AdmissionGate for AuraTokenGate {
             authenticate_access_token(self.authentication.as_ref(), token, request.context)
                 .await
                 .map_err(|error| self.authentication_failure(error, scope))?;
-        if identity.counts_as_user_activity {
-            self.activity
-                .execute(
-                    request.context,
-                    RecordUserActivityCommand {
-                        user_id: identity.user_id,
-                    },
-                )
-                .await;
-        }
+        self.activity
+            .execute(
+                request.context,
+                RecordUserActivityCommand {
+                    user_id: identity.user_id,
+                },
+            )
+            .await;
         if policy.is_some_and(|policy| {
             policy
                 .required_scopes

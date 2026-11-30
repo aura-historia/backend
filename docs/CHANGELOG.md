@@ -4,7 +4,7 @@ Only document REST API contract and user-visible behavior changes here. No inter
 
 ## 2026-11-30 — Active users in the admin user overview (#3196)
 
-- **Additive:** `GET /v1/admin/users/overview` (`getAdminUserOverview`) gains `activity`: users active today, in the last 7 and in the last 30 UTC days (`active`), and the same per tier (`activeByTier`). A user is active on a day when they made a successfully authenticated request with the web app, or through an assistant or the website's WebMCP client with an OAuth connection's token, on REST or MCP. Personal access tokens and registered OAuth clients do not count. Only the last active day is stored, so these are counts as of the read, not a history; recording starts with this release, so earlier activity is not counted.
+- **Additive:** `GET /v1/admin/users/overview` (`getAdminUserOverview`) gains `activity`: users active today, in the last 7 and in the last 30 UTC days (`active`), and the same per tier (`activeByTier`). A user is active on a day when a request authenticated as them on REST or MCP, with the web app's session or any Aura access token, including those of integrations acting for them. Only the last active day is stored, so these are counts as of the read, not a history; recording starts with this release, so earlier activity is not counted.
 
 ## 2026-11-29 — Admin user, saved-search and watchlist overviews (#3192)
 

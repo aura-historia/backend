@@ -64,11 +64,11 @@ who still uses Aura. It holds the day and nothing else: no time, IP address or r
 It is overwritten at most once a day and removed with the account. Accounts start without a
 day, and nothing backfills one.
 
-A day counts when the person made a successfully authenticated request: the web app with its
-Cognito session, or an assistant or the website's WebMCP client with the access token of the
-user's OAuth connection, on REST or MCP. Anonymous requests, failed authentication, and
-personal access tokens and registered OAuth clients, which also serve machines such as shop
-integrations, record nothing.
+A day counts when a request authenticated as the user, on REST or MCP: with the web app's
+Cognito session or with any Aura access token, whether from an OAuth connection, a registered
+OAuth client or a personal access token. Integrations that act for the user, such as a shop
+plugin, therefore keep its owner active. Anonymous requests and failed authentication record
+nothing.
 
 Recording is best effort and never fails the request. It is no account change: the write
 leaves the account's version and update time alone, and a day never moves back. Each process

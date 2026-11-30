@@ -6,7 +6,7 @@ use user_service::use_cases::{
 };
 
 /// Admits a credential only for an existing, unsuspended user, then records the user's activity
-/// day when the person made the request themselves.
+/// day.
 pub struct UserAuthenticationAuthenticator<A, U> {
     authenticator: A,
     authenticate_user: U,
@@ -42,12 +42,7 @@ where
             .authenticator
             .authenticate(bearer_token, metadata)
             .await?;
-        let TransportPrincipal::User {
-            user_id,
-            auth_method,
-            ..
-        } = &principal
-        else {
+        let TransportPrincipal::User { user_id, .. } = &principal else {
             return Ok(principal);
         };
         let context = principal.operation_context(metadata.clone());
@@ -56,11 +51,9 @@ where
             .execute(&context, AuthenticateUserRequest { user_id: *user_id })
             .await
             .map_err(map_authenticate_user_error)?;
-        if auth_method.counts_as_user_activity() {
-            self.activity
-                .execute(&context, RecordUserActivityCommand { user_id: *user_id })
-                .await;
-        }
+        self.activity
+            .execute(&context, RecordUserActivityCommand { user_id: *user_id })
+            .await;
 
         Ok(principal)
     }
@@ -255,11 +248,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_record_activity_of_the_web_app_and_connection_tokens() {
-        for auth_method in [
-            AuthMethod::CognitoJwt,
-            AuthMethod::AuraConnectionAccessToken,
-        ] {
+    async fn should_record_activity_of_every_authenticated_user() {
+        for auth_method in [AuthMethod::CognitoJwt, AuthMethod::AuraAccessToken] {
             let user_id = UserId::new();
             let (authenticator, _, activity) =
                 authenticator_for(user(user_id, auth_method), UserOutcome::Active);
@@ -272,12 +262,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_record_no_activity_for_machine_tokens_anonymous_or_failed_authentication() {
+    async fn should_record_no_activity_for_anonymous_requests_or_failed_authentication() {
         for (principal, outcome) in [
-            (
-                user(UserId::new(), AuthMethod::AuraAccessToken),
-                UserOutcome::Active,
-            ),
             (Some(TransportPrincipal::Anonymous), UserOutcome::Active),
             (None, UserOutcome::Active),
             (
@@ -285,7 +271,7 @@ mod tests {
                 UserOutcome::NotFound,
             ),
             (
-                user(UserId::new(), AuthMethod::AuraConnectionAccessToken),
+                user(UserId::new(), AuthMethod::AuraAccessToken),
                 UserOutcome::TemporarilyUnavailable,
             ),
         ] {

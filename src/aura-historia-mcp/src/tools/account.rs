@@ -1125,7 +1125,6 @@ mod tests {
                 Ok(AuthenticateAccessTokenResult {
                     user_id: self.0,
                     scopes: [Scope::UsersRead].into(),
-                    counts_as_user_activity: false,
                 })
             }
         }

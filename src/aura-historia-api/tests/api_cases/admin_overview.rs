@@ -138,8 +138,8 @@ async fn should_serve_drill_down_overviews_to_admins_only() {
     };
     let admin_token = token_for(admin_id).await;
     let user_token = token_for(user_id).await;
-    // The user's web-app session records their activity even where the request is forbidden;
-    // the admin's personal access token records none.
+    // The user's web-app session records their activity even where the request is forbidden,
+    // and the admin's access token records the admin's.
     let (status, _, _) = get_admin(
         &cognito_access_token_for_test_user(user_id),
         "/v1/admin/users/overview",
@@ -170,7 +170,7 @@ async fn should_serve_drill_down_overviews_to_admins_only() {
     assert_eq!(json!(2), users["accounts"]["total"]);
     assert_eq!(json!(1), users["accounts"]["byRole"]["admin"]);
     assert_eq!(
-        json!({ "today": 1, "last7Days": 1, "last30Days": 1 }),
+        json!({ "today": 2, "last7Days": 2, "last30Days": 2 }),
         users["activity"]["active"]
     );
 

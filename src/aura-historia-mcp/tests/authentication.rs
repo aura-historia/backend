@@ -26,10 +26,7 @@ use std::{
 use time::{Duration, OffsetDateTime};
 use tower::ServiceExt;
 use user_core::{
-    access_token::{
-        AccessTokenId, AccessTokenOrigin, HashedRawAccessToken, MetadataDocumentClientId,
-        OAuthConnectionId, RawAccessToken, Scope,
-    },
+    access_token::{AccessTokenId, AccessTokenOrigin, HashedRawAccessToken, RawAccessToken, Scope},
     user_id::UserId,
 };
 use user_service::{
@@ -104,22 +101,8 @@ impl Activity {
         self.0.lock().unwrap().clone()
     }
 }
-fn connection_origin() -> AccessTokenOrigin {
-    AccessTokenOrigin::OAuthMetadataDocument {
-        client_id: MetadataDocumentClientId::try_from("https://claude.ai/client").unwrap(),
-        connection_id: OAuthConnectionId::new(),
-    }
-}
 impl Store {
     fn insert(&self, user_id: UserId, scopes: &[Scope]) -> String {
-        self.insert_with_origin(user_id, scopes, AccessTokenOrigin::User)
-    }
-    fn insert_with_origin(
-        &self,
-        user_id: UserId,
-        scopes: &[Scope],
-        origin: AccessTokenOrigin,
-    ) -> String {
         let raw = RawAccessToken::new();
         let hash: HashedRawAccessToken = raw.clone().into();
         self.0.lock().unwrap().tokens.insert(
@@ -128,7 +111,7 @@ impl Store {
                 access_token_id: AccessTokenId::new(),
                 user_id,
                 scopes: scopes.iter().copied().collect(),
-                origin,
+                origin: AccessTokenOrigin::User,
                 expires: None,
             },
         );
@@ -789,29 +772,24 @@ fn issuer_configuration_probe() {
 }
 
 #[tokio::test]
-async fn should_record_activity_only_for_authenticated_connection_tokens() {
+async fn should_record_activity_only_for_authenticated_tokens() {
     let fixture = Fixture::new();
     let user = UserId::new();
-    let scopes = [Scope::UsersRead, Scope::UsersWrite];
-    let connection = format!(
+    let narrow_user = UserId::new();
+    let token = format!(
         "Bearer {}",
         fixture
             .store
-            .insert_with_origin(user, &scopes, connection_origin())
+            .insert(user, &[Scope::UsersRead, Scope::UsersWrite])
     );
-    let narrow_user = UserId::new();
     let narrow = format!(
         "Bearer {}",
-        fixture
-            .store
-            .insert_with_origin(narrow_user, &[Scope::UsersRead], connection_origin())
+        fixture.store.insert(narrow_user, &[Scope::UsersRead])
     );
-    let personal = format!("Bearer {}", fixture.store.insert(UserId::new(), &scopes));
     let unknown = format!("Bearer {}", String::from(RawAccessToken::new()));
 
     for (name, authorization, status) in [
         ("publicFixture", None, StatusCode::OK),
-        ("protectedFixture", Some(&personal), StatusCode::OK),
         ("protectedFixture", Some(&unknown), StatusCode::UNAUTHORIZED),
     ] {
         assert_eq!(
@@ -827,7 +805,7 @@ async fn should_record_activity_only_for_authenticated_connection_tokens() {
     for name in ["protectedFixture", "publicFixture"] {
         assert_eq!(
             StatusCode::OK,
-            fixture.call(name, Some(&connection)).await.status()
+            fixture.call(name, Some(&token)).await.status()
         );
     }
     // Authenticated, as on REST, although the operation's scope check rejects the request.
