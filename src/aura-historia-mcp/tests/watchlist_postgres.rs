@@ -44,6 +44,7 @@ fn app(runtime: &Runtime) -> Router {
         Registry::new(operations(runtime.watchlist().clone()).unwrap()).unwrap(),
         Arc::new(AuraTokenGate::new(
             runtime.access_token_authentication().clone(),
+            runtime.user_activity().clone(),
             AuraResourcePolicy::production(),
         )),
     )

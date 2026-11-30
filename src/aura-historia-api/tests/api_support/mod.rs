@@ -440,6 +440,7 @@ pub fn watchlist_api_app_with_single_connection_pool()
             AuthenticateUserHandler::new(user_postgres::SqlxUserAuthenticationReader::new(
                 pool.clone(),
             )),
+            user_activity(&pool),
         ));
         let address_book = Arc::new(user_service::address_book::AddressBookHandler::new(
             unit_of_work.clone(),
@@ -2152,6 +2153,16 @@ fn test_token_authenticator(pool: &sqlx::PgPool) -> Arc<dyn TokenAuthenticator> 
         AuthenticateUserHandler::new(user_postgres::SqlxUserAuthenticationReader::new(
             pool.clone(),
         )),
+        user_activity(pool),
+    ))
+}
+
+fn user_activity(
+    pool: &sqlx::PgPool,
+) -> Arc<dyn user_service::use_cases::RecordUserActivityUseCase> {
+    Arc::new(user_service::use_cases::RecordUserActivityHandler::new(
+        user_postgres::SqlxUserActivityWriter::new(pool.clone()),
+        user_service::ports::SystemUserActivityClock,
     ))
 }
 

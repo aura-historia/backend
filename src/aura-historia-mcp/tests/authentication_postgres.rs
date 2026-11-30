@@ -65,6 +65,7 @@ fn app(runtime: &Runtime, calls: Arc<AtomicUsize>, user: UserId) -> Router {
         Registry::new(operations).unwrap(),
         Arc::new(AuraTokenGate::new(
             runtime.access_token_authentication().clone(),
+            runtime.user_activity().clone(),
             AuraResourcePolicy::production(),
         )),
     )

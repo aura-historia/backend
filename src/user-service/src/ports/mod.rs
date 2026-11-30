@@ -14,6 +14,7 @@ pub mod newsletter_confirmation_email_sender;
 pub mod newsletter_profile_reader;
 pub mod newsletter_webhook_verifier;
 pub mod user_account_reader;
+pub mod user_activity_writer;
 pub mod user_admin_reader;
 pub mod user_authentication_reader;
 pub mod user_identity_deletion;
@@ -94,6 +95,9 @@ pub use newsletter_webhook_verifier::{
 };
 pub use user_account_reader::{
     UserAccountReadError, UserAccountReader, UserAccountReaderFactory, UserDetailsView,
+};
+pub use user_activity_writer::{
+    SystemUserActivityClock, UserActivityClock, UserActivityWriteError, UserActivityWriter,
 };
 pub use user_admin_reader::{
     UserAdminActorView, UserAdminMutationGuard, UserAdminMutationGuardFactory, UserAdminReadError,

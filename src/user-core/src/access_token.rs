@@ -73,6 +73,14 @@ impl AccessTokenOrigin {
     pub fn permits_authority_expansion(&self) -> bool {
         !matches!(self, Self::OAuthMetadataDocument { .. })
     }
+
+    /// Whether a request with the token is the user's own activity. A connection's token acts
+    /// for the user in an assistant or the website's WebMCP client. Registered clients and
+    /// personal access tokens also serve machines, such as shop integrations, which are no
+    /// visits.
+    pub fn counts_as_user_activity(&self) -> bool {
+        matches!(self, Self::OAuthMetadataDocument { .. })
+    }
 }
 
 impl AccessToken {
@@ -678,6 +686,24 @@ mod access_token_state_tests {
         token.origin = AccessTokenOrigin::OAuth { client_id };
 
         assert_eq!(AccessTokenOrigin::OAuth { client_id }, token.origin);
+    }
+
+    #[test]
+    fn should_count_only_connection_tokens_as_user_activity() {
+        let connection = AccessTokenOrigin::OAuthMetadataDocument {
+            client_id: MetadataDocumentClientId::try_from("https://claude.ai/client")
+                .unwrap_or_else(|error| panic!("invalid client id: {error}")),
+            connection_id: OAuthConnectionId::new(),
+        };
+
+        assert!(connection.counts_as_user_activity());
+        assert!(!AccessTokenOrigin::User.counts_as_user_activity());
+        assert!(
+            !AccessTokenOrigin::OAuth {
+                client_id: OAuthClientId::new()
+            }
+            .counts_as_user_activity()
+        );
     }
 
     fn access_token(expires: Option<OffsetDateTime>, scopes: HashSet<Scope>) -> AccessToken {

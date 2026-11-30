@@ -1,4 +1,4 @@
-# Account deletion and provider identities
+# Account lifecycle
 
 Self-service and administrator deletion commit account removal, backend credential
 invalidation, marketing consent erasure work and a provider deletion request in one
@@ -54,3 +54,23 @@ an empty listing or email match alone does not establish completion.
 Never bulk-delete
 apparently unbound Cognito users: confirmation and registration can race. Deployment
 procedures belong in [infrastructure](infra.md).
+
+## Last active day
+
+The backend keeps the last UTC day each user was active, for two purposes only: the active
+users of the [admin user overview](swagger.yaml) and the engagement stage of
+[marketing email](marketing-consent.md), which must not send a re-engagement email to someone
+who still uses Aura. It holds the day and nothing else: no time, IP address or request detail.
+It is overwritten at most once a day and removed with the account. Accounts start without a
+day, and nothing backfills one.
+
+A day counts when the person made a successfully authenticated request: the web app with its
+Cognito session, or an assistant or the website's WebMCP client with the access token of the
+user's OAuth connection, on REST or MCP. Anonymous requests, failed authentication, and
+personal access tokens and registered OAuth clients, which also serve machines such as shop
+integrations, record nothing.
+
+Recording is best effort and never fails the request. It is no account change: the write
+leaves the account's version and update time alone, and a day never moves back. Each process
+writes a user at most once per day, so a restart or a second process may repeat a write that
+changes nothing. Logs of a failed write carry no user data.

@@ -1125,6 +1125,7 @@ mod tests {
                 Ok(AuthenticateAccessTokenResult {
                     user_id: self.0,
                     scopes: [Scope::UsersRead].into(),
+                    counts_as_user_activity: false,
                 })
             }
         }
@@ -1138,6 +1139,7 @@ mod tests {
                 registry(runtime),
                 Arc::new(AuraTokenGate::new(
                     Arc::new(ReadToken(owner)),
+                    runtime.user_activity().clone(),
                     config.resource_policy,
                 )),
             )

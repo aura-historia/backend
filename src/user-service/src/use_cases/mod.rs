@@ -58,6 +58,9 @@ pub use commands::delete_user::{
 pub use commands::marketing_consent_evidence::{
     COGNITO_SIGNUP_CONSENT_SOURCE, CONSENT_EVIDENCE_LOG_DIRECTIVE, CONSENT_EVIDENCE_LOG_TARGET,
 };
+pub use commands::record_user_activity::{
+    RecordUserActivityCommand, RecordUserActivityHandler, RecordUserActivityUseCase,
+};
 pub use commands::register_cognito_user::{
     CognitoSignupConsent, RegisterCognitoUserCommand, RegisterCognitoUserError,
     RegisterCognitoUserHandler, RegisterCognitoUserResult, RegisterCognitoUserUseCase,

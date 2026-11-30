@@ -26,7 +26,10 @@ use std::{
 use time::{Duration, OffsetDateTime};
 use tower::ServiceExt;
 use user_core::{
-    access_token::{AccessTokenId, AccessTokenOrigin, HashedRawAccessToken, RawAccessToken, Scope},
+    access_token::{
+        AccessTokenId, AccessTokenOrigin, HashedRawAccessToken, MetadataDocumentClientId,
+        OAuthConnectionId, RawAccessToken, Scope,
+    },
     user_id::UserId,
 };
 use user_service::{
@@ -34,7 +37,10 @@ use user_service::{
         AccessTokenAuthentication, AccessTokenAuthenticationReadError,
         AccessTokenAuthenticationReader,
     },
-    use_cases::{AuthenticateAccessTokenHandler, AuthenticateAccessTokenUseCase},
+    use_cases::{
+        AuthenticateAccessTokenHandler, AuthenticateAccessTokenUseCase, RecordUserActivityCommand,
+        RecordUserActivityUseCase,
+    },
 };
 
 #[derive(Default)]
@@ -84,8 +90,36 @@ impl AuthenticateAccessTokenUseCase for Authentication {
         self.handler.execute(context, request).await
     }
 }
+/// The users whose activity the gate recorded, in order.
+#[derive(Clone, Default)]
+struct Activity(Arc<Mutex<Vec<UserId>>>);
+#[async_trait]
+impl RecordUserActivityUseCase for Activity {
+    async fn execute(&self, _: &OperationContext, command: RecordUserActivityCommand) {
+        self.0.lock().unwrap().push(command.user_id);
+    }
+}
+impl Activity {
+    fn recorded(&self) -> Vec<UserId> {
+        self.0.lock().unwrap().clone()
+    }
+}
+fn connection_origin() -> AccessTokenOrigin {
+    AccessTokenOrigin::OAuthMetadataDocument {
+        client_id: MetadataDocumentClientId::try_from("https://claude.ai/client").unwrap(),
+        connection_id: OAuthConnectionId::new(),
+    }
+}
 impl Store {
     fn insert(&self, user_id: UserId, scopes: &[Scope]) -> String {
+        self.insert_with_origin(user_id, scopes, AccessTokenOrigin::User)
+    }
+    fn insert_with_origin(
+        &self,
+        user_id: UserId,
+        scopes: &[Scope],
+        origin: AccessTokenOrigin,
+    ) -> String {
         let raw = RawAccessToken::new();
         let hash: HashedRawAccessToken = raw.clone().into();
         self.0.lock().unwrap().tokens.insert(
@@ -94,7 +128,7 @@ impl Store {
                 access_token_id: AccessTokenId::new(),
                 user_id,
                 scopes: scopes.iter().copied().collect(),
-                origin: AccessTokenOrigin::User,
+                origin,
                 expires: None,
             },
         );
@@ -179,6 +213,7 @@ fn registry(calls: &Arc<AtomicUsize>, observed: &Arc<Mutex<Vec<OperationContext>
 }
 struct Fixture {
     store: Store,
+    activity: Activity,
     calls: Arc<AtomicUsize>,
     observed: Arc<Mutex<Vec<OperationContext>>>,
     app: Router,
@@ -186,6 +221,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let store = Store::default();
+        let activity = Activity::default();
         let calls = Arc::new(AtomicUsize::new(0));
         let observed = Arc::new(Mutex::new(vec![]));
         let app = router(
@@ -193,12 +229,14 @@ impl Fixture {
             registry(&calls, &observed),
             Arc::new(AuraTokenGate::new(
                 store.authentication(),
+                Arc::new(activity.clone()),
                 AuraResourcePolicy::production(),
             )),
         )
         .unwrap();
         Self {
             store,
+            activity,
             calls,
             observed,
             app,
@@ -653,6 +691,7 @@ async fn should_publish_identical_credential_free_metadata_for_both_paths_in_eac
             Registry::default(),
             Arc::new(AuraTokenGate::new(
                 Store::default().authentication(),
+                Arc::new(Activity::default()),
                 policy,
             )),
         )
@@ -747,4 +786,49 @@ fn issuer_configuration_probe() {
             Err(aura_historia_mcp::ConfigError::Issuer)
         )),
     }
+}
+
+#[tokio::test]
+async fn should_record_activity_only_for_admitted_requests_with_a_connection_token() {
+    let fixture = Fixture::new();
+    let user = UserId::new();
+    let scopes = [Scope::UsersRead, Scope::UsersWrite];
+    let connection = format!(
+        "Bearer {}",
+        fixture
+            .store
+            .insert_with_origin(user, &scopes, connection_origin())
+    );
+    let narrow = format!(
+        "Bearer {}",
+        fixture
+            .store
+            .insert_with_origin(UserId::new(), &[Scope::UsersRead], connection_origin())
+    );
+    let personal = format!("Bearer {}", fixture.store.insert(UserId::new(), &scopes));
+    let unknown = format!("Bearer {}", String::from(RawAccessToken::new()));
+
+    for (name, authorization, status) in [
+        ("publicFixture", None, StatusCode::OK),
+        ("protectedFixture", Some(&personal), StatusCode::OK),
+        ("protectedFixture", Some(&unknown), StatusCode::UNAUTHORIZED),
+        ("protectedFixture", Some(&narrow), StatusCode::FORBIDDEN),
+    ] {
+        assert_eq!(
+            status,
+            fixture
+                .call(name, authorization.map(String::as_str))
+                .await
+                .status()
+        );
+    }
+    assert!(fixture.activity.recorded().is_empty());
+
+    for name in ["protectedFixture", "publicFixture"] {
+        assert_eq!(
+            StatusCode::OK,
+            fixture.call(name, Some(&connection)).await.status()
+        );
+    }
+    assert_eq!(vec![user, user], fixture.activity.recorded());
 }

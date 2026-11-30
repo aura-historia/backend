@@ -16,6 +16,9 @@ use user_service::use_cases::{
 pub struct AuthenticatedAccessToken {
     pub user_id: UserId,
     pub capabilities: BTreeSet<CredentialCapability>,
+    /// Whether requests with the token are the user's own activity, which transports record
+    /// once they admit the request.
+    pub counts_as_user_activity: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -58,6 +61,7 @@ pub async fn authenticate_access_token(
     Ok(AuthenticatedAccessToken {
         user_id: result.user_id,
         capabilities: capabilities_from_scopes(&result.scopes),
+        counts_as_user_activity: result.counts_as_user_activity,
     })
 }
 

@@ -14,6 +14,9 @@ pub struct AuthenticateAccessTokenRequest {
 pub struct AuthenticateAccessTokenResult {
     pub user_id: UserId,
     pub scopes: HashSet<Scope>,
+    /// Whether requests with the token are the user's own activity; see
+    /// [`user_core::access_token::AccessTokenOrigin::counts_as_user_activity`].
+    pub counts_as_user_activity: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -97,6 +100,7 @@ where
         Ok(AuthenticateAccessTokenResult {
             user_id: access_token.user_id,
             scopes: access_token.scopes,
+            counts_as_user_activity: access_token.origin.counts_as_user_activity(),
         })
     }
 }
@@ -204,6 +208,7 @@ mod tests {
             Ok(result) => {
                 assert_eq!(user_id, result.user_id);
                 assert_eq!(scopes, result.scopes);
+                assert!(!result.counts_as_user_activity);
             }
             Err(error) => panic!("expected authentication success: {error:?}"),
         }

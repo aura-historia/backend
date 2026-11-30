@@ -26,6 +26,7 @@ mod saved_searches;
 mod search_intent_translation;
 mod shipping_management;
 mod source_location_defaults;
+mod user_activity;
 mod user_profile;
 mod watchlist;
 
@@ -68,7 +69,7 @@ pub use watchlist::Watchlist;
 
 use sqlx::PgPool;
 use std::sync::{Arc, OnceLock};
-use user_service::use_cases::AuthenticateAccessTokenUseCase;
+use user_service::use_cases::{AuthenticateAccessTokenUseCase, RecordUserActivityUseCase};
 
 /// Pool size of an API or MCP process unless `POSTGRES_MAX_CONNECTIONS` sets it.
 const DEFAULT_POOL_SIZE: u32 = 10;
@@ -86,6 +87,7 @@ pub struct Runtime {
     user_profile: OnceLock<UserProfile>,
     private_addresses: OnceLock<PrivateAddresses>,
     access_token_authentication: OnceLock<Arc<dyn AuthenticateAccessTokenUseCase>>,
+    user_activity: OnceLock<Arc<dyn RecordUserActivityUseCase>>,
     public_listing_sources: OnceLock<PublicListingSources>,
     public_product_listing_history: OnceLock<PublicProductListingHistory>,
     public_auctions: OnceLock<PublicAuctions>,
@@ -113,6 +115,7 @@ impl Runtime {
             user_profile: OnceLock::new(),
             private_addresses: OnceLock::new(),
             access_token_authentication: OnceLock::new(),
+            user_activity: OnceLock::new(),
             public_listing_sources: OnceLock::new(),
             public_product_listing_history: OnceLock::new(),
             public_auctions: OnceLock::new(),
@@ -154,6 +157,12 @@ impl Runtime {
     pub fn access_token_authentication(&self) -> &Arc<dyn AuthenticateAccessTokenUseCase> {
         self.access_token_authentication
             .get_or_init(|| access_token_authentication::compose(&self.postgres))
+    }
+
+    /// Records the activity day of users; shared by the process's transports.
+    pub fn user_activity(&self) -> &Arc<dyn RecordUserActivityUseCase> {
+        self.user_activity
+            .get_or_init(|| user_activity::compose(&self.postgres))
     }
 
     pub fn public_product_listings(
