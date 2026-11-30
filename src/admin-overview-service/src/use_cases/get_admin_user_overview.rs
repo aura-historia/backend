@@ -18,6 +18,7 @@ use user_service::ports::UserAdminReaderFactory;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AdminUserOverview {
     pub accounts: AdminUserAccounts,
+    pub activity: AdminUserActivity,
     pub marketing_consent: AdminUserMarketingConsent,
     pub engagement: AdminUserEngagement,
     pub integrations: AdminUserIntegrations,
@@ -37,6 +38,34 @@ pub struct AdminUserAccounts {
     pub stripe_customers_on_free: u64,
     /// Users created in each window.
     pub signups: AdminWindowCounts,
+}
+
+/// The Users by the last UTC day they were active. Only that day is stored, so these are counts
+/// as of the read, not a history. Users without a recorded day count in no window.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AdminUserActivity {
+    pub active: AdminActiveUsers,
+    pub active_by_tier: AdminActiveUsersByTier,
+}
+
+/// Users last active within each run of UTC days that ends with the read's day; each run
+/// contains the shorter ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AdminActiveUsers {
+    /// Active on the read's UTC day.
+    pub today: u64,
+    /// Active on one of the 7 UTC days up to and including the read's day.
+    pub last_7_days: u64,
+    /// Active on one of the 30 UTC days up to and including the read's day.
+    pub last_30_days: u64,
+}
+
+/// [`AdminActiveUsers`] per tier; the tiers add up to [`AdminUserActivity::active`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AdminActiveUsersByTier {
+    pub free: AdminActiveUsers,
+    pub pro: AdminActiveUsers,
+    pub ultimate: AdminActiveUsers,
 }
 
 /// The Users' current email-marketing consent. Email-only newsletter subscribers are no Users,

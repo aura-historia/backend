@@ -1,9 +1,11 @@
 //! Exact counts of the current Users for the admin user overview, read live: every figure
 //! comes from the `users` table and per-user lookups along its indexes.
 
+mod activity;
 mod integrations;
 
 use crate::row_mapping::{AdminOverviewRowMappingError, count, country, windows};
+use activity::activity;
 use admin_overview_service::{
     ports::{AdminOverviewReadError, AdminUserOverviewReader, AdminUserOverviewReaderFactory},
     use_cases::{
@@ -30,7 +32,9 @@ use std::cmp::Reverse;
 // The per-code lists aggregate into parallel arrays ordered by code. An integration is the host
 // of a connection's `client_id`, a canonical HTTPS URL with a path; a user counts once per host,
 // however many of its clients they connected, and signed up through it when a connection was
-// made within an hour of the account. `$1` limits the listed integrations.
+// made within an hour of the account. A user is active in a run of UTC days ending with the
+// statement's UTC day when their last active day falls into it. `$1` limits the listed
+// integrations.
 const USER_OVERVIEW_SQL: &str = r#"
 WITH
 user_counts AS (
@@ -64,6 +68,26 @@ user_counts AS (
         COUNT(*) FILTER (WHERE measurement_unit IS NULL)::bigint AS without_measurement_unit,
         COUNT(*) FILTER (WHERE show_unassessed_or_sensitive_content)::bigint AS showing_sensitive_content
     FROM users
+),
+activity_counts AS (
+    SELECT
+        COUNT(*) FILTER (WHERE days_ago < 1)::bigint AS active_today,
+        COUNT(*) FILTER (WHERE days_ago < 7)::bigint AS active_last_7_days,
+        COUNT(*) FILTER (WHERE days_ago < 30)::bigint AS active_last_30_days,
+        COUNT(*) FILTER (WHERE days_ago < 1 AND tier = 'FREE')::bigint AS free_active_today,
+        COUNT(*) FILTER (WHERE days_ago < 7 AND tier = 'FREE')::bigint AS free_active_last_7_days,
+        COUNT(*) FILTER (WHERE days_ago < 30 AND tier = 'FREE')::bigint AS free_active_last_30_days,
+        COUNT(*) FILTER (WHERE days_ago < 1 AND tier = 'PRO')::bigint AS pro_active_today,
+        COUNT(*) FILTER (WHERE days_ago < 7 AND tier = 'PRO')::bigint AS pro_active_last_7_days,
+        COUNT(*) FILTER (WHERE days_ago < 30 AND tier = 'PRO')::bigint AS pro_active_last_30_days,
+        COUNT(*) FILTER (WHERE days_ago < 1 AND tier = 'ULTIMATE')::bigint AS ultimate_active_today,
+        COUNT(*) FILTER (WHERE days_ago < 7 AND tier = 'ULTIMATE')::bigint AS ultimate_active_last_7_days,
+        COUNT(*) FILTER (WHERE days_ago < 30 AND tier = 'ULTIMATE')::bigint AS ultimate_active_last_30_days
+    FROM (
+        SELECT tier, (statement_timestamp() AT TIME ZONE 'UTC')::date - last_active_on AS days_ago
+        FROM users
+        WHERE last_active_on IS NOT NULL
+    ) activity
 ),
 user_features AS (
     SELECT
@@ -178,6 +202,7 @@ deletion_counts AS (
 )
 SELECT *
 FROM user_counts
+CROSS JOIN activity_counts
 CROSS JOIN engagement_counts
 CROSS JOIN integration_user_counts
 CROSS JOIN integration_lists
@@ -243,6 +268,18 @@ struct UserOverviewRow {
     signups_last_24_hours: i64,
     signups_last_7_days: i64,
     signups_last_30_days: i64,
+    active_today: i64,
+    active_last_7_days: i64,
+    active_last_30_days: i64,
+    free_active_today: i64,
+    free_active_last_7_days: i64,
+    free_active_last_30_days: i64,
+    pro_active_today: i64,
+    pro_active_last_7_days: i64,
+    pro_active_last_30_days: i64,
+    ultimate_active_today: i64,
+    ultimate_active_last_7_days: i64,
+    ultimate_active_last_30_days: i64,
     with_consent: i64,
     free_with_consent: i64,
     pro_with_consent: i64,
@@ -291,6 +328,7 @@ impl TryFrom<UserOverviewRow> for AdminUserOverview {
 
     fn try_from(row: UserOverviewRow) -> Result<Self, Self::Error> {
         let total = count("total", row.total)?;
+        let activity = activity(total, &row)?;
         let integrations = integrations(total, &row)?;
         let with_consent = count("with_consent", row.with_consent)?;
         let browsing_from_address = count("browsing_from_address", row.browsing_from_address)?;
@@ -332,6 +370,7 @@ impl TryFrom<UserOverviewRow> for AdminUserOverview {
                     row.signups_last_30_days,
                 )?,
             },
+            activity,
             marketing_consent: AdminUserMarketingConsent {
                 with_consent,
                 without_consent: total.checked_sub(with_consent).ok_or(
