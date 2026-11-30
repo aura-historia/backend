@@ -1,0 +1,31 @@
+{
+  "languages": ["de", "en", "es", "fr", "it"],
+  "defaultLanguage": "en",
+  "workflowGroup": "Lifecycle emails",
+  "sender": {
+    "fromName": "Aura Historia",
+    "fromEmail": "newsletter",
+    "replyToEmail": "contact@aura-historia.com"
+  },
+  "properties": [
+    { "key": "auraUserId", "type": "string" },
+    { "key": "language", "type": "string", "values": ["de", "en", "es", "fr", "it"] },
+    { "key": "accountCreatedAt", "type": "date" },
+    { "key": "tier", "type": "string", "values": ["FREE", "PRO", "ULTIMATE"] },
+    { "key": "searchAlertCount", "type": "number" },
+    { "key": "ratedMatchCount", "type": "number" },
+    { "key": "watchlistCount", "type": "number" }
+  ],
+  "previewContact": {
+    "firstName": "Ada",
+    "tier": "FREE",
+    "searchAlertCount": "0",
+    "ratedMatchCount": "0",
+    "watchlistCount": "0"
+  },
+  "footers": {
+    "name": "Aura Historia",
+    "placement": "inside"
+  },
+  "workflows": []
+}

@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, test } from 'node:test';
+
+import { parseEmailFile } from '../src/content.mjs';
+import { ManifestError, loadManifest } from '../src/manifest.mjs';
+import { RATE_MATCHES, REPO_LOOPS, SEARCH_ALERTS, WELCOME, emailFile, writeFixture } from './fixture.mjs';
+
+function problemsOf(root) {
+  try {
+    loadManifest(root);
+  } catch (error) {
+    assert.ok(error instanceof ManifestError, error.message);
+    return error.problems;
+  }
+  return [];
+}
+
+function withManifest(root, change) {
+  const file = path.join(root, 'manifest.json');
+  writeFileSync(file, JSON.stringify(change(JSON.parse(readFileSync(file, 'utf8')))));
+  return root;
+}
+
+describe('the repository manifest', () => {
+  test('should be valid', () => {
+    const desired = loadManifest(REPO_LOOPS);
+    assert.deepEqual(desired.languages, ['de', 'en', 'es', 'fr', 'it']);
+    assert.equal(desired.defaultLanguage, 'en');
+  });
+
+  test('should declare the lifecycle properties the backend writes', () => {
+    const keys = loadManifest(REPO_LOOPS).properties.map((property) => property.key);
+    for (const key of ['auraUserId', 'language', 'accountCreatedAt', 'tier', 'searchAlertCount', 'ratedMatchCount', 'watchlistCount']) {
+      assert.ok(keys.includes(key), key);
+    }
+  });
+});
+
+describe('every email exists in every language', () => {
+  test('should accept a workflow whose emails exist in all five languages', () => {
+    assert.deepEqual(problemsOf(writeFixture({ workflows: [WELCOME, SEARCH_ALERTS] })), []);
+  });
+
+  test('should report a missing language file', () => {
+    const problems = problemsOf(writeFixture({ workflows: [SEARCH_ALERTS], skip: ['emails/feature-search-alerts/it.lmx'] }));
+    assert.deepEqual(problems, ['emails/feature-search-alerts/it.lmx is missing: every email exists in every language']);
+  });
+
+  test('should report a file in a language the manifest does not list', () => {
+    const root = writeFixture({ workflows: [SEARCH_ALERTS], files: { 'emails/feature-search-alerts/pt.lmx': emailFile('x', 'pt') } });
+    assert.deepEqual(problemsOf(root), ['emails/feature-search-alerts/pt.lmx is not an email of a manifest language']);
+  });
+
+  test('should report an email directory no workflow uses', () => {
+    const root = writeFixture({ files: { 'emails/orphan/en.lmx': emailFile('orphan', 'en') } });
+    assert.deepEqual(problemsOf(root), ['emails/orphan is not used by any workflow']);
+  });
+
+  test('should report an empty footer', () => {
+    const root = writeFixture();
+    writeFileSync(path.join(root, 'footers', 'fr.lmx'), '');
+    assert.deepEqual(problemsOf(root), ['footers/fr.lmx: the footer is empty']);
+  });
+});
+
+describe('every variable is a known property', () => {
+  const withBody = (body) =>
+    writeFixture({ workflows: [SEARCH_ALERTS], files: { 'emails/feature-search-alerts/de.lmx': emailFile('feature-search-alerts', 'de', { body }) } });
+
+  test('should accept declared and built-in contact properties', () => {
+    assert.deepEqual(problemsOf(withBody('{contact.searchAlertCount} alerts for {contact.email}')), []);
+  });
+
+  test('should report an undeclared contact property', () => {
+    assert.deepEqual(problemsOf(withBody('{contact.favouriteEra}')), [
+      'emails/feature-search-alerts/de.lmx: {contact.favouriteEra} is not a known contact property',
+    ]);
+  });
+
+  test('should report event properties, data variables and unprefixed placeholders', () => {
+    assert.deepEqual(problemsOf(withBody('{event.orderId} {data.link} {firstName}')), [
+      'emails/feature-search-alerts/de.lmx: {event.orderId} is not a contact property; workflow emails use {contact.<property>} only',
+      'emails/feature-search-alerts/de.lmx: {data.link} is not a contact property; workflow emails use {contact.<property>} only',
+      'emails/feature-search-alerts/de.lmx: {firstName} is not a contact property; workflow emails use {contact.<property>} only',
+    ]);
+  });
+
+  test('should check the subject and the preview text too', () => {
+    const text = emailFile('feature-search-alerts', 'de', { subject: 'Hi {contact.nickname}' });
+    const root = writeFixture({ workflows: [SEARCH_ALERTS], files: { 'emails/feature-search-alerts/de.lmx': text } });
+    assert.deepEqual(problemsOf(root), ['emails/feature-search-alerts/de.lmx: {contact.nickname} is not a known contact property']);
+  });
+
+  test('should report an audience filter on an unknown property or with a wrong operator or value', () => {
+    const workflow = {
+      ...SEARCH_ALERTS,
+      emails: [
+        {
+          key: 'feature-search-alerts',
+          audience: {
+            match: 'all',
+            conditions: [
+              { key: 'plan', operator: 'equals', value: 'FREE' },
+              { key: 'searchAlertCount', operator: 'contains', value: '1' },
+              { key: 'tier', operator: 'equals', value: 'GOLD' },
+              { key: 'watchlistCount', operator: 'equals', value: '0' },
+            ],
+          },
+        },
+      ],
+    };
+    assert.deepEqual(problemsOf(writeFixture({ workflows: [workflow] })), [
+      "workflow 'feature-search-alerts': email 'feature-search-alerts': audience property 'plan' is not a known contact property",
+      "workflow 'feature-search-alerts': email 'feature-search-alerts': operator 'contains' does not apply to number property 'searchAlertCount'",
+      "workflow 'feature-search-alerts': email 'feature-search-alerts': 'GOLD' is not a value of 'tier' (FREE, PRO, ULTIMATE)",
+      "workflow 'feature-search-alerts': email 'feature-search-alerts': 'watchlistCount' equals needs a number value",
+    ]);
+  });
+});
+
+describe('feature emails are at least two days apart', () => {
+  test('should accept feature emails two days apart', () => {
+    assert.deepEqual(problemsOf(writeFixture({ workflows: [SEARCH_ALERTS, RATE_MATCHES] })), []);
+  });
+
+  test('should report feature emails one day apart', () => {
+    const root = writeFixture({ workflows: [SEARCH_ALERTS, { ...RATE_MATCHES, day: 3 }] });
+    assert.deepEqual(problemsOf(root), [
+      "feature emails 'feature-search-alerts' (day 2) and 'feature-rate-matches' (day 3) are less than 2 days apart",
+    ]);
+  });
+
+  test('should report feature emails on the same day', () => {
+    const root = writeFixture({ workflows: [SEARCH_ALERTS, { ...RATE_MATCHES, day: 2 }] });
+    assert.equal(problemsOf(root).length, 1);
+  });
+
+  test('should not space the welcome, which is not a feature email', () => {
+    const root = writeFixture({ workflows: [{ ...WELCOME, day: 1 }, SEARCH_ALERTS] });
+    assert.deepEqual(problemsOf(root), []);
+  });
+});
+
+describe('workflow rules', () => {
+  test('should require an audience on every variant but the last', () => {
+    const workflow = { ...WELCOME, emails: [{ key: 'welcome-newsletter' }, WELCOME.emails[0]] };
+    const root = writeFixture({ workflows: [workflow] });
+    assert.deepEqual(problemsOf(root), [
+      "workflow 'welcome': email 'welcome-newsletter': needs an audience, because contacts take the first variant they match",
+    ]);
+  });
+
+  test('should report an email used by two workflows', () => {
+    const copy = { ...SEARCH_ALERTS, key: 'copy', name: 'Copy', feature: false };
+    assert.deepEqual(problemsOf(writeFixture({ workflows: [SEARCH_ALERTS, copy] })), [
+      "workflow 'copy': email 'feature-search-alerts': is used by more than one workflow or twice",
+    ]);
+  });
+
+  test('should report a footer without the unsubscribe link', () => {
+    const root = writeFixture({ files: { 'footers/de.lmx': '<Paragraph>{system.company_name} {system.company_address}</Paragraph>' } });
+    assert.deepEqual(problemsOf(root), ['footers/de.lmx: must link to {system.unsubscribe_link}']);
+  });
+
+  test('should report a contact property a footer cannot use', () => {
+    const lmx = '<Paragraph>{contact.firstName} {system.company_name} {system.company_address} <Link href="{system.unsubscribe_link}">x</Link></Paragraph>';
+    assert.deepEqual(problemsOf(writeFixture({ files: { 'footers/de.lmx': lmx } })), ['footers/de.lmx: footers cannot use {contact.firstName}']);
+  });
+
+  test('should report a sender address with a domain', () => {
+    const root = withManifest(writeFixture(), (manifest) => ({ ...manifest, sender: { ...manifest.sender, fromEmail: 'news@example.com' } }));
+    assert.deepEqual(problemsOf(root), ['sender.fromEmail is the local part only; Loops adds the sending domain']);
+  });
+});
+
+describe('email files', () => {
+  test('should read the subject, preview text, fallbacks and body', () => {
+    const email = parseEmailFile(emailFile('welcome', 'en', { subject: 'Welcome: start here' }), 'welcome/en.lmx');
+    assert.equal(email.subject, 'Welcome: start here');
+    assert.equal(email.previewText, 'Preview of welcome in en');
+    assert.deepEqual(email.fallbacks, { firstName: 'there' });
+    assert.match(email.lmx, /^<H1>Hello \{contact.firstName\}<\/H1>/);
+  });
+
+  test('should reject a file without front matter or with an unknown key', () => {
+    assert.throws(() => parseEmailFile('<Paragraph>x</Paragraph>', 'a.lmx'), /must start with a '---' front matter block/);
+    assert.throws(() => parseEmailFile('---\nsubject: a\npreviewText: b\nfrom: c\n---\n<Paragraph>x</Paragraph>', 'a.lmx'), /unknown front matter key 'from'/);
+    assert.throws(() => parseEmailFile('---\nsubject: a\n---\n<Paragraph>x</Paragraph>', 'a.lmx'), /'previewText' is missing/);
+  });
+});

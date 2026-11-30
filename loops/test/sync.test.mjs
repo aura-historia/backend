@@ -1,0 +1,254 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import { ApplyRefused, apply } from '../src/apply.mjs';
+import { hasChanges, inspect } from '../src/inspect.mjs';
+import { loadManifest } from '../src/manifest.mjs';
+import { FakeLoops, NEWSLETTER_LIST_ID } from './fake-loops.mjs';
+import { LANGUAGES, SEARCH_ALERTS, WELCOME, writeFixture } from './fixture.mjs';
+
+const OPTIONS = { mailingListId: NEWSLETTER_LIST_ID };
+const PREVIEWS = ['team@example.com'];
+
+async function plan(loops, desired, overwrite = []) {
+  return inspect(loops, desired, { ...OPTIONS, overwrite: new Set(overwrite) });
+}
+
+async function applyAll(loops, desired, overwrite = []) {
+  return apply(loops, desired, await plan(loops, desired, overwrite), { ...OPTIONS, previewRecipients: PREVIEWS });
+}
+
+async function appliedLoops(workflows = [WELCOME, SEARCH_ALERTS]) {
+  const loops = new FakeLoops();
+  const desired = loadManifest(writeFixture({ workflows }));
+  await applyAll(loops, desired);
+  return { loops, desired };
+}
+
+function withSubject(desired, emailKey, language, subject) {
+  const copy = structuredClone(desired);
+  const email = copy.workflows.flatMap((workflow) => workflow.emails).find((candidate) => candidate.key === emailKey);
+  email.content[language].subject = subject;
+  return copy;
+}
+
+function messageOf(loops, workflowName, subject) {
+  const workflow = loops.workflowByName(workflowName);
+  const node = [...workflow.nodes.values()].find(
+    (candidate) => candidate.typeName === 'SendEmailAction' && loops.messages.get(candidate.emailMessageId).subject === subject,
+  );
+  return loops.messages.get(node.emailMessageId);
+}
+
+describe('apply on an empty Loops team', () => {
+  test('should leave a plan without differences', async () => {
+    const { loops, desired } = await appliedLoops();
+    const after = await plan(loops, desired);
+    assert.deepEqual(after.plan.changes, []);
+    assert.deepEqual(after.plan.blockers, []);
+    assert.equal(hasChanges(after), false);
+  });
+
+  test('should create the properties, one published footer per language and the workflows as drafts', async () => {
+    const { loops } = await appliedLoops();
+    assert.ok(loops.properties.some((property) => property.key === 'searchAlertCount' && property.type === 'number'));
+    assert.deepEqual(
+      [...loops.footers.values()].map((footer) => [footer.name, footer.placement, footer.variants[0].publishedLmx !== null]),
+      LANGUAGES.map((language) => [`Aura Historia (${language})`, 'inside', true]),
+    );
+    assert.deepEqual(
+      [...loops.workflows.values()].map((workflow) => [workflow.name, workflow.status, workflow.mailingListId]),
+      [
+        ['Welcome', 'Draft', NEWSLETTER_LIST_ID],
+        ['Feature: search alerts', 'Draft', NEWSLETTER_LIST_ID],
+      ],
+    );
+  });
+
+  test('should write every email in its language with that language footer', async () => {
+    const { loops } = await appliedLoops();
+    const footerByName = new Map([...loops.footers.values()].map((footer) => [footer.name, footer.id]));
+    for (const language of LANGUAGES) {
+      const message = messageOf(loops, 'Feature: search alerts', `feature-search-alerts (${language})`);
+      assert.equal(message.languageCode, language);
+      assert.equal(message.footerId, footerByName.get(`Aura Historia (${language})`));
+      assert.equal(message.fromName, 'Aura Historia');
+      assert.deepEqual(message.contactPropertiesFallbacks, { firstName: 'there' });
+    }
+  });
+
+  test('should branch each workflow into one lane per language, English last as the catch-all', async () => {
+    const { loops } = await appliedLoops([SEARCH_ALERTS]);
+    const workflow = loops.workflowByName('Feature: search alerts');
+    const trigger = workflow.nodes.get(workflow.rootNodeId);
+    assert.equal(trigger.typeName, 'AddToListTrigger');
+    assert.equal(trigger.reEligible, false);
+    const day = workflow.nodes.get(trigger.nextNodeIds[0]);
+    assert.deepEqual([day.typeName, day.amount, day.unit], ['TimerAction', 2, 'd']);
+    const lanes = workflow.nodes.get(day.nextNodeIds[0]).nextNodeIds.map((id) => workflow.nodes.get(id));
+    assert.deepEqual(
+      lanes.map((lane) => lane.audienceFilter?.conditions[0].value ?? 'everyone else'),
+      ['de', 'es', 'fr', 'it', 'everyone else'],
+    );
+    const audience = workflow.nodes.get(lanes[0].nextNodeIds[0]);
+    assert.equal(audience.appliesDownstream, false);
+    assert.deepEqual(audience.audienceFilter.conditions, [{ type: 'property', key: 'searchAlertCount', operator: 'equals', value: 0 }]);
+  });
+
+  test('should send a preview of every written email to the team', async () => {
+    const { loops } = await appliedLoops();
+    assert.equal(loops.previews.length, (WELCOME.emails.length + SEARCH_ALERTS.emails.length) * LANGUAGES.length);
+    assert.ok(loops.previews.every((preview) => preview.emails[0] === PREVIEWS[0] && LANGUAGES.includes(preview.contactProperties.language)));
+  });
+});
+
+describe('a repo change', () => {
+  test('should update only the changed email, keeping its email node', async () => {
+    const { loops, desired } = await appliedLoops();
+    const before = messageOf(loops, 'Welcome', 'welcome-newsletter (fr)');
+    const changed = withSubject(desired, 'welcome-newsletter', 'fr', 'Bienvenue chez Aura Historia');
+    const state = await plan(loops, changed);
+    assert.deepEqual(state.plan.changes, ["update email email:welcome-newsletter/fr ('Bienvenue chez Aura Historia')"]);
+    await apply(loops, changed, state, OPTIONS);
+    assert.equal(loops.messages.get(before.id).subject, 'Bienvenue chez Aura Historia');
+    assert.deepEqual((await plan(loops, changed)).plan.changes, []);
+  });
+
+  test('should update a timer in place when the day changes', async () => {
+    const { loops, desired } = await appliedLoops();
+    const changed = structuredClone(desired);
+    changed.workflows[1].day = 3;
+    const messages = [...loops.messages.keys()];
+    const state = await plan(loops, changed);
+    assert.deepEqual(state.plan.changes, ["update workflow 'Feature: search alerts': trigger/day"]);
+    await apply(loops, changed, state, OPTIONS);
+    assert.deepEqual([...loops.messages.keys()], messages);
+    assert.deepEqual((await plan(loops, changed)).plan.changes, []);
+  });
+
+  test('should rebuild a workflow whose shape changed', async () => {
+    const { loops, desired } = await appliedLoops();
+    const changed = structuredClone(desired);
+    changed.workflows[1].initialWait = { amount: 2, unit: 'h' };
+    const state = await plan(loops, changed);
+    assert.match(state.plan.changes[0], /^rebuild workflow 'Feature: search alerts' \(trigger\/wait\/day: expected TimerAction/);
+    await apply(loops, changed, state, OPTIONS);
+    assert.deepEqual((await plan(loops, changed)).plan.changes, []);
+  });
+});
+
+describe('a running workflow', () => {
+  test('should refuse to change it and name what to pause in the Loops UI', async () => {
+    const { loops, desired } = await appliedLoops();
+    const workflow = loops.workflowByName('Welcome');
+    loops.startWorkflow(workflow.id);
+    const changed = withSubject(desired, 'welcome-newsletter', 'de', 'Willkommen');
+    const state = await plan(loops, changed);
+    assert.deepEqual(state.plan.blockers, [
+      `workflow:welcome: 'Welcome' is running. The Loops API cannot change a running workflow: pause it in the Loops UI (${workflow.url}), then run apply again and resume it there`,
+    ]);
+    const writes = loops.writes.length;
+    await assert.rejects(apply(loops, changed, state, OPTIONS), ApplyRefused);
+    assert.equal(loops.writes.length, writes);
+  });
+
+  test('should not block when the running workflow is unchanged', async () => {
+    const { loops, desired } = await appliedLoops();
+    loops.startWorkflow(loops.workflowByName('Welcome').id);
+    const state = await plan(loops, desired);
+    assert.deepEqual(state.plan.blockers, []);
+    assert.equal(hasChanges(state), false);
+  });
+
+  test('should name the start of a new workflow as a step in the Loops UI', async () => {
+    const { loops, desired } = await appliedLoops();
+    const state = await plan(loops, desired);
+    assert.ok(state.plan.notes.some((note) => note.startsWith("workflow 'Welcome' is a draft: start it in the Loops UI")));
+  });
+});
+
+describe('an edit made in the Loops UI', () => {
+  test('should be reported for an email, not overwritten', async () => {
+    const { loops, desired } = await appliedLoops();
+    const message = messageOf(loops, 'Welcome', 'welcome-newsletter (it)');
+    loops.editEmailInUi(message.id, '<Paragraph>Edited in Loops</Paragraph>');
+    const state = await plan(loops, desired);
+    assert.deepEqual(state.plan.blockers, [
+      'email:welcome-newsletter/it was edited in Loops since the last apply (or was not created by apply). ' +
+        'Port the edit into the repo, then run apply with --overwrite email:welcome-newsletter/it',
+    ]);
+    await assert.rejects(apply(loops, desired, state, OPTIONS), ApplyRefused);
+    assert.equal(loops.messages.get(message.id).lmx, '<Paragraph>Edited in Loops</Paragraph>');
+  });
+
+  test('should be overwritten once the target is named with --overwrite', async () => {
+    const { loops, desired } = await appliedLoops();
+    const message = messageOf(loops, 'Welcome', 'welcome-newsletter (it)');
+    loops.editEmailInUi(message.id, '<Paragraph>Edited in Loops</Paragraph>');
+    await applyAll(loops, desired, ['email:welcome-newsletter/it']);
+    assert.notEqual(loops.messages.get(message.id).lmx, '<Paragraph>Edited in Loops</Paragraph>');
+    assert.deepEqual((await plan(loops, desired)).plan.blockers, []);
+  });
+
+  test('should be reported for a footer', async () => {
+    const { loops, desired } = await appliedLoops([]);
+    const footer = [...loops.footers.values()].find((candidate) => candidate.name === 'Aura Historia (de)');
+    loops.editFooterInUi(footer.id, '<Paragraph>{system.company_name} {system.company_address} <Link href="{system.unsubscribe_link}">Weg</Link></Paragraph>');
+    assert.deepEqual((await plan(loops, desired)).plan.blockers, [
+      'footer:de was edited in Loops since the last apply (or was not created by apply). Port the edit into the repo, then run apply with --overwrite footer:de',
+    ]);
+  });
+
+  test('should be reported for a workflow graph', async () => {
+    const { loops, desired } = await appliedLoops([SEARCH_ALERTS]);
+    const workflow = loops.workflowByName('Feature: search alerts');
+    const day = workflow.nodes.get(workflow.nodes.get(workflow.rootNodeId).nextNodeIds[0]);
+    loops.editNodeInUi(workflow.id, day.id, { amount: 5 });
+    const [blocker] = (await plan(loops, desired)).plan.blockers;
+    assert.match(blocker, /^workflow:feature-search-alerts: 'Feature: search alerts' \(.+\) differs from the manifest and was changed in Loops since the last apply/);
+  });
+});
+
+describe('an apply that fails part-way', () => {
+  test('should record what it wrote, so the next plan resumes without reporting UI edits', async () => {
+    const loops = new FakeLoops();
+    const desired = loadManifest(writeFixture({ workflows: [SEARCH_ALERTS] }));
+    const request = loops.request.bind(loops);
+    let emailWrites = 0;
+    loops.request = async (method, path, options) => {
+      if (method === 'POST' && /^\/v1\/email-messages\/[^/]+$/.test(path) && ++emailWrites === 3) {
+        throw new Error('connection reset');
+      }
+      return request(method, path, options);
+    };
+    await assert.rejects(applyAll(loops, desired), /connection reset/);
+    loops.request = request;
+
+    const state = await plan(loops, desired);
+    assert.deepEqual(state.plan.blockers, []);
+    assert.equal(state.plan.changes.length, 3);
+    await apply(loops, desired, state, OPTIONS);
+    assert.deepEqual((await plan(loops, desired)).plan.changes, []);
+  });
+});
+
+describe('an apply that fails before reaching unchanged emails', () => {
+  test('should keep the records of the emails it did not touch', async () => {
+    const { loops, desired } = await appliedLoops([SEARCH_ALERTS]);
+    const changed = withSubject(withSubject(desired, 'feature-search-alerts', 'de', 'Neu'), 'feature-search-alerts', 'it', 'Nuovo');
+    const request = loops.request.bind(loops);
+    loops.request = async (method, path, options) => {
+      if (method === 'POST' && /^\/v1\/email-messages\/[^/]+$/.test(path)) throw new Error('connection reset');
+      return request(method, path, options);
+    };
+    await assert.rejects(applyAll(loops, changed), /connection reset/);
+    loops.request = request;
+
+    const state = await plan(loops, changed);
+    assert.deepEqual(state.plan.blockers, []);
+    assert.deepEqual(state.plan.changes, [
+      "update email email:feature-search-alerts/de ('Neu')",
+      "update email email:feature-search-alerts/it ('Nuovo')",
+    ]);
+  });
+});
