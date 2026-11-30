@@ -789,7 +789,7 @@ fn issuer_configuration_probe() {
 }
 
 #[tokio::test]
-async fn should_record_activity_only_for_admitted_requests_with_a_connection_token() {
+async fn should_record_activity_only_for_authenticated_connection_tokens() {
     let fixture = Fixture::new();
     let user = UserId::new();
     let scopes = [Scope::UsersRead, Scope::UsersWrite];
@@ -799,11 +799,12 @@ async fn should_record_activity_only_for_admitted_requests_with_a_connection_tok
             .store
             .insert_with_origin(user, &scopes, connection_origin())
     );
+    let narrow_user = UserId::new();
     let narrow = format!(
         "Bearer {}",
         fixture
             .store
-            .insert_with_origin(UserId::new(), &[Scope::UsersRead], connection_origin())
+            .insert_with_origin(narrow_user, &[Scope::UsersRead], connection_origin())
     );
     let personal = format!("Bearer {}", fixture.store.insert(UserId::new(), &scopes));
     let unknown = format!("Bearer {}", String::from(RawAccessToken::new()));
@@ -812,7 +813,6 @@ async fn should_record_activity_only_for_admitted_requests_with_a_connection_tok
         ("publicFixture", None, StatusCode::OK),
         ("protectedFixture", Some(&personal), StatusCode::OK),
         ("protectedFixture", Some(&unknown), StatusCode::UNAUTHORIZED),
-        ("protectedFixture", Some(&narrow), StatusCode::FORBIDDEN),
     ] {
         assert_eq!(
             status,
@@ -830,5 +830,13 @@ async fn should_record_activity_only_for_admitted_requests_with_a_connection_tok
             fixture.call(name, Some(&connection)).await.status()
         );
     }
-    assert_eq!(vec![user, user], fixture.activity.recorded());
+    // Authenticated, as on REST, although the operation's scope check rejects the request.
+    assert_eq!(
+        StatusCode::FORBIDDEN,
+        fixture
+            .call("protectedFixture", Some(&narrow))
+            .await
+            .status()
+    );
+    assert_eq!(vec![user, user, narrow_user], fixture.activity.recorded());
 }

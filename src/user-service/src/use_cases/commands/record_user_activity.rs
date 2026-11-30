@@ -58,7 +58,7 @@ impl<W, C> RecordUserActivityHandler<W, C> {
         recorded.users.insert(user_id)
     }
 
-    /// Lets the user's next request on `day` try again after a failed write.
+    /// Lets the user's next request on `day` try again after a write that did not finish.
     fn unmark(&self, user_id: UserId, day: Date) {
         let mut recorded = self.recorded();
         if recorded.day == Some(day) {
@@ -84,8 +84,16 @@ where
         if !self.mark(command.user_id, day) {
             return;
         }
-        if let Err(error) = self.writer.record_active_day(command.user_id, day).await {
-            self.unmark(command.user_id, day);
+        // A cancelled request drops the write midway; the mark must not outlive it.
+        let mut mark = PendingMark {
+            handler: self,
+            user_id: command.user_id,
+            day,
+            kept: false,
+        };
+        let written = self.writer.record_active_day(command.user_id, day).await;
+        mark.kept = written.is_ok();
+        if let Err(error) = written {
             // No user data: the day of a user is personal, and the error carries none.
             tracing::warn!(
                 event = "user.activity_recorded",
@@ -99,12 +107,30 @@ where
     }
 }
 
+/// A user's mark while their write runs: dropped without being kept, after a failed or
+/// cancelled write, it lets their next request try again.
+struct PendingMark<'a, W, C> {
+    handler: &'a RecordUserActivityHandler<W, C>,
+    user_id: UserId,
+    day: Date,
+    kept: bool,
+}
+
+impl<W, C> Drop for PendingMark<'_, W, C> {
+    fn drop(&mut self) {
+        if !self.kept {
+            self.handler.unmark(self.user_id, self.day);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ports::UserActivityWriteError;
     use application::error::static_error;
     use application::operation_context::{CorrelationId, Principal, RequestId};
+    use std::future::Future;
     use std::sync::Arc;
     use time::macros::date;
 
@@ -113,6 +139,7 @@ mod tests {
         today: Option<Date>,
         writes: Vec<(UserId, Date)>,
         failing: bool,
+        hanging: bool,
     }
 
     #[derive(Clone, Default)]
@@ -133,9 +160,15 @@ mod tests {
             user_id: UserId,
             day: Date,
         ) -> Result<(), UserActivityWriteError> {
-            let mut state = self.state();
-            state.writes.push((user_id, day));
-            if state.failing {
+            let (failing, hanging) = {
+                let mut state = self.state();
+                state.writes.push((user_id, day));
+                (state.failing, state.hanging)
+            };
+            if hanging {
+                std::future::pending::<()>().await;
+            }
+            if failing {
                 return Err(UserActivityWriteError::TemporarilyUnavailable {
                     source: static_error("database unavailable"),
                 });
@@ -211,6 +244,26 @@ mod tests {
 
         record(&handler, user).await;
         fake.state().failing = false;
+        record(&handler, user).await;
+        record(&handler, user).await;
+
+        assert_eq!(2, fake.state().writes.len());
+    }
+
+    #[tokio::test]
+    async fn should_retry_on_the_next_request_when_a_write_is_cancelled() {
+        let fake = Fake::default();
+        let handler = handler(&fake);
+        let user = UserId::new();
+        fake.state().hanging = true;
+
+        let mut cancelled = Box::pin(record(&handler, user));
+        let polled = cancelled
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()));
+        assert!(polled.is_pending());
+        drop(cancelled);
+        fake.state().hanging = false;
         record(&handler, user).await;
         record(&handler, user).await;
 
