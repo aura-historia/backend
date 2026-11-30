@@ -710,6 +710,12 @@ mod tests {
                                 })
                             {
                                 approval_checks(review, &claude_dir)
+                            } else if let Some(review) = path
+                                .strip_prefix("/api/reviews/")
+                                .and_then(|rest| rest.split_once("/page-projection?"))
+                                .map(|(id, _)| id)
+                            {
+                                page_projection(review, &claude_dir)
                             } else if let Some(review) =
                                 path.strip_prefix("/api/reviews/").and_then(|id| {
                                     reviews
@@ -941,6 +947,19 @@ mod tests {
         (200, "{\"ok\":true}".to_owned())
     }
 
+    /// `GET /api/reviews/{id}/page-projection` of the review `review_id`: the console's live fetch
+    /// fails as `HOST_UNREACHABLE` for a review marked `unreachable/<review id>`.
+    fn page_projection(review_id: &str, claude_dir: &Path) -> (u16, String) {
+        if claude_dir.join("unreachable").join(review_id).exists() {
+            return (
+                502,
+                json!({ "error": "the shop did not answer", "reason": "HOST_UNREACHABLE" })
+                    .to_string(),
+            );
+        }
+        (200, json!({ "nodes": [] }).to_string())
+    }
+
     /// `GET /api/reviews/{id}` of `review`, as the fake `claude` in `claude_dir` left it.
     fn review_detail(review: &CrawlerReview, claude_dir: &Path) -> (u16, String) {
         let id = review.review_id.to_string();
@@ -979,7 +998,21 @@ mod tests {
         .into_iter()
         .flatten()
         .collect();
-        let detail = json!({ "review": review, "pages": [], "urls": [], "events": events });
+        let pages: Vec<Value> = claude_dir
+            .join("unreachable")
+            .join(&id)
+            .exists()
+            .then(|| {
+                json!({
+                    "review_page_id": crate::CrawlerReviewPageId::new().to_string(),
+                    "fetched": OffsetDateTime::UNIX_EPOCH
+                        .format(&time::format_description::well_known::Rfc3339)
+                        .unwrap_or_default(),
+                })
+            })
+            .into_iter()
+            .collect();
+        let detail = json!({ "review": review, "pages": pages, "urls": [], "events": events });
         (200, detail.to_string())
     }
 
@@ -1136,6 +1169,7 @@ echo "end $role $review" >> "$dir/order.log"
                 "final_open",
                 "final_ended",
                 "park_refused",
+                "unreachable",
                 "labelled",
                 "call_counts",
             ] {
@@ -2302,6 +2336,69 @@ echo "end $role $review" >> "$dir/order.log"
         );
         let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
         assert!(state.cooldowns.contains_key(&stuck.review_id), "{state:?}");
+    }
+
+    /// #3162: a final-round author that skipped because the shop did not answer says nothing about
+    /// the agents' work, so the runner parks nothing while the console's live fetch of a review page
+    /// fails as `HOST_UNREACHABLE`: the round stays open and the review cools down. A shop that
+    /// still does not answer after the runs the runner waits is parked as before.
+    #[tokio::test]
+    async fn should_wait_for_a_shop_that_does_not_answer_instead_of_parking_it() {
+        let stuck = review("PENDING_REVIEW", true);
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.mark("unreachable", stuck.review_id);
+        fixture
+            .claude
+            .answer("author", author_envelope("SKIPPED", 0.5));
+        let settings = fixture.settings(&[], &[]);
+
+        let waited = summary(&run_with(&settings).await);
+
+        assert_eq!((waited.final_rounds, waited.parked), (1, 0));
+        assert!(
+            !fixture.claude.directory.path().join("parked.log").exists(),
+            "an unreachable shop is not parked"
+        );
+        let mut state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(state.cooldowns.contains_key(&stuck.review_id), "{state:?}");
+        assert_eq!(
+            state
+                .unreachable_shops
+                .get(&stuck.review_id)
+                .map(|waits| waits.in_a_row),
+            Some(1)
+        );
+        let outcomes: Vec<parking::FinalRoundOutcome> =
+            parking::records_since(fixture.state.path(), OffsetDateTime::UNIX_EPOCH)
+                .into_iter()
+                .filter_map(|record| match record.event {
+                    parking::ParkingEvent::FinalRound { outcome, .. } => Some(outcome),
+                    _ => None,
+                })
+                .collect();
+        assert_eq!(outcomes, [parking::FinalRoundOutcome::Open]);
+
+        state.cooldowns.clear();
+        if let Some(waits) = state.unreachable_shops.get_mut(&stuck.review_id) {
+            waits.in_a_row = 3;
+        }
+        save_state(fixture.state.path(), &state).unwrap_or_else(|e| panic!("{e}"));
+        let parked = summary(&run_with(&settings).await);
+
+        assert_eq!(parked.parked, 1);
+        let log = std::fs::read_to_string(fixture.claude.directory.path().join("parked.log"))
+            .unwrap_or_default();
+        assert!(
+            log.starts_with(&format!(
+                "{} AGENTS_UNRESOLVED The final-round author skipped the review.",
+                stuck.review_id
+            )),
+            "{log}"
+        );
+        let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(state.unreachable_shops.is_empty(), "{state:?}");
     }
 
     /// The day's cap on final rounds holds back the reviews due for one beyond it; they wait for

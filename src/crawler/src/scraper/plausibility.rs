@@ -19,12 +19,14 @@ use std::sync::LazyLock;
 
 mod cross_page;
 mod identity_agreement;
+mod page_title_slots;
 
 pub use cross_page::{CrossPageCheck, CrossPageFinding, CrossPageFindings, PageExtraction};
 pub(crate) use identity_agreement::capturable_identity;
 pub use identity_agreement::{
     IdentityAgreementCheck, IdentityAgreementFinding, IdentityAgreementFindings,
 };
+pub use page_title_slots::PageTitleSlots;
 
 /// Longest plausible `state`, price or estimate, in characters after collapsing
 /// whitespace runs. These fields hold labels such as "In stock", "£1,250" or
@@ -296,8 +298,10 @@ impl fmt::Display for PlausibilityFinding {
 pub struct PlausibilityFindings(Vec<PlausibilityFinding>);
 
 impl PlausibilityFindings {
-    /// Checks every field of `raw` on its own, without comparing it to other pages.
-    pub fn of(raw: &RawExtractedProduct) -> Self {
+    /// Checks every field of `raw` on its own, without comparing it to other pages. `titles` is
+    /// what the extracted page shows where a product's name goes, which decides whether a
+    /// letterless `title` is the product's name ([`PageTitleSlots::name_the_product`]).
+    pub fn of(raw: &RawExtractedProduct, titles: &PageTitleSlots) -> Self {
         let mut findings = Vec::new();
         let mut report = |field: PlausibilityField, checks: Vec<PlausibilityCheck>| {
             findings.extend(
@@ -312,7 +316,10 @@ impl PlausibilityFindings {
         );
         report(
             PlausibilityField::Title,
-            raw.title.as_deref().map(title_checks).unwrap_or_default(),
+            raw.title
+                .as_deref()
+                .map(|title| title_checks(title, titles))
+                .unwrap_or_default(),
         );
         report(
             PlausibilityField::Description,
@@ -477,11 +484,14 @@ fn is_class_name_like(word: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
-fn title_checks(title: &str) -> Vec<PlausibilityCheck> {
+/// A letterless `title` that the page names its product by passes ([`PageTitleSlots`]); any
+/// other letterless `title` is a catalogue number, a date or punctuation the rule read instead.
+fn title_checks(title: &str, titles: &PageTitleSlots) -> Vec<PlausibilityCheck> {
     if title.trim().is_empty() {
         return vec![PlausibilityCheck::Blank];
     }
-    [markup_check(title), no_letter_check(title)]
+    let no_letter = no_letter_check(title).filter(|_| !titles.name_the_product(title));
+    [markup_check(title), no_letter]
         .into_iter()
         .flatten()
         .collect()
@@ -780,26 +790,99 @@ fn has_only_zero_digits(value: &str) -> bool {
 pub(crate) fn contains_markup_tokens(value: &str) -> bool {
     contains_css_declaration_block(value)
         || contains_function_source(value)
-        || value.contains("=>")
+        || contains_arrow_function(value)
         || contains_member_access(value, "document.")
         || contains_member_access(value, "window.")
 }
 
-/// `{ ... }` holding a `property: value` declaration, so `.x{display:none}` counts while
-/// prose braces such as `{rare}` do not.
+/// `{ ... }` that holds only `property: value` declarations of CSS properties, so
+/// `.x{display:none}` and `{ color: red; font-size: 12px; }` count while catalogue braces such
+/// as `{rare}`, `{plus annexes:}` or `{signed: H. V. White, Colonel}` do not: every property
+/// is a CSS property ([`is_css_property`]), and its value is not empty.
 fn contains_css_declaration_block(value: &str) -> bool {
-    let mut rest = value;
-    while let Some(open) = rest.find('{') {
-        let after_open = &rest[open + 1..];
-        let Some(close) = after_open.find('}') else {
-            return false;
-        };
-        if after_open[..close].contains(':') {
-            return true;
-        }
-        rest = &after_open[close + 1..];
-    }
-    false
+    let block = regex!(r"\{([^{}]*)\}");
+    let declaration = regex!(r"^\s*(-?-?[A-Za-z][A-Za-z0-9-]*)\s*:\s*\S");
+    block.captures_iter(value).any(|captures| {
+        let mut declarations = captures[1]
+            .split(';')
+            .filter(|part| !part.trim().is_empty())
+            .peekable();
+        declarations.peek().is_some()
+            && declarations.all(|part| {
+                declaration
+                    .captures(part)
+                    .is_some_and(|property| is_css_property(&property[1].to_ascii_lowercase()))
+            })
+    })
+}
+
+/// Whether `name`, lowercased, is a CSS property as stylesheets and inline styles write them: a
+/// vendor-prefixed or custom property, or one of the common properties and property families.
+fn is_css_property(name: &str) -> bool {
+    const PROPERTIES: [&str; 31] = [
+        "display",
+        "color",
+        "position",
+        "top",
+        "right",
+        "bottom",
+        "left",
+        "float",
+        "clear",
+        "width",
+        "height",
+        "opacity",
+        "visibility",
+        "overflow",
+        "cursor",
+        "content",
+        "transform",
+        "transition",
+        "animation",
+        "outline",
+        "fill",
+        "stroke",
+        "filter",
+        "gap",
+        "order",
+        "inset",
+        "zoom",
+        "z-index",
+        "line-height",
+        "vertical-align",
+        "white-space",
+    ];
+    const FAMILIES: [&str; 19] = [
+        "-webkit-",
+        "-moz-",
+        "-ms-",
+        "-o-",
+        "--",
+        "background",
+        "border",
+        "margin",
+        "padding",
+        "font",
+        "text-",
+        "flex",
+        "grid",
+        "align-",
+        "justify-",
+        "box-",
+        "min-",
+        "max-",
+        "letter-spacing",
+    ];
+    PROPERTIES.contains(&name) || FAMILIES.iter().any(|family| name.starts_with(family))
+}
+
+/// `=>` with an arrow function around it: a parameter list before it (`(event) =>`), a
+/// body block after it (`=> {`), or one parameter mapped to a call, a member or an index
+/// (`item => send(item)`, `e => e.id`). A catalogue writes the arrow between plain facts,
+/// as `datiert 1229 => 1823`, which is none of them.
+fn contains_arrow_function(value: &str) -> bool {
+    regex!(r"\)\s*=>|=>\s*\{|[A-Za-z_$][A-Za-z0-9_$]*\s*=>\s*[A-Za-z_$][A-Za-z0-9_$]*(?:\(|\[|\.[A-Za-z_$])")
+        .is_match(value)
 }
 
 /// `function`, an optional name and a parameter list followed by a body, as in
@@ -866,6 +949,11 @@ mod tests {
         PlausibilityFinding::new(field, check)
     }
 
+    /// The findings of `raw` on a page that shows no letterless name.
+    fn findings_of(raw: &RawExtractedProduct) -> PlausibilityFindings {
+        PlausibilityFindings::of(raw, &PageTitleSlots::default())
+    }
+
     mod plausible_extraction {
         use super::*;
 
@@ -881,7 +969,7 @@ mod tests {
             let mut raw = plausible();
             raw.title = Some(title.to_owned());
 
-            assert!(PlausibilityFindings::of(&raw).is_empty(), "{title}");
+            assert!(findings_of(&raw).is_empty(), "{title}");
         }
 
         #[rstest::rstest]
@@ -905,7 +993,7 @@ mod tests {
             let mut raw = plausible();
             raw.state = Some(state.to_owned());
 
-            assert!(PlausibilityFindings::of(&raw).is_empty(), "{state}");
+            assert!(findings_of(&raw).is_empty(), "{state}");
         }
 
         /// A status slot shows a bare amount on a live page, and a stock count is a number.
@@ -917,12 +1005,12 @@ mod tests {
             let mut raw = plausible();
             raw.state = Some(state.to_owned());
 
-            assert!(PlausibilityFindings::of(&raw).is_empty(), "{state}");
+            assert!(findings_of(&raw).is_empty(), "{state}");
         }
 
         #[test]
         fn should_report_nothing_when_every_field_is_plausible() {
-            assert!(PlausibilityFindings::of(&plausible()).is_empty());
+            assert!(findings_of(&plausible()).is_empty());
         }
 
         #[test]
@@ -934,7 +1022,7 @@ mod tests {
                     .to_owned(),
             );
 
-            assert!(PlausibilityFindings::of(&raw).is_empty());
+            assert!(findings_of(&raw).is_empty());
         }
 
         #[test]
@@ -943,7 +1031,7 @@ mod tests {
             raw.price = None;
             raw.price_estimate_min = Some("Regular price £0.00 Sale price £450".to_owned());
 
-            assert!(PlausibilityFindings::of(&raw).is_empty());
+            assert!(findings_of(&raw).is_empty());
         }
 
         #[test]
@@ -958,7 +1046,7 @@ mod tests {
                 let mut raw = plausible();
                 raw.price = Some(range.to_owned());
 
-                assert!(PlausibilityFindings::of(&raw).is_empty(), "{range}");
+                assert!(findings_of(&raw).is_empty(), "{range}");
                 assert!(is_price_text(range), "{range}");
             }
         }
@@ -977,7 +1065,7 @@ mod tests {
                 raw.price.as_deref().map(collapsed_char_count),
                 Some(MAX_LABEL_CHARS)
             );
-            assert!(PlausibilityFindings::of(&raw).is_empty());
+            assert!(findings_of(&raw).is_empty());
         }
 
         /// Text extraction starts a new line after "window." or "document." at a `<br>`
@@ -995,7 +1083,24 @@ mod tests {
                 "Fits a window.Dimensions: 30 x 20 cm".to_owned(),
             ];
 
-            assert!(PlausibilityFindings::of(&raw).is_empty());
+            assert!(findings_of(&raw).is_empty());
+        }
+
+        /// Catalogue text from beyreuther.de and pahor.at (#3162): an arrow between two dates
+        /// and braces that name annexes or a signature are item facts, not script or CSS.
+        #[test]
+        fn should_accept_catalogue_arrows_and_braces_in_a_description() {
+            let mut raw = plausible();
+            raw.description = vec![
+                "Kilidsch, datiert 1229 => 1823".to_owned(),
+                "Folded map {plus annexes:} in original covers".to_owned(),
+                "Route Berlin => Paris, {rare}".to_owned(),
+                "in depth. {signed: H. V. WHITE, Colonel, G.S.C., AC of S, G-2}.".to_owned(),
+                "{Note: see plate 3}".to_owned(),
+                "Ratio 2:1 {: } and {:}".to_owned(),
+            ];
+
+            assert!(findings_of(&raw).is_empty());
         }
 
         /// Identities captured from real shops and fixtures: codes, numbers, URLs and
@@ -1028,7 +1133,7 @@ mod tests {
             let mut raw = plausible();
             raw.source_listing_id = identity.to_owned();
 
-            assert!(PlausibilityFindings::of(&raw).is_empty());
+            assert!(findings_of(&raw).is_empty());
         }
     }
 
@@ -1049,10 +1154,31 @@ mod tests {
             let mut raw = plausible();
             raw.title = Some(title.to_owned());
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(findings.as_slice(), [finding(Title, NoLetter)], "{title}");
             assert!(findings.rejects_candidate(), "{title}");
+        }
+
+        /// #3159: a product named by digits alone, which the page repeats in its heading and
+        /// its image's alt text, is captured; the same title on a page that shows it once is
+        /// still a catalogue number in the title slot.
+        #[test]
+        fn should_accept_a_letterless_title_only_where_the_page_names_the_product_by_it() {
+            let mut raw = plausible();
+            raw.title = Some("1973".to_owned());
+            let named = PageTitleSlots::of(&scraper::Html::parse_document(
+                "<h1>1973</h1><img src='/a.jpg' alt='1973'>",
+            ));
+            let shown_once = PageTitleSlots::of(&scraper::Html::parse_document(
+                "<h1>1973</h1><img alt='Vase'>",
+            ));
+
+            assert!(PlausibilityFindings::of(&raw, &named).is_empty());
+            assert_eq!(
+                PlausibilityFindings::of(&raw, &shown_once).as_slice(),
+                [finding(Title, NoLetter)]
+            );
         }
 
         /// States captured in production for #2876 from isis-books.nl, ca-collecting.com,
@@ -1079,7 +1205,7 @@ mod tests {
             let mut raw = plausible();
             raw.state = Some(state.to_owned());
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             let expected: Vec<_> = checks.iter().map(|check| finding(State, *check)).collect();
             assert_eq!(findings.as_slice(), expected, "{state}");
@@ -1092,7 +1218,7 @@ mod tests {
             let mut raw = plausible();
             raw.state = Some("word ".repeat(30));
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(findings.as_slice(), [finding(State, TooLong)]);
             assert!(findings.rejects_candidate());
@@ -1128,7 +1254,7 @@ mod tests {
                 let mut raw = plausible();
                 raw.state = Some(price.to_owned());
 
-                let findings = PlausibilityFindings::of(&raw);
+                let findings = findings_of(&raw);
 
                 assert_eq!(findings.as_slice(), [finding(State, PriceText)], "{price}");
             }
@@ -1172,7 +1298,7 @@ mod tests {
                 let mut raw = plausible();
                 raw.state = Some(state.to_owned());
 
-                assert!(PlausibilityFindings::of(&raw).is_empty(), "{state}");
+                assert!(findings_of(&raw).is_empty(), "{state}");
             }
         }
 
@@ -1181,7 +1307,7 @@ mod tests {
             let mut raw = plausible();
             raw.state = Some("Price: £795".to_owned());
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(findings.as_slice(), [finding(State, PriceText)]);
             assert!(!findings.rejects_candidate());
@@ -1209,7 +1335,7 @@ mod tests {
                 let mut raw = plausible();
                 raw.state = Some(state.to_owned());
 
-                assert!(PlausibilityFindings::of(&raw).is_empty(), "{state}");
+                assert!(findings_of(&raw).is_empty(), "{state}");
             }
         }
 
@@ -1218,10 +1344,7 @@ mod tests {
             let mut raw = plausible();
             raw.state = Some("s".repeat(MAX_LABEL_CHARS + 1));
 
-            assert_eq!(
-                PlausibilityFindings::of(&raw).as_slice(),
-                [finding(State, TooLong)]
-            );
+            assert_eq!(findings_of(&raw).as_slice(), [finding(State, TooLong)]);
         }
 
         #[test]
@@ -1230,6 +1353,14 @@ mod tests {
                 "function(){ track() }",
                 "function trackView (event) { return 1 }",
                 "items.forEach(item => send(item))",
+                "items.map(e => e.id)",
+                "onLoad((event) => track(event))",
+                "const init = async () => {}",
+                "rows.filter(row=>row[0])",
+                ".x{display:none}",
+                "{ color: red; font-size: 12px; }",
+                "@media (max-width: 600px) { .badge { display: none !important } }",
+                ".hero{-webkit-transform:none;background:url(http://x.example/a.png)}",
                 "window.dataLayer = window.dataLayer || []",
                 "window.Shopify.theme",
                 "document.getElementById('price')",
@@ -1241,7 +1372,7 @@ mod tests {
                 raw.description = vec![format!("Walnut veneer. {script}")];
 
                 assert_eq!(
-                    PlausibilityFindings::of(&raw).as_slice(),
+                    findings_of(&raw).as_slice(),
                     [finding(Description, MarkupTokens)],
                     "{script}"
                 );
@@ -1256,12 +1387,12 @@ mod tests {
             let mut raw = plausible();
             raw.description = vec![repeated.clone()];
 
-            assert!(PlausibilityFindings::of(&raw).is_empty());
+            assert!(findings_of(&raw).is_empty());
 
             raw.description = vec![format!("{repeated} track(event) {{ send(event) }}")];
 
             assert_eq!(
-                PlausibilityFindings::of(&raw).as_slice(),
+                findings_of(&raw).as_slice(),
                 [finding(Description, MarkupTokens)]
             );
         }
@@ -1273,7 +1404,7 @@ mod tests {
             raw.price = Some("POA .x{display:none}".to_owned());
             raw.description = vec!["Oak".to_owned(), "window.dataLayer.push({})".to_owned()];
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(
                 findings.as_slice(),
@@ -1291,7 +1422,7 @@ mod tests {
             let mut raw = plausible();
             raw.source_listing_id = "x".repeat(513);
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(
                 findings.as_slice(),
@@ -1310,7 +1441,7 @@ mod tests {
             raw.price = Some("£0.00".to_owned());
             raw.price_estimate_max = Some(" ".to_owned());
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(
                 findings.as_slice(),
@@ -1335,7 +1466,7 @@ mod tests {
                 let mut raw = plausible();
                 raw.price = Some(label.to_owned());
 
-                let findings = PlausibilityFindings::of(&raw);
+                let findings = findings_of(&raw);
 
                 assert_eq!(
                     findings.as_slice(),
@@ -1355,7 +1486,7 @@ mod tests {
                 let mut raw = plausible();
                 raw.price = Some(price.to_owned());
 
-                assert!(PlausibilityFindings::of(&raw).is_empty(), "{price}");
+                assert!(findings_of(&raw).is_empty(), "{price}");
             }
         }
 
@@ -1364,7 +1495,7 @@ mod tests {
             let mut raw = plausible();
             raw.price = Some("£1,250 ".repeat(20));
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(findings.as_slice(), [finding(Price, TooLong)]);
             assert_eq!(findings.rank_penalty(), 1);
@@ -1380,7 +1511,7 @@ mod tests {
                 "/b.jpg ".to_owned(),
             ];
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(findings.as_slice(), [finding(Images, DuplicateValues)]);
             assert_eq!(findings.rank_penalty(), 1);
@@ -1396,7 +1527,7 @@ mod tests {
             ];
 
             assert_eq!(
-                PlausibilityFindings::of(&raw).as_slice(),
+                findings_of(&raw).as_slice(),
                 [finding(Images, DuplicateValues)]
             );
         }
@@ -1413,7 +1544,7 @@ mod tests {
             raw.title = Some(" \n".to_owned());
             raw.state = Some("\u{a0}".to_owned());
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(
                 findings.as_slice(),
@@ -1430,7 +1561,7 @@ mod tests {
             raw.title = None;
             raw.state = None;
 
-            assert!(PlausibilityFindings::of(&raw).is_empty());
+            assert!(findings_of(&raw).is_empty());
         }
 
         /// A blank identity is captured under the hash of the page's URL, so it blocks no approval.
@@ -1439,7 +1570,7 @@ mod tests {
             let mut raw = plausible();
             raw.source_listing_id = "  ".to_owned();
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(findings.as_slice(), [finding(SourceListingId, Blank)]);
             assert!(!findings.rejects_candidate());
@@ -1466,7 +1597,7 @@ mod tests {
             let mut raw = plausible();
             raw.source_listing_id = identity.to_owned();
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(findings.as_slice(), [finding(SourceListingId, WordList)]);
             assert!(!findings.rejects_candidate());
@@ -1492,7 +1623,7 @@ mod tests {
             let mut raw = plausible();
             raw.source_listing_id = identity.to_owned();
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(findings.as_slice(), [finding(SourceListingId, LinkOrPath)]);
             assert!(!findings.rejects_candidate());
@@ -1512,7 +1643,7 @@ mod tests {
             ]
             .into();
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(
                 findings.as_slice(),
@@ -1536,7 +1667,7 @@ mod tests {
             raw.description = Vec::new();
             raw.raw_attributes = [("rawMaterial".to_owned(), vec!["Oak".to_owned()])].into();
 
-            assert!(PlausibilityFindings::of(&raw).is_empty());
+            assert!(findings_of(&raw).is_empty());
         }
     }
 
@@ -1549,7 +1680,7 @@ mod tests {
                 .map(|state| {
                     let mut raw = plausible();
                     raw.state = Some((*state).to_owned());
-                    PlausibilityFindings::of(&raw)
+                    findings_of(&raw)
                 })
                 .collect()
         }
@@ -1587,7 +1718,7 @@ mod tests {
                 "/a.jpg".to_owned(),
             ];
 
-            let findings = PlausibilityFindings::of(&raw);
+            let findings = findings_of(&raw);
 
             assert_eq!(findings.as_slice(), [finding(Images, DuplicateValues)]);
             assert!(!findings.blocks_approval());
@@ -1599,7 +1730,7 @@ mod tests {
             raw.images = vec!["/a.jpg".to_owned(), "/a.jpg".to_owned()];
             raw.price = Some("£0.00".to_owned());
 
-            assert!(PlausibilityFindings::of(&raw).blocks_approval());
+            assert!(findings_of(&raw).blocks_approval());
         }
     }
 
@@ -1656,7 +1787,7 @@ mod tests {
             raw.price_estimate_min = Some("0".to_owned());
 
             assert_eq!(
-                serde_json::to_value(PlausibilityFindings::of(&raw))
+                serde_json::to_value(findings_of(&raw))
                     .unwrap_or_else(|error| panic!("findings must serialize: {error}")),
                 serde_json::json!([
                     { "field": "source_listing_id", "check": "WORD_LIST" },

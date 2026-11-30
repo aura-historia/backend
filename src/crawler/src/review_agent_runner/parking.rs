@@ -32,8 +32,8 @@ pub enum FinalRoundOutcome {
     Rejected,
     /// The source was parked with a label, by the final-round author or by the runner.
     Parked,
-    /// The round stopped for a usage limit, a pause or the runner's stop; the next run goes on with
-    /// it.
+    /// The round stopped for a usage limit, a pause or the runner's stop, or waits for a shop that
+    /// did not answer instead of parking it; the next run goes on with it.
     Open,
     /// It ended without approval and the runner could not park the source; the next run parks it,
     /// since a review whose final round ended is queued for its park.

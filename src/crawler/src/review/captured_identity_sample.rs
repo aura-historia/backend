@@ -16,7 +16,7 @@ use crate::scraper::css_selector::removed_page_schema::{
     RemovedPageSchema, RemovedPageVerdict, match_removed_page, removed_page_verdict,
 };
 use crate::scraper::plausibility::{
-    PlausibilityFindings, capturable_identity, is_link_or_path_identity,
+    PageTitleSlots, PlausibilityFindings, capturable_identity, is_link_or_path_identity,
 };
 use crate::scraper::scraper_service::rank_applicable_schemas;
 use scraper::Html;
@@ -315,11 +315,14 @@ fn plausible_extractions(
     schemas: &[ProductCssSelectorSchema],
     html: &Html,
 ) -> Vec<RawExtractedProduct> {
+    let titles = PageTitleSlots::of(html);
     schemas
         .iter()
         .filter_map(|schema| match schema.extract(html) {
             Ok(SchemaExtraction { raw, .. })
-                if PlausibilityFindings::of(&raw).rejection_reason().is_none() =>
+                if PlausibilityFindings::of(&raw, &titles)
+                    .rejection_reason()
+                    .is_none() =>
             {
                 Some(raw)
             }

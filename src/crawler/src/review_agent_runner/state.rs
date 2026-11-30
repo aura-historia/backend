@@ -61,6 +61,11 @@ pub struct RunnerState {
     /// runner of an older build still reads the state.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub classification_failures: BTreeMap<CrawlerReviewId, QualificationFailures>,
+    /// Each review whose final round waits for its shop, which did not answer when the round would
+    /// have parked it: how many runs did in a row, and until when it waits. Left out while empty,
+    /// so a runner of an older build still reads the state.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unreachable_shops: BTreeMap<CrawlerReviewId, QualificationFailures>,
 }
 
 /// A run of agent processes on one source or review that ended without a decision: how many in a
@@ -221,6 +226,13 @@ mod tests {
                 },
             )]),
             classification_failures: BTreeMap::new(),
+            unreachable_shops: BTreeMap::from([(
+                review_id,
+                QualificationFailures {
+                    in_a_row: 1,
+                    until: NOW + Duration::minutes(30),
+                },
+            )]),
         };
 
         save_state(directory.path(), &state).unwrap_or_else(|e| panic!("{e}"));

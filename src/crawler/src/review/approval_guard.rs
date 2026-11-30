@@ -1196,6 +1196,51 @@ mod tests {
         assert!(schema_matrix_deterministic_approval_ok(&matrix));
     }
 
+    /// A review page of an artwork named `1973` (#3159), which its page shows in the heading and
+    /// the image's alt text, or only in the heading when `repeated` is false.
+    fn letterless_title_page(repeated: bool) -> (CrawlerReviewPage, String) {
+        let (page, _) = product_page("galerie-1973", "h1", "1973");
+        let alt = if repeated { "1973" } else { "Gemälde" };
+        (
+            page,
+            format!(
+                "<html><body><span id=\"product-id\">galerie-1973</span><h1>1973</h1><span id=\"state\">Available</span><img src=\"galerie-1973.jpg\" alt=\"{alt}\"></body></html>"
+            ),
+        )
+    }
+
+    /// The approval guard takes a letterless title the page repeats for the product, also when it
+    /// reads the matrix back from the review's validation summary, and still refuses one the page
+    /// shows once, as a catalogue number in the title slot.
+    #[test]
+    fn should_accept_a_letterless_title_only_where_the_page_names_the_product_by_it() {
+        let pages = [
+            product_page("chair", "h1", "Chair"),
+            letterless_title_page(true),
+        ];
+        let matrix = live_matrix(&[schema("h1")], &[], &pages, Duration::ZERO);
+        let stored = crate::review::schema_evaluation::stored_schema_matrix(
+            &serde_json::json!({ "schema_matrix": matrix }),
+        )
+        .expect("a stored matrix")
+        .expect("it decodes");
+
+        assert_eq!(checks(Some(&matrix), &review_pages(&pages)), Vec::new());
+        assert_eq!(checks(Some(&stored), &review_pages(&pages)), Vec::new());
+
+        let pages = [
+            product_page("chair", "h1", "Chair"),
+            letterless_title_page(false),
+        ];
+        let matrix = live_matrix(&[schema("h1")], &[], &pages, Duration::ZERO);
+
+        assert!(
+            checks(Some(&matrix), &review_pages(&pages))
+                .iter()
+                .any(|check| matches!(check, FailedApprovalCheck::ImplausibleExtraction { .. }))
+        );
+    }
+
     /// The pages of a matrix whose only refusal is its implausible extractions, asserting that
     /// deterministic approval in `auto` mode refuses the same matrix, so the guard is never less
     /// strict than that gate.
