@@ -2,7 +2,7 @@
 // records the revisions it wrote and sends previews. Apply refuses to start while the plan has a
 // blocker, so a running workflow or an edit made in the Loops UI is never overwritten.
 
-import { flatten, liveGraphHash, readLiveGraph } from './graph.mjs';
+import { flatten, liveWorkflowHash, readLiveGraph } from './graph.mjs';
 import { describeWithRecord } from './record.mjs';
 
 export class ApplyRefused extends Error {
@@ -58,8 +58,9 @@ async function applyFooters(loops, state, group, log) {
 }
 
 async function applyFooter(loops, footer, record, log) {
-  if (footer.status === 'in-sync' || footer.status === 'record') {
-    record.footers[footer.live.id] = [footer.variant.contentRevisionId, footer.hash];
+  if (footer.status === 'in-sync') return footer.live.id;
+  if (footer.status === 'record') {
+    record.footers[footer.live.id] = [footer.variant.contentRevisionId, footer.hash, footer.live.placement];
     return footer.live.id;
   }
   let { live, variant } = footer;
@@ -79,7 +80,7 @@ async function applyFooter(loops, footer, record, log) {
   if (live.placement !== footer.wanted.placement) {
     await loops.post(`/v1/footers/${live.id}`, { placement: footer.wanted.placement });
   }
-  record.footers[live.id] = [published.contentRevisionId, footer.hash];
+  record.footers[live.id] = [published.contentRevisionId, footer.hash, footer.wanted.placement];
   return live.id;
 }
 
@@ -100,16 +101,20 @@ async function applyWorkflow(context, workflow) {
   }
   const editor = new WorkflowEditor(loops, live);
   const emailRecords = { ...(workflow.record?.emails ?? {}) };
+  // The record holds the workflow as apply left it, so an edit made in Loops meanwhile still shows.
+  let workflowHash = workflow.graph === 'in-sync' && !workflow.rename ? workflow.liveHash : null;
   await thenRecord(
     async () => {
       const emailIds = await applyGraph(context, workflow, editor);
+      const { workflow: built, root } = await readLiveGraph(loops, editor.id);
+      workflowHash ??= liveWorkflowHash(built, root);
       for (const email of workflow.emails) {
         const emailMessageId = email.emailMessageId ?? emailIds.get(`${email.emailKey}/${email.language}`);
         const record = await applyEmail(context, { ...email, emailMessageId });
         if (record) emailRecords[emailMessageId] = record;
       }
     },
-    () => writeWorkflowRecord(loops, editor, workflow, emailRecords),
+    () => writeWorkflowRecord(loops, editor, workflow, workflowHash, emailRecords),
     log,
   );
 }
@@ -180,13 +185,17 @@ async function applyEmail({ loops, footerIds, written, log }, email) {
   return [updated.contentRevisionId, email.hash];
 }
 
-/** Records the graph this apply leaves behind and the revisions of the emails still in it. */
-async function writeWorkflowRecord(loops, editor, workflow, emailRecords) {
-  const { root } = await readLiveGraph(loops, editor.id);
+/**
+ * Records the workflow this apply left behind and the revisions of the emails still in it. Email
+ * writes may move the workflow revision, so the record is written against the current one.
+ */
+async function writeWorkflowRecord(loops, editor, workflow, workflowHash, emailRecords) {
+  const { workflow: live, root } = await readLiveGraph(loops, editor.id);
+  editor.track({ workflow: live });
   const emailIds = new Set(flatten(root).map((node) => node.config.emailMessageId).filter(Boolean));
   const description = describeWithRecord({
     key: workflow.spec.key,
-    graph: liveGraphHash(root),
+    graph: workflowHash ?? liveWorkflowHash(live, root),
     emails: Object.fromEntries(Object.entries(emailRecords).filter(([id]) => emailIds.has(id))),
   });
   await editor.updateProperties({ description });
@@ -223,10 +232,6 @@ export class WorkflowEditor {
     return response;
   }
 
-  async refresh() {
-    return this.track({ workflow: await this.loops.get(`/v1/workflows/${this.id}`) });
-  }
-
   async mutate(method, suffix, body) {
     const response = await this.loops.request(method, `/v1/workflows/${this.id}${suffix}`, {
       body: { expectedRevisionId: this.revision, ...body },
@@ -257,14 +262,23 @@ export class WorkflowEditor {
     return this.mutate('DELETE', `/nodes/${nodeId}/recursive`, { queuedContactPolicy: 'fail' });
   }
 
-  /** Replaces everything after the trigger with the desired tree. Returns path → built node. */
+  /**
+   * Replaces everything after the trigger with the desired tree. Returns path → built node. It
+   * starts from the revision inspect read, so a change made in Loops since then fails with 409.
+   */
   async rebuild(tree, mailingListId) {
-    await this.refresh();
     if (this.workflow.mailingListId !== mailingListId) await this.setMailingList(mailingListId);
     const rootId = this.workflow.rootNodeId;
     await this.configure(rootId, tree.type, tree.config);
     for (const childId of [...this.workflow.nodes[rootId].nextNodeIds]) {
       if (this.workflow.nodes[childId]?.typeName !== 'ExitAction') await this.deleteSubtree(childId);
+    }
+    const next = this.workflow.nodes[rootId].nextNodeIds.length;
+    if (next !== 1) {
+      throw new Error(
+        `workflow ${this.id}: after removing the old nodes the trigger has ${next} next node(s), not one exit; ` +
+          'apply cannot build on it, so delete the workflow in the Loops UI and apply again',
+      );
     }
     const built = new Map([[tree.path, { nodeId: rootId }]]);
     for (const child of tree.children) await this.build(child, rootId, built);

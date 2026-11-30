@@ -1,7 +1,8 @@
 // An in-memory stand-in for the Loops endpoints the tool uses, following the OpenAPI contract:
 // revision checks (409), no node or email edits while a workflow is sending (400), LMX that comes
 // back re-serialized, add-to-list triggers that follow the workflow's mailing list, and exit nodes
-// at the end of every path.
+// at the end of every path. Where the contract is silent it takes the less convenient answer:
+// email edits also move the workflow revision.
 
 export const NEWSLETTER_LIST_ID = 'list-newsletter';
 
@@ -64,6 +65,16 @@ export class FakeLoops {
     variant.draftLmx = compile(lmx);
     variant.publishedLmx = variant.draftLmx;
     variant.contentRevisionId = this.revision();
+  }
+
+  editWorkflowInUi(workflowId, fields) {
+    const workflow = this.workflows.get(workflowId);
+    Object.assign(workflow, fields);
+    workflow.workflowRevisionId = this.revision();
+  }
+
+  editFooterPlacementInUi(footerId, placement) {
+    this.footers.get(footerId).placement = placement;
   }
 
   editNodeInUi(workflowId, nodeId, fields) {
@@ -365,6 +376,7 @@ const ROUTES = [
     }
     message.contactPropertiesFallbacks = fallbacks;
     message.contentRevisionId = this.revision();
+    this.touch(this.workflows.get(message.workflowId));
     const { workflowId: _workflowId, ...result } = message;
     return result;
   }],

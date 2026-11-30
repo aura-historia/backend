@@ -140,10 +140,13 @@ export async function readLiveGraph(loops, workflowId) {
   return { workflow, root: await build(workflow.rootNodeId, '') };
 }
 
-/** A hash of the live graph's types, settings and email IDs, without node IDs. */
-export function liveGraphHash(liveRoot) {
+/**
+ * A hash of what apply manages on a live workflow: its name, mailing list and the graph's types,
+ * settings and email IDs, without node IDs.
+ */
+export function liveWorkflowHash(workflow, liveRoot) {
   const strip = (tree) => ({ type: tree.type, config: tree.config, children: tree.children.map(strip) });
-  return contentHash(strip(liveRoot));
+  return contentHash({ name: workflow.name, mailingListId: workflow.mailingListId ?? null, graph: strip(liveRoot) });
 }
 
 /**

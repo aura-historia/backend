@@ -137,6 +137,13 @@ describe('feature emails are at least two days apart', () => {
     assert.equal(problemsOf(root).length, 1);
   });
 
+  test('should count the initial wait towards the day an email is sent', () => {
+    const root = writeFixture({ workflows: [{ ...SEARCH_ALERTS, initialWait: { amount: 3, unit: 'd' } }, RATE_MATCHES] });
+    assert.deepEqual(problemsOf(root), [
+      "feature emails 'feature-rate-matches' (day 4) and 'feature-search-alerts' (day 5) are less than 2 days apart",
+    ]);
+  });
+
   test('should not space the welcome, which is not a feature email', () => {
     const root = writeFixture({ workflows: [{ ...WELCOME, day: 1 }, SEARCH_ALERTS] });
     assert.deepEqual(problemsOf(root), []);

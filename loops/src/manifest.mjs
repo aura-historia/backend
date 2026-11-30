@@ -333,15 +333,20 @@ function checkEmailVariables(email, source, knownProperties, report) {
   }
 }
 
+const DAYS_PER_UNIT = { m: 1 / 1440, h: 1 / 24, d: 1 };
+
+/** The day after joining the list on which a workflow sends: its initial wait, then its day. */
+function sendDay(workflow) {
+  return workflow.day + (workflow.initialWait ? workflow.initialWait.amount * DAYS_PER_UNIT[workflow.initialWait.unit] : 0);
+}
+
 function checkFeatureSpacing(workflows, report) {
-  const features = workflows.filter((workflow) => workflow.feature).sort((a, b) => a.day - b.day);
+  const features = workflows.filter((workflow) => workflow.feature).sort((a, b) => sendDay(a) - sendDay(b));
+  const format = (workflow) => `'${workflow.key}' (day ${Math.round(sendDay(workflow) * 100) / 100})`;
   for (let index = 1; index < features.length; index += 1) {
     const [earlier, later] = [features[index - 1], features[index]];
-    if (later.day - earlier.day < MINIMUM_DAYS_BETWEEN_FEATURE_EMAILS) {
-      report(
-        `feature emails '${earlier.key}' (day ${earlier.day}) and '${later.key}' (day ${later.day}) ` +
-          `are less than ${MINIMUM_DAYS_BETWEEN_FEATURE_EMAILS} days apart`,
-      );
+    if (sendDay(later) - sendDay(earlier) < MINIMUM_DAYS_BETWEEN_FEATURE_EMAILS) {
+      report(`feature emails ${format(earlier)} and ${format(later)} are less than ${MINIMUM_DAYS_BETWEEN_FEATURE_EMAILS} days apart`);
     }
   }
 }

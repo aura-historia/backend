@@ -252,3 +252,64 @@ describe('an apply that fails before reaching unchanged emails', () => {
     ]);
   });
 });
+
+describe('more edits made in the Loops UI', () => {
+  test('should report a changed mailing list or name instead of reverting it', async () => {
+    for (const fields of [{ mailingListId: 'list-other' }, { name: 'Renamed in Loops' }]) {
+      const { loops, desired } = await appliedLoops([SEARCH_ALERTS]);
+      loops.editWorkflowInUi(loops.workflowByName('Feature: search alerts').id, fields);
+      const [blocker] = (await plan(loops, desired)).plan.blockers;
+      assert.match(blocker, /^workflow:feature-search-alerts: .* was changed in Loops since the last apply/);
+    }
+  });
+
+  test('should report a footer placement changed in Loops', async () => {
+    const { loops, desired } = await appliedLoops([]);
+    const footer = [...loops.footers.values()].find((candidate) => candidate.name === 'Aura Historia (fr)');
+    loops.editFooterPlacementInUi(footer.id, 'below');
+    assert.match((await plan(loops, desired)).plan.blockers[0], /^footer:fr was edited in Loops/);
+  });
+
+  test('should move the emails to a footer apply recreated after a rename in Loops', async () => {
+    const { loops, desired } = await appliedLoops([SEARCH_ALERTS]);
+    const footer = [...loops.footers.values()].find((candidate) => candidate.name === 'Aura Historia (de)');
+    footer.name = 'Renamed in Loops';
+    await applyAll(loops, desired);
+    const recreated = [...loops.footers.values()].find((candidate) => candidate.name === 'Aura Historia (de)');
+    assert.notEqual(recreated.id, footer.id);
+    assert.equal(messageOf(loops, 'Feature: search alerts', 'feature-search-alerts (de)').footerId, recreated.id);
+    assert.deepEqual((await plan(loops, desired)).plan.changes, []);
+  });
+
+  test('should fail a rebuild when the workflow changed in Loops after the plan', async () => {
+    const { loops, desired } = await appliedLoops([SEARCH_ALERTS]);
+    const changed = structuredClone(desired);
+    changed.workflows[0].initialWait = { amount: 2, unit: 'h' };
+    const state = await plan(loops, changed);
+    const workflow = loops.workflowByName('Feature: search alerts');
+    loops.editNodeInUi(workflow.id, workflow.rootNodeId, {});
+    await assert.rejects(apply(loops, changed, state, OPTIONS), /stale expectedRevisionId/);
+    assert.equal(workflow.nodes.get(workflow.rootNodeId).nextNodeIds.length, 1);
+    assert.equal([...workflow.nodes.values()].filter((node) => node.typeName === 'SendEmailAction').length, LANGUAGES.length);
+  });
+
+  test('should not report never-written emails of a graph build that failed', async () => {
+    const loops = new FakeLoops();
+    const desired = loadManifest(writeFixture({ workflows: [SEARCH_ALERTS] }));
+    const request = loops.request.bind(loops);
+    let emailNodes = 0;
+    loops.request = async (method, path, options) => {
+      if (method === 'POST' && path.endsWith('/nodes') && options.body.nodeTypeName === 'SendEmailAction' && ++emailNodes === 3) {
+        throw new Error('connection reset');
+      }
+      return request(method, path, options);
+    };
+    await assert.rejects(applyAll(loops, desired), /connection reset/);
+    loops.request = request;
+
+    const state = await plan(loops, desired);
+    assert.deepEqual(state.plan.blockers, []);
+    await apply(loops, desired, state, OPTIONS);
+    assert.deepEqual((await plan(loops, desired)).plan.changes, []);
+  });
+});

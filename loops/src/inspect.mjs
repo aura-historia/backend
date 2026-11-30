@@ -1,7 +1,7 @@
 // Reads Loops and compares it with the manifest. The result is the plan: what apply would change,
 // what blocks apply, and which steps stay in the Loops UI. Inspecting never writes to Loops.
 
-import { compareGraphs, desiredGraph, liveGraphHash, readLiveGraph } from './graph.mjs';
+import { compareGraphs, desiredGraph, liveWorkflowHash, readLiveGraph } from './graph.mjs';
 import { listAll } from './loops-client.mjs';
 import { canonicalJson, contentHash, readRecord } from './record.mjs';
 
@@ -78,9 +78,9 @@ async function inspectFooters({ loops, desired, plan }, group) {
     }
     const recorded = group.record?.footers?.[footer.live.id];
     footer.status = classify({
-      recorded,
-      revision: footer.variant.contentRevisionId,
-      hash: footer.hash,
+      unchangedSinceApply:
+        recorded?.[0] === footer.variant.contentRevisionId && recorded?.[2] === footer.live.placement,
+      upToDate: recorded?.[1] === footer.hash,
       equalInLoops:
         footer.variant.draftLmx === lmx && footer.variant.publishedLmx === lmx && footer.live.placement === wanted.placement,
       overwrite: plan.overwrite.has(target),
@@ -134,6 +134,7 @@ async function inspectWorkflow(context, spec, found) {
   workflow.record = found.record;
   const { workflow: live, root } = await readLiveGraph(loops, found.live.id);
   workflow.live = live;
+  workflow.liveHash = liveWorkflowHash(live, root);
   const comparison = compareGraphs(tree, root);
   const listDiffers = live.mailingListId !== mailingListId;
   workflow.rename = live.name !== spec.name;
@@ -142,7 +143,8 @@ async function inspectWorkflow(context, spec, found) {
   workflow.listDiffers = listDiffers;
 
   if (workflow.graph !== 'in-sync' || workflow.rename) {
-    const editedInLoops = found.record?.graph !== liveGraphHash(root);
+    // A record without a graph hash belongs to a workflow apply created but never finished recording.
+    const editedInLoops = !found.record || (found.record.graph !== null && found.record.graph !== workflow.liveHash);
     if (editedInLoops && !plan.overwrite.has(target)) {
       plan.blockers.push(
         `${target}: '${live.name}' (${live.url}) differs from the manifest and was changed in Loops since the last apply. ` +
@@ -196,7 +198,8 @@ async function blockOnReplacedEmailEdits({ loops, plan }, workflow, root) {
   for (const id of emailIds) {
     const message = await loops.get(`/v1/email-messages/${id}`);
     const recorded = workflow.record?.emails?.[id];
-    if (!recorded || recorded[0] !== message.contentRevisionId) {
+    const neverWritten = !recorded && message.lmx.trim() === '';
+    if (!neverWritten && recorded?.[0] !== message.contentRevisionId) {
       if (plan.overwrite.has(workflow.target)) continue;
       plan.blockers.push(
         `${workflow.target}: the rebuild would delete the email '${message.subject}', which was edited in Loops since the last apply. ` +
@@ -242,9 +245,9 @@ async function inspectEmails({ loops, desired, plan, footerIds }, workflow, matc
     email.status = neverWritten
       ? 'update'
       : classify({
-          recorded,
-          revision: email.live.contentRevisionId,
-          hash: email.hash,
+          unchangedSinceApply: recorded?.[0] === email.live.contentRevisionId,
+          // A footer apply recreated is a repo-side change, so it updates the email.
+          upToDate: recorded?.[1] === email.hash && email.live.footerId === footerIds[match.language],
           equalInLoops: liveEmailMatches(email.live, email.fields, footerIds[match.language]),
           overwrite: plan.overwrite.has(email.target),
         });
@@ -267,12 +270,11 @@ function liveEmailMatches(live, fields, footerId) {
 /**
  * Decides what apply does with one revisioned object.
  *
- * - The revision is the one apply recorded: Loops holds what the repo had then; update when the
- *   repo content changed since.
+ * - Loops still holds what apply recorded (same revision): update when the repo changed since.
  * - Otherwise someone edited it in Loops, unless Loops happens to hold exactly the repo content.
  */
-function classify({ recorded, revision, hash, equalInLoops, overwrite }) {
-  if (recorded && recorded[0] === revision) return recorded[1] === hash ? 'in-sync' : 'update';
+function classify({ unchangedSinceApply, upToDate, equalInLoops, overwrite }) {
+  if (unchangedSinceApply) return upToDate ? 'in-sync' : 'update';
   if (equalInLoops) return 'record';
   return overwrite ? 'update' : 'edited-in-loops';
 }

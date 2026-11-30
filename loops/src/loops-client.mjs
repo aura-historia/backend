@@ -5,6 +5,8 @@
 const DEFAULT_BASE_URL = 'https://app.loops.so/api';
 const DEFAULT_MIN_INTERVAL_MS = 1100;
 const MAX_ATTEMPTS = 5;
+// A long Retry-After, such as a daily preview limit, fails the run instead of stalling the job.
+const MAX_RETRY_AFTER_MS = 60_000;
 
 export class LoopsApiError extends Error {
   constructor(method, path, status, message) {
@@ -55,17 +57,18 @@ export class LoopsClient {
         });
       } catch (error) {
         if (method === 'GET' && attempt < MAX_ATTEMPTS) {
-          await this.backoff(attempt);
+          await this.sleep(2 ** attempt * 1000);
           continue;
         }
         throw new LoopsApiError(method, path, 'network error', error.message);
       }
-      if (response.status === 429 && attempt < MAX_ATTEMPTS) {
-        await this.backoff(attempt, response.headers.get('retry-after'));
+      const retryAfterMs = Number(response.headers.get('retry-after')) * 1000;
+      if (response.status === 429 && attempt < MAX_ATTEMPTS && !(retryAfterMs > MAX_RETRY_AFTER_MS)) {
+        await this.sleep(retryAfterMs > 0 ? retryAfterMs : 2 ** attempt * 1000);
         continue;
       }
       if (response.status >= 500 && method === 'GET' && attempt < MAX_ATTEMPTS) {
-        await this.backoff(attempt);
+        await this.sleep(2 ** attempt * 1000);
         continue;
       }
       return this.parse(method, path, response);
@@ -93,11 +96,6 @@ export class LoopsClient {
     const wait = this.nextRequestAt - Date.now();
     if (wait > 0) await this.sleep(wait);
     this.nextRequestAt = Date.now() + this.minIntervalMs;
-  }
-
-  async backoff(attempt, retryAfter) {
-    const seconds = Number(retryAfter);
-    await this.sleep(Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 2 ** attempt * 1000);
   }
 }
 

@@ -127,14 +127,16 @@ The Loops API cannot start or pause a workflow, and cannot edit a running one. S
 - To change a **running** workflow, pause it in the UI, run `apply`, check the previews and
   resume it. `apply` refuses to change a running workflow and names the one to pause. Contacts
   who join while it is paused are queued for up to 24 hours.
+- Footers are shared: a published footer change reaches running workflows at once, which Loops
+  allows, so review footer changes in the plan before applying.
 - `apply` never deletes workflows or discards queued contacts. A workflow removed from the
   manifest is reported; delete it in the UI.
 
 ### Edits made in Loops
 
 Edit copy in the repo, not in Loops. Each `apply` records, in the description of the workflow
-group and of each workflow, the revision Loops returned for every footer and email it wrote and a
-hash of the graph it left. A later revision means someone edited the object in Loops: `plan`
+group and of each workflow, the revision Loops returned for every footer and email it wrote, each
+footer's placement, and a hash of the workflow's name, mailing list and graph as it left them. A later revision means someone edited the object in Loops: `plan`
 reports it and `apply` refuses rather than overwrite it. Port the edit into the repo, then run
 `apply` with `--overwrite <target>` (the job's `overwrite` input) for the target the report
 names, such as `email:feature-search-alerts/de`, `footer:de` or `workflow:welcome`.

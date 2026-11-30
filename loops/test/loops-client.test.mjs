@@ -33,6 +33,12 @@ describe('the Loops client', () => {
     assert.equal(calls.length, 2);
   });
 
+  test('should fail instead of waiting out a long Retry-After', async () => {
+    const { client, calls } = scripted([{ status: 429, headers: { 'retry-after': '3600' }, body: { message: 'daily preview limit' } }]);
+    await assert.rejects(client.post('/v1/email-messages/m1/preview', {}), (error) => error.status === 429);
+    assert.equal(calls.length, 1);
+  });
+
   test('should retry a read after a server error but not a write', async () => {
     const read = scripted([{ status: 502 }, { body: [] }]);
     assert.deepEqual(await read.client.get('/v1/lists'), []);
