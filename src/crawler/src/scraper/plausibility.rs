@@ -795,17 +795,85 @@ pub(crate) fn contains_markup_tokens(value: &str) -> bool {
         || contains_member_access(value, "window.")
 }
 
-/// `{ ... }` that holds only `property: value` declarations, so `.x{display:none}` and
-/// `{ color: red; font-size: 12px; }` count while catalogue braces such as `{rare}` or
-/// `{plus annexes:}` do not: a property is one word, and its value is not empty.
+/// `{ ... }` that holds only `property: value` declarations of CSS properties, so
+/// `.x{display:none}` and `{ color: red; font-size: 12px; }` count while catalogue braces such
+/// as `{rare}`, `{plus annexes:}` or `{signed: H. V. White, Colonel}` do not: every property
+/// is a CSS property ([`is_css_property`]), and its value is not empty.
 fn contains_css_declaration_block(value: &str) -> bool {
     let block = regex!(r"\{([^{}]*)\}");
-    let declarations = regex!(
-        r"^\s*-?[A-Za-z][A-Za-z-]*\s*:\s*[^;\s][^;]*(?:;\s*(?:-?[A-Za-z][A-Za-z-]*\s*:\s*[^;\s][^;]*)?)*$"
-    );
-    block
-        .captures_iter(value)
-        .any(|captures| declarations.is_match(&captures[1]))
+    let declaration = regex!(r"^\s*(-?-?[A-Za-z][A-Za-z0-9-]*)\s*:\s*\S");
+    block.captures_iter(value).any(|captures| {
+        let mut declarations = captures[1]
+            .split(';')
+            .filter(|part| !part.trim().is_empty())
+            .peekable();
+        declarations.peek().is_some()
+            && declarations.all(|part| {
+                declaration
+                    .captures(part)
+                    .is_some_and(|property| is_css_property(&property[1].to_ascii_lowercase()))
+            })
+    })
+}
+
+/// Whether `name`, lowercased, is a CSS property as stylesheets and inline styles write them: a
+/// vendor-prefixed or custom property, or one of the common properties and property families.
+fn is_css_property(name: &str) -> bool {
+    const PROPERTIES: [&str; 31] = [
+        "display",
+        "color",
+        "position",
+        "top",
+        "right",
+        "bottom",
+        "left",
+        "float",
+        "clear",
+        "width",
+        "height",
+        "opacity",
+        "visibility",
+        "overflow",
+        "cursor",
+        "content",
+        "transform",
+        "transition",
+        "animation",
+        "outline",
+        "fill",
+        "stroke",
+        "filter",
+        "gap",
+        "order",
+        "inset",
+        "zoom",
+        "z-index",
+        "line-height",
+        "vertical-align",
+        "white-space",
+    ];
+    const FAMILIES: [&str; 19] = [
+        "-webkit-",
+        "-moz-",
+        "-ms-",
+        "-o-",
+        "--",
+        "background",
+        "border",
+        "margin",
+        "padding",
+        "font",
+        "text-",
+        "flex",
+        "grid",
+        "align-",
+        "justify-",
+        "box-",
+        "min-",
+        "max-",
+        "letter-spacing",
+    ];
+    PROPERTIES.contains(&name) || FAMILIES.iter().any(|family| name.starts_with(family))
 }
 
 /// `=>` with an arrow function around it: a parameter list before it (`(event) =>`), a
@@ -1019,7 +1087,7 @@ mod tests {
         }
 
         /// Catalogue text from beyreuther.de and pahor.at (#3162): an arrow between two dates
-        /// and a brace that names annexes are item facts, not script or CSS.
+        /// and braces that name annexes or a signature are item facts, not script or CSS.
         #[test]
         fn should_accept_catalogue_arrows_and_braces_in_a_description() {
             let mut raw = plausible();
@@ -1027,6 +1095,8 @@ mod tests {
                 "Kilidsch, datiert 1229 => 1823".to_owned(),
                 "Folded map {plus annexes:} in original covers".to_owned(),
                 "Route Berlin => Paris, {rare}".to_owned(),
+                "in depth. {signed: H. V. WHITE, Colonel, G.S.C., AC of S, G-2}.".to_owned(),
+                "{Note: see plate 3}".to_owned(),
                 "Ratio 2:1 {: } and {:}".to_owned(),
             ];
 
