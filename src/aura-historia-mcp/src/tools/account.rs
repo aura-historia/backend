@@ -1138,6 +1138,7 @@ mod tests {
                 registry(runtime),
                 Arc::new(AuraTokenGate::new(
                     Arc::new(ReadToken(owner)),
+                    runtime.user_activity().clone(),
                     config.resource_policy,
                 )),
             )

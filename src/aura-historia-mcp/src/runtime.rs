@@ -31,6 +31,7 @@ pub fn mcp_router(
     let registry = production_registry(runtime, dependencies)?;
     let gate = AuraTokenGate::new(
         runtime.access_token_authentication().clone(),
+        runtime.user_activity().clone(),
         transport.resource_policy,
     );
     Ok(router(transport, registry, Arc::new(gate))?)

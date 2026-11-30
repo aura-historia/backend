@@ -34,7 +34,10 @@ use user_service::{
         AccessTokenAuthentication, AccessTokenAuthenticationReadError,
         AccessTokenAuthenticationReader,
     },
-    use_cases::{AuthenticateAccessTokenHandler, AuthenticateAccessTokenUseCase},
+    use_cases::{
+        AuthenticateAccessTokenHandler, AuthenticateAccessTokenUseCase, RecordUserActivityCommand,
+        RecordUserActivityUseCase,
+    },
 };
 
 #[derive(Default)]
@@ -82,6 +85,20 @@ impl AuthenticateAccessTokenUseCase for Authentication {
     > {
         self.store.0.lock().unwrap().calls.push(context.clone());
         self.handler.execute(context, request).await
+    }
+}
+/// The users whose activity the gate recorded, in order.
+#[derive(Clone, Default)]
+struct Activity(Arc<Mutex<Vec<UserId>>>);
+#[async_trait]
+impl RecordUserActivityUseCase for Activity {
+    async fn execute(&self, _: &OperationContext, command: RecordUserActivityCommand) {
+        self.0.lock().unwrap().push(command.user_id);
+    }
+}
+impl Activity {
+    fn recorded(&self) -> Vec<UserId> {
+        self.0.lock().unwrap().clone()
     }
 }
 impl Store {
@@ -179,6 +196,7 @@ fn registry(calls: &Arc<AtomicUsize>, observed: &Arc<Mutex<Vec<OperationContext>
 }
 struct Fixture {
     store: Store,
+    activity: Activity,
     calls: Arc<AtomicUsize>,
     observed: Arc<Mutex<Vec<OperationContext>>>,
     app: Router,
@@ -186,6 +204,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let store = Store::default();
+        let activity = Activity::default();
         let calls = Arc::new(AtomicUsize::new(0));
         let observed = Arc::new(Mutex::new(vec![]));
         let app = router(
@@ -193,12 +212,14 @@ impl Fixture {
             registry(&calls, &observed),
             Arc::new(AuraTokenGate::new(
                 store.authentication(),
+                Arc::new(activity.clone()),
                 AuraResourcePolicy::production(),
             )),
         )
         .unwrap();
         Self {
             store,
+            activity,
             calls,
             observed,
             app,
@@ -653,6 +674,7 @@ async fn should_publish_identical_credential_free_metadata_for_both_paths_in_eac
             Registry::default(),
             Arc::new(AuraTokenGate::new(
                 Store::default().authentication(),
+                Arc::new(Activity::default()),
                 policy,
             )),
         )
@@ -747,4 +769,52 @@ fn issuer_configuration_probe() {
             Err(aura_historia_mcp::ConfigError::Issuer)
         )),
     }
+}
+
+#[tokio::test]
+async fn should_record_activity_only_for_authenticated_tokens() {
+    let fixture = Fixture::new();
+    let user = UserId::new();
+    let narrow_user = UserId::new();
+    let token = format!(
+        "Bearer {}",
+        fixture
+            .store
+            .insert(user, &[Scope::UsersRead, Scope::UsersWrite])
+    );
+    let narrow = format!(
+        "Bearer {}",
+        fixture.store.insert(narrow_user, &[Scope::UsersRead])
+    );
+    let unknown = format!("Bearer {}", String::from(RawAccessToken::new()));
+
+    for (name, authorization, status) in [
+        ("publicFixture", None, StatusCode::OK),
+        ("protectedFixture", Some(&unknown), StatusCode::UNAUTHORIZED),
+    ] {
+        assert_eq!(
+            status,
+            fixture
+                .call(name, authorization.map(String::as_str))
+                .await
+                .status()
+        );
+    }
+    assert!(fixture.activity.recorded().is_empty());
+
+    for name in ["protectedFixture", "publicFixture"] {
+        assert_eq!(
+            StatusCode::OK,
+            fixture.call(name, Some(&token)).await.status()
+        );
+    }
+    // Authenticated, as on REST, although the operation's scope check rejects the request.
+    assert_eq!(
+        StatusCode::FORBIDDEN,
+        fixture
+            .call("protectedFixture", Some(&narrow))
+            .await
+            .status()
+    );
+    assert_eq!(vec![user, user, narrow_user], fixture.activity.recorded());
 }

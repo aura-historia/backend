@@ -1,7 +1,7 @@
 use crate::{AURA_API, BUSINESS_SCHEMA, OPENSEARCH, api_support};
 use api_support::{
-    assert_problem, json_response, seed_access_token_for, seed_listing_source,
-    seed_partnership_application, seed_user, seed_user_with_tier,
+    assert_problem, cognito_access_token_for_test_user, json_response, seed_access_token_for,
+    seed_listing_source, seed_partnership_application, seed_user, seed_user_with_tier,
 };
 use listing_source_core::ListingSourceId;
 use serde_json::json;
@@ -138,6 +138,14 @@ async fn should_serve_drill_down_overviews_to_admins_only() {
     };
     let admin_token = token_for(admin_id).await;
     let user_token = token_for(user_id).await;
+    // The user's web-app session records their activity even where the request is forbidden,
+    // and the admin's access token records the admin's.
+    let (status, _, _) = get_admin(
+        &cognito_access_token_for_test_user(user_id),
+        "/v1/admin/users/overview",
+    )
+    .await;
+    assert_eq!(reqwest::StatusCode::FORBIDDEN, status);
 
     let (status, sources, cache_control) =
         get_admin(&admin_token, "/v1/admin/listing-sources/overview").await;
@@ -161,6 +169,10 @@ async fn should_serve_drill_down_overviews_to_admins_only() {
     assert_eq!(Some("no-store".to_owned()), cache_control);
     assert_eq!(json!(2), users["accounts"]["total"]);
     assert_eq!(json!(1), users["accounts"]["byRole"]["admin"]);
+    assert_eq!(
+        json!({ "today": 2, "last7Days": 2, "last30Days": 2 }),
+        users["activity"]["active"]
+    );
 
     for path in [
         "/v1/admin/search-filters/overview",

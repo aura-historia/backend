@@ -13,7 +13,7 @@ choices, safety rules and operator procedures—not every type, setting or imple
 | Durable ID format and prefixes | [Object IDs](object-ids.md) |
 | Geographic assertions, reference releases, comparison and geocoding/provider retention | [Geography](geography.md) |
 | Email consent, provider eligibility and evidence | [Marketing consent](marketing-consent.md) |
-| Account deletion, provider identity lifecycle and re-registration | [Account lifecycle](account-lifecycle.md) |
+| Account deletion, provider identity lifecycle, re-registration and the last active day | [Account lifecycle](account-lifecycle.md) |
 | Event sources, routes and completion semantics | [Event flow](events/flow.md) |
 | Outbox source changes, failure custody and redrive | [Worker runbook](durable-worker-runbook.md) |
 | PostgreSQL job queue: delivery, FIFO groups, deduplication and custody | [Job queue](../src/platform-postgres-queue/README.md) |

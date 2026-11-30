@@ -1,18 +1,28 @@
 use crate::auth::{AuthError, RequestMetadata, TokenAuthenticator, TransportPrincipal};
+use std::sync::Arc;
 use user_service::use_cases::{
     AuthenticateUserError, AuthenticateUserRequest, AuthenticateUserUseCase,
+    RecordUserActivityCommand, RecordUserActivityUseCase,
 };
 
+/// Admits a credential only for an existing, unsuspended user, then records the user's activity
+/// day.
 pub struct UserAuthenticationAuthenticator<A, U> {
     authenticator: A,
     authenticate_user: U,
+    activity: Arc<dyn RecordUserActivityUseCase>,
 }
 
 impl<A, U> UserAuthenticationAuthenticator<A, U> {
-    pub fn new(authenticator: A, authenticate_user: U) -> Self {
+    pub fn new(
+        authenticator: A,
+        authenticate_user: U,
+        activity: Arc<dyn RecordUserActivityUseCase>,
+    ) -> Self {
         Self {
             authenticator,
             authenticate_user,
+            activity,
         }
     }
 }
@@ -41,6 +51,9 @@ where
             .execute(&context, AuthenticateUserRequest { user_id: *user_id })
             .await
             .map_err(map_authenticate_user_error)?;
+        self.activity
+            .execute(&context, RecordUserActivityCommand { user_id: *user_id })
+            .await;
 
         Ok(principal)
     }
@@ -67,6 +80,18 @@ mod tests {
     use user_core::user_id::UserId;
     use user_service::use_cases::AuthenticateUserResult;
 
+    type RecordedActivity = Arc<Mutex<Vec<UserId>>>;
+
+    #[derive(Clone, Default)]
+    struct FakeActivity(RecordedActivity);
+
+    #[async_trait::async_trait]
+    impl RecordUserActivityUseCase for FakeActivity {
+        async fn execute(&self, _: &OperationContext, command: RecordUserActivityCommand) {
+            lock(&self.0).push(command.user_id);
+        }
+    }
+
     #[derive(Clone, Copy)]
     enum UserOutcome {
         Active,
@@ -81,7 +106,7 @@ mod tests {
 
     #[derive(Clone)]
     struct FakeTokenAuthenticator {
-        principal: TransportPrincipal,
+        principal: Option<TransportPrincipal>,
     }
 
     #[async_trait::async_trait]
@@ -91,7 +116,7 @@ mod tests {
             _: &str,
             _: &RequestMetadata,
         ) -> Result<TransportPrincipal, AuthError> {
-            Ok(self.principal.clone())
+            self.principal.clone().ok_or(AuthError::InvalidCredentials)
         }
     }
 
@@ -141,27 +166,41 @@ mod tests {
     type TestAuthenticator =
         UserAuthenticationAuthenticator<FakeTokenAuthenticator, FakeAuthenticateUserUseCase>;
 
-    fn authenticator(
-        user_id: UserId,
+    fn user(user_id: UserId, auth_method: AuthMethod) -> Option<TransportPrincipal> {
+        Some(TransportPrincipal::User {
+            user_id,
+            auth_method,
+            capabilities: BTreeSet::new(),
+        })
+    }
+
+    fn authenticator_for(
+        principal: Option<TransportPrincipal>,
         outcome: UserOutcome,
-    ) -> (TestAuthenticator, UserAuthenticationCalls) {
+    ) -> (TestAuthenticator, UserAuthenticationCalls, RecordedActivity) {
         let calls = Arc::new(Mutex::new(Vec::new()));
+        let activity = FakeActivity::default();
         (
             UserAuthenticationAuthenticator::new(
-                FakeTokenAuthenticator {
-                    principal: TransportPrincipal::User {
-                        user_id,
-                        auth_method: AuthMethod::AuraAccessToken,
-                        capabilities: BTreeSet::new(),
-                    },
-                },
+                FakeTokenAuthenticator { principal },
                 FakeAuthenticateUserUseCase {
                     outcome,
                     calls: Arc::clone(&calls),
                 },
+                Arc::new(activity.clone()),
             ),
             calls,
+            activity.0,
         )
+    }
+
+    fn authenticator(
+        user_id: UserId,
+        outcome: UserOutcome,
+    ) -> (TestAuthenticator, UserAuthenticationCalls) {
+        let (authenticator, calls, _) =
+            authenticator_for(user(user_id, AuthMethod::AuraAccessToken), outcome);
+        (authenticator, calls)
     }
 
     #[tokio::test]
@@ -196,26 +235,52 @@ mod tests {
 
     #[tokio::test]
     async fn should_reject_suspended_cognito_jwt_user() {
-        let user_id = UserId::new();
-        let calls = Arc::new(Mutex::new(Vec::new()));
-        let authenticator = UserAuthenticationAuthenticator::new(
-            FakeTokenAuthenticator {
-                principal: TransportPrincipal::User {
-                    user_id,
-                    auth_method: AuthMethod::CognitoJwt,
-                    capabilities: BTreeSet::new(),
-                },
-            },
-            FakeAuthenticateUserUseCase {
-                outcome: UserOutcome::Suspended,
-                calls: Arc::clone(&calls),
-            },
+        let (authenticator, calls, activity) = authenticator_for(
+            user(UserId::new(), AuthMethod::CognitoJwt),
+            UserOutcome::Suspended,
         );
 
         let result = authenticator.authenticate("token", &metadata()).await;
 
         assert!(matches!(result, Err(AuthError::InvalidCredentials)));
         assert_eq!(1, lock(&calls).len());
+        assert!(lock(&activity).is_empty());
+    }
+
+    #[tokio::test]
+    async fn should_record_activity_of_every_authenticated_user() {
+        for auth_method in [AuthMethod::CognitoJwt, AuthMethod::AuraAccessToken] {
+            let user_id = UserId::new();
+            let (authenticator, _, activity) =
+                authenticator_for(user(user_id, auth_method), UserOutcome::Active);
+
+            let result = authenticator.authenticate("token", &metadata()).await;
+
+            assert!(result.is_ok(), "{auth_method:?}");
+            assert_eq!(vec![user_id], *lock(&activity), "{auth_method:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn should_record_no_activity_for_anonymous_requests_or_failed_authentication() {
+        for (principal, outcome) in [
+            (Some(TransportPrincipal::Anonymous), UserOutcome::Active),
+            (None, UserOutcome::Active),
+            (
+                user(UserId::new(), AuthMethod::CognitoJwt),
+                UserOutcome::NotFound,
+            ),
+            (
+                user(UserId::new(), AuthMethod::AuraAccessToken),
+                UserOutcome::TemporarilyUnavailable,
+            ),
+        ] {
+            let (authenticator, _, activity) = authenticator_for(principal, outcome);
+
+            let _ = authenticator.authenticate("token", &metadata()).await;
+
+            assert!(lock(&activity).is_empty());
+        }
     }
 
     #[tokio::test]

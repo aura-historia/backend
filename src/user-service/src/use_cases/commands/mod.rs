@@ -13,6 +13,7 @@ pub mod delete_access_tokens;
 pub mod delete_user;
 pub mod delete_user_identity;
 pub(crate) mod marketing_consent_evidence;
+pub mod record_user_activity;
 pub mod register_cognito_user;
 pub mod request_newsletter_subscription;
 pub mod revoke_user_sessions;

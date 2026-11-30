@@ -4,10 +4,10 @@ use super::{
 };
 use crate::state::AdminOverviewState;
 use admin_overview_service::use_cases::get_admin_user_overview::{
-    AdminBrowsingDestinationCounts, AdminCountryCount, AdminCurrencyCount, AdminIntegrationUsers,
-    AdminLanguageCount, AdminMeasurementUnitCounts, AdminUserAccounts, AdminUserDeletions,
-    AdminUserEngagement, AdminUserIntegrations, AdminUserMarketingConsent, AdminUserOverview,
-    AdminUserPreferences,
+    AdminActiveUsers, AdminActiveUsersByTier, AdminBrowsingDestinationCounts, AdminCountryCount,
+    AdminCurrencyCount, AdminIntegrationUsers, AdminLanguageCount, AdminMeasurementUnitCounts,
+    AdminUserAccounts, AdminUserActivity, AdminUserDeletions, AdminUserEngagement,
+    AdminUserIntegrations, AdminUserMarketingConsent, AdminUserOverview, AdminUserPreferences,
 };
 use axum::{extract::State, http::HeaderMap, response::Response};
 use serde::Serialize;
@@ -19,6 +19,7 @@ const ADMIN_USER_OVERVIEW_SCHEMA_VERSION: u8 = 1;
 struct AdminUserOverviewData {
     schema_version: u8,
     accounts: AdminUserAccountsData,
+    activity: AdminUserActivityData,
     marketing_consent: AdminUserMarketingConsentData,
     engagement: AdminUserEngagementData,
     integrations: AdminUserIntegrationsData,
@@ -36,6 +37,29 @@ struct AdminUserAccountsData {
     paying: u64,
     stripe_customers_on_free: u64,
     signups: WindowCountsData,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminUserActivityData {
+    active: AdminActiveUsersData,
+    active_by_tier: AdminActiveUsersByTierData,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminActiveUsersData {
+    today: u64,
+    last_7_days: u64,
+    last_30_days: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminActiveUsersByTierData {
+    free: AdminActiveUsersData,
+    pro: AdminActiveUsersData,
+    ultimate: AdminActiveUsersData,
 }
 
 #[derive(Debug, Serialize)]
@@ -140,6 +164,7 @@ impl From<AdminUserOverview> for AdminUserOverviewData {
         Self {
             schema_version: ADMIN_USER_OVERVIEW_SCHEMA_VERSION,
             accounts: value.accounts.into(),
+            activity: value.activity.into(),
             marketing_consent: value.marketing_consent.into(),
             engagement: value.engagement.into(),
             integrations: value.integrations.into(),
@@ -159,6 +184,35 @@ impl From<AdminUserAccounts> for AdminUserAccountsData {
             paying: value.paying,
             stripe_customers_on_free: value.stripe_customers_on_free,
             signups: value.signups.into(),
+        }
+    }
+}
+
+impl From<AdminUserActivity> for AdminUserActivityData {
+    fn from(value: AdminUserActivity) -> Self {
+        Self {
+            active: value.active.into(),
+            active_by_tier: value.active_by_tier.into(),
+        }
+    }
+}
+
+impl From<AdminActiveUsers> for AdminActiveUsersData {
+    fn from(value: AdminActiveUsers) -> Self {
+        Self {
+            today: value.today,
+            last_7_days: value.last_7_days,
+            last_30_days: value.last_30_days,
+        }
+    }
+}
+
+impl From<AdminActiveUsersByTier> for AdminActiveUsersByTierData {
+    fn from(value: AdminActiveUsersByTier) -> Self {
+        Self {
+            free: value.free.into(),
+            pro: value.pro.into(),
+            ultimate: value.ultimate.into(),
         }
     }
 }
@@ -335,6 +389,21 @@ mod tests {
                     },
                     ..Default::default()
                 },
+                activity: AdminUserActivity {
+                    active: AdminActiveUsers {
+                        today: 1,
+                        last_7_days: 2,
+                        last_30_days: 3,
+                    },
+                    active_by_tier: AdminActiveUsersByTier {
+                        free: AdminActiveUsers {
+                            today: 1,
+                            last_7_days: 2,
+                            last_30_days: 3,
+                        },
+                        ..Default::default()
+                    },
+                },
                 marketing_consent: AdminUserMarketingConsent {
                     with_consent: 1,
                     without_consent: 3,
@@ -395,6 +464,14 @@ mod tests {
                     "paying": 0,
                     "stripeCustomersOnFree": 0,
                     "signups": { "last24Hours": 1, "last7Days": 2, "last30Days": 3 }
+                },
+                "activity": {
+                    "active": { "today": 1, "last7Days": 2, "last30Days": 3 },
+                    "activeByTier": {
+                        "free": { "today": 1, "last7Days": 2, "last30Days": 3 },
+                        "pro": { "today": 0, "last7Days": 0, "last30Days": 0 },
+                        "ultimate": { "today": 0, "last7Days": 0, "last30Days": 0 }
+                    }
                 },
                 "marketingConsent": {
                     "withConsent": 1,

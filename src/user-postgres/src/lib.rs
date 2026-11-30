@@ -32,4 +32,6 @@ pub use readers::{
 pub use repositories::{SqlxAccessTokenRepositoryFactory, SqlxUserRepositoryFactory};
 
 mod stripe_subscription_events;
+mod user_activity_writer;
 pub use stripe_subscription_events::SqlxStripeSubscriptionEventStoreFactory;
+pub use user_activity_writer::SqlxUserActivityWriter;

@@ -1942,6 +1942,7 @@ async fn app_state_from_config_and_runtime(
         resolve_cognito_user,
         AuraAccessTokenAuthenticator::new(access_token_use_case),
         authenticate_user,
+        Arc::clone(runtime.user_activity()),
     )
     .map_err(ApiStateError::CognitoJwt)?;
     let notifications = runtime.notifications();
@@ -2471,6 +2472,7 @@ fn compose_authenticator<P, R, A, U>(
     resolve_cognito_user: R,
     access_token_authenticator: A,
     authenticate_user: U,
+    activity: Arc<dyn user_service::use_cases::RecordUserActivityUseCase>,
 ) -> Result<Arc<dyn TokenAuthenticator>, AuthError>
 where
     P: JwksProvider + 'static,
@@ -2486,6 +2488,7 @@ where
     Ok(Arc::new(UserAuthenticationAuthenticator::new(
         ApiAuthService::new(cognito_jwt, access_token_authenticator),
         authenticate_user,
+        activity,
     )))
 }
 

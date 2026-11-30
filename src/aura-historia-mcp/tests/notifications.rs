@@ -189,6 +189,7 @@ async fn should_preserve_complete_payloads_preferences_pagination_scopes_and_own
         &runtime,
         Arc::new(AuraTokenGate::new(
             runtime.access_token_authentication().clone(),
+            runtime.user_activity().clone(),
             AuraResourcePolicy::production(),
         )),
     );

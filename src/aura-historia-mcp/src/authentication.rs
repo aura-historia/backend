@@ -5,7 +5,9 @@ use aura_historia_auth::{AccessTokenAuthenticationError, authenticate_access_tok
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use oauth_core::{ordinary_user_scopes::ORDINARY_USER_SCOPES, resource::AuraResourcePolicy};
 use std::sync::Arc;
-use user_service::use_cases::AuthenticateAccessTokenUseCase;
+use user_service::use_cases::{
+    AuthenticateAccessTokenUseCase, RecordUserActivityCommand, RecordUserActivityUseCase,
+};
 
 /// The `scope` a Bearer challenge asks the client to approve.
 ///
@@ -19,20 +21,24 @@ enum ChallengeScope {
     OrdinaryUser,
 }
 
-/// Validates every supplied Aura credential against the current authoritative token store.
+/// Validates every supplied Aura credential against the current authoritative token store and
+/// records the user's activity day once a credential authenticated.
 /// This object caches use-case handles, never credentials, principals or session authority.
 pub struct AuraTokenGate {
     authentication: Arc<dyn AuthenticateAccessTokenUseCase>,
+    activity: Arc<dyn RecordUserActivityUseCase>,
     resource: AuraResourcePolicy,
 }
 
 impl AuraTokenGate {
     pub fn new(
         authentication: Arc<dyn AuthenticateAccessTokenUseCase>,
+        activity: Arc<dyn RecordUserActivityUseCase>,
         resource: AuraResourcePolicy,
     ) -> Self {
         Self {
             authentication,
+            activity,
             resource,
         }
     }
@@ -113,6 +119,14 @@ impl AdmissionGate for AuraTokenGate {
             authenticate_access_token(self.authentication.as_ref(), token, request.context)
                 .await
                 .map_err(|error| self.authentication_failure(error, scope))?;
+        self.activity
+            .execute(
+                request.context,
+                RecordUserActivityCommand {
+                    user_id: identity.user_id,
+                },
+            )
+            .await;
         if policy.is_some_and(|policy| {
             policy
                 .required_scopes

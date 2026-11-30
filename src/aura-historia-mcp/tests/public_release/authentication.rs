@@ -8,7 +8,7 @@ use user_core::{
 };
 use user_service::use_cases::{
     AuthenticateAccessTokenError, AuthenticateAccessTokenRequest, AuthenticateAccessTokenResult,
-    AuthenticateAccessTokenUseCase,
+    AuthenticateAccessTokenUseCase, RecordUserActivityCommand, RecordUserActivityUseCase,
 };
 
 struct ValidToken {
@@ -30,6 +30,12 @@ impl AuthenticateAccessTokenUseCase for ValidToken {
     }
 }
 
+struct IgnoredActivity;
+#[async_trait]
+impl RecordUserActivityUseCase for IgnoredActivity {
+    async fn execute(&self, _: &OperationContext, _: RecordUserActivityCommand) {}
+}
+
 pub(super) fn authenticated_app(
     services: PublicServices,
     user_id: UserId,
@@ -44,6 +50,7 @@ pub(super) fn authenticated_app(
         registry(services).unwrap(),
         Arc::new(AuraTokenGate::new(
             Arc::new(ValidToken { user_id, scopes }),
+            Arc::new(IgnoredActivity),
             config.resource_policy,
         )),
     )
@@ -155,6 +162,7 @@ async fn should_reject_invalid_or_revoked_credentials_before_any_public_service_
         registry(fixture.services()).unwrap(),
         Arc::new(AuraTokenGate::new(
             Arc::new(RejectedToken),
+            Arc::new(IgnoredActivity),
             config.resource_policy,
         )),
     )

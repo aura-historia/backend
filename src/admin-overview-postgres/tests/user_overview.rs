@@ -5,9 +5,9 @@ use admin_overview_service::{
     use_cases::{
         get_admin_overview::{AdminOverviewUserRoleCounts, AdminOverviewUserTierCounts},
         get_admin_user_overview::{
-            AdminCountryCount, AdminIntegrationUsers, AdminLanguageCount,
-            AdminMeasurementUnitCounts, AdminUserEngagement, AdminUserIntegrations,
-            AdminUserOverview,
+            AdminActiveUsers, AdminActiveUsersByTier, AdminCountryCount, AdminIntegrationUsers,
+            AdminLanguageCount, AdminMeasurementUnitCounts, AdminUserActivity, AdminUserEngagement,
+            AdminUserIntegrations, AdminUserOverview,
         },
     },
 };
@@ -146,6 +146,64 @@ async fn seed_account_deletion(pool: &sqlx::PgPool, created_hours_ago: i32, comp
         .bind(completed),
     )
     .await;
+}
+
+/// A user of `tier` last active `days_ago` UTC days before today; `None` when never recorded.
+async fn seed_active_user(pool: &sqlx::PgPool, tier: &'static str, days_ago: Option<i32>) {
+    let user_id = seed_user(
+        pool,
+        UserSeed {
+            tier,
+            ..UserSeed::FREE
+        },
+    )
+    .await;
+    execute(
+        pool,
+        sqlx::query(
+            "UPDATE users SET last_active_on = (now() AT TIME ZONE 'UTC')::date - $2 WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .bind(days_ago),
+    )
+    .await;
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_count_users_active_in_runs_of_utc_days_overall_and_by_tier() {
+    let pool = get_postgres_client().await;
+    for (tier, days_ago) in [
+        ("FREE", Some(0)),
+        ("FREE", Some(6)),
+        ("FREE", Some(30)),
+        ("FREE", None),
+        ("PRO", Some(7)),
+        ("PRO", None),
+        ("ULTIMATE", Some(0)),
+        ("ULTIMATE", Some(29)),
+    ] {
+        seed_active_user(&pool, tier, days_ago).await;
+    }
+
+    let overview = read_overview().await;
+
+    let active = |today, last_7_days, last_30_days| AdminActiveUsers {
+        today,
+        last_7_days,
+        last_30_days,
+    };
+    assert_eq!(
+        AdminUserActivity {
+            active: active(2, 3, 5),
+            active_by_tier: AdminActiveUsersByTier {
+                free: active(1, 2, 2),
+                pro: active(0, 0, 1),
+                ultimate: active(1, 1, 2),
+            },
+        },
+        overview.activity
+    );
+    assert_eq!(8, overview.accounts.total);
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
