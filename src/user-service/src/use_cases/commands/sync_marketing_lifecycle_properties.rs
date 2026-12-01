@@ -185,7 +185,7 @@ where
             }
             match batch.last() {
                 Some(last) if batch.len() == usize::from(batch_size.get()) => {
-                    after = Some(last.contact.user_id);
+                    after = Some(last.target.user_id);
                 }
                 _ => return Ok(()),
             }
@@ -283,7 +283,7 @@ mod tests {
             Ok(self.page(
                 "eligible",
                 &self.eligible,
-                |snapshot| snapshot.contact.user_id,
+                |snapshot| snapshot.target.user_id,
                 after,
                 limit,
             ))

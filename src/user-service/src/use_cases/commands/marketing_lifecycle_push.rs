@@ -3,19 +3,25 @@
 //! any transaction; the ledger is written only after the provider accepted the write.
 
 use crate::ports::{
-    MarketingLifecycleContactWrite, MarketingLifecyclePropertyError,
+    MarketingLifecycleContact, MarketingLifecycleContactWrite, MarketingLifecyclePropertyError,
     MarketingLifecyclePropertyWriter, MarketingLifecyclePushLedger, MarketingLifecycleSnapshot,
     MarketingLifecycleStoreError, MarketingLifecycleWithdrawal,
 };
 
+/// How long scheduled runs leave out a user whose contact was skipped or refused a write, so
+/// such contacts cannot use up every run's budget or fail every run.
+pub(crate) const RETRY_DELAY: time::Duration = time::Duration::days(1);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MarketingLifecyclePushOutcome {
     Pushed,
-    /// The last push wrote the same properties to the same contact; no provider call was made.
+    /// The last push wrote the same properties to the same contact after the latest grant; no
+    /// provider call was made.
     Unchanged,
     /// No contact has the user's email; nothing was written or recorded.
     SkippedMissingContact,
-    /// The contact has another ID than the grant recorded; nothing was written or recorded.
+    /// The contact has another ID than recorded, belongs to another account or, without a
+    /// recorded ID, is not subscribed; nothing was written or recorded.
     SkippedOtherContact,
 }
 
@@ -48,27 +54,54 @@ where
         return Ok(MarketingLifecyclePushOutcome::Unchanged);
     }
     let properties = snapshot.properties();
-    let written = writer
-        .write(&snapshot.contact, &properties)
-        .await
-        .map_err(MarketingLifecycleStepError::Provider)?;
-    match written {
-        MarketingLifecycleContactWrite::Written => {
+    let target = &snapshot.target;
+    let written = match writer.write(target, &properties).await {
+        Ok(written) => written,
+        Err(error) => {
+            // Throttling and outages say nothing about this contact; retry it with the rest.
+            if !error.affects_every_contact() {
+                defer(ledger, snapshot).await?;
+            }
+            return Err(MarketingLifecycleStepError::Provider(error));
+        }
+    };
+    let skipped = match written {
+        MarketingLifecycleContactWrite::Written { contact_id } => {
+            let contact = MarketingLifecycleContact {
+                user_id: target.user_id,
+                email: target.email.clone(),
+                contact_id,
+            };
             ledger
-                .record(&snapshot.contact, &properties)
+                .record(&contact, &properties)
                 .await
                 .map_err(MarketingLifecycleStepError::Store)?;
-            Ok(MarketingLifecyclePushOutcome::Pushed)
+            return Ok(MarketingLifecyclePushOutcome::Pushed);
         }
         MarketingLifecycleContactWrite::ContactMissing => {
-            Ok(MarketingLifecyclePushOutcome::SkippedMissingContact)
+            MarketingLifecyclePushOutcome::SkippedMissingContact
         }
-        // A push never checks `auraUserId`: the user's own applied grant recorded this contact.
         MarketingLifecycleContactWrite::ContactMismatch
-        | MarketingLifecycleContactWrite::OtherAccount => {
-            Ok(MarketingLifecyclePushOutcome::SkippedOtherContact)
+        | MarketingLifecycleContactWrite::OtherAccount
+        | MarketingLifecycleContactWrite::Unconfirmed => {
+            MarketingLifecyclePushOutcome::SkippedOtherContact
         }
-    }
+    };
+    defer(ledger, snapshot).await?;
+    Ok(skipped)
+}
+
+async fn defer<L>(
+    ledger: &L,
+    snapshot: &MarketingLifecycleSnapshot,
+) -> Result<(), MarketingLifecycleStepError>
+where
+    L: MarketingLifecyclePushLedger + ?Sized,
+{
+    ledger
+        .defer(snapshot.target.user_id, RETRY_DELAY)
+        .await
+        .map_err(MarketingLifecycleStepError::Store)
 }
 
 pub(crate) async fn clear_withdrawal<W, L>(
@@ -84,15 +117,24 @@ where
         .clear(&withdrawal.contact)
         .await
         .map_err(MarketingLifecycleStepError::Provider)?;
-    ledger
+    let forgotten = ledger
         .forget(withdrawal)
         .await
         .map_err(MarketingLifecycleStepError::Store)?;
+    if !forgotten {
+        // The user granted again and was pushed while this clear ran, which may have reset that
+        // push: keep the newer record for a later clear, but push the user again.
+        ledger
+            .mark_stale(withdrawal.contact.user_id)
+            .await
+            .map_err(MarketingLifecycleStepError::Store)?;
+    }
     Ok(match cleared {
-        MarketingLifecycleContactWrite::Written => MarketingLifecycleClearOutcome::Cleared,
+        MarketingLifecycleContactWrite::Written { .. } => MarketingLifecycleClearOutcome::Cleared,
         MarketingLifecycleContactWrite::ContactMissing
         | MarketingLifecycleContactWrite::ContactMismatch
-        | MarketingLifecycleContactWrite::OtherAccount => {
+        | MarketingLifecycleContactWrite::OtherAccount
+        | MarketingLifecycleContactWrite::Unconfirmed => {
             MarketingLifecycleClearOutcome::ForgottenWithoutWrite
         }
     })
@@ -103,8 +145,8 @@ pub(crate) mod test_support {
     use crate::ports::{
         MarketingLifecycleContact, MarketingLifecycleContactWrite, MarketingLifecycleProperties,
         MarketingLifecyclePropertyError, MarketingLifecyclePropertyWriter, MarketingLifecyclePush,
-        MarketingLifecyclePushLedger, MarketingLifecycleSnapshot, MarketingLifecycleStoreError,
-        MarketingLifecycleWithdrawal,
+        MarketingLifecyclePushLedger, MarketingLifecyclePushTarget, MarketingLifecycleSnapshot,
+        MarketingLifecycleStoreError, MarketingLifecycleWithdrawal,
     };
     use std::{collections::VecDeque, sync::Mutex};
     use time::macros::datetime;
@@ -122,7 +164,12 @@ pub(crate) mod test_support {
 
     pub(crate) fn snapshot(user_id: UserId) -> MarketingLifecycleSnapshot {
         MarketingLifecycleSnapshot {
-            contact: contact(user_id),
+            target: MarketingLifecyclePushTarget {
+                user_id,
+                email: "ada@example.com".try_into().unwrap(),
+                contact_id: Some(CONTACT_ID.to_owned()),
+            },
+            grant_applied_at: Some(datetime!(2026-11-02 10:05 UTC)),
             language: None,
             account_created_at: datetime!(2026-11-02 10:00 UTC),
             tier: UserTier::Free,
@@ -133,10 +180,12 @@ pub(crate) mod test_support {
         }
     }
 
+    /// The snapshot as a push after its grant left it.
     pub(crate) fn pushed(mut snapshot: MarketingLifecycleSnapshot) -> MarketingLifecycleSnapshot {
         snapshot.last_push = Some(MarketingLifecyclePush {
-            contact_id: snapshot.contact.contact_id.clone(),
+            contact_id: CONTACT_ID.to_owned(),
             properties: snapshot.properties(),
+            pushed_at: datetime!(2026-11-02 10:06 UTC),
         });
         snapshot
     }
@@ -148,6 +197,12 @@ pub(crate) mod test_support {
         }
     }
 
+    pub(crate) fn written() -> MarketingLifecycleContactWrite {
+        MarketingLifecycleContactWrite::Written {
+            contact_id: CONTACT_ID.to_owned(),
+        }
+    }
+
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub(crate) enum ProviderCall {
         Write(UserId, MarketingLifecycleProperties),
@@ -156,7 +211,7 @@ pub(crate) mod test_support {
 
     type ProviderResult = Result<MarketingLifecycleContactWrite, MarketingLifecyclePropertyError>;
 
-    /// Answers each call with the next scripted result, or `Written` once the script is empty.
+    /// Answers each call with the next scripted result, or a write once the script is empty.
     #[derive(Default)]
     pub(crate) struct FakeWriter {
         pub(crate) results: Mutex<VecDeque<ProviderResult>>,
@@ -180,7 +235,7 @@ pub(crate) mod test_support {
                 .lock()
                 .unwrap()
                 .pop_front()
-                .unwrap_or(Ok(MarketingLifecycleContactWrite::Written))
+                .unwrap_or_else(|| Ok(written()))
         }
     }
 
@@ -188,13 +243,13 @@ pub(crate) mod test_support {
     impl MarketingLifecyclePropertyWriter for FakeWriter {
         async fn write(
             &self,
-            contact: &MarketingLifecycleContact,
+            target: &MarketingLifecyclePushTarget,
             properties: &MarketingLifecycleProperties,
         ) -> ProviderResult {
             self.calls
                 .lock()
                 .unwrap()
-                .push(ProviderCall::Write(contact.user_id, properties.clone()));
+                .push(ProviderCall::Write(target.user_id, properties.clone()));
             self.next()
         }
 
@@ -209,14 +264,27 @@ pub(crate) mod test_support {
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub(crate) enum LedgerCall {
-        Record(UserId, MarketingLifecycleProperties),
+        Record(MarketingLifecycleContact, MarketingLifecycleProperties),
         Forget(UserId),
+        MarkStale(UserId),
+        Defer(UserId),
     }
 
-    #[derive(Default)]
     pub(crate) struct FakeLedger {
         pub(crate) calls: Mutex<Vec<LedgerCall>>,
         pub(crate) fail: bool,
+        /// What `forget` answers: whether the record was still the one read.
+        pub(crate) forgets: bool,
+    }
+
+    impl Default for FakeLedger {
+        fn default() -> Self {
+            Self {
+                calls: Mutex::default(),
+                fail: false,
+                forgets: true,
+            }
+        }
     }
 
     impl FakeLedger {
@@ -224,7 +292,8 @@ pub(crate) mod test_support {
             self.calls.lock().unwrap().clone()
         }
 
-        fn result(&self) -> Result<(), MarketingLifecycleStoreError> {
+        fn result(&self, call: LedgerCall) -> Result<(), MarketingLifecycleStoreError> {
+            self.calls.lock().unwrap().push(call);
             if self.fail {
                 Err(MarketingLifecycleStoreError::TemporarilyUnavailable {
                     source: application::error::static_error("ledger down"),
@@ -242,22 +311,27 @@ pub(crate) mod test_support {
             contact: &MarketingLifecycleContact,
             properties: &MarketingLifecycleProperties,
         ) -> Result<(), MarketingLifecycleStoreError> {
-            self.calls
-                .lock()
-                .unwrap()
-                .push(LedgerCall::Record(contact.user_id, properties.clone()));
-            self.result()
+            self.result(LedgerCall::Record(contact.clone(), properties.clone()))
         }
 
         async fn forget(
             &self,
             withdrawal: &MarketingLifecycleWithdrawal,
+        ) -> Result<bool, MarketingLifecycleStoreError> {
+            self.result(LedgerCall::Forget(withdrawal.contact.user_id))
+                .map(|()| self.forgets)
+        }
+
+        async fn mark_stale(&self, user_id: UserId) -> Result<(), MarketingLifecycleStoreError> {
+            self.result(LedgerCall::MarkStale(user_id))
+        }
+
+        async fn defer(
+            &self,
+            user_id: UserId,
+            _: time::Duration,
         ) -> Result<(), MarketingLifecycleStoreError> {
-            self.calls
-                .lock()
-                .unwrap()
-                .push(LedgerCall::Forget(withdrawal.contact.user_id));
-            self.result()
+            self.result(LedgerCall::Defer(user_id))
         }
     }
 }
@@ -267,6 +341,7 @@ mod tests {
     use super::test_support::*;
     use super::*;
     use crate::ports::LifecycleLanguage;
+    use time::macros::datetime;
     use user_core::user_id::UserId;
 
     #[tokio::test]
@@ -299,7 +374,7 @@ mod tests {
             writer.calls()
         );
         assert_eq!(
-            vec![LedgerCall::Record(user_id, changed.properties())],
+            vec![LedgerCall::Record(contact(user_id), changed.properties())],
             ledger.calls()
         );
     }
@@ -307,7 +382,7 @@ mod tests {
     #[tokio::test]
     async fn should_push_again_when_the_grant_recorded_another_contact() {
         let mut moved = pushed(snapshot(UserId::new()));
-        moved.contact.contact_id = "contact-2".to_owned();
+        moved.target.contact_id = Some("contact-2".to_owned());
         let writer = FakeWriter::default();
 
         let outcome = push_snapshot(&writer, &FakeLedger::default(), &moved)
@@ -316,6 +391,34 @@ mod tests {
 
         assert_eq!(MarketingLifecyclePushOutcome::Pushed, outcome);
         assert_eq!(1, writer.calls().len());
+    }
+
+    #[tokio::test]
+    async fn should_push_again_after_a_newer_grant_that_may_have_overwritten_the_profile() {
+        let mut regranted = pushed(snapshot(UserId::new()));
+        regranted.grant_applied_at = Some(datetime!(2026-11-04 08:00 UTC));
+        let writer = FakeWriter::default();
+
+        let outcome = push_snapshot(&writer, &FakeLedger::default(), &regranted)
+            .await
+            .unwrap();
+
+        assert_eq!(MarketingLifecyclePushOutcome::Pushed, outcome);
+        assert_eq!(1, writer.calls().len());
+    }
+
+    #[tokio::test]
+    async fn should_keep_a_push_current_once_housekeeping_removed_the_grant() {
+        let mut housekept = pushed(snapshot(UserId::new()));
+        housekept.grant_applied_at = None;
+        let writer = FakeWriter::default();
+
+        let outcome = push_snapshot(&writer, &FakeLedger::default(), &housekept)
+            .await
+            .unwrap();
+
+        assert_eq!(MarketingLifecyclePushOutcome::Unchanged, outcome);
+        assert!(writer.calls().is_empty());
     }
 
     #[tokio::test]
@@ -336,7 +439,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_record_nothing_when_the_contact_is_missing_or_another() {
+    async fn should_record_the_contact_the_provider_confirmed_when_none_was_recorded() {
+        let mut unrecorded = snapshot(UserId::new());
+        unrecorded.target.contact_id = None;
+        unrecorded.grant_applied_at = None;
+        let writer = FakeWriter::answering([Ok(MarketingLifecycleContactWrite::Written {
+            contact_id: "contact-found".to_owned(),
+        })]);
+        let ledger = FakeLedger::default();
+
+        push_snapshot(&writer, &ledger, &unrecorded).await.unwrap();
+
+        let calls = ledger.calls();
+        let [LedgerCall::Record(recorded, _)] = calls.as_slice() else {
+            panic!("expected one record");
+        };
+        assert_eq!("contact-found", recorded.contact_id);
+    }
+
+    #[tokio::test]
+    async fn should_defer_without_recording_when_the_contact_is_missing_or_another() {
         for (found, expected) in [
             (
                 MarketingLifecycleContactWrite::ContactMissing,
@@ -346,33 +468,59 @@ mod tests {
                 MarketingLifecycleContactWrite::ContactMismatch,
                 MarketingLifecyclePushOutcome::SkippedOtherContact,
             ),
+            (
+                MarketingLifecycleContactWrite::Unconfirmed,
+                MarketingLifecyclePushOutcome::SkippedOtherContact,
+            ),
         ] {
+            let user_id = UserId::new();
             let writer = FakeWriter::answering([Ok(found)]);
             let ledger = FakeLedger::default();
 
-            let outcome = push_snapshot(&writer, &ledger, &snapshot(UserId::new()))
+            let outcome = push_snapshot(&writer, &ledger, &snapshot(user_id))
                 .await
                 .unwrap();
 
             assert_eq!(expected, outcome);
-            assert!(ledger.calls().is_empty());
+            assert_eq!(vec![LedgerCall::Defer(user_id)], ledger.calls());
         }
     }
 
     #[tokio::test]
-    async fn should_record_nothing_when_the_provider_fails() {
-        let writer = FakeWriter::answering([Err(MarketingLifecyclePropertyError::Unavailable)]);
-        let ledger = FakeLedger::default();
+    async fn should_defer_a_contact_the_provider_refused_but_not_one_it_could_not_serve() {
+        for (error, deferred) in [
+            (
+                MarketingLifecyclePropertyError::Rejected { status: Some(400) },
+                true,
+            ),
+            (MarketingLifecyclePropertyError::Unavailable, false),
+            (
+                MarketingLifecyclePropertyError::Throttled { status: Some(429) },
+                false,
+            ),
+        ] {
+            let user_id = UserId::new();
+            let ledger = FakeLedger::default();
 
-        let error = push_snapshot(&writer, &ledger, &snapshot(UserId::new()))
+            let failure = push_snapshot(
+                &FakeWriter::answering([Err(error)]),
+                &ledger,
+                &snapshot(user_id),
+            )
             .await
             .unwrap_err();
 
-        assert!(matches!(
-            error,
-            MarketingLifecycleStepError::Provider(MarketingLifecyclePropertyError::Unavailable)
-        ));
-        assert!(ledger.calls().is_empty());
+            assert!(matches!(
+                failure,
+                MarketingLifecycleStepError::Provider(reported) if reported == error
+            ));
+            let expected = if deferred {
+                vec![LedgerCall::Defer(user_id)]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(expected, ledger.calls(), "{error:?}");
+        }
     }
 
     #[tokio::test]
@@ -388,6 +536,24 @@ mod tests {
         assert_eq!(MarketingLifecycleClearOutcome::Cleared, outcome);
         assert_eq!(vec![ProviderCall::Clear(user_id)], writer.calls());
         assert_eq!(vec![LedgerCall::Forget(user_id)], ledger.calls());
+    }
+
+    #[tokio::test]
+    async fn should_mark_a_newer_push_stale_when_the_clear_raced_it() {
+        let user_id = UserId::new();
+        let ledger = FakeLedger {
+            forgets: false,
+            ..FakeLedger::default()
+        };
+
+        clear_withdrawal(&FakeWriter::default(), &ledger, &withdrawal(user_id))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            vec![LedgerCall::Forget(user_id), LedgerCall::MarkStale(user_id)],
+            ledger.calls()
+        );
     }
 
     #[tokio::test]

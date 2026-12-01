@@ -32,9 +32,9 @@ use user_service::use_cases::{
 
 const SCOPE: &str = "marketing-consent-sync";
 const DEFAULT_LOOPS_API_BASE_URL: &str = "https://app.loops.so/api";
-/// One push after a grant is two requests; pacing them leaves Loops' team-wide rate limit to
-/// the consent writes this scope makes as well.
-const LIFECYCLE_REQUEST_INTERVAL: Duration = Duration::from_millis(200);
+/// One push after a grant is two requests. Two per second at most leave Loops' team-wide rate
+/// limit to the consent writes of this scope and to the scheduled sync.
+const LIFECYCLE_REQUEST_INTERVAL: Duration = Duration::from_millis(500);
 
 pub fn compose_marketing_consent_sync_use_case(
     pool: PgPool,

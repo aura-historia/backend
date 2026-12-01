@@ -150,7 +150,10 @@ mod tests {
             outcome
         );
         assert_eq!(
-            vec![LedgerCall::Record(user_id, snapshot(user_id).properties())],
+            vec![LedgerCall::Record(
+                contact(user_id),
+                snapshot(user_id).properties()
+            )],
             handler.ledger.calls()
         );
     }

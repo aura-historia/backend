@@ -74,8 +74,8 @@ pub use marketing_lifecycle_properties::{
     LifecycleLanguage, MarketingLifecycleContact, MarketingLifecycleContactWrite,
     MarketingLifecycleProperties, MarketingLifecyclePropertyError,
     MarketingLifecyclePropertyWriter, MarketingLifecyclePush, MarketingLifecyclePushLedger,
-    MarketingLifecycleSnapshot, MarketingLifecycleSnapshotReader, MarketingLifecycleStoreError,
-    MarketingLifecycleWithdrawal,
+    MarketingLifecyclePushTarget, MarketingLifecycleSnapshot, MarketingLifecycleSnapshotReader,
+    MarketingLifecycleStoreError, MarketingLifecycleWithdrawal,
 };
 pub use newsletter_confirmation_challenges::{
     NewNewsletterConfirmationChallenge, NewsletterConfirmationChallenge,

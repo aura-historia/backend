@@ -7,7 +7,8 @@ use user_core::{
 };
 use user_postgres::{SqlxMarketingLifecyclePushLedger, SqlxMarketingLifecycleSnapshotReader};
 use user_service::ports::{
-    MarketingLifecyclePushLedger, MarketingLifecycleSnapshot, MarketingLifecycleSnapshotReader,
+    MarketingLifecycleContact, MarketingLifecyclePushLedger, MarketingLifecycleSnapshot,
+    MarketingLifecycleSnapshotReader,
 };
 use uuid::Uuid;
 
@@ -68,12 +69,16 @@ async fn should_read_counts_of_consenting_users_whose_latest_grant_was_applied()
         expected,
         snapshots
             .iter()
-            .map(|snapshot| snapshot.contact.user_id)
+            .map(|snapshot| snapshot.target.user_id)
             .collect::<Vec<_>>()
     );
     let snapshot = find(&snapshots, counted);
-    assert_eq!("contact-counted", snapshot.contact.contact_id);
-    assert_eq!(email(counted), snapshot.contact.email.to_string());
+    assert_eq!(
+        Some("contact-counted"),
+        snapshot.target.contact_id.as_deref()
+    );
+    assert_eq!(email(counted), snapshot.target.email.to_string());
+    assert!(snapshot.grant_applied_at.is_some());
     assert_eq!(Some(Language::De), snapshot.language);
     assert_eq!(UserTier::Pro, snapshot.tier);
     assert_eq!(
@@ -102,7 +107,7 @@ async fn should_read_counts_of_consenting_users_whose_latest_grant_was_applied()
             .eligible_by_grant(grant)
             .await
             .unwrap()
-            .map(|snapshot| snapshot.contact.user_id)
+            .map(|snapshot| snapshot.target.user_id)
     );
 }
 
@@ -127,7 +132,7 @@ async fn should_page_eligible_users_in_user_id_order() {
 
     let first = reader.eligible_after(None, limit(2)).await.unwrap();
     let rest = reader
-        .eligible_after(Some(first[1].contact.user_id), limit(2))
+        .eligible_after(Some(first[1].target.user_id), limit(2))
         .await
         .unwrap();
 
@@ -136,7 +141,7 @@ async fn should_page_eligible_users_in_user_id_order() {
         first
             .iter()
             .chain(&rest)
-            .map(|snapshot| snapshot.contact.user_id)
+            .map(|snapshot| snapshot.target.user_id)
             .collect::<Vec<_>>()
     );
 }
@@ -157,7 +162,7 @@ async fn should_find_a_grant_only_while_it_is_the_users_latest_applied_intent() 
         Some("contact-2"),
         found
             .as_ref()
-            .map(|snapshot| snapshot.contact.contact_id.as_str())
+            .and_then(|snapshot| snapshot.target.contact_id.as_deref())
     );
     assert_eq!(None, reader.eligible_by_grant(older).await.unwrap());
     assert_eq!(None, reader.eligible_by_grant(pending).await.unwrap());
@@ -180,7 +185,7 @@ async fn should_report_a_recorded_push_until_the_snapshot_changes() {
     let snapshot = only(reader.eligible_after(None, limit(10)).await.unwrap());
 
     ledger
-        .record(&snapshot.contact, &snapshot.properties())
+        .record(&recorded_contact(&snapshot), &snapshot.properties())
         .await
         .unwrap();
     let recorded = only(reader.eligible_after(None, limit(10)).await.unwrap());
@@ -212,7 +217,7 @@ async fn should_list_the_pushes_of_users_without_consent_until_forgotten() {
     }
     for snapshot in reader.eligible_after(None, limit(10)).await.unwrap() {
         ledger
-            .record(&snapshot.contact, &snapshot.properties())
+            .record(&recorded_contact(&snapshot), &snapshot.properties())
             .await
             .unwrap();
     }
@@ -261,10 +266,103 @@ async fn should_list_the_pushes_of_users_without_consent_until_forgotten() {
     );
 }
 
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_keep_consenting_users_whose_grant_housekeeping_removed() {
+    let pool = get_postgres_client().await;
+    let user = seed_user(&pool, true, None, "FREE").await;
+    let reader = SqlxMarketingLifecycleSnapshotReader::new(pool.clone());
+    let ledger = SqlxMarketingLifecyclePushLedger::new(pool.clone());
+
+    let unrecorded = only(reader.eligible_after(None, limit(10)).await.unwrap());
+    ledger
+        .record(&recorded_contact(&unrecorded), &unrecorded.properties())
+        .await
+        .unwrap();
+    let recorded = only(reader.eligible_after(None, limit(10)).await.unwrap());
+
+    assert_eq!(user, unrecorded.target.user_id);
+    assert_eq!(None, unrecorded.target.contact_id);
+    assert_eq!(None, unrecorded.grant_applied_at);
+    assert_eq!(
+        Some("contact-confirmed"),
+        recorded.target.contact_id.as_deref()
+    );
+    assert!(recorded.is_pushed());
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_push_again_after_a_newer_grant_or_a_stale_mark() {
+    let pool = get_postgres_client().await;
+    let user = seed_user(&pool, true, None, "FREE").await;
+    seed_intent(&pool, user, true, "APPLIED", Some("contact-1")).await;
+    let reader = SqlxMarketingLifecycleSnapshotReader::new(pool.clone());
+    let ledger = SqlxMarketingLifecyclePushLedger::new(pool.clone());
+    let push = |snapshot: MarketingLifecycleSnapshot| {
+        let ledger = ledger.clone();
+        async move {
+            ledger
+                .record(&recorded_contact(&snapshot), &snapshot.properties())
+                .await
+                .unwrap();
+        }
+    };
+    push(only(reader.eligible_after(None, limit(10)).await.unwrap())).await;
+
+    seed_intent(&pool, user, true, "APPLIED", Some("contact-1")).await;
+    let regranted = only(reader.eligible_after(None, limit(10)).await.unwrap());
+    push(regranted.clone()).await;
+    ledger.mark_stale(user).await.unwrap();
+    let stale = only(reader.eligible_after(None, limit(10)).await.unwrap());
+
+    assert!(!regranted.is_pushed());
+    assert_eq!(None, stale.last_push);
+    assert_eq!(Some("contact-1"), stale.target.contact_id.as_deref());
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_leave_deferred_users_out_of_scheduled_pushes_until_pushed() {
+    let pool = get_postgres_client().await;
+    let user = seed_user(&pool, true, None, "FREE").await;
+    let grant = seed_intent(&pool, user, true, "APPLIED", Some("contact-1")).await;
+    let reader = SqlxMarketingLifecycleSnapshotReader::new(pool.clone());
+    let ledger = SqlxMarketingLifecyclePushLedger::new(pool.clone());
+
+    ledger.defer(user, time::Duration::hours(1)).await.unwrap();
+    let deferred = reader.eligible_after(None, limit(10)).await.unwrap();
+    let after_grant = reader.eligible_by_grant(grant).await.unwrap().unwrap();
+    ledger
+        .record(&recorded_contact(&after_grant), &after_grant.properties())
+        .await
+        .unwrap();
+    let pushed = reader.eligible_after(None, limit(10)).await.unwrap();
+    ledger
+        .defer(user, time::Duration::seconds(-1))
+        .await
+        .unwrap();
+    let elapsed = reader.eligible_after(None, limit(10)).await.unwrap();
+
+    assert!(deferred.is_empty());
+    assert_eq!(1, pushed.len());
+    assert_eq!(1, elapsed.len());
+}
+
+/// The contact a push wrote to: the target's recorded one, or the one Loops confirmed.
+fn recorded_contact(snapshot: &MarketingLifecycleSnapshot) -> MarketingLifecycleContact {
+    MarketingLifecycleContact {
+        user_id: snapshot.target.user_id,
+        email: snapshot.target.email.clone(),
+        contact_id: snapshot
+            .target
+            .contact_id
+            .clone()
+            .unwrap_or_else(|| "contact-confirmed".to_owned()),
+    }
+}
+
 fn find(snapshots: &[MarketingLifecycleSnapshot], user: UserId) -> &MarketingLifecycleSnapshot {
     snapshots
         .iter()
-        .find(|snapshot| snapshot.contact.user_id == user)
+        .find(|snapshot| snapshot.target.user_id == user)
         .unwrap_or_else(|| panic!("no snapshot for {user}"))
 }
 

@@ -17,11 +17,12 @@ const COMMAND: &str = "marketing-lifecycle-sync";
 const DEFAULT_LOOPS_API_BASE_URL: &str = "https://app.loops.so/api";
 const LIMITS: MarketingLifecycleSyncLimits = MarketingLifecycleSyncLimits {
     batch_size: NonZeroU16::new(100).expect("positive"),
-    // At two requests per contact and four per second, about eight minutes of a 15-minute slot.
+    // At two requests per contact and three per second, about eleven minutes of a 15-minute slot.
     max_provider_contacts: 1_000,
 };
-/// Four requests per second leave most of Loops' ten per second for the API and the worker.
-const REQUEST_INTERVAL: Duration = Duration::from_millis(250);
+/// Three requests per second leave most of Loops' ten per second for the API and the worker,
+/// whose consent writes are not paced.
+const REQUEST_INTERVAL: Duration = Duration::from_millis(334);
 
 /// The run left work for the next one because the provider or some contacts failed.
 #[derive(Debug, thiserror::Error)]

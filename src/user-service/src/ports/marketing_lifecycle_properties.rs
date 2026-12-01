@@ -66,7 +66,7 @@ pub struct MarketingLifecycleProperties {
     pub watchlist_count: u32,
 }
 
-/// A user's Loops contact: the exact email and the contact ID a grant recorded for it.
+/// A Loops contact the backend wrote to: the exact email and the contact's ID.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarketingLifecycleContact {
     pub user_id: UserId,
@@ -74,24 +74,39 @@ pub struct MarketingLifecycleContact {
     pub contact_id: String,
 }
 
+/// The contact a push may write to, found by exact email.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarketingLifecyclePushTarget {
+    pub user_id: UserId,
+    pub email: Email,
+    /// The contact ID the user's latest applied grant recorded or, once housekeeping removed
+    /// that grant, the one the last push wrote to. `None` when neither is known: then only a
+    /// contact that is subscribed and on the newsletter list qualifies, as for a grant.
+    pub contact_id: Option<String>,
+}
+
 /// The last push the ledger recorded for a user.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarketingLifecyclePush {
     pub contact_id: String,
     pub properties: MarketingLifecycleProperties,
+    pub pushed_at: OffsetDateTime,
 }
 
-/// A user with local consent whose latest consent intent is an applied grant, with the
-/// contact ID that grant recorded and the account facts the properties derive from.
+/// A user with local consent whose latest consent intent is an applied grant, or whose
+/// completed intents housekeeping removed, with the account facts the properties derive from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarketingLifecycleSnapshot {
-    pub contact: MarketingLifecycleContact,
+    pub target: MarketingLifecyclePushTarget,
+    /// When the latest grant was applied; `None` once housekeeping removed it.
+    pub grant_applied_at: Option<OffsetDateTime>,
     pub language: Option<Language>,
     pub account_created_at: OffsetDateTime,
     pub tier: UserTier,
     pub search_alert_count: u32,
     pub rated_match_count: u32,
     pub watchlist_count: u32,
+    /// `None` also when a race with a withdrawal made the recorded push stale.
     pub last_push: Option<MarketingLifecyclePush>,
 }
 
@@ -107,10 +122,16 @@ impl MarketingLifecycleSnapshot {
         }
     }
 
-    /// Whether the last push wrote these properties to this contact.
+    /// Whether the last push wrote these properties to this contact after the latest grant.
+    /// A grant can overwrite the contact's profile, including `language`, so a push before it
+    /// no longer counts.
     pub fn is_pushed(&self) -> bool {
         self.last_push.as_ref().is_some_and(|push| {
-            push.contact_id == self.contact.contact_id && push.properties == self.properties()
+            self.target.contact_id.as_deref() == Some(push.contact_id.as_str())
+                && push.properties == self.properties()
+                && self
+                    .grant_applied_at
+                    .is_none_or(|applied_at| push.pushed_at > applied_at)
         })
     }
 }
@@ -139,14 +160,16 @@ pub enum MarketingLifecycleStoreError {
 
 #[async_trait::async_trait]
 pub trait MarketingLifecycleSnapshotReader: Send + Sync {
-    /// Snapshots of eligible users after `after`, in user ID order, built by one query.
+    /// Snapshots of eligible users after `after`, in user ID order, built by one query. Users
+    /// whose push was deferred are left out until the deferral ends.
     async fn eligible_after(
         &self,
         after: Option<UserId>,
         limit: NonZeroU16,
     ) -> Result<Vec<MarketingLifecycleSnapshot>, MarketingLifecycleStoreError>;
 
-    /// The snapshot of the user whose latest consent intent is this applied grant, if any.
+    /// The snapshot of the user whose latest consent intent is this applied grant, if any,
+    /// whether or not the user's push was deferred.
     async fn eligible_by_grant(
         &self,
         intent_id: MarketingConsentSyncIntentId,
@@ -164,29 +187,45 @@ pub trait MarketingLifecycleSnapshotReader: Send + Sync {
 /// Records which properties were last written to which contact, per user.
 #[async_trait::async_trait]
 pub trait MarketingLifecyclePushLedger: Send + Sync {
+    /// Records the push and ends any deferral of the user.
     async fn record(
         &self,
         contact: &MarketingLifecycleContact,
         properties: &MarketingLifecycleProperties,
     ) -> Result<(), MarketingLifecycleStoreError>;
 
-    /// Drops exactly this record; a record written after it stays.
+    /// Drops exactly this record and reports whether it did; a record written after it stays.
     async fn forget(
         &self,
         withdrawal: &MarketingLifecycleWithdrawal,
+    ) -> Result<bool, MarketingLifecycleStoreError>;
+
+    /// Keeps the user's record for a later clear, but no longer as a current push.
+    async fn mark_stale(&self, user_id: UserId) -> Result<(), MarketingLifecycleStoreError>;
+
+    /// Leaves the user out of scheduled pushes for `delay`.
+    async fn defer(
+        &self,
+        user_id: UserId,
+        delay: time::Duration,
     ) -> Result<(), MarketingLifecycleStoreError>;
 }
 
 /// What a property write found at the provider.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MarketingLifecycleContactWrite {
-    Written,
+    Written {
+        contact_id: String,
+    },
     /// No contact has the exact email; nothing was written.
     ContactMissing,
     /// The contact with the email has another contact ID; nothing was written.
     ContactMismatch,
-    /// The contact carries another user's `auraUserId`; nothing was cleared.
+    /// The contact carries another user's `auraUserId`; nothing was written.
     OtherAccount,
+    /// No contact ID was known and the contact is not subscribed to the newsletter list;
+    /// nothing was written.
+    Unconfirmed,
 }
 
 /// Do not include provider responses, credentials or email addresses in these errors.
@@ -232,10 +271,11 @@ impl MarketingLifecyclePropertyError {
 /// by exact email first and never send subscription, mailing-list or email changes.
 #[async_trait::async_trait]
 pub trait MarketingLifecyclePropertyWriter: Send + Sync {
-    /// Writes `auraUserId` and the properties, when the contact has the expected ID.
+    /// Writes `auraUserId` and the properties, when the contact has the target's ID or, without
+    /// one, is subscribed to the newsletter list and carries no other user's `auraUserId`.
     async fn write(
         &self,
-        contact: &MarketingLifecycleContact,
+        target: &MarketingLifecyclePushTarget,
         properties: &MarketingLifecycleProperties,
     ) -> Result<MarketingLifecycleContactWrite, MarketingLifecyclePropertyError>;
 

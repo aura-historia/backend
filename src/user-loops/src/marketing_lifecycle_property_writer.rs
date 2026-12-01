@@ -2,11 +2,12 @@
 //! ([contract](../../../docs/marketing-consent.md#lifecycle-properties)).
 //!
 //! `PUT /contacts/update` creates a contact when none has the email, so every write first finds
-//! the contact by exact email and requires the contact ID the grant recorded. A write carries
-//! only the email it found the contact by and properties: never `subscribed`, `mailingLists`
-//! or `userId`. Requests are paced to stay within Loops' team-wide rate limit.
+//! the contact by exact email and requires the recorded contact ID or, without one, a contact
+//! subscribed to the newsletter list as a grant requires. A write carries only the email it
+//! found the contact by and properties: never `subscribed`, `mailingLists` or `userId`.
+//! Requests are paced to stay within Loops' team-wide rate limit.
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use async_trait::async_trait;
 use reqwest::{StatusCode, header::AUTHORIZATION};
@@ -17,7 +18,7 @@ use tokio::{sync::Mutex, time::Instant};
 use user_service::ports::{
     MarketingLifecycleContact, MarketingLifecycleContactWrite as ContactWrite,
     MarketingLifecycleProperties, MarketingLifecyclePropertyError as Error,
-    MarketingLifecyclePropertyWriter,
+    MarketingLifecyclePropertyWriter, MarketingLifecyclePushTarget,
 };
 
 use crate::{
@@ -26,7 +27,10 @@ use crate::{
 };
 
 const AURA_USER_ID: &str = "auraUserId";
-/// Every property a grant or a push writes; a withdrawal clears them all.
+/// The ledger stores contact IDs up to this size, as the other Loops contact ID columns do.
+const MAX_CONTACT_ID_BYTES: usize = 256;
+/// Every property a grant or a push writes; a withdrawal clears them all. The grant's `source`
+/// stays: it is Loops' record of where the contact came from, not data about the person.
 const WRITTEN_PROPERTIES: [&str; 10] = [
     "firstName",
     "lastName",
@@ -46,6 +50,32 @@ struct FoundContact {
     email: String,
     #[serde(rename = "auraUserId", default)]
     aura_user_id: Option<String>,
+    #[serde(default)]
+    subscribed: bool,
+    #[serde(rename = "mailingLists", default)]
+    mailing_lists: HashMap<String, bool>,
+    #[serde(rename = "optInStatus", default)]
+    opt_in_status: Option<String>,
+}
+
+impl FoundContact {
+    /// Whether the contact carries another user's `auraUserId`.
+    fn owned_by_other(&self, user_id: &str) -> bool {
+        self.aura_user_id
+            .as_deref()
+            .is_some_and(|owner| !owner.is_empty() && owner != user_id)
+    }
+
+    /// The observation a grant requires: subscribed, on the list and not awaiting the
+    /// provider's own opt-in.
+    fn subscribed_to(&self, list_id: &str) -> bool {
+        self.subscribed
+            && self
+                .opt_in_status
+                .as_deref()
+                .is_none_or(|status| status == "accepted")
+            && self.mailing_lists.get(list_id).copied().unwrap_or(false)
+    }
 }
 
 #[derive(Deserialize)]
@@ -101,7 +131,11 @@ impl LoopsMarketingLifecyclePropertyWriter {
         let contacts: Vec<FoundContact> =
             serde_json::from_slice(&body).map_err(|_| Error::Protocol { status: Some(200) })?;
         match <[FoundContact; 1]>::try_from(contacts) {
-            Ok([contact]) if contact.email == email.as_ref() && !contact.id.trim().is_empty() => {
+            Ok([contact])
+                if contact.email == email.as_ref()
+                    && !contact.id.trim().is_empty()
+                    && contact.id.len() <= MAX_CONTACT_ID_BYTES =>
+            {
                 Ok(Some(contact))
             }
             Err(contacts) if contacts.is_empty() => Ok(None),
@@ -131,14 +165,33 @@ impl LoopsMarketingLifecyclePropertyWriter {
         Ok(())
     }
 
-    /// Finds the contact and checks it is the one the grant recorded.
+    /// Finds the contact by exact email and checks it is the one with `contact_id`.
     async fn expected_contact(
         &self,
-        contact: &MarketingLifecycleContact,
+        email: &Email,
+        contact_id: &str,
     ) -> Result<Result<FoundContact, ContactWrite>, Error> {
-        Ok(match self.find(&contact.email).await? {
+        Ok(match self.find(email).await? {
             None => Err(ContactWrite::ContactMissing),
-            Some(found) if found.id != contact.contact_id => Err(ContactWrite::ContactMismatch),
+            Some(found) if found.id != contact_id => Err(ContactWrite::ContactMismatch),
+            Some(found) => Ok(found),
+        })
+    }
+
+    /// Without a recorded ID, finds the contact by exact email and checks it is subscribed to
+    /// the newsletter list and no other user's.
+    async fn confirmed_contact(
+        &self,
+        target: &MarketingLifecyclePushTarget,
+    ) -> Result<Result<FoundContact, ContactWrite>, Error> {
+        Ok(match self.find(&target.email).await? {
+            None => Err(ContactWrite::ContactMissing),
+            Some(found) if found.owned_by_other(&target.user_id.to_string()) => {
+                Err(ContactWrite::OtherAccount)
+            }
+            Some(found) if !found.subscribed_to(self.config.newsletter_list_id()) => {
+                Err(ContactWrite::Unconfirmed)
+            }
             Some(found) => Ok(found),
         })
     }
@@ -148,37 +201,46 @@ impl LoopsMarketingLifecyclePropertyWriter {
 impl MarketingLifecyclePropertyWriter for LoopsMarketingLifecyclePropertyWriter {
     async fn write(
         &self,
-        contact: &MarketingLifecycleContact,
+        target: &MarketingLifecyclePushTarget,
         properties: &MarketingLifecycleProperties,
     ) -> Result<ContactWrite, Error> {
-        if let Err(skipped) = self.expected_contact(contact).await? {
-            return Ok(skipped);
-        }
-        self.update(&contact.contact_id, push_payload(contact, properties))
-            .await?;
-        Ok(ContactWrite::Written)
-    }
-
-    async fn clear(&self, contact: &MarketingLifecycleContact) -> Result<ContactWrite, Error> {
-        let found = match self.expected_contact(contact).await? {
+        // A recorded ID needs no `auraUserId` check: the user's own grant recorded the contact.
+        let found = match &target.contact_id {
+            Some(contact_id) => self.expected_contact(&target.email, contact_id).await?,
+            None => self.confirmed_contact(target).await?,
+        };
+        let found = match found {
             Ok(found) => found,
             Err(skipped) => return Ok(skipped),
         };
-        let user_id = contact.user_id.to_string();
-        if found
-            .aura_user_id
-            .is_some_and(|owner| !owner.is_empty() && owner != user_id)
+        self.update(&found.id, push_payload(target, properties))
+            .await?;
+        Ok(ContactWrite::Written {
+            contact_id: found.id,
+        })
+    }
+
+    async fn clear(&self, contact: &MarketingLifecycleContact) -> Result<ContactWrite, Error> {
+        let found = match self
+            .expected_contact(&contact.email, &contact.contact_id)
+            .await?
         {
+            Ok(found) => found,
+            Err(skipped) => return Ok(skipped),
+        };
+        if found.owned_by_other(&contact.user_id.to_string()) {
             return Ok(ContactWrite::OtherAccount);
         }
-        self.update(&contact.contact_id, clear_payload(contact))
+        self.update(&found.id, clear_payload(&contact.email))
             .await?;
-        Ok(ContactWrite::Written)
+        Ok(ContactWrite::Written {
+            contact_id: found.id,
+        })
     }
 }
 
 fn push_payload(
-    contact: &MarketingLifecycleContact,
+    target: &MarketingLifecyclePushTarget,
     properties: &MarketingLifecycleProperties,
 ) -> Value {
     // Loops reads a number as a Unix timestamp in milliseconds.
@@ -186,8 +248,8 @@ fn push_payload(
         i64::try_from(properties.account_created_at.unix_timestamp_nanos() / 1_000_000)
             .unwrap_or(i64::MAX);
     json!({
-        "email": contact.email.to_string(),
-        AURA_USER_ID: contact.user_id.to_string(),
+        "email": target.email.to_string(),
+        AURA_USER_ID: target.user_id.to_string(),
         "language": properties.language.as_str(),
         "accountCreatedAt": account_created_at,
         "tier": properties.tier.as_str(),
@@ -198,9 +260,9 @@ fn push_payload(
 }
 
 /// Loops resets a property sent as `null`.
-fn clear_payload(contact: &MarketingLifecycleContact) -> Value {
+fn clear_payload(email: &Email) -> Value {
     let mut fields = Map::new();
-    fields.insert("email".into(), Value::String(contact.email.to_string()));
+    fields.insert("email".into(), Value::String(email.to_string()));
     for property in WRITTEN_PROPERTIES {
         fields.insert(property.into(), Value::Null);
     }
@@ -258,6 +320,27 @@ mod tests {
         )
         .unwrap();
         LoopsMarketingLifecyclePropertyWriter::new(config, Duration::ZERO).unwrap()
+    }
+
+    fn target(user_id: UserId) -> MarketingLifecyclePushTarget {
+        MarketingLifecyclePushTarget {
+            user_id,
+            email: EMAIL.try_into().unwrap(),
+            contact_id: Some(CONTACT_ID.to_owned()),
+        }
+    }
+
+    fn unrecorded(user_id: UserId) -> MarketingLifecyclePushTarget {
+        MarketingLifecyclePushTarget {
+            contact_id: None,
+            ..target(user_id)
+        }
+    }
+
+    fn written(contact_id: &str) -> ContactWrite {
+        ContactWrite::Written {
+            contact_id: contact_id.to_owned(),
+        }
     }
 
     fn contact(user_id: UserId) -> MarketingLifecycleContact {
@@ -319,7 +402,7 @@ mod tests {
         found(&server, json!([])).await;
 
         let written = writer(&server)
-            .write(&contact(UserId::new()), &properties())
+            .write(&target(UserId::new()), &properties())
             .await
             .unwrap();
 
@@ -334,7 +417,7 @@ mod tests {
         let writer = writer(&server);
 
         let written = writer
-            .write(&contact(UserId::new()), &properties())
+            .write(&target(UserId::new()), &properties())
             .await
             .unwrap();
         let cleared = writer.clear(&contact(UserId::new())).await.unwrap();
@@ -376,12 +459,12 @@ mod tests {
         )
         .await;
 
-        let written = writer(&server)
-            .write(&contact(user_id), &properties())
+        let written_contact = writer(&server)
+            .write(&target(user_id), &properties())
             .await
             .unwrap();
 
-        assert_eq!(ContactWrite::Written, written);
+        assert_eq!(written(CONTACT_ID), written_contact);
     }
 
     #[tokio::test]
@@ -414,7 +497,7 @@ mod tests {
 
         let cleared = writer(&server).clear(&contact(user_id)).await.unwrap();
 
-        assert_eq!(ContactWrite::Written, cleared);
+        assert_eq!(written(CONTACT_ID), cleared);
     }
 
     #[tokio::test]
@@ -438,7 +521,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(ContactWrite::Written, cleared);
+        assert_eq!(written(CONTACT_ID), cleared);
     }
 
     #[tokio::test]
@@ -472,7 +555,7 @@ mod tests {
             .await;
 
         let error = writer(&server)
-            .write(&contact(UserId::new()), &properties())
+            .write(&target(UserId::new()), &properties())
             .await
             .unwrap_err();
 
@@ -483,6 +566,7 @@ mod tests {
     async fn should_reject_a_find_answer_for_another_email_or_several_contacts() {
         for contacts in [
             json!([{ "id": CONTACT_ID, "email": "ada@example.com" }]),
+            json!([{ "id": "c".repeat(MAX_CONTACT_ID_BYTES + 1), "email": EMAIL }]),
             json!([
                 { "id": CONTACT_ID, "email": EMAIL },
                 { "id": "contact-2", "email": EMAIL }
@@ -492,7 +576,7 @@ mod tests {
             found(&server, contacts).await;
 
             let error = writer(&server)
-                .write(&contact(UserId::new()), &properties())
+                .write(&target(UserId::new()), &properties())
                 .await
                 .unwrap_err();
 
@@ -516,11 +600,87 @@ mod tests {
                 .await;
 
             let error = writer(&server)
-                .write(&contact(UserId::new()), &properties())
+                .write(&target(UserId::new()), &properties())
                 .await
                 .unwrap_err();
 
             assert_eq!(expected, error, "{status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn should_write_to_a_subscribed_contact_when_no_contact_id_was_recorded() {
+        let server = MockServer::start().await;
+        found(
+            &server,
+            json!([{
+                "id": "contact-found",
+                "email": EMAIL,
+                "subscribed": true,
+                "optInStatus": "accepted",
+                "mailingLists": { "newsletter-list": true }
+            }]),
+        )
+        .await;
+        Mock::given(method("PUT"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "success": true, "id": "contact-found" })),
+            )
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let written_contact = writer(&server)
+            .write(&unrecorded(UserId::new()), &properties())
+            .await
+            .unwrap();
+
+        assert_eq!(written("contact-found"), written_contact);
+    }
+
+    #[tokio::test]
+    async fn should_write_nothing_without_a_contact_id_unless_the_contact_is_subscribed() {
+        let user_id = UserId::new();
+        for (contact, expected) in [
+            (
+                json!({ "subscribed": false, "mailingLists": { "newsletter-list": true } }),
+                ContactWrite::Unconfirmed,
+            ),
+            (
+                json!({ "subscribed": true, "mailingLists": { "other-list": true } }),
+                ContactWrite::Unconfirmed,
+            ),
+            (
+                json!({
+                    "subscribed": true,
+                    "optInStatus": "pending",
+                    "mailingLists": { "newsletter-list": true }
+                }),
+                ContactWrite::Unconfirmed,
+            ),
+            (
+                json!({
+                    "subscribed": true,
+                    "mailingLists": { "newsletter-list": true },
+                    "auraUserId": UserId::new().to_string()
+                }),
+                ContactWrite::OtherAccount,
+            ),
+        ] {
+            let server = MockServer::start().await;
+            let mut contact = contact;
+            contact["id"] = json!(CONTACT_ID);
+            contact["email"] = json!(EMAIL);
+            found(&server, json!([contact])).await;
+
+            let outcome = writer(&server)
+                .write(&unrecorded(user_id), &properties())
+                .await
+                .unwrap();
+
+            assert_eq!(expected, outcome);
+            assert!(updates(&server).await.is_empty());
         }
     }
 
