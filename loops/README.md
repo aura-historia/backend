@@ -11,7 +11,10 @@ come from the [lifecycle email epic](https://github.com/aura-historia/backend/is
 The [Aura Historia Redesign](https://claude.ai/artifact/QRhqGsVofXjs5c86d11mrV) design canvas is
 the source of truth for how every email looks and reads, exactly as for the
 [backend's MJML emails](../mjml/README.md#design-first). Its **E-Mail** page has one artboard per
-email, plus the `Email · Kit` artboard with the shared colours, type and actions.
+email, plus the `Email · Kit` artboard with the shared colours, type and actions. The Loops
+emails sit in its "Emails — Loops lifecycle" row, next to the
+[`Loops · footer`](https://claude.ai/artifact/QRhqGsVofXjs5c86d11mrV#artboard-LoopsFooter) artboard
+that `footers/` mirrors.
 
 When you add or change an email or a footer:
 
