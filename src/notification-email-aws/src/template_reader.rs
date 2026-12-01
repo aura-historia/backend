@@ -625,10 +625,7 @@ mod tests {
     #[test]
     fn should_render_every_external_template_in_strict_mode_without_account_links()
     -> Result<(), Box<dyn std::error::Error>> {
-        use crate::{
-            external_template::{external_template_data, external_template_type},
-            template_mapping::FrontendLinks,
-        };
+        use crate::external_template::{external_template_data, external_template_type};
         use localization::Language;
         use notification_core::{
             external_email::{ExternalEmailRecipient, ExternalEmailTemplate},
@@ -676,10 +673,7 @@ mod tests {
                     language,
                     content: content.clone(),
                 };
-                let data = external_template_data(
-                    &source,
-                    FrontendLinks::new("https://aura-historia.com", email_language, template_type),
-                );
+                let data = external_template_data(&source, "https://aura-historia.com");
 
                 let rendered = render_template(&handlebars, template, &data)?;
 
@@ -729,10 +723,7 @@ mod tests {
         notice: &content_notice_core::content_notice::ContentNotice,
         language: localization::Language,
     ) -> Result<String, Box<dyn std::error::Error>> {
-        use crate::{
-            external_template::{external_template_data, external_template_type},
-            template_mapping::FrontendLinks,
-        };
+        use crate::external_template::external_template_data;
         use notification_core::{
             external_email::{ContentNoticeReceipt, ExternalEmailContent, ExternalEmailRecipient},
             external_email_message_id::ExternalEmailMessageId,
@@ -765,14 +756,7 @@ mod tests {
                 time::macros::datetime!(2026-11-14 12:00 UTC),
             )),
         };
-        let data = external_template_data(
-            &source,
-            FrontendLinks::new(
-                "https://aura-historia.com",
-                email_language,
-                external_template_type(&source.content),
-            ),
-        );
+        let data = external_template_data(&source, "https://aura-historia.com");
         let mut handlebars = Handlebars::new();
         handlebars.set_strict_mode(true);
         Ok(render_template(&handlebars, template, &data)?)
