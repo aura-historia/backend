@@ -1,11 +1,11 @@
 ---
-subject: Enseñe a su alerta lo que busca
-previewText: Un «me gusta» o «no me gusta» en un resultado mejora su próximo correo diario.
+subject: Muéstrenos qué resultados encajan
+previewText: Un «me gusta» o «no me gusta» en un resultado nos muestra lo que usted busca.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">VALORE SUS RESULTADOS</Text></Paragraph>
-<H1>Mejores resultados, <Em>clic a clic.</Em></H1>
-<Paragraph>Su alerta lee cada anuncio nuevo y decide si encaja con su búsqueda. Mejora cuando usted le indica dónde acertó y dónde no.</Paragraph>
-<Paragraph>Abra su búsqueda guardada y valore algunos resultados con «me gusta» o «no me gusta». Cada valoración enseña a su alerta lo que usted busca, para que el próximo correo diario traiga más de los objetos que le interesan y menos del resto.</Paragraph>
+<H1>¿Qué resultados <Em>encajan con su búsqueda?</Em></H1>
+<Paragraph>Su alerta lee cada anuncio nuevo y decide si encaja con su búsqueda. Sus valoraciones nos muestran dónde acertó y dónde no.</Paragraph>
+<Paragraph>Abra su búsqueda guardada y valore algunos resultados con «me gusta» o «no me gusta». Cada valoración nos muestra lo que usted busca, y usamos las valoraciones para mejorar la comparación.</Paragraph>
 <Button href="https://aura-historia.com/es/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-rate-matches">Valorar mis resultados</Button>
 <Paragraph fontSize="14"><Text textColor="#6B5E58">¿Aún no hay resultados? Aparecerán en su búsqueda guardada en cuanto un nuevo anuncio encaje.</Text></Paragraph>

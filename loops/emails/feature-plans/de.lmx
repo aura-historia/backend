@@ -4,12 +4,12 @@ previewText: Mehr gespeicherte Suchen, ein Abgleich auch anhand der Fotos und fe
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">TARIFE</Text></Paragraph>
-<H1>Wenn eine Suche <Em>nicht reicht.</Em></H1>
-<Paragraph>Sie nutzen Suchalarme bereits im kostenlosen Tarif. Wenn Sie in mehreren Gebieten sammeln oder genauere Treffer möchten, gehen Pro und Ultimate weiter:</Paragraph>
+<H1>Wenn Sie mehr <Em>von Ihren Suchalarmen wollen.</Em></H1>
+<Paragraph>Sie nutzen Suchalarme bereits im kostenlosen Tarif. Wenn Sie mehrere Sammelgebiete verfolgen oder genauere Treffer möchten, gehen Pro und Ultimate weiter:</Paragraph>
 <UnorderedList>
   <ListItem>Mehr gespeicherte Suchen und eine längere Merkliste.</ListItem>
-  <ListItem>Ein Abgleich, der neben dem Text auch die Fotos ansieht, damit Sie weniger Beinahe-Treffer erreichen.</ListItem>
-  <ListItem>Feinere Filter für Suchalarme, etwa nach bestimmten Händlern oder Auktionen oder nach Einstell- und Auktionsdaten.</ListItem>
+  <ListItem>Ein Abgleich, der neben dem Text auch die Fotos ansieht, damit weniger Beinahe-Treffer bei Ihnen ankommen.</ListItem>
+  <ListItem>Feinere Filter für Suchalarme, etwa nach bestimmten Händlern oder Auktionen oder nach Einstell- und Auktionsterminen.</ListItem>
 </UnorderedList>
 <Button href="https://aura-historia.com/de?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-plans#pricing">Tarife vergleichen</Button>
 <Paragraph fontSize="14"><Text textColor="#6B5E58">Der kostenlose Tarif bleibt kostenlos, und einen bezahlten Tarif können Sie jederzeit in Ihrem Konto ändern oder kündigen.</Text></Paragraph>

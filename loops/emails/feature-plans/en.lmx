@@ -4,7 +4,7 @@ previewText: More saved searches, matching that also looks at the photos, and fi
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">PLANS</Text></Paragraph>
-<H1>When one search <Em>isn’t enough.</Em></H1>
+<H1>When you want <Em>more from your alerts.</Em></H1>
 <Paragraph>You already use search alerts on the free plan. If you collect across several fields or want sharper matches, Pro and Ultimate go further:</Paragraph>
 <UnorderedList>
   <ListItem>More saved searches and a longer watchlist.</ListItem>

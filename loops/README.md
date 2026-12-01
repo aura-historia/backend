@@ -56,10 +56,10 @@ fallback.firstName: there
 - Variables are contact properties only, as `{contact.<property>}`: one the manifest declares
   or a Loops built-in such as `firstName`. There are no Loops events.
 - `fallback.<property>` sets the value Loops uses when a contact has none.
-- Links into the webapp open the email's language (`https://aura-historia.com/<language>/…`)
-  and carry `utm_source=loops`, `utm_medium=email`, `utm_campaign=<flow>` (for example
-  `onboarding`) and `utm_content=<email key>`, before any `#fragment`. Write `&` in an
-  attribute as `&amp;`.
+- Links are absolute URLs or a whole variable. Links into the webapp open the email's language
+  (`https://aura-historia.com/<language>/…`) and carry `utm_source=loops`, `utm_medium=email`,
+  `utm_campaign=<flow>` (for example `onboarding`) and `utm_content=<email key>`, each once and
+  before any `#fragment`. Write `&` in an attribute as `&amp;`.
 - A body starts with the same `<Style>` line as every other email: it sets the Kit's colours
   and the pill button, because Loops draws no header band or design-canvas frame of its own.
 - Footers can use only `{system.company_name}`, `{system.company_address}`,
@@ -118,6 +118,9 @@ The onboarding workflows in the manifest follow the
 - **One workflow per feature**, each to account holders (`auraUserId` set) who do not use the
   feature yet. CTAs open the search, where people type their own query, or the page of the
   feature, never a prefilled search.
+- A count the backend has not written yet matches neither `equals 0` nor `greaterThan 0`, so a
+  feature email skips such a contact rather than guess. Loops filters cannot say "0 or not set"
+  next to the `auraUserId` condition.
 
 ### Adding an email for a new feature
 
@@ -137,8 +140,10 @@ The onboarding workflows in the manifest follow the
 `npm --prefix loops test` runs in pull requests and before every push to Loops. It fails when
 an email is missing in a language, a variable or audience filter names an unknown property or a
 value outside its declared `values`, a webapp link opens another language or lacks its UTM
-parameters, a footer lacks the required content, or two `feature` workflows are less than two
-days apart.
+parameters, a link is not absolute, a footer lacks the required content, or two `feature`
+workflows are less than two days apart. For the repository's own content, it also fails when an
+email does not start with the shared `<Style>` line or a feature email does not require
+`auraUserId`.
 
 ## Pushing to Loops
 

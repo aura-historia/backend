@@ -16,16 +16,16 @@ export const WELCOME = {
   initialWait: { amount: 15, unit: 'm' },
   emails: [
     {
-      key: 'welcome-account-without-alert',
+      key: 'welcome-account-with-alert',
       audience: {
         match: 'all',
         conditions: [
           { key: 'auraUserId', operator: 'notEmpty' },
-          { key: 'searchAlertCount', operator: 'equals', value: 0 },
+          { key: 'searchAlertCount', operator: 'greaterThan', value: 0 },
         ],
       },
     },
-    { key: 'welcome-account-with-alert', audience: { match: 'all', conditions: [{ key: 'auraUserId', operator: 'notEmpty' }] } },
+    { key: 'welcome-account-without-alert', audience: { match: 'all', conditions: [{ key: 'auraUserId', operator: 'notEmpty' }] } },
     { key: 'welcome-newsletter' },
   ],
 };

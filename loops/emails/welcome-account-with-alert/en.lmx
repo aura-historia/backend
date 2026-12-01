@@ -1,11 +1,11 @@
 ---
 subject: Welcome to Aura Historia: your search alert is running
-previewText: What your daily email brings, and how one click makes it better.
+previewText: What your daily email brings, and why rating matches helps.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">WELCOME</Text></Paragraph>
 <H1>Your alert is <Em>watching the market.</Em></H1>
 <Paragraph>Welcome to Aura Historia. You have already saved a search, so every day we check new listings from dealers, auction houses and shops and send you one email with the new matches.</Paragraph>
-<Paragraph>Every match can be rated with a like or a dislike. Rate a few: each rating teaches your alert what you mean, so the next daily email brings more of what you want and less of what you don’t.</Paragraph>
+<Paragraph>Every match can be rated with a like or a dislike. Rate a few: each rating shows us what you mean by your search, and we use your ratings to make the matching better.</Paragraph>
 <Button href="https://aura-historia.com/en/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-with-alert">Open your saved searches</Button>
 <Paragraph fontSize="14"><Text textColor="#6B5E58">No matches yet? They appear in your saved search as soon as a new listing fits.</Text></Paragraph>

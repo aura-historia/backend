@@ -4,7 +4,7 @@ previewText: Più ricerche salvate, un confronto che guarda anche le foto e filt
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">PIANI</Text></Paragraph>
-<H1>Quando una ricerca <Em>non basta.</Em></H1>
+<H1>Quando vuoi <Em>di più dai tuoi avvisi.</Em></H1>
 <Paragraph>Usi già gli avvisi di ricerca con il piano gratuito. Se collezioni in più ambiti o vuoi risultati più precisi, Pro e Ultimate vanno oltre:</Paragraph>
 <UnorderedList>
   <ListItem>Più ricerche salvate e una lista di osservazione più lunga.</ListItem>

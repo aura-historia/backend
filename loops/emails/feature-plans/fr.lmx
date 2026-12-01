@@ -4,11 +4,11 @@ previewText: Plus de recherches enregistrées, une correspondance qui regarde au
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">OFFRES</Text></Paragraph>
-<H1>Quand une recherche <Em>ne suffit pas.</Em></H1>
+<H1>Pour aller <Em>plus loin avec vos alertes.</Em></H1>
 <Paragraph>Vous utilisez déjà les alertes recherche avec l’offre gratuite. Si vous collectionnez dans plusieurs domaines ou souhaitez des résultats plus justes, Pro et Ultimate vont plus loin :</Paragraph>
 <UnorderedList>
   <ListItem>Plus de recherches enregistrées et une liste de suivi plus longue.</ListItem>
-  <ListItem>Une correspondance qui regarde les photos en plus du texte, pour moins de résultats à côté.</ListItem>
+  <ListItem>Une correspondance qui regarde les photos en plus du texte, pour moins de résultats approximatifs.</ListItem>
   <ListItem>Des filtres d’alerte plus fins, par exemple certains marchands ou certaines ventes, ou les dates de publication et de vente.</ListItem>
 </UnorderedList>
 <Button href="https://aura-historia.com/fr?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-plans#pricing">Comparer les offres</Button>

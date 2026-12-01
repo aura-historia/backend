@@ -1,11 +1,11 @@
 ---
 subject: Le damos la bienvenida a Aura Historia: su alerta ya está activa
-previewText: Qué le trae el correo diario y cómo un clic lo mejora.
+previewText: Qué le trae el correo diario y por qué ayuda valorar los resultados.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">BIENVENIDA</Text></Paragraph>
 <H1>Su alerta <Em>vigila el mercado.</Em></H1>
 <Paragraph>Le damos la bienvenida a Aura Historia. Ya ha guardado una búsqueda, así que cada día revisamos los nuevos anuncios de anticuarios, casas de subastas y tiendas y le enviamos un correo con los nuevos resultados.</Paragraph>
-<Paragraph>Cada resultado se puede valorar con «me gusta» o «no me gusta». Valore algunos: cada valoración enseña a su alerta lo que usted busca, para que el próximo correo diario traiga más de lo que quiere y menos de lo que no.</Paragraph>
+<Paragraph>Cada resultado se puede valorar con «me gusta» o «no me gusta». Valore algunos: cada valoración nos muestra lo que usted busca, y usamos las valoraciones para mejorar la comparación.</Paragraph>
 <Button href="https://aura-historia.com/es/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-with-alert">Abrir mis búsquedas guardadas</Button>
 <Paragraph fontSize="14"><Text textColor="#6B5E58">¿Aún no hay resultados? Aparecerán en su búsqueda guardada en cuanto un nuevo anuncio encaje.</Text></Paragraph>

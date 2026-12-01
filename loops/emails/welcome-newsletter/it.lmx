@@ -3,7 +3,7 @@ subject: Ti diamo il benvenuto su Aura Historia
 previewText: Il mercato dell’arte e dell’antiquariato in un’unica ricerca, e nuove scoperte via email con un account gratuito.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
-<Paragraph fontSize="12"><Text textColor="#7A5C30">INIZIAMO</Text></Paragraph>
+<Paragraph fontSize="12"><Text textColor="#7A5C30">BENVENUTI</Text></Paragraph>
 <H1>Il mercato dell’arte e dell’antiquariato, <Em>in un’unica ricerca.</Em></H1>
 <Paragraph>Grazie per l’iscrizione. Aura Historia riunisce gli annunci di antiquari, case d’asta e negozi di molti paesi in un’unica ricerca, nella tua lingua.</Paragraph>
 <Paragraph>Con un account gratuito puoi salvare una ricerca come avviso: ogni giorno controlliamo i nuovi annunci e ti inviamo i risultati via email. Puoi anche tenere una lista di osservazione e ricevere un’email quando cambiano il prezzo o la disponibilità.</Paragraph>
