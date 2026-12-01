@@ -40,3 +40,7 @@ CREATE TABLE marketing_lifecycle_push_deferrals (
 
 -- The sync walks consenting users in user ID order.
 CREATE INDEX users_marketing_email_consent_idx ON users (user_id) WHERE marketing_email_consent;
+
+-- Counting a user's rated matches reads only the rated rows, not every match the user ever had.
+CREATE INDEX search_filter_matches_rated_user_idx
+    ON search_filter_matches (user_id) WHERE feedback IS NOT NULL;
