@@ -112,31 +112,8 @@ impl ListingSourceRegistrationSource for DemoListingSourceSource {
 /// crawler-dev-verify and crawler-soak-test skills use to reuse a shop's state in `crawler_demo`.
 fn demo_listing_sources() -> Vec<RegisteredListingSource> {
     [
-        (
-            0x74,
-            "Holt Antique Furniture",
-            "holt-antique-furniture",
-            "https://holtantiquefurniture.com/",
-        ),
-        (
-            0x75,
-            "Martlesham Antiques",
-            "martlesham-antiques",
-            "https://martleshamantiques.com/",
-        ),
-        (
-            0x76,
-            "Loveday Antiques",
-            "loveday-antiques",
-            "https://lovedayantiques.co.uk/",
-        ),
-        (0x77, "Freshfords", "freshfords", "https://freshfords.com/"),
-        (
-            0x78,
-            "Antique Furniture Direct",
-            "antique-furniture-direct",
-            "https://antiquefurnituredirect.co.uk/",
-        ),
+        // TEMPORARY #3226 verification, never commit
+        (0x79, "Antiker Beschlag", "antiker-beschlag", "https://antiker-beschlag.de/"),
     ]
     .into_iter()
     .map(
