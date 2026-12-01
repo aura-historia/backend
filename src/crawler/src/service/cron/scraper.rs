@@ -9,9 +9,9 @@ use crate::network::policy::{
 };
 use crate::network::politeness::politeness_group;
 use crate::scraper::candidate_service::{
-    FetchFailureRequest, RedirectUrlMove, SchemaReviewWait, SchemaReviewWaitRequest,
-    ScrapeCircuitOpenRequest, ScrapeCompletion, ScrapeHealthSnapshot, ScraperCandidate,
-    ScraperCandidateService, UnsettledRedirect, UnsettledRedirectRequest,
+    FetchFailureRequest, IdentityConflictRequest, RedirectUrlMove, SchemaReviewWait,
+    SchemaReviewWaitRequest, ScrapeCircuitOpenRequest, ScrapeCompletion, ScrapeHealthSnapshot,
+    ScraperCandidate, ScraperCandidateService, UnsettledRedirect, UnsettledRedirectRequest,
     next_scrape_failure_streak,
 };
 use crate::scraper::candidate_service::{HeldPageDirectiveWithdrawal, PageDirectiveRefusalRun};
@@ -79,11 +79,11 @@ const SCHEMA_ERROR_RETRY_COOLDOWN: Duration = Duration::from_secs(30 * 60);
 /// keeps a page whose review stays pending, for example awaiting repair, from going unchecked
 /// for much longer than a reviewer's working session.
 const SCHEMA_REVIEW_WAIT_MAX_RETRY_DELAY: Duration = Duration::from_secs(4 * 60 * 60);
-/// Upper bound of the retry delay of a URL that keeps answering an identity conflict: the scrape
-/// interval of a captured product URL. A conflict that outlasts the first hours is a shop's page or
-/// a schema rule no rescrape changes, so it costs no more scrapes than a captured page; a schema
-/// change still releases it at once.
-const IDENTITY_CONFLICT_MAX_RETRY_DELAY: Duration = Duration::from_secs(24 * 60 * 60);
+/// Upper bound of the retry delay of a URL that keeps answering an identity conflict, as for an
+/// unsettled redirect. A conflict that outlasts the first hours is a shop's page or a schema rule
+/// no rescrape changes; what does change it, a schema change or the end of the identity's last
+/// carrier, releases the URL at once, so the bound only notices a page that changed by itself.
+const IDENTITY_CONFLICT_MAX_RETRY_DELAY: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// The scrape interval of a product URL, after which the first scrape that ends at an unsettled
 /// redirect is due again; it matches the candidate query's recency condition.
 const UNSETTLED_REDIRECT_FIRST_RECHECK_DELAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -1432,30 +1432,36 @@ async fn reject_identity_conflict(
         "extracted source listing id `{}` differs from the captured `{captured_identity}`",
         scraped.source_listing_id
     );
-    persist_identity_conflict(candidate, ctx, &error_message).await
+    persist_identity_conflict(candidate, ctx, None, &error_message).await
 }
 
 /// Records an identity conflict (`SourceListingIdConflict`) instead of a capture: a redirected
 /// page with another identity, or a page that shows another known product
-/// (`carried_identity`). The conflict is a schema outcome a human resolves, so the URL keeps it
-/// with a retry delay that grows with each conflict in a row instead of being refetched on every
-/// scheduler pass; a change of the ListingSource's product schemas releases it at once
-/// (`docs/crawler/scheduling-and-retries.md#identity-conflicts`).
+/// (`carried_identity`), which records the `carried_identity` the page showed. The conflict is a
+/// schema outcome a human resolves, so the URL keeps it with a retry delay that grows with each
+/// conflict in a row instead of being refetched on every scheduler pass; a change of the
+/// ListingSource's product schemas releases it at once, and so does the end of the last carrier
+/// of `carried_identity` (`docs/crawler/scheduling-and-retries.md#identity-conflicts`).
 async fn persist_identity_conflict(
     candidate: &ScraperCandidate,
     ctx: &ScrapeBatchContext,
+    carried_identity: Option<&str>,
     error_message: &str,
 ) -> ScrapeCandidateOutcome {
-    persist_url_failure(
-        ctx,
-        schema_retry_failure(
+    let request = IdentityConflictRequest {
+        url_failure: schema_retry_failure(
             candidate,
             SOURCE_LISTING_ID_CONFLICT_ERROR_KIND,
             error_message,
             identity_conflict_retry_delay(candidate.identity_conflict_streak.saturating_add(1)),
         ),
-    )
-    .await;
+        carried_identity: carried_identity.map(str::to_owned),
+    };
+    let written = ctx
+        .scraper_candidates
+        .mark_identity_conflict(&request)
+        .await;
+    log_url_failure_write(&candidate.url, written);
     ScrapeCandidateOutcome {
         errored: true,
         failure_kind: Some(SOURCE_LISTING_ID_CONFLICT_ERROR_KIND.to_owned()),
@@ -2041,7 +2047,7 @@ fn schema_review_wait_retry_delay(streak: u32) -> Duration {
 
 /// The retry delay of a URL's `streak`-th identity conflict in a row: the schema cooldown doubled
 /// for each earlier conflict of the run, capped at [`IDENTITY_CONFLICT_MAX_RETRY_DELAY`]. Nothing
-/// a rescrape sees changes before the schemas or the other URL do, and a schema change releases
+/// a rescrape sees changes before the schemas or the other URL do, and either change releases
 /// the URL at once.
 fn identity_conflict_retry_delay(streak: u32) -> Duration {
     doubling_delay(
@@ -3810,6 +3816,7 @@ mod tests {
             .return_once(move |_| {
                 Box::pin(async move {
                     scrape_outcome(Ok(Some(ScrapedProduct {
+                        page_declarations: Default::default(),
                         acquired_at: time::OffsetDateTime::now_utc(),
                         raw_input,
                         hash: "hash".to_owned(),
@@ -4288,6 +4295,7 @@ mod tests {
                 );
                 Box::pin(async move {
                     scrape_outcome(Ok(Some(ScrapedProduct {
+                        page_declarations: Default::default(),
                         acquired_at: time::OffsetDateTime::now_utc(),
                         raw_input,
                         hash: "sold-hash".to_owned(),
@@ -4339,6 +4347,7 @@ mod tests {
             &candidate,
             &ctx,
             ScrapedProduct {
+                page_declarations: Default::default(),
                 acquired_at,
                 raw_input,
                 effective_url: effective_url.clone(),
@@ -4913,6 +4922,7 @@ mod tests {
                 .return_once(move |_| {
                     Box::pin(async move {
                         scrape_outcome(Ok(Some(ScrapedProduct {
+                            page_declarations: Default::default(),
                             acquired_at: time::OffsetDateTime::now_utc(),
                             raw_input,
                             hash: "product-hash".to_owned(),
@@ -5619,6 +5629,7 @@ mod tests {
                         let raw_input = crawler_verified_removal_input(&url)
                             .unwrap_or_else(|error| panic!("test raw input: {error}"));
                         scrape_outcome(Ok(Some(ScrapedProduct {
+                            page_declarations: Default::default(),
                             acquired_at: time::OffsetDateTime::now_utc(),
                             raw_input,
                             hash: "success-hash".to_owned(),
@@ -7847,6 +7858,7 @@ mod tests {
             let mut scraper_service = MockScraperService::new();
             scraper_service.expect_scrape().once().returning(move |_| {
                 let scraped = ScrapedProduct {
+                    page_declarations: Default::default(),
                     acquired_at: time::OffsetDateTime::now_utc(),
                     raw_input: crawler_verified_removal_input(&destination)
                         .unwrap_or_else(|error| panic!("test raw input: {error}")),
@@ -7862,17 +7874,17 @@ mod tests {
             });
             let mut scraper_candidates = MockScraperCandidateService::new();
             scraper_candidates
-                .expect_mark_fetch_failure()
+                .expect_mark_identity_conflict()
                 .once()
-                .withf(move |_, _, kind, _, _, next_retry_at, _| {
+                .withf(move |request| {
                     let third_conflict = time::Duration::hours(2);
-                    kind == SOURCE_LISTING_ID_CONFLICT_ERROR_KIND
-                        && *next_retry_at >= before + third_conflict
-                        && *next_retry_at <= time::OffsetDateTime::now_utc() + third_conflict
+                    let failure = &request.url_failure;
+                    failure.error_kind == SOURCE_LISTING_ID_CONFLICT_ERROR_KIND
+                        && failure.next_retry_at >= before + third_conflict
+                        && failure.next_retry_at <= time::OffsetDateTime::now_utc() + third_conflict
+                        && request.carried_identity.is_none()
                 })
-                .returning(|_, _, _, _, _, _, _| {
-                    Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
-                });
+                .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
             let ctx = scrape_candidate_context(scraper_candidates, scraper_service);
 
             let outcome = scrape_candidate(candidate, &ctx).await;
@@ -7885,7 +7897,7 @@ mod tests {
         }
 
         #[test]
-        fn should_back_off_a_lasting_identity_conflict_to_the_scrape_interval() {
+        fn should_back_off_a_lasting_identity_conflict_to_a_month() {
             const HOUR: Duration = Duration::from_secs(60 * 60);
 
             assert_eq!(
@@ -7893,10 +7905,12 @@ mod tests {
                 SCHEMA_ERROR_RETRY_COOLDOWN
             );
             assert_eq!(identity_conflict_retry_delay(2), HOUR);
-            assert_eq!(identity_conflict_retry_delay(5), 8 * HOUR);
             assert_eq!(identity_conflict_retry_delay(6), 16 * HOUR);
+            assert_eq!(identity_conflict_retry_delay(7), 32 * HOUR);
+            assert_eq!(identity_conflict_retry_delay(11), 512 * HOUR);
+            assert_eq!(IDENTITY_CONFLICT_MAX_RETRY_DELAY, 30 * 24 * HOUR);
             assert_eq!(
-                identity_conflict_retry_delay(7),
+                identity_conflict_retry_delay(12),
                 IDENTITY_CONFLICT_MAX_RETRY_DELAY
             );
             assert_eq!(
@@ -7963,6 +7977,7 @@ mod tests {
 
         fn scraped_product(url: url::Url) -> ScrapedProduct {
             ScrapedProduct {
+                page_declarations: Default::default(),
                 acquired_at: time::OffsetDateTime::now_utc(),
                 raw_input: crawler_verified_removal_input(&url)
                     .unwrap_or_else(|error| panic!("test raw input: {error}")),
@@ -8004,6 +8019,7 @@ mod tests {
                     Err(http_500(url))
                 } else {
                     Ok(Some(ScrapedProduct {
+                        page_declarations: Default::default(),
                         source_listing_id: url.path().to_owned(),
                         title: Some(url.path().to_owned()),
                         ..scraped_product(url)

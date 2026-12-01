@@ -49,6 +49,11 @@ pub struct IdentityConflictedSource {
     pub listing_source_name: Option<String>,
     pub crawl_host: Option<String>,
     pub urls: i64,
+    /// How many different identities the conflicted pages showed that other URLs carry, of the
+    /// conflicts that recorded one. Language versions of one product show one identity each, so
+    /// they stay near `urls`; far fewer identities than URLs is an identity rule that reads a
+    /// value many products share, such as a year, and leaves those products uncaptured.
+    pub identities: i64,
     /// The earliest start of a current URL's run of identity conflicts.
     #[serde(with = "time::serde::rfc3339::option")]
     pub since: Option<OffsetDateTime>,
@@ -289,6 +294,7 @@ impl ListingSourceOverviewReader {
         let rows = sqlx::query(
             "SELECT s.listing_source_id, s.listing_source_name, s.crawl_host,
                     COUNT(*) AS urls,
+                    COUNT(DISTINCT su.identity_conflict_carried_identity) AS identities,
                     MIN(su.identity_conflict_since) AS since,
                     COUNT(*) OVER () AS sources_total,
                     (SUM(COUNT(*)) OVER ())::BIGINT AS urls_total
@@ -318,6 +324,7 @@ impl ListingSourceOverviewReader {
                 listing_source_name: row.try_get("listing_source_name")?,
                 crawl_host: row.try_get("crawl_host")?,
                 urls: row.try_get("urls")?,
+                identities: row.try_get("identities")?,
                 since: row.try_get("since")?,
             });
         }

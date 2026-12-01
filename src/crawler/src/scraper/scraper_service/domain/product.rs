@@ -1,4 +1,5 @@
 use crate::network::policy::{DomainFailureKind, NetworkErrorKind, domain_failure_kind};
+use crate::scraper::same_product::PageDeclarations;
 use crate::scraper::scraper_service::domain::errors::ScraperError;
 use crate::scraper::scraper_service::html_fetcher::DomainFetchStats;
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
@@ -26,6 +27,9 @@ pub struct ScrapedProduct {
     /// The title the raw input captures, `None` when the page left it out or blank: the raw
     /// input then leaves the listing's title unchanged.
     pub title: Option<String>,
+    /// What the page's head declares as the page in another spelling or language, which shows
+    /// whether a page that derives an identity another URL carries is that URL's product.
+    pub page_declarations: PageDeclarations,
     /// SHA-256 of what the effective ordered schema set extracts from the page, which the
     /// next scrape compares to skip an unchanged page.
     pub hash: String,

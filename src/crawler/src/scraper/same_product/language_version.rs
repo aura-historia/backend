@@ -5,8 +5,8 @@
 //! ([`product_spelling`](super::product_spelling)); this rule covers a language directory at any
 //! depth. A language code inserted or dropped shows a language version by itself; a language named
 //! in words inserted or dropped, and any directory swapped for another one, do only when the two
-//! titles are written in different writing systems, since the words and codes that name languages
-//! also name origins, sections and dealers.
+//! titles are written in different writing systems or one title holds the other, untranslated,
+//! since the words and codes that name languages also name origins, sections and dealers.
 
 use super::language_codes::is_language_code;
 use url::Url;
@@ -14,7 +14,8 @@ use url::Url;
 /// Languages named in words, in English and in the language itself without diacritics, as a shop
 /// names the directory of a language version (`/english/…`, `/deutsch/…`). The same words name
 /// an antique's origin (`/chinese/` porcelain, `/english/` furniture), so such a directory, inserted
-/// or swapped for another one, shows a language version only with titles in two writing systems.
+/// or swapped for another one, shows a language version only with titles in two writing systems or
+/// one title within the other.
 const LANGUAGE_NAMES: &[&str] = &[
     "english",
     "german",
@@ -70,7 +71,8 @@ pub(super) struct VersionedPage<'a> {
 /// Whether `page` and `other` name one page in two language versions: on one origin, with one
 /// query and one page name, their directories differ in one language directory
 /// ([`LanguageDifference`]), a language named in words or a swapped directory only with titles in
-/// two writing systems ([`are_in_different_writing_systems`]), and `identity` is a whole query value, a directory both
+/// two writing systems ([`are_in_different_writing_systems`]) or one title within the other
+/// ([`is_one_title_within_the_other`]), and `identity` is a whole query value, a directory both
 /// keep or the page name, so the URLs themselves name the product the shared identity stands for.
 /// A language directory is never the identity's token.
 pub(super) fn are_language_versions(
@@ -92,14 +94,17 @@ pub(super) fn are_language_versions(
     if path.name != other_path.name {
         return false;
     }
-    let titles_differ = || are_in_different_writing_systems(page.title, other.title);
+    let titles_tell = || {
+        are_in_different_writing_systems(page.title, other.title)
+            || is_one_title_within_the_other(page.title, other.title)
+    };
     let shared = match path.language_difference(&other_path) {
         Some(LanguageDifference::Inserted { shared, directory })
-            if is_language_code(directory) || titles_differ() =>
+            if is_language_code(directory) || titles_tell() =>
         {
             shared
         }
-        Some(LanguageDifference::Swapped { shared }) if titles_differ() => shared,
+        Some(LanguageDifference::Swapped { shared }) if titles_tell() => shared,
         _ => return false,
     };
     path.name == identity
@@ -272,6 +277,34 @@ fn are_in_different_writing_systems(title: Option<&str>, other: Option<&str>) ->
     systems.is_some_and(|(system, other)| system != other)
 }
 
+/// The fewest letters and digits a title must hold for [`is_one_title_within_the_other`].
+const MIN_NESTED_TITLE_CHARACTERS: usize = 4;
+
+/// Whether one title's letters and digits, lowercased, are part of the other's, and number at
+/// least [`MIN_NESTED_TITLE_CHARACTERS`]: a shop that leaves a title untranslated in its other
+/// language version may still frame it differently (`「黄帝内経素問霊枢」` and `黄帝内経素問霊枢`,
+/// or with the author added), the sign that two pages swapping a directory are one product rather
+/// than two products of one shop's sections, whose titles name different things. A missing title
+/// shows nothing.
+fn is_one_title_within_the_other(title: Option<&str>, other: Option<&str>) -> bool {
+    let letters = |title: &str| -> String {
+        title
+            .chars()
+            .filter(|character| character.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    title.zip(other).is_some_and(|(title, other)| {
+        let (title, other) = (letters(title), letters(other));
+        let (shorter, longer) = if title.chars().count() <= other.chars().count() {
+            (title, other)
+        } else {
+            (other, title)
+        };
+        shorter.chars().count() >= MIN_NESTED_TITLE_CHARACTERS && longer.contains(&shorter)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::page_spelling;
@@ -345,6 +378,16 @@ mod tests {
         ("https://shop.example/catalogue/print.php?id=88", None),
         "88"
     )]
+    #[case::name_inserted_with_an_untranslated_title_framed_otherwise(
+        ("https://www.ohya.example/detail.php?id=839", Some("黄帝内経素問霊枢")),
+        ("https://www.ohya.example/english/detail.php?id=839", Some("「黄帝内経素問霊枢」")),
+        "839"
+    )]
+    #[case::directory_swapped_with_the_author_added_to_the_title(
+        ("https://www.yamada.example/onlinestore/detail.php?item_id=7599", Some("“芸術論の試み”")),
+        ("https://www.yamada.example/english/detail.php?item_id=7599", Some("“芸術論の試み” 三宅剛一")),
+        "7599"
+    )]
     #[case::identity_as_the_page_name(
         ("https://shop.example/ja/prints/hiroshige-88", None),
         ("https://shop.example/prints/hiroshige-88", None),
@@ -360,7 +403,8 @@ mod tests {
 
     /// The words and codes that name languages also name an antique's origin, a section of the
     /// shop or a dealer, each of which may number its products on its own: a swapped directory
-    /// shows nothing without titles in two writing systems, and only one directory may differ.
+    /// shows nothing without titles in two writing systems or one title within the other, and
+    /// only one directory may differ.
     #[rstest::rstest]
     #[case::origin_categories_swapped(
         ("https://shop.example/chinese/item.php?id=12", Some("Famille rose vase")),
@@ -401,6 +445,21 @@ mod tests {
         ("https://shop.example/chinese/item.php?id=12", Some("Famille rose vase")),
         ("https://shop.example/item.php?id=12", Some("Oak coffer")),
         "12"
+    )]
+    #[case::origin_categories_with_titles_in_one_script_naming_other_things(
+        ("https://shop.example/chinese/detail.php?id=12", Some("粉彩花瓶 清朝")),
+        ("https://shop.example/japanese/detail.php?id=12", Some("伊万里 色絵皿")),
+        "12"
+    )]
+    #[case::title_too_short_to_nest(
+        ("https://shop.example/english/detail.php?id=12", Some("壺")),
+        ("https://shop.example/detail.php?id=12", Some("壺 李朝白磁")),
+        "12"
+    )]
+    #[case::nested_titles_under_another_page_name(
+        ("https://www.ohya.example/english/wahon.php?id=839", Some("黄帝内経素問霊枢")),
+        ("https://www.ohya.example/detail.php?id=839", Some("「黄帝内経素問霊枢」")),
+        "839"
     )]
     #[case::name_inserted_without_titles(
         ("https://shop.example/catalogue/english/print.php?id=88", None),
@@ -548,5 +607,20 @@ mod tests {
         #[case] different: bool,
     ) {
         assert_eq!(are_in_different_writing_systems(title, other), different);
+    }
+
+    #[rstest::rstest]
+    #[case::framed(Some("「黄帝内経素問霊枢」"), Some("黄帝内経素問霊枢"), true)]
+    #[case::author_added(Some("“芸術論の試み”"), Some("“芸術論の試み” 三宅剛一"), true)]
+    #[case::case_and_punctuation(Some("Imari charger, c. 1700"), Some("IMARI CHARGER C1700"), true)]
+    #[case::other_things(Some("粉彩花瓶"), Some("伊万里皿"), false)]
+    #[case::shorter_than_four(Some("壺"), Some("壺 李朝白磁"), false)]
+    #[case::missing_title(Some("黄帝内経素問霊枢"), None, false)]
+    fn should_tell_whether_one_title_is_within_the_other(
+        #[case] title: Option<&str>,
+        #[case] other: Option<&str>,
+        #[case] nested: bool,
+    ) {
+        assert_eq!(is_one_title_within_the_other(title, other), nested);
     }
 }

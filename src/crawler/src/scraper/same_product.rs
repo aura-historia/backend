@@ -6,6 +6,7 @@
 //! one of the signals below, and otherwise parks it in an identity conflict.
 //! `tests/fixtures/same_product.json` holds shop-shaped cases the rule must answer as recorded.
 
+use crate::spider::discovery::page_identity::page_identity_evidence;
 use crate::spider::utils::url::CrawledUrl;
 use regex::regex;
 use url::Url;
@@ -40,12 +41,58 @@ pub struct ProductUrlIdentity<'a> {
     pub title: Option<&'a str>,
 }
 
+/// The pages a scraped page's `<head>` names as itself in another spelling or language: its
+/// canonical link and its `hreflang` alternates, each on the page's own origin and read the way
+/// the spider reads them (`docs/crawler/networking.md#canonical-product-urls`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PageDeclarations {
+    pub canonical_link: Option<Url>,
+    pub language_alternates: Vec<Url>,
+}
+
+impl PageDeclarations {
+    /// What the page `html`, served under `page_url`, declares in its head.
+    pub fn of_page(page_url: &Url, html: &str) -> Self {
+        let evidence = page_identity_evidence(
+            &CrawledUrl::new(page_url.clone()),
+            page_url,
+            html.as_bytes(),
+            |_| true,
+        );
+        let url = |declared: &CrawledUrl| declared.as_url().clone();
+        Self {
+            canonical_link: evidence.canonical_link.as_ref().map(url),
+            language_alternates: evidence.language_alternates.iter().map(url).collect(),
+        }
+    }
+
+    /// The signal by which these declarations name `carrier` as the declaring page's product:
+    /// the canonical link, or a language alternate, is the carrier's [page spelling](page_spelling).
+    fn naming(&self, carrier: &Url) -> Option<SameProductEvidence> {
+        let carrier = page_spelling(carrier);
+        let names = |declared: &Url| page_spelling(declared) == carrier;
+        if self.canonical_link.as_ref().is_some_and(names) {
+            Some(SameProductEvidence::CanonicalLink)
+        } else if self.language_alternates.iter().any(names) {
+            Some(SameProductEvidence::LanguageAlternate)
+        } else {
+            None
+        }
+    }
+}
+
 /// The signal that shows two URLs carrying one identity show one product.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SameProductEvidence {
     /// The URLs name the same page, apart from a trailing slash, doubled slashes, a language
     /// segment before the path and query parameters that do not identify a product.
     Spelling,
+    /// The page's canonical link names the other URL: the shop declares the page a copy of it.
+    CanonicalLink,
+    /// The page names the other URL among its `hreflang` alternates: the shop declares the page a
+    /// translation of it, however the two URLs are spelled (`/fr/mobilier/2030-table-basse…` and
+    /// `/en/furniture/2030-rectangular-coffee-table…`).
+    LanguageAlternate,
     /// The page identity is a whole path segment or query value of the URL's captured identity,
     /// which a rule read from the page URL (`/ukiyoe_detail.php?print_id=40475` and `40475`).
     IdentityToken,
@@ -53,8 +100,8 @@ pub enum SameProductEvidence {
     /// differ in one language directory, inserted or dropped (`/shop/de/item?id=88` and
     /// `/shop/item?id=88`), or swapped for another directory when the two titles are written in
     /// different writing systems (`/ukiyoe/ukiyoe_detail.php?print_id=24689`, titled in Japanese,
-    /// and `/english/ukiyoe_detail.php?print_id=24689`), and the page identity is part of what
-    /// they share ([`language_version`]).
+    /// and `/english/ukiyoe_detail.php?print_id=24689`) or one holds the other untranslated, and
+    /// the page identity is part of what they share ([`language_version`]).
     LanguageDirectory,
     /// The captured titles are equal and name something ([`title_names_something`]), and
     /// neither URL is a list page ([`is_list_page`]). A missing title shows nothing: a captured
@@ -67,6 +114,8 @@ impl SameProductEvidence {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Spelling => "spelling",
+            Self::CanonicalLink => "canonical_link",
+            Self::LanguageAlternate => "language_alternate",
             Self::IdentityToken => "identity_token",
             Self::LanguageDirectory => "language_directory",
             Self::Title => "title",
@@ -74,17 +123,20 @@ impl SameProductEvidence {
     }
 }
 
-/// The signal that shows `page`, whose page derives `page_identity`, and `carrier`, which carries
-/// that identity, show one product; `None` when no signal does, and the shared identity alone
-/// proves nothing. Spelling is checked first, then the identity token, the language directory
-/// and the titles.
+/// The signal that shows `page`, whose page derives `page_identity` and declares
+/// `page_declarations` in its head, and `carrier`, which carries that identity, show one product;
+/// `None` when no signal does, and the shared identity alone proves nothing. Spelling is checked
+/// first, then what the page declares, the identity token, the language directory and the titles.
 pub fn same_product_evidence(
     page: ProductUrlIdentity<'_>,
     page_identity: &str,
+    page_declarations: &PageDeclarations,
     carrier: ProductUrlIdentity<'_>,
 ) -> Option<SameProductEvidence> {
     if product_spelling(page.url) == product_spelling(carrier.url) {
         Some(SameProductEvidence::Spelling)
+    } else if let Some(declared) = page_declarations.naming(carrier.url) {
+        Some(declared)
     } else if page
         .captured_identity
         .is_some_and(|captured| is_identity_token_of(page_identity, captured))
@@ -284,6 +336,7 @@ mod tests {
         same_product_evidence(
             identity(&url, captured, title),
             page_identity,
+            &PageDeclarations::default(),
             identity(&carrier_url, Some(page_identity), carrier_title),
         )
     }
@@ -725,6 +778,7 @@ mod tests {
                 let found = same_product_evidence(
                     identity(&url, Some(&row.captured), row.title.as_deref()),
                     &row.page_identity,
+                    &PageDeclarations::default(),
                     identity(
                         &carrier_url,
                         Some(&carrier.captured),
@@ -752,9 +806,258 @@ mod tests {
         assert!(checked >= 10);
     }
 
+    /// What a shop's page declares in its head, as minimal heads modelled on the conflicts of
+    /// #3238: each page derives the identity its carrier carries, and the URLs share no spelling.
+    mod declared_pages {
+        use super::*;
+
+        /// The evidence `page`, whose head is `head` and whose title is `title`, shows against
+        /// `carrier`, titled `carrier_title`, under the shared identity `identity`.
+        fn declared_evidence(
+            (page, title, head): (&str, &str, &str),
+            identity: &str,
+            (carrier, carrier_title): (&str, &str),
+        ) -> Option<SameProductEvidence> {
+            let page = Url::parse(page).unwrap();
+            let carrier = Url::parse(carrier).unwrap();
+            let html = format!("<!doctype html><html><head>{head}</head><body></body></html>");
+            same_product_evidence(
+                ProductUrlIdentity {
+                    url: &page,
+                    captured_identity: None,
+                    title: Some(title),
+                },
+                identity,
+                &PageDeclarations::of_page(&page, &html),
+                ProductUrlIdentity {
+                    url: &carrier,
+                    captured_identity: Some(identity),
+                    title: Some(carrier_title),
+                },
+            )
+        }
+
+        /// tesorosdelayer.com names its versions by `esp`, `fra` and `ing`, which are no ISO
+        /// codes; moinat.ch and galerie44.com translate the slug and the category; ohya-shobo.com
+        /// titles both versions in Japanese; antiqueskishop.com links its English version
+        /// without a language segment and as `x-default`.
+        #[rstest::rstest]
+        #[case::non_iso_language_directories(
+            (
+                "https://www.tesoros.example/fra/lote.php?id=83133",
+                "Carte postale ancienne de Cordoue",
+                r#"<link rel="alternate" hreflang="es" href="https://www.tesoros.example/esp/lote.php?id=83133">
+                   <link rel="alternate" hreflang="en" href="/ing/lote.php?id=83133">
+                   <link rel="alternate" hreflang="fr" href="/fra/lote.php?id=83133">"#,
+            ),
+            "83133",
+            ("https://www.tesoros.example/esp/lote.php?id=83133", "Antigua foto postal de Córdoba")
+        )]
+        #[case::translated_slug_and_category(
+            (
+                "https://www.moinat.example/en/bells/8521-bronze-bell-with-neuchatel-flag.html",
+                "Bronze bell with Neuchâtel flag",
+                r#"<link rel="canonical" href="https://www.moinat.example/en/bells/8521-bronze-bell-with-neuchatel-flag.html">
+                   <link rel="alternate" hreflang="fr" href="https://www.moinat.example/fr/cloches/8521-cloche-en-bronze-avec-drapeau-de-neuchatel.html">
+                   <link rel="alternate" hreflang="de" href="https://www.moinat.example/de/glocken/8521-bronzeglocke-mit-neuenburger-flagge.html">"#,
+            ),
+            "8521",
+            (
+                "https://www.moinat.example/fr/cloches/8521-cloche-en-bronze-avec-drapeau-de-neuchatel.html",
+                "Cloche en bronze avec drapeau de Neuchâtel"
+            )
+        )]
+        #[case::translated_slug_with_a_trailing_number(
+            (
+                "https://www.filmposter.example/en/the-secret-of-the-black-falcon-german-movie-poster-10764.html",
+                "The Secret of the Black Falcon original release German movie poster",
+                r#"<link rel="alternate" hreflang="de" href="/de/der-schwarze-brigant-originales-deutsches-filmplakat-10764.html">
+                   <link rel="alternate" hreflang="en" href="/en/the-secret-of-the-black-falcon-german-movie-poster-10764.html">"#,
+            ),
+            "10764",
+            (
+                "https://www.filmposter.example/de/der-schwarze-brigant-originales-deutsches-filmplakat-10764.html",
+                "Der schwarze Brigant originales deutsches Filmplakat"
+            )
+        )]
+        #[case::translated_category_with_a_leading_number(
+            (
+                "https://www.elbe.example/fr/affiches-publicitaires-vintage/1585-affiche-ancienne-pascarel-1980.html",
+                "Affiche ancienne de publicité de Pascarel 1980",
+                r#"<link rel="alternate" hreflang="en-us" href="https://www.elbe.example/en/advertisements/1585-vintage-advertising-poster-pascarel-1980.html">"#,
+            ),
+            "1585",
+            (
+                "https://www.elbe.example/en/advertisements/1585-vintage-advertising-poster-pascarel-1980.html",
+                "Vintage advertising poster by Pascarel 1980"
+            )
+        )]
+        #[case::region_subtag(
+            (
+                "https://www.galerie44.example/fr/mobilier/2030-table-basse-rectangulaire.html",
+                "Table basse rectangulaire bois et cuir tendu",
+                r#"<link rel="alternate" href="https://www.galerie44.example/en/furniture/2030-rectangular-coffee-table.html" hreflang="en-us">"#,
+            ),
+            "2030",
+            (
+                "https://www.galerie44.example/en/furniture/2030-rectangular-coffee-table.html",
+                "Rectangular coffee table in wood and stretched leather"
+            )
+        )]
+        #[case::language_named_in_words_with_titles_in_one_script(
+            (
+                "https://www.ohya.example/english/detail.php?id=839",
+                "黄帝内経素問霊枢 | Ohya Shobo",
+                r#"<link rel="canonical" href="https://www.ohya.example/english/detail.php?id=839">
+                   <link rel="alternate" hreflang="en" href="https://www.ohya.example/english/detail.php?id=839">
+                   <link rel="alternate" hreflang="ja" href="https://www.ohya.example/detail.php?id=839">"#,
+            ),
+            "839",
+            ("https://www.ohya.example/detail.php?id=839", "「黄帝内経素問霊枢」")
+        )]
+        #[case::x_default_with_a_trailing_slash(
+            (
+                "https://skis.example/fr/accueil/676-les-diablerets-impression",
+                "LES DIABLERETS (Impression)",
+                r#"<link rel="alternate" href="https://skis.example/home/676--poster-vintage-ski-les-diablerets/" hreflang="x-default">"#,
+            ),
+            "676",
+            ("https://skis.example/home/676--poster-vintage-ski-les-diablerets", "LES DIABLERETS (Print)")
+        )]
+        fn should_take_a_page_that_names_the_carrier_as_its_alternate_for_one_product(
+            #[case] page: (&str, &str, &str),
+            #[case] identity: &str,
+            #[case] carrier: (&str, &str),
+        ) {
+            assert_eq!(
+                declared_evidence(page, identity, carrier),
+                Some(SameProductEvidence::LanguageAlternate)
+            );
+        }
+
+        /// A shop that serves one product under parameters the crawler keeps (`cPath`) names
+        /// the parameterless page as canonical.
+        #[test]
+        fn should_take_a_page_whose_canonical_link_names_the_carrier_for_one_product() {
+            assert_eq!(
+                declared_evidence(
+                    (
+                        "https://www.shikra.example/product_info.php?language=en&products_id=6363&cPath=2_11_134",
+                        "Terracotta figure - Zigua - Tanzania",
+                        r#"<link rel="canonical" href="https://www.shikra.example/product_info.php?products_id=6363">"#,
+                    ),
+                    "product_6363",
+                    (
+                        "https://www.shikra.example/product_info.php?products_id=6363",
+                        "Terrakottafigur - Zigua - Tansania"
+                    ),
+                ),
+                Some(SameProductEvidence::CanonicalLink)
+            );
+        }
+
+        /// dg.de and artifiche.com name no translation in their heads; another shop names an
+        /// alternate of the page that is a different product than the carrier, or names the
+        /// carrier on another host or scheme, which the crawler never reads as the page's own.
+        #[rstest::rstest]
+        #[case::canonical_link_to_itself_only(
+            (
+                "https://www.dg.example/en/edgedweapons/hirschfanger/deluxe-hunting-cutlass-1254",
+                "Deluxe Hunting Cutlass",
+                r#"<link rel="canonical" href="https://www.dg.example/en/edgedweapons/hirschfanger/deluxe-hunting-cutlass-1254">"#,
+            ),
+            ("https://www.dg.example/de/blankwaffen/hirschfaengers/djv-hirschfaenger-1254", "DJV Hirschfänger")
+        )]
+        #[case::no_declarations(
+            (
+                "https://artifiche.example/product/chexbres-le-balcon-du-leman-suisse/",
+                "CHEXBRES – Le balcon du Léman – Suisse",
+                "<title>CHEXBRES</title>",
+            ),
+            ("https://artifiche.example/en/product/chexbres-le-balcon-du-leman/", "CHEXBRES – Le balcon du Léman")
+        )]
+        #[case::alternate_naming_another_product(
+            (
+                "https://haresfur.example/fr/products/stig-lindberg-faience-dish",
+                "Plat en faïence Stig Lindberg",
+                r#"<link rel="alternate" hreflang="en" href="https://haresfur.example/products/stig-lindberg-faience-dish">"#,
+            ),
+            ("https://haresfur.example/products/rolf-palm-stoneware-vase", "Rolf Palm stoneware vase")
+        )]
+        #[case::canonical_link_naming_another_product(
+            (
+                "https://haresfur.example/products/c327-2",
+                "Stig Lindberg Faience dish",
+                r#"<link rel="canonical" href="https://haresfur.example/products/c327-2">
+                   <link rel="alternate" hreflang="x-default" href="https://haresfur.example/products/c327-2">"#,
+            ),
+            ("https://haresfur.example/products/c327", "Rolf Palm stoneware vase")
+        )]
+        #[case::alternate_on_another_host(
+            (
+                "https://shop.example/fr/vase-88",
+                "Vase céladon",
+                r#"<link rel="alternate" hreflang="en" href="https://other.example/en/vase-88">"#,
+            ),
+            ("https://other.example/en/vase-88", "Celadon vase")
+        )]
+        #[case::canonical_link_over_http(
+            (
+                "https://placart.example/produkt/original-plakat-hockenheim/",
+                "Preis von Hockenheim",
+                r#"<link rel="canonical" href="http://placart.example/en/product/original-race-poster-hockenheim/">"#,
+            ),
+            ("https://placart.example/en/product/original-race-poster-hockenheim/", "Price of Hockenheim")
+        )]
+        #[case::alternate_that_is_no_hreflang_link(
+            (
+                "https://shop.example/vases/vase-celadon-88",
+                "Vase céladon",
+                r#"<link rel="alternate" type="application/rss+xml" href="https://shop.example/celadon-vase-88">"#,
+            ),
+            ("https://shop.example/celadon-vase-88", "Celadon vase")
+        )]
+        fn should_find_no_declared_evidence_when_the_page_names_no_carrier(
+            #[case] page: (&str, &str, &str),
+            #[case] carrier: (&str, &str),
+        ) {
+            assert_eq!(declared_evidence(page, "88", carrier), None);
+        }
+
+        /// The URL rules stay as strict with a head as without one: origin categories and a
+        /// reused stock code that no head links are still no evidence.
+        #[rstest::rstest]
+        #[case::origin_categories(
+            ("https://shop.example/chinese/item.php?id=12", "Famille rose vase", "<title>Vase</title>"),
+            ("https://shop.example/japanese/item.php?id=12", "Imari dish")
+        )]
+        #[case::reused_stock_code(
+            (
+                "https://haresfur.example/products/stig-lindberg-faience-dish",
+                "Stig Lindberg Faience dish",
+                r#"<link rel="canonical" href="https://haresfur.example/products/stig-lindberg-faience-dish">"#,
+            ),
+            ("https://haresfur.example/products/rolf-palm-stoneware-vase", "Rolf Palm stoneware vase")
+        )]
+        fn should_not_merge_two_products_that_share_an_identity(
+            #[case] page: (&str, &str, &str),
+            #[case] carrier: (&str, &str),
+        ) {
+            assert_eq!(declared_evidence(page, "12", carrier), None);
+        }
+    }
+
     #[test]
     fn should_name_each_signal_for_the_log() {
         assert_eq!(SameProductEvidence::Spelling.as_str(), "spelling");
+        assert_eq!(
+            SameProductEvidence::CanonicalLink.as_str(),
+            "canonical_link"
+        );
+        assert_eq!(
+            SameProductEvidence::LanguageAlternate.as_str(),
+            "language_alternate"
+        );
         assert_eq!(
             SameProductEvidence::IdentityToken.as_str(),
             "identity_token"

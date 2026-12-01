@@ -105,7 +105,7 @@ pub(super) async fn settle_page_identity(
         Some(change) => {
             log_parked(candidate, &change);
             PageIdentity::Parked(Box::new(
-                persist_identity_conflict(candidate, ctx, &change.conflict_message()).await,
+                persist_identity_conflict(candidate, ctx, None, &change.conflict_message()).await,
             ))
         }
     }
@@ -187,6 +187,7 @@ mod tests {
     fn scraped(extracted: Option<&str>, fingerprint: &str, url: &str) -> ScrapedProduct {
         let effective_url = url::Url::parse(url).unwrap();
         ScrapedProduct {
+            page_declarations: Default::default(),
             acquired_at: time::OffsetDateTime::now_utc(),
             raw_input: crawler_verified_removal_input(&effective_url)
                 .unwrap_or_else(|error| panic!("test raw input: {error}")),
@@ -341,16 +342,18 @@ mod tests {
             .once()
             .returning(|_, _, _| Box::pin(async { Ok(None) }));
         scraper_candidates
-            .expect_mark_fetch_failure()
+            .expect_mark_identity_conflict()
             .once()
-            .withf(|_, url, kind, message, _, _, _| {
-                url.as_str() == URL
-                    && kind == SOURCE_LISTING_ID_CONFLICT_ERROR_KIND
-                    && message.contains("`SKU-2` where its last capture showed `SKU-1`")
+            .withf(|request| {
+                let failure = &request.url_failure;
+                failure.url.as_str() == URL
+                    && failure.error_kind == SOURCE_LISTING_ID_CONFLICT_ERROR_KIND
+                    && failure
+                        .error_message
+                        .contains("`SKU-2` where its last capture showed `SKU-1`")
+                    && request.carried_identity.is_none()
             })
-            .returning(|_, _, _, _, _, _, _| {
-                Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
-            });
+            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
         let ctx = scrape_candidate_context(scraper_candidates, scraper_service);
 
         let outcome = scrape_candidate(candidate(), &ctx).await;

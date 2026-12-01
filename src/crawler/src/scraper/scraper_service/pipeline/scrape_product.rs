@@ -13,6 +13,7 @@ use crate::scraper::plausibility::capturable_identity;
 use crate::scraper::raw_input::{
     capture_source_listing_id, crawler_raw_input, pinned_source_listing_id,
 };
+use crate::scraper::same_product::PageDeclarations;
 use crate::scraper::scraper_service::domain::errors::{
     RemovalEvidence, RemovalEvidenceKind, ScraperError,
 };
@@ -568,6 +569,7 @@ fn capture_selection(
     Ok(ScrapedProduct {
         acquired_at: page.acquired_at,
         raw_input,
+        page_declarations: PageDeclarations::of_page(&page.final_url, &page.html),
         effective_url: page.effective_url,
         source_listing_id: source_listing_id.to_string(),
         extracted_source_listing_id: capturable_identity(&selection.raw.source_listing_id),
