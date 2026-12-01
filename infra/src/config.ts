@@ -201,10 +201,12 @@ export function stageConfig(stage: StageName): StageConfig {
       // A daily backup plus two hours' slack.
       maximumBackupAgeSeconds: 26 * 60 * 60,
       // One missed run of the twice-daily FX refresh or the daily matching (which stops itself
-      // after two hours) alarms; the hourly cleanup alarms after two.
+      // after two hours) alarms; the hourly cleanup alarms after two, and the 15-minute Loops
+      // lifecycle sync after two hours of failed runs.
       maximumJobAgeSeconds: {
         "backend-cleanup": 150 * 60,
         "fx-refresh": 13 * 60 * 60,
+        "marketing-lifecycle-sync": 2 * 60 * 60,
         "periodic-match": 27 * 60 * 60,
       },
       // A batch job's 24-hour target turnaround, the 30-minute round interval and half a day's

@@ -6,6 +6,7 @@ mod cleanup;
 mod command;
 mod database;
 mod fx_refresh;
+mod marketing_lifecycle_sync;
 mod periodic_match;
 mod queue;
 mod renormalization;
@@ -73,6 +74,7 @@ pub async fn run(command: Command) -> Result<serde_json::Value, OpsError> {
         Command::BackendCleanup => cleanup::run().await,
         Command::FxRefresh => fx_refresh::run().await,
         Command::PeriodicMatch => periodic_match::run().await,
+        Command::MarketingLifecycleSync => marketing_lifecycle_sync::run().await,
     }
 }
 

@@ -43,6 +43,8 @@ pub enum Command {
     FxRefresh,
     /// Periodic saved-search matching.
     PeriodicMatch,
+    /// Synchronizes Loops' lifecycle contact properties.
+    MarketingLifecycleSync,
 }
 
 /// Which custody entries a redrive selects: every one, or the given IDs.
@@ -100,7 +102,8 @@ commands:
                                  normalize processed raw revisions again with this normalizer
   backend-cleanup                expired-data cleanup and recovery maintenance
   fx-refresh                     capture the current FX rate snapshot
-  periodic-match                 periodic saved-search matching";
+  periodic-match                 periodic saved-search matching
+  marketing-lifecycle-sync       synchronize Loops' lifecycle contact properties";
 
     pub fn name(&self) -> &'static str {
         match self {
@@ -114,6 +117,7 @@ commands:
             Self::BackendCleanup => "backend-cleanup",
             Self::FxRefresh => "fx-refresh",
             Self::PeriodicMatch => "periodic-match",
+            Self::MarketingLifecycleSync => "marketing-lifecycle-sync",
         }
     }
 
@@ -144,6 +148,7 @@ commands:
             "backend-cleanup" => no_arguments(Self::BackendCleanup),
             "fx-refresh" => no_arguments(Self::FxRefresh),
             "periodic-match" => no_arguments(Self::PeriodicMatch),
+            "marketing-lifecycle-sync" => no_arguments(Self::MarketingLifecycleSync),
             other => Err(format!("unknown command {other}")),
         }
     }
@@ -289,6 +294,7 @@ mod tests {
             ("backend-cleanup", "backend-cleanup"),
             ("fx-refresh", "fx-refresh"),
             ("periodic-match", "periodic-match"),
+            ("marketing-lifecycle-sync", "marketing-lifecycle-sync"),
         ] {
             assert_eq!(name, parse(line).unwrap().name());
         }

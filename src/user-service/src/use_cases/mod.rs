@@ -58,6 +58,12 @@ pub use commands::delete_user::{
 pub use commands::marketing_consent_evidence::{
     COGNITO_SIGNUP_CONSENT_SOURCE, CONSENT_EVIDENCE_LOG_DIRECTIVE, CONSENT_EVIDENCE_LOG_TARGET,
 };
+pub use commands::marketing_lifecycle_push::MarketingLifecyclePushOutcome;
+pub use commands::push_marketing_lifecycle_properties_after_grant::{
+    MarketingLifecyclePushAfterGrant, PushMarketingLifecyclePropertiesAfterGrantError,
+    PushMarketingLifecyclePropertiesAfterGrantHandler,
+    PushMarketingLifecyclePropertiesAfterGrantUseCase,
+};
 pub use commands::record_user_activity::{
     RecordUserActivityCommand, RecordUserActivityHandler, RecordUserActivityUseCase,
 };
@@ -83,6 +89,11 @@ pub use commands::suspend_user::{
 pub use commands::sync_marketing_consent_intent::{
     SyncMarketingConsentIntentError, SyncMarketingConsentIntentHandler,
     SyncMarketingConsentIntentResult, SyncMarketingConsentIntentUseCase,
+};
+pub use commands::sync_marketing_lifecycle_properties::{
+    MarketingLifecycleSyncLimits, MarketingLifecycleSyncReport, MarketingLifecycleSyncStop,
+    SyncMarketingLifecyclePropertiesError, SyncMarketingLifecyclePropertiesHandler,
+    SyncMarketingLifecyclePropertiesUseCase,
 };
 pub use commands::unsuspend_user::{
     UnsuspendUserCommand, UnsuspendUserError, UnsuspendUserHandler, UnsuspendUserResult,

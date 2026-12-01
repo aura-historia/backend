@@ -12,6 +12,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 serde-email = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time"] }
 url = { workspace = true }
 user-service = { workspace = true }
 
@@ -19,5 +20,6 @@ user-service = { workspace = true }
 user-core = { workspace = true }
 localization = { workspace = true }
 money = { workspace = true }
-tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "time"] }
+time = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "test-util", "time"] }
 wiremock = "0.6"

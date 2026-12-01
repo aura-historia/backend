@@ -18,6 +18,7 @@ files as in [host process startup](../platform-process/README.md).
 | `backend-cleanup` | Expired-data cleanup and recovery maintenance (`EXPIRY_CLEANUP_BATCH_SIZE`); every step runs and the command fails if any did |
 | `fx-refresh` | Captures the FX rate snapshot (`FXRATES_API_TOKEN`); a rerun in the same hour is a duplicate |
 | `periodic-match` | Periodic saved-search matching; stops cleanly on SIGTERM |
+| `marketing-lifecycle-sync` | Writes changed [lifecycle properties](../../docs/marketing-consent.md#lifecycle-properties) to Loops and clears them for users who lost consent (`LOOPS_API_KEY`, `LOOPS_NEWSLETTER_LIST_ID`); fails when Loops stopped the run or gave an unusable answer about a contact; the next run retries |
 
 Arguments are validated before any connection is opened. Custody is never deleted by any
 command. The [worker runbook](../../docs/durable-worker-runbook.md) owns when to inspect and
