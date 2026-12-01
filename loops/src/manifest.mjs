@@ -32,6 +32,7 @@ const KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PROPERTY_KEY = /^[a-z][A-Za-z0-9]*$/;
 const LANGUAGE = /^[a-z]{2}$/;
 const MINIMUM_DAYS_BETWEEN_FEATURE_EMAILS = 2;
+const ACTIVITIES = new Set(['sent', 'opened', 'clicked']);
 const WEBAPP_HOST = 'aura-historia.com';
 
 /** Audience filter operators per property type, and whether each one takes a value. */
@@ -78,7 +79,17 @@ export function validateManifest(raw, root) {
   const workflowGroup = requireText(raw.workflowGroup, 'workflowGroup', report);
   const previewContact = validatePreviewContact(raw.previewContact, knownProperties, report);
   const footers = validateFooters(raw.footers, languages, root, report);
-  const workflows = validateWorkflows(raw.workflows, { languages, knownProperties, enumValues, root }, report);
+  const context = {
+    languages,
+    knownProperties,
+    enumValues,
+    root,
+    workflowKeys: declaredKeys(raw.workflows),
+    segmentKeys: declaredKeys(raw.segments),
+  };
+  const workflows = validateWorkflows(raw.workflows, context, report);
+  const segments = validateSegments(raw.segments, context, report);
+  const campaignSegment = validateCampaignSegment(raw.campaignSegment, context, report);
   checkFeatureSpacing(workflows, report);
   checkNoStrayEmails(workflows, languages, root, report);
 
@@ -92,7 +103,14 @@ export function validateManifest(raw, root) {
     properties,
     footers,
     workflows,
+    segments,
+    campaignSegment,
   };
+}
+
+/** The keys a list of manifest entries declares, so references can be checked in any order. */
+function declaredKeys(raw) {
+  return new Set(Array.isArray(raw) ? raw.map((entry) => entry?.key).filter((key) => typeof key === 'string') : []);
 }
 
 function validateLanguages(raw, report) {
@@ -218,18 +236,43 @@ function validateWorkflows(raw, context, report) {
       report(`${where}: day must be a whole number of days from 0 to 365`);
     }
     if (workflow.feature !== undefined && typeof workflow.feature !== 'boolean') report(`${where}: feature must be true or false`);
+    const trigger = validateTrigger(workflow.trigger, where, context, report);
+    if (workflow.feature === true && trigger.type !== 'addedToList') {
+      report(`${where}: a feature email counts its day from joining the list, so it cannot have another trigger`);
+    }
     const initialWait = validateTimer(workflow.initialWait, `${where}: initialWait`, report);
     const emails = validateEmails(workflow, emailKeys, context, report);
     workflows.push({
       key: workflow.key,
       name,
       feature: workflow.feature === true,
+      trigger,
       day: workflow.day,
       initialWait,
       emails,
     });
   }
   return workflows;
+}
+
+/**
+ * A workflow starts when a contact joins the list (the default, once per contact) or every time a
+ * property with fixed values changes from one value to another.
+ */
+function validateTrigger(raw, where, context, report) {
+  if (raw === undefined || raw === null) return { type: 'addedToList' };
+  const allowed = context.enumValues.get(raw.property);
+  if (!allowed) {
+    report(`${where}: trigger.property must be a declared string property with values`);
+    return { type: 'propertyChanged', property: raw.property, from: raw.from, to: raw.to };
+  }
+  for (const side of ['from', 'to']) {
+    if (!allowed.has(raw[side])) report(`${where}: trigger.${side} must be a value of '${raw.property}' (${[...allowed].join(', ')})`);
+  }
+  if (raw.from === raw.to) report(`${where}: trigger.from and trigger.to must differ`);
+  const unknown = Object.keys(raw).filter((key) => !['property', 'from', 'to'].includes(key));
+  if (unknown.length > 0) report(`${where}: trigger takes property, from and to only, not ${unknown.join(', ')}`);
+  return { type: 'propertyChanged', property: raw.property, from: raw.from, to: raw.to };
 }
 
 function validateTimer(raw, where, report) {
@@ -256,22 +299,31 @@ function validateEmails(workflow, emailKeys, context, report) {
     if (workflow.emails.length > 1 && !isLastVariant && !email.audience) {
       report(`${emailWhere}: needs an audience, because contacts take the first variant they match`);
     }
-    const audience = email.audience ? validateAudience(email.audience, emailWhere, context, report) : null;
+    const audience = email.audience ? validateAudience(email.audience, emailWhere, { ...context, segmentAllowed: true }, report) : null;
     return { key: email.key, audience, content: loadEmailContent(email.key, context, report) };
   });
 }
 
+/**
+ * An audience is a list of conditions, and in a workflow it may also name a segment: Loops then
+ * applies the conditions on top of the segment's filter.
+ */
 function validateAudience(raw, where, context, report) {
+  const segment = raw.segment ?? null;
+  if (segment !== null && !context.segmentAllowed) report(`${where}: a segment filter cannot name another segment`);
+  if (segment !== null && !context.segmentKeys.has(segment)) report(`${where}: audience.segment '${segment}' is not a declared segment`);
+  if (raw.conditions === undefined && segment !== null) return { segment, match: 'all', conditions: [] };
   if (raw.match !== 'all' && raw.match !== 'any') report(`${where}: audience.match must be 'all' or 'any'`);
   if (!Array.isArray(raw.conditions) || raw.conditions.length === 0) {
     report(`${where}: audience.conditions must list at least one condition`);
     return null;
   }
   const conditions = raw.conditions.map((condition) => validateCondition(condition, where, context, report));
-  return { match: raw.match, conditions };
+  return { segment, match: raw.match, conditions };
 }
 
 function validateCondition(raw, where, context, report) {
+  if (raw?.activity !== undefined) return validateActivityCondition(raw, where, context, report);
   const type = context.knownProperties.get(raw?.key);
   if (!type) {
     report(`${where}: audience property '${raw?.key}' is not a known contact property`);
@@ -296,6 +348,87 @@ function validateCondition(raw, where, context, report) {
     report(`${where}: '${raw.value}' is not a value of '${raw.key}' (${[...allowed].join(', ')})`);
   }
   return { key: raw.key, operator: raw.operator, value: raw.value };
+}
+
+/** Whether a contact was sent, opened or clicked an email of a manifest workflow (`negate`: not). */
+function validateActivityCondition(raw, where, context, report) {
+  if (!ACTIVITIES.has(raw.activity)) report(`${where}: activity must be one of ${[...ACTIVITIES].join(', ')}`);
+  if (!context.workflowKeys.has(raw.workflow)) report(`${where}: activity workflow '${raw.workflow}' is not a manifest workflow`);
+  if (raw.negate !== undefined && typeof raw.negate !== 'boolean') report(`${where}: activity negate must be true or false`);
+  return { activity: raw.activity, workflow: raw.workflow, negate: raw.negate === true };
+}
+
+/**
+ * Segments are saved audiences in Loops. One declared with `complementOf` matches exactly the
+ * contacts the other one does not: Loops cannot exclude a segment, so a campaign or workflow that
+ * leaves one out targets its complement instead.
+ */
+function validateSegments(raw, context, report) {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    report('segments must be a list');
+    return [];
+  }
+  const keys = new Set();
+  const names = new Set();
+  const parsed = [];
+  for (const segment of raw) {
+    const where = `segment '${segment?.key}'`;
+    if (!KEY.test(segment?.key ?? '')) {
+      report(`${where}: the key must be kebab-case`);
+      continue;
+    }
+    if (keys.has(segment.key)) report(`${where}: is declared twice`);
+    keys.add(segment.key);
+    const name = requireText(segment.name, `${where}: name`, report);
+    if (names.has(name)) report(`${where}: the name '${name}' is used twice`);
+    names.add(name);
+    if (segment.description !== undefined && typeof segment.description !== 'string') report(`${where}: description must be a string`);
+    if ((segment.audience === undefined) === (segment.complementOf === undefined)) {
+      report(`${where}: needs either an audience or complementOf`);
+      continue;
+    }
+    const audience = segment.audience ? validateAudience(segment.audience, where, { ...context, segmentAllowed: false }, report) : null;
+    parsed.push({ key: segment.key, name, description: segment.description ?? '', audience, complementOf: segment.complementOf ?? null });
+  }
+  return parsed.map((segment) => (segment.complementOf ? complementSegment(segment, parsed, report) : segment));
+}
+
+/** Conditions whose negation is one condition or a pair of them, whatever Loops does with empty values. */
+const NEGATIONS = {
+  equals: (condition) => [
+    { key: condition.key, operator: 'notEquals', value: condition.value },
+    { key: condition.key, operator: 'empty' },
+  ],
+  empty: (condition) => [{ key: condition.key, operator: 'notEmpty' }],
+  notEmpty: (condition) => [{ key: condition.key, operator: 'empty' }],
+};
+
+function complementSegment(segment, segments, report) {
+  const where = `segment '${segment.key}'`;
+  const source = segments.find((candidate) => candidate.key === segment.complementOf);
+  if (!source?.audience) {
+    report(`${where}: complementOf must name a segment with its own audience`);
+    return segment;
+  }
+  if (source.audience.match !== 'all') {
+    report(`${where}: complementOf needs a segment that matches all its conditions`);
+    return segment;
+  }
+  const conditions = source.audience.conditions.flatMap((condition) => {
+    if (condition.activity !== undefined) return [{ ...condition, negate: !condition.negate }];
+    const negate = NEGATIONS[condition.operator];
+    if (negate) return negate(condition);
+    report(`${where}: cannot negate '${condition.key}' ${condition.operator}; use equals, empty or notEmpty`);
+    return [];
+  });
+  return { ...segment, audience: { segment: null, match: 'any', conditions } };
+}
+
+function validateCampaignSegment(raw, context, report) {
+  if (raw === undefined) return null;
+  if (!context.segmentKeys.has(raw)) report(`campaignSegment '${raw}' is not a declared segment`);
+  return raw;
 }
 
 function loadEmailContent(emailKey, context, report) {

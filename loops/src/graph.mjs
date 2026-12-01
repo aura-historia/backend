@@ -2,50 +2,97 @@
 //
 // Every managed workflow has the same shape:
 //
-//   add-to-list trigger (the workflow's mailing list, once per contact)
+//   trigger: added to the workflow's mailing list (once per contact), or a change of a contact
+//            property from one value to another (every time)
 //   → optional initial wait → wait until the email's day
 //   → language branch, one lane per language, the default language last as the catch-all
 //   → per lane: the email behind its own audience filter, or a branch with one filter per variant
 //
 // Nodes are identified by their path in that tree (for example `lanes/de/audience`), so a live
 // workflow can be matched to the manifest without storing Loops node IDs.
+//
+// Filters name other workflows and segments by manifest key. `ref` turns a key into its Loops ID,
+// or into a pending placeholder while the object does not exist yet; apply resolves placeholders
+// once it has created the objects.
 
 import { canonicalJson, contentHash } from './record.mjs';
 
 export const LANGUAGE_PROPERTY = 'language';
+const PENDING = 'pending:';
 
-/** Builds the desired tree of one manifest workflow. */
-export function desiredGraph(workflow, { languages, defaultLanguage }) {
-  const laneOrder = [...languages.filter((language) => language !== defaultLanguage), defaultLanguage];
-  let next = node('lanes', 'BranchNode', {}, laneOrder.map((language) => lane(workflow, language, defaultLanguage)));
-  if (workflow.day > 0) next = node('day', 'TimerAction', { amount: workflow.day, unit: 'd' }, [next]);
-  if (workflow.initialWait) next = node('wait', 'TimerAction', { ...workflow.initialWait }, [next]);
-  return withPaths(node('trigger', 'AddToListTrigger', { reEligible: false }, [next]), '');
+/** The reference to an object apply has yet to create. */
+export function pendingRef(kind, key) {
+  return `${PENDING}${kind}:${key}`;
 }
 
-function lane(workflow, language, defaultLanguage) {
+/** Turns a manifest key into the Loops ID of its workflow or segment, or a pending reference. */
+export function loopsRef(workflowIds, segmentIds) {
+  const ids = { workflow: workflowIds, segment: segmentIds };
+  return (kind, key) => ids[kind]?.get(key) ?? pendingRef(kind, key);
+}
+
+/** Whether a value still holds a reference to an object apply has yet to create. */
+export function hasPendingRef(value) {
+  return canonicalJson(value).includes(`"${PENDING}`);
+}
+
+/** Replaces every pending reference in a value with the ID `ref` gives; fails when one is still missing. */
+export function resolvePending(value, ref) {
+  if (typeof value === 'string' && value.startsWith(PENDING)) {
+    const [kind, key] = value.slice(PENDING.length).split(':');
+    const id = ref(kind, key);
+    if (id.startsWith(PENDING)) throw new Error(`the ${kind} '${key}' does not exist in Loops yet`);
+    return id;
+  }
+  if (Array.isArray(value)) return value.map((item) => resolvePending(item, ref));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, resolvePending(item, ref)]));
+  }
+  return value;
+}
+
+/** Builds the desired tree of one manifest workflow. */
+export function desiredGraph(workflow, { languages, defaultLanguage, ref = pendingRef }) {
+  const laneOrder = [...languages.filter((language) => language !== defaultLanguage), defaultLanguage];
+  let next = node('lanes', 'BranchNode', {}, laneOrder.map((language) => lane(workflow, language, defaultLanguage, ref)));
+  if (workflow.day > 0) next = node('day', 'TimerAction', { amount: workflow.day, unit: 'd' }, [next]);
+  if (workflow.initialWait) next = node('wait', 'TimerAction', { ...workflow.initialWait }, [next]);
+  return withPaths(triggerNode(workflow.trigger ?? { type: 'addedToList' }, [next]), '');
+}
+
+function triggerNode(trigger, children) {
+  if (trigger.type === 'addedToList') return node('trigger', 'AddToListTrigger', { reEligible: false }, children);
+  const contactPropertyQuery = {
+    key: trigger.property,
+    was: { operator: 'equal', value: trigger.from },
+    is: { operator: 'equal', value: trigger.to },
+  };
+  return node('trigger', 'ContactPropertyTrigger', { contactPropertyQuery, reEligible: true }, children);
+}
+
+function lane(workflow, language, defaultLanguage, ref) {
   const languageFilter =
     language === defaultLanguage
       ? null
       : { match: 'all', conditions: [{ key: LANGUAGE_PROPERTY, operator: 'equals', value: language }] };
   const content =
     workflow.emails.length === 1
-      ? guardedEmail('audience', workflow.emails[0], language)
+      ? guardedEmail('audience', workflow.emails[0], language, ref)
       : node(
           'variants',
           'BranchNode',
           {},
-          workflow.emails.map((email) => filterNode(`variant-${email.key}`, email.audience, [emailNode(email, language)])),
+          workflow.emails.map((email) => filterNode(`variant-${email.key}`, email.audience, [emailNode(email, language)], ref)),
         );
-  return filterNode(language, languageFilter, [content]);
+  return filterNode(language, languageFilter, [content], ref);
 }
 
-function guardedEmail(name, email, language) {
-  return email.audience ? filterNode(name, email.audience, [emailNode(email, language)]) : emailNode(email, language);
+function guardedEmail(name, email, language, ref) {
+  return email.audience ? filterNode(name, email.audience, [emailNode(email, language)], ref) : emailNode(email, language);
 }
 
-function filterNode(name, audience, children) {
-  return node(name, 'AudienceFilter', filterConfig(audience), children);
+function filterNode(name, audience, children, ref) {
+  return node(name, 'AudienceFilter', filterConfig(audience, ref), children);
 }
 
 function emailNode(email, language) {
@@ -62,38 +109,56 @@ function withPaths(tree, parentPath) {
 }
 
 /** The node-update payload of an audience filter for a manifest audience (or none). */
-export function filterConfig(audience) {
-  return { audienceFilter: audience ? apiFilter(audience) : null, appliesDownstream: false, audienceSegmentId: null };
+export function filterConfig(audience, ref = pendingRef) {
+  return {
+    audienceFilter: audience ? apiFilter(audience, ref) : null,
+    appliesDownstream: false,
+    audienceSegmentId: audience?.segment ? ref('segment', audience.segment) : null,
+  };
 }
 
-function apiFilter(audience) {
+/** The Loops filter of a manifest audience, or null when it has no conditions of its own. */
+export function apiFilter(audience, ref = pendingRef) {
+  if (audience.conditions.length === 0) return null;
+  return { match: audience.match, conditions: audience.conditions.map((condition) => apiCondition(condition, ref)) };
+}
+
+function apiCondition(condition, ref) {
+  if (condition.activity !== undefined) {
+    return { type: 'activity', action: condition.activity, negate: condition.negate, target: 'workflow', id: ref('workflow', condition.workflow) };
+  }
   return {
-    match: audience.match,
-    conditions: audience.conditions.map((condition) => ({
-      type: 'property',
-      key: condition.key,
-      operator: condition.operator,
-      ...(condition.value === undefined ? {} : { value: condition.value }),
-    })),
+    type: 'property',
+    key: condition.key,
+    operator: condition.operator,
+    ...(condition.value === undefined ? {} : { value: condition.value }),
   };
 }
 
 /** Puts a filter into the comparable form: property values as strings, absent values as null. */
 export function normalizeFilter(filter) {
   if (!filter) return null;
-  return {
-    match: filter.match,
-    conditions: (filter.conditions ?? []).map((condition) =>
-      condition.type === 'property'
-        ? {
-            type: 'property',
-            key: condition.key,
-            operator: condition.operator,
-            value: condition.value === undefined || condition.value === null ? null : String(condition.value),
-          }
-        : condition,
-    ),
-  };
+  return { match: filter.match, conditions: (filter.conditions ?? []).map(normalizeCondition) };
+}
+
+function normalizeCondition(condition) {
+  switch (condition.type) {
+    case 'property':
+      return {
+        type: 'property',
+        key: condition.key,
+        operator: condition.operator,
+        value: condition.value === undefined || condition.value === null ? null : String(condition.value),
+      };
+    case 'activity':
+      return { type: 'activity', action: condition.action, negate: condition.negate === true, target: condition.target, id: condition.id };
+    default:
+      return condition;
+  }
+}
+
+function normalizeComparison(comparison) {
+  return { operator: comparison?.operator ?? null, value: comparison?.value === undefined || comparison?.value === null ? null : String(comparison.value) };
 }
 
 function comparableConfig(type, config) {
@@ -101,6 +166,13 @@ function comparableConfig(type, config) {
     case 'AddToListTrigger':
       // The trigger's list is the workflow's mailing list, which is compared on the workflow.
       return { reEligible: config.reEligible };
+    case 'ContactPropertyTrigger': {
+      const query = config.contactPropertyQuery;
+      return {
+        contactPropertyQuery: query ? { key: query.key, was: normalizeComparison(query.was), is: normalizeComparison(query.is) } : null,
+        reEligible: config.reEligible,
+      };
+    }
     case 'TimerAction':
       return { amount: Number(config.amount), unit: config.unit };
     case 'AudienceFilter':

@@ -1,0 +1,11 @@
+---
+subject: I tuoi avvisi hanno continuato a cercare
+previewText: Mentre eri via, i tuoi avvisi hanno controllato ogni nuovo annuncio. Valuta i risultati per renderli più precisi.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">I TUOI AVVISI DI RICERCA</Text></Paragraph>
+<H1>Mentre eri via, <Em>i tuoi avvisi hanno continuato a cercare.</Em></H1>
+<Paragraph>Ogni giorno i tuoi avvisi di ricerca controllano i nuovi annunci di antiquari, case d’asta e negozi, e i risultati si raccolgono nelle tue ricerche salvate.</Paragraph>
+<Paragraph>Prenditi qualche minuto per guardarli e valuta ogni risultato con «mi piace» o «non mi piace». Ogni valutazione ci mostra cosa cerchi, e usiamo le valutazioni per migliorare il confronto.</Paragraph>
+<Button href="https://aura-historia.com/it/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-with-alerts">Valuta i risultati</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Troppi risultati, o troppo pochi? Puoi modificare la ricerca di un avviso, o metterlo in pausa, in qualsiasi momento nelle tue ricerche salvate.</Text></Paragraph>

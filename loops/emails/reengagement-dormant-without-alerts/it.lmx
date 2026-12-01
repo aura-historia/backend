@@ -1,0 +1,15 @@
+---
+subject: Stai ancora cercando qualcosa?
+previewText: Salva una ricerca come avviso e ricevi i nuovi risultati una volta al giorno.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">AVVISI DI RICERCA</Text></Paragraph>
+<H1>Ancora in cerca? <Em>Teniamo d’occhio il mercato.</Em></H1>
+<Paragraph>Ogni giorno compaiono nuovi annunci di antiquari, case d’asta e negozi, e i pezzi belli spesso spariscono in fretta. Salva una ricerca come avviso e controlliamo ogni nuovo annuncio per te.</Paragraph>
+<OrderedList>
+  <ListItem>Cerca ciò che collezioni, in modo ampio o preciso, come preferisci.</ListItem>
+  <ListItem>Salva la ricerca con gli avvisi email attivi.</ListItem>
+  <ListItem>Ricevi un’email al giorno con i nuovi risultati.</ListItem>
+</OrderedList>
+<Button href="https://aura-historia.com/it/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">Inizia una ricerca</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Puoi modificare o mettere in pausa un avviso in qualsiasi momento nelle tue </Text><Link href="https://aura-historia.com/it/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">ricerche salvate</Link><Text textColor="#6B5E58">.</Text></Paragraph>

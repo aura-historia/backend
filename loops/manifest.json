@@ -28,6 +28,31 @@
     "name": "Aura Historia",
     "placement": "inside"
   },
+  "segments": [
+    {
+      "key": "sunset",
+      "name": "Sunset: no re-engagement email opened or clicked",
+      "description": "Lapsed contacts who got the last re-engagement email and neither opened nor clicked a re-engagement email. Campaigns and the re-engagement workflows leave them out; their consent does not change.",
+      "audience": {
+        "match": "all",
+        "conditions": [
+          { "key": "engagement", "operator": "equals", "value": "LAPSED" },
+          { "activity": "sent", "workflow": "reengagement-lapsed" },
+          { "activity": "opened", "workflow": "reengagement-dormant", "negate": true },
+          { "activity": "opened", "workflow": "reengagement-lapsed", "negate": true },
+          { "activity": "clicked", "workflow": "reengagement-dormant", "negate": true },
+          { "activity": "clicked", "workflow": "reengagement-lapsed", "negate": true }
+        ]
+      }
+    },
+    {
+      "key": "campaign-audience",
+      "name": "Campaign audience: without sunset",
+      "description": "Every contact outside the sunset segment. Campaigns to the newsletter list use it, and the re-engagement workflows filter by it.",
+      "complementOf": "sunset"
+    }
+  ],
+  "campaignSegment": "campaign-audience",
   "workflows": [
     {
       "key": "welcome",
@@ -120,6 +145,41 @@
               { "key": "searchAlertCount", "operator": "greaterThan", "value": 0 }
             ]
           }
+        }
+      ]
+    },
+    {
+      "key": "reengagement-dormant",
+      "name": "Re-engagement: dormant",
+      "trigger": { "property": "engagement", "from": "ACTIVE", "to": "DORMANT" },
+      "day": 0,
+      "emails": [
+        {
+          "key": "reengagement-dormant-with-alerts",
+          "audience": {
+            "segment": "campaign-audience",
+            "match": "all",
+            "conditions": [
+              { "key": "auraUserId", "operator": "notEmpty" },
+              { "key": "searchAlertCount", "operator": "greaterThan", "value": 0 }
+            ]
+          }
+        },
+        {
+          "key": "reengagement-dormant-without-alerts",
+          "audience": { "segment": "campaign-audience", "match": "all", "conditions": [{ "key": "auraUserId", "operator": "notEmpty" }] }
+        }
+      ]
+    },
+    {
+      "key": "reengagement-lapsed",
+      "name": "Re-engagement: lapsed",
+      "trigger": { "property": "engagement", "from": "DORMANT", "to": "LAPSED" },
+      "day": 0,
+      "emails": [
+        {
+          "key": "reengagement-lapsed",
+          "audience": { "segment": "campaign-audience", "match": "all", "conditions": [{ "key": "auraUserId", "operator": "notEmpty" }] }
         }
       ]
     }

@@ -136,6 +136,9 @@ grant's contact:
   A user without a recorded day counts from the later of account creation and the day recording
   started (the database's `user_activity_recorded_since()`, the day its migration ran); counting
   from creation alone would make users who were active before recording started look dormant.
+  Loops' [re-engagement emails](../loops/README.md#re-engagement) start on a stage change, and
+  its sunset segment leaves contacts who open none of them out of campaigns. That is a Loops
+  audience, not a consent change: local consent and list membership stay as they are.
 - A per-user push record holds what was last written to which contact. A user is pushed when
   that changed or a newer grant was applied, since a grant can overwrite the profile. The
   record is written only after Loops accepted the write.
