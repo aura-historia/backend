@@ -25,9 +25,10 @@ export async function apply(loops, desired, state, { mailingListId, previewRecip
   const group = state.group.live ?? (await createGroup(loops, desired, log));
   const footerIds = await applyFooters(loops, state, group, log);
 
+  const lives = await createMissingWorkflows(loops, state.workflows, { mailingListId, groupId: group.id, log });
   const written = [];
   for (const workflow of state.workflows) {
-    await applyWorkflow({ loops, mailingListId, groupId: group.id, footerIds, written, log }, workflow);
+    await applyWorkflow({ loops, mailingListId, footerIds, written, log }, workflow, lives.get(workflow.spec.key));
   }
 
   const previews = await sendPreviews(loops, desired, written, previewRecipients, log);
@@ -84,21 +85,33 @@ async function applyFooter(loops, footer, record, log) {
   return live.id;
 }
 
-async function applyWorkflow(context, workflow) {
-  const { loops, mailingListId, groupId, log } = context;
+/**
+ * Creates every workflow the manifest adds, still empty, and returns each workflow's live copy by
+ * key. Its record has no graph hash yet, so a plan after a failed build does not see a UI edit.
+ */
+async function createMissingWorkflows(loops, workflows, { mailingListId, groupId, log }) {
+  const lives = new Map();
+  for (const workflow of workflows) {
+    let live = workflow.live;
+    if (!live) {
+      log(`creating workflow '${workflow.spec.name}'`);
+      live = await loops.post('/v1/workflows', {
+        name: workflow.spec.name,
+        description: describeWithRecord({ key: workflow.spec.key, graph: null, emails: {} }),
+        mailingListId,
+        workflowGroupId: groupId,
+      });
+    }
+    lives.set(workflow.spec.key, live);
+  }
+  return lives;
+}
+
+async function applyWorkflow(context, workflow, live) {
+  const { loops, log } = context;
   const writesEmails = workflow.emails.some((email) => email.status !== 'in-sync');
   if (workflow.graph === 'in-sync' && !workflow.rename && !writesEmails) return;
 
-  let live = workflow.live;
-  if (!live) {
-    log(`creating workflow '${workflow.spec.name}'`);
-    live = await loops.post('/v1/workflows', {
-      name: workflow.spec.name,
-      description: describeWithRecord({ key: workflow.spec.key, graph: null, emails: {} }),
-      mailingListId,
-      workflowGroupId: groupId,
-    });
-  }
   const editor = new WorkflowEditor(loops, live);
   const emailRecords = { ...(workflow.record?.emails ?? {}) };
   // The record holds the workflow as apply left it, so an edit made in Loops meanwhile still shows.
