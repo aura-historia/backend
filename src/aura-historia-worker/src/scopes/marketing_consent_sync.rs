@@ -11,17 +11,30 @@ use platform_process::{
 };
 use platform_worker::{Job, JobHandler, error_class};
 use sqlx::PgPool;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tracing::{info, warn};
-use user_loops::{LoopsMarketingEmailConsentWriter, LoopsNewsletterConfig};
-use user_postgres::{SqlxMarketingConsentIntentRepository, SqlxMarketingConsentIntentWorker};
+use user_core::marketing_consent_sync_intent_id::MarketingConsentSyncIntentId;
+use user_loops::{
+    LoopsMarketingEmailConsentWriter, LoopsMarketingLifecyclePropertyWriter, LoopsNewsletterConfig,
+};
+use user_postgres::{
+    SqlxMarketingConsentIntentRepository, SqlxMarketingConsentIntentWorker,
+    SqlxMarketingLifecyclePushLedger, SqlxMarketingLifecycleSnapshotReader,
+};
 use user_service::use_cases::{
-    SyncMarketingConsentIntentError, SyncMarketingConsentIntentHandler,
-    SyncMarketingConsentIntentResult, SyncMarketingConsentIntentUseCase,
+    MarketingLifecyclePushAfterGrant, MarketingLifecyclePushOutcome,
+    PushMarketingLifecyclePropertiesAfterGrantError,
+    PushMarketingLifecyclePropertiesAfterGrantHandler,
+    PushMarketingLifecyclePropertiesAfterGrantUseCase, SyncMarketingConsentIntentError,
+    SyncMarketingConsentIntentHandler, SyncMarketingConsentIntentResult,
+    SyncMarketingConsentIntentUseCase,
 };
 
 const SCOPE: &str = "marketing-consent-sync";
 const DEFAULT_LOOPS_API_BASE_URL: &str = "https://app.loops.so/api";
+/// One push after a grant is two requests; pacing them leaves Loops' team-wide rate limit to
+/// the consent writes this scope makes as well.
+const LIFECYCLE_REQUEST_INTERVAL: Duration = Duration::from_millis(200);
 
 pub fn compose_marketing_consent_sync_use_case(
     pool: PgPool,
@@ -38,9 +51,26 @@ pub fn compose_marketing_consent_sync_use_case(
     )))
 }
 
+pub fn compose_marketing_lifecycle_push_use_case(
+    pool: PgPool,
+    loops: LoopsNewsletterConfig,
+) -> Result<Arc<dyn PushMarketingLifecyclePropertiesAfterGrantUseCase>, CompositionError> {
+    let writer = LoopsMarketingLifecyclePropertyWriter::new(loops, LIFECYCLE_REQUEST_INTERVAL)
+        .map_err(|error| CompositionError::new(SCOPE, error))?;
+    Ok(Arc::new(
+        PushMarketingLifecyclePropertiesAfterGrantHandler::new(
+            SqlxMarketingLifecycleSnapshotReader::new(pool.clone()),
+            SqlxMarketingLifecyclePushLedger::new(pool),
+            writer,
+        ),
+    ))
+}
+
 pub async fn compose(pool: &PgPool) -> Result<Arc<dyn JobHandler>, CompositionError> {
-    let use_case = compose_marketing_consent_sync_use_case(pool.clone(), loops_config()?)?;
-    Ok(Arc::new(MarketingConsentSyncJobs::new(use_case)))
+    let loops = loops_config()?;
+    let use_case = compose_marketing_consent_sync_use_case(pool.clone(), loops.clone())?;
+    let lifecycle = compose_marketing_lifecycle_push_use_case(pool.clone(), loops)?;
+    Ok(Arc::new(MarketingConsentSyncJobs::new(use_case, lifecycle)))
 }
 
 fn loops_config() -> Result<LoopsNewsletterConfig, CompositionError> {
@@ -55,19 +85,30 @@ fn loops_config() -> Result<LoopsNewsletterConfig, CompositionError> {
 
 pub struct MarketingConsentSyncJobs {
     use_case: Arc<dyn SyncMarketingConsentIntentUseCase>,
+    lifecycle: Arc<dyn PushMarketingLifecyclePropertiesAfterGrantUseCase>,
 }
 
 impl MarketingConsentSyncJobs {
-    pub fn new(use_case: Arc<dyn SyncMarketingConsentIntentUseCase>) -> Self {
-        Self { use_case }
+    pub fn new(
+        use_case: Arc<dyn SyncMarketingConsentIntentUseCase>,
+        lifecycle: Arc<dyn PushMarketingLifecyclePropertiesAfterGrantUseCase>,
+    ) -> Self {
+        Self {
+            use_case,
+            lifecycle,
+        }
     }
 }
 
 #[async_trait]
 impl JobHandler for MarketingConsentSyncJobs {
     async fn handle(&self, job: &Job) -> Disposition {
-        let outcome =
-            process_marketing_consent_sync_job(job.payload(), self.use_case.as_ref()).await;
+        let outcome = process_marketing_consent_sync_job(
+            job.payload(),
+            self.use_case.as_ref(),
+            self.lifecycle.as_ref(),
+        )
+        .await;
         let disposition = outcome.queue_disposition();
         match disposition {
             Disposition::Complete => {}
@@ -130,6 +171,7 @@ impl MarketingConsentSyncJobDisposition {
 pub async fn process_marketing_consent_sync_job(
     body: &str,
     use_case: &(dyn SyncMarketingConsentIntentUseCase + Send + Sync),
+    lifecycle: &dyn PushMarketingLifecyclePropertiesAfterGrantUseCase,
 ) -> MarketingConsentSyncJobDisposition {
     let job = match decode(body, WorkerScope::MarketingConsentSync) {
         Ok(job) => job,
@@ -169,6 +211,9 @@ pub async fn process_marketing_consent_sync_job(
                 outcome = disposition.category(),
                 "Marketing consent sync intent processed"
             );
+            if result == SyncMarketingConsentIntentResult::Applied {
+                push_lifecycle_properties(intent_id, lifecycle).await;
+            }
             disposition
         }
         Err(error) => {
@@ -184,6 +229,68 @@ pub async fn process_marketing_consent_sync_job(
                 "Marketing consent sync intent remains unfinished"
             );
             MarketingConsentSyncJobDisposition::Retry
+        }
+    }
+}
+
+/// Gives a newly applied grant's contact its lifecycle properties before the first lifecycle
+/// email. Best effort: the job's outcome does not depend on it, and the scheduled sync retries
+/// a push this misses.
+async fn push_lifecycle_properties(
+    intent_id: MarketingConsentSyncIntentId,
+    lifecycle: &dyn PushMarketingLifecyclePropertiesAfterGrantUseCase,
+) {
+    match lifecycle.execute(intent_id).await {
+        Ok(pushed) => info!(
+            intent_id = %intent_id,
+            outcome = lifecycle_push_category(pushed),
+            "Lifecycle properties pushed after grant"
+        ),
+        Err(error) => {
+            let failure = lifecycle_push_failure(&error);
+            warn!(
+                intent_id = %intent_id,
+                stage = failure.stage(),
+                dependency = failure.dependency(),
+                error_category = failure.category(),
+                http_status = failure.http_status(),
+                sqlstate = failure.sqlstate(),
+                "Lifecycle properties not pushed after grant; the scheduled sync retries"
+            );
+        }
+    }
+}
+
+const fn lifecycle_push_category(pushed: MarketingLifecyclePushAfterGrant) -> &'static str {
+    match pushed {
+        MarketingLifecyclePushAfterGrant::NotEligible => "not_eligible",
+        MarketingLifecyclePushAfterGrant::Pushed(MarketingLifecyclePushOutcome::Pushed) => "pushed",
+        MarketingLifecyclePushAfterGrant::Pushed(MarketingLifecyclePushOutcome::Unchanged) => {
+            "unchanged"
+        }
+        MarketingLifecyclePushAfterGrant::Pushed(
+            MarketingLifecyclePushOutcome::SkippedMissingContact,
+        ) => "contact_missing",
+        MarketingLifecyclePushAfterGrant::Pushed(
+            MarketingLifecyclePushOutcome::SkippedOtherContact,
+        ) => "contact_mismatch",
+    }
+}
+
+fn lifecycle_push_failure(
+    error: &PushMarketingLifecyclePropertiesAfterGrantError,
+) -> FailureDiagnostic {
+    match error {
+        PushMarketingLifecyclePropertiesAfterGrantError::Store(_) => {
+            FailureDiagnostic::postgres("lifecycle_snapshot", error)
+        }
+        PushMarketingLifecyclePropertiesAfterGrantError::Provider(provider) => {
+            FailureDiagnostic::new(
+                "lifecycle_push",
+                Dependency::Loops,
+                provider.diagnostic_category(),
+                provider.http_status(),
+            )
         }
     }
 }
@@ -221,10 +328,7 @@ fn sync_failure(error: &SyncMarketingConsentIntentError) -> FailureDiagnostic {
 
 pub fn intent_id_from_job(
     job: DomainJob,
-) -> Result<
-    user_core::marketing_consent_sync_intent_id::MarketingConsentSyncIntentId,
-    aura_historia_jobs::InvalidJob,
-> {
+) -> Result<MarketingConsentSyncIntentId, aura_historia_jobs::InvalidJob> {
     let DomainJobPayload::MarketingConsentSyncIntentCreated(job) = job.payload else {
         return Err(aura_historia_jobs::InvalidJob);
     };
@@ -237,7 +341,6 @@ mod tests {
     use crate::scopes::test_support::fifo_job;
     use std::{collections::VecDeque, sync::Mutex};
     use test_api::CapturedLogs;
-    use user_core::marketing_consent_sync_intent_id::MarketingConsentSyncIntentId;
     use user_service::ports::MarketingEmailConsentError;
 
     #[tokio::test]
@@ -446,6 +549,52 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn should_push_lifecycle_properties_only_after_an_applied_grant() {
+        for (result, pushes) in [
+            (SyncMarketingConsentIntentResult::Applied, 1),
+            (SyncMarketingConsentIntentResult::Blocked, 0),
+            (SyncMarketingConsentIntentResult::AlreadyTerminal, 0),
+            (SyncMarketingConsentIntentResult::Retryable, 0),
+        ] {
+            let lifecycle = FakeLifecycle::answering(Ok(MarketingLifecyclePushAfterGrant::Pushed(
+                MarketingLifecyclePushOutcome::Pushed,
+            )));
+            let jobs = handler_with_lifecycle(result, lifecycle.clone());
+
+            jobs.handle(&job(&valid_body())).await;
+
+            assert_eq!(pushes, lifecycle.calls.lock().unwrap().len(), "{result:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn should_complete_the_job_when_the_lifecycle_push_fails() {
+        let lifecycle =
+            FakeLifecycle::answering(Err(PushMarketingLifecyclePropertiesAfterGrantError::Store(
+                user_service::ports::MarketingLifecycleStoreError::TemporarilyUnavailable {
+                    source: Box::new(sqlx::Error::Io(std::io::Error::other(
+                        "SENTINEL person@example.com",
+                    ))),
+                },
+            )));
+        let jobs =
+            handler_with_lifecycle(SyncMarketingConsentIntentResult::Applied, lifecycle.clone());
+        let (logs, guard) = CapturedLogs::start();
+
+        let disposition = jobs.handle(&job(&valid_body())).await;
+        drop(guard);
+
+        assert_eq!(Disposition::Complete, disposition);
+        let failures = logs.events_where(
+            "message",
+            "Lifecycle properties not pushed after grant; the scheduled sync retries",
+        );
+        assert_eq!(1, failures.len());
+        assert_eq!(Some("lifecycle_snapshot"), failures[0]["stage"].as_str());
+        assert!(!logs.text().contains("SENTINEL"));
+    }
+
     fn valid_body() -> String {
         r#"{"schema_version":1,"scope":"marketing-consent-sync","idempotency_key":"marketing-consent:mci_01h455vb4pex5vy7enb1p677vn","ordering_key":"marketing-email:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","job_type":"MARKETING_CONSENT_SYNC_INTENT_CREATED","payload":{"marketing_consent_sync_intent_id":"mci_01h455vb4pex5vy7enb1p677vn"}}"#.to_owned()
     }
@@ -461,8 +610,50 @@ mod tests {
             outcomes: Mutex::new(outcomes.into()),
             calls: Mutex::new(Vec::new()),
         });
-        let jobs = MarketingConsentSyncJobs::new(use_case.clone());
+        let jobs =
+            MarketingConsentSyncJobs::new(use_case.clone(), Arc::new(FakeLifecycle::default()));
         (use_case, jobs)
+    }
+
+    fn handler_with_lifecycle(
+        result: SyncMarketingConsentIntentResult,
+        lifecycle: Arc<FakeLifecycle>,
+    ) -> MarketingConsentSyncJobs {
+        let use_case = Arc::new(FakeUseCase {
+            outcomes: Mutex::new(VecDeque::from([Ok(result)])),
+            calls: Mutex::new(Vec::new()),
+        });
+        MarketingConsentSyncJobs::new(use_case, lifecycle)
+    }
+
+    type LifecycleResult =
+        Result<MarketingLifecyclePushAfterGrant, PushMarketingLifecyclePropertiesAfterGrantError>;
+
+    #[derive(Default)]
+    struct FakeLifecycle {
+        result: Mutex<Option<LifecycleResult>>,
+        calls: Mutex<Vec<MarketingConsentSyncIntentId>>,
+    }
+
+    impl FakeLifecycle {
+        fn answering(result: LifecycleResult) -> Arc<Self> {
+            Arc::new(Self {
+                result: Mutex::new(Some(result)),
+                calls: Mutex::default(),
+            })
+        }
+    }
+
+    #[async_trait]
+    impl PushMarketingLifecyclePropertiesAfterGrantUseCase for FakeLifecycle {
+        async fn execute(&self, intent_id: MarketingConsentSyncIntentId) -> LifecycleResult {
+            self.calls.lock().unwrap().push(intent_id);
+            self.result
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or(Ok(MarketingLifecyclePushAfterGrant::NotEligible))
+        }
     }
 
     struct FakeUseCase {

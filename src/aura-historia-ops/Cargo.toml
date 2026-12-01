@@ -39,6 +39,7 @@ thiserror = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "time"] }
 tracing = { workspace = true }
+user-loops = { workspace = true }
 user-postgres = { workspace = true }
 user-service = { workspace = true }
 uuid = { workspace = true, features = ["v7"] }

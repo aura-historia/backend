@@ -9,6 +9,7 @@ pub mod federated_account_reader;
 pub mod loops_webhook_receipts;
 pub mod marketing_consent_intents;
 pub mod marketing_email_consent_writer;
+pub mod marketing_lifecycle_properties;
 pub mod newsletter_confirmation_challenges;
 pub mod newsletter_confirmation_email_sender;
 pub mod newsletter_profile_reader;
@@ -68,6 +69,13 @@ pub use marketing_consent_intents::{
 pub use marketing_email_consent_writer::{
     MarketingEmailConsentError, MarketingEmailConsentOutcome, MarketingEmailConsentWriter,
     MarketingEmailSubscriptionState,
+};
+pub use marketing_lifecycle_properties::{
+    LifecycleLanguage, MarketingLifecycleContact, MarketingLifecycleContactWrite,
+    MarketingLifecycleProperties, MarketingLifecyclePropertyError,
+    MarketingLifecyclePropertyWriter, MarketingLifecyclePush, MarketingLifecyclePushLedger,
+    MarketingLifecycleSnapshot, MarketingLifecycleSnapshotReader, MarketingLifecycleStoreError,
+    MarketingLifecycleWithdrawal,
 };
 pub use newsletter_confirmation_challenges::{
     NewNewsletterConfirmationChallenge, NewsletterConfirmationChallenge,

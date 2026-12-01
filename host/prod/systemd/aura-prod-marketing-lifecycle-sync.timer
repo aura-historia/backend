@@ -1,0 +1,14 @@
+[Unit]
+Description=Aura Historia prod Loops lifecycle property sync, every 15 minutes
+Documentation=https://github.com/aura-historia/backend/blob/develop/host/prod/README.md
+
+[Timer]
+# Off the hour, so it does not start with the hourly cleanup.
+OnCalendar=*-*-* *:07/15:00 UTC
+Unit=aura-prod-ops@marketing-lifecycle-sync.service
+# Catch up once after downtime instead of skipping the run.
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

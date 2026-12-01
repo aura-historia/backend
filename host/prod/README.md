@@ -283,6 +283,7 @@ going when the next is due is not started twice.
 | `aura-prod-backend-cleanup` | `ops backend-cleanup`, hourly |
 | `aura-prod-fx-refresh` | `ops fx-refresh`, 06:00 and 18:00 |
 | `aura-prod-periodic-match` | `ops periodic-match`, 15:00 |
+| `aura-prod-marketing-lifecycle-sync` | `ops marketing-lifecycle-sync`, every 15 minutes from :07 ([lifecycle properties](../../docs/marketing-consent.md#lifecycle-properties)) |
 | `aura-prod-backup-full` | full backup, Sundays 02:30 |
 | `aura-prod-backup-diff` | differential backup, Monday to Saturday 02:30 |
 | `aura-prod-secrets-copy` | encrypted copy of `/etc/aura-historia/prod`, 04:00 |

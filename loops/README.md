@@ -37,6 +37,9 @@ When you add or change an email or a footer:
 | [`src/`](src) | The `validate`, `plan` and `apply` tool (Node, no dependencies) |
 | [`test/`](test) | Manifest rules and plan/apply against an in-memory Loops |
 
+The backend writes the property values ([lifecycle properties](../docs/marketing-consent.md#lifecycle-properties)).
+A new property needs a backend change too, including clearing it on withdrawal.
+
 An email file starts with front matter, then the body in
 [LMX](https://loops.so/docs/creating-emails/lmx):
 

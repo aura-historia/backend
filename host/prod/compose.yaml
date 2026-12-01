@@ -312,6 +312,7 @@ services:
       - /etc/aura-historia/prod/secrets/anthropic.env
       - /etc/aura-historia/prod/secrets/cloudflare-workers-ai.env
       - /etc/aura-historia/prod/secrets/fxrates.env
+      - /etc/aura-historia/prod/secrets/loops.env
     environment:
       <<: [*app-environment, *classifier-environment]
       # Periodic matching's decision and run reports are info events.

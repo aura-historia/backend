@@ -108,6 +108,46 @@ Provider delivery is finite and reads are not atomic with local commits: this is
 protection, not instantaneous consistency. [Application tests](../src/user-service/src/use_cases/commands/apply_loops_preference_event.rs)
 own event mapping and race cases.
 
+## Lifecycle properties
+
+Loops' lifecycle workflows read a few contact properties that the backend keeps current; the
+[Loops manifest](../loops/manifest.json) declares them. They are counts, dates and fixed values,
+never search queries, alert names or listings. The backend writes them only for a User with
+local consent whose latest consent intent is an applied grant, and only to the contact that
+grant recorded:
+
+- Find the contact by exact email and require the recorded contact ID. A missing contact or
+  another ID gets no write: `PUT /contacts/update` would create a missing contact. A write
+  carries the email it found the contact by and properties only, never `subscribed`,
+  `mailingLists`, `userId` or an email change. An update answered with another contact ID is
+  a failed push.
+- Every push writes `auraUserId`. A grant writes the profile only when it changes the contact,
+  so a newsletter-only contact that later grants from an account gets it this way. `language`
+  is the email's lane: `de`, `en`, `es`, `fr` or `it`, and `en` for no or any other language.
+- A per-user push record holds what was last written to which contact. A user is pushed only
+  when that changed, and the record is written only after Loops accepted the write.
+- The worker pushes right after it applies a grant, so a new contact has its properties before
+  the welcome email, which waits 15 minutes for them. This is best effort and never changes the
+  sync job's outcome. `ops marketing-lifecycle-sync`
+  ([timer](../host/prod/README.md#scheduled-jobs)) pushes every changed user every 15 minutes,
+  in bounded batches and paced well below Loops' team-wide
+  [rate limit](https://loops.so/docs/api-reference/intro). A throttled or
+  unavailable Loops stops the run; a failed contact keeps its record, so the next run retries
+  it. Such a run fails, and the job's stale alarm fires after two hours of them.
+- Withdrawal: a push record whose user lost local consent, or was deleted, names a contact to
+  clear. The run resets every property the backend writes, profile and lifecycle, keeps the
+  contact so the unsubscribe stays recorded, sends no subscription fields, and then drops the
+  record. A contact that is gone, has another ID or carries another user's `auraUserId` (the
+  address registered again) is not written. The record keeps the email until then, since a
+  deleted account no longer has one.
+- A push in flight while consent ends can write after the withdrawal; the next run clears it.
+  Two overlapping pushes of one user write the same snapshot unless it changed in between, and
+  the next change corrects that.
+
+Logs carry counts and failure classes, never addresses or property values. The properties must
+exist in Loops (the manifest's `apply` creates them) before the first run. The webapp's privacy
+policy lists the properties shared with Loops.
+
 ## Evidence and privacy
 
 After confirmed commit, API/PostConfirmation paths emit `marketing_consent.evidence.v1`.
