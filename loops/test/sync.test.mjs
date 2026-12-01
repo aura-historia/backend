@@ -32,6 +32,12 @@ function withSubject(desired, emailKey, language, subject) {
   return copy;
 }
 
+function germanLane(workflow) {
+  return [...workflow.nodes.values()].find(
+    (node) => node.typeName === 'AudienceFilter' && node.audienceFilter?.conditions?.some((condition) => condition.key === 'language' && condition.value === 'de'),
+  );
+}
+
 function messageOf(loops, workflowName, subject) {
   const workflow = loops.workflowByName(workflowName);
   const node = [...workflow.nodes.values()].find(
@@ -306,6 +312,51 @@ describe('more edits made in the Loops UI', () => {
     await assert.rejects(apply(loops, changed, state, OPTIONS), /stale expectedRevisionId/);
     assert.equal(workflow.nodes.get(workflow.rootNodeId).nextNodeIds.length, 1);
     assert.equal([...workflow.nodes.values()].filter((node) => node.typeName === 'SendEmailAction').length, LANGUAGES.length);
+  });
+
+  test('should keep reporting an edit made in Loops while an apply changed the graph', async () => {
+    const changes = [
+      ['update', (workflow) => (workflow.day = 3)],
+      ['rebuild', (workflow) => (workflow.initialWait = { amount: 2, unit: 'h' })],
+    ];
+    for (const [kind, change] of changes) {
+      const { loops, desired } = await appliedLoops([SEARCH_ALERTS]);
+      const changed = structuredClone(desired);
+      change(changed.workflows[0]);
+      const state = await plan(loops, changed);
+      const workflow = loops.workflowByName('Feature: search alerts');
+      const lane = germanLane(workflow);
+      const edited = { match: 'all', conditions: [{ type: 'property', key: 'language', operator: 'equals', value: 'de-AT' }] };
+      loops.editNodeInUi(workflow.id, lane.id, { audienceFilter: edited });
+      await assert.rejects(apply(loops, changed, state, OPTIONS), /stale expectedRevisionId/, kind);
+
+      const [blocker] = (await plan(loops, changed)).plan.blockers;
+      assert.match(blocker, /^workflow:feature-search-alerts: .* was changed in Loops since the last apply/, kind);
+      assert.deepEqual(lane.audienceFilter, edited, kind);
+    }
+  });
+
+  test('should report an edit made in Loops between the last graph write and the record', async () => {
+    const { loops, desired } = await appliedLoops([SEARCH_ALERTS]);
+    const changed = structuredClone(desired);
+    changed.workflows[0].day = 3;
+    const state = await plan(loops, changed);
+    const workflow = loops.workflowByName('Feature: search alerts');
+    const request = loops.request.bind(loops);
+    let edited = false;
+    loops.request = async (method, path, options) => {
+      if (!edited && method === 'GET' && path === `/v1/workflows/${workflow.id}`) {
+        edited = true;
+        loops.editNodeInUi(workflow.id, germanLane(workflow).id, { audienceFilter: { match: 'all', conditions: [] } });
+      }
+      return request(method, path, options);
+    };
+    await apply(loops, changed, state, OPTIONS);
+    loops.request = request;
+
+    assert.ok(edited);
+    const [blocker] = (await plan(loops, changed)).plan.blockers;
+    assert.match(blocker, /^workflow:feature-search-alerts: .* was changed in Loops since the last apply/);
   });
 
   test('should not report never-written emails of a graph build that failed', async () => {

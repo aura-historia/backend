@@ -267,6 +267,11 @@ reports it and `apply` refuses rather than overwrite it. Port the edit into the 
 `apply` with `--overwrite <target>` (the job's `overwrite` input) for the target the report
 names, such as `email:feature-search-alerts/de`, `footer:de` or `workflow:welcome`.
 
+An `apply` that fails part-way records what it wrote, so the next `plan` resumes. A workflow that
+changed after its last graph write, whether edited in Loops or by a write whose answer was lost,
+keeps its previous record instead, so the next `plan` reports it: check it in Loops before naming
+it with `--overwrite`.
+
 A changed `day`, wait or audience updates the workflow's nodes in place. A change to the shape,
-such as a new variant or a new language, rebuilds the workflow's graph: its email nodes, and
-their Loops metrics, are replaced.
+such as a new variant, a new language, or adding or removing a wait or a `day` (a `day` of 0 has
+no timer), rebuilds the workflow's graph: its email nodes, and their Loops metrics, are replaced.
