@@ -32,7 +32,7 @@ describe('the repository manifest', () => {
 
   test('should declare the lifecycle properties the backend writes', () => {
     const keys = loadManifest(REPO_LOOPS).properties.map((property) => property.key);
-    for (const key of ['auraUserId', 'language', 'accountCreatedAt', 'tier', 'searchAlertCount', 'ratedMatchCount', 'watchlistCount']) {
+    for (const key of ['auraUserId', 'language', 'accountCreatedAt', 'tier', 'searchAlertCount', 'ratedMatchCount', 'watchlistCount', 'engagement']) {
       assert.ok(keys.includes(key), key);
     }
   });

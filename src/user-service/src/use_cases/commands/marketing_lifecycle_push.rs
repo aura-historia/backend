@@ -124,7 +124,7 @@ pub(crate) mod test_support {
         MarketingLifecycleStoreError, MarketingLifecycleWithdrawal,
     };
     use std::{collections::VecDeque, sync::Mutex};
-    use time::macros::datetime;
+    use time::macros::{date, datetime};
     use user_core::{tier::UserTier, user_id::UserId};
 
     pub(crate) const CONTACT_ID: &str = "contact-1";
@@ -151,6 +151,9 @@ pub(crate) mod test_support {
             search_alert_count: 1,
             rated_match_count: 0,
             watchlist_count: 2,
+            last_active_on: Some(date!(2026 - 11 - 02)),
+            activity_recorded_since: date!(2026 - 11 - 01),
+            observed_on: date!(2026 - 11 - 03),
             last_push: None,
         }
     }
@@ -324,8 +327,8 @@ pub(crate) mod test_support {
 mod tests {
     use super::test_support::*;
     use super::*;
-    use crate::ports::LifecycleLanguage;
-    use time::macros::datetime;
+    use crate::ports::{LifecycleEngagement, LifecycleLanguage};
+    use time::macros::{date, datetime};
     use user_core::user_id::UserId;
 
     #[tokio::test]
@@ -361,6 +364,39 @@ mod tests {
             vec![LedgerCall::Record(contact(user_id), changed.properties())],
             ledger.calls()
         );
+    }
+
+    #[tokio::test]
+    async fn should_push_when_the_engagement_stage_changed() {
+        let user_id = UserId::new();
+        let mut dormant = pushed(snapshot(user_id));
+        dormant.observed_on = date!(2026 - 12 - 02);
+        let writer = FakeWriter::default();
+
+        let outcome = push_snapshot(&writer, &FakeLedger::default(), &dormant)
+            .await
+            .unwrap();
+
+        assert_eq!(MarketingLifecyclePushOutcome::Pushed, outcome);
+        let calls = writer.calls();
+        let [ProviderCall::Write(_, properties)] = calls.as_slice() else {
+            panic!("expected one write");
+        };
+        assert_eq!(LifecycleEngagement::Dormant, properties.engagement);
+    }
+
+    #[tokio::test]
+    async fn should_make_no_provider_call_when_a_visit_keeps_the_engagement_stage() {
+        let mut visited = pushed(snapshot(UserId::new()));
+        visited.last_active_on = Some(visited.observed_on);
+        let writer = FakeWriter::default();
+
+        let outcome = push_snapshot(&writer, &FakeLedger::default(), &visited)
+            .await
+            .unwrap();
+
+        assert_eq!(MarketingLifecyclePushOutcome::Unchanged, outcome);
+        assert!(writer.calls().is_empty());
     }
 
     #[tokio::test]

@@ -14,7 +14,8 @@
     { "key": "tier", "type": "string", "values": ["FREE", "PRO", "ULTIMATE"] },
     { "key": "searchAlertCount", "type": "number" },
     { "key": "ratedMatchCount", "type": "number" },
-    { "key": "watchlistCount", "type": "number" }
+    { "key": "watchlistCount", "type": "number" },
+    { "key": "engagement", "type": "string", "values": ["ACTIVE", "DORMANT", "LAPSED"] }
   ],
   "previewContact": {
     "firstName": "Ada",

@@ -128,6 +128,14 @@ grant's contact:
 - Every push writes `auraUserId`. A grant writes the profile only when it changes the contact,
   so a newsletter-only contact that later grants from an account gets it this way. `language`
   is the email's lane: `de`, `en`, `es`, `fr` or `it`, and `en` for no or any other language.
+- `engagement` is `ACTIVE`, `DORMANT` after 30 days without activity and `LAPSED` after 60,
+  counted in UTC days from the [last active day](account-lifecycle.md#last-active-day) to the
+  day of the run, as the admin user overview counts active users. Loops filters take fixed dates
+  only, so the backend derives the stage and never sends the day: a visit that keeps the stage
+  pushes nothing, and every run re-derives it, so a stage change reaches Loops with the next run.
+  A user without a recorded day counts from the later of account creation and the day recording
+  started (the database's `user_activity_recorded_since()`, the day its migration ran); counting
+  from creation alone would make users who were active before recording started look dormant.
 - A per-user push record holds what was last written to which contact. A user is pushed when
   that changed or a newer grant was applied, since a grant can overwrite the profile. The
   record is written only after Loops accepted the write.
@@ -153,8 +161,8 @@ grant's contact:
   writes it again. Two overlapping pushes of one user write the same snapshot unless it changed
   in between, and the next change corrects that.
 
-Logs carry counts and failure classes, never addresses or property values. The properties must
-exist in Loops (the manifest's `apply` creates them) before the first run. The webapp's privacy
+Logs carry counts and failure classes, never addresses or property values. A property must
+exist in Loops (the manifest's `apply` creates it) before a deploy that writes it. The webapp's privacy
 policy lists the properties shared with Loops.
 
 ## Evidence and privacy

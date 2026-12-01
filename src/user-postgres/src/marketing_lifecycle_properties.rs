@@ -6,18 +6,19 @@ use application::error::box_error;
 use serde_email::Email;
 use sqlx::{FromRow, PgPool};
 use std::num::NonZeroU16;
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use user_core::{marketing_consent_sync_intent_id::MarketingConsentSyncIntentId, user_id::UserId};
 use user_service::ports::{
-    LifecycleLanguage, MarketingLifecycleContact, MarketingLifecycleProperties,
-    MarketingLifecyclePush, MarketingLifecyclePushLedger, MarketingLifecyclePushTarget,
-    MarketingLifecycleSnapshot, MarketingLifecycleSnapshotReader, MarketingLifecycleStoreError,
-    MarketingLifecycleWithdrawal,
+    LifecycleEngagement, LifecycleLanguage, MarketingLifecycleContact,
+    MarketingLifecycleProperties, MarketingLifecyclePush, MarketingLifecyclePushLedger,
+    MarketingLifecyclePushTarget, MarketingLifecycleSnapshot, MarketingLifecycleSnapshotReader,
+    MarketingLifecycleStoreError, MarketingLifecycleWithdrawal,
 };
 
 /// Builds the snapshot query around a `candidate (user_id, contact_id, grant_applied_at)`
-/// selection of consenting users. A stale push record still supplies its contact ID, but no
-/// last push.
+/// selection of consenting users. A stale push record, or one from before the engagement stage,
+/// still supplies its contact ID, but no last push. `observed_on` is the UTC day the engagement
+/// stage counts to, as the admin user overview counts active days.
 macro_rules! snapshot_sql {
     ($candidates:expr) => {
         concat!(
@@ -31,6 +32,9 @@ SELECT
     u.language,
     u.created,
     u.tier,
+    u.last_active_on,
+    user_activity_recorded_since() AS activity_recorded_since,
+    (statement_timestamp() AT TIME ZONE 'UTC')::date AS observed_on,
     candidate.contact_id,
     candidate.grant_applied_at,
     (SELECT count(*) FROM search_filters f
@@ -46,10 +50,12 @@ SELECT
     p.search_alert_count AS pushed_search_alert_count,
     p.rated_match_count AS pushed_rated_match_count,
     p.watchlist_count AS pushed_watchlist_count,
+    p.engagement AS pushed_engagement,
     p.pushed_at
 FROM candidate
 JOIN users u ON u.user_id = candidate.user_id
-LEFT JOIN marketing_lifecycle_property_pushes p ON p.user_id = candidate.user_id AND NOT p.stale
+LEFT JOIN marketing_lifecycle_property_pushes p
+    ON p.user_id = candidate.user_id AND NOT p.stale AND p.engagement IS NOT NULL
 ORDER BY u.user_id
 "#
         )
@@ -123,9 +129,9 @@ const RECORD_SQL: &str = r#"
 WITH pushed AS (
     INSERT INTO marketing_lifecycle_property_pushes (
         user_id, email, provider_contact_id, language, account_created_at, tier,
-        search_alert_count, rated_match_count, watchlist_count, pushed_at
+        search_alert_count, rated_match_count, watchlist_count, engagement, pushed_at
     )
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp())
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, clock_timestamp())
     ON CONFLICT (user_id) DO UPDATE SET
         email = EXCLUDED.email,
         provider_contact_id = EXCLUDED.provider_contact_id,
@@ -135,6 +141,7 @@ WITH pushed AS (
         search_alert_count = EXCLUDED.search_alert_count,
         rated_match_count = EXCLUDED.rated_match_count,
         watchlist_count = EXCLUDED.watchlist_count,
+        engagement = EXCLUDED.engagement,
         pushed_at = EXCLUDED.pushed_at,
         stale = false,
         clear_retry_after = NULL
@@ -191,6 +198,9 @@ struct SnapshotRow {
     language: Option<String>,
     created: OffsetDateTime,
     tier: String,
+    last_active_on: Option<Date>,
+    activity_recorded_since: Date,
+    observed_on: Date,
     contact_id: Option<String>,
     grant_applied_at: Option<OffsetDateTime>,
     search_alert_count: i64,
@@ -203,6 +213,7 @@ struct SnapshotRow {
     pushed_search_alert_count: Option<i32>,
     pushed_rated_match_count: Option<i32>,
     pushed_watchlist_count: Option<i32>,
+    pushed_engagement: Option<String>,
     pushed_at: Option<OffsetDateTime>,
 }
 
@@ -224,6 +235,8 @@ enum LifecycleRowMappingError {
     Language,
     #[error("invalid lifecycle tier")]
     Tier,
+    #[error("invalid lifecycle engagement stage")]
+    Engagement,
     #[error("lifecycle count out of range")]
     Count,
     #[error("incomplete lifecycle push record")]
@@ -234,34 +247,7 @@ impl TryFrom<SnapshotRow> for MarketingLifecycleSnapshot {
     type Error = LifecycleRowMappingError;
 
     fn try_from(row: SnapshotRow) -> Result<Self, Self::Error> {
-        let last_push = match row.pushed_contact_id {
-            None => None,
-            Some(contact_id) => Some(MarketingLifecyclePush {
-                contact_id,
-                properties: MarketingLifecycleProperties {
-                    language: row
-                        .pushed_language
-                        .as_deref()
-                        .and_then(LifecycleLanguage::from_code)
-                        .ok_or(LifecycleRowMappingError::IncompletePush)?,
-                    account_created_at: row
-                        .pushed_account_created_at
-                        .ok_or(LifecycleRowMappingError::IncompletePush)?,
-                    tier: row
-                        .pushed_tier
-                        .as_deref()
-                        .map(parse_tier)
-                        .ok_or(LifecycleRowMappingError::IncompletePush)?
-                        .map_err(|_| LifecycleRowMappingError::Tier)?,
-                    search_alert_count: stored_count(row.pushed_search_alert_count)?,
-                    rated_match_count: stored_count(row.pushed_rated_match_count)?,
-                    watchlist_count: stored_count(row.pushed_watchlist_count)?,
-                },
-                pushed_at: row
-                    .pushed_at
-                    .ok_or(LifecycleRowMappingError::IncompletePush)?,
-            }),
-        };
+        let last_push = last_push(&row)?;
         Ok(Self {
             target: MarketingLifecyclePushTarget {
                 user_id: UserId::try_from(row.user_id).map_err(LifecycleRowMappingError::UserId)?,
@@ -277,9 +263,52 @@ impl TryFrom<SnapshotRow> for MarketingLifecycleSnapshot {
             search_alert_count: counted(row.search_alert_count)?,
             rated_match_count: counted(row.rated_match_count)?,
             watchlist_count: counted(row.watchlist_count)?,
+            last_active_on: row.last_active_on,
+            activity_recorded_since: row.activity_recorded_since,
+            observed_on: row.observed_on,
             last_push,
         })
     }
+}
+
+/// The push record the row joined, if any; its columns are all set together.
+fn last_push(
+    row: &SnapshotRow,
+) -> Result<Option<MarketingLifecyclePush>, LifecycleRowMappingError> {
+    let Some(contact_id) = row.pushed_contact_id.clone() else {
+        return Ok(None);
+    };
+    Ok(Some(MarketingLifecyclePush {
+        contact_id,
+        properties: MarketingLifecycleProperties {
+            language: row
+                .pushed_language
+                .as_deref()
+                .and_then(LifecycleLanguage::from_code)
+                .ok_or(LifecycleRowMappingError::IncompletePush)?,
+            account_created_at: row
+                .pushed_account_created_at
+                .ok_or(LifecycleRowMappingError::IncompletePush)?,
+            tier: row
+                .pushed_tier
+                .as_deref()
+                .map(parse_tier)
+                .ok_or(LifecycleRowMappingError::IncompletePush)?
+                .map_err(|_| LifecycleRowMappingError::Tier)?,
+            search_alert_count: stored_count(row.pushed_search_alert_count)?,
+            rated_match_count: stored_count(row.pushed_rated_match_count)?,
+            watchlist_count: stored_count(row.pushed_watchlist_count)?,
+            engagement: row
+                .pushed_engagement
+                .as_deref()
+                .map(LifecycleEngagement::from_code)
+                .ok_or(LifecycleRowMappingError::IncompletePush)?
+                .ok_or(LifecycleRowMappingError::Engagement)?,
+        },
+        pushed_at: row
+            .pushed_at
+            .ok_or(LifecycleRowMappingError::IncompletePush)?,
+    }))
 }
 
 impl TryFrom<WithdrawalRow> for MarketingLifecycleWithdrawal {
@@ -402,6 +431,7 @@ impl MarketingLifecyclePushLedger for SqlxMarketingLifecyclePushLedger {
             .bind(count_param(properties.search_alert_count)?)
             .bind(count_param(properties.rated_match_count)?)
             .bind(count_param(properties.watchlist_count)?)
+            .bind(properties.engagement.as_str())
             .execute(&self.pool)
             .await
             .map(|_| ())
