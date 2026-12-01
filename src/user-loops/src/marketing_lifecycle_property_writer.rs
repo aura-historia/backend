@@ -31,7 +31,7 @@ const AURA_USER_ID: &str = "auraUserId";
 const MAX_CONTACT_ID_BYTES: usize = 256;
 /// Every property a grant or a push writes; a withdrawal clears them all. The grant's `source`
 /// stays: it is Loops' record of where the contact came from, not data about the person.
-const WRITTEN_PROPERTIES: [&str; 10] = [
+const WRITTEN_PROPERTIES: [&str; 11] = [
     "firstName",
     "lastName",
     "currency",
@@ -42,6 +42,7 @@ const WRITTEN_PROPERTIES: [&str; 10] = [
     "searchAlertCount",
     "ratedMatchCount",
     "watchlistCount",
+    "engagement",
 ];
 
 #[derive(Deserialize)]
@@ -256,6 +257,7 @@ fn push_payload(
         "searchAlertCount": properties.search_alert_count,
         "ratedMatchCount": properties.rated_match_count,
         "watchlistCount": properties.watchlist_count,
+        "engagement": properties.engagement.as_str(),
     })
 }
 
@@ -303,7 +305,7 @@ mod tests {
     use super::*;
     use time::macros::datetime;
     use user_core::{tier::UserTier, user_id::UserId};
-    use user_service::ports::LifecycleLanguage;
+    use user_service::ports::{LifecycleEngagement, LifecycleLanguage};
     use wiremock::{
         Mock, MockServer, ResponseTemplate,
         matchers::{body_json, header, method, path, query_param},
@@ -359,6 +361,7 @@ mod tests {
             search_alert_count: 1,
             rated_match_count: 0,
             watchlist_count: 3,
+            engagement: LifecycleEngagement::Dormant,
         }
     }
 
@@ -453,7 +456,8 @@ mod tests {
                 "tier": "FREE",
                 "searchAlertCount": 1,
                 "ratedMatchCount": 0,
-                "watchlistCount": 3
+                "watchlistCount": 3,
+                "engagement": "DORMANT"
             }),
             CONTACT_ID,
         )
@@ -489,7 +493,8 @@ mod tests {
                 "tier": null,
                 "searchAlertCount": null,
                 "ratedMatchCount": null,
-                "watchlistCount": null
+                "watchlistCount": null,
+                "engagement": null
             }),
             CONTACT_ID,
         )

@@ -59,7 +59,7 @@ procedures belong in [infrastructure](infra.md).
 
 The backend keeps the last UTC day each user was active, for two purposes only: the active
 users of the [admin user overview](swagger.yaml) and the engagement stage of
-[marketing email](marketing-consent.md), which must not send a re-engagement email to someone
+[marketing email](marketing-consent.md#lifecycle-properties), which must not send a re-engagement email to someone
 who still uses Aura. It holds the day and nothing else: no time, IP address or request detail.
 It is overwritten at most once a day and removed with the account. Accounts start without a
 day, and nothing backfills one.

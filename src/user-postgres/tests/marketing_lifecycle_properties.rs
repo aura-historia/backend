@@ -2,13 +2,14 @@ use std::num::NonZeroU16;
 
 use localization::Language;
 use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_postgres_client};
+use time::{Date, Duration};
 use user_core::{
     marketing_consent_sync_intent_id::MarketingConsentSyncIntentId, tier::UserTier, user_id::UserId,
 };
 use user_postgres::{SqlxMarketingLifecyclePushLedger, SqlxMarketingLifecycleSnapshotReader};
 use user_service::ports::{
-    MarketingLifecycleContact, MarketingLifecyclePushLedger, MarketingLifecycleSnapshot,
-    MarketingLifecycleSnapshotReader,
+    LifecycleEngagement, MarketingLifecycleContact, MarketingLifecyclePushLedger,
+    MarketingLifecycleSnapshot, MarketingLifecycleSnapshotReader,
 };
 use uuid::Uuid;
 
@@ -288,6 +289,67 @@ async fn should_keep_consenting_users_whose_grant_housekeeping_removed() {
         recorded.target.contact_id.as_deref()
     );
     assert!(recorded.is_pushed());
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_push_again_when_the_engagement_stage_changes_but_not_on_a_visit() {
+    let pool = get_postgres_client().await;
+    let user = seed_user(&pool, true, None, "FREE").await;
+    seed_intent(&pool, user, true, "APPLIED", Some("contact-1")).await;
+    let reader = SqlxMarketingLifecycleSnapshotReader::new(pool.clone());
+    let ledger = SqlxMarketingLifecyclePushLedger::new(pool.clone());
+    let unrecorded = only(reader.eligible_after(None, limit(10)).await.unwrap());
+    ledger
+        .record(&recorded_contact(&unrecorded), &unrecorded.properties())
+        .await
+        .unwrap();
+    let today = unrecorded.observed_on;
+
+    set_last_active_on(&pool, user, today - Duration::days(30)).await;
+    let dormant = only(reader.eligible_after(None, limit(10)).await.unwrap());
+    set_last_active_on(&pool, user, today).await;
+    let visited = only(reader.eligible_after(None, limit(10)).await.unwrap());
+
+    assert_eq!(None, unrecorded.last_active_on);
+    assert!(unrecorded.activity_recorded_since <= today);
+    assert_eq!(
+        LifecycleEngagement::Active,
+        unrecorded.properties().engagement
+    );
+    assert_eq!(
+        LifecycleEngagement::Dormant,
+        dormant.properties().engagement
+    );
+    assert!(!dormant.is_pushed());
+    assert_eq!(Some(today), visited.last_active_on);
+    assert!(visited.is_pushed());
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_push_again_when_the_record_predates_the_engagement_stage() {
+    let pool = get_postgres_client().await;
+    let user = seed_user(&pool, true, None, "FREE").await;
+    seed_intent(&pool, user, true, "APPLIED", Some("contact-1")).await;
+    let reader = SqlxMarketingLifecycleSnapshotReader::new(pool.clone());
+    let ledger = SqlxMarketingLifecyclePushLedger::new(pool.clone());
+    let snapshot = only(reader.eligible_after(None, limit(10)).await.unwrap());
+    ledger
+        .record(&recorded_contact(&snapshot), &snapshot.properties())
+        .await
+        .unwrap();
+
+    execute(
+        &pool,
+        sqlx::query(
+            "UPDATE marketing_lifecycle_property_pushes SET engagement = NULL WHERE user_id = $1",
+        )
+        .bind(user.into_uuid()),
+    )
+    .await;
+    let legacy = only(reader.eligible_after(None, limit(10)).await.unwrap());
+
+    assert_eq!(None, legacy.last_push);
+    assert!(!legacy.is_pushed());
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
@@ -586,6 +648,16 @@ async fn set_tier(pool: &sqlx::PgPool, user: UserId, tier: &str) {
         sqlx::query("UPDATE users SET tier = $2 WHERE user_id = $1")
             .bind(user.into_uuid())
             .bind(tier),
+    )
+    .await;
+}
+
+async fn set_last_active_on(pool: &sqlx::PgPool, user: UserId, day: Date) {
+    execute(
+        pool,
+        sqlx::query("UPDATE users SET last_active_on = $2 WHERE user_id = $1")
+            .bind(user.into_uuid())
+            .bind(day),
     )
     .await;
 }

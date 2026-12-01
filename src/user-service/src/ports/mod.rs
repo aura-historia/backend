@@ -71,8 +71,8 @@ pub use marketing_email_consent_writer::{
     MarketingEmailSubscriptionState,
 };
 pub use marketing_lifecycle_properties::{
-    LifecycleLanguage, MarketingLifecycleContact, MarketingLifecycleContactWrite,
-    MarketingLifecycleProperties, MarketingLifecyclePropertyError,
+    LifecycleEngagement, LifecycleLanguage, MarketingLifecycleContact,
+    MarketingLifecycleContactWrite, MarketingLifecycleProperties, MarketingLifecyclePropertyError,
     MarketingLifecyclePropertyWriter, MarketingLifecyclePush, MarketingLifecyclePushLedger,
     MarketingLifecyclePushTarget, MarketingLifecycleSnapshot, MarketingLifecycleSnapshotReader,
     MarketingLifecycleStoreError, MarketingLifecycleWithdrawal,
