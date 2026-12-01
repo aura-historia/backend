@@ -234,34 +234,7 @@ impl TryFrom<SnapshotRow> for MarketingLifecycleSnapshot {
     type Error = LifecycleRowMappingError;
 
     fn try_from(row: SnapshotRow) -> Result<Self, Self::Error> {
-        let last_push = match row.pushed_contact_id {
-            None => None,
-            Some(contact_id) => Some(MarketingLifecyclePush {
-                contact_id,
-                properties: MarketingLifecycleProperties {
-                    language: row
-                        .pushed_language
-                        .as_deref()
-                        .and_then(LifecycleLanguage::from_code)
-                        .ok_or(LifecycleRowMappingError::IncompletePush)?,
-                    account_created_at: row
-                        .pushed_account_created_at
-                        .ok_or(LifecycleRowMappingError::IncompletePush)?,
-                    tier: row
-                        .pushed_tier
-                        .as_deref()
-                        .map(parse_tier)
-                        .ok_or(LifecycleRowMappingError::IncompletePush)?
-                        .map_err(|_| LifecycleRowMappingError::Tier)?,
-                    search_alert_count: stored_count(row.pushed_search_alert_count)?,
-                    rated_match_count: stored_count(row.pushed_rated_match_count)?,
-                    watchlist_count: stored_count(row.pushed_watchlist_count)?,
-                },
-                pushed_at: row
-                    .pushed_at
-                    .ok_or(LifecycleRowMappingError::IncompletePush)?,
-            }),
-        };
+        let last_push = last_push(&row)?;
         Ok(Self {
             target: MarketingLifecyclePushTarget {
                 user_id: UserId::try_from(row.user_id).map_err(LifecycleRowMappingError::UserId)?,
@@ -280,6 +253,40 @@ impl TryFrom<SnapshotRow> for MarketingLifecycleSnapshot {
             last_push,
         })
     }
+}
+
+/// The push record the row joined, if any; its columns are all set together.
+fn last_push(
+    row: &SnapshotRow,
+) -> Result<Option<MarketingLifecyclePush>, LifecycleRowMappingError> {
+    let Some(contact_id) = row.pushed_contact_id.clone() else {
+        return Ok(None);
+    };
+    Ok(Some(MarketingLifecyclePush {
+        contact_id,
+        properties: MarketingLifecycleProperties {
+            language: row
+                .pushed_language
+                .as_deref()
+                .and_then(LifecycleLanguage::from_code)
+                .ok_or(LifecycleRowMappingError::IncompletePush)?,
+            account_created_at: row
+                .pushed_account_created_at
+                .ok_or(LifecycleRowMappingError::IncompletePush)?,
+            tier: row
+                .pushed_tier
+                .as_deref()
+                .map(parse_tier)
+                .ok_or(LifecycleRowMappingError::IncompletePush)?
+                .map_err(|_| LifecycleRowMappingError::Tier)?,
+            search_alert_count: stored_count(row.pushed_search_alert_count)?,
+            rated_match_count: stored_count(row.pushed_rated_match_count)?,
+            watchlist_count: stored_count(row.pushed_watchlist_count)?,
+        },
+        pushed_at: row
+            .pushed_at
+            .ok_or(LifecycleRowMappingError::IncompletePush)?,
+    }))
 }
 
 impl TryFrom<WithdrawalRow> for MarketingLifecycleWithdrawal {
