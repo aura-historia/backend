@@ -162,27 +162,51 @@ describe('webapp links open the email language and carry UTM parameters', () => 
     assert.deepEqual(problemsOf(withLink('https://example.com/a?b=c&amp;d=e')), []);
   });
 
-  test('should report a link into another language or without a language', () => {
-    const problems = [`https://aura-historia.com/en/search?${utm}`, `https://aura-historia.com/search?${utm}`].map((href) =>
-      problemsOf(withLink(href)),
+  test('should report a link into another language, without a language or on another webapp host', () => {
+    const hrefs = [
+      `https://aura-historia.com/en/search?${utm}`,
+      `https://aura-historia.com/search?${utm}`,
+      `https://www.aura-historia.com/de/search?${utm}`,
+      `http://aura-historia.com/de/search?${utm}`,
+    ];
+    assert.deepEqual(
+      hrefs.map((href) => problemsOf(withLink(href))),
+      hrefs.map((href) => [`emails/feature-search-alerts/de.lmx: link '${href}' must open the de webapp (https://aura-historia.com/de/…)`]),
     );
-    assert.deepEqual(problems, [
-      [`emails/feature-search-alerts/de.lmx: link 'https://aura-historia.com/en/search?${utm}' must open the de webapp (https://aura-historia.com/de/…)`],
-      [`emails/feature-search-alerts/de.lmx: link 'https://aura-historia.com/search?${utm}' must open the de webapp (https://aura-historia.com/de/…)`],
-    ]);
   });
 
-  test('should report a missing UTM parameter or the UTM content of another email', () => {
-    const href = 'https://aura-historia.com/de/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome';
-    assert.deepEqual(problemsOf(withLink('https://aura-historia.com/de/search?utm_source=loops')), [
-      "emails/feature-search-alerts/de.lmx: link 'https://aura-historia.com/de/search?utm_source=loops' must carry utm_source=loops, utm_medium=email, a utm_campaign and utm_content=feature-search-alerts",
-    ]);
-    assert.equal(problemsOf(withLink(href)).length, 1);
+  test('should report a link that is not absolute', () => {
+    const hrefs = [`/de/search?${utm}`, `aura-historia.com/de/search?${utm}`, `//aura-historia.com/de/search?${utm}`];
+    assert.deepEqual(
+      hrefs.map((href) => problemsOf(withLink(href))),
+      hrefs.map((href) => [`emails/feature-search-alerts/de.lmx: link '${href}' must be an absolute URL`]),
+    );
   });
 
-  test('should report an unescaped ampersand', () => {
-    const href = 'https://aura-historia.com/de/search?utm_source=loops&utm_medium=email';
-    assert.deepEqual(problemsOf(withLink(href)), [`emails/feature-search-alerts/de.lmx: link '${href}' must escape '&' as '&amp;'`]);
+  test('should accept a link that is a whole contact variable', () => {
+    assert.deepEqual(problemsOf(withLink('{contact.email}')), []);
+  });
+
+  test('should report a missing UTM parameter, the UTM content of another email or a repeated one', () => {
+    const hrefs = [
+      'https://aura-historia.com/de/search?utm_source=loops',
+      'https://aura-historia.com/de/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome',
+      `https://aura-historia.com/de/search?${utm}&amp;utm_content=welcome`,
+    ];
+    assert.deepEqual(
+      hrefs.map((href) => problemsOf(withLink(href))),
+      hrefs.map((href) => [
+        `emails/feature-search-alerts/de.lmx: link '${href}' must carry utm_source=loops, utm_medium=email, a utm_campaign and utm_content=feature-search-alerts, each once`,
+      ]),
+    );
+  });
+
+  test('should report an ampersand not written as &amp;', () => {
+    const hrefs = ['https://aura-historia.com/de/search?utm_source=loops&utm_medium=email', 'https://aura-historia.com/de/search?a=1&#38;b=2'];
+    assert.deepEqual(
+      hrefs.map((href) => problemsOf(withLink(href))),
+      hrefs.map((href) => [`emails/feature-search-alerts/de.lmx: link '${href}' must write '&' as '&amp;'`]),
+    );
   });
 });
 

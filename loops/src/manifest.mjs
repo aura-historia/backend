@@ -336,29 +336,35 @@ function checkEmailVariables(email, source, knownProperties, report) {
 }
 
 /**
- * Links into the webapp open the email's language and carry the UTM parameters that attribute a
- * visit to this email. Other links, such as `mailto:`, are left alone.
+ * Every link is absolute, since an email has no base URL to resolve a relative one against, or
+ * is a whole variable. Links into the webapp open the email's language and carry each UTM
+ * parameter that attributes a visit to this email exactly once. Other links, such as `mailto:`,
+ * are left alone.
  */
 function checkWebappLinks(lmx, { emailKey, language, source }, report) {
   for (const match of lmx.matchAll(/\bhref="([^"]*)"/g)) {
     const href = match[1];
-    if (/&(?!amp;|quot;|lt;|gt;|#)/.test(href)) {
-      report(`${source}: link '${href}' must escape '&' as '&amp;'`);
+    if (/^\{[^{}]+\}$/.test(href)) continue;
+    if (/&(?!amp;)/.test(href)) {
+      report(`${source}: link '${href}' must write '&' as '&amp;'`);
       continue;
     }
-    let url;
-    try {
-      url = new URL(href.replaceAll('&amp;', '&'));
-    } catch {
+    const url = URL.parse(href.replaceAll('&amp;', '&'));
+    if (url === null || (url.host === '' && url.protocol !== 'mailto:')) {
+      report(`${source}: link '${href}' must be an absolute URL`);
       continue;
     }
-    if (url.hostname !== WEBAPP_HOST) continue;
-    if (url.protocol !== 'https:' || !(url.pathname === `/${language}` || url.pathname.startsWith(`/${language}/`))) {
+    if (url.hostname !== WEBAPP_HOST && url.hostname !== `www.${WEBAPP_HOST}`) continue;
+    const inLanguage = url.pathname === `/${language}` || url.pathname.startsWith(`/${language}/`);
+    if (url.protocol !== 'https:' || url.hostname !== WEBAPP_HOST || !inLanguage) {
       report(`${source}: link '${href}' must open the ${language} webapp (https://${WEBAPP_HOST}/${language}/…)`);
     }
-    const utm = (key) => url.searchParams.get(key) ?? '';
-    if (utm('utm_source') !== 'loops' || utm('utm_medium') !== 'email' || utm('utm_campaign') === '' || utm('utm_content') !== emailKey) {
-      report(`${source}: link '${href}' must carry utm_source=loops, utm_medium=email, a utm_campaign and utm_content=${emailKey}`);
+    const utm = (key) => {
+      const values = url.searchParams.getAll(key);
+      return values.length === 1 ? values[0] : null;
+    };
+    if (utm('utm_source') !== 'loops' || utm('utm_medium') !== 'email' || !utm('utm_campaign') || utm('utm_content') !== emailKey) {
+      report(`${source}: link '${href}' must carry utm_source=loops, utm_medium=email, a utm_campaign and utm_content=${emailKey}, each once`);
     }
   }
 }
