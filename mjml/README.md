@@ -36,12 +36,13 @@ When you add or change a template:
   render every file in Handlebars strict mode to prove it; delivery itself renders leniently,
   so a missing variable would silently render empty.
 - Every webapp link in the notification and external emails is a template variable built by
-  `FrontendLinks`, which opens the email's language and tags the link with `utm_source=transactional`, `utm_medium=email` and
-  `utm_campaign=<email kind>` (one lowercase value per template type), so the webapp's analytics
-  can tell the email kinds apart. A link written into a template is untagged. The UTM values are
-  fixed strings, never an identifier or an address. The lifecycle emails Loops sends use
-  `utm_source=loops` ([Loops emails](../loops/README.md#layout)). The newsletter confirmation
-  and the Cognito verification email are not tagged: the confirmation link keeps its token in
-  the `#fragment` on a page that sends no analytics hit, and the Cognito email is static HTML.
+  `FrontendLinks`, which opens the email's language and tags the link with
+  `utm_source=transactional`, `utm_medium=email` and `utm_campaign=<email kind>` (one lowercase
+  value per template type), so the webapp's analytics can tell the email kinds apart. The UTM
+  values are fixed strings, never an identifier or an address, and changing one splits that
+  kind's history. A link written into a template is untagged, and a test rejects it. The
+  lifecycle emails Loops sends use `utm_source=loops` ([Loops emails](../loops/README.md#layout)).
+  The newsletter confirmation email (its link keeps the token in the `#fragment`) and the
+  Cognito verification email (static HTML) are not tagged.
 - Emails to people without an account (external emails) carry no name and no account or
   settings links ([event flow](../docs/events/flow.md#external-email-delivery)).

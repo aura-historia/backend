@@ -699,18 +699,48 @@ mod tests {
                         "{template_type:?} links to an account page: {link}"
                     );
                 }
+                let home_url = data["home_url"].as_str().ok_or("home_url")?;
                 let web_app_links = rendered_hrefs(&rendered)
                     .into_iter()
-                    .filter(|href| href.starts_with("https://aura-historia.com/"))
+                    .filter(|href| href.starts_with("https://aura-historia.com"))
                     .collect::<Vec<_>>();
                 assert!(
                     !web_app_links.is_empty(),
                     "{template_type:?} has no web app link"
                 );
                 for link in web_app_links {
+                    assert_eq!(
+                        home_url, link,
+                        "{template_type:?} links to the web app other than by its tagged home link"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A link written into a template is untagged, so a template reaches the web app only
+    /// through a variable that `FrontendLinks` builds.
+    #[test]
+    fn should_link_only_through_template_variables_mailto_or_fonts()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mjml");
+        for template_type in EmailTemplateType::ALL {
+            for language in EmailLanguage::ALL {
+                let path = std::path::Path::new(&template_path(template_type, language))
+                    .with_extension("mjml");
+                let source = std::fs::read_to_string(root.join(&path))?;
+                for href in source
+                    .split("href=\"")
+                    .skip(1)
+                    .filter_map(|rest| rest.split('"').next())
+                {
                     assert!(
-                        link.contains("?utm_source=transactional&utm_medium=email&utm_campaign="),
-                        "{template_type:?} has an untagged web app link: {link}"
+                        href.starts_with("mailto:")
+                            || href.starts_with("https://fonts.googleapis.com/")
+                            || (href.starts_with("{{") && href.ends_with("}}")),
+                        "{} hard-codes the link {href}",
+                        path.display()
                     );
                 }
             }

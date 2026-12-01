@@ -698,8 +698,10 @@ mod tests {
 
     const STAGE_ORIGIN: &str = "https://stage.aura-historia.com";
 
-    const DIGEST_UTM_QUERY: &str =
-        "?utm_source=transactional&utm_medium=email&utm_campaign=saved-search-digest";
+    /// `url` with the UTM query the contract gives `campaign`, written out in full.
+    fn tagged(url: &str, campaign: &str) -> String {
+        format!("{url}?utm_source=transactional&utm_medium=email&utm_campaign={campaign}")
+    }
 
     #[test]
     fn digest_deduplicates_labels_bounds_preview_and_keeps_full_accounting()
@@ -809,17 +811,23 @@ mod tests {
             assert!(!rendered.contains("<img src=x>"));
             assert!(!rendered.contains("<b>Saved & search</b>"));
             assert!(rendered.contains("&lt;script&gt;English &amp; title&lt;/script&gt;"));
+            let utm_query = tagged("", "saved-search-digest");
             let web_app_links = rendered_hrefs(&rendered)
                 .into_iter()
-                .filter(|href| href.starts_with("https://stage.aura-historia.com/en/"))
+                .filter(|href| href.starts_with(STAGE_ORIGIN))
                 .collect::<Vec<_>>();
             for href in &web_app_links {
                 assert!(
-                    href.ends_with(DIGEST_UTM_QUERY),
+                    href.ends_with(&utm_query),
                     "{language:?} has an untagged web app link: {href}"
                 );
             }
-            for path in ["/me/search-filter/", "/me/search-filters?", "/products/"] {
+            for path in [
+                "/en?",
+                "/en/me/search-filter/",
+                "/en/me/search-filters?",
+                "/en/products/",
+            ] {
                 assert!(
                     web_app_links.iter().any(|href| href.contains(path)),
                     "{language:?} lost its {path} link"
@@ -1058,19 +1066,31 @@ mod tests {
 
         assert_eq!(
             Some(
-                "https://stage.aura-historia.com/en/products/antique-vase-a1b2c3?utm_source=transactional&utm_medium=email&utm_campaign=watchlist-update-availability"
+                tagged(
+                    "https://stage.aura-historia.com/en/products/antique-vase-a1b2c3",
+                    "watchlist-update-availability"
+                )
+                .as_str()
             ),
             data["product_listing_url"].as_str()
         );
         assert_eq!(
             Some(
-                "https://stage.aura-historia.com/en/me/watchlist?utm_source=transactional&utm_medium=email&utm_campaign=watchlist-update-availability"
+                tagged(
+                    "https://stage.aura-historia.com/en/me/watchlist",
+                    "watchlist-update-availability"
+                )
+                .as_str()
             ),
             data["watchlist_url"].as_str()
         );
         assert_eq!(
             Some(
-                "https://stage.aura-historia.com/en?utm_source=transactional&utm_medium=email&utm_campaign=watchlist-update-availability"
+                tagged(
+                    "https://stage.aura-historia.com/en",
+                    "watchlist-update-availability"
+                )
+                .as_str()
             ),
             data["home_url"].as_str()
         );
@@ -1358,6 +1378,30 @@ mod tests {
         Ok(())
     }
 
+    #[rstest]
+    #[case(EmailTemplateType::WatchlistUpdatePrice, "watchlist-update-price")]
+    #[case(
+        EmailTemplateType::WatchlistUpdateAvailability,
+        "watchlist-update-availability"
+    )]
+    #[case(EmailTemplateType::SearchFilterMatch, "search-filter-match")]
+    #[case(EmailTemplateType::SavedSearchDigest, "saved-search-digest")]
+    #[case(
+        EmailTemplateType::PartnershipApplicationApproval,
+        "partnership-application-approval"
+    )]
+    #[case(
+        EmailTemplateType::PartnershipApplicationRejection,
+        "partnership-application-rejection"
+    )]
+    #[case(EmailTemplateType::ContentNoticeReceipt, "content-notice-receipt")]
+    fn should_keep_the_utm_campaign_of_every_email_kind_stable(
+        #[case] template_type: EmailTemplateType,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(expected, utm_campaign(template_type));
+    }
+
     #[test]
     fn should_give_every_email_kind_its_own_url_safe_utm_campaign() {
         let campaigns = EmailTemplateType::ALL.map(utm_campaign);
@@ -1380,23 +1424,23 @@ mod tests {
     #[rstest]
     #[case(
         EmailLanguage::De,
-        "https://stage.aura-historia.com/de/partners/applications?utm_source=transactional&utm_medium=email&utm_campaign=partnership-application-approval"
+        "https://stage.aura-historia.com/de/partners/applications"
     )]
     #[case(
         EmailLanguage::En,
-        "https://stage.aura-historia.com/en/partners/applications?utm_source=transactional&utm_medium=email&utm_campaign=partnership-application-approval"
+        "https://stage.aura-historia.com/en/partners/applications"
     )]
     #[case(
         EmailLanguage::Fr,
-        "https://stage.aura-historia.com/fr/partners/applications?utm_source=transactional&utm_medium=email&utm_campaign=partnership-application-approval"
+        "https://stage.aura-historia.com/fr/partners/applications"
     )]
     #[case(
         EmailLanguage::Es,
-        "https://stage.aura-historia.com/es/partners/applications?utm_source=transactional&utm_medium=email&utm_campaign=partnership-application-approval"
+        "https://stage.aura-historia.com/es/partners/applications"
     )]
     #[case(
         EmailLanguage::It,
-        "https://stage.aura-historia.com/it/partners/applications?utm_source=transactional&utm_medium=email&utm_campaign=partnership-application-approval"
+        "https://stage.aura-historia.com/it/partners/applications"
     )]
     fn should_link_partnership_decisions_to_localized_partner_applications(
         #[case] language: EmailLanguage,
@@ -1416,7 +1460,10 @@ mod tests {
 
         let data = template_data(&source, language, None, STAGE_ORIGIN);
 
-        assert_eq!(Some(expected), data["partner_dashboard_url"].as_str());
+        assert_eq!(
+            Some(tagged(expected, "partnership-application-approval").as_str()),
+            data["partner_dashboard_url"].as_str()
+        );
         Ok(())
     }
 
@@ -1440,8 +1487,9 @@ mod tests {
 
         assert_eq!(
             Some(
-                format!(
-                    "https://stage.aura-historia.com/de/me/search-filter/{filter_id}?utm_source=transactional&utm_medium=email&utm_campaign=search-filter-match"
+                tagged(
+                    &format!("https://stage.aura-historia.com/de/me/search-filter/{filter_id}"),
+                    "search-filter-match"
                 )
                 .as_str()
             ),
@@ -1449,7 +1497,11 @@ mod tests {
         );
         assert_eq!(
             Some(
-                "https://stage.aura-historia.com/de/products/antique-vase-a1b2c3?utm_source=transactional&utm_medium=email&utm_campaign=search-filter-match"
+                tagged(
+                    "https://stage.aura-historia.com/de/products/antique-vase-a1b2c3",
+                    "search-filter-match"
+                )
+                .as_str()
             ),
             data["product_listing_url"].as_str()
         );
