@@ -1,0 +1,7 @@
+<Paragraph align="center" fontSize="12" lineHeight="150">
+  Sie erhalten diese E-Mail, weil Sie den Newsletter von Aura Historia abonniert haben.
+  <Link href="{system.unsubscribe_link}">Abmelden oder E-Mail-Einstellungen ändern</Link>
+</Paragraph>
+<Paragraph align="center" fontSize="12" lineHeight="150">
+  {system.company_name} · {system.company_address} · <Link href="mailto:contact@aura-historia.com">contact@aura-historia.com</Link>
+</Paragraph>

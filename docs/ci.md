@@ -82,6 +82,13 @@ image and prod Compose smoke tests as a pull request, and publishes it to GHCR o
 pass. It runs no Rust, infrastructure or MJML suites itself: deploy commits that passed them
 on their pull request. The [host deploy runbook](../host/prod/README.md#deploys) owns the rest.
 
+The [Loops content workflow](../.github/workflows/loops-content.yml) is separate and runs only
+by hand, on a backend release tag in the same `prod` environment, to plan or apply the
+lifecycle emails in [`loops/`](../loops/README.md#pushing-to-loops). It needs the environment's
+`LOOPS_API_KEY` secret and its `LOOPS_NEWSLETTER_LIST_ID` and `LOOPS_PREVIEW_RECIPIENTS`
+variables. [Loops content checks](../.github/workflows/loops-checks.yml) test the manifest rules
+on pull requests.
+
 The ordinary workflows retain path filters: before requiring their checks for
 merging, remove those workflow filters or add an always-present dispatcher
 that explicitly accounts for skipped paths. GitHub leaves a required path-filtered

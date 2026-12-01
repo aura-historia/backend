@@ -6,6 +6,7 @@
 - `src/` contains workspace crates; `host/` contains the host's Compose project, scripts and units; `infra/` contains CDK for the resources that stay on AWS; `migrations/` contains business PostgreSQL migrations; `docs/` contains durable architecture and public-contract documentation.
 - `mjml/` and `opensearch/` contain shared email and OpenSearch assets.
 - Email templates are designed on the Aura Historia Redesign design canvas first and mirrored in `mjml/`; follow [mjml/README.md](mjml/README.md) before adding or changing any email.
+- `loops/` contains the lifecycle emails Loops sends to the newsletter list, as content and a manifest that a release job pushes to Loops. They are designed on the same canvas first; follow [loops/README.md](loops/README.md) before adding or changing any Loops email, footer or workflow.
 
 ## Work safely
 

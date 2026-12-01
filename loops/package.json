@@ -1,0 +1,16 @@
+{
+  "name": "aura-historia-loops",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Loops lifecycle content as code: validates the manifest and syncs it to Loops.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test",
+    "validate": "node src/cli.mjs validate",
+    "plan": "node src/cli.mjs plan",
+    "apply": "node src/cli.mjs apply"
+  }
+}

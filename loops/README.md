@@ -1,0 +1,149 @@
+# Loops lifecycle emails
+
+The lifecycle emails that Loops sends to contacts on the newsletter list: contact properties,
+footers, workflows and email copy, kept as code. Pull requests are the copy and translation
+review; a manually approved release job pushes the result to Loops. Consent, the newsletter list
+and what Loops owns are defined in [marketing consent](../docs/marketing-consent.md); the flows
+come from the [lifecycle email epic](https://github.com/aura-historia/backend/issues/3212).
+
+## Design first
+
+The [Aura Historia Redesign](https://claude.ai/artifact/QRhqGsVofXjs5c86d11mrV) design canvas is
+the source of truth for how every email looks and reads, exactly as for the
+[backend's MJML emails](../mjml/README.md#design-first). Its **E-Mail** page has one artboard per
+email, plus the `Email · Kit` artboard with the shared colours, type and actions. The Loops
+emails sit in its "Emails — Loops lifecycle" row, next to the
+[`Loops · footer`](https://claude.ai/artifact/QRhqGsVofXjs5c86d11mrV#artboard-LoopsFooter) artboard
+that `footers/` mirrors.
+
+When you add or change an email or a footer:
+
+1. **Change the design canvas first.** Add or edit its artboard on the E-Mail page, named
+   `Loops · <email key>` (for example `Loops · feature-search-alerts`), following the Kit. Draw
+   the copy in English, with the subject and preview text, and one artboard per variant a contact
+   can receive.
+2. **Then write it in LMX** in every language (`de`, `en`, `es`, `fr`, `it`), with the same
+   structure, links and variables, translated.
+3. **Keep them aligned.** A change that is not on the canvas, or a canvas change that is not in
+   the LMX, is unfinished. Mention the artboard in the pull request.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| [`manifest.json`](manifest.json) | Languages, sender, contact properties, footer settings and workflows |
+| `emails/<email>/<language>.lmx` | One email in one language: subject, preview text and LMX body |
+| `footers/<language>.lmx` | The footer of one language |
+| [`src/`](src) | The `validate`, `plan` and `apply` tool (Node, no dependencies) |
+| [`test/`](test) | Manifest rules and plan/apply against an in-memory Loops |
+
+An email file starts with front matter, then the body in
+[LMX](https://loops.so/docs/creating-emails/lmx):
+
+```text
+---
+subject: Your first search alert
+previewText: Tell us what you are looking for, we watch the market daily.
+fallback.firstName: there
+---
+<H1>Hello {contact.firstName}</H1>
+<Paragraph>…</Paragraph>
+```
+
+- Variables are contact properties only, as `{contact.<property>}`: one the manifest declares
+  or a Loops built-in such as `firstName`. There are no Loops events.
+- `fallback.<property>` sets the value Loops uses when a contact has none.
+- Links into the webapp carry `utm_source=loops`, `utm_medium=email`, `utm_campaign=<flow>`
+  (for example `onboarding`) and `utm_content=<email key>`.
+- Footers can use only `{system.company_name}`, `{system.company_address}`,
+  `{system.mailing_list_name}`, `{contact.email}` and must link to `{system.unsubscribe_link}`.
+  Loops takes the company name and address from its domain settings.
+
+## Workflows
+
+Each manifest workflow becomes one Loops workflow in the `workflowGroup`, and its email nodes and
+graph are generated, so the language lanes stay identical:
+
+1. an **added to list** trigger on the newsletter list, once per contact;
+2. the optional `initialWait`, then a timer to the email's `day` (counted from that wait);
+3. a **language branch** with one lane per language on `language`; the default language (`en`)
+   is the last lane and takes every contact the others do not match, including contacts without
+   a language;
+4. in each lane, the email behind its own `audience` filter, which applies to that email only.
+   A workflow with several emails is one branch of variants: a contact gets the first variant
+   whose audience matches, so every variant but the last needs an `audience`.
+
+```json
+{
+  "key": "feature-search-alerts",
+  "name": "Feature: search alerts",
+  "feature": true,
+  "day": 2,
+  "emails": [
+    {
+      "key": "feature-search-alerts",
+      "audience": { "match": "all", "conditions": [{ "key": "searchAlertCount", "operator": "equals", "value": 0 }] }
+    }
+  ]
+}
+```
+
+Audience operators follow the property type: `equals`, `notEquals`, `contains`, `notContains`,
+`empty`, `notEmpty` for strings; `equals`, `notEquals`, `greaterThan`, `lessThan`, `empty`,
+`notEmpty` for numbers; `isTrue`, `isFalse` for booleans; `after`, `before`, `dateEmpty`,
+`dateNotEmpty` for dates.
+
+To announce a **new feature**, add its email in every language and a new workflow with
+`"feature": true` on its own day. Contacts who joined earlier hear about it through a campaign.
+
+## Rules checked offline
+
+`npm --prefix loops test` runs in pull requests and before every push to Loops. It fails when
+an email is missing in a language, a variable or audience filter names an unknown property or a
+value outside its declared `values`, a footer lacks the required content, or two `feature`
+workflows are less than two days apart.
+
+## Pushing to Loops
+
+The [Loops content](../.github/workflows/loops-content.yml) workflow runs `plan` or `apply` on a
+backend release tag in the `prod` environment, after a reviewer approves it. It uses the
+environment's `LOOPS_API_KEY` secret, which can email real contacts, and its
+`LOOPS_NEWSLETTER_LIST_ID` and `LOOPS_PREVIEW_RECIPIENTS` variables.
+
+- **`plan`** lists what `apply` would change, what blocks it and the steps left for the Loops
+  UI, then runs Loops' Guardian content checks on every managed email in Loops and uploads their
+  rendered HTML as a job artifact. Guardian and the HTML show the copy in Loops, so an email the
+  plan changes shows its new content after `apply`.
+- **`apply`** creates missing contact properties, creates or updates and publishes the footers,
+  creates or updates the workflows and their email drafts, and sends a preview of every email it
+  wrote to `LOOPS_PREVIEW_RECIPIENTS`. It then plans again and fails unless Loops matches the
+  repo.
+
+Locally, with the same environment variables: `npm --prefix loops run plan -- --html <dir>` and
+`npm --prefix loops run apply`.
+
+### What stays in the Loops UI
+
+The Loops API cannot start or pause a workflow, and cannot edit a running one. So:
+
+- **Start** a new workflow in the UI once its previews are reviewed; `plan` lists drafts.
+- To change a **running** workflow, pause it in the UI, run `apply`, check the previews and
+  resume it. `apply` refuses to change a running workflow and names the one to pause. Contacts
+  who join while it is paused are queued for up to 24 hours.
+- Footers are shared: a published footer change reaches running workflows at once, which Loops
+  allows, so review footer changes in the plan before applying.
+- `apply` never deletes workflows or discards queued contacts. A workflow removed from the
+  manifest is reported; delete it in the UI.
+
+### Edits made in Loops
+
+Edit copy in the repo, not in Loops. Each `apply` records, in the description of the workflow
+group and of each workflow, the revision Loops returned for every footer and email it wrote, each
+footer's placement, and a hash of the workflow's name, mailing list and graph as it left them. A later revision means someone edited the object in Loops: `plan`
+reports it and `apply` refuses rather than overwrite it. Port the edit into the repo, then run
+`apply` with `--overwrite <target>` (the job's `overwrite` input) for the target the report
+names, such as `email:feature-search-alerts/de`, `footer:de` or `workflow:welcome`.
+
+A changed `day`, wait or audience updates the workflow's nodes in place. A change to the shape,
+such as a new variant or a new language, rebuilds the workflow's graph: its email nodes, and
+their Loops metrics, are replaced.
