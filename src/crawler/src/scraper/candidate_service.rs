@@ -249,6 +249,17 @@ pub struct IdentityCarrier {
     pub title: Option<String>,
 }
 
+/// Whether the URL `listing_source_urls carrier` carries the identity it was captured under, as
+/// an [`IdentityCarrier`] does, so every query that looks for a carrier reads one definition.
+macro_rules! carries_its_captured_identity {
+    () => {
+        r#"carrier.last_extracted_source_listing_id IS NOT DISTINCT FROM carrier.last_source_listing_id
+           AND carrier.last_error_kind IS DISTINCT FROM 'SourceListingIdConflict'
+           AND carrier.url_class = 'product'
+           AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')"#
+    };
+}
+
 /// The [`IdentityCarrier`] of `source_listing_id` among the product URLs of `listing_source_id`
 /// other than `excluding_url`, the earliest stored when several qualify.
 pub async fn identity_carrier<'e, E>(
@@ -261,19 +272,18 @@ where
     E: sqlx::PgExecutor<'e>,
 {
     let listing_source_id_uuid: uuid::Uuid = (*listing_source_id).into();
-    let row: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT url, last_captured_title
-         FROM listing_source_urls
-         WHERE listing_source_id = $1
-           AND last_source_listing_id = $2
-           AND last_extracted_source_listing_id IS NOT DISTINCT FROM last_source_listing_id
-           AND last_error_kind IS DISTINCT FROM 'SourceListingIdConflict'
-           AND url <> $3
-           AND url_class = 'product'
-           AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
-         ORDER BY created, url
-         LIMIT 1",
-    )
+    let row: Option<(String, Option<String>)> = sqlx::query_as(concat!(
+        "SELECT carrier.url, carrier.last_captured_title
+         FROM listing_source_urls carrier
+         WHERE carrier.listing_source_id = $1
+           AND carrier.last_source_listing_id = $2
+           AND carrier.url <> $3
+           AND ",
+        carries_its_captured_identity!(),
+        "
+         ORDER BY carrier.created, carrier.url
+         LIMIT 1"
+    ))
     .bind(listing_source_id_uuid)
     .bind(source_listing_id)
     .bind(excluding_url.as_str())
@@ -867,6 +877,23 @@ struct UrlFailureUpdate<'a> {
     status_code: Option<i32>,
     next_retry_at: OffsetDateTime,
     expected_last_captured_raw_input_sha256: Option<&'a [u8]>,
+}
+
+impl<'a> UrlFailureUpdate<'a> {
+    /// The update that records `failure`.
+    fn of(failure: &'a FetchFailureRequest) -> Self {
+        Self {
+            listing_source_id: &failure.listing_source_id,
+            url: &failure.url,
+            error_kind: &failure.error_kind,
+            error_message: &failure.error_message,
+            status_code: failure.status_code,
+            next_retry_at: failure.next_retry_at,
+            expected_last_captured_raw_input_sha256: failure
+                .expected_last_captured_raw_input_sha256
+                .as_deref(),
+        }
+    }
 }
 
 /// What the crawler stores at `effective_url`, the page a product URL of the ListingSource
@@ -1933,21 +1960,8 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
         request: SchemaReviewWaitRequest,
     ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error> {
         let SchemaReviewWaitRequest { url_failure, wait } = request;
-        self.update_url_failure(
-            UrlFailureUpdate {
-                listing_source_id: &url_failure.listing_source_id,
-                url: &url_failure.url,
-                error_kind: &url_failure.error_kind,
-                error_message: &url_failure.error_message,
-                status_code: url_failure.status_code,
-                next_retry_at: url_failure.next_retry_at,
-                expected_last_captured_raw_input_sha256: url_failure
-                    .expected_last_captured_raw_input_sha256
-                    .as_deref(),
-            },
-            Some(wait),
-        )
-        .await
+        self.update_url_failure(UrlFailureUpdate::of(&url_failure), Some(wait))
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]

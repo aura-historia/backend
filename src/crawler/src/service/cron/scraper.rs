@@ -1446,12 +1446,14 @@ async fn persist_identity_conflict(
     ctx: &ScrapeBatchContext,
     error_message: &str,
 ) -> ScrapeCandidateOutcome {
-    persist_schema_retry_after(
-        candidate,
+    persist_url_failure(
         ctx,
-        SOURCE_LISTING_ID_CONFLICT_ERROR_KIND,
-        error_message,
-        identity_conflict_retry_delay(candidate.identity_conflict_streak.saturating_add(1)),
+        schema_retry_failure(
+            candidate,
+            SOURCE_LISTING_ID_CONFLICT_ERROR_KIND,
+            error_message,
+            identity_conflict_retry_delay(candidate.identity_conflict_streak.saturating_add(1)),
+        ),
     )
     .await;
     ScrapeCandidateOutcome {
@@ -1823,8 +1825,7 @@ async fn write_scrape_failure(
 }
 
 async fn persist_url_failure(ctx: &ScrapeBatchContext, request: FetchFailureRequest) {
-    let url = request.url.clone();
-    match ctx
+    let written = ctx
         .scraper_candidates
         .mark_fetch_failure(
             &request.listing_source_id,
@@ -1835,8 +1836,13 @@ async fn persist_url_failure(ctx: &ScrapeBatchContext, request: FetchFailureRequ
             request.next_retry_at,
             request.expected_last_captured_raw_input_sha256.as_deref(),
         )
-        .await
-    {
+        .await;
+    log_url_failure_write(&request.url, written);
+}
+
+/// Logs a URL failure write that did not apply.
+fn log_url_failure_write(url: &url::Url, written: Result<CrawlerUrlWriteOutcome, sqlx::Error>) {
+    match written {
         Ok(CrawlerUrlWriteOutcome::Applied) => {}
         Ok(CrawlerUrlWriteOutcome::NoopStale) => debug!(
             url = %url,
@@ -1944,41 +1950,35 @@ async fn persist_schema_retry_cooldown(
     error_kind: &str,
     error_message: &str,
 ) {
-    persist_schema_retry_after(
-        candidate,
+    persist_url_failure(
         ctx,
-        error_kind,
-        error_message,
-        SCHEMA_ERROR_RETRY_COOLDOWN,
+        schema_retry_failure(
+            candidate,
+            error_kind,
+            error_message,
+            SCHEMA_ERROR_RETRY_COOLDOWN,
+        ),
     )
     .await;
 }
 
-/// Records a schema outcome on the URL, due again after `retry_delay`.
-async fn persist_schema_retry_after(
+/// The failure record of a schema outcome on `candidate`'s URL, due again after `retry_delay`.
+fn schema_retry_failure(
     candidate: &ScraperCandidate,
-    ctx: &ScrapeBatchContext,
     error_kind: &str,
     error_message: &str,
     retry_delay: Duration,
-) {
-    let next_retry_at =
-        time::OffsetDateTime::now_utc() + time::Duration::seconds(retry_delay.as_secs() as i64);
-    persist_url_failure(
-        ctx,
-        FetchFailureRequest {
-            listing_source_id: candidate.listing_source_id,
-            url: candidate.url.clone(),
-            error_kind: error_kind.to_owned(),
-            error_message: error_message.to_owned(),
-            status_code: None,
-            next_retry_at,
-            expected_last_captured_raw_input_sha256: candidate
-                .last_captured_raw_input_sha256
-                .clone(),
-        },
-    )
-    .await;
+) -> FetchFailureRequest {
+    FetchFailureRequest {
+        listing_source_id: candidate.listing_source_id,
+        url: candidate.url.clone(),
+        error_kind: error_kind.to_owned(),
+        error_message: error_message.to_owned(),
+        status_code: None,
+        next_retry_at: time::OffsetDateTime::now_utc()
+            + time::Duration::seconds(retry_delay.as_secs() as i64),
+        expected_last_captured_raw_input_sha256: candidate.last_captured_raw_input_sha256.clone(),
+    }
 }
 
 /// Records that the page waits on a pending product-schema review. The retry delay grows
