@@ -240,7 +240,11 @@ mod tests {
     }
 
     fn links(language: EmailLanguage) -> FrontendLinks<'static> {
-        FrontendLinks::new("https://stage.aura-historia.com", language)
+        FrontendLinks::new(
+            "https://stage.aura-historia.com",
+            language,
+            EmailTemplateType::ContentNoticeReceipt,
+        )
     }
 
     #[rstest]
@@ -287,7 +291,7 @@ mod tests {
                 "listing_target": true,
                 "listing_title": "Jugendstil-Vase",
                 "category_label": "Rechtsverletzung",
-                "home_url": "https://stage.aura-historia.com/de",
+                "home_url": "https://stage.aura-historia.com/de?utm_source=transactional&utm_medium=email&utm_campaign=content-notice-receipt",
             }),
             external_template_data(&source, links(EmailLanguage::De))
         );

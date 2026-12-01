@@ -70,7 +70,7 @@ impl TemplateReader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::template_root;
+    use crate::test_support::{rendered_hrefs, template_root};
     use serde_json::json;
 
     /// The test helpers render template text in Handlebars strict mode, which delivery does not use.
@@ -678,7 +678,7 @@ mod tests {
                 };
                 let data = external_template_data(
                     &source,
-                    FrontendLinks::new("https://aura-historia.com", email_language),
+                    FrontendLinks::new("https://aura-historia.com", email_language, template_type),
                 );
 
                 let rendered = render_template(&handlebars, template, &data)?;
@@ -705,6 +705,20 @@ mod tests {
                         "{template_type:?} links to an account page: {link}"
                     );
                 }
+                let web_app_links = rendered_hrefs(&rendered)
+                    .into_iter()
+                    .filter(|href| href.starts_with("https://aura-historia.com/"))
+                    .collect::<Vec<_>>();
+                assert!(
+                    !web_app_links.is_empty(),
+                    "{template_type:?} has no web app link"
+                );
+                for link in web_app_links {
+                    assert!(
+                        link.contains("?utm_source=transactional&utm_medium=email&utm_campaign="),
+                        "{template_type:?} has an untagged web app link: {link}"
+                    );
+                }
             }
         }
         Ok(())
@@ -715,7 +729,10 @@ mod tests {
         notice: &content_notice_core::content_notice::ContentNotice,
         language: localization::Language,
     ) -> Result<String, Box<dyn std::error::Error>> {
-        use crate::{external_template::external_template_data, template_mapping::FrontendLinks};
+        use crate::{
+            external_template::{external_template_data, external_template_type},
+            template_mapping::FrontendLinks,
+        };
         use notification_core::{
             external_email::{ContentNoticeReceipt, ExternalEmailContent, ExternalEmailRecipient},
             external_email_message_id::ExternalEmailMessageId,
@@ -750,7 +767,11 @@ mod tests {
         };
         let data = external_template_data(
             &source,
-            FrontendLinks::new("https://aura-historia.com", email_language),
+            FrontendLinks::new(
+                "https://aura-historia.com",
+                email_language,
+                external_template_type(&source.content),
+            ),
         );
         let mut handlebars = Handlebars::new();
         handlebars.set_strict_mode(true);

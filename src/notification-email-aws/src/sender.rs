@@ -232,7 +232,7 @@ impl SesNotificationChannelSender {
             source,
             email_language,
             first_name,
-            FrontendLinks::new(&self.frontend_origin, email_language),
+            FrontendLinks::new(&self.frontend_origin, email_language, template_type),
         );
         self.render(template_type, email_language, &data)
     }
@@ -243,15 +243,12 @@ impl SesNotificationChannelSender {
         source: &ExternalEmailDeliverySource,
     ) -> Result<SentNotificationDelivery, NotificationChannelSendError> {
         let email_language = EmailLanguage::resolve(source.language);
+        let template_type = external_template_type(&source.content);
         let data = external_template_data(
             source,
-            FrontendLinks::new(&self.frontend_origin, email_language),
+            FrontendLinks::new(&self.frontend_origin, email_language, template_type),
         );
-        let rendered = self.render(
-            external_template_type(&source.content),
-            email_language,
-            &data,
-        )?;
+        let rendered = self.render(template_type, email_language, &data)?;
         self.send_rendered(rendered, source.recipient.as_email())
             .await
     }

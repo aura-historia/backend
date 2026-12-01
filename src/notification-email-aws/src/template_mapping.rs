@@ -262,22 +262,59 @@ pub(crate) const fn subject(
     }
 }
 
-/// Links into the web app, localized with the email language. Paths mirror the
-/// web app's routes (`/$lng/...`), which are the source of truth.
+/// `utm_source` and `utm_medium` of every web app link in an email sent by the backend, so
+/// the web app's analytics can tell these visits from the lifecycle emails Loops sends
+/// (`utm_source=loops`, see `loops/README.md`). UTM values are fixed strings, never an
+/// identifier or an address.
+const UTM_SOURCE: &str = "transactional";
+const UTM_MEDIUM: &str = "email";
+
+/// `utm_campaign` of an email kind: one stable, lowercase, URL-safe value per kind. Changing a
+/// value splits that kind's history in analytics.
+const fn utm_campaign(template_type: EmailTemplateType) -> &'static str {
+    match template_type {
+        EmailTemplateType::WatchlistUpdatePrice => "watchlist-update-price",
+        EmailTemplateType::WatchlistUpdateAvailability => "watchlist-update-availability",
+        EmailTemplateType::SearchFilterMatch => "search-filter-match",
+        EmailTemplateType::SavedSearchDigest => "saved-search-digest",
+        EmailTemplateType::PartnershipApplicationApproval => "partnership-application-approval",
+        EmailTemplateType::PartnershipApplicationRejection => "partnership-application-rejection",
+        EmailTemplateType::ContentNoticeReceipt => "content-notice-receipt",
+    }
+}
+
+/// Links into the web app, localized with the email language and tagged with the UTM
+/// parameters of the email kind. Paths mirror the web app's routes (`/$lng/...`), which are
+/// the source of truth.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FrontendLinks<'a> {
     origin: &'a str,
     language: EmailLanguage,
+    template_type: EmailTemplateType,
 }
 
 impl<'a> FrontendLinks<'a> {
     /// `origin` is a validated bare origin without a trailing slash.
-    pub(crate) const fn new(origin: &'a str, language: EmailLanguage) -> Self {
-        Self { origin, language }
+    pub(crate) const fn new(
+        origin: &'a str,
+        language: EmailLanguage,
+        template_type: EmailTemplateType,
+    ) -> Self {
+        Self {
+            origin,
+            language,
+            template_type,
+        }
     }
 
+    /// `path` carries no query and no fragment, so the UTM query is the page's only one.
     fn page(self, path: &str) -> String {
-        format!("{}/{}{path}", self.origin, self.language.as_str())
+        format!(
+            "{}/{}{path}?utm_source={UTM_SOURCE}&utm_medium={UTM_MEDIUM}&utm_campaign={}",
+            self.origin,
+            self.language.as_str(),
+            utm_campaign(self.template_type),
+        )
     }
 
     pub(crate) const fn language(self) -> EmailLanguage {
@@ -628,6 +665,7 @@ fn availability_text(availability: ListingAvailability, language: Language) -> &
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::rendered_hrefs;
     use domain_primitives::event_id::EventId;
     use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId};
     use localization::Language;
@@ -658,6 +696,9 @@ mod tests {
     };
     use url::Url;
     use user_core::user_id::UserId;
+
+    const DIGEST_UTM_QUERY: &str =
+        "?utm_source=transactional&utm_medium=email&utm_campaign=saved-search-digest";
 
     #[test]
     fn digest_deduplicates_labels_bounds_preview_and_keeps_full_accounting()
@@ -709,7 +750,7 @@ mod tests {
             &source,
             EmailLanguage::En,
             Some("<img src=x>"),
-            links(EmailLanguage::En),
+            links(&source, EmailLanguage::En),
         );
         assert_eq!(26, data["match_count"]);
         assert_eq!(25, data["listing_count"]);
@@ -731,10 +772,15 @@ mod tests {
                 &source,
                 EmailLanguage::En,
                 Some("<img src=x>"),
-                links(EmailLanguage::En)
+                links(&source, EmailLanguage::En)
             )
         );
-        let german = template_data(&source, EmailLanguage::De, None, links(EmailLanguage::De));
+        let german = template_data(
+            &source,
+            EmailLanguage::De,
+            None,
+            links(&source, EmailLanguage::De),
+        );
         assert_eq!("Deutscher Titel", german["listings"][0]["title"]);
         let sensitive = source.saved_search_digest.as_mut().unwrap();
         for member in &mut sensitive.members {
@@ -745,7 +791,12 @@ mod tests {
             }
         }
         assert!(
-            template_data(&source, EmailLanguage::En, None, links(EmailLanguage::En))["listings"]
+            template_data(
+                &source,
+                EmailLanguage::En,
+                None,
+                links(&source, EmailLanguage::En)
+            )["listings"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -767,9 +818,22 @@ mod tests {
             assert!(!rendered.contains("<img src=x>"));
             assert!(!rendered.contains("<b>Saved & search</b>"));
             assert!(rendered.contains("&lt;script&gt;English &amp; title&lt;/script&gt;"));
-            assert!(rendered.contains("https://stage.aura-historia.com/en/me/search-filter/"));
-            assert!(rendered.contains("https://stage.aura-historia.com/en/me/search-filters\""));
-            assert!(rendered.contains("https://stage.aura-historia.com/en/products/"));
+            let web_app_links = rendered_hrefs(&rendered)
+                .into_iter()
+                .filter(|href| href.starts_with("https://stage.aura-historia.com/en/"))
+                .collect::<Vec<_>>();
+            for href in &web_app_links {
+                assert!(
+                    href.ends_with(DIGEST_UTM_QUERY),
+                    "{language:?} has an untagged web app link: {href}"
+                );
+            }
+            for path in ["/me/search-filter/", "/me/search-filters?", "/products/"] {
+                assert!(
+                    web_app_links.iter().any(|href| href.contains(path)),
+                    "{language:?} lost its {path} link"
+                );
+            }
             assert!(!subject(EmailTemplateType::SavedSearchDigest, language).is_empty());
         }
         Ok(())
@@ -989,7 +1053,12 @@ mod tests {
         #[case] expected_image_url: Option<&str>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let source = source(consent, content_policy)?;
-        let data = template_data(&source, EmailLanguage::En, None, links(EmailLanguage::En));
+        let data = template_data(
+            &source,
+            EmailLanguage::En,
+            None,
+            links(&source, EmailLanguage::En),
+        );
 
         assert_eq!(expected_image_url, data["image_url"].as_str());
         Ok(())
@@ -1003,19 +1072,25 @@ mod tests {
             &source,
             EmailLanguage::En,
             Some("Ada"),
-            links(EmailLanguage::En),
+            links(&source, EmailLanguage::En),
         );
 
         assert_eq!(
-            Some("https://stage.aura-historia.com/en/products/antique-vase-a1b2c3"),
+            Some(
+                "https://stage.aura-historia.com/en/products/antique-vase-a1b2c3?utm_source=transactional&utm_medium=email&utm_campaign=watchlist-update-availability"
+            ),
             data["product_listing_url"].as_str()
         );
         assert_eq!(
-            Some("https://stage.aura-historia.com/en/me/watchlist"),
+            Some(
+                "https://stage.aura-historia.com/en/me/watchlist?utm_source=transactional&utm_medium=email&utm_campaign=watchlist-update-availability"
+            ),
             data["watchlist_url"].as_str()
         );
         assert_eq!(
-            Some("https://stage.aura-historia.com/en"),
+            Some(
+                "https://stage.aura-historia.com/en?utm_source=transactional&utm_medium=email&utm_campaign=watchlist-update-availability"
+            ),
             data["home_url"].as_str()
         );
         assert_eq!(Some("Ada"), data["first_name"].as_str());
@@ -1031,7 +1106,12 @@ mod tests {
         let mut source = source(false, None)?;
         source.presentation_preferences.language = Language::Zh;
         let email_language = EmailLanguage::resolve(source.presentation_preferences.language);
-        let data = template_data(&source, email_language, None, links(email_language));
+        let data = template_data(
+            &source,
+            email_language,
+            None,
+            links(&source, email_language),
+        );
 
         assert_eq!(Some("Available"), data["old_availability"].as_str());
         assert_eq!(Some("In stock"), data["new_availability"].as_str());
@@ -1052,7 +1132,12 @@ mod tests {
             new_availability: Some(ListingAvailability::InStock),
         };
 
-        let data = template_data(&source, EmailLanguage::En, None, links(EmailLanguage::En));
+        let data = template_data(
+            &source,
+            EmailLanguage::En,
+            None,
+            links(&source, EmailLanguage::En),
+        );
 
         assert!(data["old_availability"].is_null());
         assert_eq!(Some("In stock"), data["new_availability"].as_str());
@@ -1085,7 +1170,12 @@ mod tests {
         ]));
 
         let email_language = EmailLanguage::resolve(source.presentation_preferences.language);
-        let data = template_data(&source, email_language, None, links(email_language));
+        let data = template_data(
+            &source,
+            email_language,
+            None,
+            links(&source, email_language),
+        );
 
         assert_eq!(Some("English title"), data["title"].as_str());
         Ok(())
@@ -1110,7 +1200,12 @@ mod tests {
             new_price: Some(Price::new(MonetaryAmount::from(900_u64), currency).into()),
         };
 
-        let data = template_data(&source, EmailLanguage::En, None, links(EmailLanguage::En));
+        let data = template_data(
+            &source,
+            EmailLanguage::En,
+            None,
+            links(&source, EmailLanguage::En),
+        );
 
         assert_eq!(Some(expected_old_price), data["old_price"].as_str());
         assert_eq!(Some(expected_new_price), data["new_price"].as_str());
@@ -1138,7 +1233,7 @@ mod tests {
             new_price: Some(ProductListingPrice::OnRequest),
         };
 
-        let data = template_data(&source, language, None, links(language));
+        let data = template_data(&source, language, None, links(&source, language));
 
         assert!(data["old_price"].is_null());
         assert_eq!(Some(expected), data["new_price"].as_str());
@@ -1166,7 +1261,12 @@ mod tests {
             ),
         };
 
-        let data = template_data(&source, EmailLanguage::De, None, links(EmailLanguage::De));
+        let data = template_data(
+            &source,
+            EmailLanguage::De,
+            None,
+            links(&source, EmailLanguage::De),
+        );
 
         assert_eq!(Some("1200,00 €"), data["old_price"].as_str());
         assert_eq!(Some("1000,00 € – 1500,00 €"), data["new_price"].as_str());
@@ -1187,7 +1287,12 @@ mod tests {
             new_price: Some(Price::new(MonetaryAmount::from(0_u64), Currency::Eur).into()),
         };
 
-        let data = template_data(&source, EmailLanguage::En, None, links(EmailLanguage::En));
+        let data = template_data(
+            &source,
+            EmailLanguage::En,
+            None,
+            links(&source, EmailLanguage::En),
+        );
 
         assert!(data["old_price"].is_null());
         assert_eq!(Some("0,00 €"), data["new_price"].as_str());
@@ -1209,7 +1314,12 @@ mod tests {
             source.partner_listing_source_ids = HashSet::from([listing_source_id]);
         }
 
-        let data = template_data(&source, EmailLanguage::En, None, links(EmailLanguage::En));
+        let data = template_data(
+            &source,
+            EmailLanguage::En,
+            None,
+            links(&source, EmailLanguage::En),
+        );
 
         assert_eq!(Some(partner), data["listing_source_partner"].as_bool());
         Ok(())
@@ -1244,7 +1354,12 @@ mod tests {
             },
         );
 
-        let data = template_data(&source, EmailLanguage::En, None, links(EmailLanguage::En));
+        let data = template_data(
+            &source,
+            EmailLanguage::En,
+            None,
+            links(&source, EmailLanguage::En),
+        );
 
         let mut flags = data["listings"]
             .as_array()
@@ -1257,30 +1372,101 @@ mod tests {
         Ok(())
     }
 
-    fn links(language: EmailLanguage) -> FrontendLinks<'static> {
-        FrontendLinks::new("https://stage.aura-historia.com", language)
+    #[test]
+    fn should_tag_every_web_app_link_with_exactly_the_utm_parameters_of_its_email_kind()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let slug_id = ProductListingSlugId::raw("antique-vase-a1b2c3")?;
+        for template_type in EmailTemplateType::ALL {
+            for language in EmailLanguage::ALL {
+                let links =
+                    FrontendLinks::new("https://stage.aura-historia.com", language, template_type);
+                let pages = [
+                    ("", links.home()),
+                    (
+                        "/products/antique-vase-a1b2c3",
+                        links.product_listing(&slug_id),
+                    ),
+                    ("/me/watchlist", links.watchlist()),
+                    ("/me/search-filters", links.search_filters()),
+                    ("/me/search-filter/sf_1", links.search_filter("sf_1")),
+                    ("/partners/applications", links.partner_applications()),
+                ];
+                for (path, link) in pages {
+                    let url = Url::parse(&link)?;
+
+                    assert_eq!(format!("/{}{path}", language.as_str()), url.path());
+                    assert_eq!(None, url.fragment(), "{link}");
+                    assert_eq!(
+                        [
+                            ("utm_source".to_owned(), "transactional".to_owned()),
+                            ("utm_medium".to_owned(), "email".to_owned()),
+                            (
+                                "utm_campaign".to_owned(),
+                                utm_campaign(template_type).to_owned()
+                            ),
+                        ],
+                        url.query_pairs()
+                            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+                            .collect::<Vec<_>>()
+                            .as_slice(),
+                        "{link}"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn should_give_every_email_kind_its_own_url_safe_utm_campaign() {
+        let campaigns = EmailTemplateType::ALL.map(utm_campaign);
+
+        assert_eq!(
+            EmailTemplateType::ALL.len(),
+            campaigns.iter().collect::<HashSet<_>>().len()
+        );
+        for campaign in campaigns {
+            assert!(
+                !campaign.is_empty()
+                    && campaign
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte == b'-'),
+                "{campaign:?} is not a lowercase, URL-safe campaign"
+            );
+        }
+    }
+
+    fn links(
+        source: &UserNotificationDeliverySource,
+        language: EmailLanguage,
+    ) -> FrontendLinks<'static> {
+        FrontendLinks::new(
+            "https://stage.aura-historia.com",
+            language,
+            user_template_type(source),
+        )
     }
 
     #[rstest]
     #[case(
         EmailLanguage::De,
-        "https://stage.aura-historia.com/de/partners/applications"
+        "https://stage.aura-historia.com/de/partners/applications?utm_source=transactional&utm_medium=email&utm_campaign=partnership-application-approval"
     )]
     #[case(
         EmailLanguage::En,
-        "https://stage.aura-historia.com/en/partners/applications"
+        "https://stage.aura-historia.com/en/partners/applications?utm_source=transactional&utm_medium=email&utm_campaign=partnership-application-approval"
     )]
     #[case(
         EmailLanguage::Fr,
-        "https://stage.aura-historia.com/fr/partners/applications"
+        "https://stage.aura-historia.com/fr/partners/applications?utm_source=transactional&utm_medium=email&utm_campaign=partnership-application-approval"
     )]
     #[case(
         EmailLanguage::Es,
-        "https://stage.aura-historia.com/es/partners/applications"
+        "https://stage.aura-historia.com/es/partners/applications?utm_source=transactional&utm_medium=email&utm_campaign=partnership-application-approval"
     )]
     #[case(
         EmailLanguage::It,
-        "https://stage.aura-historia.com/it/partners/applications"
+        "https://stage.aura-historia.com/it/partners/applications?utm_source=transactional&utm_medium=email&utm_campaign=partnership-application-approval"
     )]
     fn should_link_partnership_decisions_to_localized_partner_applications(
         #[case] language: EmailLanguage,
@@ -1298,7 +1484,7 @@ mod tests {
             decision: PartnershipApplicationDecision::Approved,
         };
 
-        let data = template_data(&source, language, None, links(language));
+        let data = template_data(&source, language, None, links(&source, language));
 
         assert_eq!(Some(expected), data["partner_dashboard_url"].as_str());
         Ok(())
@@ -1320,16 +1506,26 @@ mod tests {
             user_search_filter_name: "Art Nouveau".into(),
         };
 
-        let data = template_data(&source, EmailLanguage::De, None, links(EmailLanguage::De));
+        let data = template_data(
+            &source,
+            EmailLanguage::De,
+            None,
+            links(&source, EmailLanguage::De),
+        );
 
         assert_eq!(
             Some(
-                format!("https://stage.aura-historia.com/de/me/search-filter/{filter_id}").as_str()
+                format!(
+                    "https://stage.aura-historia.com/de/me/search-filter/{filter_id}?utm_source=transactional&utm_medium=email&utm_campaign=search-filter-match"
+                )
+                .as_str()
             ),
             data["search_filter_url"].as_str()
         );
         assert_eq!(
-            Some("https://stage.aura-historia.com/de/products/antique-vase-a1b2c3"),
+            Some(
+                "https://stage.aura-historia.com/de/products/antique-vase-a1b2c3?utm_source=transactional&utm_medium=email&utm_campaign=search-filter-match"
+            ),
             data["product_listing_url"].as_str()
         );
         Ok(())
