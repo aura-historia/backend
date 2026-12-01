@@ -1,0 +1,15 @@
+---
+subject: Saque más partido a sus alertas de búsqueda
+previewText: Más búsquedas guardadas, una comparación que también mira las fotos y filtros más precisos.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">PLANES</Text></Paragraph>
+<H1>Cuando una búsqueda <Em>no basta.</Em></H1>
+<Paragraph>Ya usa las alertas de búsqueda con el plan gratuito. Si colecciona en varios campos o quiere resultados más precisos, Pro y Ultimate van más allá:</Paragraph>
+<UnorderedList>
+  <ListItem>Más búsquedas guardadas y una lista de seguimiento más amplia.</ListItem>
+  <ListItem>Una comparación que mira las fotos además del texto, para que le lleguen menos resultados que casi encajan.</ListItem>
+  <ListItem>Filtros más precisos para sus alertas, como anticuarios o subastas concretos, o fechas de publicación y de subasta.</ListItem>
+</UnorderedList>
+<Button href="https://aura-historia.com/es?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-plans#pricing">Comparar planes</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">El plan gratuito sigue siendo gratuito, y puede cambiar o cancelar un plan de pago en cualquier momento desde su cuenta.</Text></Paragraph>

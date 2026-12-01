@@ -1,0 +1,11 @@
+---
+subject: Willkommen bei Aura Historia: Ihr Suchalarm läuft
+previewText: Was Ihnen die tägliche E-Mail bringt, und wie ein Klick sie besser macht.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">WILLKOMMEN</Text></Paragraph>
+<H1>Ihr Suchalarm <Em>beobachtet den Markt.</Em></H1>
+<Paragraph>Willkommen bei Aura Historia. Sie haben schon eine Suche gespeichert. Deshalb prüfen wir jeden Tag neue Angebote von Händlern, Auktionshäusern und Shops und schicken Ihnen eine E-Mail mit den neuen Treffern.</Paragraph>
+<Paragraph>Jeden Treffer können Sie mit „Gefällt mir“ oder „Gefällt mir nicht“ bewerten. Bewerten Sie ein paar: Jede Bewertung zeigt Ihrem Suchalarm, was Sie meinen, damit die nächste tägliche E-Mail mehr von dem bringt, was Sie suchen, und weniger vom Rest.</Paragraph>
+<Button href="https://aura-historia.com/de/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-with-alert">Gespeicherte Suchen öffnen</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Noch keine Treffer? Sie erscheinen in Ihrer gespeicherten Suche, sobald ein neues Angebot passt.</Text></Paragraph>

@@ -1,0 +1,15 @@
+---
+subject: Ottieni di più dai tuoi avvisi di ricerca
+previewText: Più ricerche salvate, un confronto che guarda anche le foto e filtri più precisi.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">PIANI</Text></Paragraph>
+<H1>Quando una ricerca <Em>non basta.</Em></H1>
+<Paragraph>Usi già gli avvisi di ricerca con il piano gratuito. Se collezioni in più ambiti o vuoi risultati più precisi, Pro e Ultimate vanno oltre:</Paragraph>
+<UnorderedList>
+  <ListItem>Più ricerche salvate e una lista di osservazione più lunga.</ListItem>
+  <ListItem>Un confronto che guarda le foto oltre al testo, così ti arrivano meno risultati quasi giusti.</ListItem>
+  <ListItem>Filtri più precisi per gli avvisi, per esempio antiquari o aste specifici, o date di pubblicazione e d’asta.</ListItem>
+</UnorderedList>
+<Button href="https://aura-historia.com/it?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-plans#pricing">Confronta i piani</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Il piano gratuito resta gratuito, e puoi modificare o annullare un piano a pagamento in qualsiasi momento dal tuo account.</Text></Paragraph>

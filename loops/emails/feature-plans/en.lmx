@@ -1,0 +1,15 @@
+---
+subject: Get more out of your search alerts
+previewText: More saved searches, matching that also looks at the photos, and finer filters.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">PLANS</Text></Paragraph>
+<H1>When one search <Em>isn’t enough.</Em></H1>
+<Paragraph>You already use search alerts on the free plan. If you collect across several fields or want sharper matches, Pro and Ultimate go further:</Paragraph>
+<UnorderedList>
+  <ListItem>More saved searches and a longer watchlist.</ListItem>
+  <ListItem>Matching that looks at the photos as well as the text, so fewer near misses reach you.</ListItem>
+  <ListItem>Finer alert filters, such as particular dealers or auctions, or listing and auction dates.</ListItem>
+</UnorderedList>
+<Button href="https://aura-historia.com/en?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-plans#pricing">Compare plans</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">The free plan stays free, and you can change or cancel a paid plan at any time from your account.</Text></Paragraph>

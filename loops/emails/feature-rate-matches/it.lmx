@@ -1,0 +1,11 @@
+---
+subject: Insegna al tuo avviso cosa intendi
+previewText: Un «mi piace» o «non mi piace» su un risultato migliora la tua prossima email quotidiana.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">VALUTA I RISULTATI</Text></Paragraph>
+<H1>Risultati migliori, <Em>un clic alla volta.</Em></H1>
+<Paragraph>Il tuo avviso legge ogni nuovo annuncio e decide se corrisponde alla tua ricerca. Migliora quando gli dici dove ha visto giusto e dove ha sbagliato.</Paragraph>
+<Paragraph>Apri la tua ricerca salvata e valuta qualche risultato con «mi piace» o «non mi piace». Ogni valutazione insegna al tuo avviso cosa intendi, così la prossima email quotidiana ti porta più oggetti che ti interessano e meno del resto.</Paragraph>
+<Button href="https://aura-historia.com/it/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-rate-matches">Valuta i risultati</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Ancora nessun risultato? Compariranno nella tua ricerca salvata appena un nuovo annuncio corrisponde.</Text></Paragraph>

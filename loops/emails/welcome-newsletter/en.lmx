@@ -1,0 +1,11 @@
+---
+subject: Welcome to Aura Historia
+previewText: The art and antiques market in a single search, and new finds by email with a free account.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">WELCOME</Text></Paragraph>
+<H1>The art and antiques market, <Em>in a single search.</Em></H1>
+<Paragraph>Thank you for subscribing. Aura Historia brings together the listings of dealers, auction houses and shops from many countries in one search, in your language.</Paragraph>
+<Paragraph>With a free account, you can save a search as an alert: we check new listings every day and email you the matches. You can also keep a watchlist and get an email when a price or availability changes.</Paragraph>
+<Button href="https://aura-historia.com/en/login?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-newsletter">Create a free account</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Or start with a search, no account needed: </Text><Link href="https://aura-historia.com/en/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-newsletter">search now</Link><Text textColor="#6B5E58">.</Text></Paragraph>

@@ -1,0 +1,11 @@
+---
+subject: Teach your alert what you mean
+previewText: One like or dislike on a match makes your next daily email better.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">RATE YOUR MATCHES</Text></Paragraph>
+<H1>Better matches, <Em>one click at a time.</Em></H1>
+<Paragraph>Your alert reads every new listing and decides whether it fits your search. It gets better when you tell it where it was right and where it was wrong.</Paragraph>
+<Paragraph>Open your saved search and give a few matches a like or a dislike. Every rating teaches your alert what you mean, so the next daily email brings more of the objects you care about and fewer of the rest.</Paragraph>
+<Button href="https://aura-historia.com/en/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-rate-matches">Rate your matches</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">No matches yet? They appear in your saved search as soon as a new listing fits.</Text></Paragraph>

@@ -5,7 +5,7 @@ import { ApplyRefused, apply } from '../src/apply.mjs';
 import { hasChanges, inspect } from '../src/inspect.mjs';
 import { loadManifest } from '../src/manifest.mjs';
 import { FakeLoops, NEWSLETTER_LIST_ID } from './fake-loops.mjs';
-import { LANGUAGES, SEARCH_ALERTS, WELCOME, writeFixture } from './fixture.mjs';
+import { LANGUAGES, REPO_LOOPS, SEARCH_ALERTS, WELCOME, writeFixture } from './fixture.mjs';
 
 const OPTIONS = { mailingListId: NEWSLETTER_LIST_ID };
 const PREVIEWS = ['team@example.com'];
@@ -39,6 +39,21 @@ function messageOf(loops, workflowName, subject) {
   );
   return loops.messages.get(node.emailMessageId);
 }
+
+describe('the repository content', () => {
+  test('should apply to an empty Loops team and leave a plan without differences', async () => {
+    const loops = new FakeLoops();
+    const desired = loadManifest(REPO_LOOPS);
+    await applyAll(loops, desired);
+    const after = await plan(loops, desired);
+    assert.deepEqual(after.plan.changes, []);
+    assert.deepEqual(after.plan.blockers, []);
+    assert.deepEqual(
+      [...loops.workflows.values()].map((workflow) => workflow.name),
+      desired.workflows.map((workflow) => workflow.name),
+    );
+  });
+});
 
 describe('apply on an empty Loops team', () => {
   test('should leave a plan without differences', async () => {

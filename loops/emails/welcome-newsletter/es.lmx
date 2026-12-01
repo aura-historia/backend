@@ -1,0 +1,11 @@
+---
+subject: Le damos la bienvenida a Aura Historia
+previewText: El mercado del arte y las antigüedades en una sola búsqueda, y novedades por correo con una cuenta gratuita.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">BIENVENIDA</Text></Paragraph>
+<H1>El mercado del arte y las antigüedades, <Em>en una sola búsqueda.</Em></H1>
+<Paragraph>Gracias por suscribirse. Aura Historia reúne los anuncios de anticuarios, casas de subastas y tiendas de muchos países en una sola búsqueda, en su idioma.</Paragraph>
+<Paragraph>Con una cuenta gratuita puede guardar una búsqueda como alerta: revisamos cada día los nuevos anuncios y le enviamos los resultados por correo. También puede llevar una lista de seguimiento y recibir un correo cuando cambian el precio o la disponibilidad.</Paragraph>
+<Button href="https://aura-historia.com/es/login?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-newsletter">Crear una cuenta gratuita</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">O empiece con una búsqueda, sin necesidad de cuenta: </Text><Link href="https://aura-historia.com/es/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-newsletter">buscar ahora</Link><Text textColor="#6B5E58">.</Text></Paragraph>

@@ -56,8 +56,12 @@ fallback.firstName: there
 - Variables are contact properties only, as `{contact.<property>}`: one the manifest declares
   or a Loops built-in such as `firstName`. There are no Loops events.
 - `fallback.<property>` sets the value Loops uses when a contact has none.
-- Links into the webapp carry `utm_source=loops`, `utm_medium=email`, `utm_campaign=<flow>`
-  (for example `onboarding`) and `utm_content=<email key>`.
+- Links into the webapp open the email's language (`https://aura-historia.com/<language>/…`)
+  and carry `utm_source=loops`, `utm_medium=email`, `utm_campaign=<flow>` (for example
+  `onboarding`) and `utm_content=<email key>`, before any `#fragment`. Write `&` in an
+  attribute as `&amp;`.
+- A body starts with the same `<Style>` line as every other email: it sets the Kit's colours
+  and the pill button, because Loops draws no header band or design-canvas frame of its own.
 - Footers can use only `{system.company_name}`, `{system.company_address}`,
   `{system.mailing_list_name}`, `{contact.email}` and must link to `{system.unsubscribe_link}`.
   Loops takes the company name and address from its domain settings.
@@ -85,7 +89,13 @@ graph are generated, so the language lanes stay identical:
   "emails": [
     {
       "key": "feature-search-alerts",
-      "audience": { "match": "all", "conditions": [{ "key": "searchAlertCount", "operator": "equals", "value": 0 }] }
+      "audience": {
+        "match": "all",
+        "conditions": [
+          { "key": "auraUserId", "operator": "notEmpty" },
+          { "key": "searchAlertCount", "operator": "equals", "value": 0 }
+        ]
+      }
     }
   ]
 }
@@ -96,15 +106,39 @@ Audience operators follow the property type: `equals`, `notEquals`, `contains`, 
 `notEmpty` for numbers; `isTrue`, `isFalse` for booleans; `after`, `before`, `dateEmpty`,
 `dateNotEmpty` for dates.
 
-To announce a **new feature**, add its email in every language and a new workflow with
-`"feature": true` on its own day. Contacts who joined earlier hear about it through a campaign.
+### Onboarding
+
+The onboarding workflows in the manifest follow the
+[lifecycle email epic](https://github.com/aura-historia/backend/issues/3212):
+
+- **Welcome**, 15 minutes after joining the list, which also gives the backend time to write the
+  properties. Its variants, in order: an account holder with a search alert, an account holder
+  without one (the fallback when the count is not known yet), and a newsletter-only subscriber,
+  who gets no reminder later.
+- **One workflow per feature**, each to account holders (`auraUserId` set) who do not use the
+  feature yet. CTAs open the search, where people type their own query, or the page of the
+  feature, never a prefilled search.
+
+### Adding an email for a new feature
+
+1. Draw it on the design canvas as `Loops · feature-<feature>` ([Design first](#design-first)).
+2. Write `emails/feature-<feature>/<language>.lmx` in every language, starting with the shared
+   `<Style>` line, with links as above and `utm_campaign=onboarding`.
+3. Add a workflow with `"feature": true`, a `day` at least two days from every other feature
+   email, and an audience that requires `auraUserId` and names the property showing the
+   contact does not use the feature yet. A feature without such a property needs a backend
+   change first ([layout](#layout)).
+4. After the release job's `apply`, review its previews in every language and start the new
+   workflow in the Loops UI. Contacts who joined earlier hear about the feature through a
+   campaign, not this workflow.
 
 ## Rules checked offline
 
 `npm --prefix loops test` runs in pull requests and before every push to Loops. It fails when
 an email is missing in a language, a variable or audience filter names an unknown property or a
-value outside its declared `values`, a footer lacks the required content, or two `feature`
-workflows are less than two days apart.
+value outside its declared `values`, a webapp link opens another language or lacks its UTM
+parameters, a footer lacks the required content, or two `feature` workflows are less than two
+days apart.
 
 ## Pushing to Loops
 

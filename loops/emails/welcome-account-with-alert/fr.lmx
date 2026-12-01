@@ -1,0 +1,11 @@
+---
+subject: Bienvenue sur Aura Historia : votre alerte est active
+previewText: Ce que vous apporte l’e-mail quotidien, et comment un clic l’améliore.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">BIENVENUE</Text></Paragraph>
+<H1>Votre alerte <Em>surveille le marché.</Em></H1>
+<Paragraph>Bienvenue sur Aura Historia. Vous avez déjà enregistré une recherche : chaque jour, nous vérifions les nouvelles annonces de marchands, de maisons de ventes et de boutiques, et vous envoyons un e-mail avec les nouveaux résultats.</Paragraph>
+<Paragraph>Chaque résultat peut être noté d’un « j’aime » ou d’un « je n’aime pas ». Notez-en quelques-uns : chaque note apprend à votre alerte ce que vous cherchez vraiment, pour que le prochain e-mail quotidien vous apporte davantage de ce qui vous intéresse et moins du reste.</Paragraph>
+<Button href="https://aura-historia.com/fr/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-with-alert">Ouvrir mes recherches enregistrées</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Pas encore de résultats ? Ils apparaissent dans votre recherche enregistrée dès qu’une nouvelle annonce correspond.</Text></Paragraph>

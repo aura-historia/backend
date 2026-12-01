@@ -36,6 +36,30 @@ describe('the repository manifest', () => {
       assert.ok(keys.includes(key), key);
     }
   });
+
+  test('should send feature emails only to account holders', () => {
+    const features = loadManifest(REPO_LOOPS).workflows.filter((workflow) => workflow.feature);
+    assert.ok(features.length > 0);
+    for (const email of features.flatMap((workflow) => workflow.emails)) {
+      assert.equal(email.audience?.match, 'all', email.key);
+      assert.ok(
+        email.audience.conditions.some((condition) => condition.key === 'auraUserId' && condition.operator === 'notEmpty'),
+        `${email.key} must require auraUserId: newsletter-only subscribers get the welcome and no reminder`,
+      );
+    }
+  });
+
+  test('should draw every email with the same Loops style', () => {
+    const styles = new Set();
+    for (const email of loadManifest(REPO_LOOPS).workflows.flatMap((workflow) => workflow.emails)) {
+      for (const [language, content] of Object.entries(email.content)) {
+        const style = content.lmx.split('\n')[0];
+        assert.match(style, /^<Style [^>]*\/>$/, `${email.key}/${language} starts with its <Style>`);
+        styles.add(style);
+      }
+    }
+    assert.equal(styles.size, 1);
+  });
 });
 
 describe('every email exists in every language', () => {

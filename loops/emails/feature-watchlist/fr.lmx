@@ -1,0 +1,11 @@
+---
+subject: Gardez un œil sur les pièces qui vous plaisent
+previewText: Ajoutez des objets à votre liste de suivi, et nous vous écrivons quand leur prix ou leur disponibilité change.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">LISTE DE SUIVI</Text></Paragraph>
+<H1>Vous avez trouvé quelque chose ? <Em>Gardez-le en vue.</Em></H1>
+<Paragraph>Vous hésitez encore ? Ajoutez l’objet à votre liste de suivi. Nous suivons l’annonce pour vous et vous écrivons quand son prix change ou quand elle n’est plus disponible.</Paragraph>
+<Paragraph>Vous pouvez ainsi attendre le bon moment, sans revenir vérifier chaque jour.</Paragraph>
+<Button href="https://aura-historia.com/fr/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-watchlist">Trouver un objet à suivre</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Tout ce que vous suivez se trouve dans votre </Text><Link href="https://aura-historia.com/fr/me/watchlist?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-watchlist">liste de suivi</Link><Text textColor="#6B5E58">.</Text></Paragraph>

@@ -27,5 +27,100 @@
     "name": "Aura Historia",
     "placement": "inside"
   },
-  "workflows": []
+  "workflows": [
+    {
+      "key": "welcome",
+      "name": "Welcome",
+      "day": 0,
+      "initialWait": { "amount": 15, "unit": "m" },
+      "emails": [
+        {
+          "key": "welcome-account-with-alert",
+          "audience": {
+            "match": "all",
+            "conditions": [
+              { "key": "auraUserId", "operator": "notEmpty" },
+              { "key": "searchAlertCount", "operator": "greaterThan", "value": 0 }
+            ]
+          }
+        },
+        { "key": "welcome-account-without-alert", "audience": { "match": "all", "conditions": [{ "key": "auraUserId", "operator": "notEmpty" }] } },
+        { "key": "welcome-newsletter" }
+      ]
+    },
+    {
+      "key": "feature-search-alerts",
+      "name": "Feature: search alerts",
+      "feature": true,
+      "day": 2,
+      "emails": [
+        {
+          "key": "feature-search-alerts",
+          "audience": {
+            "match": "all",
+            "conditions": [
+              { "key": "auraUserId", "operator": "notEmpty" },
+              { "key": "searchAlertCount", "operator": "equals", "value": 0 }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "feature-rate-matches",
+      "name": "Feature: rate your matches",
+      "feature": true,
+      "day": 4,
+      "emails": [
+        {
+          "key": "feature-rate-matches",
+          "audience": {
+            "match": "all",
+            "conditions": [
+              { "key": "auraUserId", "operator": "notEmpty" },
+              { "key": "searchAlertCount", "operator": "greaterThan", "value": 0 },
+              { "key": "ratedMatchCount", "operator": "equals", "value": 0 }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "feature-watchlist",
+      "name": "Feature: watchlist and price drops",
+      "feature": true,
+      "day": 7,
+      "emails": [
+        {
+          "key": "feature-watchlist",
+          "audience": {
+            "match": "all",
+            "conditions": [
+              { "key": "auraUserId", "operator": "notEmpty" },
+              { "key": "watchlistCount", "operator": "equals", "value": 0 }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "feature-plans",
+      "name": "Feature: plans",
+      "feature": true,
+      "day": 10,
+      "emails": [
+        {
+          "key": "feature-plans",
+          "audience": {
+            "match": "all",
+            "conditions": [
+              { "key": "auraUserId", "operator": "notEmpty" },
+              { "key": "tier", "operator": "equals", "value": "FREE" },
+              { "key": "searchAlertCount", "operator": "greaterThan", "value": 0 }
+            ]
+          }
+        }
+      ]
+    }
+  ]
 }

@@ -1,0 +1,11 @@
+---
+subject: Bienvenue sur Aura Historia : que recherchez-vous ?
+previewText: Enregistrez une recherche en alerte, et nous vérifions chaque jour les nouvelles annonces pour vous.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">BIENVENUE</Text></Paragraph>
+<H1>Que <Em>recherchez-vous ?</Em></H1>
+<Paragraph>Bienvenue sur Aura Historia. Nous réunissons les annonces de marchands, de maisons de ventes et de boutiques dans une seule recherche, par-delà les pays et les langues.</Paragraph>
+<Paragraph>Pour bien commencer : saisissez dans la recherche ce que vous cherchez, par exemple un fabricant, une époque ou un type d’objet, puis enregistrez la recherche en alerte. Dès lors, nous vérifions chaque jour les nouvelles annonces pour vous et vous envoyons les résultats par e-mail.</Paragraph>
+<Button href="https://aura-historia.com/fr/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-without-alert">Lancer une recherche</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">La recherche s’enregistre directement depuis la page de résultats.</Text></Paragraph>
