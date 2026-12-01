@@ -31,7 +31,7 @@ When you add or change an email or a footer:
 
 | Path | Contents |
 | --- | --- |
-| [`manifest.json`](manifest.json) | Languages, sender, contact properties, footer settings and workflows |
+| [`manifest.json`](manifest.json) | Languages, sender, contact properties, footer settings, segments and workflows |
 | `emails/<email>/<language>.lmx` | One email in one language: subject, preview text and LMX body |
 | `footers/<language>.lmx` | The footer of one language |
 | [`src/`](src) | The `validate`, `plan` and `apply` tool (Node, no dependencies) |
@@ -71,8 +71,12 @@ fallback.firstName: there
 Each manifest workflow becomes one Loops workflow in the `workflowGroup`, and its email nodes and
 graph are generated, so the language lanes stay identical:
 
-1. an **added to list** trigger on the newsletter list, once per contact;
-2. the optional `initialWait`, then a timer to the email's `day` (counted from that wait);
+1. an **added to list** trigger on the newsletter list, once per contact; or, with a `trigger`,
+   a **contact property** trigger every time that property changes from one value to another
+   (`{ "property": "engagement", "from": "ACTIVE", "to": "DORMANT" }`), which Loops only runs
+   for contacts on the workflow's newsletter list;
+2. the optional `initialWait`, then a timer to the email's `day` (counted from that wait, or from
+   the trigger);
 3. a **language branch** with one lane per language on `language`; the default language (`en`)
    is the last lane and takes every contact the others do not match, including contacts without
    a language;
@@ -104,7 +108,10 @@ graph are generated, so the language lanes stay identical:
 Audience operators follow the property type: `equals`, `notEquals`, `contains`, `notContains`,
 `empty`, `notEmpty` for strings; `equals`, `notEquals`, `greaterThan`, `lessThan`, `empty`,
 `notEmpty` for numbers; `isTrue`, `isFalse` for booleans; `after`, `before`, `dateEmpty`,
-`dateNotEmpty` for dates.
+`dateNotEmpty` for dates. A condition can also ask whether a contact was `sent`, `opened` or
+`clicked` an email of a manifest workflow, any language and variant:
+`{ "activity": "opened", "workflow": "reengagement-lapsed", "negate": true }`. A workflow
+audience may name a `segment` as well; Loops applies its conditions on top of the segment's.
 
 ### Onboarding
 
@@ -157,15 +164,59 @@ who does not meet a feature email's condition on its day gets nothing from that 
    workflow in the Loops UI. Contacts who joined earlier hear about the feature through a
    campaign, not this workflow.
 
+### Re-engagement
+
+Account holders who stop visiting get a reminder, and those who open none of these emails stop
+getting campaigns. The backend derives `engagement` from the last active day
+([lifecycle properties](../docs/marketing-consent.md#lifecycle-properties)): `DORMANT` after 30
+days without a visit, `LAPSED` after 60. Both workflows send at once and run again after every
+return, and their links carry `utm_campaign=reengagement`:
+
+```mermaid
+flowchart LR
+  dormant(["engagement ACTIVE → DORMANT"]) --> sunsetD{"in campaign audience?"}
+  sunsetD -- yes --> alerts{"searchAlertCount > 0?"}
+  alerts -- yes --> withAlerts["<b>reengagement-dormant-with-alerts</b><br/>your alerts kept looking, rate the matches"]
+  alerts -- "no, or not set" --> withoutAlerts["<b>reengagement-dormant-without-alerts</b><br/>save a search as an alert"]
+  lapsed(["engagement DORMANT → LAPSED"]) --> sunsetL{"in campaign audience?"}
+  sunsetL -- yes --> last["<b>reengagement-lapsed</b><br/>one last email"]
+```
+
+- The triggers need the stage before, so a contact whose first written stage is `DORMANT` or
+  `LAPSED`, such as one who consents after a long absence, gets neither email.
+- **Sunset** is the segment of contacts who are `LAPSED`, were sent the lapsed email and opened
+  neither workflow's email, ever. Its complement, **Campaign audience**, is the
+  `campaignSegment`: campaigns use it, and every re-engagement email filters by it, so a contact
+  who returns and lapses again without opening gets no second lapsed email. A contact leaves
+  sunset by visiting, which makes `engagement` `ACTIVE`. Consent and list membership do not
+  change: unsubscribing stays a Loops preference.
+- `plan` names every draft or scheduled campaign to the newsletter list that does not use the
+  campaign segment. Choose it as the campaign's segment in the Loops UI.
+
+## Segments
+
+`segments` are saved audiences in Loops, matched by name. `apply` creates a missing one after the
+workflows its conditions name exist, with their Loops IDs. Loops cannot exclude a segment, so a
+segment declared with `complementOf` matches exactly the contacts the other one does not: each
+condition negated, any of them matching. An `equals` condition is negated as `notEquals` or
+`empty`, so contacts without the property are in the complement. `campaignSegment` names the
+segment every campaign to the newsletter list uses.
+
+The Loops API can create a segment but cannot change or delete one. A segment whose filter differs
+from the manifest blocks `apply`: delete it in the Loops UI so `apply` recreates it (workflows that
+filter by it then need a pause to point at the new one), or set the filter the plan prints.
+
 ## Rules checked offline
 
 `npm --prefix loops test` runs in pull requests and before every push to Loops. It fails when
 an email is missing in a language, a variable or audience filter names an unknown property or a
 value outside its declared `values`, a webapp link opens another language or lacks its UTM
-parameters, a link is not absolute, a footer lacks the required content, or two `feature`
-workflows are less than two days apart. For the repository's own content, it also fails when an
-email does not start with the shared `<Style>` line or a feature email does not require
-`auraUserId`.
+parameters, a link is not absolute, a footer lacks the required content, two `feature`
+workflows are less than two days apart, a trigger names a value its property does not have, a
+condition or audience names an unknown workflow or segment, or a complement cannot be derived.
+For the repository's own content, it also fails when an email does not start with the shared
+`<Style>` line, a feature email does not require `auraUserId`, or a re-engagement email does not
+filter by the campaign segment.
 
 ## Pushing to Loops
 
@@ -179,7 +230,7 @@ environment's `LOOPS_API_KEY` secret, which can email real contacts, and its
   rendered HTML as a job artifact. Guardian and the HTML show the copy in Loops, so an email the
   plan changes shows its new content after `apply`.
 - **`apply`** creates missing contact properties, creates or updates and publishes the footers,
-  creates or updates the workflows and their email drafts, and sends a preview of every email it
+  creates missing workflows and segments, updates the workflows and their email drafts, and sends a preview of every email it
   wrote to `LOOPS_PREVIEW_RECIPIENTS`. It then plans again and fails unless Loops matches the
   repo.
 
@@ -198,6 +249,8 @@ The Loops API cannot start or pause a workflow, and cannot edit a running one. S
   allows, so review footer changes in the plan before applying.
 - `apply` never deletes workflows or discards queued contacts. A workflow removed from the
   manifest is reported; delete it in the UI.
+- Segments: a changed segment is deleted or edited in the UI ([segments](#segments)), and each
+  campaign chooses the campaign segment there.
 
 ### Edits made in Loops
 

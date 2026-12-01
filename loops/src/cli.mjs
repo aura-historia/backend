@@ -37,7 +37,7 @@ async function main(argv, env) {
   const emailCount = desired.workflows.reduce((count, workflow) => count + workflow.emails.length, 0);
   console.log(
     `manifest is valid: ${desired.properties.length} properties, ${desired.languages.length} languages, ` +
-      `${desired.workflows.length} workflows, ${emailCount} emails`,
+      `${desired.workflows.length} workflows, ${emailCount} emails, ${desired.segments.length} segments`,
   );
   if (command === 'validate') return 0;
 

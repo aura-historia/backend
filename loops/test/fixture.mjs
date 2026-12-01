@@ -59,6 +59,37 @@ export const RATE_MATCHES = {
   ],
 };
 
+/** A re-engagement workflow: started by a change of the engagement stage, sent outside the sunset segment. */
+export const DORMANT = {
+  key: 'reengagement-dormant',
+  name: 'Re-engagement: dormant',
+  trigger: { property: 'engagement', from: 'ACTIVE', to: 'DORMANT' },
+  day: 0,
+  emails: [
+    {
+      key: 'reengagement-dormant',
+      audience: { segment: 'campaign-audience', match: 'all', conditions: [{ key: 'auraUserId', operator: 'notEmpty' }] },
+    },
+  ],
+};
+
+export const SUNSET = {
+  key: 'sunset',
+  name: 'Sunset',
+  audience: {
+    match: 'all',
+    conditions: [
+      { key: 'engagement', operator: 'equals', value: 'LAPSED' },
+      { activity: 'opened', workflow: 'reengagement-dormant', negate: true },
+    ],
+  },
+};
+
+export const CAMPAIGN_AUDIENCE = { key: 'campaign-audience', name: 'Campaign audience', complementOf: 'sunset' };
+
+/** The re-engagement workflow with its segments, as `writeFixture` takes them. */
+export const REENGAGEMENT = { workflows: [DORMANT], segments: [SUNSET, CAMPAIGN_AUDIENCE], campaignSegment: 'campaign-audience' };
+
 /** A search link the way emails write it: in the email's language, with its UTM parameters. */
 export function webappLink(emailKey, language, page = 'search') {
   return `https://aura-historia.com/${language}/${page}?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=${emailKey}`;
@@ -78,12 +109,15 @@ export function emailFile(emailKey, language, { subject, body } = {}) {
   ].join('\n');
 }
 
-/** Writes a loops/ directory with the given workflows and an email file per email and language. */
-export function writeFixture({ workflows = [], skip = [], files = {} } = {}) {
+/**
+ * Writes a loops/ directory with the given workflows and segments, and an email file per email
+ * and language.
+ */
+export function writeFixture({ workflows = [], segments = [], campaignSegment, skip = [], files = {} } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'loops-fixture-'));
   cpSync(path.join(REPO_LOOPS, 'footers'), path.join(root, 'footers'), { recursive: true });
-  const manifest = JSON.parse(readFileSync(path.join(REPO_LOOPS, 'manifest.json'), 'utf8'));
-  writeFileSync(path.join(root, 'manifest.json'), JSON.stringify({ ...manifest, workflows }, null, 2));
+  const { segments: _segments, campaignSegment: _campaignSegment, ...manifest } = JSON.parse(readFileSync(path.join(REPO_LOOPS, 'manifest.json'), 'utf8'));
+  writeFileSync(path.join(root, 'manifest.json'), JSON.stringify({ ...manifest, workflows, segments, campaignSegment }, null, 2));
   for (const workflow of workflows) {
     for (const email of workflow.emails) {
       for (const language of LANGUAGES) {

@@ -1,7 +1,7 @@
 // Reads Loops and compares it with the manifest. The result is the plan: what apply would change,
 // what blocks apply, and which steps stay in the Loops UI. Inspecting never writes to Loops.
 
-import { compareGraphs, desiredGraph, liveWorkflowHash, readLiveGraph } from './graph.mjs';
+import { apiFilter, compareGraphs, desiredGraph, hasPendingRef, liveWorkflowHash, loopsRef, normalizeFilter, readLiveGraph } from './graph.mjs';
 import { listAll } from './loops-client.mjs';
 import { canonicalJson, contentHash, readRecord } from './record.mjs';
 
@@ -20,8 +20,17 @@ export async function inspect(loops, desired, { mailingListId, overwrite = new S
   const group = await inspectGroup(context);
   const footers = await inspectFooters(context, group);
   context.footerIds = Object.fromEntries(footers.filter((footer) => footer.live).map((footer) => [footer.language, footer.live.id]));
-  const workflows = await inspectWorkflows(context, group);
-  return { plan, properties, group, footers, workflows };
+  const found = await findWorkflows(context, group);
+  const liveSegments = new Map((await listAll(loops, '/v1/audience-segments')).map((segment) => [segment.name, segment]));
+  context.ref = loopsRef(
+    new Map([...found].map(([key, match]) => [key, match.live.id])),
+    new Map(desired.segments.filter((segment) => liveSegments.has(segment.name)).map((segment) => [segment.key, liveSegments.get(segment.name).id])),
+  );
+  const segments = inspectSegments(context, liveSegments);
+  const workflows = [];
+  for (const spec of desired.workflows) workflows.push(await inspectWorkflow(context, spec, found.get(spec.key)));
+  await checkCampaigns(context);
+  return { plan, properties, group, footers, segments, workflows };
 }
 
 async function checkMailingList({ loops, mailingListId, plan }) {
@@ -91,7 +100,8 @@ async function inspectFooters({ loops, desired, plan }, group) {
   return results;
 }
 
-async function inspectWorkflows(context, group) {
+/** Matches the manifest workflows to the live ones in the group, by recorded key or by name. */
+async function findWorkflows(context, group) {
   const { loops, desired, plan } = context;
   const liveByKey = new Map();
   if (group.live) {
@@ -105,23 +115,67 @@ async function inspectWorkflows(context, group) {
       liveByKey.set(key, { live, record });
     }
   }
-  const results = [];
+  const found = new Map();
   for (const spec of desired.workflows) {
-    const found = liveByKey.get(spec.key) ?? liveByKey.get(`name:${spec.name}`);
+    const match = liveByKey.get(spec.key) ?? liveByKey.get(`name:${spec.name}`);
     liveByKey.delete(spec.key);
     liveByKey.delete(`name:${spec.name}`);
-    results.push(await inspectWorkflow(context, spec, found));
+    if (match) found.set(spec.key, match);
   }
   for (const { live } of liveByKey.values()) {
     plan.notes.push(`workflow '${live.name}' (${live.url}) is not in the manifest; apply leaves it alone, delete it in the Loops UI if it is obsolete`);
   }
-  return results;
+  return found;
+}
+
+/**
+ * Segments are matched by name, which Loops keeps unique. The API can create a segment but not
+ * change or delete one, so a segment whose filter differs from the manifest blocks apply.
+ */
+function inspectSegments({ desired, plan, ref }, liveSegments) {
+  return desired.segments.map((spec) => {
+    const filter = apiFilter(spec.audience, ref);
+    const live = liveSegments.get(spec.name) ?? null;
+    const segment = { spec, filter, live };
+    if (!live) {
+      segment.status = 'create';
+      plan.changes.push(`create segment '${spec.name}'`);
+    } else if (hasPendingRef(filter)) {
+      segment.status = 'unchecked';
+      plan.notes.push(`segment '${spec.name}' names workflows apply has yet to create; plan again after apply to check its filter`);
+    } else if (canonicalJson(normalizeFilter(live.filter)) === canonicalJson(normalizeFilter(filter))) {
+      segment.status = 'in-sync';
+    } else {
+      segment.status = 'differs';
+      plan.blockers.push(
+        `segment '${spec.name}' differs from the manifest, and the Loops API cannot change a segment. ` +
+          `Delete it in the Loops UI so apply recreates it, or set its filter there to ${canonicalJson(filter)}`,
+      );
+    }
+    return segment;
+  });
+}
+
+/** Campaigns are written in the Loops UI; the plan names the ones that would reach contacts the segment leaves out. */
+async function checkCampaigns({ loops, desired, mailingListId, plan, ref }) {
+  if (!desired.campaignSegment) return;
+  const segment = desired.segments.find((candidate) => candidate.key === desired.campaignSegment);
+  const segmentId = ref('segment', segment.key);
+  for (const campaign of await listAll(loops, '/v1/campaigns')) {
+    const pending = campaign.status === 'Draft' || campaign.status === 'Scheduled';
+    if (pending && campaign.mailingListId === mailingListId && campaign.audienceSegmentId !== segmentId) {
+      plan.notes.push(
+        `campaign '${campaign.name}' (${campaign.url}) sends to the newsletter list without the segment '${segment.name}': ` +
+          'choose that segment as its audience in the Loops UI',
+      );
+    }
+  }
 }
 
 async function inspectWorkflow(context, spec, found) {
-  const { loops, desired, mailingListId, plan } = context;
+  const { loops, desired, mailingListId, plan, ref } = context;
   const target = `workflow:${spec.key}`;
-  const tree = desiredGraph(spec, { languages: desired.languages, defaultLanguage: desired.defaultLanguage });
+  const tree = desiredGraph(spec, { languages: desired.languages, defaultLanguage: desired.defaultLanguage, ref });
   const workflow = { spec, target, tree, live: null, record: null, graph: 'create', updates: [], emails: [], rename: false };
 
   if (!found) {

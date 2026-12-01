@@ -1,0 +1,15 @@
+---
+subject: Vous cherchez toujours ?
+previewText: Enregistrez une recherche en alerte, et les nouveaux résultats arrivent une fois par jour.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">ALERTES RECHERCHE</Text></Paragraph>
+<H1>Toujours en quête ? <Em>Nous veillons pour vous.</Em></H1>
+<Paragraph>De nouvelles annonces de marchands, de maisons de ventes et de boutiques paraissent chaque jour, et les belles pièces partent vite. Enregistrez une recherche en alerte, et nous vérifions chaque nouvelle annonce pour vous.</Paragraph>
+<OrderedList>
+  <ListItem>Recherchez ce que vous collectionnez, de façon large ou précise.</ListItem>
+  <ListItem>Enregistrez la recherche avec les alertes e-mail activées.</ListItem>
+  <ListItem>Recevez un e-mail par jour avec les nouveaux résultats.</ListItem>
+</OrderedList>
+<Button href="https://aura-historia.com/fr/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">Lancer une recherche</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Vous pouvez modifier ou mettre en pause une alerte à tout moment dans vos </Text><Link href="https://aura-historia.com/fr/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">recherches enregistrées</Link><Text textColor="#6B5E58">.</Text></Paragraph>

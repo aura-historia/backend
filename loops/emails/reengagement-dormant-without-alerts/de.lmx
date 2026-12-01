@@ -1,0 +1,15 @@
+---
+subject: Suchen Sie noch etwas?
+previewText: Speichern Sie eine Suche als Suchalarm, und neue Treffer kommen einmal täglich per E-Mail.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">SUCHALARM</Text></Paragraph>
+<H1>Noch auf der Suche? <Em>Wir halten Ausschau.</Em></H1>
+<Paragraph>Jeden Tag kommen neue Angebote von Händlern, Auktionshäusern und Shops hinzu, und gute Stücke sind oft schnell vergeben. Speichern Sie eine Suche als Suchalarm, und wir prüfen jedes neue Angebot für Sie.</Paragraph>
+<OrderedList>
+  <ListItem>Suchen Sie nach dem, was Sie sammeln, so breit oder so genau, wie Sie möchten.</ListItem>
+  <ListItem>Speichern Sie die Suche mit aktivierten E-Mail-Benachrichtigungen.</ListItem>
+  <ListItem>Erhalten Sie einmal täglich eine E-Mail mit den neuen Treffern.</ListItem>
+</OrderedList>
+<Button href="https://aura-historia.com/de/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">Suche starten</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Sie können einen Suchalarm jederzeit in Ihren </Text><Link href="https://aura-historia.com/de/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">gespeicherten Suchen</Link><Text textColor="#6B5E58"> bearbeiten oder pausieren.</Text></Paragraph>

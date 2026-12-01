@@ -15,6 +15,8 @@ export class FakeLoops {
     this.footers = new Map();
     this.workflows = new Map();
     this.messages = new Map();
+    this.segments = new Map();
+    this.campaigns = new Map();
     this.previews = [];
     this.writes = [];
   }
@@ -83,6 +85,25 @@ export class FakeLoops {
     workflow.workflowRevisionId = this.revision();
   }
 
+  addCampaign(fields) {
+    const id = this.id('campaign');
+    const campaign = {
+      id,
+      url: `https://app.loops.so/campaigns/${id}`,
+      status: 'Draft',
+      mailingListId: NEWSLETTER_LIST_ID,
+      audienceSegmentId: null,
+      audienceFilter: null,
+      ...fields,
+    };
+    this.campaigns.set(id, campaign);
+    return campaign;
+  }
+
+  segmentByName(name) {
+    return [...this.segments.values()].find((segment) => segment.name === name);
+  }
+
   workflowByName(name) {
     return [...this.workflows.values()].find((workflow) => workflow.name === name);
   }
@@ -101,6 +122,8 @@ export class FakeLoops {
     switch (node.typeName) {
       case 'AddToListTrigger':
         return { ...base, mailingListId: workflow.mailingListId, reEligible: node.reEligible };
+      case 'ContactPropertyTrigger':
+        return { ...base, contactPropertyQuery: node.contactPropertyQuery ?? null, reEligible: node.reEligible ?? false };
       case 'TimerAction':
         return { ...base, amount: node.amount, unit: node.unit };
       case 'SendEmailAction':
@@ -210,6 +233,22 @@ const ROUTES = [
     if (this.properties.some((property) => property.key === body.name)) throw new FakeError(400, 'property exists');
     this.properties.push({ key: body.name, label: body.name, type: body.type });
     return { success: true };
+  }],
+  ['GET', /^\/v1\/audience-segments$/, function () {
+    return page([...this.segments.values()]);
+  }],
+  ['POST', /^\/v1\/audience-segments$/, function ({ body }) {
+    if (this.segmentByName(body.name)) throw new FakeError(400, 'a segment with this name exists');
+    for (const condition of body.filter.conditions) {
+      if (condition.type === 'activity' && !this.workflows.has(condition.id)) throw new FakeError(404, 'workflow not found');
+    }
+    const now = new Date(0).toISOString();
+    const segment = { id: this.id('segment'), name: body.name, description: body.description ?? null, createdAt: now, updatedAt: now, filter: body.filter };
+    this.segments.set(segment.id, segment);
+    return segment;
+  }],
+  ['GET', /^\/v1\/campaigns$/, function () {
+    return page([...this.campaigns.values()]);
   }],
   ['GET', /^\/v1\/workflow-groups$/, function () {
     return page([...this.groups.values()]);
@@ -339,6 +378,10 @@ const ROUTES = [
     const workflow = this.workflowFor(id, body);
     const node = workflow.nodes.get(nodeId);
     const { typeName, ...fields } = body.payload;
+    if (fields.audienceSegmentId && !this.segments.has(fields.audienceSegmentId)) throw new FakeError(404, 'audience segment not found');
+    for (const condition of fields.audienceFilter?.conditions ?? []) {
+      if (condition.type === 'activity' && !this.workflows.has(condition.id)) throw new FakeError(404, 'workflow not found');
+    }
     if (typeName) {
       if (!node.typeName.endsWith('Trigger')) throw new FakeError(400, 'only triggers change type');
       node.typeName = typeName;

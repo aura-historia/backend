@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { compareGraphs, desiredGraph, flatten, normalizeFilter } from '../src/graph.mjs';
+import { compareGraphs, desiredGraph, flatten, loopsRef, normalizeFilter, resolvePending } from '../src/graph.mjs';
 import { describeWithRecord, readRecord } from '../src/record.mjs';
 
 const LANGUAGES = { languages: ['de', 'en', 'fr'], defaultLanguage: 'en' };
@@ -22,6 +22,37 @@ function liveCopy(tree) {
 }
 
 describe('the desired graph', () => {
+  const dormant = {
+    trigger: { type: 'propertyChanged', property: 'engagement', from: 'ACTIVE', to: 'DORMANT' },
+    day: 0,
+    initialWait: null,
+    emails: [{ key: 'a', audience: { segment: 'campaign-audience', match: 'all', conditions: [] } }],
+  };
+
+  test('should start every time a property changes from one value to the other', () => {
+    const tree = desiredGraph(dormant, LANGUAGES);
+    assert.deepEqual([tree.type, tree.config], [
+      'ContactPropertyTrigger',
+      {
+        contactPropertyQuery: { key: 'engagement', was: { operator: 'equal', value: 'ACTIVE' }, is: { operator: 'equal', value: 'DORMANT' } },
+        reEligible: true,
+      },
+    ]);
+  });
+
+  test('should name a segment by a pending reference until it exists, then by its Loops ID', () => {
+    const audienceOf = (tree) => tree.children[0].children[0].children[0].config;
+    assert.deepEqual(audienceOf(desiredGraph(dormant, LANGUAGES)), {
+      audienceFilter: null,
+      appliesDownstream: false,
+      audienceSegmentId: 'pending:segment:campaign-audience',
+    });
+    const ref = loopsRef(new Map(), new Map([['campaign-audience', 'segment-1']]));
+    assert.equal(audienceOf(desiredGraph(dormant, { ...LANGUAGES, ref })).audienceSegmentId, 'segment-1');
+    assert.equal(resolvePending(audienceOf(desiredGraph(dormant, LANGUAGES)), ref).audienceSegmentId, 'segment-1');
+    assert.throws(() => resolvePending('pending:workflow:gone', ref), /the workflow 'gone' does not exist in Loops yet/);
+  });
+
   test('should put a branch with one filter per variant into each lane of a multi-email workflow', () => {
     const tree = desiredGraph({ day: 0, initialWait: { amount: 15, unit: 'm' }, emails: [{ key: 'a', audience: audience(0) }, { key: 'b', audience: null }] }, LANGUAGES);
     assert.deepEqual(

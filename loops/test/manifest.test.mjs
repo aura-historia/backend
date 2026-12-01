@@ -5,7 +5,19 @@ import { describe, test } from 'node:test';
 
 import { parseEmailFile } from '../src/content.mjs';
 import { ManifestError, loadManifest } from '../src/manifest.mjs';
-import { RATE_MATCHES, REPO_LOOPS, SEARCH_ALERTS, WELCOME, emailFile, webappLink, writeFixture } from './fixture.mjs';
+import {
+  CAMPAIGN_AUDIENCE,
+  DORMANT,
+  RATE_MATCHES,
+  REENGAGEMENT,
+  REPO_LOOPS,
+  SEARCH_ALERTS,
+  SUNSET,
+  WELCOME,
+  emailFile,
+  webappLink,
+  writeFixture,
+} from './fixture.mjs';
 
 function problemsOf(root) {
   try {
@@ -46,6 +58,23 @@ describe('the repository manifest', () => {
         email.audience.conditions.some((condition) => condition.key === 'auraUserId' && condition.operator === 'notEmpty'),
         `${email.key} must require auraUserId: newsletter-only subscribers get the welcome and no reminder`,
       );
+    }
+  });
+
+  test('should leave sunset contacts out of every re-engagement email and of campaigns', () => {
+    const desired = loadManifest(REPO_LOOPS);
+    const campaignSegment = desired.segments.find((segment) => segment.key === desired.campaignSegment);
+    assert.equal(campaignSegment.complementOf, 'sunset');
+    const reengagement = desired.workflows.filter((workflow) => workflow.trigger.type === 'propertyChanged');
+    assert.deepEqual(
+      reengagement.map((workflow) => [workflow.key, workflow.trigger.from, workflow.trigger.to]),
+      [
+        ['reengagement-dormant', 'ACTIVE', 'DORMANT'],
+        ['reengagement-lapsed', 'DORMANT', 'LAPSED'],
+      ],
+    );
+    for (const email of reengagement.flatMap((workflow) => workflow.emails)) {
+      assert.equal(email.audience?.segment, desired.campaignSegment, `${email.key} must leave sunset contacts out`);
     }
   });
 
@@ -269,6 +298,60 @@ describe('workflow rules', () => {
   test('should report a sender address with a domain', () => {
     const root = withManifest(writeFixture(), (manifest) => ({ ...manifest, sender: { ...manifest.sender, fromEmail: 'news@example.com' } }));
     assert.deepEqual(problemsOf(root), ['sender.fromEmail is the local part only; Loops adds the sending domain']);
+  });
+});
+
+describe('segments', () => {
+  test('should derive a complement that matches any negated condition, also contacts without the property', () => {
+    const desired = loadManifest(writeFixture(REENGAGEMENT));
+    assert.deepEqual(desired.segments.find((segment) => segment.key === 'campaign-audience').audience, {
+      segment: null,
+      match: 'any',
+      conditions: [
+        { key: 'engagement', operator: 'notEquals', value: 'LAPSED' },
+        { key: 'engagement', operator: 'empty' },
+        { activity: 'opened', workflow: 'reengagement-dormant', negate: false },
+      ],
+    });
+  });
+
+  test('should report a complement it cannot derive', () => {
+    const anyMatch = { ...SUNSET, audience: { ...SUNSET.audience, match: 'any' } };
+    const greater = { ...SUNSET, audience: { match: 'all', conditions: [{ key: 'searchAlertCount', operator: 'greaterThan', value: 0 }] } };
+    assert.deepEqual(
+      [anyMatch, greater].map((sunset) => problemsOf(writeFixture({ ...REENGAGEMENT, segments: [sunset, CAMPAIGN_AUDIENCE] }))),
+      [
+        ["segment 'campaign-audience': complementOf needs a segment that matches all its conditions"],
+        ["segment 'campaign-audience': cannot negate 'searchAlertCount' greaterThan; use equals, empty or notEmpty"],
+      ],
+    );
+  });
+
+  test('should report a reference to an unknown workflow or segment', () => {
+    const sunset = { ...SUNSET, audience: { match: 'all', conditions: [{ activity: 'opened', workflow: 'reengagement-gone' }] } };
+    const dormant = { ...DORMANT, emails: [{ ...DORMANT.emails[0], audience: { segment: 'everyone' } }] };
+    const root = writeFixture({ workflows: [dormant], segments: [sunset, CAMPAIGN_AUDIENCE], campaignSegment: 'nobody' });
+    assert.deepEqual(problemsOf(root), [
+      "workflow 'reengagement-dormant': email 'reengagement-dormant': audience.segment 'everyone' is not a declared segment",
+      "segment 'sunset': activity workflow 'reengagement-gone' is not a manifest workflow",
+      "campaignSegment 'nobody' is not a declared segment",
+    ]);
+  });
+});
+
+describe('workflow triggers', () => {
+  test('should report a stage change between values the property does not have', () => {
+    const dormant = { ...DORMANT, trigger: { property: 'engagement', from: 'ACTIVE', to: 'ASLEEP' } };
+    assert.deepEqual(problemsOf(writeFixture({ ...REENGAGEMENT, workflows: [dormant] })), [
+      "workflow 'reengagement-dormant': trigger.to must be a value of 'engagement' (ACTIVE, DORMANT, LAPSED)",
+    ]);
+  });
+
+  test('should report a feature email with another trigger than joining the list', () => {
+    const feature = { ...SEARCH_ALERTS, trigger: DORMANT.trigger };
+    assert.deepEqual(problemsOf(writeFixture({ workflows: [feature] })), [
+      "workflow 'feature-search-alerts': a feature email counts its day from joining the list, so it cannot have another trigger",
+    ]);
   });
 });
 

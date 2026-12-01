@@ -5,7 +5,7 @@ import { ApplyRefused, apply } from '../src/apply.mjs';
 import { hasChanges, inspect } from '../src/inspect.mjs';
 import { loadManifest } from '../src/manifest.mjs';
 import { FakeLoops, NEWSLETTER_LIST_ID } from './fake-loops.mjs';
-import { LANGUAGES, REPO_LOOPS, SEARCH_ALERTS, WELCOME, writeFixture } from './fixture.mjs';
+import { LANGUAGES, REENGAGEMENT, REPO_LOOPS, SEARCH_ALERTS, WELCOME, writeFixture } from './fixture.mjs';
 
 const OPTIONS = { mailingListId: NEWSLETTER_LIST_ID };
 const PREVIEWS = ['team@example.com'];
@@ -326,5 +326,64 @@ describe('more edits made in the Loops UI', () => {
     assert.deepEqual(state.plan.blockers, []);
     await apply(loops, desired, state, OPTIONS);
     assert.deepEqual((await plan(loops, desired)).plan.changes, []);
+  });
+});
+
+describe('re-engagement workflows and segments', () => {
+  async function appliedReengagement() {
+    const loops = new FakeLoops();
+    const desired = loadManifest(writeFixture(REENGAGEMENT));
+    await applyAll(loops, desired);
+    return { loops, desired, workflow: loops.workflowByName('Re-engagement: dormant') };
+  }
+
+  test('should create the segments with the Loops ID of the workflow they name, and filter every lane by the campaign segment', async () => {
+    const { loops, desired, workflow } = await appliedReengagement();
+    const sunset = loops.segmentByName('Sunset');
+    const campaignAudience = loops.segmentByName('Campaign audience');
+    assert.deepEqual(sunset.filter.conditions[1], { type: 'activity', action: 'opened', negate: true, target: 'workflow', id: workflow.id });
+    assert.deepEqual(
+      campaignAudience.filter.conditions.map((condition) => condition.operator ?? `${condition.action} ${condition.negate}`),
+      ['notEquals', 'empty', 'opened false'],
+    );
+    const trigger = workflow.nodes.get(workflow.rootNodeId);
+    assert.deepEqual([trigger.typeName, trigger.reEligible], ['ContactPropertyTrigger', true]);
+    const audiences = [...workflow.nodes.values()].filter((node) => node.typeName === 'AudienceFilter' && node.audienceSegmentId);
+    assert.equal(audiences.length, LANGUAGES.length);
+    assert.ok(audiences.every((node) => node.audienceSegmentId === campaignAudience.id));
+    assert.deepEqual((await plan(loops, desired)).plan.changes, []);
+  });
+
+  test('should block on a segment changed in Loops, which the API cannot change back', async () => {
+    const { loops, desired } = await appliedReengagement();
+    loops.segmentByName('Sunset').filter.conditions.pop();
+    const state = await plan(loops, desired);
+    assert.equal(state.plan.blockers.length, 1);
+    assert.match(state.plan.blockers[0], /^segment 'Sunset' differs from the manifest, and the Loops API cannot change a segment\. Delete it in the Loops UI/);
+    await assert.rejects(apply(loops, desired, state, OPTIONS), ApplyRefused);
+  });
+
+  test('should name the pending campaigns to the newsletter list that do not use the campaign segment', async () => {
+    const { loops, desired } = await appliedReengagement();
+    const segmentId = loops.segmentByName('Campaign audience').id;
+    const missing = loops.addCampaign({ name: 'December news' });
+    loops.addCampaign({ name: 'With the segment', status: 'Scheduled', audienceSegmentId: segmentId });
+    loops.addCampaign({ name: 'Already sent', status: 'Sent' });
+    loops.addCampaign({ name: 'Other list', mailingListId: 'list-other' });
+    const { notes } = (await plan(loops, desired)).plan;
+    assert.deepEqual(
+      notes.filter((note) => note.startsWith('campaign')),
+      [`campaign 'December news' (${missing.url}) sends to the newsletter list without the segment 'Campaign audience': choose that segment as its audience in the Loops UI`],
+    );
+  });
+
+  test('should rebuild a workflow whose trigger changed', async () => {
+    const { loops, desired } = await appliedReengagement();
+    const changed = structuredClone(desired);
+    changed.workflows[0].trigger = { type: 'addedToList' };
+    const state = await plan(loops, changed);
+    assert.match(state.plan.changes[0], /^rebuild workflow 'Re-engagement: dormant' \(trigger: expected AddToListTrigger/);
+    await apply(loops, changed, state, OPTIONS);
+    assert.deepEqual((await plan(loops, changed)).plan.changes, []);
   });
 });

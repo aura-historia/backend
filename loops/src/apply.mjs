@@ -2,8 +2,8 @@
 // records the revisions it wrote and sends previews. Apply refuses to start while the plan has a
 // blocker, so a running workflow or an edit made in the Loops UI is never overwritten.
 
-import { flatten, liveWorkflowHash, readLiveGraph } from './graph.mjs';
-import { describeWithRecord } from './record.mjs';
+import { flatten, liveWorkflowHash, loopsRef, readLiveGraph, resolvePending } from './graph.mjs';
+import { MANAGED_NOTICE, describeWithRecord } from './record.mjs';
 
 export class ApplyRefused extends Error {
   constructor(blockers) {
@@ -26,9 +26,12 @@ export async function apply(loops, desired, state, { mailingListId, previewRecip
   const footerIds = await applyFooters(loops, state, group, log);
 
   const lives = await createMissingWorkflows(loops, state.workflows, { mailingListId, groupId: group.id, log });
+  const workflowIds = new Map([...lives].map(([key, live]) => [key, live.id]));
+  const segmentIds = await createMissingSegments(loops, state.segments, loopsRef(workflowIds, new Map()), log);
+  const ref = loopsRef(workflowIds, segmentIds);
   const written = [];
   for (const workflow of state.workflows) {
-    await applyWorkflow({ loops, mailingListId, footerIds, written, log }, workflow, lives.get(workflow.spec.key));
+    await applyWorkflow({ loops, mailingListId, footerIds, ref, written, log }, workflow, lives.get(workflow.spec.key));
   }
 
   const previews = await sendPreviews(loops, desired, written, previewRecipients, log);
@@ -107,6 +110,25 @@ async function createMissingWorkflows(loops, workflows, { mailingListId, groupId
   return lives;
 }
 
+/** Creates the segments Loops lacks, once the workflows their filters name exist; returns every segment ID by key. */
+async function createMissingSegments(loops, segments, ref, log) {
+  const ids = new Map();
+  for (const segment of segments) {
+    let live = segment.live;
+    if (!live) {
+      log(`creating segment '${segment.spec.name}'`);
+      const description = [segment.spec.description, MANAGED_NOTICE].filter(Boolean).join('\n\n');
+      live = await loops.post('/v1/audience-segments', {
+        name: segment.spec.name,
+        description,
+        filter: resolvePending(segment.filter, ref),
+      });
+    }
+    ids.set(segment.spec.key, live.id);
+  }
+  return ids;
+}
+
 async function applyWorkflow(context, workflow, live) {
   const { loops, log } = context;
   const writesEmails = workflow.emails.some((email) => email.status !== 'in-sync');
@@ -154,8 +176,8 @@ async function thenRecord(work, record, log) {
 }
 
 /** Brings the graph in line and returns the email message ID of each new email node. */
-async function applyGraph({ mailingListId, log }, workflow, editor) {
-  const { tree } = workflow;
+async function applyGraph({ mailingListId, ref, log }, workflow, editor) {
+  const tree = resolvePending(workflow.tree, ref);
   if (workflow.graph === 'create' || workflow.graph === 'rebuild') {
     log(`building the graph of workflow '${workflow.spec.name}'`);
     const built = await editor.rebuild(tree, mailingListId);
@@ -169,7 +191,7 @@ async function applyGraph({ mailingListId, log }, workflow, editor) {
   if (workflow.graph === 'update') {
     log(`updating the graph of workflow '${workflow.spec.name}'`);
     if (workflow.listDiffers) await editor.setMailingList(mailingListId);
-    for (const update of workflow.updates) await editor.configure(update.nodeId, update.type, update.config);
+    for (const update of workflow.updates) await editor.configure(update.nodeId, update.type, resolvePending(update.config, ref));
   }
   if (workflow.rename) await editor.updateProperties({ name: workflow.spec.name });
   return new Map();
@@ -331,10 +353,12 @@ function nodePayload(type, config) {
   switch (type) {
     case 'AddToListTrigger':
       return { typeName: 'AddToListTrigger', reEligible: config.reEligible };
+    case 'ContactPropertyTrigger':
+      return { typeName: 'ContactPropertyTrigger', contactPropertyQuery: config.contactPropertyQuery, reEligible: config.reEligible };
     case 'TimerAction':
       return { amount: config.amount, unit: config.unit };
     case 'AudienceFilter':
-      return { audienceSegmentId: null, audienceFilter: config.audienceFilter, appliesDownstream: config.appliesDownstream };
+      return { audienceSegmentId: config.audienceSegmentId, audienceFilter: config.audienceFilter, appliesDownstream: config.appliesDownstream };
     default:
       return null;
   }
