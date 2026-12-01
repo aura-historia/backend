@@ -11,9 +11,9 @@ use user_service::ports::{
     MarketingEmailSubscriptionState as State,
 };
 
+use crate::bounded_response::{self, BoundedReadError};
 use crate::config::LoopsNewsletterConfig;
 
-const MAX_RESPONSE_BYTES: usize = 16 * 1024;
 const SOURCE: &str = "aura-historia-newsletter-api";
 
 #[derive(Deserialize)]
@@ -306,22 +306,14 @@ async fn read_bad_request(response: reqwest::Response) -> Error {
     }
 }
 
-async fn read_bounded(mut response: reqwest::Response) -> Result<Vec<u8>, Error> {
+async fn read_bounded(response: reqwest::Response) -> Result<Vec<u8>, Error> {
     let status = Some(response.status().as_u16());
-    if response
-        .content_length()
-        .is_some_and(|size| size > MAX_RESPONSE_BYTES as u64)
-    {
-        return Err(Error::Protocol { status });
-    }
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| Error::ReadUnavailable)? {
-        if chunk.len() > MAX_RESPONSE_BYTES - body.len() {
-            return Err(Error::Protocol { status });
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
+    bounded_response::read_bounded(response)
+        .await
+        .map_err(|error| match error {
+            BoundedReadError::TooLarge => Error::Protocol { status },
+            BoundedReadError::Interrupted => Error::ReadUnavailable,
+        })
 }
 
 fn readback_error(error: Error) -> Error {
@@ -464,6 +456,7 @@ fn prewrite_protocol(error: Error) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bounded_response::MAX_RESPONSE_BYTES;
     use localization::Language;
     use money::Currency;
     use serde_json::json;

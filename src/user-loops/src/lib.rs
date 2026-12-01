@@ -1,3 +1,4 @@
+mod bounded_response;
 mod config;
 mod marketing_email_consent_writer;
 mod newsletter_webhook_verifier;
