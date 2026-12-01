@@ -1,6 +1,6 @@
 ---
 subject: Vos alertes ont continué à chercher
-previewText: De nouveaux résultats sont arrivés pendant votre absence. Notez-les pour affiner vos alertes.
+previewText: Pendant votre absence, vos alertes ont vérifié chaque nouvelle annonce. Notez les résultats pour les affiner.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">VOS ALERTES RECHERCHE</Text></Paragraph>

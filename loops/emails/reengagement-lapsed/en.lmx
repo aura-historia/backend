@@ -1,11 +1,11 @@
 ---
 subject: Everything is just as you left it
-previewText: Your account, saved searches and watchlist are waiting. This is our last reminder.
+previewText: Your account, saved searches and watchlist are waiting, whenever you want to come back.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">AURA HISTORIA</Text></Paragraph>
 <H1>Everything is <Em>just as you left it.</Em></H1>
-<Paragraph>It has been a while since your last visit, so we will stop sending you reminders after this one.</Paragraph>
+<Paragraph>It has been a while since your last visit, so this is the last reminder we send you until you come back.</Paragraph>
 <Paragraph>Your account, your saved searches and your watchlist stay as they are. New listings from dealers, auction houses and shops arrive every day, whenever you want to look again.</Paragraph>
 <Button href="https://aura-historia.com/en/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">Search Aura Historia</Button>
 <Paragraph fontSize="14"><Text textColor="#6B5E58">Saved searches with email alerts keep running. You can edit or pause them at any time in your </Text><Link href="https://aura-historia.com/en/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">saved searches</Link><Text textColor="#6B5E58">.</Text></Paragraph>

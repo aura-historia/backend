@@ -370,11 +370,25 @@ describe('re-engagement workflows and segments', () => {
     loops.addCampaign({ name: 'With the segment', status: 'Scheduled', audienceSegmentId: segmentId });
     loops.addCampaign({ name: 'Already sent', status: 'Sent' });
     loops.addCampaign({ name: 'Other list', mailingListId: 'list-other' });
+    const noList = loops.addCampaign({ name: 'No list yet', mailingListId: null });
     const { notes } = (await plan(loops, desired)).plan;
+    assert.deepEqual(notes.filter((note) => note.startsWith('campaign')), [
+      `campaign 'December news' (${missing.url}) sends to the newsletter list without the segment 'Campaign audience': choose that segment as its audience in the Loops UI`,
+      `campaign 'No list yet' (${noList.url}) has no mailing list: choose the newsletter list and the segment 'Campaign audience' in the Loops UI`,
+    ]);
+  });
+
+  test('should block on a segment that names a workflow apply would create, before writing anything', async () => {
+    const { loops, desired, workflow } = await appliedReengagement();
+    loops.workflows.delete(workflow.id);
+    const state = await plan(loops, desired);
     assert.deepEqual(
-      notes.filter((note) => note.startsWith('campaign')),
-      [`campaign 'December news' (${missing.url}) sends to the newsletter list without the segment 'Campaign audience': choose that segment as its audience in the Loops UI`],
+      state.plan.blockers.map((blocker) => blocker.split(',')[0]),
+      ["segment 'Sunset' names a workflow that apply has yet to create", "segment 'Campaign audience' names a workflow that apply has yet to create"],
     );
+    const writes = loops.writes.length;
+    await assert.rejects(apply(loops, desired, state, OPTIONS), ApplyRefused);
+    assert.equal(loops.writes.length, writes);
   });
 
   test('should rebuild a workflow whose trigger changed', async () => {

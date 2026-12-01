@@ -1,10 +1,10 @@
 ---
-subject: Sus alertas de búsqueda siguieron buscando
-previewText: Mientras no estaba, llegaron nuevos resultados. Valórelos para afinar sus alertas.
+subject: Sus alertas siguieron atentas al mercado
+previewText: Durante su ausencia, sus alertas revisaron cada nuevo anuncio. Valore los resultados para afinarlas.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">SUS ALERTAS DE BÚSQUEDA</Text></Paragraph>
-<H1>Mientras no estaba, <Em>sus alertas siguieron buscando.</Em></H1>
+<H1>Durante su ausencia, <Em>sus alertas siguieron buscando.</Em></H1>
 <Paragraph>Cada día, sus alertas de búsqueda revisan los nuevos anuncios de anticuarios, casas de subastas y tiendas, y los resultados se reúnen en sus búsquedas guardadas.</Paragraph>
 <Paragraph>Dedique unos minutos a revisarlos y valore cada resultado con «me gusta» o «no me gusta». Cada valoración nos muestra lo que usted busca, y usamos las valoraciones para mejorar la comparación.</Paragraph>
 <Button href="https://aura-historia.com/es/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-with-alerts">Valorar mis resultados</Button>

@@ -1,6 +1,6 @@
 ---
 subject: Your search alerts kept watching
-previewText: New matches came in while you were away. Rate them to sharpen your alerts.
+previewText: Your alerts checked every new listing while you were away. Rate the matches to sharpen them.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">YOUR SEARCH ALERTS</Text></Paragraph>

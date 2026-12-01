@@ -1,11 +1,11 @@
 ---
 subject: Alles ist so, wie Sie es verlassen haben
-previewText: Ihr Konto, Ihre gespeicherten Suchen und Ihre Merkliste warten auf Sie. Dies ist unsere letzte Erinnerung.
+previewText: Ihr Konto, Ihre gespeicherten Suchen und Ihre Merkliste warten auf Sie, wann immer Sie zurückkommen möchten.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">AURA HISTORIA</Text></Paragraph>
 <H1>Alles ist so, <Em>wie Sie es verlassen haben.</Em></H1>
-<Paragraph>Ihr letzter Besuch ist schon eine Weile her. Nach dieser E-Mail schicken wir Ihnen deshalb keine Erinnerungen mehr.</Paragraph>
+<Paragraph>Ihr letzter Besuch ist schon eine Weile her. Deshalb ist dies unsere letzte Erinnerung, bis Sie wieder vorbeischauen.</Paragraph>
 <Paragraph>Ihr Konto, Ihre gespeicherten Suchen und Ihre Merkliste bleiben, wie sie sind. Jeden Tag kommen neue Angebote von Händlern, Auktionshäusern und Shops hinzu, wann immer Sie wieder vorbeischauen möchten.</Paragraph>
 <Button href="https://aura-historia.com/de/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">Aura Historia durchsuchen</Button>
 <Paragraph fontSize="14"><Text textColor="#6B5E58">Gespeicherte Suchen mit E-Mail-Benachrichtigung laufen weiter. Sie können sie jederzeit in Ihren </Text><Link href="https://aura-historia.com/de/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">gespeicherten Suchen</Link><Text textColor="#6B5E58"> bearbeiten oder pausieren.</Text></Paragraph>

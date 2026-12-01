@@ -1,11 +1,11 @@
 ---
 subject: Tutto è come l’hai lasciato
-previewText: Il tuo account, le tue ricerche salvate e la tua lista di osservazione ti aspettano. Questo è il nostro ultimo promemoria.
+previewText: Il tuo account, le tue ricerche salvate e la tua lista di osservazione ti aspettano, quando vorrai tornare.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">AURA HISTORIA</Text></Paragraph>
 <H1>Tutto è <Em>come l’hai lasciato.</Em></H1>
-<Paragraph>È passato un po’ dalla tua ultima visita, quindi dopo questa email smetteremo di inviarti promemoria.</Paragraph>
+<Paragraph>È passato un po’ dalla tua ultima visita, quindi questo è l’ultimo promemoria che ti inviamo finché non torni.</Paragraph>
 <Paragraph>Il tuo account, le tue ricerche salvate e la tua lista di osservazione restano come sono. Ogni giorno arrivano nuovi annunci di antiquari, case d’asta e negozi, per quando vorrai dare di nuovo un’occhiata.</Paragraph>
 <Button href="https://aura-historia.com/it/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">Cerca su Aura Historia</Button>
 <Paragraph fontSize="14"><Text textColor="#6B5E58">Le ricerche salvate con avvisi email continuano a funzionare. Puoi modificarle o metterle in pausa in qualsiasi momento nelle tue </Text><Link href="https://aura-historia.com/it/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">ricerche salvate</Link><Text textColor="#6B5E58">.</Text></Paragraph>

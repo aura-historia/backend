@@ -182,16 +182,18 @@ flowchart LR
   sunsetL -- yes --> last["<b>reengagement-lapsed</b><br/>one last email"]
 ```
 
-- The triggers need the stage before, so a contact whose first written stage is `DORMANT` or
-  `LAPSED`, such as one who consents after a long absence, gets neither email.
-- **Sunset** is the segment of contacts who are `LAPSED`, were sent the lapsed email and opened
-  neither workflow's email, ever. Its complement, **Campaign audience**, is the
-  `campaignSegment`: campaigns use it, and every re-engagement email filters by it, so a contact
-  who returns and lapses again without opening gets no second lapsed email. A contact leaves
-  sunset by visiting, which makes `engagement` `ACTIVE`. Consent and list membership do not
-  change: unsubscribing stays a Loops preference.
+- Each trigger needs the stage before it, so a stage the backend writes first, such as for a
+  contact who consents after a long absence, starts nothing. Such a contact first written as
+  `DORMANT` gets only the lapsed email, later.
+- **Sunset** is the segment of contacts who are `LAPSED`, were sent the lapsed email and never
+  opened or clicked an email of either workflow (a click counts too, since images may be blocked).
+  Activity counts across every cycle, and machine opens keep a contact out of it. Its complement,
+  **Campaign audience**, is the `campaignSegment`: campaigns use it, and every re-engagement email
+  filters by it, so a contact who returns and lapses again without opening gets no second lapsed
+  email. A contact leaves sunset by visiting, which makes `engagement` `ACTIVE`. Consent and list
+  membership do not change: unsubscribing stays a Loops preference.
 - `plan` names every draft or scheduled campaign to the newsletter list that does not use the
-  campaign segment. Choose it as the campaign's segment in the Loops UI.
+  campaign segment, or that has no list. Choose them in the Loops UI.
 
 ## Segments
 
@@ -203,8 +205,11 @@ condition negated, any of them matching. An `equals` condition is negated as `no
 segment every campaign to the newsletter list uses.
 
 The Loops API can create a segment but cannot change or delete one. A segment whose filter differs
-from the manifest blocks `apply`: delete it in the Loops UI so `apply` recreates it (workflows that
-filter by it then need a pause to point at the new one), or set the filter the plan prints.
+from the manifest, or that names a workflow `apply` has yet to create, blocks `apply`: set the
+filter the plan prints in the Loops UI, or delete the segment there so `apply` recreates it
+(workflows that filter by it then need a pause to point at the new one). A rebuilt workflow keeps
+its ID, but its email nodes are new; check in Loops that its activity history still counts before
+rebuilding a workflow a segment names.
 
 ## Rules checked offline
 
@@ -230,7 +235,8 @@ environment's `LOOPS_API_KEY` secret, which can email real contacts, and its
   rendered HTML as a job artifact. Guardian and the HTML show the copy in Loops, so an email the
   plan changes shows its new content after `apply`.
 - **`apply`** creates missing contact properties, creates or updates and publishes the footers,
-  creates missing workflows and segments, updates the workflows and their email drafts, and sends a preview of every email it
+  creates missing workflows and segments, updates the workflows and their email drafts, and
+  sends a preview of every email it
   wrote to `LOOPS_PREVIEW_RECIPIENTS`. It then plans again and fails unless Loops matches the
   repo.
 

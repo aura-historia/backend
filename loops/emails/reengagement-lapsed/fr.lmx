@@ -1,11 +1,11 @@
 ---
 subject: Tout est resté tel que vous l’avez laissé
-previewText: Votre compte, vos recherches enregistrées et votre liste de suivi vous attendent. Ceci est notre dernier rappel.
+previewText: Votre compte, vos recherches enregistrées et votre liste de suivi vous attendent, quand vous voudrez revenir.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">AURA HISTORIA</Text></Paragraph>
 <H1>Tout est resté <Em>tel que vous l’avez laissé.</Em></H1>
-<Paragraph>Votre dernière visite remonte à un moment, alors nous ne vous enverrons plus de rappels après celui-ci.</Paragraph>
+<Paragraph>Votre dernière visite remonte à quelque temps : ceci est donc notre dernier rappel jusqu’à votre retour.</Paragraph>
 <Paragraph>Votre compte, vos recherches enregistrées et votre liste de suivi restent tels quels. De nouvelles annonces de marchands, de maisons de ventes et de boutiques arrivent chaque jour, quand vous voudrez y jeter un œil.</Paragraph>
 <Button href="https://aura-historia.com/fr/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">Chercher sur Aura Historia</Button>
-<Paragraph fontSize="14"><Text textColor="#6B5E58">Les recherches enregistrées avec alertes e-mail continuent de tourner. Vous pouvez les modifier ou les mettre en pause à tout moment dans vos </Text><Link href="https://aura-historia.com/fr/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">recherches enregistrées</Link><Text textColor="#6B5E58">.</Text></Paragraph>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Les recherches enregistrées avec alertes e-mail restent actives. Vous pouvez les modifier ou les mettre en pause à tout moment dans vos </Text><Link href="https://aura-historia.com/fr/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">recherches enregistrées</Link><Text textColor="#6B5E58">.</Text></Paragraph>

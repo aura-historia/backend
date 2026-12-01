@@ -141,8 +141,12 @@ function inspectSegments({ desired, plan, ref }, liveSegments) {
       segment.status = 'create';
       plan.changes.push(`create segment '${spec.name}'`);
     } else if (hasPendingRef(filter)) {
-      segment.status = 'unchecked';
-      plan.notes.push(`segment '${spec.name}' names workflows apply has yet to create; plan again after apply to check its filter`);
+      // A workflow apply creates gets a new ID, which this segment cannot name until it changes.
+      segment.status = 'differs';
+      plan.blockers.push(
+        `segment '${spec.name}' names a workflow that apply has yet to create, and the Loops API cannot change a segment. ` +
+          'Delete the segment in the Loops UI so apply recreates it with the new workflow',
+      );
     } else if (canonicalJson(normalizeFilter(live.filter)) === canonicalJson(normalizeFilter(filter))) {
       segment.status = 'in-sync';
     } else {
@@ -163,7 +167,9 @@ async function checkCampaigns({ loops, desired, mailingListId, plan, ref }) {
   const segmentId = ref('segment', segment.key);
   for (const campaign of await listAll(loops, '/v1/campaigns')) {
     const pending = campaign.status === 'Draft' || campaign.status === 'Scheduled';
-    if (pending && campaign.mailingListId === mailingListId && campaign.audienceSegmentId !== segmentId) {
+    if (pending && campaign.mailingListId === null) {
+      plan.notes.push(`campaign '${campaign.name}' (${campaign.url}) has no mailing list: choose the newsletter list and the segment '${segment.name}' in the Loops UI`);
+    } else if (pending && campaign.mailingListId === mailingListId && campaign.audienceSegmentId !== segmentId) {
       plan.notes.push(
         `campaign '${campaign.name}' (${campaign.url}) sends to the newsletter list without the segment '${segment.name}': ` +
           'choose that segment as its audience in the Loops UI',

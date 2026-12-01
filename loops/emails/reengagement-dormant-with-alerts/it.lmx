@@ -1,6 +1,6 @@
 ---
 subject: I tuoi avvisi hanno continuato a cercare
-previewText: Mentre eri via sono arrivati nuovi risultati. Valutali per rendere i tuoi avvisi più precisi.
+previewText: Mentre eri via, i tuoi avvisi hanno controllato ogni nuovo annuncio. Valuta i risultati per renderli più precisi.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">I TUOI AVVISI DI RICERCA</Text></Paragraph>

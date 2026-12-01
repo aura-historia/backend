@@ -1,11 +1,11 @@
 ---
 subject: Todo sigue tal como lo dejó
-previewText: Su cuenta, sus búsquedas guardadas y su lista de seguimiento le esperan. Este es nuestro último recordatorio.
+previewText: Su cuenta, sus búsquedas guardadas y su lista de seguimiento le esperan, para cuando quiera volver.
 ---
 <Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
 <Paragraph fontSize="12"><Text textColor="#7A5C30">AURA HISTORIA</Text></Paragraph>
 <H1>Todo sigue <Em>tal como lo dejó.</Em></H1>
-<Paragraph>Hace tiempo que no nos visita, así que después de este correo dejaremos de enviarle recordatorios.</Paragraph>
+<Paragraph>Hace tiempo que no nos visita, así que este es el último recordatorio que le enviamos hasta que vuelva.</Paragraph>
 <Paragraph>Su cuenta, sus búsquedas guardadas y su lista de seguimiento siguen igual. Cada día llegan nuevos anuncios de anticuarios, casas de subastas y tiendas, para cuando quiera volver a mirar.</Paragraph>
 <Button href="https://aura-historia.com/es/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">Buscar en Aura Historia</Button>
 <Paragraph fontSize="14"><Text textColor="#6B5E58">Las búsquedas guardadas con alertas por correo siguen activas. Puede editarlas o pausarlas en cualquier momento en sus </Text><Link href="https://aura-historia.com/es/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">búsquedas guardadas</Link><Text textColor="#6B5E58">.</Text></Paragraph>

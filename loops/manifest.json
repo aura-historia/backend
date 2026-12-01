@@ -31,15 +31,17 @@
   "segments": [
     {
       "key": "sunset",
-      "name": "Sunset: no re-engagement email opened",
-      "description": "Lapsed contacts who got the last re-engagement email and opened neither re-engagement email. Campaigns and the re-engagement workflows leave them out; their consent does not change.",
+      "name": "Sunset: no re-engagement email opened or clicked",
+      "description": "Lapsed contacts who got the last re-engagement email and neither opened nor clicked a re-engagement email. Campaigns and the re-engagement workflows leave them out; their consent does not change.",
       "audience": {
         "match": "all",
         "conditions": [
           { "key": "engagement", "operator": "equals", "value": "LAPSED" },
           { "activity": "sent", "workflow": "reengagement-lapsed" },
           { "activity": "opened", "workflow": "reengagement-dormant", "negate": true },
-          { "activity": "opened", "workflow": "reengagement-lapsed", "negate": true }
+          { "activity": "opened", "workflow": "reengagement-lapsed", "negate": true },
+          { "activity": "clicked", "workflow": "reengagement-dormant", "negate": true },
+          { "activity": "clicked", "workflow": "reengagement-lapsed", "negate": true }
         ]
       }
     },
