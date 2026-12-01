@@ -79,11 +79,17 @@ const SCHEMA_ERROR_RETRY_COOLDOWN: Duration = Duration::from_secs(30 * 60);
 /// keeps a page whose review stays pending, for example awaiting repair, from going unchecked
 /// for much longer than a reviewer's working session.
 const SCHEMA_REVIEW_WAIT_MAX_RETRY_DELAY: Duration = Duration::from_secs(4 * 60 * 60);
-/// Upper bound of the retry delay of a URL that keeps answering an identity conflict, as for an
-/// unsettled redirect. A conflict that outlasts the first hours is a shop's page or a schema rule
-/// no rescrape changes; what does change it, a schema change or the end of the identity's last
-/// carrier, releases the URL at once, so the bound only notices a page that changed by itself.
-const IDENTITY_CONFLICT_MAX_RETRY_DELAY: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// Upper bound of the retry delay of a never-captured URL that keeps answering an identity
+/// conflict, as for an unsettled redirect. A conflict that outlasts the first hours is a shop's
+/// page or a schema rule no rescrape changes; what does change it, a schema change or the end of
+/// the identity's last holder, releases the URL at once, so the bound only notices a page that
+/// changed by itself.
+const UNCAPTURED_IDENTITY_CONFLICT_MAX_RETRY_DELAY: Duration =
+    Duration::from_secs(30 * 24 * 60 * 60);
+/// Upper bound of the retry delay of a captured URL in an identity conflict: the scrape interval of
+/// a captured product URL. Its listing is live, so a page that shows its product again, or a
+/// removal, is noticed as soon as a capture would be.
+const CAPTURED_IDENTITY_CONFLICT_MAX_RETRY_DELAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// The scrape interval of a product URL, after which the first scrape that ends at an unsettled
 /// redirect is due again; it matches the candidate query's recency condition.
 const UNSETTLED_REDIRECT_FIRST_RECHECK_DELAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -1453,7 +1459,7 @@ async fn persist_identity_conflict(
             candidate,
             SOURCE_LISTING_ID_CONFLICT_ERROR_KIND,
             error_message,
-            identity_conflict_retry_delay(candidate.identity_conflict_streak.saturating_add(1)),
+            identity_conflict_retry_delay(candidate),
         ),
         carried_identity: carried_identity.map(str::to_owned),
     };
@@ -2045,15 +2051,22 @@ fn schema_review_wait_retry_delay(streak: u32) -> Duration {
     )
 }
 
-/// The retry delay of a URL's `streak`-th identity conflict in a row: the schema cooldown doubled
-/// for each earlier conflict of the run, capped at [`IDENTITY_CONFLICT_MAX_RETRY_DELAY`]. Nothing
-/// a rescrape sees changes before the schemas or the other URL do, and either change releases
-/// the URL at once.
-fn identity_conflict_retry_delay(streak: u32) -> Duration {
+/// The retry delay of the identity conflict `candidate` records now, the next of its run: the
+/// schema cooldown doubled for each earlier conflict of the run, capped at
+/// [`CAPTURED_IDENTITY_CONFLICT_MAX_RETRY_DELAY`] for a URL whose listing was captured and at
+/// [`UNCAPTURED_IDENTITY_CONFLICT_MAX_RETRY_DELAY`] for one never captured. Nothing a rescrape
+/// sees changes before the schemas or the other URL do, and either change releases the URL at
+/// once.
+fn identity_conflict_retry_delay(candidate: &ScraperCandidate) -> Duration {
+    let max_delay = if candidate.last_source_listing_id.is_some() {
+        CAPTURED_IDENTITY_CONFLICT_MAX_RETRY_DELAY
+    } else {
+        UNCAPTURED_IDENTITY_CONFLICT_MAX_RETRY_DELAY
+    };
     doubling_delay(
         SCHEMA_ERROR_RETRY_COOLDOWN,
-        streak,
-        IDENTITY_CONFLICT_MAX_RETRY_DELAY,
+        candidate.identity_conflict_streak.saturating_add(1),
+        max_delay,
     )
 }
 
@@ -7896,26 +7909,51 @@ mod tests {
             assert!(outcome.capture.is_none());
         }
 
+        /// The delay of the conflict a URL records after `earlier` conflicts in a row, captured
+        /// under `captured` or never captured.
+        fn conflict_delay(captured: Option<&str>, earlier: u32) -> Duration {
+            let mut candidate = crate::service::cron::test_support::scraper_candidate(
+                "ListingSource",
+                url::Url::parse("https://example.com/product/1").unwrap(),
+            );
+            candidate.last_source_listing_id = captured.map(str::to_owned);
+            candidate.identity_conflict_streak = earlier;
+            identity_conflict_retry_delay(&candidate)
+        }
+
         #[test]
-        fn should_back_off_a_lasting_identity_conflict_to_a_month() {
+        fn should_back_off_a_lasting_conflict_of_a_never_captured_url_to_a_month() {
             const HOUR: Duration = Duration::from_secs(60 * 60);
 
+            assert_eq!(conflict_delay(None, 0), SCHEMA_ERROR_RETRY_COOLDOWN);
+            assert_eq!(conflict_delay(None, 1), HOUR);
+            assert_eq!(conflict_delay(None, 6), 32 * HOUR);
+            assert_eq!(conflict_delay(None, 10), 512 * HOUR);
+            assert_eq!(UNCAPTURED_IDENTITY_CONFLICT_MAX_RETRY_DELAY, 30 * 24 * HOUR);
             assert_eq!(
-                identity_conflict_retry_delay(1),
-                SCHEMA_ERROR_RETRY_COOLDOWN
-            );
-            assert_eq!(identity_conflict_retry_delay(2), HOUR);
-            assert_eq!(identity_conflict_retry_delay(6), 16 * HOUR);
-            assert_eq!(identity_conflict_retry_delay(7), 32 * HOUR);
-            assert_eq!(identity_conflict_retry_delay(11), 512 * HOUR);
-            assert_eq!(IDENTITY_CONFLICT_MAX_RETRY_DELAY, 30 * 24 * HOUR);
-            assert_eq!(
-                identity_conflict_retry_delay(12),
-                IDENTITY_CONFLICT_MAX_RETRY_DELAY
+                conflict_delay(None, 11),
+                UNCAPTURED_IDENTITY_CONFLICT_MAX_RETRY_DELAY
             );
             assert_eq!(
-                identity_conflict_retry_delay(136),
-                IDENTITY_CONFLICT_MAX_RETRY_DELAY
+                conflict_delay(None, 135),
+                UNCAPTURED_IDENTITY_CONFLICT_MAX_RETRY_DELAY
+            );
+        }
+
+        /// A captured URL's listing is live: its conflict is checked again at least daily.
+        #[test]
+        fn should_back_off_a_lasting_conflict_of_a_captured_url_to_the_scrape_interval() {
+            const HOUR: Duration = Duration::from_secs(60 * 60);
+
+            assert_eq!(conflict_delay(Some("SKU-1"), 5), 16 * HOUR);
+            assert_eq!(
+                conflict_delay(Some("SKU-1"), 6),
+                CAPTURED_IDENTITY_CONFLICT_MAX_RETRY_DELAY
+            );
+            assert_eq!(CAPTURED_IDENTITY_CONFLICT_MAX_RETRY_DELAY, 24 * HOUR);
+            assert_eq!(
+                conflict_delay(Some("SKU-1"), 135),
+                CAPTURED_IDENTITY_CONFLICT_MAX_RETRY_DELAY
             );
         }
     }

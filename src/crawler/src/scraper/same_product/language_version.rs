@@ -280,12 +280,14 @@ fn are_in_different_writing_systems(title: Option<&str>, other: Option<&str>) ->
 /// The fewest letters and digits a title must hold for [`is_one_title_within_the_other`].
 const MIN_NESTED_TITLE_CHARACTERS: usize = 4;
 
-/// Whether one title's letters and digits, lowercased, are part of the other's, and number at
-/// least [`MIN_NESTED_TITLE_CHARACTERS`]: a shop that leaves a title untranslated in its other
-/// language version may still frame it differently (`「黄帝内経素問霊枢」` and `黄帝内経素問霊枢`,
-/// or with the author added), the sign that two pages swapping a directory are one product rather
-/// than two products of one shop's sections, whose titles name different things. A missing title
-/// shows nothing.
+/// Whether both titles are written mainly in Chinese or Japanese characters or in Hangul, and one
+/// title's letters and digits are part of the other's and number at least
+/// [`MIN_NESTED_TITLE_CHARACTERS`]: a shop that leaves a title untranslated in its other language
+/// version may still frame it differently (`「黄帝内経素問霊枢」` and `黄帝内経素問霊枢`, or with
+/// the author added), the sign that two pages swapping a directory are one product rather than two
+/// products of one shop's sections, whose titles name different things. Four such characters name
+/// a work; four Latin letters do not (`Ring` in `Earring`, `Commode` in `Commode Louis XV`), so
+/// titles in an alphabet never nest. A missing title shows nothing.
 fn is_one_title_within_the_other(title: Option<&str>, other: Option<&str>) -> bool {
     let letters = |title: &str| -> String {
         title
@@ -294,7 +296,16 @@ fn is_one_title_within_the_other(title: Option<&str>, other: Option<&str>) -> bo
             .flat_map(char::to_lowercase)
             .collect()
     };
+    let ideographic = |title: &str| {
+        matches!(
+            WritingSystem::main_of(title),
+            Some(WritingSystem::HanAndKana | WritingSystem::Hangul)
+        )
+    };
     title.zip(other).is_some_and(|(title, other)| {
+        if !ideographic(title) || WritingSystem::main_of(title) != WritingSystem::main_of(other) {
+            return false;
+        }
         let (title, other) = (letters(title), letters(other));
         let (shorter, longer) = if title.chars().count() <= other.chars().count() {
             (title, other)
@@ -449,6 +460,11 @@ mod tests {
     #[case::origin_categories_with_titles_in_one_script_naming_other_things(
         ("https://shop.example/chinese/detail.php?id=12", Some("粉彩花瓶 清朝")),
         ("https://shop.example/japanese/detail.php?id=12", Some("伊万里 色絵皿")),
+        "12"
+    )]
+    #[case::origin_names_swapped_with_a_latin_title_within_the_other(
+        ("https://shop.example/english/item.php?id=12", Some("Commode")),
+        ("https://shop.example/french/item.php?id=12", Some("Commode Louis XV")),
         "12"
     )]
     #[case::title_too_short_to_nest(
@@ -612,7 +628,19 @@ mod tests {
     #[rstest::rstest]
     #[case::framed(Some("「黄帝内経素問霊枢」"), Some("黄帝内経素問霊枢"), true)]
     #[case::author_added(Some("“芸術論の試み”"), Some("“芸術論の試み” 三宅剛一"), true)]
-    #[case::case_and_punctuation(Some("Imari charger, c. 1700"), Some("IMARI CHARGER C1700"), true)]
+    #[case::latin_word_in_a_longer_title(Some("Commode"), Some("Commode Louis XV"), false)]
+    #[case::latin_word_inside_a_word(Some("Ring"), Some("Earring, gold"), false)]
+    #[case::latin_titles_alike_but_for_punctuation(
+        Some("Imari charger, c. 1700"),
+        Some("IMARI CHARGER C1700"),
+        false
+    )]
+    #[case::year_in_a_title(Some("1971"), Some("June 1971"), false)]
+    #[case::scripts_differ(
+        Some("黄帝内経素問霊枢"),
+        Some("黄帝内経素問霊枢 Huangdi Neijing Suwen"),
+        false
+    )]
     #[case::other_things(Some("粉彩花瓶"), Some("伊万里皿"), false)]
     #[case::shorter_than_four(Some("壺"), Some("壺 李朝白磁"), false)]
     #[case::missing_title(Some("黄帝内経素問霊枢"), None, false)]

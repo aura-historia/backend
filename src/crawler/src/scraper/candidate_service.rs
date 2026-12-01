@@ -250,8 +250,7 @@ pub struct IdentityCarrier {
 }
 
 /// Whether the URL `listing_source_urls carrier` carries the identity it was captured under, as
-/// an [`IdentityCarrier`] does: shared by the carrier lookup and by the release of an identity
-/// conflict whose carrier is gone, so the two cannot drift.
+/// an [`IdentityCarrier`] does, so every query that looks for a carrier reads one definition.
 macro_rules! carries_its_captured_identity {
     () => {
         r#"carrier.last_extracted_source_listing_id IS NOT DISTINCT FROM carrier.last_source_listing_id
@@ -1134,13 +1133,15 @@ macro_rules! holds_new_listing_for_schema_audit {
 /// URL is due at once instead of at the end of its growing retry delay
 /// (`docs/crawler/scheduling-and-retries.md#identity-conflicts`): the product schemas of its
 /// ListingSource changed, or were removed, since that conflict, so the next scrape may derive the
-/// captured identity again; or no other product URL carries the identity the conflicted page
-/// showed any more ([`IdentityCarrier`]), as when the carrier was retired, captured a removal or
-/// is parked itself, so the next scrape no longer meets it.
+/// captured identity again; or no other live product URL holds the identity the conflicted page
+/// showed any more: none carries it ([`IdentityCarrier`]) and none captured under it is parked in
+/// a conflict of its own, as when the carrier was retired or captured a removal. A parked carrier
+/// still holds its identity: its conflict may end and its page show its product again, and
+/// releasing the URL meanwhile would let a different product that reuses the code write the
+/// carrier's listing.
 macro_rules! identity_conflict_released {
     () => {
-        concat!(
-            r#"(su.last_error_kind = 'SourceListingIdConflict'
+        r#"(su.last_error_kind = 'SourceListingIdConflict'
                    AND su.identity_conflict_last IS NOT NULL
                    AND (NOT EXISTS (
                             SELECT 1
@@ -1156,11 +1157,12 @@ macro_rules! identity_conflict_released {
                                   AND carrier.last_source_listing_id
                                       = su.identity_conflict_carried_identity
                                   AND carrier.url <> su.url
-                                  AND "#,
-            carries_its_captured_identity!(),
-            r#"
+                                  AND carrier.url_class = 'product'
+                                  AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
+                                  AND (carrier.last_error_kind = 'SourceListingIdConflict'
+                                       OR carrier.last_extracted_source_listing_id
+                                          IS NOT DISTINCT FROM carrier.last_source_listing_id)
                             ))))"#
-        )
     };
 }
 

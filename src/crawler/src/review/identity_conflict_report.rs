@@ -54,12 +54,12 @@ fn log(conflicts: &IdentityConflicts) {
         sources = conflicts.sources_total,
         urls = conflicts.urls_total,
         conflicted_sources = %reported_sources(conflicts),
-        "Product URLs redirect to a page with another identity or show another known product and are not captured; check the pages, and the identity rule of a source whose URLs show far fewer identities than there are URLs"
+        "Product URLs redirect to a page with another identity or show another known product and are not captured; check the pages, and the identity rule of a source whose identified URLs share far fewer identities than its languages explain"
     );
 }
 
 /// The reported sources as one JSON array of `listing_source_id`, `listing_source_name`,
-/// `crawl_host`, `urls`, `identities` and `since`.
+/// `crawl_host`, `urls`, `identified_urls`, `identities` and `since`.
 fn reported_sources(conflicts: &IdentityConflicts) -> String {
     serde_json::to_string(&conflicts.sources).unwrap_or_else(|_| "[]".to_owned())
 }
@@ -82,6 +82,7 @@ mod tests {
                 listing_source_name: Some("HaresFur".to_owned()),
                 crawl_host: Some("haresfur.example".to_owned()),
                 urls: 545,
+                identified_urls: 540,
                 identities: 18,
                 since: Some(datetime!(2026-11-09 08:00 UTC)),
             }],
@@ -97,6 +98,7 @@ mod tests {
                 "listing_source_name": "HaresFur",
                 "crawl_host": "haresfur.example",
                 "urls": 545,
+                "identified_urls": 540,
                 "identities": 18,
                 "since": "2026-11-09T08:00:00Z",
             }])

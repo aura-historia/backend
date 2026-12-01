@@ -3224,11 +3224,11 @@ async fn scraper_identity_conflict_run_should_hold_the_url_until_the_schemas_cha
     assert_eq!(stored_run().await, (0, None, None));
 }
 
-/// A conflict behind a carrier waits out its retry delay only while another product URL carries
-/// the identity its page showed: once none does (the carrier captured a removal, was retired or
-/// is parked itself), the URL is due at once and the conflict reported, by its identities, apart
-/// from the URLs (#3238). A conflict that recorded no carried identity, such as a redirect's,
-/// stays held; any other failure forgets the identity.
+/// A conflict behind a carrier waits out its retry delay only while another live product URL
+/// holds the identity its page showed, carrying it or parked in a conflict of its own: once none
+/// does (the carriers captured removals), the URL is due at once, and the conflict is reported by
+/// its identities apart from the URLs (#3238). A conflict that recorded no carried identity, such
+/// as a redirect's, stays held; any other failure forgets the identity.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn scraper_identity_conflict_should_be_released_once_no_url_carries_its_identity() {
     let pool = get_postgres_client().await;
@@ -3324,9 +3324,13 @@ async fn scraper_identity_conflict_should_be_released_once_no_url_carries_its_id
     let overview = crawler::review::readers::ListingSourceOverviewReader::new(pool.clone());
     let conflicts = overview.identity_conflicts(10).await.unwrap();
     assert_eq!(
-        (conflicts.sources[0].urls, conflicts.sources[0].identities),
-        (2, 1),
-        "a conflict without a carried identity counts as a URL, not as an identity"
+        (
+            conflicts.sources[0].urls,
+            conflicts.sources[0].identified_urls,
+            conflicts.sources[0].identities
+        ),
+        (2, 1, 1),
+        "a conflict without a carried identity counts as a URL only"
     );
 
     stop_carrying(&carrier).await;
@@ -3336,7 +3340,26 @@ async fn scraper_identity_conflict_should_be_released_once_no_url_carries_its_id
         "another URL still carries the identity, so the conflict holds"
     );
 
-    stop_carrying(&second_carrier).await;
+    assert_eq!(
+        park(&second_carrier, None).await,
+        CrawlerUrlWriteOutcome::Applied
+    );
+    assert_eq!(
+        due().await,
+        vec![carrier.to_string()],
+        "a carrier parked in a conflict of its own still holds the identity, so the conflict holds"
+    );
+
+    sqlx::query(
+        "UPDATE listing_source_urls
+         SET last_error_kind = NULL, last_extracted_source_listing_id = NULL,
+             next_retry_at = NULL
+         WHERE url = $1",
+    )
+    .bind(second_carrier.as_str())
+    .execute(&pool)
+    .await
+    .unwrap();
     let mut released = vec![
         carrier.to_string(),
         conflicted.to_string(),
@@ -3346,7 +3369,7 @@ async fn scraper_identity_conflict_should_be_released_once_no_url_carries_its_id
     assert_eq!(
         due().await,
         released,
-        "no URL carries the identity any more, so the conflict is released; the redirect's is not"
+        "no live URL holds the identity any more, so the conflict is released; the redirect's is not"
     );
 
     service
