@@ -113,7 +113,8 @@ own event mapping and race cases.
 Loops' lifecycle workflows read a few contact properties that the backend keeps current; the
 [Loops manifest](../loops/manifest.json) declares them. They are counts, dates and fixed values,
 never search queries, alert names or listings. The backend writes them only for a User with
-local consent whose latest consent intent is an applied grant, and only to that grant's contact:
+local consent whose current decision's latest intent is an applied grant, and only to that
+grant's contact:
 
 - Find the contact by exact email and require the contact ID the grant recorded. A missing
   contact or another ID gets no write: `PUT /contacts/update` would create a missing contact. A
@@ -121,7 +122,7 @@ local consent whose latest consent intent is an applied grant, and only to that 
   `mailingLists`, `userId` or an email change. An update answered with another contact ID is
   a failed push.
 - Consent workflow cleanup removes applied intents after their retention. A consenting User
-  with no intent left keeps the contact ID its last push recorded. Without one, only a contact
+  whose current decision has no intent left keeps the contact ID its last push recorded. Without one, only a contact
   that is subscribed to the purpose list, as a grant requires, and carries no other user's
   `auraUserId` qualifies; its ID is then recorded.
 - Every push writes `auraUserId`. A grant writes the profile only when it changes the contact,
@@ -135,11 +136,12 @@ local consent whose latest consent intent is an applied grant, and only to that 
   sync job's outcome. `ops marketing-lifecycle-sync`
   ([timer](../host/prod/README.md#scheduled-jobs)) pushes every changed user every 15 minutes,
   in bounded batches and paced well below Loops' team-wide
-  [rate limit](https://loops.so/docs/api-reference/intro). A throttled or unavailable Loops
-  stops the run and the next run retries. A contact that is skipped or refuses a write waits a
-  day before scheduled runs try it again, so a few such contacts cannot use up or fail every
-  run. A run with throttling, an outage or a refused write fails, and the job's stale alarm
-  fires after two hours of failed runs.
+  [rate limit](https://loops.so/docs/api-reference/intro). A failure every contact would share
+  (throttling, an outage, a refused request or credential) stops the run, and the next run
+  retries. A contact that is skipped, or that Loops gives an unusable answer about, waits a day
+  before scheduled runs push or clear it again, so a few such contacts cannot use up or fail
+  every run; the push after a grant never defers. A run that stopped or met an unusable answer
+  fails, and the job's stale alarm fires after two hours of failed runs.
 - Withdrawal: a push record whose user lost local consent, or was deleted, names a contact to
   clear. The run resets every property the backend writes, profile and lifecycle (the contact's
   `source` stays), keeps the contact so the unsubscribe stays recorded, sends no subscription

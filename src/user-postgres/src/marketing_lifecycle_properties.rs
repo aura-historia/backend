@@ -56,14 +56,15 @@ ORDER BY u.user_id
     };
 }
 
-/// The user's latest consent intent, if housekeeping left any.
+/// The latest intent of the user's current consent decision, if housekeeping left any. Intents
+/// of earlier decisions, such as a blocked grant cleanup keeps, never decide eligibility.
 macro_rules! latest_intent {
     () => {
         r#"
 LEFT JOIN LATERAL (
     SELECT i.intent_id, i.desired, i.status, i.provider_contact_id, i.completed_at
     FROM marketing_email_consent_sync_intents i
-    WHERE i.user_id = u.user_id
+    WHERE i.user_id = u.user_id AND i.consent_revision = u.marketing_email_consent_revision
     ORDER BY i.intent_sequence DESC
     LIMIT 1
 ) latest ON true
@@ -71,9 +72,10 @@ LEFT JOIN LATERAL (
     };
 }
 
-/// Consenting users whose latest intent is an applied grant that recorded a contact ID, or who
-/// have no intent left: consent workflow cleanup removes applied intents after their retention.
-/// Their contact ID is then the one the last push recorded, if any.
+/// Consenting users whose current decision's latest intent is an applied grant that recorded a
+/// contact ID, or whose decision has no intent left: consent workflow cleanup removes applied
+/// intents after their retention. Their contact ID is then the one the last push recorded, if
+/// any.
 const ELIGIBLE_AFTER_SQL: &str = snapshot_sql!(concat!(
     "SELECT u.user_id, ",
     "COALESCE(latest.provider_contact_id, recorded.provider_contact_id) AS contact_id, ",
@@ -111,6 +113,7 @@ SELECT p.user_id, p.email, p.provider_contact_id, p.pushed_at
 FROM marketing_lifecycle_property_pushes p
 LEFT JOIN users u ON u.user_id = p.user_id
 WHERE (u.user_id IS NULL OR NOT u.marketing_email_consent)
+  AND (p.clear_retry_after IS NULL OR p.clear_retry_after <= clock_timestamp())
   AND ($1::uuid IS NULL OR p.user_id > $1)
 ORDER BY p.user_id
 LIMIT $2
@@ -133,7 +136,8 @@ WITH pushed AS (
         rated_match_count = EXCLUDED.rated_match_count,
         watchlist_count = EXCLUDED.watchlist_count,
         pushed_at = EXCLUDED.pushed_at,
-        stale = false
+        stale = false,
+        clear_retry_after = NULL
     RETURNING user_id
 )
 DELETE FROM marketing_lifecycle_push_deferrals d USING pushed WHERE d.user_id = pushed.user_id
@@ -144,6 +148,12 @@ const FORGET_SQL: &str =
 
 const MARK_STALE_SQL: &str =
     "UPDATE marketing_lifecycle_property_pushes SET stale = true WHERE user_id = $1";
+
+const DEFER_CLEAR_SQL: &str = r#"
+UPDATE marketing_lifecycle_property_pushes
+SET clear_retry_after = clock_timestamp() + make_interval(secs => $3)
+WHERE user_id = $1 AND pushed_at = $2
+"#;
 
 /// A deleted user has nothing to defer; the insert then adds no row.
 const DEFER_SQL: &str = r#"
@@ -427,6 +437,21 @@ impl MarketingLifecyclePushLedger for SqlxMarketingLifecyclePushLedger {
     ) -> Result<(), MarketingLifecycleStoreError> {
         sqlx::query(DEFER_SQL)
             .bind(user_id.into_uuid())
+            .bind(delay.as_seconds_f64())
+            .execute(&self.pool)
+            .await
+            .map(|_| ())
+            .map_err(unavailable)
+    }
+
+    async fn defer_clear(
+        &self,
+        withdrawal: &MarketingLifecycleWithdrawal,
+        delay: time::Duration,
+    ) -> Result<(), MarketingLifecycleStoreError> {
+        sqlx::query(DEFER_CLEAR_SQL)
+            .bind(withdrawal.contact.user_id.into_uuid())
+            .bind(withdrawal.pushed_at)
             .bind(delay.as_seconds_f64())
             .execute(&self.pool)
             .await

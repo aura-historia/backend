@@ -1,6 +1,6 @@
 //! Keeps Loops' lifecycle properties current for every user with marketing consent: clears the
 //! contacts of users who lost it, then pushes each changed snapshot, in bounded batches.
-//! A failed contact is retried by the next run, since its record is unchanged.
+//! A contact that was skipped or failed keeps its record and is retried after a delay.
 
 use crate::{
     ports::{
@@ -15,6 +15,10 @@ use crate::{
 };
 use std::num::NonZeroU16;
 use tracing::warn;
+
+/// How long scheduled runs leave out a contact that was skipped or gave an unusable answer, so
+/// such contacts cannot use up every run's budget or fail every run.
+const RETRY_DELAY: time::Duration = time::Duration::days(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MarketingLifecycleSyncLimits {
@@ -41,7 +45,7 @@ pub struct MarketingLifecycleSyncReport {
     pub skipped_other_contact: u32,
     pub cleared: u32,
     pub forgotten_without_write: u32,
-    /// Contacts the provider rejected or answered malformed.
+    /// Contacts the provider gave an unusable answer about.
     pub failed: u32,
     pub stopped: Option<MarketingLifecycleSyncStop>,
 }
@@ -130,14 +134,21 @@ where
                 if !run.take_contact() {
                     return Ok(());
                 }
-                let cleared = clear_withdrawal(&self.writer, &self.ledger, withdrawal).await;
-                match run.settle(cleared)? {
-                    Some(MarketingLifecycleClearOutcome::Cleared) => run.report.cleared += 1,
-                    Some(MarketingLifecycleClearOutcome::ForgottenWithoutWrite) => {
+                match clear_withdrawal(&self.writer, &self.ledger, withdrawal).await {
+                    Ok(MarketingLifecycleClearOutcome::Cleared) => run.report.cleared += 1,
+                    Ok(MarketingLifecycleClearOutcome::ForgottenWithoutWrite) => {
                         run.report.forgotten_without_write += 1;
                     }
-                    None if run.report.stopped.is_some() => return Ok(()),
-                    None => {}
+                    Err(error) => {
+                        let Some(failure) = run.contact_failure(error)? else {
+                            return Ok(());
+                        };
+                        log_contact_failure(failure);
+                        self.ledger
+                            .defer_clear(withdrawal, RETRY_DELAY)
+                            .await
+                            .map_err(SyncMarketingLifecyclePropertiesError::Store)?;
+                    }
                 }
             }
             match batch.last() {
@@ -169,18 +180,36 @@ where
                 if !run.take_contact() {
                     return Ok(());
                 }
-                let pushed = push_snapshot(&self.writer, &self.ledger, snapshot).await;
-                match run.settle(pushed)? {
-                    Some(MarketingLifecyclePushOutcome::Pushed) => run.report.pushed += 1,
-                    Some(MarketingLifecyclePushOutcome::Unchanged) => run.report.unchanged += 1,
-                    Some(MarketingLifecyclePushOutcome::SkippedMissingContact) => {
+                let deferred = match push_snapshot(&self.writer, &self.ledger, snapshot).await {
+                    Ok(MarketingLifecyclePushOutcome::Pushed) => {
+                        run.report.pushed += 1;
+                        false
+                    }
+                    Ok(MarketingLifecyclePushOutcome::Unchanged) => {
+                        run.report.unchanged += 1;
+                        false
+                    }
+                    Ok(MarketingLifecyclePushOutcome::SkippedMissingContact) => {
                         run.report.skipped_missing_contact += 1;
+                        true
                     }
-                    Some(MarketingLifecyclePushOutcome::SkippedOtherContact) => {
+                    Ok(MarketingLifecyclePushOutcome::SkippedOtherContact) => {
                         run.report.skipped_other_contact += 1;
+                        true
                     }
-                    None if run.report.stopped.is_some() => return Ok(()),
-                    None => {}
+                    Err(error) => {
+                        let Some(failure) = run.contact_failure(error)? else {
+                            return Ok(());
+                        };
+                        log_contact_failure(failure);
+                        true
+                    }
+                };
+                if deferred {
+                    self.ledger
+                        .defer(snapshot.target.user_id, RETRY_DELAY)
+                        .await
+                        .map_err(SyncMarketingLifecyclePropertiesError::Store)?;
                 }
             }
             match batch.last() {
@@ -209,38 +238,44 @@ impl Run {
         true
     }
 
-    /// A store failure ends the run. A provider failure counts the contact as failed, and stops
-    /// the run when it affects every contact; the outcome is `None` then.
-    fn settle<T>(
+    /// Classifies a failed step. A store failure ends the run with an error; a provider failure
+    /// that would repeat for every contact stops it (`None`); one about this contact counts as
+    /// failed and is returned, so the caller defers the contact.
+    fn contact_failure(
         &mut self,
-        result: Result<T, MarketingLifecycleStepError>,
-    ) -> Result<Option<T>, SyncMarketingLifecyclePropertiesError> {
-        match result {
-            Ok(outcome) => Ok(Some(outcome)),
-            Err(MarketingLifecycleStepError::Store(source)) => {
+        error: MarketingLifecycleStepError,
+    ) -> Result<Option<MarketingLifecyclePropertyError>, SyncMarketingLifecyclePropertiesError>
+    {
+        match error {
+            MarketingLifecycleStepError::Store(source) => {
                 Err(SyncMarketingLifecyclePropertiesError::Store(source))
             }
-            Err(MarketingLifecycleStepError::Provider(error)) if error.affects_every_contact() => {
-                self.report.stopped = Some(MarketingLifecycleSyncStop::Provider(error));
-                Ok(None)
-            }
-            Err(MarketingLifecycleStepError::Provider(error)) => {
-                warn!(
-                    error_category = error.diagnostic_category(),
-                    http_status = error.http_status(),
-                    "Lifecycle properties of a contact were not synchronized"
-                );
+            MarketingLifecycleStepError::Provider(error) if error.concerns_one_contact() => {
                 self.report.failed += 1;
+                Ok(Some(error))
+            }
+            MarketingLifecycleStepError::Provider(error) => {
+                self.report.stopped = Some(MarketingLifecycleSyncStop::Provider(error));
                 Ok(None)
             }
         }
     }
 }
 
+fn log_contact_failure(error: MarketingLifecyclePropertyError) {
+    warn!(
+        error_category = error.diagnostic_category(),
+        http_status = error.http_status(),
+        "Lifecycle properties of a contact were not synchronized; retried after a delay"
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ports::{MarketingLifecycleSnapshot, MarketingLifecycleWithdrawal};
+    use crate::ports::{
+        MarketingLifecycleContactWrite, MarketingLifecycleSnapshot, MarketingLifecycleWithdrawal,
+    };
     use crate::use_cases::commands::marketing_lifecycle_push::test_support::*;
     use std::sync::Mutex;
     use user_core::{
@@ -430,48 +465,91 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_stop_the_run_when_the_provider_throttles() {
-        let ids = users(2);
+    async fn should_stop_without_deferring_on_a_failure_every_contact_would_share() {
+        for error in [
+            MarketingLifecyclePropertyError::Throttled { status: Some(429) },
+            MarketingLifecyclePropertyError::Unavailable,
+            MarketingLifecyclePropertyError::Protocol { status: Some(401) },
+            MarketingLifecyclePropertyError::Rejected { status: Some(400) },
+        ] {
+            let ids = users(2);
+            let reader = FakeReader {
+                withdrawn: vec![withdrawal(ids[0])],
+                eligible: vec![snapshot(ids[1])],
+                ..FakeReader::default()
+            };
+
+            let (report, handler) = run(
+                reader,
+                FakeWriter::answering([Err(error)]),
+                FakeLedger::default(),
+                limits(10, 10),
+            )
+            .await;
+            let report = report.unwrap();
+
+            assert_eq!(
+                Some(MarketingLifecycleSyncStop::Provider(error)),
+                report.stopped
+            );
+            assert_eq!(1, handler.writer.calls().len(), "{error:?}");
+            assert!(handler.ledger.calls().is_empty(), "{error:?}");
+            assert!(!report.is_success());
+        }
+    }
+
+    #[tokio::test]
+    async fn should_defer_a_contact_with_an_unusable_answer_and_continue() {
+        let ids = users(3);
         let reader = FakeReader {
-            eligible: vec![snapshot(ids[0]), snapshot(ids[1])],
+            withdrawn: vec![withdrawal(ids[0])],
+            eligible: vec![snapshot(ids[1]), snapshot(ids[2])],
             ..FakeReader::default()
         };
-        let throttled = MarketingLifecyclePropertyError::Throttled { status: Some(429) };
+        let unusable = Err(MarketingLifecyclePropertyError::UnusableContact);
+
         let (report, handler) = run(
             reader,
-            FakeWriter::answering([Err(throttled)]),
+            FakeWriter::answering([unusable.clone(), unusable]),
             FakeLedger::default(),
             limits(10, 10),
         )
         .await;
         let report = report.unwrap();
 
-        assert_eq!(
-            Some(MarketingLifecycleSyncStop::Provider(throttled)),
-            report.stopped
-        );
-        assert_eq!(1, handler.writer.calls().len());
-        assert!(handler.ledger.calls().is_empty());
+        assert_eq!(2, report.failed);
+        assert_eq!(1, report.pushed);
         assert!(!report.is_success());
+        assert_eq!(
+            vec![
+                LedgerCall::DeferClear(ids[0]),
+                LedgerCall::Defer(ids[1]),
+                LedgerCall::Record(contact(ids[2]), snapshot(ids[2]).properties()),
+            ],
+            handler.ledger.calls()
+        );
     }
 
     #[tokio::test]
-    async fn should_continue_after_a_contact_the_provider_rejected() {
-        let ids = users(2);
+    async fn should_defer_a_skipped_contact_and_still_succeed() {
+        let user = UserId::new();
         let reader = FakeReader {
-            eligible: vec![snapshot(ids[0]), snapshot(ids[1])],
+            eligible: vec![snapshot(user)],
             ..FakeReader::default()
         };
-        let writer = FakeWriter::answering([Err(MarketingLifecyclePropertyError::Rejected {
-            status: Some(400),
-        })]);
 
-        let (report, _) = run(reader, writer, FakeLedger::default(), limits(10, 10)).await;
+        let (report, handler) = run(
+            reader,
+            FakeWriter::answering([Ok(MarketingLifecycleContactWrite::ContactMissing)]),
+            FakeLedger::default(),
+            limits(10, 10),
+        )
+        .await;
         let report = report.unwrap();
 
-        assert_eq!(1, report.failed);
-        assert_eq!(1, report.pushed);
-        assert!(!report.is_success());
+        assert_eq!(1, report.skipped_missing_contact);
+        assert!(report.is_success());
+        assert_eq!(vec![LedgerCall::Defer(user)], handler.ledger.calls());
     }
 
     #[tokio::test]

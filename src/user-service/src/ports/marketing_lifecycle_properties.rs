@@ -176,7 +176,7 @@ pub trait MarketingLifecycleSnapshotReader: Send + Sync {
     ) -> Result<Option<MarketingLifecycleSnapshot>, MarketingLifecycleStoreError>;
 
     /// Push records after `after`, in user ID order, whose user lost local consent or was
-    /// deleted.
+    /// deleted. Records whose clear was deferred are left out until the deferral ends.
     async fn withdrawn_after(
         &self,
         after: Option<UserId>,
@@ -209,6 +209,13 @@ pub trait MarketingLifecyclePushLedger: Send + Sync {
         user_id: UserId,
         delay: time::Duration,
     ) -> Result<(), MarketingLifecycleStoreError>;
+
+    /// Leaves this record out of scheduled clears for `delay`; a newer record is not deferred.
+    async fn defer_clear(
+        &self,
+        withdrawal: &MarketingLifecycleWithdrawal,
+        delay: time::Duration,
+    ) -> Result<(), MarketingLifecycleStoreError>;
 }
 
 /// What a property write found at the provider.
@@ -239,12 +246,18 @@ pub enum MarketingLifecyclePropertyError {
     Rejected { status: Option<u16> },
     #[error("lifecycle property provider protocol failure (status {status:?})")]
     Protocol { status: Option<u16> },
+    /// The provider answered, but its answer about this contact cannot be used: several or
+    /// mismatching contacts, an oversized ID, or an update reporting another contact.
+    #[error("lifecycle property provider gave an unusable answer about a contact")]
+    UnusableContact,
 }
 
 impl MarketingLifecyclePropertyError {
-    /// Throttling and unavailability affect every contact, so a run stops on them.
-    pub const fn affects_every_contact(self) -> bool {
-        matches!(self, Self::Throttled { .. } | Self::Unavailable)
+    /// Whether the failure is about one contact only. Every other failure, such as throttling,
+    /// an outage, a rejected credential or a request Loops refuses for missing properties,
+    /// would repeat for every contact, so a run stops on it.
+    pub const fn concerns_one_contact(self) -> bool {
+        matches!(self, Self::UnusableContact)
     }
 
     /// The bounded lower-case class used by failure diagnostics.
@@ -254,6 +267,7 @@ impl MarketingLifecyclePropertyError {
             Self::Unavailable => "unavailable",
             Self::Rejected { .. } => "rejected",
             Self::Protocol { .. } => "protocol",
+            Self::UnusableContact => "unusable_contact",
         }
     }
 
@@ -262,7 +276,7 @@ impl MarketingLifecyclePropertyError {
             Self::Throttled { status } | Self::Rejected { status } | Self::Protocol { status } => {
                 status
             }
-            Self::Unavailable => None,
+            Self::Unavailable | Self::UnusableContact => None,
         }
     }
 }

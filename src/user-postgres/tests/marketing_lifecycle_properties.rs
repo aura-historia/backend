@@ -346,6 +346,62 @@ async fn should_leave_deferred_users_out_of_scheduled_pushes_until_pushed() {
     assert_eq!(1, elapsed.len());
 }
 
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_ignore_intents_of_earlier_consent_decisions() {
+    let pool = get_postgres_client().await;
+    let user = seed_user(&pool, true, None, "FREE").await;
+    seed_intent(&pool, user, true, "BLOCKED", None).await;
+    let reader = SqlxMarketingLifecycleSnapshotReader::new(pool.clone());
+    let blocked = reader.eligible_after(None, limit(10)).await.unwrap();
+
+    // A later decision whose applied grant housekeeping removed.
+    execute(
+        &pool,
+        sqlx::query("UPDATE users SET marketing_email_consent_revision = 2 WHERE user_id = $1")
+            .bind(user.into_uuid()),
+    )
+    .await;
+    let decided_again = only(reader.eligible_after(None, limit(10)).await.unwrap());
+
+    assert!(blocked.is_empty());
+    assert_eq!(user, decided_again.target.user_id);
+    assert_eq!(None, decided_again.grant_applied_at);
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_leave_a_deferred_clear_out_until_its_delay_passed() {
+    let pool = get_postgres_client().await;
+    let user = seed_user(&pool, true, None, "FREE").await;
+    seed_intent(&pool, user, true, "APPLIED", Some("contact-1")).await;
+    let reader = SqlxMarketingLifecycleSnapshotReader::new(pool.clone());
+    let ledger = SqlxMarketingLifecyclePushLedger::new(pool.clone());
+    let snapshot = only(reader.eligible_after(None, limit(10)).await.unwrap());
+    ledger
+        .record(&recorded_contact(&snapshot), &snapshot.properties())
+        .await
+        .unwrap();
+    set_consent(&pool, user, false).await;
+    let withdrawal = reader
+        .withdrawn_after(None, limit(10))
+        .await
+        .unwrap()
+        .remove(0);
+
+    ledger
+        .defer_clear(&withdrawal, time::Duration::hours(1))
+        .await
+        .unwrap();
+    let deferred = reader.withdrawn_after(None, limit(10)).await.unwrap();
+    ledger
+        .defer_clear(&withdrawal, time::Duration::seconds(-1))
+        .await
+        .unwrap();
+    let due = reader.withdrawn_after(None, limit(10)).await.unwrap();
+
+    assert!(deferred.is_empty());
+    assert_eq!(vec![withdrawal], due);
+}
+
 /// The contact a push wrote to: the target's recorded one, or the one Loops confirmed.
 fn recorded_contact(snapshot: &MarketingLifecycleSnapshot) -> MarketingLifecycleContact {
     MarketingLifecycleContact {

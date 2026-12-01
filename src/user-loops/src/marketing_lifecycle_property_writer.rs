@@ -139,7 +139,7 @@ impl LoopsMarketingLifecyclePropertyWriter {
                 Ok(Some(contact))
             }
             Err(contacts) if contacts.is_empty() => Ok(None),
-            _ => Err(Error::Protocol { status: Some(200) }),
+            _ => Err(Error::UnusableContact),
         }
     }
 
@@ -160,7 +160,7 @@ impl LoopsMarketingLifecyclePropertyWriter {
         // Another ID means the contact was replaced since it was found: report it rather than
         // record a push to a contact the grant never recorded.
         if !accepted.success || accepted.id != contact_id {
-            return Err(Error::Protocol { status: Some(200) });
+            return Err(Error::UnusableContact);
         }
         Ok(())
     }
@@ -559,7 +559,7 @@ mod tests {
             .await
             .unwrap_err();
 
-        assert_eq!(Error::Protocol { status: Some(200) }, error);
+        assert_eq!(Error::UnusableContact, error);
     }
 
     #[tokio::test]
@@ -580,7 +580,7 @@ mod tests {
                 .await
                 .unwrap_err();
 
-            assert_eq!(Error::Protocol { status: Some(200) }, error);
+            assert_eq!(Error::UnusableContact, error);
             assert!(updates(&server).await.is_empty());
         }
     }
