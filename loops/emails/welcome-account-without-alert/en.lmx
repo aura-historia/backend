@@ -1,0 +1,11 @@
+---
+subject: Welcome to Aura Historia: what are you looking for?
+previewText: Save a search as an alert, and we check new listings for you every day.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">WELCOME</Text></Paragraph>
+<H1>What are you <Em>looking for?</Em></H1>
+<Paragraph>Welcome to Aura Historia. We bring together the listings of dealers, auction houses and shops in one search, across countries and languages.</Paragraph>
+<Paragraph>The best way to start: type what you are looking for into the search, such as a maker, a period or a type of object, and save the search as an alert. From then on, we check new listings for you every day and email you the matches.</Paragraph>
+<Button href="https://aura-historia.com/en/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-without-alert">Start your search</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">You save a search right from the results page.</Text></Paragraph>

@@ -1,0 +1,11 @@
+---
+subject: Ti diamo il benvenuto su Aura Historia: il tuo avviso è attivo
+previewText: Cosa ti porta l’email quotidiana, e perché valutare i risultati aiuta.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">BENVENUTI</Text></Paragraph>
+<H1>Il tuo avviso <Em>osserva il mercato.</Em></H1>
+<Paragraph>Ti diamo il benvenuto su Aura Historia. Hai già salvato una ricerca: ogni giorno controlliamo i nuovi annunci di antiquari, case d’asta e negozi e ti inviamo un’email con i nuovi risultati.</Paragraph>
+<Paragraph>Ogni risultato si può valutare con «mi piace» o «non mi piace». Valutane qualcuno: ogni valutazione ci mostra cosa cerchi, e usiamo le valutazioni per migliorare il confronto.</Paragraph>
+<Button href="https://aura-historia.com/it/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-with-alert">Apri le tue ricerche salvate</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Ancora nessun risultato? Compariranno nella tua ricerca salvata appena un nuovo annuncio corrisponde.</Text></Paragraph>

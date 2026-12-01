@@ -1,0 +1,11 @@
+---
+subject: Mostraci quali risultati corrispondono
+previewText: Un «mi piace» o «non mi piace» su un risultato ci mostra cosa cerchi.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">VALUTA I RISULTATI</Text></Paragraph>
+<H1>Quali risultati <Em>corrispondono alla tua ricerca?</Em></H1>
+<Paragraph>Il tuo avviso legge ogni nuovo annuncio e decide se corrisponde alla tua ricerca. Le tue valutazioni ci mostrano dove ha visto giusto e dove ha sbagliato.</Paragraph>
+<Paragraph>Apri la tua ricerca salvata e valuta qualche risultato con «mi piace» o «non mi piace». Ogni valutazione ci mostra cosa cerchi, e usiamo le valutazioni per migliorare il confronto.</Paragraph>
+<Button href="https://aura-historia.com/it/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-rate-matches">Valuta i risultati</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Ancora nessun risultato? Compariranno nella tua ricerca salvata appena un nuovo annuncio corrisponde.</Text></Paragraph>

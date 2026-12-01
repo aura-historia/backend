@@ -1,0 +1,11 @@
+---
+subject: Keep an eye on the pieces you like
+previewText: Add objects to your watchlist, and we email you when their price or availability changes.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">WATCHLIST</Text></Paragraph>
+<H1>Found something? <Em>Keep it in sight.</Em></H1>
+<Paragraph>Not ready to decide yet? Add the object to your watchlist. We follow the listing for you and email you when its price changes or when it is no longer available.</Paragraph>
+<Paragraph>So you can wait for the right moment, without checking back every day.</Paragraph>
+<Button href="https://aura-historia.com/en/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-watchlist">Find something to watch</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Everything you watch is in your </Text><Link href="https://aura-historia.com/en/me/watchlist?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-watchlist">watchlist</Link><Text textColor="#6B5E58">.</Text></Paragraph>

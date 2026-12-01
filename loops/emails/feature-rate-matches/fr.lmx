@@ -1,0 +1,11 @@
+---
+subject: Montrez-nous quels résultats correspondent
+previewText: Un « j’aime » ou « je n’aime pas » sur un résultat nous montre ce que vous cherchez.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">NOTEZ VOS RÉSULTATS</Text></Paragraph>
+<H1>Quels résultats <Em>correspondent à votre recherche ?</Em></H1>
+<Paragraph>Votre alerte lit chaque nouvelle annonce et décide si elle correspond à votre recherche. Vos notes nous montrent où elle a vu juste et où elle s’est trompée.</Paragraph>
+<Paragraph>Ouvrez votre recherche enregistrée et notez quelques résultats d’un « j’aime » ou d’un « je n’aime pas ». Chaque note nous montre ce que vous cherchez vraiment, et nous utilisons vos notes pour améliorer la correspondance.</Paragraph>
+<Button href="https://aura-historia.com/fr/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-rate-matches">Noter mes résultats</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Pas encore de résultats ? Ils apparaissent dans votre recherche enregistrée dès qu’une nouvelle annonce correspond.</Text></Paragraph>

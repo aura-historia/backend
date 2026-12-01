@@ -1,0 +1,11 @@
+---
+subject: Zeigen Sie uns, welche Treffer passen
+previewText: Ein „Gefällt mir“ oder „Gefällt mir nicht“ zeigt uns, was Sie meinen.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">TREFFER BEWERTEN</Text></Paragraph>
+<H1>Welche Treffer <Em>passen zu Ihrer Suche?</Em></H1>
+<Paragraph>Ihr Suchalarm liest jedes neue Angebot und entscheidet, ob es zu Ihrer Suche passt. Ihre Bewertungen zeigen uns, wo er richtig lag und wo nicht.</Paragraph>
+<Paragraph>Öffnen Sie Ihre gespeicherte Suche und bewerten Sie ein paar Treffer mit „Gefällt mir“ oder „Gefällt mir nicht“. Jede Bewertung zeigt uns, was Sie mit Ihrer Suche meinen, und wir nutzen die Bewertungen, um den Abgleich zu verbessern.</Paragraph>
+<Button href="https://aura-historia.com/de/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-rate-matches">Treffer bewerten</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">Noch keine Treffer? Sie erscheinen in Ihrer gespeicherten Suche, sobald ein neues Angebot passt.</Text></Paragraph>

@@ -5,7 +5,7 @@ import { describe, test } from 'node:test';
 
 import { parseEmailFile } from '../src/content.mjs';
 import { ManifestError, loadManifest } from '../src/manifest.mjs';
-import { RATE_MATCHES, REPO_LOOPS, SEARCH_ALERTS, WELCOME, emailFile, writeFixture } from './fixture.mjs';
+import { RATE_MATCHES, REPO_LOOPS, SEARCH_ALERTS, WELCOME, emailFile, webappLink, writeFixture } from './fixture.mjs';
 
 function problemsOf(root) {
   try {
@@ -35,6 +35,30 @@ describe('the repository manifest', () => {
     for (const key of ['auraUserId', 'language', 'accountCreatedAt', 'tier', 'searchAlertCount', 'ratedMatchCount', 'watchlistCount']) {
       assert.ok(keys.includes(key), key);
     }
+  });
+
+  test('should send feature emails only to account holders', () => {
+    const features = loadManifest(REPO_LOOPS).workflows.filter((workflow) => workflow.feature);
+    assert.ok(features.length > 0);
+    for (const email of features.flatMap((workflow) => workflow.emails)) {
+      assert.equal(email.audience?.match, 'all', email.key);
+      assert.ok(
+        email.audience.conditions.some((condition) => condition.key === 'auraUserId' && condition.operator === 'notEmpty'),
+        `${email.key} must require auraUserId: newsletter-only subscribers get the welcome and no reminder`,
+      );
+    }
+  });
+
+  test('should draw every email with the same Loops style', () => {
+    const styles = new Set();
+    for (const email of loadManifest(REPO_LOOPS).workflows.flatMap((workflow) => workflow.emails)) {
+      for (const [language, content] of Object.entries(email.content)) {
+        const style = content.lmx.split('\n')[0];
+        assert.match(style, /^<Style [^>]*\/>$/, `${email.key}/${language} starts with its <Style>`);
+        styles.add(style);
+      }
+    }
+    assert.equal(styles.size, 1);
   });
 });
 
@@ -117,6 +141,72 @@ describe('every variable is a known property', () => {
       "workflow 'feature-search-alerts': email 'feature-search-alerts': 'GOLD' is not a value of 'tier' (FREE, PRO, ULTIMATE)",
       "workflow 'feature-search-alerts': email 'feature-search-alerts': 'watchlistCount' equals needs a number value",
     ]);
+  });
+});
+
+describe('webapp links open the email language and carry UTM parameters', () => {
+  const withLink = (href) =>
+    writeFixture({
+      workflows: [SEARCH_ALERTS],
+      files: { 'emails/feature-search-alerts/de.lmx': emailFile('feature-search-alerts', 'de', { body: `<Link href="${href}">x</Link>` }) },
+    });
+  const utm = 'utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-search-alerts';
+
+  test('should accept a localized link with every UTM parameter, also before a fragment', () => {
+    assert.deepEqual(problemsOf(withLink(`https://aura-historia.com/de?${utm}#pricing`)), []);
+    assert.deepEqual(problemsOf(withLink(webappLink('feature-search-alerts', 'de', 'me/search-filters'))), []);
+  });
+
+  test('should leave links outside the webapp alone', () => {
+    assert.deepEqual(problemsOf(withLink('mailto:contact@aura-historia.com')), []);
+    assert.deepEqual(problemsOf(withLink('https://example.com/a?b=c&amp;d=e')), []);
+  });
+
+  test('should report a link into another language, without a language or on another webapp host', () => {
+    const hrefs = [
+      `https://aura-historia.com/en/search?${utm}`,
+      `https://aura-historia.com/search?${utm}`,
+      `https://www.aura-historia.com/de/search?${utm}`,
+      `http://aura-historia.com/de/search?${utm}`,
+    ];
+    assert.deepEqual(
+      hrefs.map((href) => problemsOf(withLink(href))),
+      hrefs.map((href) => [`emails/feature-search-alerts/de.lmx: link '${href}' must open the de webapp (https://aura-historia.com/de/…)`]),
+    );
+  });
+
+  test('should report a link that is not absolute', () => {
+    const hrefs = [`/de/search?${utm}`, `aura-historia.com/de/search?${utm}`, `//aura-historia.com/de/search?${utm}`];
+    assert.deepEqual(
+      hrefs.map((href) => problemsOf(withLink(href))),
+      hrefs.map((href) => [`emails/feature-search-alerts/de.lmx: link '${href}' must be an absolute URL`]),
+    );
+  });
+
+  test('should accept a link that is a whole contact variable', () => {
+    assert.deepEqual(problemsOf(withLink('{contact.email}')), []);
+  });
+
+  test('should report a missing UTM parameter, the UTM content of another email or a repeated one', () => {
+    const hrefs = [
+      'https://aura-historia.com/de/search?utm_source=loops',
+      'https://aura-historia.com/de/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome',
+      `https://aura-historia.com/de/search?${utm}&amp;utm_content=welcome`,
+    ];
+    assert.deepEqual(
+      hrefs.map((href) => problemsOf(withLink(href))),
+      hrefs.map((href) => [
+        `emails/feature-search-alerts/de.lmx: link '${href}' must carry utm_source=loops, utm_medium=email, a utm_campaign and utm_content=feature-search-alerts, each once`,
+      ]),
+    );
+  });
+
+  test('should report an ampersand not written as &amp;', () => {
+    const hrefs = ['https://aura-historia.com/de/search?utm_source=loops&utm_medium=email', 'https://aura-historia.com/de/search?a=1&#38;b=2'];
+    assert.deepEqual(
+      hrefs.map((href) => problemsOf(withLink(href))),
+      hrefs.map((href) => [`emails/feature-search-alerts/de.lmx: link '${href}' must write '&' as '&amp;'`]),
+    );
   });
 });
 

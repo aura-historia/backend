@@ -1,0 +1,11 @@
+---
+subject: Le damos la bienvenida a Aura Historia: ¿qué está buscando?
+previewText: Guarde una búsqueda como alerta y revisaremos cada día los nuevos anuncios por usted.
+---
+<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
+<Paragraph fontSize="12"><Text textColor="#7A5C30">BIENVENIDA</Text></Paragraph>
+<H1>¿Qué está <Em>buscando?</Em></H1>
+<Paragraph>Le damos la bienvenida a Aura Historia. Reunimos los anuncios de anticuarios, casas de subastas y tiendas en una sola búsqueda, en distintos países e idiomas.</Paragraph>
+<Paragraph>La mejor forma de empezar: escriba en el buscador lo que busca, por ejemplo un fabricante, una época o un tipo de objeto, y guarde la búsqueda como alerta. A partir de entonces, revisaremos cada día los nuevos anuncios por usted y le enviaremos los resultados por correo.</Paragraph>
+<Button href="https://aura-historia.com/es/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-without-alert">Empezar a buscar</Button>
+<Paragraph fontSize="14"><Text textColor="#6B5E58">La búsqueda se guarda directamente desde la página de resultados.</Text></Paragraph>
