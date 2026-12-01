@@ -32,6 +32,7 @@ const KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PROPERTY_KEY = /^[a-z][A-Za-z0-9]*$/;
 const LANGUAGE = /^[a-z]{2}$/;
 const MINIMUM_DAYS_BETWEEN_FEATURE_EMAILS = 2;
+const WEBAPP_HOST = 'aura-historia.com';
 
 /** Audience filter operators per property type, and whether each one takes a value. */
 const OPERATORS = Object.freeze({
@@ -310,6 +311,7 @@ function loadEmailContent(emailKey, context, report) {
     try {
       const email = parseEmailFile(text, source);
       checkEmailVariables(email, source, context.knownProperties, report);
+      checkWebappLinks(email.lmx, { emailKey, language, source }, report);
       content[language] = email;
     } catch (error) {
       report(error.message);
@@ -330,6 +332,34 @@ function checkEmailVariables(email, source, knownProperties, report) {
   }
   for (const key of Object.keys(email.fallbacks)) {
     if (!knownProperties.has(key)) report(`${source}: fallback.${key} is not a known contact property`);
+  }
+}
+
+/**
+ * Links into the webapp open the email's language and carry the UTM parameters that attribute a
+ * visit to this email. Other links, such as `mailto:`, are left alone.
+ */
+function checkWebappLinks(lmx, { emailKey, language, source }, report) {
+  for (const match of lmx.matchAll(/\bhref="([^"]*)"/g)) {
+    const href = match[1];
+    if (/&(?!amp;|quot;|lt;|gt;|#)/.test(href)) {
+      report(`${source}: link '${href}' must escape '&' as '&amp;'`);
+      continue;
+    }
+    let url;
+    try {
+      url = new URL(href.replaceAll('&amp;', '&'));
+    } catch {
+      continue;
+    }
+    if (url.hostname !== WEBAPP_HOST) continue;
+    if (url.protocol !== 'https:' || !(url.pathname === `/${language}` || url.pathname.startsWith(`/${language}/`))) {
+      report(`${source}: link '${href}' must open the ${language} webapp (https://${WEBAPP_HOST}/${language}/…)`);
+    }
+    const utm = (key) => url.searchParams.get(key) ?? '';
+    if (utm('utm_source') !== 'loops' || utm('utm_medium') !== 'email' || utm('utm_campaign') === '' || utm('utm_content') !== emailKey) {
+      report(`${source}: link '${href}' must carry utm_source=loops, utm_medium=email, a utm_campaign and utm_content=${emailKey}`);
+    }
   }
 }
 

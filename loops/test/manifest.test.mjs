@@ -5,7 +5,7 @@ import { describe, test } from 'node:test';
 
 import { parseEmailFile } from '../src/content.mjs';
 import { ManifestError, loadManifest } from '../src/manifest.mjs';
-import { RATE_MATCHES, REPO_LOOPS, SEARCH_ALERTS, WELCOME, emailFile, writeFixture } from './fixture.mjs';
+import { RATE_MATCHES, REPO_LOOPS, SEARCH_ALERTS, WELCOME, emailFile, webappLink, writeFixture } from './fixture.mjs';
 
 function problemsOf(root) {
   try {
@@ -117,6 +117,48 @@ describe('every variable is a known property', () => {
       "workflow 'feature-search-alerts': email 'feature-search-alerts': 'GOLD' is not a value of 'tier' (FREE, PRO, ULTIMATE)",
       "workflow 'feature-search-alerts': email 'feature-search-alerts': 'watchlistCount' equals needs a number value",
     ]);
+  });
+});
+
+describe('webapp links open the email language and carry UTM parameters', () => {
+  const withLink = (href) =>
+    writeFixture({
+      workflows: [SEARCH_ALERTS],
+      files: { 'emails/feature-search-alerts/de.lmx': emailFile('feature-search-alerts', 'de', { body: `<Link href="${href}">x</Link>` }) },
+    });
+  const utm = 'utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-search-alerts';
+
+  test('should accept a localized link with every UTM parameter, also before a fragment', () => {
+    assert.deepEqual(problemsOf(withLink(`https://aura-historia.com/de?${utm}#pricing`)), []);
+    assert.deepEqual(problemsOf(withLink(webappLink('feature-search-alerts', 'de', 'me/search-filters'))), []);
+  });
+
+  test('should leave links outside the webapp alone', () => {
+    assert.deepEqual(problemsOf(withLink('mailto:contact@aura-historia.com')), []);
+    assert.deepEqual(problemsOf(withLink('https://example.com/a?b=c&amp;d=e')), []);
+  });
+
+  test('should report a link into another language or without a language', () => {
+    const problems = [`https://aura-historia.com/en/search?${utm}`, `https://aura-historia.com/search?${utm}`].map((href) =>
+      problemsOf(withLink(href)),
+    );
+    assert.deepEqual(problems, [
+      [`emails/feature-search-alerts/de.lmx: link 'https://aura-historia.com/en/search?${utm}' must open the de webapp (https://aura-historia.com/de/…)`],
+      [`emails/feature-search-alerts/de.lmx: link 'https://aura-historia.com/search?${utm}' must open the de webapp (https://aura-historia.com/de/…)`],
+    ]);
+  });
+
+  test('should report a missing UTM parameter or the UTM content of another email', () => {
+    const href = 'https://aura-historia.com/de/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome';
+    assert.deepEqual(problemsOf(withLink('https://aura-historia.com/de/search?utm_source=loops')), [
+      "emails/feature-search-alerts/de.lmx: link 'https://aura-historia.com/de/search?utm_source=loops' must carry utm_source=loops, utm_medium=email, a utm_campaign and utm_content=feature-search-alerts",
+    ]);
+    assert.equal(problemsOf(withLink(href)).length, 1);
+  });
+
+  test('should report an unescaped ampersand', () => {
+    const href = 'https://aura-historia.com/de/search?utm_source=loops&utm_medium=email';
+    assert.deepEqual(problemsOf(withLink(href)), [`emails/feature-search-alerts/de.lmx: link '${href}' must escape '&' as '&amp;'`]);
   });
 });
 

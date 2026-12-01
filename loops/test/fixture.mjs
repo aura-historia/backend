@@ -59,6 +59,11 @@ export const RATE_MATCHES = {
   ],
 };
 
+/** A search link the way emails write it: in the email's language, with its UTM parameters. */
+export function webappLink(emailKey, language, page = 'search') {
+  return `https://aura-historia.com/${language}/${page}?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=${emailKey}`;
+}
+
 export function emailFile(emailKey, language, { subject, body } = {}) {
   return [
     '---',
@@ -68,7 +73,7 @@ export function emailFile(emailKey, language, { subject, body } = {}) {
     '---',
     `<H1>Hello {contact.firstName}</H1>`,
     `<Paragraph>${body ?? `${emailKey} in ${language}`}</Paragraph>`,
-    '<Button href="https://aura-historia.com/search?utm_source=loops">Search</Button>',
+    `<Button href="${webappLink(emailKey, language)}">Search</Button>`,
     '',
   ].join('\n');
 }
