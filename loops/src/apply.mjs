@@ -137,12 +137,15 @@ async function applyWorkflow(context, workflow, live) {
   const editor = new WorkflowEditor(loops, live);
   const emailRecords = { ...(workflow.record?.emails ?? {}) };
   // The record holds the workflow as apply left it, so an edit made in Loops meanwhile still shows.
-  let workflowHash = workflow.graph === 'in-sync' && !workflow.rename ? workflow.liveHash : null;
+  // Undefined until the graph is written: email writes may move the workflow revision after that.
+  let workflowHash = workflow.graph === 'in-sync' && !workflow.rename ? workflow.liveHash : undefined;
   await thenRecord(
     async () => {
       const emailIds = await applyGraph(context, workflow, editor);
-      const { workflow: built, root } = await readLiveGraph(loops, editor.id);
-      workflowHash ??= liveWorkflowHash(built, root);
+      if (workflowHash === undefined) {
+        const { workflow: built, root } = await readLiveGraph(loops, editor.id);
+        workflowHash = graphLeftByApply(editor, workflow, built, root);
+      }
       for (const email of workflow.emails) {
         const emailMessageId = email.emailMessageId ?? emailIds.get(`${email.emailKey}/${email.language}`);
         const record = await applyEmail(context, { ...email, emailMessageId });
@@ -226,14 +229,27 @@ async function applyEmail({ loops, footerIds, written, log }, email) {
  */
 async function writeWorkflowRecord(loops, editor, workflow, workflowHash, emailRecords) {
   const { workflow: live, root } = await readLiveGraph(loops, editor.id);
+  // A graph write that failed leaves the hash unknown; no email of this workflow was written then.
+  const graph = workflowHash === undefined ? graphLeftByApply(editor, workflow, live, root) : workflowHash;
   editor.track({ workflow: live });
   const emailIds = new Set(flatten(root).map((node) => node.config.emailMessageId).filter(Boolean));
   const description = describeWithRecord({
     key: workflow.spec.key,
-    graph: workflowHash ?? liveWorkflowHash(live, root),
+    graph,
     emails: Object.fromEntries(Object.entries(emailRecords).filter(([id]) => emailIds.has(id))),
   });
   await editor.updateProperties({ description });
+}
+
+/**
+ * The graph hash to record for a workflow read right after apply's graph writes. Only the revision
+ * apply's last write returned shows the graph as apply left it. Another one means the workflow
+ * also changed elsewhere, in the Loops UI or through a write whose answer was lost, and its hash
+ * would pass that change off as apply's own. The previous record then stays, so the next plan
+ * reports the difference instead of overwriting it.
+ */
+function graphLeftByApply(editor, workflow, live, root) {
+  return live.workflowRevisionId === editor.revision ? liveWorkflowHash(live, root) : (workflow.record?.graph ?? null);
 }
 
 async function sendPreviews(loops, desired, written, recipients, log) {
