@@ -29,3 +29,13 @@ pub(crate) fn template_root(
     }
     Ok(root)
 }
+
+/// The `href` values of a rendered email as a mail client reads them: the `&` and `=` that
+/// Handlebars writes as entities inside a link are decoded.
+pub(crate) fn rendered_hrefs(html: &str) -> Vec<String> {
+    html.split("href=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .map(|href| href.replace("&#x3D;", "=").replace("&amp;", "&"))
+        .collect()
+}

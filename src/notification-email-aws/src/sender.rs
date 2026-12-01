@@ -2,8 +2,8 @@ use crate::{
     external_template::{external_template_data, external_template_type},
     provider_failure::SesSendFailed,
     template_mapping::{
-        EmailLanguage, EmailTemplateType, FrontendLinks, sender_name, ses_template_tag_value,
-        subject, template_data, template_type,
+        EmailLanguage, EmailTemplateType, sender_name, ses_template_tag_value, subject,
+        template_data, user_template_type,
     },
     template_reader::{EmailTemplateLoadError, TemplateReader},
 };
@@ -226,18 +226,9 @@ impl SesNotificationChannelSender {
         source: &UserNotificationDeliverySource,
         first_name: Option<&str>,
     ) -> Result<RenderedEmail, NotificationChannelSendError> {
-        let template_type = if source.saved_search_digest.is_some() {
-            EmailTemplateType::SavedSearchDigest
-        } else {
-            template_type(&source.content)
-        };
+        let template_type = user_template_type(source);
         let email_language = EmailLanguage::resolve(source.presentation_preferences.language);
-        let data = template_data(
-            source,
-            email_language,
-            first_name,
-            FrontendLinks::new(&self.frontend_origin, email_language),
-        );
+        let data = template_data(source, email_language, first_name, &self.frontend_origin);
         self.render(template_type, email_language, &data)
     }
 
@@ -247,10 +238,7 @@ impl SesNotificationChannelSender {
         source: &ExternalEmailDeliverySource,
     ) -> Result<SentNotificationDelivery, NotificationChannelSendError> {
         let email_language = EmailLanguage::resolve(source.language);
-        let data = external_template_data(
-            source,
-            FrontendLinks::new(&self.frontend_origin, email_language),
-        );
+        let data = external_template_data(source, &self.frontend_origin);
         let rendered = self.render(
             external_template_type(&source.content),
             email_language,

@@ -17,14 +17,21 @@ pub(crate) const fn external_template_type(content: &ExternalEmailContent) -> Em
 }
 
 /// Template variables of an external email. The recipient has no account, so the data
-/// carries no name and no account or notification-settings links.
+/// carries no name and no account or notification-settings links. Its web app links carry the
+/// UTM parameters of the email kind that [`external_template_type`] selects for rendering.
 pub(crate) fn external_template_data(
     source: &ExternalEmailDeliverySource,
-    links: FrontendLinks<'_>,
+    frontend_origin: &str,
 ) -> Value {
+    let language = EmailLanguage::resolve(source.language);
+    let links = FrontendLinks::new(
+        frontend_origin,
+        language,
+        external_template_type(&source.content),
+    );
     let mut data = match &source.content {
         ExternalEmailContent::ContentNoticeReceipt(receipt) => {
-            content_notice_receipt_data(receipt, links.language())
+            content_notice_receipt_data(receipt, language)
         }
     };
     data["home_url"] = json!(links.home());
@@ -239,9 +246,7 @@ mod tests {
         }
     }
 
-    fn links(language: EmailLanguage) -> FrontendLinks<'static> {
-        FrontendLinks::new("https://stage.aura-historia.com", language)
-    }
+    const STAGE_ORIGIN: &str = "https://stage.aura-historia.com";
 
     #[rstest]
     #[case(Language::De, "de")]
@@ -287,9 +292,9 @@ mod tests {
                 "listing_target": true,
                 "listing_title": "Jugendstil-Vase",
                 "category_label": "Rechtsverletzung",
-                "home_url": "https://stage.aura-historia.com/de",
+                "home_url": "https://stage.aura-historia.com/de?utm_source=transactional&utm_medium=email&utm_campaign=content-notice-receipt",
             }),
-            external_template_data(&source, links(EmailLanguage::De))
+            external_template_data(&source, STAGE_ORIGIN)
         );
         assert_eq!(
             "content-notice/receipt/de.html",
@@ -309,7 +314,7 @@ mod tests {
             ExternalEmailContent::ContentNoticeReceipt(receipt(target)),
         );
 
-        let data = external_template_data(&source, links(EmailLanguage::En));
+        let data = external_template_data(&source, STAGE_ORIGIN);
 
         assert_eq!(json!(listing_target), data["listing_target"]);
         assert_eq!(json!(""), data["listing_title"]);
