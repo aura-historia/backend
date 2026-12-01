@@ -3,7 +3,7 @@ use crate::{
     provider_failure::SesSendFailed,
     template_mapping::{
         EmailLanguage, EmailTemplateType, FrontendLinks, sender_name, ses_template_tag_value,
-        subject, template_data, template_type,
+        subject, template_data, user_template_type,
     },
     template_reader::{EmailTemplateLoadError, TemplateReader},
 };
@@ -226,11 +226,7 @@ impl SesNotificationChannelSender {
         source: &UserNotificationDeliverySource,
         first_name: Option<&str>,
     ) -> Result<RenderedEmail, NotificationChannelSendError> {
-        let template_type = if source.saved_search_digest.is_some() {
-            EmailTemplateType::SavedSearchDigest
-        } else {
-            template_type(&source.content)
-        };
+        let template_type = user_template_type(source);
         let email_language = EmailLanguage::resolve(source.presentation_preferences.language);
         let data = template_data(
             source,

@@ -112,6 +112,16 @@ pub(crate) const fn template_type(content: &NotificationContent) -> EmailTemplat
     }
 }
 
+/// The template a delivery to a user account renders: the digest template for a saved-search
+/// digest, otherwise the one its notification content selects.
+pub(crate) fn user_template_type(source: &UserNotificationDeliverySource) -> EmailTemplateType {
+    if source.saved_search_digest.is_some() {
+        EmailTemplateType::SavedSearchDigest
+    } else {
+        template_type(&source.content)
+    }
+}
+
 /// The template's directory below the template root, as under `mjml/`.
 pub(crate) const fn template_directory(template_type: EmailTemplateType) -> &'static str {
     match template_type {
