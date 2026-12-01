@@ -22,7 +22,8 @@ CREATE TABLE marketing_lifecycle_property_pushes (
         CHECK (octet_length(email) BETWEEN 1 AND 320 AND email !~ '[[:cntrl:]]'),
     CONSTRAINT marketing_lifecycle_property_pushes_contact_check
         CHECK (octet_length(provider_contact_id) BETWEEN 1 AND 256 AND provider_contact_id !~ '[[:cntrl:]]'),
-    CONSTRAINT marketing_lifecycle_property_pushes_language_check
+    -- The email's language lane, not a catalogue language.
+    CONSTRAINT marketing_lifecycle_property_pushes_lane_check
         CHECK (language IN ('de', 'en', 'es', 'fr', 'it')),
     CONSTRAINT marketing_lifecycle_property_pushes_tier_check
         CHECK (tier IN ('FREE', 'PRO', 'ULTIMATE')),
