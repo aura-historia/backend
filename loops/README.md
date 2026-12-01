@@ -109,7 +109,29 @@ Audience operators follow the property type: `equals`, `notEquals`, `contains`, 
 ### Onboarding
 
 The onboarding workflows in the manifest follow the
-[lifecycle email epic](https://github.com/aura-historia/backend/issues/3212):
+[lifecycle email epic](https://github.com/aura-historia/backend/issues/3212). Every path starts
+when a contact joins the newsletter list, once per contact. Days count from that moment, and
+each email goes out in the contact's language lane:
+
+```mermaid
+flowchart LR
+  join(["Joins the newsletter list"])
+
+  join --> welcome["Welcome<br/>after 15 min"]
+  welcome --> account{"auraUserId set?"}
+  account -- no --> newsletter["<b>welcome-newsletter</b><br/>what Aura is, a free account"]
+  account -- yes --> alert{"searchAlertCount > 0?"}
+  alert -- yes --> withAlert["<b>welcome-account-with-alert</b><br/>the daily email, rate matches"]
+  alert -- "no, or not set" --> withoutAlert["<b>welcome-account-without-alert</b><br/>search, save it as an alert"]
+
+  join --> day2["Day 2"] -- "account,<br/>searchAlertCount = 0" --> searchAlerts["<b>feature-search-alerts</b><br/>save a search as an alert"]
+  join --> day4["Day 4"] -- "account,<br/>searchAlertCount > 0,<br/>ratedMatchCount = 0" --> rateMatches["<b>feature-rate-matches</b><br/>like or dislike matches"]
+  join --> day7["Day 7"] -- "account,<br/>watchlistCount = 0" --> watchlist["<b>feature-watchlist</b><br/>watch price and availability"]
+  join --> day10["Day 10"] -- "account, tier = FREE,<br/>searchAlertCount > 0" --> plans["<b>feature-plans</b><br/>what Pro and Ultimate add"]
+```
+
+Each of the five branches is its own workflow. "account" means `auraUserId` is set. A contact
+who does not meet a feature email's condition on its day gets nothing from that workflow.
 
 - **Welcome**, 15 minutes after joining the list, which also gives the backend time to write the
   properties. Its variants, in order: an account holder with a search alert, an account holder
@@ -130,7 +152,7 @@ The onboarding workflows in the manifest follow the
 3. Add a workflow with `"feature": true`, a `day` at least two days from every other feature
    email, and an audience that requires `auraUserId` and names the property showing the
    contact does not use the feature yet. A feature without such a property needs a backend
-   change first ([layout](#layout)).
+   change first ([layout](#layout)). Add the email to the [onboarding diagram](#onboarding).
 4. After the release job's `apply`, review its previews in every language and start the new
    workflow in the Loops UI. Contacts who joined earlier hear about the feature through a
    campaign, not this workflow.
