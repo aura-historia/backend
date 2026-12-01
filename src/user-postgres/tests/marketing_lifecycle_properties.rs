@@ -326,6 +326,29 @@ async fn should_push_again_when_the_engagement_stage_changes_but_not_on_a_visit(
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_count_an_older_account_without_activity_from_the_recording_start() {
+    let pool = get_postgres_client().await;
+    let user = seed_user(&pool, true, None, "FREE").await;
+    seed_intent(&pool, user, true, "APPLIED", Some("contact-1")).await;
+    execute(
+        &pool,
+        sqlx::query("UPDATE users SET created = now() - interval '90 days' WHERE user_id = $1")
+            .bind(user.into_uuid()),
+    )
+    .await;
+    let reader = SqlxMarketingLifecycleSnapshotReader::new(pool.clone());
+
+    let snapshot = only(reader.eligible_after(None, limit(10)).await.unwrap());
+
+    // The isolated database was migrated during this test run.
+    assert!(snapshot.observed_on - snapshot.activity_recorded_since <= Duration::days(1));
+    assert_eq!(
+        LifecycleEngagement::Active,
+        snapshot.properties().engagement
+    );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_push_again_when_the_record_predates_the_engagement_stage() {
     let pool = get_postgres_client().await;
     let user = seed_user(&pool, true, None, "FREE").await;

@@ -425,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn should_keep_each_engagement_code() {
+    fn should_round_trip_each_engagement_code_and_reject_others() {
         for stage in LifecycleEngagement::ALL {
             assert_eq!(Some(stage), LifecycleEngagement::from_code(stage.as_str()));
         }
