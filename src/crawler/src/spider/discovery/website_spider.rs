@@ -13,6 +13,7 @@ use spider::utils::auto_throttle::AutoThrottleConfig;
 use spider::website::{CrawlStatus, Website, WebsiteMetaInfo};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use thiserror::Error;
@@ -35,8 +36,8 @@ use crate::network::robots::RobotsPolicy;
 use crate::network::robots_directives::PageDirectives;
 use crate::network::{CRAWLER_USER_AGENT, crawler_request_headers};
 use crate::spider::discovery::frontier::{
-    CrawlDiscovery, CrawlRequest, FollowRules, FoundLinks, FrontierSeeds, MAX_SEED_URLS,
-    SeedAdmission,
+    CrawlDiscovery, CrawlRequest, FollowRules, FoundLinks, FrontierOrder, FrontierSeeds,
+    MAX_SEED_URLS, SeedAdmission,
 };
 use crate::spider::discovery::known_pages::{KnownPageAnswers, KnownPages};
 use crate::spider::discovery::page_identity::page_identity_evidence;
@@ -1537,22 +1538,33 @@ struct CrawlSeedUrls {
     sitemaps: Vec<String>,
 }
 
-/// The sitemap seeds a crawl may hand Spider besides its `frontier` seeds: admitted like any
-/// seed, without those already among the frontier seeds, so that both together stay within
-/// `max_seed_urls`.
+/// The sitemap seeds a crawl may hand Spider besides the first batch of its `frontier` seeds:
+/// admitted like any seed, without those already in that batch, so that both together stay
+/// within `max_seed_urls`.
 fn sitemap_seeds(
     admission: &SeedAdmission<'_>,
     listed: &[Url],
-    frontier: &[String],
+    frontier: &FrontierSeeds,
     max_seed_urls: usize,
 ) -> Vec<String> {
-    let carried: HashSet<&str> = frontier.iter().map(String::as_str).collect();
+    let seeded: HashSet<&str> = frontier.seeded().map(String::as_str).collect();
     admission
         .admit_up_to(listed, max_seed_urls)
         .into_iter()
-        .filter(|seed| !carried.contains(seed.as_str()))
-        .take(max_seed_urls.saturating_sub(frontier.len()))
+        .filter(|seed| !seeded.contains(seed.as_str()))
+        .take(max_seed_urls.saturating_sub(seeded.len()))
         .collect()
+}
+
+/// What the crawl's phases share with the filter task that relays Spider's pages.
+struct CrawlRelay {
+    /// The links of the relayed pages.
+    found: FoundLinks,
+    /// Spider's should-crawl hook, which pauses following links and tells when the filter task
+    /// relayed every page Spider fetched.
+    directives: JudgedDirectives,
+    /// Notified when the filter task stops the crawl.
+    stop: Arc<Notify>,
 }
 
 /// Runs Spider to its end, or until the filter task asks it to stop, and
@@ -1581,8 +1593,7 @@ async fn run_library_crawl(
     link_decoder: FoundLinkDecoder,
     bounds: CrawlBounds,
     seeds: CrawlSeedUrls,
-    found: FoundLinks,
-    stop: Arc<Notify>,
+    relay: CrawlRelay,
     mut root_judgement: RootJudgement,
 ) -> LibraryOutcome {
     let started = tokio::time::Instant::now();
@@ -1590,7 +1601,7 @@ async fn run_library_crawl(
         (link_decoder.decode(link), html)
     })));
     website.with_crawl_timeout(Some(bounds.link_discovery_duration));
-    let mut stopped = crawl_until_stopped(&mut website, &stop).await;
+    let mut stopped = crawl_until_stopped(&mut website, &relay.stop).await;
     let root_outcome = library_outcome(&website);
 
     let pages_visited = |website: &Website| website.size().saturating_sub(bounds.known_links);
@@ -1601,20 +1612,13 @@ async fn run_library_crawl(
         && !remaining().is_zero();
     let mut root_accepted = false;
     if seed_phase_allowed {
-        match judged_root(&mut root_judgement, &stop, remaining()).await {
+        match judged_root(&mut root_judgement, &relay.stop, remaining()).await {
             None => stopped = true,
             Some(RootVerdict::Refused) => {}
             Some(RootVerdict::Accepted) => {
                 root_accepted = true;
-                stopped = crawl_frontier(
-                    &mut website,
-                    &seeds.frontier,
-                    &found,
-                    &bounds,
-                    &stop,
-                    remaining,
-                )
-                .await;
+                stopped =
+                    crawl_frontier(&mut website, &seeds.frontier, &relay, &bounds, remaining).await;
             }
         }
     }
@@ -1631,14 +1635,14 @@ async fn run_library_crawl(
         )
     };
     if root_accepted && completion == CrawlCompletion::Completed && !seeds.sitemaps.is_empty() {
-        found.stop_recording();
+        relay.found.stop_recording();
         let visited = website.get_links();
-        let pending = found.unvisited_among(
+        let pending = relay.found.unvisited_among(
             &seeds.sitemaps,
             |link| visited.contains(link),
             bounds.max_seed_urls,
         );
-        stopped = crawl_extra_links(&mut website, pending, &bounds, remaining(), &stop).await;
+        stopped = crawl_extra_links(&mut website, pending, &bounds, remaining(), &relay.stop).await;
     }
     let completion = match stopped {
         true => CrawlCompletion::HardTimeoutTruncated,
@@ -1653,34 +1657,83 @@ async fn run_library_crawl(
 }
 
 /// Crawls the frontier the crawl continues, with the links it found but did not reach, one batch of
-/// at most `max_seed_urls` after another while it has time and pages left: the seeds first, then
-/// the frontier beyond them and what the batches led to, so a frontier larger than one batch is
-/// not left unvisited by a crawl that still has budget. It ends once a batch fetched nothing,
-/// since what is left then cannot be visited, or when the filter task stopped it, returning true.
+/// at most `max_seed_urls` URLs of one [priority](super::frontier::FrontierPriority) after another
+/// while it has time and pages left: the seeds first, then the rest and what the batches led to,
+/// so pages are visited before query variants and a frontier larger than one batch is not left
+/// unvisited by a crawl that still has budget. Spider follows no link meanwhile, so it fetches only
+/// the batches; the links their pages found join the next one. It ends once a batch fetched
+/// nothing, since what is left then cannot be visited, or when the filter task stopped it,
+/// returning true.
 async fn crawl_frontier(
     website: &mut Website,
     frontier: &FrontierSeeds,
-    found: &FoundLinks,
+    relay: &CrawlRelay,
     bounds: &CrawlBounds,
-    stop: &Notify,
+    remaining: impl Fn() -> Duration,
+) -> bool {
+    relay.directives.pause_following();
+    let stopped = crawl_frontier_batches(website, frontier, relay, bounds, remaining).await;
+    relay.directives.resume_following();
+    stopped
+}
+
+async fn crawl_frontier_batches(
+    website: &mut Website,
+    frontier: &FrontierSeeds,
+    relay: &CrawlRelay,
+    bounds: &CrawlBounds,
     remaining: impl Fn() -> Duration,
 ) -> bool {
     loop {
-        // Pages the filter task has not relayed yet miss here; what their
-        // links lead to carries over in the frontier instead.
+        let waited = tokio::time::Instant::now();
+        if wait_for_relay(relay, remaining()).await {
+            return true;
+        }
+        let relay_wait_ms = waited.elapsed().as_millis();
         let visited = website.get_links();
-        let batch = found.unvisited(
+        let batch = relay.found.next_batch(
             frontier,
             |link| visited.contains(link),
             bounds.max_seed_urls,
         );
         let visited_before = website.size();
-        if crawl_extra_links(website, batch, bounds, remaining(), stop).await {
+        let crawled = tokio::time::Instant::now();
+        let batch_len = batch.len();
+        let stopped = crawl_extra_links(website, batch, bounds, remaining(), &relay.stop).await;
+        debug!(
+            batch = batch_len,
+            fetched = website.size().saturating_sub(visited_before),
+            crawl_ms = crawled.elapsed().as_millis(),
+            relay_wait_ms,
+            unrelayed = relay.directives.unrelayed(),
+            "Crawled a frontier batch"
+        );
+        if stopped {
             return true;
         }
         if website.size() == visited_before {
             return false;
         }
+    }
+}
+
+/// Most a crawl waits for the filter task to relay the pages of a batch before it chooses the
+/// next one. The relay keeps up with Spider, as it queues what it stores instead of waiting for
+/// it, so the bound only keeps a crawl from waiting out its budget.
+const RELAY_WAIT_LIMIT: Duration = Duration::from_secs(30);
+
+/// Waits until the filter task relayed every page Spider fetched, so the next batch is chosen
+/// from every link the crawl found, for at most [`RELAY_WAIT_LIMIT`] and `remaining`. A link of a
+/// page relayed later carries over in the frontier. True when the filter task stopped the crawl.
+async fn wait_for_relay(relay: &CrawlRelay, remaining: Duration) -> bool {
+    let relayed = relay.directives.relayed();
+    let stop = relay.stop.notified();
+    tokio::pin!(relayed, stop);
+    tokio::select! {
+        biased;
+        () = &mut stop => true,
+        () = &mut relayed => false,
+        () = tokio::time::sleep(remaining.min(RELAY_WAIT_LIMIT)) => false,
     }
 }
 
@@ -2136,15 +2189,17 @@ impl SpiderImpl {
                 .map(|page| page.as_url().clone()),
         );
         let max_seed_urls = self.config.max_seed_urls;
-        let frontier_seeds = admission.frontier_seeds(&seeds.frontier, max_seed_urls);
+        let frontier_order = FrontierOrder::new(product_pattern);
+        let frontier_seeds =
+            admission.frontier_seeds(&seeds.frontier, &frontier_order, max_seed_urls);
         let sitemap_seed_urls = sitemap_seeds(
             &admission,
             &registration.seeds,
-            &frontier_seeds.seeded,
+            &frontier_seeds,
             max_seed_urls,
         );
         sitemap_listing.diagnostics.seeds = sitemap_seed_urls.len();
-        let link_discovery_duration = match frontier_seeds.seeded.is_empty() {
+        let link_discovery_duration = match frontier_seeds.seeded().next().is_none() {
             true => crawl_duration,
             false => crawl_duration / LINK_DISCOVERY_BUDGET_DIVISOR,
         };
@@ -2183,7 +2238,7 @@ impl SpiderImpl {
 
         let spider_rx = website.subscribe(512);
 
-        let found_links = FoundLinks::new(follow_rules);
+        let found_links = FoundLinks::new(follow_rules, frontier_order);
         let link_decoder = FoundLinkDecoder {
             host_whitelist: host_whitelist_regex,
             deny_list: Arc::clone(&deny_list),
@@ -2200,9 +2255,10 @@ impl SpiderImpl {
         let stop_crawl = Arc::new(Notify::new());
         let crawl_stop = Arc::clone(&stop_crawl);
         let (root_verdict, root_judgement) = watch::channel(None);
-        let seed_count = frontier_seeds.seeded.len();
-        let frontier_deferred = frontier_seeds.deferred.len();
+        let seed_count = frontier_seeds.seeded().len();
+        let frontier_deferred = frontier_seeds.deferred_count();
         let crawl_found_links = found_links.clone();
+        let crawl_directives = directive_hook.clone();
         let frontier_seeds = Arc::new(frontier_seeds);
         let crawl_frontier_seeds = Arc::clone(&frontier_seeds);
         let sitemap_rate_limit = sitemap_listing.rate_limit;
@@ -2225,8 +2281,11 @@ impl SpiderImpl {
                             frontier: crawl_frontier_seeds,
                             sitemaps: sitemap_seed_urls,
                         },
-                        crawl_found_links,
-                        crawl_stop,
+                        CrawlRelay {
+                            found: crawl_found_links,
+                            directives: crawl_directives,
+                            stop: crawl_stop,
+                        },
                         root_judgement,
                     )
                     .await
@@ -2465,6 +2524,7 @@ async fn relay_library_pages(
                 Ok(page) => page,
                 Err(RecvError::Lagged(skipped)) => {
                     diagnostics.lagged += skipped;
+                    filter.page_directives.forget_all();
                     continue;
                 }
                 Err(RecvError::Closed) => {
@@ -2625,45 +2685,102 @@ impl Spider for SpiderImpl {
 }
 
 /// The robots directives of the delivered pages, judged once per page by Spider's should-crawl
-/// hook and read back by the relay, keyed by page URL.
+/// hook and read back by the relay, keyed by page URL, and whether Spider follows links at all.
 ///
-/// An entry lives from the hook to the page's relay; a page the relay never receives, such as
-/// one the broadcast dropped, leaves its entry, which the crawl's page budget bounds.
+/// An entry lives from the hook to the page's relay. The hook judges a page before Spider
+/// broadcasts it, so once a Spider crawl has returned, no entry left means the relay has recorded
+/// the links of every page it fetched ([`Self::relayed`]). A page the relay never receives, as the
+/// broadcast dropped it, would leave its entry for good, so the relay forgets every entry when it
+/// falls behind ([`Self::forget_all`]); a page that still arrives is judged again.
 #[derive(Clone, Default)]
-struct JudgedDirectives(Arc<Mutex<HashMap<String, PageDirectives>>>);
+struct JudgedDirectives {
+    judged: Arc<Mutex<HashMap<String, PageDirectives>>>,
+    /// Notified whenever the last entry is taken or forgotten.
+    all_taken: Arc<Notify>,
+    /// Set while the crawl visits its frontier: Spider follows no link, so every page it fetches
+    /// is one the crawl chose by [priority](super::frontier::FrontierPriority).
+    following_paused: Arc<AtomicBool>,
+}
 
 impl JudgedDirectives {
     /// Spider's should-crawl hook: false when the page's robots directives forbid following its
-    /// links, so Spider does not crawl them (`docs/crawler/networking.md#page-robots-directives`).
+    /// links, so Spider does not crawl them (`docs/crawler/networking.md#page-robots-directives`),
+    /// or while following is paused. The links are recorded either way unless the directives
+    /// forbid following.
     fn into_hook(self) -> impl Fn(&Page) -> bool + Send + Sync + 'static {
         move |page| {
             let directives = answered_page_directives(page);
             let allows_following = !directives.forbids_following();
-            self.0
+            self.judged
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .insert(page.get_url().to_owned(), directives);
-            allows_following
+            allows_following && !self.following_paused.load(Ordering::Relaxed)
         }
+    }
+
+    fn pause_following(&self) {
+        self.following_paused.store(true, Ordering::Relaxed);
+    }
+
+    fn resume_following(&self) {
+        self.following_paused.store(false, Ordering::Relaxed);
     }
 
     /// Drops the directives the hook judged on a page the relay skips.
     fn forget(&self, page: &Page) {
-        self.0
+        self.remove(page.get_url());
+    }
+
+    /// Drops every judged entry, when the relay fell behind and some pages never reach it.
+    fn forget_all(&self) {
+        self.judged
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .remove(page.get_url());
+            .clear();
+        self.all_taken.notify_waiters();
     }
 
     /// The directives the hook judged on the page, or judged now for a page Spider delivered
     /// without asking the hook.
     fn take(&self, page: &Page) -> PageDirectives {
-        let judged = self
-            .0
+        self.remove(page.get_url())
+            .unwrap_or_else(|| answered_page_directives(page))
+    }
+
+    fn remove(&self, url: &str) -> Option<PageDirectives> {
+        let mut judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
+        let removed = judged.remove(url);
+        if judged.is_empty() {
+            self.all_taken.notify_waiters();
+        }
+        removed
+    }
+
+    /// How many judged pages the relay has not taken yet.
+    fn unrelayed(&self) -> usize {
+        self.judged
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .remove(page.get_url());
-        judged.unwrap_or_else(|| answered_page_directives(page))
+            .len()
+    }
+
+    /// Returns once the relay took every page the hook judged.
+    async fn relayed(&self) {
+        loop {
+            let all_taken = self.all_taken.notified();
+            tokio::pin!(all_taken);
+            all_taken.as_mut().enable();
+            let empty = self
+                .judged
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_empty();
+            if empty {
+                return;
+            }
+            all_taken.await;
+        }
     }
 }
 
@@ -5060,6 +5177,69 @@ mod tests {
         assert!(discovery.frontier.is_empty(), "{discovery:?}");
     }
 
+    /// antiker-beschlag.de: each category links its page sizes and views, which combine on the
+    /// next page. The frontier phase follows no link itself, so the pages a batch of pages finds,
+    /// `/deep` here, are fetched before any query variant, and a variant of one parameter before
+    /// one that combines two.
+    #[tokio::test]
+    async fn should_visit_every_page_of_the_frontier_before_its_query_variants() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            "/category" => SiteResponse::Html(
+                "200 OK",
+                r#"<a href="/deep">d</a><a href="/category?af=20&ed=2">v</a>"#.to_string(),
+            ),
+            _ => SiteResponse::Html("200 OK", "<p>p</p>".to_string()),
+        }))
+        .await;
+        let config = CrawlerConfig {
+            max_pages_per_crawl: 100,
+            ..test_config()
+        };
+        let spider = SpiderImpl::with_transport(config, site.transport(&["example.com"]));
+        let seeds = CrawlSeeds {
+            frontier: [
+                "/category?af=10&ed=1",
+                "/category?af=10",
+                "/category",
+                "/other",
+            ]
+            .map(example)
+            .to_vec(),
+            ..CrawlSeeds::default()
+        };
+
+        let (delivered, diagnostics, discovery) = run_seeded_crawl(&spider, seeds).await;
+        let requests = site.finish().await;
+
+        let position = |target: &str| {
+            requests
+                .iter()
+                .position(|(_, requested, ..)| requested == target)
+                .unwrap_or_else(|| panic!("{target} not requested: {requests:?}"))
+        };
+        let last_page = ["/category", "/other", "/deep"]
+            .map(position)
+            .into_iter()
+            .max();
+        assert!(
+            last_page < Some(position("/category?af=10")),
+            "{requests:?}"
+        );
+        assert!(
+            position("/category?af=10") < position("/category?af=10&ed=1"),
+            "{requests:?}"
+        );
+        assert!(
+            position("/category?af=10") < position("/category?af=20&ed=2"),
+            "{requests:?}"
+        );
+        assert_eq!(diagnostics.seeds, 2, "the first batch holds the pages");
+        assert_eq!(diagnostics.frontier_deferred, 2);
+        assert_eq!(diagnostics.completion, CrawlCompletion::Completed);
+        assert!(delivered.contains("http://example.com/deep"));
+        assert!(discovery.frontier.is_empty(), "{discovery:?}");
+    }
+
     /// Spider counts the link as written visited, while the page arrives under the spelling the
     /// crawler stores, so the seed phase must not take the delivered page for an unvisited link.
     #[tokio::test]
@@ -6876,11 +7056,14 @@ mod tests {
                 .unwrap(),
             ),
             seen: Bloom::new_for_fp_rate(1_000, 0.0001).unwrap(),
-            found_links: FoundLinks::new(Arc::new(FollowRules::new(
-                Url::parse("https://example.com/").unwrap(),
-                whitelist_for("https://example.com/"),
-                Arc::new(RegexSet::empty()),
-            ))),
+            found_links: FoundLinks::new(
+                Arc::new(FollowRules::new(
+                    Url::parse("https://example.com/").unwrap(),
+                    whitelist_for("https://example.com/"),
+                    Arc::new(RegexSet::empty()),
+                )),
+                FrontierOrder::default(),
+            ),
             known_pages: Arc::default(),
             redirects: RedirectFollower::new(
                 broadcast::channel(1).0,
