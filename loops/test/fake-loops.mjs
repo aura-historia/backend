@@ -21,9 +21,10 @@ export class FakeLoops {
     this.writes = [];
   }
 
+  /** IDs as long as Loops' 25-character ones, so records that hold them meet the real limits. */
   id(prefix) {
     this.sequence += 1;
-    return `${prefix}-${this.sequence}`;
+    return `${prefix}-${String(this.sequence).padStart(24 - prefix.length, '0')}`;
   }
 
   revision() {
@@ -210,6 +211,16 @@ class FakeError extends Error {
   }
 }
 
+/**
+ * Loops' length limits: segment names and descriptions per the OpenAPI spec, workflow descriptions
+ * as Loops answered in production (the spec does not state it).
+ */
+function requireMaxLength(value, maximum) {
+  if (typeof value === 'string' && value.length > maximum) {
+    throw new FakeError(400, `String must contain at most ${maximum} character(s)`);
+  }
+}
+
 /** Loops compiles LMX and serializes it again; the fake changes whitespace the same way. */
 function compile(lmx) {
   return lmx.replace(/>\s+</g, '><').replace(/\s+/g, ' ').trim();
@@ -238,6 +249,8 @@ const ROUTES = [
     return page([...this.segments.values()]);
   }],
   ['POST', /^\/v1\/audience-segments$/, function ({ body }) {
+    requireMaxLength(body.name, 255);
+    requireMaxLength(body.description, 1000);
     if (this.segmentByName(body.name)) throw new FakeError(400, 'a segment with this name exists');
     for (const condition of body.filter.conditions) {
       if (condition.type === 'activity' && !this.workflows.has(condition.id)) throw new FakeError(404, 'workflow not found');
@@ -306,6 +319,7 @@ const ROUTES = [
     );
   }],
   ['POST', /^\/v1\/workflows$/, function ({ body }) {
+    requireMaxLength(body.description, 255);
     const id = this.id('workflow');
     const workflow = {
       id,
@@ -327,6 +341,7 @@ const ROUTES = [
     return this.view(this.workflows.get(id));
   }],
   ['POST', /^\/v1\/workflows\/([^/]+)$/, function ({ params: [id], body }) {
+    requireMaxLength(body.description, 255);
     const workflow = this.workflowFor(id, body, { editsGraph: false });
     const { expectedRevisionId: _revision, ...fields } = body;
     Object.assign(workflow, fields);

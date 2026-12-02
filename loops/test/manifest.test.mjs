@@ -35,6 +35,23 @@ function withManifest(root, change) {
   return root;
 }
 
+describe('the Loops length limits', () => {
+  test('should reject a workflow whose apply record would not fit its Loops description', () => {
+    const key = `welcome-${'x'.repeat(67)}`;
+    const root = writeFixture({ workflows: [{ ...WELCOME, key }] });
+    assert.deepEqual(problemsOf(root), [
+      `workflow '${key}': its apply record would take 257 characters, more than the 255 a Loops workflow description holds; use fewer emails or a shorter key`,
+    ]);
+  });
+
+  test('should reject a segment description that does not fit with the managed notice', () => {
+    const root = writeFixture({ ...REENGAGEMENT, segments: [{ ...SUNSET, description: 'x'.repeat(900) }, CAMPAIGN_AUDIENCE] });
+    assert.deepEqual(problemsOf(root), [
+      "segment 'sunset': the description, with the managed notice apply adds, is longer than Loops' 1000 characters",
+    ]);
+  });
+});
+
 describe('the repository manifest', () => {
   test('should be valid', () => {
     const desired = loadManifest(REPO_LOOPS);

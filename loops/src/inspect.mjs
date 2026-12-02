@@ -1,9 +1,9 @@
 // Reads Loops and compares it with the manifest. The result is the plan: what apply would change,
 // what blocks apply, and which steps stay in the Loops UI. Inspecting never writes to Loops.
 
-import { apiFilter, compareGraphs, desiredGraph, hasPendingRef, liveWorkflowHash, loopsRef, normalizeFilter, readLiveGraph } from './graph.mjs';
+import { apiFilter, compareGraphs, desiredGraph, emailMessageIds, hasPendingRef, liveWorkflowHash, loopsRef, normalizeFilter, readLiveGraph } from './graph.mjs';
 import { listAll } from './loops-client.mjs';
-import { canonicalJson, contentHash, readRecord } from './record.mjs';
+import { canonicalJson, contentHash, contentMark, readRecord, recordedEmails, revisionMark, workflowRecordFields } from './record.mjs';
 
 /**
  * @param {object} loops Loops client
@@ -108,7 +108,7 @@ async function findWorkflows(context, group) {
     for (const summary of await listAll(loops, '/v1/workflows', { workflowGroupId: group.live.id })) {
       const live = await loops.get(`/v1/workflows/${summary.id}`);
       const record = readRecord(live.description);
-      const key = record?.key ?? `name:${live.name}`;
+      const key = workflowRecordFields(record)?.key ?? `name:${live.name}`;
       if (liveByKey.has(key)) {
         plan.blockers.push(`two workflows in '${desired.workflowGroup}' are '${key}' (${liveByKey.get(key).live.url}, ${live.url}); delete the copy in the Loops UI`);
       }
@@ -182,7 +182,7 @@ async function inspectWorkflow(context, spec, found) {
   const { loops, desired, mailingListId, plan, ref } = context;
   const target = `workflow:${spec.key}`;
   const tree = desiredGraph(spec, { languages: desired.languages, defaultLanguage: desired.defaultLanguage, ref });
-  const workflow = { spec, target, tree, live: null, record: null, graph: 'create', updates: [], emails: [], rename: false };
+  const workflow = { spec, target, tree, live: null, record: null, recordedEmails: new Map(), graph: 'create', updates: [], emails: [], rename: false };
 
   if (!found) {
     plan.changes.push(`create workflow '${spec.name}' with ${spec.emails.length * desired.languages.length} email(s)`);
@@ -191,8 +191,9 @@ async function inspectWorkflow(context, spec, found) {
     return workflow;
   }
 
-  workflow.record = found.record;
+  workflow.record = workflowRecordFields(found.record);
   const { workflow: live, root } = await readLiveGraph(loops, found.live.id);
+  workflow.recordedEmails = recordedEmails(found.record, emailMessageIds(root));
   workflow.live = live;
   workflow.liveHash = liveWorkflowHash(live, root);
   const comparison = compareGraphs(tree, root);
@@ -204,7 +205,7 @@ async function inspectWorkflow(context, spec, found) {
 
   if (workflow.graph !== 'in-sync' || workflow.rename) {
     // A record without a graph hash belongs to a workflow apply created but never finished recording.
-    const editedInLoops = !found.record || (found.record.graph !== null && found.record.graph !== workflow.liveHash);
+    const editedInLoops = !workflow.record || (workflow.record.graph !== null && workflow.record.graph !== workflow.liveHash);
     if (editedInLoops && !plan.overwrite.has(target)) {
       plan.blockers.push(
         `${target}: '${live.name}' (${live.url}) differs from the manifest and was changed in Loops since the last apply. ` +
@@ -249,17 +250,11 @@ function describeGraphChange(workflow, comparison) {
 
 /** A rebuild deletes the live emails, so it must not discard content edited in Loops. */
 async function blockOnReplacedEmailEdits({ loops, plan }, workflow, root) {
-  const emailIds = [];
-  const collect = (node) => {
-    if (node.type === 'SendEmailAction' && node.config.emailMessageId) emailIds.push(node.config.emailMessageId);
-    node.children.forEach(collect);
-  };
-  collect(root);
-  for (const id of emailIds) {
+  for (const id of emailMessageIds(root)) {
     const message = await loops.get(`/v1/email-messages/${id}`);
-    const recorded = workflow.record?.emails?.[id];
+    const recorded = workflow.recordedEmails.get(id);
     const neverWritten = !recorded && message.lmx.trim() === '';
-    if (!neverWritten && recorded?.[0] !== message.contentRevisionId) {
+    if (!neverWritten && recorded?.[0] !== revisionMark(id, message.contentRevisionId)) {
       if (plan.overwrite.has(workflow.target)) continue;
       plan.blockers.push(
         `${workflow.target}: the rebuild would delete the email '${message.subject}', which was edited in Loops since the last apply. ` +
@@ -296,25 +291,45 @@ export function emailFields(desired, content, language) {
 
 async function inspectEmails({ loops, desired, plan, footerIds }, workflow, matched) {
   const byPosition = new Map(desiredEmails(workflow.spec, desired).map((email) => [`${email.emailKey}/${email.language}`, email]));
+  const unfinished = isUnfinishedDraft(workflow);
   const results = [];
+  let rewritten = 0;
   for (const match of matched) {
     const email = { ...byPosition.get(`${match.emailKey}/${match.language}`), nodeId: match.nodeId, emailMessageId: match.emailMessageId };
     email.live = await loops.get(`/v1/email-messages/${match.emailMessageId}`);
-    const recorded = workflow.record?.emails?.[match.emailMessageId];
+    const recorded = workflow.recordedEmails.get(match.emailMessageId);
     const neverWritten = !recorded && email.live.lmx.trim() === '';
-    email.status = neverWritten
-      ? 'update'
-      : classify({
-          unchangedSinceApply: recorded?.[0] === email.live.contentRevisionId,
-          // A footer apply recreated is a repo-side change, so it updates the email.
-          upToDate: recorded?.[1] === email.hash && email.live.footerId === footerIds[match.language],
-          equalInLoops: liveEmailMatches(email.live, email.fields, footerIds[match.language]),
-          overwrite: plan.overwrite.has(email.target),
-        });
+    const writtenUnrecorded = !recorded && !neverWritten && unfinished;
+    if (writtenUnrecorded) rewritten += 1;
+    email.status =
+      neverWritten || writtenUnrecorded
+        ? 'update'
+        : classify({
+            unchangedSinceApply: recorded?.[0] === revisionMark(match.emailMessageId, email.live.contentRevisionId),
+            // A footer apply recreated is a repo-side change, so it updates the email.
+            upToDate: recorded?.[1] === contentMark(email.hash) && email.live.footerId === footerIds[match.language],
+            equalInLoops: liveEmailMatches(email.live, email.fields, footerIds[match.language]),
+            overwrite: plan.overwrite.has(email.target),
+          });
     reportStatus(plan, email.status, email.target, `update email ${email.target} ('${email.fields.subject}')`);
     results.push(email);
   }
+  if (rewritten > 0) {
+    plan.notes.push(
+      `workflow '${workflow.spec.name}': an earlier apply wrote ${rewritten} email(s) but could not record them, so apply writes ` +
+        `them again from the repo. Port any edit made to them in Loops (${workflow.live.url}) into the repo first`,
+    );
+  }
   return results;
+}
+
+/**
+ * A draft whose record has no graph hash: apply created it and never finished recording it, as
+ * when the record write itself failed. It has never sent, so an email apply wrote without a record
+ * is written again rather than reported, and the plan says so.
+ */
+function isUnfinishedDraft(workflow) {
+  return workflow.record !== null && workflow.record.graph === null && workflow.live.status === 'Draft';
 }
 
 function liveEmailMatches(live, fields, footerId) {

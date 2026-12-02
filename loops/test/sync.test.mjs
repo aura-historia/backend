@@ -253,6 +253,64 @@ describe('an apply that fails part-way', () => {
   });
 });
 
+describe('an apply whose first workflow record write failed', () => {
+  // The state the first production apply left: every workflow created with a version 1 record and
+  // no graph hash, the first one's graph built and emails written, then its record refused.
+  async function firstApplyState() {
+    const loops = new FakeLoops();
+    const desired = loadManifest(writeFixture({ workflows: [WELCOME, SEARCH_ALERTS] }));
+    const request = loops.request.bind(loops);
+    loops.request = async (method, path, options) => {
+      if (method === 'POST' && /^\/v1\/workflows\/[^/]+$/.test(path) && options.body.description !== undefined) {
+        throw new Error('fake Loops 400: String must contain at most 255 character(s)');
+      }
+      return request(method, path, options);
+    };
+    await assert.rejects(applyAll(loops, desired), /at most 255/);
+    loops.request = request;
+    for (const [key, name] of [['welcome', 'Welcome'], ['feature-search-alerts', 'Feature: search alerts']]) {
+      loops.workflowByName(name).description =
+        `Managed from the aura-historia/backend repository (loops/). Change it there: edits made in Loops are reported, not overwritten.\n\n` +
+        `aura-loops-record:{"v":1,"key":"${key}","graph":null,"emails":{}}`;
+    }
+    return { loops, desired };
+  }
+
+  test('should write the unrecorded emails again and build the other workflows, without blockers', async () => {
+    const { loops, desired } = await firstApplyState();
+    const state = await plan(loops, desired);
+    assert.deepEqual(state.plan.blockers, []);
+    const welcomeEmails = WELCOME.emails.length * LANGUAGES.length;
+    assert.equal(state.plan.changes.filter((change) => change.startsWith('update email email:welcome-')).length, welcomeEmails);
+    assert.ok(state.plan.changes.some((change) => change.startsWith("rebuild workflow 'Feature: search alerts'")));
+    assert.ok(state.plan.notes.some((note) => note.startsWith(`workflow 'Welcome': an earlier apply wrote ${welcomeEmails} email(s) but could not record them`)));
+
+    const { written } = await apply(loops, desired, state, { ...OPTIONS, previewRecipients: PREVIEWS });
+    assert.equal(written.length, welcomeEmails + SEARCH_ALERTS.emails.length * LANGUAGES.length);
+    const after = await plan(loops, desired);
+    assert.deepEqual([after.plan.changes, after.plan.blockers], [[], []]);
+    for (const workflow of loops.workflows.values()) assert.ok(workflow.description.length <= 255, workflow.name);
+  });
+
+  test('should report the unrecorded emails instead once the workflow has been started', async () => {
+    const { loops, desired } = await firstApplyState();
+    loops.workflowByName('Welcome').status = 'Paused';
+    const { blockers } = (await plan(loops, desired)).plan;
+    assert.equal(blockers.filter((blocker) => /^email:welcome-.* was edited in Loops/.test(blocker)).length, WELCOME.emails.length * LANGUAGES.length);
+  });
+
+  test('should still report an edit made in Loops once the workflow is recorded', async () => {
+    const { loops, desired } = await firstApplyState();
+    await applyAll(loops, desired);
+    const message = messageOf(loops, 'Welcome', 'welcome-newsletter (de)');
+    loops.editEmailInUi(message.id, '<Paragraph>Edited in Loops</Paragraph>');
+    assert.deepEqual((await plan(loops, desired)).plan.blockers, [
+      'email:welcome-newsletter/de was edited in Loops since the last apply (or was not created by apply). ' +
+        'Port the edit into the repo, then run apply with --overwrite email:welcome-newsletter/de',
+    ]);
+  });
+});
+
 describe('an apply that fails before reaching unchanged emails', () => {
   test('should keep the records of the emails it did not touch', async () => {
     const { loops, desired } = await appliedLoops([SEARCH_ALERTS]);

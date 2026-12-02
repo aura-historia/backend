@@ -2,8 +2,8 @@
 // records the revisions it wrote and sends previews. Apply refuses to start while the plan has a
 // blocker, so a running workflow or an edit made in the Loops UI is never overwritten.
 
-import { flatten, liveWorkflowHash, loopsRef, readLiveGraph, resolvePending } from './graph.mjs';
-import { MANAGED_NOTICE, describeWithRecord } from './record.mjs';
+import { emailMessageIds, flatten, liveWorkflowHash, loopsRef, readLiveGraph, resolvePending } from './graph.mjs';
+import { describeGroupRecord, describeWorkflowRecord, emailRecord, managedDescription } from './record.mjs';
 
 export class ApplyRefused extends Error {
   constructor(blockers) {
@@ -40,7 +40,7 @@ export async function apply(loops, desired, state, { mailingListId, previewRecip
 
 async function createGroup(loops, desired, log) {
   log(`creating workflow group '${desired.workflowGroup}'`);
-  return loops.post('/v1/workflow-groups', { name: desired.workflowGroup, description: describeWithRecord({ footers: {} }) });
+  return loops.post('/v1/workflow-groups', { name: desired.workflowGroup, description: describeGroupRecord({ footers: {} }) });
 }
 
 async function applyFooters(loops, state, group, log) {
@@ -53,7 +53,7 @@ async function applyFooters(loops, state, group, log) {
     async () => {
       const current = new Set([...state.footers.map((footer) => footer.live?.id), ...Object.values(footerIds)]);
       const footers = Object.fromEntries(Object.entries(record.footers).filter(([id]) => current.has(id)));
-      const description = describeWithRecord({ footers });
+      const description = describeGroupRecord({ footers });
       if (description !== group.description) await loops.post(`/v1/workflow-groups/${group.id}`, { description });
     },
     log,
@@ -100,7 +100,7 @@ async function createMissingWorkflows(loops, workflows, { mailingListId, groupId
       log(`creating workflow '${workflow.spec.name}'`);
       live = await loops.post('/v1/workflows', {
         name: workflow.spec.name,
-        description: describeWithRecord({ key: workflow.spec.key, graph: null, emails: {} }),
+        description: describeWorkflowRecord({ key: workflow.spec.key, graph: null, emails: [] }),
         mailingListId,
         workflowGroupId: groupId,
       });
@@ -117,10 +117,9 @@ async function createMissingSegments(loops, segments, ref, log) {
     let live = segment.live;
     if (!live) {
       log(`creating segment '${segment.spec.name}'`);
-      const description = [segment.spec.description, MANAGED_NOTICE].filter(Boolean).join('\n\n');
       live = await loops.post('/v1/audience-segments', {
         name: segment.spec.name,
-        description,
+        description: managedDescription(segment.spec.description),
         filter: resolvePending(segment.filter, ref),
       });
     }
@@ -135,7 +134,7 @@ async function applyWorkflow(context, workflow, live) {
   if (workflow.graph === 'in-sync' && !workflow.rename && !writesEmails) return;
 
   const editor = new WorkflowEditor(loops, live);
-  const emailRecords = { ...(workflow.record?.emails ?? {}) };
+  const emailRecords = new Map(workflow.recordedEmails ?? []);
   // The record holds the workflow as apply left it, so an edit made in Loops meanwhile still shows.
   // Undefined until the graph is written: email writes may move the workflow revision after that.
   let workflowHash = workflow.graph === 'in-sync' && !workflow.rename ? workflow.liveHash : undefined;
@@ -149,7 +148,7 @@ async function applyWorkflow(context, workflow, live) {
       for (const email of workflow.emails) {
         const emailMessageId = email.emailMessageId ?? emailIds.get(`${email.emailKey}/${email.language}`);
         const record = await applyEmail(context, { ...email, emailMessageId });
-        if (record) emailRecords[emailMessageId] = record;
+        if (record) emailRecords.set(emailMessageId, record);
       }
     },
     () => writeWorkflowRecord(loops, editor, workflow, workflowHash, emailRecords),
@@ -204,7 +203,7 @@ async function applyGraph({ mailingListId, ref, log }, workflow, editor) {
 async function applyEmail({ loops, footerIds, written, log }, email) {
   if (email.status === 'in-sync') return null;
   const live = email.live ?? (await loops.get(`/v1/email-messages/${email.emailMessageId}`));
-  if (email.status === 'record') return [live.contentRevisionId, email.hash];
+  if (email.status === 'record') return emailRecord(email.emailMessageId, live.contentRevisionId, email.hash);
 
   log(`writing email ${email.target}`);
   const { footer, contactPropertiesFallbacks, ...fields } = email.fields;
@@ -220,7 +219,7 @@ async function applyEmail({ loops, footerIds, written, log }, email) {
   });
   written.push({ emailMessageId: email.emailMessageId, emailKey: email.emailKey, target: email.target, language: email.language });
   for (const warning of updated.warnings ?? []) log(`  ${email.target}: ${warning.message}`);
-  return [updated.contentRevisionId, email.hash];
+  return emailRecord(email.emailMessageId, updated.contentRevisionId, email.hash);
 }
 
 /**
@@ -232,11 +231,10 @@ async function writeWorkflowRecord(loops, editor, workflow, workflowHash, emailR
   // A graph write that failed leaves the hash unknown; no email of this workflow was written then.
   const graph = workflowHash === undefined ? graphLeftByApply(editor, workflow, live, root) : workflowHash;
   editor.track({ workflow: live });
-  const emailIds = new Set(flatten(root).map((node) => node.config.emailMessageId).filter(Boolean));
-  const description = describeWithRecord({
+  const description = describeWorkflowRecord({
     key: workflow.spec.key,
     graph,
-    emails: Object.fromEntries(Object.entries(emailRecords).filter(([id]) => emailIds.has(id))),
+    emails: emailMessageIds(root).map((id) => emailRecords.get(id) ?? null),
   });
   await editor.updateProperties({ description });
 }
