@@ -786,6 +786,29 @@ mod tests {
             assert_eq!(captured_identity(&outcome), "J156");
         }
 
+        /// A listing captured under its URL hash while its page showed no identity, whose page an
+        /// approved schema reads an identity from now that no other URL carries, is captured under
+        /// its hash again: neither re-keyed nor parked in a conflict (#3222).
+        #[tokio::test]
+        async fn should_keep_capturing_a_url_hash_listing_whose_page_shows_an_identity_now() {
+            let page = "https://kreutzer.example/produkt/ein-paar-postmoderne-sessel-1980/";
+            let url_hash = crate::scraper::raw_input::capture_source_listing_id("", page).unwrap();
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            carrying(&mut scraper_candidates, "11067", None);
+            scraper_candidates.expect_retire_as_duplicate().never();
+            scraper_candidates.expect_mark_fetch_failure().never();
+            let ctx = scrape_candidate_context(
+                scraper_candidates,
+                scraping(url_hash.as_ref(), Some("11067"), Some("Sessel")),
+            );
+            let mut candidate = captured_candidate(page, url_hash.as_ref(), Some("Sessel"));
+            candidate.last_extracted_source_listing_id = None;
+
+            let outcome = scrape_candidate(candidate, &ctx).await;
+
+            assert_eq!(captured_identity(&outcome), url_hash.as_ref());
+        }
+
         /// HaresFur's new rule derives the page URL, which no other URL carries.
         #[tokio::test]
         async fn should_capture_under_the_captured_identity_when_no_other_url_carries_the_page_identity()

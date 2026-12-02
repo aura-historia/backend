@@ -25,6 +25,13 @@ pub(crate) fn capture_source_listing_id(
     normalize_source_listing_id_with_url_sha_fallback(raw_source_listing_id, &source_record_url)
 }
 
+/// Whether `identity` is the hash [`capture_source_listing_id`] falls back to for a page of
+/// `source_record_key` that shows no identity, which no extraction rule can derive.
+pub(crate) fn is_url_hash_identity(identity: &str, source_record_key: &str) -> bool {
+    capture_source_listing_id("", source_record_key)
+        .is_ok_and(|fallback| AsRef::<str>::as_ref(&fallback) == identity)
+}
+
 /// The source listing id a scrape captures: the identity the URL's listing was first captured
 /// under when it has one and the page was served at the URL itself, else the identity the
 /// extraction derives ([`capture_source_listing_id`]). A listing's identity never changes after
@@ -168,6 +175,20 @@ mod tests {
             let pinned = pinned_source_listing_id(Some("SKU-1"), false, extracted()).unwrap();
 
             assert_eq!(pinned.as_ref(), "SKU-1");
+        }
+
+        /// A listing captured under its URL hash, because its page showed no identity then, keeps
+        /// that hash once a schema reads an identity from its page: an id never changes (#3222).
+        #[test]
+        fn should_keep_a_url_hash_identity_when_the_page_shows_an_identity_now() {
+            let record_key = "https://kreutzer.example/produkt/ein-paar-postmoderne-sessel-1980/";
+            let url_hash = capture_source_listing_id("", record_key).unwrap();
+            let read = capture_source_listing_id("11067", record_key).unwrap();
+
+            let pinned = pinned_source_listing_id(Some(url_hash.as_ref()), false, read).unwrap();
+
+            assert_eq!(pinned, url_hash);
+            assert!(is_url_hash_identity(pinned.as_ref(), record_key));
         }
 
         #[test]
