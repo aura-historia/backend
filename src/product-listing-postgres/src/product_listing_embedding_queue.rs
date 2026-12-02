@@ -54,6 +54,19 @@ macro_rules! select_current_work {
     };
 }
 
+/// Locks the `$1` oldest pending work items, skipping those another transaction holds. It reads
+/// the pending index alone, so it costs the same however long the queue is; joining the listings
+/// first made every round read the whole queue and pass the statement timeout under load.
+macro_rules! oldest_pending {
+    () => {
+        "SELECT product_listing_id FROM product_listing_embedding_work
+         WHERE batch_id IS NULL AND parked IS NULL
+         ORDER BY enqueued, product_listing_id
+         LIMIT $1
+         FOR UPDATE SKIP LOCKED"
+    };
+}
+
 /// Resets what a submission recorded about the work's image, wherever work leaves its batch.
 macro_rules! unstaged {
     () => {
@@ -351,11 +364,12 @@ impl ProductListingEmbeddingQueue for SqlxProductListingEmbeddingQueue<'_> {
         Ok(ProductEmbeddingScheduleOutcome::Scheduled)
     }
 
-    async fn discard_superseded(&mut self) -> QueueResult<u64> {
-        let deleted = sqlx::query(
-            r#"
-            DELETE FROM product_listing_embedding_work work
-            WHERE work.batch_id IS NULL
+    async fn discard_superseded(&mut self, limit: u32) -> QueueResult<u64> {
+        let deleted = sqlx::query(concat!(
+            "DELETE FROM product_listing_embedding_work work USING (",
+            oldest_pending!(),
+            ") head
+            WHERE work.product_listing_id = head.product_listing_id
               AND NOT EXISTS (
                   SELECT 1
                   FROM product_listings listing
@@ -363,9 +377,9 @@ impl ProductListingEmbeddingQueue for SqlxProductListingEmbeddingQueue<'_> {
                     AND listing.embedding_source_event_id = work.source_event_id
                     AND listing.title_language IS NOT NULL
                     AND listing.title_text <> ''
-              )
-            "#,
-        )
+              )"
+        ))
+        .bind(i64::from(limit))
         .execute(&mut *self.connection)
         .await
         .map_err(sql)?;
@@ -375,12 +389,13 @@ impl ProductListingEmbeddingQueue for SqlxProductListingEmbeddingQueue<'_> {
     /// Work whose document is invalid is parked here, alone, so it cannot hold back the queue.
     async fn lock_pending(&mut self, limit: u32) -> QueueResult<Vec<PendingProductEmbedding>> {
         let rows = sqlx::query_as::<_, CurrentWorkRow>(concat!(
+            "WITH head AS MATERIALIZED (",
+            oldest_pending!(),
+            ") ",
             select_current_work!(),
             "
-            WHERE work.batch_id IS NULL AND work.parked IS NULL
+            WHERE work.product_listing_id IN (SELECT product_listing_id FROM head)
             ORDER BY work.enqueued, work.product_listing_id
-            LIMIT $1
-            FOR UPDATE OF work SKIP LOCKED
             "
         ))
         .bind(i64::from(limit))

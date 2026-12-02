@@ -394,7 +394,8 @@ where
         let mut triage = PendingTriage::default();
         {
             let mut queue = self.queue.in_transaction(&mut tx);
-            report.superseded_discarded = queue.discard_superseded().await?;
+            report.superseded_discarded =
+                queue.discard_superseded(MAX_EMBEDDINGS_PER_BATCH).await?;
             let mut assignments = Vec::new();
             for pending in queue.lock_pending(MAX_EMBEDDINGS_PER_BATCH).await? {
                 let Ok(document) = EmbeddingDocument::of(&pending) else {

@@ -178,7 +178,7 @@ impl ProductListingEmbeddingQueue for World {
         unreachable!("rounds never schedule")
     }
 
-    async fn discard_superseded(&mut self) -> QueueResult<u64> {
+    async fn discard_superseded(&mut self, _: u32) -> QueueResult<u64> {
         Ok(0)
     }
 
