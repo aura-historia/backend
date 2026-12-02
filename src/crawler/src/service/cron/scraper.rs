@@ -1606,11 +1606,12 @@ async fn persist_http_failure(
             .clone(),
     };
 
+    let answer = FailedAnswer::of(failure.kind, status_code);
     let decision = evidence.decide(
         &candidate.scrape_health,
         &candidate.url,
         failure.kind,
-        status_code,
+        answer.as_ref(),
         failure.retry_after,
     );
     let (circuit_opened, persisted_scrape_health) = match decision {
@@ -1653,7 +1654,7 @@ async fn persist_http_failure(
     };
     ScrapeFailureRecord {
         error_kind,
-        answer: FailedAnswer::of(failure.kind, status_code),
+        answer,
         circuit_opened,
         persisted_scrape_health,
     }

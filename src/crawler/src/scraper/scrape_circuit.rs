@@ -103,15 +103,15 @@ struct RejectionRun {
 }
 
 impl BatchEvidence {
-    /// Decides what a candidate's fetch failure means for the ListingSource, given
-    /// its current scrape-health snapshot, the evidence gathered before it and
-    /// the `Retry-After` the answer carried.
+    /// Decides what a candidate's fetch failure of `kind` means for the ListingSource, given
+    /// its current scrape-health snapshot, the evidence gathered before it, the HTTP answer the
+    /// fetch failed with, if any, and the `Retry-After` that answer carried.
     pub fn decide(
         &self,
         scrape_health: &ScrapeHealthSnapshot,
         candidate_url: &Url,
         kind: NetworkErrorKind,
-        status_code: Option<u16>,
+        answer: Option<&FailedAnswer>,
         retry_after: Option<Duration>,
     ) -> ScrapeCircuitDecision {
         if kind == NetworkErrorKind::HttpStatus(429)
@@ -131,7 +131,7 @@ impl BatchEvidence {
                     ScrapeCircuitDecision::RecordFailure(kind)
                 }
             }
-            None => match FailedAnswer::of(kind, status_code) {
+            None => match answer.copied() {
                 Some(answer)
                     if answer.is_server_failure()
                         && distinct_with(&self.server_failure_urls, candidate_url)
@@ -337,7 +337,7 @@ mod tests {
                 &healthy(),
                 &url("1"),
                 NetworkErrorKind::HttpStatus(429),
-                Some(429),
+                status(429).as_ref(),
                 None
             ),
             ScrapeCircuitDecision::Open(DomainFailureKind::Http429)
@@ -454,7 +454,7 @@ mod tests {
                 &healthy(),
                 &url("1"),
                 NetworkErrorKind::HttpStatus(500),
-                Some(500),
+                status(500).as_ref(),
                 None
             ),
             ScrapeCircuitDecision::UrlLocal
@@ -473,7 +473,7 @@ mod tests {
                 &healthy(),
                 &url("1"),
                 NetworkErrorKind::HttpStatus(500),
-                Some(500),
+                status(500).as_ref(),
                 None
             ),
             ScrapeCircuitDecision::UrlLocal,
@@ -484,7 +484,7 @@ mod tests {
                 &healthy(),
                 &url("3"),
                 NetworkErrorKind::HttpStatus(502),
-                Some(502),
+                status(502).as_ref(),
                 None
             ),
             ScrapeCircuitDecision::Open(DomainFailureKind::Http5xxBurst)
@@ -502,7 +502,7 @@ mod tests {
                 &healthy(),
                 &url("3"),
                 NetworkErrorKind::HttpStatus(400),
-                Some(400),
+                status(400).as_ref(),
                 None
             ),
             ScrapeCircuitDecision::UrlLocal
@@ -517,13 +517,13 @@ mod tests {
         evidence: &BatchEvidence,
         scrape_health: &ScrapeHealthSnapshot,
         path: &str,
-        status: u16,
+        code: u16,
     ) -> ScrapeCircuitDecision {
         evidence.decide(
             scrape_health,
             &url(path),
-            NetworkErrorKind::HttpStatus(status),
-            Some(status),
+            NetworkErrorKind::HttpStatus(code),
+            status(code).as_ref(),
             None,
         )
     }
@@ -642,13 +642,13 @@ mod tests {
         evidence: &BatchEvidence,
         scrape_health: &ScrapeHealthSnapshot,
         path: &str,
-        status: u16,
+        code: u16,
     ) -> ScrapeCircuitDecision {
         evidence.decide(
             scrape_health,
             &url(path),
             NetworkErrorKind::BotChallenge,
-            Some(status),
+            challenge(code).as_ref(),
             None,
         )
     }
@@ -811,7 +811,7 @@ mod tests {
             &healthy(),
             url,
             NetworkErrorKind::HttpStatus(429),
-            Some(429),
+            status(429).as_ref(),
             retry_after,
         )
     }
@@ -869,7 +869,7 @@ mod tests {
                 &probe,
                 &platform_url("1"),
                 NetworkErrorKind::HttpStatus(429),
-                Some(429),
+                status(429).as_ref(),
                 Some(Duration::from_secs(8)),
             ),
             ScrapeCircuitDecision::Open(DomainFailureKind::Http429)
