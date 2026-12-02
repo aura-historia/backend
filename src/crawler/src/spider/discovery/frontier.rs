@@ -4,13 +4,14 @@
 //! Link discovery from the root stays the authority on what a shop lists. Seeds, the URLs an
 //! earlier cut-short crawl left unvisited, only extend it: they are fetched, filtered and stored
 //! like found links, within the same crawl budget. A frontier larger than one batch of seeds is
-//! kept, not dropped: the oldest URLs are seeded first, the rest in later batches while the crawl
-//! has budget, and what it does not reach is carried over to a later crawl.
+//! kept, not dropped: its pages are seeded before the query variants of pages, the oldest first,
+//! the rest in later batches while the crawl has budget, and what it does not reach is carried
+//! over to a later crawl.
 
 use regex::{Regex, RegexSet};
 use serde::{Deserialize, Serialize};
 use spider::CaseInsensitiveString;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -28,7 +29,7 @@ use crate::spider::utils::url::CrawledUrl;
 pub const MAX_SEED_URLS: usize = 20_000;
 
 /// Most URLs a crawl leaves for the next ones, which bounds a ListingSource's stored frontier: a
-/// crawl seeds the oldest [`MAX_SEED_URLS`] of them first and the rest in later batches.
+/// crawl seeds them in batches of at most [`MAX_SEED_URLS`] by [priority](FrontierPriority).
 pub const MAX_FRONTIER_URLS: usize = 100_000;
 
 /// Most distinct links one crawl remembers having found, which bounds the frontier it can
@@ -106,7 +107,8 @@ impl CrawlRequest {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CrawlDiscovery {
     /// URLs the crawl carried over, found or was seeded with but did not visit, at most
-    /// [`MAX_FRONTIER_URLS`]: the frontier it was given first, then what it found.
+    /// [`MAX_FRONTIER_URLS`], by [priority](FrontierPriority): within one, the frontier it was
+    /// given first, then what it found.
     pub frontier: Vec<Url>,
     /// Unvisited URLs beyond [`MAX_FRONTIER_URLS`] that the crawl found and could not keep.
     pub dropped: usize,
@@ -187,29 +189,126 @@ impl FollowRules {
     }
 }
 
-/// The stored frontier a crawl continues, in the spelling Spider requests it, the longest-waiting
-/// first.
+/// How early a crawl visits an unvisited URL. Shops link each listing page under many query
+/// variants (sort orders, page sizes, views, filters) that combine on every further page, so a
+/// large shop's frontier is mostly such variants of pages it already lists; visited in the order
+/// they were found, they take a crawl's pages and every new product page waits behind them
+/// (`docs/crawler/scheduling-and-retries.md#frontier-priority`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum FrontierPriority {
+    /// A URL without a query string, or one the ListingSource's product pattern takes.
+    Page,
+    /// A URL with this many query parameters, which the product pattern does not take: one
+    /// parameter, such as a page number, is visited before two, which combine others.
+    QueryVariant(usize),
+}
+
+/// A URL in the spelling Spider requests it, with its priority, judged once.
+type RankedUrl = (FrontierPriority, String);
+
+/// The order in which a crawl visits the URLs it left unvisited and which of them it keeps.
+#[derive(Debug, Clone, Default)]
+pub(super) struct FrontierOrder {
+    product_pattern: Option<ProductUrlPattern>,
+}
+
+impl FrontierOrder {
+    pub(super) fn new(product_pattern: Option<ProductUrlPattern>) -> Self {
+        Self { product_pattern }
+    }
+
+    /// The priority of `url`, in the spelling Spider requests it. A URL that does not parse is
+    /// never followed and goes last.
+    fn priority(&self, url: &str) -> FrontierPriority {
+        let Ok(url) = Url::parse(url) else {
+            return FrontierPriority::QueryVariant(usize::MAX);
+        };
+        if url.query().is_none_or(str::is_empty) {
+            return FrontierPriority::Page;
+        }
+        let parameters = url.query_pairs().count();
+        let crawled = CrawledUrl::new(url);
+        if self
+            .product_pattern
+            .as_ref()
+            .is_some_and(|pattern| crawled.matches_pattern(pattern))
+        {
+            return FrontierPriority::Page;
+        }
+        FrontierPriority::QueryVariant(parameters)
+    }
+
+    /// `urls` with their priority, by priority, each priority in the order given.
+    fn ranked(&self, urls: Vec<String>) -> Vec<RankedUrl> {
+        let mut ranked: Vec<RankedUrl> = urls
+            .into_iter()
+            .map(|url| (self.priority(&url), url))
+            .collect();
+        sort_by_priority(&mut ranked);
+        ranked
+    }
+}
+
+/// Sorts `urls` by priority, keeping their order within one.
+fn sort_by_priority(urls: &mut [RankedUrl]) {
+    urls.sort_by_key(|(priority, _)| *priority);
+}
+
+/// The next batch of seeds: at most `limit` of the `candidates` of the highest priority among
+/// them, in their order. Spider visits a batch in no order of its own, so a batch that mixed
+/// priorities would spend the crawl on query variants as much as on pages; one priority per batch
+/// visits each before the next.
+fn next_batch(candidates: Vec<RankedUrl>, limit: usize) -> Vec<String> {
+    let Some(highest) = candidates.iter().map(|(priority, _)| *priority).min() else {
+        return Vec::new();
+    };
+    candidates
+        .into_iter()
+        .filter(|(priority, _)| *priority == highest)
+        .take(limit)
+        .map(|(_, url)| url)
+        .collect()
+}
+
+/// The stored frontier a crawl continues, in the spelling Spider requests it, by
+/// [priority](FrontierPriority) and within one the longest-waiting first.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct FrontierSeeds {
-    /// The oldest URLs, the crawl's first batch of seeds.
-    pub(super) seeded: Vec<String>,
-    /// The URLs beyond the first batch, seeded in later batches while the crawl has budget and
-    /// carried over to the next crawl when it does not reach them.
-    pub(super) deferred: Vec<String>,
+    ranked: Vec<RankedUrl>,
+    /// How many of `ranked` the crawl's first batch of seeds holds.
+    first_batch: usize,
 }
 
 impl FrontierSeeds {
-    /// `frontier`, longest-waiting first, seeding at most `seed_limit` of it.
-    fn split(mut frontier: Vec<String>, seed_limit: usize) -> Self {
-        let deferred = frontier.split_off(frontier.len().min(seed_limit));
+    /// `frontier`, longest-waiting first, whose first batch of seeds holds at most `seed_limit`.
+    fn split(frontier: Vec<String>, order: &FrontierOrder, seed_limit: usize) -> Self {
+        let ranked = order.ranked(frontier);
+        let first_batch = ranked.first().map_or(0, |(highest, _)| {
+            ranked
+                .iter()
+                .take(seed_limit)
+                .take_while(|(priority, _)| priority == highest)
+                .count()
+        });
         Self {
-            seeded: frontier,
-            deferred,
+            ranked,
+            first_batch,
         }
     }
 
-    fn carried(&self) -> impl Iterator<Item = &String> {
-        self.seeded.iter().chain(&self.deferred)
+    /// The crawl's first batch of seeds: the longest-waiting URLs of the highest priority.
+    pub(super) fn seeded(&self) -> impl ExactSizeIterator<Item = &String> {
+        self.ranked[..self.first_batch].iter().map(|(_, url)| url)
+    }
+
+    /// How many URLs lie beyond the first batch, seeded in later batches while the crawl has
+    /// budget and carried over to the next crawl when it does not reach them.
+    pub(super) fn deferred_count(&self) -> usize {
+        self.ranked.len() - self.first_batch
+    }
+
+    fn carried(&self) -> impl Iterator<Item = (FrontierPriority, &String)> {
+        self.ranked.iter().map(|(priority, url)| (*priority, url))
     }
 }
 
@@ -242,9 +341,19 @@ impl SeedAdmission<'_> {
             .collect()
     }
 
-    /// The admitted part of the stored `frontier`, in its order, split at `seed_limit`.
-    pub(super) fn frontier_seeds(&self, frontier: &[Url], seed_limit: usize) -> FrontierSeeds {
-        FrontierSeeds::split(self.admit_up_to(frontier, MAX_FRONTIER_URLS), seed_limit)
+    /// The admitted part of the stored `frontier`, longest-waiting first, in `order`'s first
+    /// batch of at most `seed_limit` and the rest.
+    pub(super) fn frontier_seeds(
+        &self,
+        frontier: &[Url],
+        order: &FrontierOrder,
+        seed_limit: usize,
+    ) -> FrontierSeeds {
+        FrontierSeeds::split(
+            self.admit_up_to(frontier, MAX_FRONTIER_URLS),
+            order,
+            seed_limit,
+        )
     }
 }
 
@@ -254,6 +363,7 @@ impl SeedAdmission<'_> {
 #[derive(Clone)]
 pub(super) struct FoundLinks {
     rules: Arc<FollowRules>,
+    order: Arc<FrontierOrder>,
     links: Arc<Mutex<RecordedLinks>>,
     /// The pages Spider delivered. Spider counts a link visited once it starts
     /// the fetch, also when its crawl ended before the page arrived.
@@ -263,15 +373,16 @@ pub(super) struct FoundLinks {
 }
 
 impl FoundLinks {
-    /// Records the links Spider follows by `rules`.
-    pub(super) fn new(rules: Arc<FollowRules>) -> Self {
-        Self::bounded(rules, MAX_FOUND_LINKS)
+    /// Records the links Spider follows by `rules`, to visit and keep them in `order`.
+    pub(super) fn new(rules: Arc<FollowRules>, order: FrontierOrder) -> Self {
+        Self::bounded(rules, order, MAX_FOUND_LINKS)
     }
 
     /// Records at most `max_links` distinct links, and counts at most as many beyond them.
-    fn bounded(rules: Arc<FollowRules>, max_links: usize) -> Self {
+    fn bounded(rules: Arc<FollowRules>, order: FrontierOrder, max_links: usize) -> Self {
         Self {
             rules,
+            order: Arc::new(order),
             links: Arc::new(Mutex::new(RecordedLinks::new(max_links))),
             delivered: Arc::default(),
             recording_stopped: Arc::default(),
@@ -288,18 +399,18 @@ impl FoundLinks {
         }
     }
 
-    /// The carried frontier and the found links whose page the crawl neither delivered nor
-    /// `visited` counts, each once, at most `limit`: the next batch of seeds. A page arrives in
-    /// the spelling the crawler stores, which differs from the link Spider counts visited when
-    /// the link carried parameters that do not identify the page.
-    pub(super) fn unvisited(
+    /// The next batch of seeds: of the carried frontier and the found links whose page the crawl
+    /// neither delivered nor `visited` counts, each once, at most `limit` of the highest
+    /// [priority](FrontierPriority), the carried frontier first. A page arrives in the spelling
+    /// the crawler stores, which differs from the link Spider counts visited when the link
+    /// carried parameters that do not identify the page.
+    pub(super) fn next_batch(
         &self,
         carried: &FrontierSeeds,
         visited: impl Fn(&CaseInsensitiveString) -> bool,
         limit: usize,
     ) -> Vec<String> {
-        let found = self.snapshot();
-        self.unvisited_among(carried.carried().chain(found.iter()), visited, limit)
+        next_batch(self.unvisited_ranked(carried, visited), limit)
     }
 
     /// The `candidates` whose page the crawl neither delivered nor `visited` counts, each once,
@@ -310,16 +421,44 @@ impl FoundLinks {
         visited: impl Fn(&CaseInsensitiveString) -> bool,
         limit: usize,
     ) -> Vec<String> {
-        let delivered = self
-            .delivered
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let delivered = self.delivered();
         unvisited(
             candidates,
+            |candidate| candidate.as_str(),
             |link| delivered.contains(link) || visited(link),
             limit,
         )
+        .into_iter()
+        .cloned()
+        .collect()
+    }
+
+    /// The carried frontier and the found links whose page the crawl neither delivered nor
+    /// `visited` counts, each once with its priority, the carried frontier first.
+    fn unvisited_ranked(
+        &self,
+        carried: &FrontierSeeds,
+        visited: impl Fn(&CaseInsensitiveString) -> bool,
+    ) -> Vec<RankedUrl> {
+        let delivered = self.delivered();
+        let links = self.links.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = links.kept.iter().map(|(url, priority)| (*priority, url));
+        unvisited(
+            carried.carried().chain(found),
+            |(_, url)| url.as_str(),
+            |link| delivered.contains(link) || visited(link),
+            usize::MAX,
+        )
+        .into_iter()
+        .map(|(priority, url)| (priority, url.clone()))
+        .collect()
+    }
+
+    fn delivered(&self) -> HashSet<CaseInsensitiveString> {
+        self.delivered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Stops recording links: what the crawl finds from now on, while it visits the sitemap
@@ -334,24 +473,27 @@ impl FoundLinks {
         self.frontier_within(carried, known, MAX_FRONTIER_URLS)
     }
 
-    /// The frontier, at most `limit` URLs: what the crawl was given keeps its place ahead of what
-    /// it found, so the URLs that waited longest are kept and the newest found links dropped.
+    /// The frontier, at most `limit` URLs, by [priority](FrontierPriority): within one, what the
+    /// crawl was given keeps its place ahead of what it found, so beyond `limit` the query
+    /// variants with the most parameters are dropped first, and among them the newest found
+    /// links.
     fn frontier_within(
         &self,
         carried: &FrontierSeeds,
         known: &KnownPages,
         limit: usize,
     ) -> CrawlDiscovery {
-        let found = self.snapshot();
-        let mut left = self.unvisited_among(
-            carried.carried().chain(found.iter()),
-            |link| Url::parse(link.inner()).is_ok_and(|url| known.page_of(&url).is_some()),
-            usize::MAX,
-        );
+        let mut left = self.unvisited_ranked(carried, |link| {
+            Url::parse(link.inner()).is_ok_and(|url| known.page_of(&url).is_some())
+        });
+        sort_by_priority(&mut left);
         let dropped = left.len().saturating_sub(limit);
         left.truncate(limit);
         CrawlDiscovery {
-            frontier: left.iter().filter_map(|url| Url::parse(url).ok()).collect(),
+            frontier: left
+                .iter()
+                .filter_map(|(_, url)| Url::parse(url).ok())
+                .collect(),
             dropped,
             unrecorded: self.unrecorded(),
         }
@@ -360,14 +502,10 @@ impl FoundLinks {
     /// How many known product pages the delivered pages link that the crawl did not deliver,
     /// each page once whatever its trailing slash.
     pub(super) fn skipped_known(&self, known: &KnownPages) -> usize {
-        let delivered = self
-            .delivered
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        let delivered = self.delivered();
         let is_delivered = |url: &str| delivered.contains(&CaseInsensitiveString::from(url));
         self.snapshot()
-            .iter()
+            .keys()
             .filter(|link| !is_delivered(link))
             .filter_map(|link| Url::parse(link).ok())
             .filter_map(|url| known.page_of(&url))
@@ -415,11 +553,12 @@ impl FoundLinks {
         }
         let mut links = self.links.lock().unwrap_or_else(PoisonError::into_inner);
         for link in stored {
-            links.record(link);
+            links.record(link, &self.order);
         }
     }
 
-    pub(super) fn snapshot(&self) -> HashSet<String> {
+    /// The found links, each with its priority.
+    pub(super) fn snapshot(&self) -> HashMap<String, FrontierPriority> {
         self.links
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -446,12 +585,12 @@ impl FoundLinks {
     }
 }
 
-/// The distinct links a crawl found, at most `max_links`, and those beyond them, which are not
-/// kept but counted by their hash, so a crawl whose links exceed the bound says so in bounded
-/// memory.
+/// The distinct links a crawl found, at most `max_links`, each with its priority, judged once when
+/// first found, and those beyond them, which are not kept but counted by their hash, so a crawl
+/// whose links exceed the bound says so in bounded memory.
 struct RecordedLinks {
     max_links: usize,
-    kept: HashSet<String>,
+    kept: HashMap<String, FrontierPriority>,
     unrecorded: HashSet<u64>,
     hasher: RandomState,
 }
@@ -460,35 +599,39 @@ impl RecordedLinks {
     fn new(max_links: usize) -> Self {
         Self {
             max_links,
-            kept: HashSet::new(),
+            kept: HashMap::new(),
             unrecorded: HashSet::new(),
             hasher: RandomState::new(),
         }
     }
 
-    fn record(&mut self, link: String) {
-        if self.kept.len() < self.max_links || self.kept.contains(&link) {
-            self.kept.insert(link);
+    fn record(&mut self, link: String, order: &FrontierOrder) {
+        if self.kept.contains_key(&link) {
+            return;
+        }
+        if self.kept.len() < self.max_links {
+            let priority = order.priority(&link);
+            self.kept.insert(link, priority);
         } else if self.unrecorded.len() < self.max_links {
             self.unrecorded.insert(self.hasher.hash_one(&link));
         }
     }
 }
 
-/// The candidates `is_visited` does not know, each once, at most `limit`. Spider compares links
-/// case-insensitively, so this does too.
-pub(super) fn unvisited<'a>(
-    candidates: impl IntoIterator<Item = &'a String>,
+/// The candidates whose `url` `is_visited` does not know, each URL once, at most `limit`. Spider
+/// compares links case-insensitively, so this does too.
+fn unvisited<T>(
+    candidates: impl IntoIterator<Item = T>,
+    url: impl Fn(&T) -> &str,
     is_visited: impl Fn(&CaseInsensitiveString) -> bool,
     limit: usize,
-) -> Vec<String> {
+) -> Vec<T> {
     let mut kept = HashSet::new();
     candidates
         .into_iter()
-        .filter(|candidate| !is_visited(&CaseInsensitiveString::from(candidate.as_str())))
-        .filter(|candidate| kept.insert(candidate.to_ascii_lowercase()))
+        .filter(|candidate| !is_visited(&CaseInsensitiveString::from(url(candidate))))
+        .filter(|candidate| kept.insert(url(candidate).to_ascii_lowercase()))
         .take(limit)
-        .cloned()
         .collect()
 }
 
@@ -544,7 +687,7 @@ mod tests {
         ];
 
         assert_eq!(
-            admission.frontier_seeds(&seeds, MAX_SEED_URLS).seeded,
+            seeded(&admission.frontier_seeds(&seeds, &FrontierOrder::default(), MAX_SEED_URLS)),
             [
                 "https://shop.example/product/1",
                 "https://shop.example/product/6"
@@ -556,41 +699,141 @@ mod tests {
         paths.iter().map(|path| url(path).to_string()).collect()
     }
 
+    /// The carried frontier `paths`, longest-waiting first.
+    fn carried(paths: &[&str]) -> FrontierSeeds {
+        FrontierSeeds::split(spellings(paths), &FrontierOrder::default(), MAX_SEED_URLS)
+    }
+
+    fn seeded(seeds: &FrontierSeeds) -> Vec<String> {
+        seeds.seeded().cloned().collect()
+    }
+
+    fn deferred(seeds: &FrontierSeeds) -> Vec<String> {
+        seeds
+            .carried()
+            .skip(seeds.seeded().len())
+            .map(|(_, url)| url.clone())
+            .collect()
+    }
+
+    fn found_link_urls(found: &FoundLinks) -> HashSet<String> {
+        found.snapshot().into_keys().collect()
+    }
+
     #[test]
     fn should_seed_the_longest_waiting_frontier_urls_and_defer_the_rest() {
         let frontier = spellings(&["/old/1", "/old/2", "/new/1"]);
 
+        let limited = FrontierSeeds::split(frontier.clone(), &FrontierOrder::default(), 2);
+        assert_eq!(seeded(&limited), spellings(&["/old/1", "/old/2"]));
+        assert_eq!(deferred(&limited), spellings(&["/new/1"]));
+        assert_eq!(limited.deferred_count(), 1);
+        let whole = FrontierSeeds::split(frontier.clone(), &FrontierOrder::default(), 5);
+        assert_eq!(seeded(&whole), frontier);
+        assert_eq!(whole.deferred_count(), 0);
+    }
+
+    /// antiker-beschlag.de links each category under its sort orders, page sizes and views, which
+    /// combine on the next page; soumei.biz numbers an artist's list pages and filters them by
+    /// price. Their product pages wait behind those variants unless pages go first.
+    #[test]
+    fn should_seed_pages_before_query_variants_and_fewer_parameters_first() {
+        let order = FrontierOrder::new(Some(ProductUrlPattern::parse(r"/item\.php\?id=").unwrap()));
+        let frontier = spellings(&[
+            "/Tuergriffe?Sortierung=1&af=10",
+            "/Tuergriffe?Sortierung=1",
+            "/item.php?id=7",
+            "/kawasehasui?page=2&price=10000",
+            "/kawasehasui?page=2",
+            "/product-page/C27217",
+            "/Tuergriffe",
+        ]);
+
+        let seeds = FrontierSeeds::split(frontier, &order, MAX_SEED_URLS);
+
         assert_eq!(
-            FrontierSeeds::split(frontier.clone(), 2),
-            FrontierSeeds {
-                seeded: spellings(&["/old/1", "/old/2"]),
-                deferred: spellings(&["/new/1"]),
-            }
+            seeded(&seeds),
+            spellings(&["/item.php?id=7", "/product-page/C27217", "/Tuergriffe"]),
+            "one batch holds one priority, the product pattern's query pages with the pages"
         );
         assert_eq!(
-            FrontierSeeds::split(frontier.clone(), 5),
-            FrontierSeeds {
-                seeded: frontier,
-                deferred: Vec::new(),
-            }
+            deferred(&seeds),
+            spellings(&[
+                "/Tuergriffe?Sortierung=1",
+                "/kawasehasui?page=2",
+                "/Tuergriffe?Sortierung=1&af=10",
+                "/kawasehasui?page=2&price=10000",
+            ])
         );
+    }
+
+    #[test]
+    fn should_seed_the_next_priority_once_the_crawl_visited_the_pages() {
+        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
+        let links: Vec<CaseInsensitiveString> = [
+            "/category",
+            "/category?Sortierung=2&af=20",
+            "/category?Sortierung=2",
+        ]
+        .into_iter()
+        .map(CaseInsensitiveString::from)
+        .collect();
+        found.record("https://shop.example/", b"", &links);
+        let carried = carried(&["/old", "/old?Sortierung=1"]);
+
+        let first = found.next_batch(&carried, |_| false, MAX_SEED_URLS);
+        let visited: HashSet<CaseInsensitiveString> = first
+            .iter()
+            .map(|url| CaseInsensitiveString::from(url.as_str()))
+            .collect();
+        let second = found.next_batch(&carried, |link| visited.contains(link), MAX_SEED_URLS);
+
+        assert_eq!(first, spellings(&["/old", "/category"]));
+        assert_eq!(
+            second,
+            spellings(&["/old?Sortierung=1", "/category?Sortierung=2"])
+        );
+    }
+
+    /// A shop whose variants exceed the cap keeps its pages and drops the variants that combine
+    /// the most parameters, even those it carried over from earlier crawls.
+    #[test]
+    fn should_drop_the_query_variants_with_the_most_parameters_first_beyond_the_cap() {
+        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
+        let links: Vec<CaseInsensitiveString> = ["/new-category", "/category?page=2"]
+            .into_iter()
+            .map(CaseInsensitiveString::from)
+            .collect();
+        found.record("https://shop.example/", b"", &links);
+        let carried = carried(&["/category?Sortierung=1&af=10", "/category?Sortierung=1"]);
+        let known = KnownPages::new(&url("/"), &CrawlSeeds::default());
+
+        let discovery = found.frontier_within(&carried, &known, 3);
+
+        assert_eq!(
+            discovery.frontier,
+            [
+                url("/new-category"),
+                url("/category?Sortierung=1"),
+                url("/category?page=2")
+            ],
+            "{discovery:?}"
+        );
+        assert_eq!(discovery.dropped, 1, "{discovery:?}");
     }
 
     /// A frontier larger than one crawl's seeds is carried over whole, ahead of the links the
     /// crawl found; only what exceeds the cap is dropped, and counted.
     #[test]
     fn should_carry_deferred_urls_over_ahead_of_found_links_and_count_what_exceeds_the_cap() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")));
+        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
         let links: Vec<CaseInsensitiveString> = ["/found/1", "/found/2", "/found/3", "/seed/2"]
             .into_iter()
             .map(CaseInsensitiveString::from)
             .collect();
         found.record("https://shop.example/", b"", &links);
         found.record_delivered("https://shop.example/seed/1");
-        let carried = FrontierSeeds {
-            seeded: spellings(&["/seed/1", "/seed/2"]),
-            deferred: spellings(&["/deferred/1"]),
-        };
+        let carried = carried(&["/seed/1", "/seed/2", "/deferred/1"]);
         let known = KnownPages::new(&url("/"), &CrawlSeeds::default());
 
         let discovery = found.frontier_within(&carried, &known, 3);
@@ -611,7 +854,11 @@ mod tests {
     /// frontier they are missing from does not shrink silently.
     #[test]
     fn should_count_the_distinct_links_found_beyond_the_most_a_crawl_remembers() {
-        let found = FoundLinks::bounded(Arc::new(follow_rules(r"/denied")), 2);
+        let found = FoundLinks::bounded(
+            Arc::new(follow_rules(r"/denied")),
+            FrontierOrder::default(),
+            2,
+        );
         let links: Vec<CaseInsensitiveString> = [
             "/found/1",
             "/found/2",
@@ -653,19 +900,26 @@ mod tests {
             "https://shop.example/c".to_string(),
         ];
 
+        let unvisited_up_to = |limit| {
+            unvisited(
+                &candidates,
+                |candidate| candidate.as_str(),
+                |link| visited.contains(link),
+                limit,
+            )
+        };
+
         assert_eq!(
-            unvisited(&candidates, |link| visited.contains(link), 10),
-            ["https://shop.example/b", "https://shop.example/c"]
+            unvisited_up_to(10),
+            [&candidates[1], &candidates[3]],
+            "each URL once, in any letter case"
         );
-        assert_eq!(
-            unvisited(&candidates, |link| visited.contains(link), 1).len(),
-            1
-        );
+        assert_eq!(unvisited_up_to(1).len(), 1);
     }
 
     #[test]
     fn should_record_page_links_spider_follows_in_the_spelling_it_requests() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")));
+        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
         let links: Vec<CaseInsensitiveString> = [
             "item.php?id=1&amp;utm_source=x",
             "http://shop.example/product/5",
@@ -682,7 +936,7 @@ mod tests {
         found.record("https://shop.example/catalogue/", b"", &links);
 
         assert_eq!(
-            found.snapshot(),
+            found_link_urls(&found),
             [
                 "https://shop.example/catalogue/item.php?id=1".to_string(),
                 "https://shop.example/product/5".to_string()
@@ -694,7 +948,7 @@ mod tests {
 
     #[test]
     fn should_count_each_known_product_page_linked_but_not_delivered_once() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")));
+        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
         let links: Vec<CaseInsensitiveString> = [
             "/product/1",
             "/product/1/",
@@ -735,7 +989,7 @@ mod tests {
 
     #[test]
     fn should_resolve_links_against_the_page_base_when_counting_and_carrying_them_over() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")));
+        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
         found.record_delivered(NESTED_LISTING);
         found.record(
             NESTED_LISTING,
@@ -759,7 +1013,7 @@ mod tests {
 
     #[test]
     fn should_resolve_the_links_of_a_page_without_a_base_against_the_page_url() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")));
+        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
         found.record(
             NESTED_LISTING,
             b"<html><head><title>Latest</title></head><body></body></html>",
@@ -767,7 +1021,7 @@ mod tests {
         );
 
         assert_eq!(
-            found.snapshot(),
+            found_link_urls(&found),
             [
                 "https://shop.example/en-GB/latest-items_pg_904/en-GB/glass/vase/prod_13036"
                     .to_string(),
