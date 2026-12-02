@@ -6,10 +6,19 @@
 use crate::EmbeddingImageUrl;
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use image_fetcher::{DownscaleError, Downscaled, ImageFetcher, ImageHash, PixelBudget, decode};
+use tokio::sync::Semaphore;
+use tokio::task::JoinError;
 
 /// The model's input resolution in pixels. Images within it are re-encoded only when their file
 /// is larger than 512 KiB, which a JPEG of that size never needs.
 const EMBEDDING_PIXEL_BUDGET: PixelBudget = PixelBudget::new(768 * 768, 512 * 1024);
+
+/// Images decoded and prepared at once in this process, whatever number are fetched at once.
+/// Preparing one takes up to about 180 MiB at the decoder's limits: the decoded pixels, an
+/// upright copy and the resize buffer. A batch fetches 32 images at once; preparing them all at
+/// once took the worker past its 2 GiB memory limit (host/README.md#memory-plan).
+const MAX_CONCURRENT_PREPARATIONS: usize = 4;
+static PREPARATIONS: Semaphore = Semaphore::const_new(MAX_CONCURRENT_PREPARATIONS);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EmbeddingImage {
@@ -90,12 +99,10 @@ async fn prepare_fetched<T: Send + 'static>(
             );
         })
         .ok()?;
-    // Decoding and resizing are CPU-bound; they run off the async workers. A panic in the
-    // decoder leaves only this image out.
-    let prepared =
-        tokio::task::spawn_blocking(move || prepare(fetched.mime_type(), fetched.base64_data()))
-            .await
-            .unwrap_or(Err(ImageOmission::InvalidOrOversized));
+    // A panic in the decoder leaves only this image out.
+    let prepared = prepare_bounded(move || prepare(fetched.mime_type(), fetched.base64_data()))
+        .await
+        .unwrap_or(Err(ImageOmission::InvalidOrOversized));
     prepared
         .inspect_err(|omission| {
             tracing::info!(
@@ -105,6 +112,23 @@ async fn prepare_fetched<T: Send + 'static>(
             );
         })
         .ok()
+}
+
+/// Runs `prepare` off the async workers, since decoding and resizing are CPU-bound, once one of
+/// the [`MAX_CONCURRENT_PREPARATIONS`] is free. The permit moves into the blocking task, so a
+/// caller that stops waiting does not free it while the image is still being prepared.
+async fn prepare_bounded<T: Send + 'static>(
+    prepare: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, JoinError> {
+    let permit = PREPARATIONS
+        .acquire()
+        .await
+        .expect("the image preparation semaphore is never closed");
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        prepare()
+    })
+    .await
 }
 
 /// The fetched image at the model's resolution. HEIC and HEIF, which the model reads but this
@@ -213,6 +237,29 @@ mod tests {
             assert!(image.hash.is_some());
             assert_eq!(image.hash, embedding_image_hash("image/png", &png).unwrap());
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn should_prepare_at_most_the_bounded_number_of_images_at_once() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let preparations = (0..4 * MAX_CONCURRENT_PREPARATIONS).map(|_| {
+            let (running, most) = (running.clone(), most.clone());
+            tokio::spawn(prepare_bounded(move || {
+                most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(20));
+                running.fetch_sub(1, Ordering::SeqCst);
+            }))
+        });
+
+        for preparation in futures::future::join_all(preparations).await {
+            preparation.unwrap().unwrap();
+        }
+        assert_eq!(MAX_CONCURRENT_PREPARATIONS, most.load(Ordering::SeqCst));
     }
 
     #[test]
