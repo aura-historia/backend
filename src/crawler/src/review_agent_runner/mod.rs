@@ -1602,6 +1602,35 @@ echo "end $role $review" >> "$dir/order.log"
         }
     }
 
+    /// The reviewer reads why the author did what it did: the console's trail records the
+    /// author's edits without their reasons, so the reviewer's prompt carries the report the
+    /// author left on the candidate in the same pass, as data after its instructions (#3161).
+    #[tokio::test]
+    async fn should_give_the_reviewer_the_report_the_author_left_on_the_candidate() {
+        let pending = review("PENDING_REVIEW", true);
+        let fixture = Fixture::new(vec![pending]).await;
+
+        run_with(&fixture.settings(&["--once"], &[])).await;
+
+        let calls = fixture.claude.calls();
+        let [author, reviewer] = calls.as_slice() else {
+            panic!("an author and a reviewer process: {calls:?}");
+        };
+        let report = "The author's report on the candidate it left";
+        assert!(!author["stdin"].contains(report), "{}", author["stdin"]);
+        for expected in [
+            report,
+            "- action: STAGED at candidate_version 2",
+            "- summary: \"Staged and tested on /item/1.\"",
+        ] {
+            assert!(
+                reviewer["stdin"].contains(expected),
+                "{expected}\n{}",
+                reviewer["stdin"]
+            );
+        }
+    }
+
     #[tokio::test]
     async fn should_work_each_pending_review_with_a_fresh_author_then_reviewer_process() {
         let first = review("PENDING_REVIEW", true);
