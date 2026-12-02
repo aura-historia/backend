@@ -225,6 +225,12 @@ services:
       AURA_HISTORIA_WORKER_METRICS_BACKUP_MARKER: /run/aura/backup/last-success
       AURA_HISTORIA_WORKER_METRICS_DISK_PATH: /run/aura/backup
       AURA_HISTORIA_WORKER_METRICS_JOB_MARKERS: /run/aura/jobs
+      # glibc malloc keeps freed memory in per-thread arenas, and its dynamic mmap threshold
+      # moves multi-megabyte image buffers into them. Embedding image staging then left about
+      # 1.7 GiB resident after each round and the worker was OOM-killed (#3242). Fewer arenas,
+      # and buffers of 1 MiB or more always mapped and returned on free, keep RSS at the live set.
+      MALLOC_ARENA_MAX: "4"
+      MALLOC_MMAP_THRESHOLD_: "1048576"
     volumes:
       - *opensearch-root-ca
       - *google-credentials
