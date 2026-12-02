@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { parseEmailFile, parseFooterFile, placeholders } from './content.mjs';
+import { LOOPS_LIMITS, managedDescription, workflowRecordLength } from './record.mjs';
 
 export class ManifestError extends Error {
   constructor(problems) {
@@ -242,6 +243,13 @@ function validateWorkflows(raw, context, report) {
     }
     const initialWait = validateTimer(workflow.initialWait, `${where}: initialWait`, report);
     const emails = validateEmails(workflow, emailKeys, context, report);
+    const recordLength = workflowRecordLength(workflow.key, emails.length * context.languages.all.length);
+    if (recordLength > LOOPS_LIMITS.workflowDescription) {
+      report(
+        `${where}: its apply record would take ${recordLength} characters, more than the ${LOOPS_LIMITS.workflowDescription} ` +
+          'a Loops workflow description holds; use fewer emails or a shorter key',
+      );
+    }
     workflows.push({
       key: workflow.key,
       name,
@@ -383,7 +391,12 @@ function validateSegments(raw, context, report) {
     const name = requireText(segment.name, `${where}: name`, report);
     if (names.has(name)) report(`${where}: the name '${name}' is used twice`);
     names.add(name);
-    if (segment.description !== undefined && typeof segment.description !== 'string') report(`${where}: description must be a string`);
+    if (name.length > LOOPS_LIMITS.segmentName) report(`${where}: the name is longer than Loops' ${LOOPS_LIMITS.segmentName} characters`);
+    if (segment.description !== undefined && typeof segment.description !== 'string') {
+      report(`${where}: description must be a string`);
+    } else if (managedDescription(segment.description).length > LOOPS_LIMITS.segmentDescription) {
+      report(`${where}: the description, with the managed notice apply adds, is longer than Loops' ${LOOPS_LIMITS.segmentDescription} characters`);
+    }
     if ((segment.audience === undefined) === (segment.complementOf === undefined)) {
       report(`${where}: needs either an audience or complementOf`);
       continue;

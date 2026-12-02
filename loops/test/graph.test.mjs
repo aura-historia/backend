@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { compareGraphs, desiredGraph, flatten, loopsRef, normalizeFilter, resolvePending } from '../src/graph.mjs';
-import { describeWithRecord, readRecord } from '../src/record.mjs';
+import {
+  LOOPS_LIMITS,
+  describeWorkflowRecord,
+  emailRecord,
+  readRecord,
+  recordedEmails,
+  workflowRecordFields,
+  workflowRecordLength,
+} from '../src/record.mjs';
 
 const LANGUAGES = { languages: ['de', 'en', 'fr'], defaultLanguage: 'en' };
 const audience = (value) => ({ match: 'all', conditions: [{ key: 'searchAlertCount', operator: 'equals', value }] });
@@ -123,9 +131,35 @@ describe('comparing graphs', () => {
 });
 
 describe('the apply record', () => {
-  test('should round-trip through a description', () => {
-    const record = { key: 'welcome', graph: 'abc', emails: { m1: ['rev-1', 'hash'] } };
-    assert.deepEqual(readRecord(describeWithRecord(record)), { v: 1, ...record });
+  const ids = ['cmx5teaze06af0kzkuspju0g8', 'cmx5tecoc06gk0kxcq0x8b802'];
+
+  test('should round-trip a workflow record through a description, by email position', () => {
+    const entry = emailRecord(ids[1], 'cmx5tf8wo6pgr0kz4303wgdab', 'hash');
+    const record = readRecord(describeWorkflowRecord({ key: 'welcome', graph: 'abc', emails: [null, entry] }));
+    assert.deepEqual(workflowRecordFields(record), { key: 'welcome', graph: 'abc' });
+    assert.deepEqual(recordedEmails(record, ids), new Map([[ids[1], entry]]));
+  });
+
+  test('should read no email records when the graph no longer lines up with the record', () => {
+    const record = readRecord(describeWorkflowRecord({ key: 'welcome', graph: 'abc', emails: [emailRecord(ids[0], 'rev', 'hash')] }));
+    assert.deepEqual(recordedEmails(record, ids), new Map());
+  });
+
+  test('should read a version 1 workflow record, as the first apply wrote it', () => {
+    const record = readRecord('notice\n\naura-loops-record:{"v":1,"key":"welcome","graph":null,"emails":{"m1":["rev-1","hash"]}}');
+    assert.deepEqual(workflowRecordFields(record), { key: 'welcome', graph: null });
+    assert.deepEqual(recordedEmails(record, ['m1']), new Map([['m1', emailRecord('m1', 'rev-1', 'hash')]]));
+  });
+
+  test('should take exactly the computed length, and refuse a record over the description limit', () => {
+    const emails = new Array(15).fill(emailRecord(ids[0], 'rev', 'hash'));
+    const description = describeWorkflowRecord({ key: 'welcome', graph: 'abcdef0123456789', emails });
+    assert.equal(description.length, workflowRecordLength('welcome', 15));
+    assert.ok(description.length <= LOOPS_LIMITS.workflowDescription);
+    assert.throws(
+      () => describeWorkflowRecord({ key: 'welcome', graph: null, emails: new Array(40).fill(null) }),
+      /more than the 255 a Loops description holds/,
+    );
   });
 
   test('should read a description without a record as none, and reject a damaged one', () => {
