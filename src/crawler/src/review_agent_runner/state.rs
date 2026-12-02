@@ -66,6 +66,21 @@ pub struct RunnerState {
     /// so a runner of an older build still reads the state.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub unreachable_shops: BTreeMap<CrawlerReviewId, QualificationFailures>,
+    /// Each URL-pattern review whose final round the runner left to a human: no agent process
+    /// works it until a human acts on it or the hold ends. Left out while empty, so a runner of an
+    /// older build still reads the state.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_for_human: BTreeMap<CrawlerReviewId, LeftForHuman>,
+}
+
+/// A review the runner left to a human after its final round ended in a disagreement only a
+/// human can settle: since when, and until when the agents leave it alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftForHuman {
+    #[serde(with = "time::serde::rfc3339")]
+    pub since: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub until: OffsetDateTime,
 }
 
 /// A run of agent processes on one source or review that ended without a decision: how many in a
@@ -98,6 +113,26 @@ impl RunnerState {
     }
 
     /// The reviewer pause in force at `now`, if any.
+    /// Whether the agents leave `review_id` to a human at `now`: the runner left it to one after
+    /// its final round, the hold has not ended, and no human acted on the review since, as
+    /// `handed_back`, when a human last changed or judged it, says. A hold that ended or that a
+    /// human answered is dropped, so the agents work the review again.
+    pub fn holds_for_human(
+        &mut self,
+        review_id: CrawlerReviewId,
+        handed_back: Option<OffsetDateTime>,
+        now: OffsetDateTime,
+    ) -> bool {
+        let Some(hold) = self.left_for_human.get(&review_id) else {
+            return false;
+        };
+        let holds = hold.until > now && handed_back.is_none_or(|handed| handed <= hold.since);
+        if !holds {
+            self.left_for_human.remove(&review_id);
+        }
+        holds
+    }
+
     pub fn reviewer_pause_at(&self, now: OffsetDateTime) -> Option<ReviewerPause> {
         self.reviewer_paused.filter(|pause| pause.until > now)
     }
@@ -107,6 +142,7 @@ impl RunnerState {
     pub fn expire(&mut self, now: OffsetDateTime) -> Option<ReviewerPause> {
         self.paused = self.pause_at(now);
         self.cooldowns.retain(|_, cooldown| cooldown.until > now);
+        self.left_for_human.retain(|_, hold| hold.until > now);
         let ended = self.reviewer_paused.filter(|pause| pause.until <= now);
         self.reviewer_paused = self.reviewer_pause_at(now);
         ended
@@ -233,6 +269,13 @@ mod tests {
                     until: NOW + Duration::minutes(30),
                 },
             )]),
+            left_for_human: BTreeMap::from([(
+                review_id,
+                LeftForHuman {
+                    since: NOW - Duration::days(1),
+                    until: NOW + Duration::days(29),
+                },
+            )]),
         };
 
         save_state(directory.path(), &state).unwrap_or_else(|e| panic!("{e}"));
@@ -251,6 +294,40 @@ mod tests {
         assert_eq!(read.paused, None);
         assert!(read.cooldowns.is_empty());
         assert_eq!(read.last_digest, state.last_digest);
+    }
+
+    /// A review left to a human waits until the hold ends or a human acts on it after the runner
+    /// left it; either drops the hold, so the agents work it again.
+    #[test]
+    fn should_hold_a_review_for_a_human_until_the_hold_ends_or_a_human_acts() {
+        let review_id = CrawlerReviewId::new();
+        let held = || RunnerState {
+            left_for_human: BTreeMap::from([(
+                review_id,
+                LeftForHuman {
+                    since: NOW,
+                    until: NOW + Duration::days(30),
+                },
+            )]),
+            ..RunnerState::default()
+        };
+        let later = NOW + Duration::days(8);
+
+        let mut state = held();
+        assert!(!state.holds_for_human(CrawlerReviewId::new(), None, later));
+        assert!(state.holds_for_human(review_id, None, later));
+        assert!(state.holds_for_human(review_id, Some(NOW - Duration::days(2)), later));
+
+        for (handed_back, now) in [
+            (Some(NOW + Duration::days(1)), later),
+            (None, NOW + Duration::days(30)),
+        ] {
+            let mut state = held();
+            assert!(!state.holds_for_human(review_id, handed_back, now));
+            assert!(state.left_for_human.is_empty());
+        }
+        let empty = serde_json::to_value(RunnerState::default()).unwrap_or_default();
+        assert!(empty.get("left_for_human").is_none(), "{empty}");
     }
 
     /// A state without classification failures writes no key for them, so a runner of a build

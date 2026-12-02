@@ -1,10 +1,12 @@
 //! The agents' final round on a review they stopped on: the runner starts it on the console, runs
 //! a fresh author and a fresh reviewer on the final round's model with the review's event trail,
 //! and when the round does not approve or reject the review, parks its ListingSource with the label
-//! the obstacle calls for and a note naming both sides' last positions. No review is left waiting
-//! for a human: the approval guard and the four-eyes rule decide every approval as before, and a
-//! parked source is retried once its label expires (`docs/crawler/operations.md`, review agent
-//! runner).
+//! the obstacle calls for and a note naming both sides' last positions. The approval guard and the
+//! four-eyes rule decide every approval as before, and a parked source is retried once its label
+//! expires. One disagreement is left to a human instead: a URL-pattern reviewer that still asks
+//! for a repair of a pattern the guard passes, which only a human settles; the source keeps being
+//! crawled and the agents leave the review alone for as long as a park would hold
+//! (`docs/crawler/operations.md`, review agents and review agent runner).
 
 mod notes;
 
@@ -21,7 +23,7 @@ use crate::review_agent_runner::queue::{
 use crate::review_agent_runner::reports::{
     AgentReport, AuthorAction, AuthorReport, ReviewerReport, TrailVerdict,
 };
-use crate::review_agent_runner::state::QualificationFailures;
+use crate::review_agent_runner::state::{LeftForHuman, QualificationFailures};
 use crate::review_mcp::{AgentRole, ConsoleError};
 use notes::{final_round_positions, note_with_sides, park_note, trail_text};
 use serde::Deserialize;
@@ -149,8 +151,14 @@ impl Pass<'_> {
                 self.finish_final_round(&review, outcome, None);
             }
             Exchange::Undecided {
-                author, reviewer, ..
+                author,
+                reviewer,
+                repair_requested,
             } => {
+                if repair_requested && self.ends_in_a_human_tie(&review).await {
+                    self.leave_for_human(&review).await;
+                    return;
+                }
                 let park = unresolved(
                     "The final round ended without an approval.",
                     author.as_deref(),
@@ -159,6 +167,65 @@ impl Pass<'_> {
                 self.park(&review, park).await;
             }
         }
+    }
+
+    /// Whether the final round on `review` ended in a disagreement only a human settles: a
+    /// URL-pattern review that waits for a human after the final-round reviewer's needs-repair
+    /// verdict while the approval guard passes its candidate. The guard shows the pattern is a
+    /// usable rule; what the reviewer still asks for is a judgement between two such rules, or a
+    /// fix the guard would refuse, which no further agent round settles, so parking the source
+    /// would only switch off its crawl. A review or a guard the runner cannot read counts as no
+    /// tie, and the source is parked as before.
+    async fn ends_in_a_human_tie(&self, review: &QueuedReview) -> bool {
+        review.artifact_type == ReviewArtifact::UrlPattern
+            && matches!(
+                waits_for_human(self.console, review.review_id).await,
+                Ok(true)
+            )
+            && matches!(
+                approval_failures(self.console, review.review_id).await,
+                Ok(Some(failed)) if failed.is_empty()
+            )
+    }
+
+    /// Leaves `review`, whose final round ended in a [tie only a human
+    /// settles](Self::ends_in_a_human_tie), to a human: its source stays unlabelled and crawled,
+    /// the console keeps it among the reviews that need a human with both agents' positions in its
+    /// trail, and no agent process works it until a human acts on it or the hold ends after as
+    /// long as a first park would last, when the agents try it afresh on the sample the crawl grew
+    /// meanwhile.
+    async fn leave_for_human(&self, review: &QueuedReview) {
+        match self.trail_check(review).await {
+            TrailCheck::Runs(_) => {}
+            TrailCheck::HumanTookOver => {
+                self.finish_final_round(review, FinalRoundOutcome::HandedBack, None);
+                return;
+            }
+            TrailCheck::Unknown => {
+                self.finish_final_round(review, FinalRoundOutcome::NotParked, None);
+                self.cool_down(review);
+                return;
+            }
+        }
+        let since = OffsetDateTime::now_utc();
+        let hold = LeftForHuman {
+            since,
+            until: since + time::Duration::days(i64::from(self.limits.park_max_age_days.get())),
+        };
+        self.with(|shared| {
+            shared.state.left_for_human.insert(review.review_id, hold);
+            shared.summary.left_for_human += 1;
+            self.keep_state(&shared.state);
+        });
+        info!(
+            event = "crawler.review_agent.final_round_left_for_human",
+            review_id = %review.review_id,
+            listing_source_id = %review.listing_source_id,
+            listing_source_name = review.listing_source_name.as_deref(),
+            until = %crate::review_agent_runner::digest::timestamp(hold.until),
+            "The final-round reviewer still asks for a repair of a URL pattern the approval guard passes; the review is left to a human and its source stays crawled"
+        );
+        self.finish_final_round(review, FinalRoundOutcome::LeftForHuman, None);
     }
 
     /// Runs one exchange of the final round on `review`: the final-round author and, when it
@@ -427,6 +494,10 @@ impl Pass<'_> {
                 return;
             }
         };
+        if ended_on_reviewer_repair(&events) && self.ends_in_a_human_tie(review).await {
+            self.leave_for_human(review).await;
+            return;
+        }
         let park = Park {
             label: SourceLabel::AgentsUnresolved,
             note: note_with_sides(
@@ -667,6 +738,21 @@ fn unresolved(why: &str, author: Option<&AuthorReport>, reviewer: Option<&Review
     }
 }
 
+/// Whether the final round `events` record, the events after its latest `FINAL_ROUND_STARTED`,
+/// ended on the reviewer agent's needs-repair verdict rather than on a hand-over or the author's
+/// own verdict.
+fn ended_on_reviewer_repair(events: &[TrailEvent]) -> bool {
+    let started = events
+        .iter()
+        .rposition(|event| event.action == "FINAL_ROUND_STARTED")
+        .unwrap_or(0);
+    events[started..]
+        .iter()
+        .rev()
+        .find(|event| matches!(event.actor.as_str(), "AGENT_AUTHOR" | "AGENT_REVIEWER"))
+        .is_some_and(|event| event.actor == "AGENT_REVIEWER" && event.action == "REPAIR_REQUESTED")
+}
+
 /// Whether `events`, the review's trail oldest first, holds a final round no human acted after.
 fn final_round_runs_in(events: &[TrailEvent]) -> bool {
     let Some(started) = events
@@ -847,6 +933,40 @@ mod tests {
             "{}",
             park.note
         );
+    }
+
+    /// A round the reviewer ended with a needs-repair verdict can be a tie a human settles; one an
+    /// agent's hand-over or the author's own verdict ended is not.
+    #[test]
+    fn should_tell_a_round_the_reviewer_s_repair_request_ended() {
+        let event = |actor: &str, action: &str| TrailEvent {
+            actor: actor.to_owned(),
+            action: action.to_owned(),
+            candidate_version: 1,
+            notes: None,
+            created: OffsetDateTime::UNIX_EPOCH,
+        };
+        let started = || event("AGENT_AUTHOR", "FINAL_ROUND_STARTED");
+        let reviewer_repair = || event("AGENT_REVIEWER", "REPAIR_REQUESTED");
+
+        assert!(ended_on_reviewer_repair(&[
+            started(),
+            reviewer_repair(),
+            event("AGENT_AUTHOR", "CANDIDATE_EDITED"),
+            reviewer_repair(),
+            event("SYSTEM", "PAGE_ADDED"),
+        ]));
+        assert!(!ended_on_reviewer_repair(&[
+            reviewer_repair(),
+            started(),
+            event("AGENT_AUTHOR", "HANDED_TO_HUMAN"),
+        ]));
+        assert!(!ended_on_reviewer_repair(&[
+            started(),
+            reviewer_repair(),
+            event("AGENT_AUTHOR", "REPAIR_REQUESTED"),
+        ]));
+        assert!(!ended_on_reviewer_repair(&[started()]));
     }
 
     /// A human who changed or judged the review after its final round started took it over: the

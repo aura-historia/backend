@@ -57,7 +57,7 @@ use tracing::debug;
 /// The approval-guard checks of the URL-pattern review `review_id`'s `candidate`, read from its
 /// stored sample, the sample redirects the console recorded and the ListingSource's captured
 /// product URLs, which `url_classifier` classifies as approval would.
-async fn guarded_url_pattern_checks(
+pub(super) async fn guarded_url_pattern_checks(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
     listing_source_id: &ListingSourceId,
