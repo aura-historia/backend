@@ -370,6 +370,7 @@ fn log_pass_finished(
                 final_round_repair_passes = summary.final_round_repair_passes,
                 final_rounds_held_back = summary.final_rounds_held_back,
                 parked = summary.parked,
+                left_for_human = summary.left_for_human,
                 reviewers_held_back = summary.reviewers_held_back,
                 cooling_down = summary.cooling_down,
                 worked = summary.worked,
@@ -2097,10 +2098,10 @@ echo "end $role $review" >> "$dir/order.log"
         );
     }
 
-    /// A final round that does not approve leaves no review waiting for a human: when the
-    /// final-round reviewer still asks for a repair after the author's repair pass, the runner
-    /// parks the source with `AGENTS_UNRESOLVED` and a note naming both sides' last positions, and
-    /// records the park for the digest.
+    /// A product-schema final round that does not approve leaves no review waiting for a human:
+    /// when the final-round reviewer still asks for a repair after the author's repair pass, the
+    /// runner parks the source with `AGENTS_UNRESOLVED` and a note naming both sides' last
+    /// positions, and records the park for the digest.
     #[tokio::test]
     async fn should_park_the_source_when_the_final_round_does_not_approve() {
         let stuck = review("PENDING_REVIEW", true);
@@ -2152,6 +2153,68 @@ echo "end $role $review" >> "$dir/order.log"
                 ..
             } if label == "AGENTS_UNRESOLVED"
         ));
+    }
+
+    /// A URL-pattern final round whose reviewer still asks for a repair of a pattern the approval
+    /// guard passes ends in a disagreement only a human settles (#3221): the runner parks nothing,
+    /// so the source stays crawled, records the outcome for the digest and starts no process on the
+    /// review on its next run. A pattern the guard refuses parks the source as before.
+    #[tokio::test]
+    async fn should_leave_a_url_pattern_tie_the_guard_passes_to_a_human_without_parking() {
+        for guard_passes in [true, false] {
+            let stuck = CrawlerReview {
+                artifact_type: "URL_PATTERN".to_owned(),
+                ..review("PENDING_REVIEW", true)
+            };
+            let fixture = Fixture::new(vec![stuck.clone()]).await;
+            fixture.claude.mark("human", stuck.review_id);
+            fixture.claude.mark("final_due", stuck.review_id);
+            if !guard_passes {
+                fixture.claude.guard_refuses(stuck.review_id);
+            }
+            fixture.claude.answer(
+                "reviewer",
+                reviewer_envelope("NEEDS_REPAIR", "ACCEPTED", 0.25),
+            );
+            fixture.claude.decide("reviewer", "REPAIR_REQUESTED");
+            let settings = fixture.settings(&[], &[]);
+
+            let run = summary(&run_with(&settings).await);
+            let records = parking::records_since(fixture.state.path(), OffsetDateTime::UNIX_EPOCH);
+            let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+
+            if !guard_passes {
+                assert_eq!((run.parked, run.left_for_human), (1, 0));
+                continue;
+            }
+            assert_eq!(
+                (
+                    run.final_rounds,
+                    run.parked,
+                    run.left_for_human,
+                    run.processes
+                ),
+                (1, 0, 1, 4)
+            );
+            assert!(
+                !fixture.claude.directory.path().join("parked.log").exists(),
+                "nothing is parked"
+            );
+            assert!(matches!(
+                &records.last().map(|record| &record.event),
+                Some(parking::ParkingEvent::FinalRound {
+                    outcome: parking::FinalRoundOutcome::LeftForHuman,
+                    label: None,
+                    ..
+                })
+            ));
+            assert!(
+                state.left_for_human.contains_key(&stuck.review_id),
+                "{state:?}"
+            );
+            let next = summary(&run_with(&settings).await);
+            assert_eq!((next.processes, next.parked), (0, 0));
+        }
     }
 
     /// A final-round reviewer that asks for a repair leaves the final-round author one repair

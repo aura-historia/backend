@@ -68,6 +68,7 @@ mod selector_probe;
 mod source_label;
 mod source_pages;
 mod source_qualification;
+mod url_pattern_check;
 mod url_pattern_narrowing;
 
 use schema_matrix::NoMatrixAnswer;
@@ -328,6 +329,9 @@ impl ReviewServer {
             return response;
         }
         if let Some(response) = self.route_url_pattern_exclusion(&request, actor).await {
+            return response;
+        }
+        if let Some(response) = self.route_url_pattern_check(&request).await {
             return response;
         }
         if let Some(response) = self.route_source_qualification(&request, actor).await {
@@ -5253,6 +5257,82 @@ Origin: http://127.0.0.1:7878/x
                 "{approve_status} {refused}"
             );
             assert_eq!(refused["failed_checks"], finding);
+        }
+
+        /// The reviewer agent tests a repair it would ask for: the console answers the guard's
+        /// checks of the proposed pattern on the stored sample and the sample URLs it decides
+        /// otherwise than the candidate, and stages, fetches and records nothing.
+        #[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]
+        async fn should_check_a_proposed_pattern_without_staging_it() {
+            let pool = test_api::get_postgres_client().await;
+            let (server, _, review_id) =
+                url_pattern_review_server(&pool, Arc::new(super::StaticHtmlFetcher)).await;
+            let (status, staged) = send_as(
+                &server,
+                AUTHOR_TOKEN,
+                &format!("POST /api/reviews/{review_id}/candidate"),
+                &json!({
+                    "expected_candidate_version": 1,
+                    "decision": {
+                        "type": "PATTERN",
+                        "value": "^/item/[^/?#]+$",
+                        "matching": "PATH_AND_QUERY_FULL_MATCH",
+                    },
+                    "current_pattern": null,
+                })
+                .to_string(),
+            )
+            .await;
+            assert!(status.starts_with("HTTP/1.1 200"), "{status} {staged}");
+            let check = |value: &str| {
+                json!({
+                    "decision": {
+                        "type": "PATTERN",
+                        "value": value,
+                        "matching": "PATH_AND_QUERY_FULL_MATCH",
+                    }
+                })
+                .to_string()
+            };
+            let route = format!("POST /api/reviews/{review_id}/url-pattern-check");
+
+            let (status, shape_only) = send_as(
+                &server,
+                REVIEWER_TOKEN,
+                &route,
+                &check("^/[^/?#]+/[^/?#]+$"),
+            )
+            .await;
+            let (invalid_status, invalid) =
+                send_as(&server, REVIEWER_TOKEN, &route, &check("^/item/(")).await;
+            let (_, review) =
+                send_as(&server, TOKEN, &format!("GET /api/reviews/{review_id}"), "").await;
+
+            assert!(status.starts_with("HTTP/1.1 200"), "{status} {shape_only}");
+            assert_eq!(
+                shape_only["failed_checks"],
+                json!([
+                    { "check": "PATTERN_MATCHES_EVERY_SAMPLE_URL", "sample_total": 3 },
+                    {
+                        "check": "PATTERN_TAKES_PROBE_PATHS",
+                        "paths": ["/aura-historia-probe/aura-historia-probe"],
+                    },
+                ])
+            );
+            assert_eq!(shape_only["sample_total"], 3);
+            assert_eq!(shape_only["taken_total"], 3);
+            assert_eq!(
+                shape_only["changed"],
+                json!([{ "url": "https://antique-shop.example/shop/chairs", "taken": true }])
+            );
+            assert!(
+                invalid_status.starts_with("HTTP/1.1 400"),
+                "{invalid_status} {invalid}"
+            );
+            assert_eq!(
+                review["review"]["candidate_version"],
+                staged["candidate_version"]
+            );
         }
     }
 

@@ -88,6 +88,9 @@ pub struct PassSummary {
     pub final_round_repair_passes: usize,
     /// Sources this pass parked after a final round that did not approve.
     pub parked: usize,
+    /// URL-pattern reviews this pass left to a human after their final round, without parking
+    /// their sources: the reviewer still disagreed with a pattern the approval guard passes.
+    pub left_for_human: usize,
     /// Reviews whose final round was due but that the daily cap on final rounds held back.
     pub final_rounds_held_back: usize,
     /// Why the pass started no or no further process, if it stopped early.
@@ -293,9 +296,18 @@ impl Pass<'_> {
             .map_err(PassError::Console)?;
         let pending = queue.workable.len();
         let waiting_for_human = queue.waiting_for_human.len();
+        let now = OffsetDateTime::now_utc();
         let unworked: Vec<QueuedReview> = self.with(|shared| {
-            queue
+            let not_held: Vec<QueuedReview> = queue
                 .workable
+                .into_iter()
+                .filter(|review| {
+                    !shared
+                        .state
+                        .holds_for_human(review.review_id, review.handed_back, now)
+                })
+                .collect();
+            not_held
                 .into_iter()
                 .filter(|review| !started.contains(&review.review_id))
                 // A review due for the page classifier waits for its verdicts.
@@ -304,10 +316,19 @@ impl Pass<'_> {
         });
         let (cooldowns, last_worked) =
             self.with(|shared| (shared.state.cooldown_ends(), shared.ledger.last_worked()));
-        let now = OffsetDateTime::now_utc();
-        let final_rounds = self.take_final_rounds(
+        let final_round_needed: Vec<QueuedReview> = self.with(|shared| {
             queue
                 .final_round_needed
+                .into_iter()
+                .filter(|review| {
+                    !shared
+                        .state
+                        .holds_for_human(review.review_id, review.handed_back, now)
+                })
+                .collect()
+        });
+        let final_rounds = self.take_final_rounds(
+            final_round_needed
                 .into_iter()
                 .filter(|review| !started.contains(&review.review_id))
                 .filter(|review| {

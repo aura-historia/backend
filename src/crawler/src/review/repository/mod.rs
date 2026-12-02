@@ -60,6 +60,7 @@ mod source_label;
 mod source_park;
 mod source_qualification;
 mod url_pattern_narrowing;
+mod url_pattern_proposal;
 mod url_pattern_sample;
 mod verdicts;
 
