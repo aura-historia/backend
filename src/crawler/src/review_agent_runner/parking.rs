@@ -454,4 +454,33 @@ mod tests {
             assert!(section.contains(expected), "{expected}\n{section}");
         }
     }
+
+    /// The AGENTS_UNRESOLVED share counts only final rounds that ended in an approval, a
+    /// rejection or a park, and is left out while none ended.
+    #[test]
+    fn should_count_the_unresolved_share_over_ended_final_rounds_only() {
+        let unended = [
+            final_round(FinalRoundOutcome::Open, None, false),
+            final_round(FinalRoundOutcome::NotParked, None, false),
+            final_round(FinalRoundOutcome::HandedBack, None, false),
+        ];
+        let mut records = unended.to_vec();
+        records.extend([
+            final_round(FinalRoundOutcome::Rejected, None, false),
+            final_round(FinalRoundOutcome::Parked, Some("AGENTS_UNRESOLVED"), false),
+        ]);
+
+        let section = digest_section(&records, &[]);
+        let none_ended = digest_section(&unended, &[]);
+
+        assert!(
+            section
+                .contains("- Final rounds on reviews that ended AGENTS_UNRESOLVED: 1 of 2 (50%)"),
+            "{section}"
+        );
+        assert!(
+            !none_ended.contains("ended AGENTS_UNRESOLVED"),
+            "{none_ended}"
+        );
+    }
 }

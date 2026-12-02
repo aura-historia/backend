@@ -2183,6 +2183,55 @@ echo "end $role $review" >> "$dir/order.log"
         ));
     }
 
+    /// Each final-round reviewer reads the report of the author of its own exchange: the
+    /// second judgment gets the repair pass's report, never the first exchange's (#3161).
+    #[tokio::test]
+    async fn should_give_each_final_round_reviewer_its_own_exchange_author_report() {
+        let stuck = review("PENDING_REVIEW", true);
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        for (exchange, summary) in [
+            (1, "First exchange's report."),
+            (2, "Repair pass's report."),
+        ] {
+            let mut envelope = author_envelope("STAGED", 0.5);
+            envelope["structured_output"]["summary"] = json!(summary);
+            fixture
+                .claude
+                .answer(&format!("{}-author.{exchange}", stuck.review_id), envelope);
+        }
+        fixture.claude.answer(
+            &format!("{}-reviewer.1", stuck.review_id),
+            reviewer_envelope("NEEDS_REPAIR", "ACCEPTED", 0.25),
+        );
+        fixture
+            .claude
+            .decide(&format!("{}.1", stuck.review_id), "REPAIR_REQUESTED");
+
+        run_with(&fixture.settings(&[], &[])).await;
+
+        let calls = fixture.claude.calls();
+        let reviewers: Vec<&str> = calls
+            .iter()
+            .filter(|call| call["argv"].contains("\"--role\",\"reviewer\""))
+            .map(|call| call["stdin"].as_str())
+            .collect();
+        let [first, second] = reviewers.as_slice() else {
+            panic!("two final-round reviewers: {calls:?}");
+        };
+        assert!(
+            first.contains("- summary: \"First exchange's report.\""),
+            "{first}"
+        );
+        assert!(!first.contains("Repair pass's report."), "{first}");
+        assert!(
+            second.contains("- summary: \"Repair pass's report.\""),
+            "{second}"
+        );
+        assert!(!second.contains("First exchange's report."), "{second}");
+    }
+
     /// A final-round reviewer that asks for a repair leaves the final-round author one repair
     /// pass: the author repairs the candidate with the reviewer's notes on the trail, and the
     /// reviewer judges it again, here approving it, so the source is not parked.
