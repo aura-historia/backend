@@ -838,8 +838,8 @@ mod tests {
         }
     }
 
-    /// The author lists sanitize texts by field on every tool that takes a whole candidate, and
-    /// only for fields that can be sanitized.
+    /// The author lists sanitize texts and affixes by key on every tool that takes a whole
+    /// candidate, and only under keys that remove something.
     #[test]
     fn should_offer_the_author_sanitize_texts_keyed_by_field() {
         let tools = tools_for(AgentRole::Author).unwrap_or_else(|error| panic!("{error}"));
@@ -855,10 +855,18 @@ mod tests {
                 definitions["ProductCssSelectorSchema"]["properties"]["sanitize"]["$ref"],
                 "{name}"
             );
-            assert!(
-                definitions["Sanitize"]["properties"]["description"].is_object(),
-                "{name}"
-            );
+            for key in [
+                "description",
+                "title_prefix",
+                "title_suffix",
+                "description_prefix",
+                "description_suffix",
+            ] {
+                assert!(
+                    definitions["Sanitize"]["properties"][key].is_object(),
+                    "{name} {key}"
+                );
+            }
             assert_eq!(
                 Value::Bool(false),
                 definitions["Sanitize"]["additionalProperties"],
