@@ -3,9 +3,9 @@
 //! nothing about the item. The schema author lists them; extraction removes each from the field's
 //! values. See `docs/crawler/extraction-and-review.md#sanitize`.
 //!
-//! Adding a field: add a [`SanitizedField`] variant and pass the field's extracted values through
-//! [`Sanitize::apply`] where the schema extracts them. Validation, storage, review and the agents'
-//! schema take the new key from the enum.
+//! Adding a field: add a [`SanitizedField`] variant and its [`SanitizeKey`], and pass the field's
+//! extracted values through [`Sanitize::apply`] where the schema extracts them. Validation,
+//! storage, review and the agents' schema take the new key from the enum.
 
 use crate::scraper::css_selector::rule::ExtractionError;
 use regex::Regex;
@@ -27,7 +27,13 @@ pub(crate) const MAX_SANITIZE_TEXT_CHARS: usize = 1_000;
 /// well inside the review MCP's 48 KiB answers, which never shorten a candidate.
 pub(crate) const MAX_SANITIZE_SCHEMA_CHARS: usize = 4_000;
 
-/// A schema field whose extracted values `sanitize` cleans, named as the schema names it.
+/// A schema field whose extracted values `sanitize` cleans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SanitizedField {
+    Description,
+}
+
+/// A key of a schema's `sanitize`, as the schema names it: what it removes from which field.
 #[derive(
     Debug,
     Clone,
@@ -43,29 +49,37 @@ pub(crate) const MAX_SANITIZE_SCHEMA_CHARS: usize = 4_000;
     EnumIter,
 )]
 #[serde(rename_all = "snake_case")]
-pub enum SanitizedField {
+pub enum SanitizeKey {
+    // Shop boilerplate texts removed wherever they occur in the description.
     Description,
 }
 
-impl SanitizedField {
+impl SanitizeKey {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Description => "description",
         }
     }
+
+    /// The key whose texts are removed from `field`.
+    const fn texts_of(field: SanitizedField) -> Self {
+        match field {
+            SanitizedField::Description => Self::Description,
+        }
+    }
 }
 
-/// Per field, the shop boilerplate texts removed from that field's extracted values. Only
-/// fields that can be sanitized are keys, so a schema never stores a text that nothing removes.
+/// Per key, the shop boilerplate texts removed from its field's extracted values. Only keys
+/// that remove something are accepted, so a schema never stores a text that nothing removes.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct Sanitize {
-    texts: BTreeMap<SanitizedField, Vec<String>>,
-    /// Each field's matcher, compiled on first use and kept as long as the schema, so a scrape
+    texts: BTreeMap<SanitizeKey, Vec<String>>,
+    /// Each key's matcher, compiled on first use and kept as long as the schema, so a scrape
     /// pass compiles it once rather than once per page.
     #[serde(skip)]
     #[schemars(skip)]
-    matchers: OnceLock<BTreeMap<SanitizedField, Regex>>,
+    matchers: OnceLock<BTreeMap<SanitizeKey, Regex>>,
 }
 
 impl PartialEq for Sanitize {
@@ -76,8 +90,8 @@ impl PartialEq for Sanitize {
 
 impl Eq for Sanitize {}
 
-impl<const N: usize> From<[(SanitizedField, Vec<String>); N]> for Sanitize {
-    fn from(texts: [(SanitizedField, Vec<String>); N]) -> Self {
+impl<const N: usize> From<[(SanitizeKey, Vec<String>); N]> for Sanitize {
+    fn from(texts: [(SanitizeKey, Vec<String>); N]) -> Self {
         Self {
             texts: BTreeMap::from(texts),
             matchers: OnceLock::new(),
@@ -85,36 +99,32 @@ impl<const N: usize> From<[(SanitizedField, Vec<String>); N]> for Sanitize {
     }
 }
 
-/// Why a schema's `sanitize` texts are unusable: the field, the text's start (empty when the
-/// field's list as a whole is) and the reason.
+/// Why a schema's `sanitize` texts are unusable: the key, the text's start (empty when the
+/// key's list as a whole is) and the reason.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InvalidSanitizeText {
-    pub(crate) field: SanitizedField,
+    pub(crate) key: SanitizeKey,
     pub(crate) text: String,
     pub(crate) reason: &'static str,
 }
 
 impl Sanitize {
-    /// No field lists a text; such a schema is stored without the key.
+    /// No key lists a text; such a schema is stored without `sanitize`.
     pub fn is_empty(&self) -> bool {
         self.texts.values().all(Vec::is_empty)
     }
 
-    pub fn texts(&self, field: SanitizedField) -> &[String] {
-        self.texts.get(&field).map_or(&[], Vec::as_slice)
+    pub fn texts(&self, key: SanitizeKey) -> &[String] {
+        self.texts.get(&key).map_or(&[], Vec::as_slice)
     }
 
-    /// The first unusable text, in field order.
+    /// The first unusable text, in key order.
     pub(crate) fn invalid(&self) -> Option<InvalidSanitizeText> {
         let mut schema_chars = 0;
-        SanitizedField::iter().find_map(|field| {
-            let texts = self.texts(field);
+        SanitizeKey::iter().find_map(|key| {
+            let texts = self.texts(key);
             schema_chars += texts.iter().map(|text| text.chars().count()).sum::<usize>();
-            let invalid = |text: String, reason| InvalidSanitizeText {
-                field,
-                text,
-                reason,
-            };
+            let invalid = |text: String, reason| InvalidSanitizeText { key, text, reason };
             if schema_chars > MAX_SANITIZE_SCHEMA_CHARS {
                 return Some(invalid(
                     String::new(),
@@ -131,7 +141,8 @@ impl Sanitize {
     /// is dropped. Fails safe: when nothing but sanitize texts would remain, the values are
     /// returned unchanged, so sanitizing never clears a field.
     pub(crate) fn apply(&self, field: SanitizedField, values: Vec<String>) -> Vec<String> {
-        let Some(matcher) = self.matchers.get_or_init(|| self.compile()).get(&field) else {
+        let key = SanitizeKey::texts_of(field);
+        let Some(matcher) = self.matchers.get_or_init(|| self.compile()).get(&key) else {
             return values;
         };
         let sanitized = values
@@ -150,13 +161,13 @@ impl Sanitize {
         sanitized
     }
 
-    /// One alternation per field, longest text first, so a text that contains another is
-    /// removed whole whatever order the author listed them in. A field whose texts do not
+    /// One alternation per key, longest text first, so a text that contains another is
+    /// removed whole whatever order the author listed them in. A key whose texts do not
     /// compile, which validation refuses before a schema is stored, gets none.
-    fn compile(&self) -> BTreeMap<SanitizedField, Regex> {
+    fn compile(&self) -> BTreeMap<SanitizeKey, Regex> {
         self.texts
             .iter()
-            .filter_map(|(field, texts)| {
+            .filter_map(|(key, texts)| {
                 let mut patterns = texts
                     .iter()
                     .filter_map(|text| pattern(text))
@@ -170,9 +181,7 @@ impl Sanitize {
                     .map(|pattern| format!("(?:{pattern})"))
                     .collect::<Vec<_>>()
                     .join("|");
-                Regex::new(&alternation)
-                    .ok()
-                    .map(|matcher| (*field, matcher))
+                Regex::new(&alternation).ok().map(|matcher| (*key, matcher))
             })
             .collect()
     }
@@ -181,7 +190,7 @@ impl Sanitize {
 impl From<InvalidSanitizeText> for ExtractionError {
     fn from(invalid: InvalidSanitizeText) -> Self {
         Self::InvalidSanitizeText {
-            field: invalid.field.as_str().to_owned(),
+            field: invalid.key.as_str().to_owned(),
             text: invalid.text,
             reason: invalid.reason.to_owned(),
         }
@@ -286,7 +295,7 @@ mod tests {
     }
 
     fn description(values: &[&str]) -> Sanitize {
-        Sanitize::from([(SanitizedField::Description, texts(values))])
+        Sanitize::from([(SanitizeKey::Description, texts(values))])
     }
 
     fn sanitize(fragments: &[&str], sanitize: &[&str]) -> Vec<String> {
@@ -417,7 +426,7 @@ mod tests {
     fn should_name_the_field_of_an_unusable_text() {
         assert_eq!(
             Some(InvalidSanitizeText {
-                field: SanitizedField::Description,
+                key: SanitizeKey::Description,
                 text: "Versand".to_owned(),
                 reason: "a text needs at least 8 characters other than whitespace",
             }),

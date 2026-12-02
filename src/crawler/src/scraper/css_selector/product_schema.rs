@@ -768,7 +768,7 @@ pub(crate) struct SchemaApplication {
 
 #[cfg(test)]
 mod tests {
-    use crate::scraper::css_selector::sanitize::{Sanitize, SanitizedField};
+    use crate::scraper::css_selector::sanitize::{Sanitize, SanitizeKey};
     use rstest::rstest;
     use scraper::Html;
     use std::collections::BTreeMap;
@@ -1401,7 +1401,7 @@ mod tests {
         let schema = ProductCssSelectorSchema {
             description: Some(text_rule_all("p.desc")),
             sanitize: Sanitize::from([(
-                SanitizedField::Description,
+                SanitizeKey::Description,
                 vec![
                     "Versand innerhalb Deutschlands als Großbrief.".to_owned(),
                     "Eine Rechnung mit ausgewiesener MwSt. liegt bei.".to_owned(),
@@ -1428,7 +1428,7 @@ mod tests {
         let schema = ProductCssSelectorSchema {
             description: Some(text_rule_all("p.desc")),
             sanitize: Sanitize::from([(
-                SanitizedField::Description,
+                SanitizeKey::Description,
                 vec!["Versand weltweit möglich.".to_owned()],
             )]),
             ..minimal_schema("<ignored>").1
@@ -1448,7 +1448,7 @@ mod tests {
 
         let with_texts = ProductCssSelectorSchema {
             sanitize: Sanitize::from([(
-                SanitizedField::Description,
+                SanitizeKey::Description,
                 vec!["Versand weltweit möglich.".to_owned()],
             )]),
             ..schema
@@ -1463,7 +1463,7 @@ mod tests {
     #[test]
     fn should_refuse_a_schema_whose_sanitize_text_is_too_short() {
         let schema = ProductCssSelectorSchema {
-            sanitize: Sanitize::from([(SanitizedField::Description, vec!["Versand".to_owned()])]),
+            sanitize: Sanitize::from([(SanitizeKey::Description, vec!["Versand".to_owned()])]),
             ..minimal_schema("<ignored>").1
         };
         assert!(matches!(
