@@ -244,7 +244,12 @@ fn names_of(element: &Element) -> String {
 }
 
 fn is_price_element(element: ElementRef<'_>) -> bool {
-    names_of(element.value()).contains("price")
+    is_named(element, "price")
+}
+
+/// Whether the class, id or `itemprop` of `element` names `word`.
+fn is_named(element: ElementRef<'_>, word: &str) -> bool {
+    names_of(element.value()).contains(word)
 }
 
 fn holds_price_text(element: ElementRef<'_>) -> bool {
@@ -260,7 +265,7 @@ fn has_only_zero_digits(text: &str) -> bool {
 }
 
 fn is_description_element(element: ElementRef<'_>) -> bool {
-    names_of(element.value()).contains("description")
+    is_named(element, "description")
 }
 
 fn holds_prose(element: ElementRef<'_>) -> bool {
