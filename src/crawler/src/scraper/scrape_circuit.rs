@@ -7,7 +7,7 @@
 
 use crate::network::policy::{
     DomainFailureKind, NetworkErrorKind, canonical_crawl_host, domain_failure_kind,
-    is_crawler_rejection_status,
+    is_crawler_rejection_status, redirect_keeps_page,
 };
 use crate::network::politeness::{RATE_LIMIT_MAX_PAUSE, politeness_group};
 use crate::scraper::candidate_service::{ScrapeHealthSnapshot, next_scrape_failure_streak};
@@ -79,10 +79,9 @@ impl FailedAnswer {
     /// their URLs, since their URLs, failing first in every batch, would
     /// otherwise trip the circuit on the shop's healthy pages too.
     pub fn redirect_off_host(requested: &Url, target: &Url) -> Option<Self> {
-        let keeps_page = requested.path().trim_end_matches('/')
-            == target.path().trim_end_matches('/')
-            && requested.query() == target.query();
-        let host = target.host_str().filter(|_| keeps_page)?;
+        let host = target
+            .host_str()
+            .filter(|_| redirect_keeps_page(requested, target))?;
         Some(Self::RedirectOffHost {
             host: canonical_crawl_host(host),
         })

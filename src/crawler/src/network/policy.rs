@@ -342,6 +342,14 @@ pub fn url_on_crawl_host(url: &Url, crawl_host: &str) -> bool {
         .is_some_and(|host| canonical_crawl_host(host) == canonical_crawl_host(crawl_host))
 }
 
+/// Whether `target`, a redirect target of `requested`, names the same page as `requested`: the
+/// same path, apart from a trailing slash, and the same query, whatever its host. A shop that
+/// moved to another domain redirects its pages that way.
+pub fn redirect_keeps_page(requested: &Url, target: &Url) -> bool {
+    requested.path().trim_end_matches('/') == target.path().trim_end_matches('/')
+        && requested.query() == target.query()
+}
+
 /// Crawler ownership identity: lowercase DNS host, no trailing dot, and at
 /// most one leading `www.` removed. This is deliberately crawler-local.
 pub fn canonical_crawl_host(host: &str) -> String {
