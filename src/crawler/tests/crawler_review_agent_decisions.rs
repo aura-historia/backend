@@ -36,6 +36,7 @@ use crawler::spider::classification::url_classifier::UrlClassifier;
 use listing_source_core::ListingSourceId;
 use regex::Regex;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::num::NonZeroU32;
 use std::time::Duration;
@@ -854,6 +855,80 @@ async fn should_refuse_the_agent_approval_of_a_candidate_that_changes_the_captur
             .review
             .status,
         STATUS_PENDING_REVIEW
+    );
+}
+
+/// A listing captured under the hash of its URL, because its page showed no identity then, holds
+/// no identity a rule could keep: the agents may approve a candidate that reads one from its page,
+/// and the listing keeps its captured identity (#3222).
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_approve_a_candidate_that_reads_an_identity_from_a_listing_captured_under_its_url_hash()
+ {
+    let pool = get_postgres_client().await;
+    let repository = guarded(&pool, 20);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id = pending_review(
+        &repository,
+        &listing_source_id,
+        "manual_schema_required",
+        &[schema("h1"), schema("h2")],
+        vec![page("chair"), page("table")],
+    )
+    .await;
+    let lamp = "https://example.com/products/lamp";
+    let url_hash: String = Sha256::digest(lamp.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    captured_product_url(&pool, &listing_source_id, lamp, &url_hash).await;
+
+    let sample = repository
+        .captured_identity_sample_urls(review_id)
+        .await
+        .unwrap();
+    assert!(
+        sample[0].captured_under_url_hash,
+        "the sample recognises the URL-hash fallback: {sample:?}"
+    );
+    let pages = repository
+        .get_review_pages(review_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|page| {
+            let html = shop_page(&page.url);
+            (page, html)
+        })
+        .collect();
+    let sampled = sample
+        .into_iter()
+        .map(|page| SampledCapturedPage {
+            html: Some(shop_page(page.url.as_str())),
+            page,
+        })
+        .collect();
+    let evaluated = repository
+        .evaluate_schema_matrix_for_live_pages(review_id, pages, sampled, OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    repository
+        .store_schema_matrix_if_current(review_id, ReviewActor::Human, evaluated)
+        .await
+        .unwrap();
+
+    repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(1))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        repository
+            .get_review(review_id)
+            .await
+            .unwrap()
+            .review
+            .status,
+        STATUS_APPROVED
     );
 }
 

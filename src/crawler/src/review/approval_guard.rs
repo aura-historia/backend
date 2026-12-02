@@ -934,12 +934,16 @@ mod tests {
     ) -> SchemaMatrix {
         let sampled: Vec<SampledCapturedPage> = captured
             .iter()
-            .map(|(slug, captured_identity, html)| SampledCapturedPage {
-                page: CapturedProductUrl {
-                    url: url::Url::parse(&format!("https://shop.example/products/{slug}")).unwrap(),
-                    captured_identity: (*captured_identity).to_owned(),
-                },
-                html: html.clone(),
+            .map(|(slug, captured_identity, html)| {
+                let url = format!("https://shop.example/products/{slug}");
+                SampledCapturedPage {
+                    page: CapturedProductUrl::stored(
+                        url::Url::parse(&url).unwrap(),
+                        (*captured_identity).to_owned(),
+                        &url,
+                    ),
+                    html: html.clone(),
+                }
             })
             .collect();
         matrix
@@ -1750,6 +1754,7 @@ mod tests {
                 pages: vec![CapturedIdentityPage {
                     url: "https://shop.example/products/lamp-0815".to_owned(),
                     captured_identity: "SKU-0815".to_owned(),
+                    captured_under_url_hash: false,
                     outcome: CapturedIdentityOutcome::Differs {
                         identities: vec!["lamp-0815".to_owned()],
                     },
@@ -1769,6 +1774,43 @@ mod tests {
         assert!(refused[0].to_string().contains(
             "https://shop.example/products/lamp-0815 captured as 'SKU-0815', derives 'lamp-0815'"
         ));
+    }
+
+    /// A listing captured under its URL hash while its page showed no identity, whose page the
+    /// candidate now reads an identity from, contradicts no rule: the guard lets it pass and the
+    /// listing keeps its captured hash (#3222).
+    #[test]
+    fn should_pass_an_identity_read_from_a_captured_url_whose_listing_holds_its_url_hash() {
+        let pages = [product_page("chair", "h1", "Chair")];
+        let schemas = [schema("h1")];
+        let (_, sessel_html) = product_page("sessel-11067", "h1", "Sessel");
+        let url_hash = url_hash_identity("https://shop.example/products/sessel-11067");
+        let matrix = with_captured_sample(
+            live_matrix(&schemas, &[], &pages, Duration::ZERO),
+            &schemas,
+            &[],
+            &[("sessel-11067", &url_hash, Some(sessel_html))],
+        );
+
+        assert_eq!(checks(Some(&matrix), &review_pages(&pages)), Vec::new());
+        let sample = matrix
+            .live_evaluation
+            .as_ref()
+            .and_then(|evaluation| evaluation.captured_identity_sample.as_ref())
+            .unwrap();
+        assert_eq!(
+            sample
+                .url_hash_listings()
+                .map(|(page, identity)| (page.url.as_str(), identity))
+                .collect::<Vec<_>>(),
+            vec![("https://shop.example/products/sessel-11067", "sessel-11067")]
+        );
+    }
+
+    fn url_hash_identity(url: &str) -> String {
+        crate::scraper::raw_input::capture_source_listing_id("", url)
+            .unwrap()
+            .to_string()
     }
 
     #[test]

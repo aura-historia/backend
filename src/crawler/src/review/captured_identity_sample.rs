@@ -7,7 +7,10 @@
 //! contract is in `docs/crawler/extraction-and-review.md` (approval guard). The sample also shows
 //! the title the ListingSource's live schemas and the candidate would capture from each page, so a
 //! candidate that adds or drops text on titles already captured shows before approval; that
-//! blocks nothing, since a title may rightly improve.
+//! blocks nothing, since a title may rightly improve. A listing captured under the URL-hash
+//! fallback, while its page showed no identity, contradicts no identity rule, since no rule can
+//! derive the hash: the sample names such a listing the candidate reads one identity from now, and
+//! the guard lets it pass. The listing keeps its captured identity at runtime.
 
 use crate::scraper::css_selector::product_schema::{
     ProductCssSelectorSchema, RawExtractedProduct, SchemaExtraction,
@@ -18,6 +21,7 @@ use crate::scraper::css_selector::removed_page_schema::{
 use crate::scraper::plausibility::{
     PageTitleSlots, PlausibilityFindings, capturable_identity, is_link_or_path_identity,
 };
+use crate::scraper::raw_input::is_url_hash_identity;
 use crate::scraper::scraper_service::rank_applicable_schemas;
 use scraper::Html;
 use serde::{Deserialize, Serialize};
@@ -32,6 +36,24 @@ pub(crate) const CAPTURED_IDENTITY_SAMPLE_SIZE: i64 = 5;
 pub struct CapturedProductUrl {
     pub url: Url,
     pub captured_identity: String,
+    /// The listing was captured under the hash of its URL, the fallback of a page that showed no
+    /// identity, rather than under an identity its page showed.
+    pub captured_under_url_hash: bool,
+}
+
+impl CapturedProductUrl {
+    /// A stored product URL whose listing was captured under `captured_identity`, recognising the
+    /// URL-hash fallback of `source_record_key`, the URL's raw-stream key the capture hashed, or
+    /// of the URL itself.
+    pub(crate) fn stored(url: Url, captured_identity: String, source_record_key: &str) -> Self {
+        let captured_under_url_hash = is_url_hash_identity(&captured_identity, source_record_key)
+            || is_url_hash_identity(&captured_identity, url.as_str());
+        Self {
+            url,
+            captured_identity,
+            captured_under_url_hash,
+        }
+    }
 }
 
 /// A sampled captured product URL as the shop served it: its HTML, or `None` when the fetch
@@ -54,6 +76,10 @@ pub struct CapturedIdentitySample {
 pub struct CapturedIdentityPage {
     pub url: String,
     pub captured_identity: String,
+    /// The listing was captured under the URL-hash fallback ([`CapturedProductUrl`]); `false` in
+    /// a sample stored before, which therefore keeps refusing an identity read from such a page.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub captured_under_url_hash: bool,
     #[serde(flatten)]
     pub outcome: CapturedIdentityOutcome,
     /// The title the ListingSource's live schemas would capture from the page: that of the
@@ -125,6 +151,23 @@ pub(crate) enum CapturedPageLoss {
 }
 
 impl CapturedIdentityPage {
+    /// The identity the schemas approval would make live read from a page whose listing was
+    /// captured under the URL-hash fallback, all of them the same one. No rule can derive the
+    /// hash, so this contradicts no identity rule; the listing keeps its captured identity at
+    /// runtime, as every captured URL does, and only listings captured from then on take the
+    /// identity their page shows. `None` for any other outcome, and when the schemas read several
+    /// identities, which contradict each other.
+    pub(crate) fn identity_read_from_url_hash_listing(&self) -> Option<&str> {
+        match &self.outcome {
+            CapturedIdentityOutcome::Differs { identities }
+                if self.captured_under_url_hash && identities.len() == 1 =>
+            {
+                identities.first().map(String::as_str)
+            }
+            _ => None,
+        }
+    }
+
     /// Whether the candidate would capture another title from the page than the live schemas,
     /// which capture one: approving it adds or drops text on a captured title, or loses it.
     pub(crate) fn title_changes(&self) -> bool {
@@ -180,13 +223,27 @@ impl CapturedIdentitySample {
         }
     }
 
-    /// The sampled pages from which a schema derives another identity than the captured one.
+    /// The sampled pages from which a schema derives another identity than the captured one,
+    /// other than [URL-hash listings](CapturedIdentityPage::identity_read_from_url_hash_listing).
     pub(crate) fn differing_pages(&self) -> Vec<CapturedIdentityPage> {
         self.pages
             .iter()
-            .filter(|page| matches!(page.outcome, CapturedIdentityOutcome::Differs { .. }))
+            .filter(|page| {
+                matches!(page.outcome, CapturedIdentityOutcome::Differs { .. })
+                    && page.identity_read_from_url_hash_listing().is_none()
+            })
             .cloned()
             .collect()
+    }
+
+    /// The sampled pages whose listing was captured under its URL hash and from which the
+    /// candidate reads one identity, each with that identity
+    /// ([`CapturedIdentityPage::identity_read_from_url_hash_listing`]).
+    pub(crate) fn url_hash_listings(&self) -> impl Iterator<Item = (&CapturedIdentityPage, &str)> {
+        self.pages.iter().filter_map(|page| {
+            page.identity_read_from_url_hash_listing()
+                .map(|identity| (page, identity))
+        })
     }
 
     /// The sampled pages from which the candidate would capture another title than the live schemas
@@ -259,6 +316,7 @@ fn evaluate_page(
     CapturedIdentityPage {
         url: sampled.page.url.to_string(),
         captured_identity: sampled.page.captured_identity.clone(),
+        captured_under_url_hash: sampled.page.captured_under_url_hash,
         outcome,
         live_title: title(&live),
         candidate_title: title(&candidate),
@@ -396,10 +454,11 @@ mod tests {
     /// A product page whose SKU is `sku` and whose facts list ends with `code`.
     fn page(slug: &str, captured: &str, sku: &str, code: &str) -> SampledCapturedPage {
         SampledCapturedPage {
-            page: CapturedProductUrl {
-                url: Url::parse(&format!("https://shop.example/products/{slug}")).unwrap(),
-                captured_identity: captured.to_owned(),
-            },
+            page: CapturedProductUrl::stored(
+                Url::parse(&format!("https://shop.example/products/{slug}")).unwrap(),
+                captured.to_owned(),
+                &format!("https://shop.example/products/{slug}"),
+            ),
             html: Some(format!(
                 "<html><body><h1>Botanical print {slug}</h1>\
                  <span class=\"sku\">{sku}</span><dl class=\"facts\"><dd>{code}</dd></dl>\
@@ -422,6 +481,7 @@ mod tests {
             vec![CapturedIdentityPage {
                 url: "https://shop.example/products/rose".to_owned(),
                 captured_identity: "f_42759492".to_owned(),
+                captured_under_url_hash: false,
                 outcome: CapturedIdentityOutcome::Differs {
                     identities: vec!["BG-13692-3-54".to_owned()],
                 },
@@ -455,6 +515,7 @@ mod tests {
         CapturedIdentityPage {
             url: "https://shop.example/products/rose".to_owned(),
             captured_identity: "rose".to_owned(),
+            captured_under_url_hash: false,
             outcome: CapturedIdentityOutcome::Agrees,
             live_title: None,
             candidate_title: None,
@@ -487,6 +548,86 @@ mod tests {
             None,
             "nothing is lost where the live schemas extract nothing, or in a sample stored before"
         );
+    }
+
+    fn url_hash_of(slug: &str) -> String {
+        crate::scraper::raw_input::capture_source_listing_id(
+            "",
+            &format!("https://shop.example/products/{slug}"),
+        )
+        .unwrap()
+        .to_string()
+    }
+
+    #[test]
+    fn should_recognise_a_listing_captured_under_the_hash_of_its_url_or_its_record_key() {
+        let url = Url::parse("https://shop.example/products/rose").unwrap();
+        let record_key = "https://shop.example/products/rose?ref=sitemap";
+        let record_key_hash = crate::scraper::raw_input::capture_source_listing_id("", record_key)
+            .unwrap()
+            .to_string();
+
+        assert!(
+            CapturedProductUrl::stored(url.clone(), url_hash_of("rose"), record_key)
+                .captured_under_url_hash
+        );
+        assert!(
+            CapturedProductUrl::stored(url.clone(), record_key_hash, record_key)
+                .captured_under_url_hash
+        );
+        assert!(
+            !CapturedProductUrl::stored(url, "f_42759492".to_owned(), record_key)
+                .captured_under_url_hash
+        );
+    }
+
+    #[test]
+    fn should_list_an_identity_read_from_a_page_captured_under_its_url_hash_apart() {
+        let url_hash = url_hash_of("rose");
+        let sample = CapturedIdentitySample::evaluate(
+            &[schema_with_identity(".sku")],
+            &[],
+            &[],
+            &[page("rose", &url_hash, "11067", "BG-1")],
+        );
+
+        assert!(sample.differing_pages().is_empty());
+        assert_eq!(
+            sample
+                .url_hash_listings()
+                .map(|(page, identity)| (page.captured_identity.as_str(), identity))
+                .collect::<Vec<_>>(),
+            vec![(url_hash.as_str(), "11067")]
+        );
+    }
+
+    #[test]
+    fn should_refuse_contradicting_identities_read_from_a_page_captured_under_its_url_hash() {
+        let sample = CapturedIdentitySample::evaluate(
+            &[
+                schema_with_identity(".sku"),
+                schema_with_identity("dl.facts dd"),
+            ],
+            &[],
+            &[],
+            &[page("rose", &url_hash_of("rose"), "11067", "BG-1")],
+        );
+
+        assert_eq!(sample.url_hash_listings().count(), 0);
+        assert_eq!(sample.differing_pages().len(), 1);
+    }
+
+    #[test]
+    fn should_keep_refusing_an_identity_that_differs_from_one_the_page_showed() {
+        let sample = CapturedIdentitySample::evaluate(
+            &[schema_with_identity(".sku")],
+            &[],
+            &[],
+            &[page("rose", "BG-1", "11067", "BG-1")],
+        );
+
+        assert_eq!(sample.url_hash_listings().count(), 0);
+        assert_eq!(sample.differing_pages().len(), 1);
     }
 
     #[test]
@@ -557,6 +698,7 @@ mod tests {
         let json = serde_json::to_value(CapturedIdentityPage {
             url: "https://shop.example/products/rose".to_owned(),
             captured_identity: "J054".to_owned(),
+            captured_under_url_hash: false,
             outcome: CapturedIdentityOutcome::Differs {
                 identities: vec!["https://shop.example/products/rose".to_owned()],
             },
@@ -739,6 +881,7 @@ mod tests {
             CapturedIdentityPage {
                 url: ROSE_URL.to_owned(),
                 captured_identity: captured_identity.to_owned(),
+                captured_under_url_hash: false,
                 outcome,
                 live_title: None,
                 candidate_title: None,

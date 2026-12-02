@@ -280,6 +280,7 @@ mod tests {
                 url: Url::parse(&format!("https://shop.example/rare-books/{id}.aspx"))
                     .unwrap_or_else(|error| panic!("a test URL must parse: {error}")),
                 captured_identity: id.to_owned(),
+                captured_under_url_hash: false,
             },
             html: Some(format!(
                 "<html><head><title>{name} First Edition - Bauman Rare Books</title></head>\

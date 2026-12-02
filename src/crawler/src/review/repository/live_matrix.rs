@@ -301,14 +301,14 @@ impl CrawlerReviewRepository {
 
     /// A random sample of at most [`CAPTURED_IDENTITY_SAMPLE_SIZE`] active or sold product URLs of
     /// the ListingSource whose listings were captured, other than `excluded_urls`, each with the
-    /// identity it was captured under. A stored URL that no longer parses is left out.
+    /// identity it was captured under and whether that is its URL-hash fallback. A stored URL that no longer parses is left out.
     pub(super) async fn captured_product_urls(
         &self,
         listing_source_id: uuid::Uuid,
         excluded_urls: &[String],
     ) -> Result<Vec<CapturedProductUrl>, ReviewRepositoryError> {
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT url, last_source_listing_id
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT url, last_source_listing_id, raw_source_record_key
              FROM listing_source_urls
              WHERE listing_source_id = $1
                AND url_class = 'product'
@@ -325,11 +325,12 @@ impl CrawlerReviewRepository {
         .await?;
         Ok(rows
             .into_iter()
-            .filter_map(|(url, captured_identity)| {
-                Some(CapturedProductUrl {
-                    url: Url::parse(&url).ok()?,
+            .filter_map(|(url, captured_identity, source_record_key)| {
+                Some(CapturedProductUrl::stored(
+                    Url::parse(&url).ok()?,
                     captured_identity,
-                })
+                    &source_record_key,
+                ))
             })
             .collect())
     }
