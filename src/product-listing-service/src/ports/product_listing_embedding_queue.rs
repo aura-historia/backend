@@ -162,11 +162,17 @@ pub trait ProductListingEmbeddingQueue: Send {
         work: ProductEmbeddingWorkRef,
     ) -> Result<ProductEmbeddingScheduleOutcome, ProductListingEmbeddingQueueError>;
 
-    /// Deletes unsubmitted work whose listing no longer holds its revision or a title.
-    async fn discard_superseded(&mut self) -> Result<u64, ProductListingEmbeddingQueueError>;
+    /// Deletes the work, among the `limit` oldest pending items, whose listing no longer holds
+    /// its revision or a title: the window the next [`lock_pending`](Self::lock_pending) with
+    /// the same `limit` takes from. Work further back is checked when it reaches the front, so
+    /// a round costs the same however long the queue is.
+    async fn discard_superseded(
+        &mut self,
+        limit: u32,
+    ) -> Result<u64, ProductListingEmbeddingQueueError>;
 
     /// Locks up to `limit` current pending work items for submission, oldest first, skipping
-    /// work another transaction holds.
+    /// work another transaction holds. Superseded work among the `limit` oldest yields no item.
     async fn lock_pending(
         &mut self,
         limit: u32,

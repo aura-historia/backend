@@ -363,7 +363,7 @@ mod tests {
             state.scheduled.push(work);
             Ok(state.schedule_outcome)
         }
-        async fn discard_superseded(&mut self) -> QueueResult<u64> {
+        async fn discard_superseded(&mut self, _: u32) -> QueueResult<u64> {
             unreachable!()
         }
         async fn lock_pending(&mut self, _: u32) -> QueueResult<Vec<PendingProductEmbedding>> {

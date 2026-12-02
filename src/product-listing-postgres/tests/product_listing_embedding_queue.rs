@@ -313,6 +313,58 @@ async fn should_forget_a_staged_image_when_work_leaves_its_batch() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_check_only_the_oldest_pending_work_for_superseded_revisions() {
+    let result: TestResult = async {
+        let pool = get_postgres_client().await;
+        let unit_of_work = SqlxUnitOfWork::new(pool.clone());
+        let oldest = insert_listing(&pool, "Alte Vase").await?;
+        let next = insert_listing(&pool, "Alter Spiegel").await?;
+        let current = insert_listing(&pool, "Antiker Stuhl").await?;
+        for work in [oldest, next, current] {
+            schedule(&unit_of_work, work).await?;
+        }
+        advance_content(&pool, oldest.product_listing_id, "Neue Vase").await?;
+        advance_content(&pool, next.product_listing_id, "Neuer Spiegel").await?;
+
+        let discarded =
+            in_queue(&unit_of_work, |queue| Box::pin(queue.discard_superseded(1))).await?;
+
+        assert_eq!(1, discarded, "only the window's work is checked");
+        let remaining: Vec<uuid::Uuid> = sqlx::query_scalar(
+            "SELECT product_listing_id FROM product_listing_embedding_work ORDER BY enqueued",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(
+            vec![
+                *next.product_listing_id.as_uuid(),
+                *current.product_listing_id.as_uuid()
+            ],
+            remaining
+        );
+        assert_eq!(
+            vec![current],
+            lock(&unit_of_work, 10)
+                .await?
+                .iter()
+                .map(|item| item.work)
+                .collect::<Vec<_>>(),
+            "superseded work behind the window yields no item"
+        );
+
+        let discarded =
+            in_queue(&unit_of_work, |queue| Box::pin(queue.discard_superseded(1))).await?;
+        assert_eq!(
+            1, discarded,
+            "the next round checks it when it reaches the front"
+        );
+        Ok(())
+    }
+    .await;
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_lock_pending_work_for_one_submitter_and_release_abandoned_submissions() {
     let result: TestResult = async {
         let pool = get_postgres_client().await;
@@ -484,7 +536,7 @@ async fn submit(
     {
         let factory = SqlxProductListingEmbeddingQueueFactory::new();
         let mut queue = factory.in_transaction(&mut tx);
-        queue.discard_superseded().await?;
+        queue.discard_superseded(limit).await?;
         let assignments = (1..)
             .zip(queue.lock_pending(limit).await?)
             .map(|(position, item)| ProductEmbeddingAssignment {
