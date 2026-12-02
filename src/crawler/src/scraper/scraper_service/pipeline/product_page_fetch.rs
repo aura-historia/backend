@@ -207,6 +207,24 @@ impl ScraperServiceImpl {
                 record_transport_success();
                 Err(self.non_html_answer(request, final_url, media_type).await)
             }
+            // The shop answered with a redirect off its host, which is not followed: the URL
+            // fails, and the target tells the scrape circuit where the shop's pages lead.
+            Err(FetchError::RedirectOffHost { target }) => {
+                record_transport_failure(
+                    url,
+                    FetchFailureSource::Primary,
+                    expected_last_captured_raw_input_sha256,
+                    NetworkErrorKind::UnsafeTarget,
+                    None,
+                    None,
+                    None,
+                );
+                record_transport_success();
+                Err(ScraperError::RedirectOffHost {
+                    url: url.clone(),
+                    target: Box::new(target),
+                })
+            }
             Err(FetchError::PageDirectiveRefused { final_url, details }) => {
                 let kind = NetworkErrorKind::PageDirectiveDisallowed;
                 record_transport_failure(
@@ -487,6 +505,68 @@ mod tests {
             assert!(details.contains("image/jpeg"), "{details}");
             assert!(details.contains(image().as_str()), "{details}");
             assert_eq!(health, DomainFetchHealth::Responsive);
+        }
+    }
+
+    /// A shop that moved to another domain redirects the product page there. The URL fails as
+    /// `UnsafeTarget` with the target, and the redirect is a responsive answer, which the scrape
+    /// circuit needs to see a run of such redirects.
+    mod redirect_off_host {
+        use crate::network::policy::NetworkErrorKind;
+        use crate::scraper::candidate_service::MockScraperCandidateService;
+        use crate::scraper::css_selector::product_schema_service::MockProductListingSchemaService;
+        use crate::scraper::scraper_service::domain::product::DomainFetchHealth;
+        use crate::scraper::scraper_service::html_fetcher::{FetchError, MockHtmlFetcher};
+        use crate::scraper::scraper_service::service::{
+            DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE, ScraperServiceImpl,
+        };
+        use crate::scraper::scraper_service::tests::{
+            listing_source_id, normal_request, product_url, with_test_scrape_observation,
+        };
+        use crate::scraper::scraper_service::{ScraperError, ScraperService};
+        use std::sync::Arc;
+        use url::Url;
+
+        fn new_home() -> Url {
+            Url::parse("https://www.new-home.example/product/vase").unwrap()
+        }
+
+        #[tokio::test]
+        async fn should_fail_as_an_unsafe_target_that_names_the_target_and_answered() {
+            let mut fetcher = MockHtmlFetcher::new();
+            fetcher.expect_fetch().once().returning(|_| {
+                Box::pin(async { Err(FetchError::RedirectOffHost { target: new_home() }) })
+            });
+            fetcher.expect_domain_fetch_stats().returning(|_| None);
+            let scraper = ScraperServiceImpl::new_with_schema_seed_pages(
+                Box::new(fetcher),
+                Box::new(MockProductListingSchemaService::new()),
+                Arc::new(MockScraperCandidateService::new()),
+                1,
+                DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE,
+            );
+            let url = product_url();
+
+            let outcome = with_test_scrape_observation(
+                scraper.scrape(normal_request(&listing_source_id(), &url)),
+            )
+            .await;
+
+            let Err(ScraperError::RedirectOffHost {
+                url: reported,
+                target,
+            }) = &outcome.result
+            else {
+                panic!("expected an off-host redirect, got {:?}", outcome.result);
+            };
+            assert_eq!(reported, &url);
+            assert_eq!(**target, new_home());
+            assert_eq!(outcome.scrape_health, DomainFetchHealth::Responsive);
+            let failure = outcome
+                .fetch_failure
+                .expect("the fetch failure is recorded");
+            assert_eq!(failure.kind, NetworkErrorKind::UnsafeTarget);
+            assert_eq!(failure.status_code, None);
         }
     }
 }

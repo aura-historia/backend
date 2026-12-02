@@ -1480,8 +1480,21 @@ struct HttpFailure {
     kind: NetworkErrorKind,
     status_code: Option<u16>,
     retry_after: Option<Duration>,
+    /// Where the URL redirected, on another host than its own, when that refused the fetch.
+    redirect_off_host: Option<url::Url>,
     expected_last_captured_raw_input_sha256: Option<Vec<u8>>,
     fetch_stats: Option<DomainFetchStats>,
+}
+
+impl HttpFailure {
+    /// The answer the fetch failed with, as the scrape circuit's trip rules read it: an
+    /// off-host redirect by its target, any other failure by its status.
+    fn answer(&self, status_code: Option<u16>) -> Option<FailedAnswer> {
+        match &self.redirect_off_host {
+            Some(target) => FailedAnswer::redirect_off_host(&self.url, target),
+            None => FailedAnswer::of(self.kind, status_code),
+        }
+    }
 }
 
 fn http_failure(
@@ -1494,7 +1507,12 @@ fn http_failure(
         ScraperError::HttpErrorWithMetadata(metadata) => {
             (metadata.kind, metadata.status_code, metadata.retry_after)
         }
+        ScraperError::RedirectOffHost { .. } => (NetworkErrorKind::UnsafeTarget, None, None),
         _ => return None,
+    };
+    let redirect_off_host = match error {
+        ScraperError::RedirectOffHost { target, .. } => Some(target.as_ref().clone()),
+        _ => None,
     };
     let context = context.unwrap_or(FetchFailureContext {
         url: candidate.url.clone(),
@@ -1510,6 +1528,7 @@ fn http_failure(
         kind: context.kind,
         status_code: context.status_code.or(error_status_code),
         retry_after: context.retry_after.or(error_retry_after),
+        redirect_off_host,
         expected_last_captured_raw_input_sha256: context.expected_last_captured_raw_input_sha256,
         fetch_stats: context.fetch_stats,
     })
@@ -1606,7 +1625,7 @@ async fn persist_http_failure(
             .clone(),
     };
 
-    let answer = FailedAnswer::of(failure.kind, status_code);
+    let answer = failure.answer(status_code);
     let decision = evidence.decide(
         &candidate.scrape_health,
         &candidate.url,
@@ -1758,8 +1777,13 @@ async fn open_scrape_circuit(
             batch_attempted_urls = evidence.attempted_urls() + 1,
             batch_slow_host_urls = evidence.slow_host_urls()
                 + usize::from(domain_kind.is_slow_host()),
-            batch_repeated_status_urls = FailedAnswer::of(failure.kind, status_code)
-                .map(|answer| evidence.rejection_run_with(answer, &candidate.url)),
+            batch_refusal_run_urls = failure
+                .answer(status_code)
+                .map(|answer| evidence.refusal_run_with(&answer, &candidate.url)),
+            redirect_host = failure
+                .redirect_off_host
+                .as_ref()
+                .and_then(url::Url::host_str),
             cooldown_seconds = domain_cooldown.as_secs(),
             latency_smoothed_ms = failure
                 .fetch_stats
@@ -2138,7 +2162,9 @@ async fn record_batch_error_state(ctx: &ScrapeBatchContext, error: &ScraperError
 /// even though the caller currently only invokes this helper for non-HTTP errors.
 fn scraper_error_kind(e: &ScraperError) -> &'static str {
     match e {
-        ScraperError::HttpError { .. } | ScraperError::HttpErrorWithMetadata(_) => "HttpError",
+        ScraperError::HttpError { .. }
+        | ScraperError::HttpErrorWithMetadata(_)
+        | ScraperError::RedirectOffHost { .. } => "HttpError",
         ScraperError::ProductListingRemoved(_) => "ProductListingRemoved",
         ScraperError::NotProductPage { .. } => "NotProductPage",
         ScraperError::EmptyDocument { .. } => "EmptyDocument",
@@ -5987,6 +6013,82 @@ mod tests {
             "the responsive URL and the one after the burst"
         );
         assert_eq!(outcome.deferred_urls, 0);
+    }
+
+    /// A shop that moved to another domain redirects every page there: distinct URLs
+    /// redirecting to the same other host in a row open the scrape circuit and skip the rest of
+    /// the batch, instead of each URL failing on its own.
+    #[tokio::test]
+    async fn should_open_a_redirect_off_host_burst_after_three_distinct_urls_redirect_to_one_host()
+    {
+        let urls = (1..=4)
+            .map(|index| url::Url::parse(&format!("https://moved.example.com/product/{index}")))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let listing_source_id =
+            scraper_candidate("ListingSource", urls[0].clone()).listing_source_id;
+
+        let mut scraper_candidates = MockScraperCandidateService::new();
+        scraper_candidates
+            .expect_mark_fetch_failure()
+            .times(2)
+            .withf(|_, _, error_kind, _, status_code, _, _| {
+                error_kind == "UnsafeTarget" && status_code.is_none()
+            })
+            .returning(|_, _, _, _, _, _, _| {
+                Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
+            });
+        scraper_candidates
+            .expect_mark_fetch_failure_and_open_scrape_circuit()
+            .once()
+            .withf(|request| {
+                request.url_failure.url.as_str().ends_with("/3")
+                    && request.scrape_error_kind == DomainFailureKind::RedirectOffHostBurst
+                    && request.scrape_status_code.is_none()
+                    && request.next_scrape_at.is_some()
+            })
+            .returning(|_| Box::pin(async { Ok(applied_scrape_circuit_open_outcome()) }));
+
+        let mut scraper_service = MockScraperService::new();
+        scraper_service
+            .expect_scrape()
+            .times(3)
+            .returning(move |request| {
+                let url = request.url;
+                let target =
+                    url::Url::parse(&format!("https://www.new-home.example{}", url.path()))
+                        .unwrap();
+                Box::pin(async move {
+                    scrape_outcome(Err(ScraperError::RedirectOffHost {
+                        url,
+                        target: Box::new(target),
+                    }))
+                })
+            });
+
+        let (command_tx, _command_rx) = mpsc::channel(1);
+        let outcome = scrape_batch_candidates(
+            urls.into_iter()
+                .map(|url| scraper_candidate("ListingSource", url))
+                .collect(),
+            ScrapeBatchContext {
+                scraper: Arc::new(scraper_service),
+                scraper_candidates: Arc::new(scraper_candidates),
+                lock_manager: Arc::new(LocalLockManager::new()),
+                command_tx,
+                budget_exhausted_listing_sources: Arc::new(Mutex::new(HashSet::new())),
+                listing_source_id,
+                crawl_host: "moved.example.com".to_owned(),
+                listing_source_name: "Moved Shop".to_owned(),
+                batch_time_budget: CrawlerCronConfig::default().scraper_batch_time_budget,
+                stop: CronStop::default(),
+                claimed_identities: Arc::default(),
+            },
+        )
+        .await;
+
+        assert_eq!(outcome.failed, 3);
+        assert_eq!(outcome.skipped, 1, "the URL after the burst");
     }
 
     #[tokio::test]

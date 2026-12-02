@@ -40,6 +40,15 @@ pub enum ScraperError {
     #[error("{0}")]
     HttpErrorWithMetadata(Box<HttpErrorMetadata>),
 
+    /// The product URL redirects to `target`, on another host than its own bare or `www.` host,
+    /// which the scraper does not follow. It fails as an `UnsafeTarget` HTTP error; the target
+    /// lets the scrape circuit tell a shop whose pages all lead to one other host, such as a
+    /// shop that moved to another domain (`docs/crawler/scheduling-and-retries.md#scraper-circuits`).
+    #[error(
+        "HTTP error while fetching '{url}': redirect target host does not match configured host: target={target}"
+    )]
+    RedirectOffHost { url: Url, target: Box<Url> },
+
     #[error("ProductListing URL removed while fetching '{}': {}", .0.url, .0.details)]
     ProductListingRemoved(Box<ListingRemoval>),
 
@@ -142,6 +151,7 @@ impl ScraperError {
         match self {
             Self::HttpError { kind, .. } => Some(*kind),
             Self::HttpErrorWithMetadata(metadata) => Some(metadata.kind),
+            Self::RedirectOffHost { .. } => Some(NetworkErrorKind::UnsafeTarget),
             _ => None,
         }
     }

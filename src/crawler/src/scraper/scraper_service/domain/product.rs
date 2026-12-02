@@ -372,7 +372,9 @@ pub(crate) fn scrape_health_for_scraper_error(error: &ScraperError) -> DomainFet
             },
             None => DomainFetchHealth::Responsive,
         },
-        ScraperError::ProductListingRemoved(_)
+        // The shop answered with a redirect, which the scraper does not follow.
+        ScraperError::RedirectOffHost { .. }
+        | ScraperError::ProductListingRemoved(_)
         | ScraperError::NotProductPage { .. }
         | ScraperError::EmptyDocument { .. }
         | ScraperError::NonHtmlAnswer { .. }

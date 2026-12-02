@@ -57,6 +57,9 @@ pub enum DomainFailureKind {
     /// crawler as such (`scraper::scrape_circuit`); the status is persisted as
     /// the circuit's diagnostic status code.
     HttpStatusBurst,
+    /// Distinct URLs of one batch redirected to the same host other than their
+    /// own (`scraper::scrape_circuit`), as when a shop moved to another domain.
+    RedirectOffHostBurst,
     /// The shop's host accepted consecutive connections, of robots.txt or of
     /// pages, and closed each without an HTTP answer, the way nginx's
     /// `return 444` refuses a client ([`NetworkErrorKind::ConnectionDropped`]).
@@ -65,7 +68,7 @@ pub enum DomainFailureKind {
 
 impl DomainFailureKind {
     /// Every kind, so a table keyed by kind can be checked for completeness.
-    pub const ALL: [DomainFailureKind; 11] = [
+    pub const ALL: [DomainFailureKind; 12] = [
         Self::Timeout,
         Self::Connect,
         Self::DnsTimeout,
@@ -76,6 +79,7 @@ impl DomainFailureKind {
         Self::Http504,
         Self::Http5xxBurst,
         Self::HttpStatusBurst,
+        Self::RedirectOffHostBurst,
         Self::ConnectionDropped,
     ];
 
@@ -91,6 +95,7 @@ impl DomainFailureKind {
             Self::Http504 => "HTTP_504",
             Self::Http5xxBurst => "HTTP_5XX_BURST",
             Self::HttpStatusBurst => "HTTP_STATUS_BURST",
+            Self::RedirectOffHostBurst => "REDIRECT_OFF_HOST_BURST",
             Self::ConnectionDropped => "CONNECTION_DROPPED",
         }
     }
@@ -120,6 +125,8 @@ impl DomainFailureKind {
             Self::Http503 => Duration::from_secs(15 * 60),
             Self::Http504 => Duration::from_secs(15 * 60),
             Self::HttpStatusBurst | Self::ConnectionDropped => Duration::from_secs(30 * 60),
+            // A redirect off the shop's host is a change of the site, not a transient fault.
+            Self::RedirectOffHostBurst => Duration::from_secs(6 * 60 * 60),
             Self::Http408
             | Self::Timeout
             | Self::Connect
