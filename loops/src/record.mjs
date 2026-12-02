@@ -13,6 +13,11 @@ const RECORD_VERSION = 1;
 export const MANAGED_NOTICE =
   'Managed from the aura-historia/backend repository (loops/). Change it there: edits made in Loops are reported, not overwritten.';
 
+/** A description that names its manager, with free text before it: segments carry no record. */
+export function managedDescription(text) {
+  return [text, MANAGED_NOTICE].filter(Boolean).join('\n\n');
+}
+
 /** JSON with sorted object keys, so equal values always serialize, and hash, the same way. */
 export function canonicalJson(value) {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;

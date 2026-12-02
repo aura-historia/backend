@@ -1,7 +1,7 @@
 // Reads Loops and compares it with the manifest. The result is the plan: what apply would change,
 // what blocks apply, and which steps stay in the Loops UI. Inspecting never writes to Loops.
 
-import { apiFilter, compareGraphs, desiredGraph, hasPendingRef, liveWorkflowHash, loopsRef, normalizeFilter, readLiveGraph } from './graph.mjs';
+import { apiFilter, compareGraphs, desiredGraph, emailMessageIds, hasPendingRef, liveWorkflowHash, loopsRef, normalizeFilter, readLiveGraph } from './graph.mjs';
 import { listAll } from './loops-client.mjs';
 import { canonicalJson, contentHash, readRecord } from './record.mjs';
 
@@ -249,13 +249,7 @@ function describeGraphChange(workflow, comparison) {
 
 /** A rebuild deletes the live emails, so it must not discard content edited in Loops. */
 async function blockOnReplacedEmailEdits({ loops, plan }, workflow, root) {
-  const emailIds = [];
-  const collect = (node) => {
-    if (node.type === 'SendEmailAction' && node.config.emailMessageId) emailIds.push(node.config.emailMessageId);
-    node.children.forEach(collect);
-  };
-  collect(root);
-  for (const id of emailIds) {
+  for (const id of emailMessageIds(root)) {
     const message = await loops.get(`/v1/email-messages/${id}`);
     const recorded = workflow.record?.emails?.[id];
     const neverWritten = !recorded && message.lmx.trim() === '';

@@ -2,8 +2,8 @@
 // records the revisions it wrote and sends previews. Apply refuses to start while the plan has a
 // blocker, so a running workflow or an edit made in the Loops UI is never overwritten.
 
-import { flatten, liveWorkflowHash, loopsRef, readLiveGraph, resolvePending } from './graph.mjs';
-import { MANAGED_NOTICE, describeWithRecord } from './record.mjs';
+import { emailMessageIds, flatten, liveWorkflowHash, loopsRef, readLiveGraph, resolvePending } from './graph.mjs';
+import { describeWithRecord, managedDescription } from './record.mjs';
 
 export class ApplyRefused extends Error {
   constructor(blockers) {
@@ -117,10 +117,9 @@ async function createMissingSegments(loops, segments, ref, log) {
     let live = segment.live;
     if (!live) {
       log(`creating segment '${segment.spec.name}'`);
-      const description = [segment.spec.description, MANAGED_NOTICE].filter(Boolean).join('\n\n');
       live = await loops.post('/v1/audience-segments', {
         name: segment.spec.name,
-        description,
+        description: managedDescription(segment.spec.description),
         filter: resolvePending(segment.filter, ref),
       });
     }
@@ -232,7 +231,7 @@ async function writeWorkflowRecord(loops, editor, workflow, workflowHash, emailR
   // A graph write that failed leaves the hash unknown; no email of this workflow was written then.
   const graph = workflowHash === undefined ? graphLeftByApply(editor, workflow, live, root) : workflowHash;
   editor.track({ workflow: live });
-  const emailIds = new Set(flatten(root).map((node) => node.config.emailMessageId).filter(Boolean));
+  const emailIds = new Set(emailMessageIds(root));
   const description = describeWithRecord({
     key: workflow.spec.key,
     graph,

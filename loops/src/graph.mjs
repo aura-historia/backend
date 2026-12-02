@@ -260,3 +260,10 @@ export function compareGraphs(desired, live) {
 export function flatten(tree) {
   return [tree, ...tree.children.flatMap(flatten)];
 }
+
+/** The email message IDs of a live tree's email nodes, in graph order: the order of the workflow record. */
+export function emailMessageIds(liveRoot) {
+  return flatten(liveRoot)
+    .map((node) => node.config.emailMessageId)
+    .filter(Boolean);
+}
