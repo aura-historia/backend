@@ -22,6 +22,7 @@ use crate::review::schema_evaluation::{
     ImplausiblePage, OptionalRuleTotalMiss, PriceTextAcceptance, implausible_pages,
     optional_rules_missing_on_every_page,
 };
+use crate::review::year_identity::{YearIdentityRule, year_identity_rules};
 use crate::scraper::scraper_service::pipeline::scrape_product::{
     RedirectTarget, is_same_logical_host,
 };
@@ -91,6 +92,12 @@ pub enum FailedApprovalCheck {
     CapturedIdentityDiffers {
         sample_total: usize,
         pages: Vec<CapturedIdentityPage>,
+    },
+    /// Candidate schemas that derive a year as the identity of every review page they extract
+    /// one from while each page's URL names another number: many products share a year, so all
+    /// but one of them would be parked in `SourceListingIdConflict` and never captured.
+    IdentityReadsAYear {
+        rules: Vec<YearIdentityRule>,
     },
     /// Captured product URLs of the ListingSource outside the review pages, sampled by the live
     /// matrix, that the live schemas extract and the candidate no longer extracts, or extracts
@@ -316,6 +323,23 @@ impl fmt::Display for FailedApprovalCheck {
                     .collect::<Vec<_>>()
                     .join("; ")
             ),
+            Self::IdentityReadsAYear { rules } => write!(
+                formatter,
+                "the source_listing_id rule derives a year beside the shop's own number in the page URL on every page: {}; many products share a year, so all but one would be parked in SourceListingIdConflict and never captured: read the product's own number instead",
+                rules
+                    .iter()
+                    .map(|rule| format!(
+                        "schema {}: {}",
+                        rule.schema_index,
+                        rule.pages
+                            .iter()
+                            .map(|page| format!("{} derives '{}'", page.url, page.identity))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
             Self::CapturedPagesBroken {
                 sample_total,
                 pages,
@@ -401,7 +425,8 @@ pub(crate) struct CurrentReview<'a> {
 /// product page; no rule matches nothing on every page its schema applies to; no extraction fails
 /// a plausibility check that deterministic approval refuses, so the guard is never less strict
 /// than the `auto` gate; a review page shows a sold or unavailable product, or the review records
-/// that its author found none; no page shows a price or a description no rule captures; and no
+/// that its author found none; no page shows a price or a description no rule captures; no
+/// schema reads a year as every page's identity beside another number in the page URL; and no
 /// schema derives another identity than the captured one from the matrix's sample of the
 /// ListingSource's captured product URLs, of which it fetched at least one when it sampled any.
 pub(crate) fn product_schema_approval_checks(
@@ -465,6 +490,10 @@ pub(crate) fn product_schema_approval_checks(
         failed.push(FailedApprovalCheck::ContentRuleMissing {
             rules: content_rules,
         });
+    }
+    let year_rules = year_identity_rules(matrix);
+    if !year_rules.is_empty() {
+        failed.push(FailedApprovalCheck::IdentityReadsAYear { rules: year_rules });
     }
     if let Some(sample) = &evaluation.captured_identity_sample {
         failed.extend(captured_identity_check(sample));

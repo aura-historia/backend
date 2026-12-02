@@ -1,10 +1,11 @@
 use crawler::CrawlerReviewId;
 use crawler::network::policy::DomainFailureKind;
 use crawler::scraper::candidate_service::{
-    FetchFailureRequest, HeldPageDirectiveWithdrawal, PageDirectiveRefusalRun, RedirectDestination,
-    RedirectUrlMove, SchemaReviewWait, SchemaReviewWaitRequest, ScrapeCircuitOpenRequest,
-    ScrapeCompletion, ScrapeHealthSnapshot, ScraperCandidateService, ScraperCandidateServiceImpl,
-    UnsettledRedirect, UnsettledRedirectRequest,
+    FetchFailureRequest, HeldPageDirectiveWithdrawal, IdentityConflictRequest,
+    PageDirectiveRefusalRun, RedirectDestination, RedirectUrlMove, SchemaReviewWait,
+    SchemaReviewWaitRequest, ScrapeCircuitOpenRequest, ScrapeCompletion, ScrapeHealthSnapshot,
+    ScraperCandidateService, ScraperCandidateServiceImpl, UnsettledRedirect,
+    UnsettledRedirectRequest,
 };
 use crawler::scraper::duplicate_retirement::{DuplicateEvidence, DuplicateRetirement};
 use crawler::scraper::same_product::SameProductEvidence;
@@ -3223,6 +3224,176 @@ async fn scraper_identity_conflict_run_should_hold_the_url_until_the_schemas_cha
     assert_eq!(stored_run().await, (0, None, None));
 }
 
+/// A conflict behind a carrier waits out its retry delay only while another live product URL
+/// holds the identity its page showed, carrying it or parked in a conflict of its own: once none
+/// does (the carriers captured removals), the URL is due at once, and the conflict is reported by
+/// its identities apart from the URLs (#3238). A conflict that recorded no carried identity, such
+/// as a redirect's, stays held; any other failure forgets the identity.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_identity_conflict_should_be_released_once_no_url_carries_its_identity() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "moinat.example.com").await;
+    insert_cached_product_schemas(&pool, listing_source_id, serde_json::json!([{}])).await;
+    let carrier =
+        url::Url::parse("https://moinat.example.com/fr/cloches/8521-cloche.html").unwrap();
+    let second_carrier =
+        url::Url::parse("https://moinat.example.com/de/glocken/8521-glocke.html").unwrap();
+    insert_identity_url(
+        &pool,
+        listing_source_id,
+        &carrier,
+        ("8521", Some("8521")),
+        CrawlerDisposition::Active,
+        3,
+    )
+    .await;
+    insert_identity_url(
+        &pool,
+        listing_source_id,
+        &second_carrier,
+        ("8521", Some("8521")),
+        CrawlerDisposition::Active,
+        2,
+    )
+    .await;
+    let conflicted = url::Url::parse("https://moinat.example.com/en/bells/8521-bell.html").unwrap();
+    let redirected = url::Url::parse("https://moinat.example.com/en/bells/9000-bell.html").unwrap();
+    for url in [&conflicted, &redirected] {
+        insert_product_url(&pool, listing_source_id, url.as_str()).await;
+    }
+    let park = |url: &url::Url, carried_identity: Option<&str>| {
+        let request = IdentityConflictRequest {
+            url_failure: FetchFailureRequest {
+                listing_source_id,
+                url: url.clone(),
+                error_kind: "SourceListingIdConflict".to_owned(),
+                error_message: "the page shows another known product".to_owned(),
+                status_code: None,
+                next_retry_at: time::OffsetDateTime::now_utc() + time::Duration::days(30),
+                expected_last_captured_raw_input_sha256: None,
+            },
+            carried_identity: carried_identity.map(str::to_owned),
+        };
+        let service = &service;
+        async move { service.mark_identity_conflict(&request).await.unwrap() }
+    };
+    let due = || async {
+        let mut urls = service
+            .get_candidates(10, 10, &[])
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|candidate| candidate.url.to_string())
+            .collect::<Vec<_>>();
+        urls.sort();
+        urls
+    };
+    let stop_carrying = |url: &url::Url| {
+        let pool = pool.clone();
+        let url = url.to_string();
+        async move {
+            sqlx::query(
+                "UPDATE listing_source_urls SET last_extracted_source_listing_id = NULL
+                 WHERE url = $1",
+            )
+            .bind(url)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    };
+
+    assert_eq!(
+        park(&conflicted, Some("8521")).await,
+        CrawlerUrlWriteOutcome::Applied
+    );
+    assert_eq!(
+        park(&redirected, None).await,
+        CrawlerUrlWriteOutcome::Applied
+    );
+    let mut carrier_urls = vec![carrier.to_string(), second_carrier.to_string()];
+    carrier_urls.sort();
+    assert_eq!(
+        due().await,
+        carrier_urls,
+        "both conflicts wait out their delay"
+    );
+
+    let overview = crawler::review::readers::ListingSourceOverviewReader::new(pool.clone());
+    let conflicts = overview.identity_conflicts(10).await.unwrap();
+    assert_eq!(
+        (
+            conflicts.sources[0].urls,
+            conflicts.sources[0].identified_urls,
+            conflicts.sources[0].identities
+        ),
+        (2, 1, 1),
+        "a conflict without a carried identity counts as a URL only"
+    );
+
+    stop_carrying(&carrier).await;
+    assert_eq!(
+        due().await,
+        carrier_urls,
+        "another URL still carries the identity, so the conflict holds"
+    );
+
+    assert_eq!(
+        park(&second_carrier, None).await,
+        CrawlerUrlWriteOutcome::Applied
+    );
+    assert_eq!(
+        due().await,
+        vec![carrier.to_string()],
+        "a carrier parked in a conflict of its own still holds the identity, so the conflict holds"
+    );
+
+    sqlx::query(
+        "UPDATE listing_source_urls
+         SET last_error_kind = NULL, last_extracted_source_listing_id = NULL,
+             next_retry_at = NULL
+         WHERE url = $1",
+    )
+    .bind(second_carrier.as_str())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut released = vec![
+        carrier.to_string(),
+        conflicted.to_string(),
+        second_carrier.to_string(),
+    ];
+    released.sort();
+    assert_eq!(
+        due().await,
+        released,
+        "no live URL holds the identity any more, so the conflict is released; the redirect's is not"
+    );
+
+    service
+        .mark_fetch_failure(
+            &listing_source_id,
+            &conflicted,
+            "Timeout",
+            "timed out",
+            None,
+            time::OffsetDateTime::now_utc() + time::Duration::days(1),
+            None,
+        )
+        .await
+        .unwrap();
+    let carried: Option<String> = sqlx::query_scalar(
+        "SELECT identity_conflict_carried_identity FROM listing_source_urls WHERE url = $1",
+    )
+    .bind(conflicted.as_str())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(carried, None, "another failure ends the run");
+}
+
 /// A withdrawal the mass-removal guard held is recorded as held, where an operator's confirmation
 /// finds it, and keeps the refusal run that withdrew it: the next refusal continues that run.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
@@ -5534,6 +5705,8 @@ async fn crawler_database_should_record_every_duplicate_evidence() {
     let evidences = [
         DuplicateEvidence::RedirectDestination,
         DuplicateEvidence::SameProduct(SameProductEvidence::Spelling),
+        DuplicateEvidence::SameProduct(SameProductEvidence::CanonicalLink),
+        DuplicateEvidence::SameProduct(SameProductEvidence::LanguageAlternate),
         DuplicateEvidence::SameProduct(SameProductEvidence::IdentityToken),
         DuplicateEvidence::SameProduct(SameProductEvidence::LanguageDirectory),
         DuplicateEvidence::SameProduct(SameProductEvidence::Title),

@@ -22,6 +22,8 @@ impl DuplicateEvidence {
         match self {
             Self::RedirectDestination => "REDIRECT_DESTINATION",
             Self::SameProduct(SameProductEvidence::Spelling) => "SPELLING",
+            Self::SameProduct(SameProductEvidence::CanonicalLink) => "CANONICAL_LINK",
+            Self::SameProduct(SameProductEvidence::LanguageAlternate) => "LANGUAGE_ALTERNATE",
             Self::SameProduct(SameProductEvidence::IdentityToken) => "IDENTITY_TOKEN",
             Self::SameProduct(SameProductEvidence::LanguageDirectory) => "LANGUAGE_DIRECTORY",
             Self::SameProduct(SameProductEvidence::Title) => "TITLE",
@@ -45,6 +47,14 @@ mod tests {
     #[case(
         DuplicateEvidence::SameProduct(SameProductEvidence::Spelling),
         "SPELLING"
+    )]
+    #[case(
+        DuplicateEvidence::SameProduct(SameProductEvidence::CanonicalLink),
+        "CANONICAL_LINK"
+    )]
+    #[case(
+        DuplicateEvidence::SameProduct(SameProductEvidence::LanguageAlternate),
+        "LANGUAGE_ALTERNATE"
     )]
     #[case(
         DuplicateEvidence::SameProduct(SameProductEvidence::IdentityToken),

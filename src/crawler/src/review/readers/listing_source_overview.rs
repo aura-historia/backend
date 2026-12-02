@@ -49,6 +49,15 @@ pub struct IdentityConflictedSource {
     pub listing_source_name: Option<String>,
     pub crawl_host: Option<String>,
     pub urls: i64,
+    /// The conflicted URLs whose page showed an identity another URL carries, which they record;
+    /// the rest are redirects, page identity changes and conflicts recorded before the identity was
+    /// kept.
+    pub identified_urls: i64,
+    /// How many different identities those `identified_urls` showed. The copies of one product in
+    /// a shop's other languages share its identity, so a shop in N languages shows at most N − 1
+    /// identified URLs per identity; many more is an identity rule that reads a value many
+    /// products share, such as a year, and leaves those products uncaptured.
+    pub identities: i64,
     /// The earliest start of a current URL's run of identity conflicts.
     #[serde(with = "time::serde::rfc3339::option")]
     pub since: Option<OffsetDateTime>,
@@ -289,6 +298,8 @@ impl ListingSourceOverviewReader {
         let rows = sqlx::query(
             "SELECT s.listing_source_id, s.listing_source_name, s.crawl_host,
                     COUNT(*) AS urls,
+                    COUNT(su.identity_conflict_carried_identity) AS identified_urls,
+                    COUNT(DISTINCT su.identity_conflict_carried_identity) AS identities,
                     MIN(su.identity_conflict_since) AS since,
                     COUNT(*) OVER () AS sources_total,
                     (SUM(COUNT(*)) OVER ())::BIGINT AS urls_total
@@ -318,6 +329,8 @@ impl ListingSourceOverviewReader {
                 listing_source_name: row.try_get("listing_source_name")?,
                 crawl_host: row.try_get("crawl_host")?,
                 urls: row.try_get("urls")?,
+                identified_urls: row.try_get("identified_urls")?,
+                identities: row.try_get("identities")?,
                 since: row.try_get("since")?,
             });
         }

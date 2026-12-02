@@ -249,6 +249,17 @@ pub struct IdentityCarrier {
     pub title: Option<String>,
 }
 
+/// Whether the URL `listing_source_urls carrier` carries the identity it was captured under, as
+/// an [`IdentityCarrier`] does, so every query that looks for a carrier reads one definition.
+macro_rules! carries_its_captured_identity {
+    () => {
+        r#"carrier.last_extracted_source_listing_id IS NOT DISTINCT FROM carrier.last_source_listing_id
+           AND carrier.last_error_kind IS DISTINCT FROM 'SourceListingIdConflict'
+           AND carrier.url_class = 'product'
+           AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')"#
+    };
+}
+
 /// The [`IdentityCarrier`] of `source_listing_id` among the product URLs of `listing_source_id`
 /// other than `excluding_url`, the earliest stored when several qualify.
 pub async fn identity_carrier<'e, E>(
@@ -261,19 +272,18 @@ where
     E: sqlx::PgExecutor<'e>,
 {
     let listing_source_id_uuid: uuid::Uuid = (*listing_source_id).into();
-    let row: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT url, last_captured_title
-         FROM listing_source_urls
-         WHERE listing_source_id = $1
-           AND last_source_listing_id = $2
-           AND last_extracted_source_listing_id IS NOT DISTINCT FROM last_source_listing_id
-           AND last_error_kind IS DISTINCT FROM 'SourceListingIdConflict'
-           AND url <> $3
-           AND url_class = 'product'
-           AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
-         ORDER BY created, url
-         LIMIT 1",
-    )
+    let row: Option<(String, Option<String>)> = sqlx::query_as(concat!(
+        "SELECT carrier.url, carrier.last_captured_title
+         FROM listing_source_urls carrier
+         WHERE carrier.listing_source_id = $1
+           AND carrier.last_source_listing_id = $2
+           AND carrier.url <> $3
+           AND ",
+        carries_its_captured_identity!(),
+        "
+         ORDER BY carrier.created, carrier.url
+         LIMIT 1"
+    ))
     .bind(listing_source_id_uuid)
     .bind(source_listing_id)
     .bind(excluding_url.as_str())
@@ -351,6 +361,17 @@ pub struct FetchFailureRequest {
     pub status_code: Option<i32>,
     pub next_retry_at: OffsetDateTime,
     pub expected_last_captured_raw_input_sha256: Option<Vec<u8>>,
+}
+
+/// An identity conflict (`SourceListingIdConflict`) a scrape records on its URL: the failure, and
+/// the identity its page showed that another product URL carried or claimed, `None` for a
+/// conflict no other URL stands behind (a redirect, or a page identity change). The conflict is
+/// released once no other URL carries that identity
+/// (`docs/crawler/scheduling-and-retries.md#identity-conflicts`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentityConflictRequest {
+    pub url_failure: FetchFailureRequest,
+    pub carried_identity: Option<String>,
 }
 
 /// The independently fenced URL and scrape-circuit writes for a circuit-opening
@@ -501,6 +522,12 @@ pub trait ScraperCandidateService: Send + Sync {
         hash: &str,
         schema_fingerprint: &str,
         expected_last_captured_raw_input_sha256: Option<&[u8]>,
+    ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error>;
+    /// Records an identity conflict on its URL as [`mark_fetch_failure`](Self::mark_fetch_failure)
+    /// records a failure, together with the identity the page showed.
+    async fn mark_identity_conflict(
+        &self,
+        request: &IdentityConflictRequest,
     ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error>;
     /// Retires a live product URL as `DUPLICATE`, recording the URL it duplicates, the evidence
     /// and the time, so the retirement can be found and undone.
@@ -721,9 +748,10 @@ impl ScraperCandidateServiceImpl {
     /// (`docs/crawler/scheduling-and-retries.md#fetch-retries`).
     ///
     /// An identity conflict (`SourceListingIdConflict`) continues the URL's run of conflicts,
-    /// which records its streak, its start and its latest conflict, and any other failure ends
-    /// it. Candidate selection reads the run only while `last_error_kind` is still the conflict,
-    /// so a write that leaves the columns ends it as well.
+    /// which records its streak, its start, its latest conflict and the identity that conflict's
+    /// page showed, and any other failure ends it. Candidate selection reads the run only while
+    /// `last_error_kind` is still the conflict, so a write that leaves the columns ends it as
+    /// well.
     ///
     /// A page-directive refusal continues the URL's [refusal run](PageDirectiveRefusalRun) and
     /// any other failure ends it. Every other outcome write ends the run as well, except a held
@@ -778,7 +806,9 @@ impl ScraperCandidateServiceImpl {
                           THEN COALESCE(identity_conflict_since, NOW())
                           ELSE NOW() END,
                  identity_conflict_last =
-                     CASE WHEN $3 <> 'SourceListingIdConflict' THEN NULL ELSE NOW() END
+                     CASE WHEN $3 <> 'SourceListingIdConflict' THEN NULL ELSE NOW() END,
+                 identity_conflict_carried_identity =
+                     CASE WHEN $3 <> 'SourceListingIdConflict' THEN NULL ELSE $11 END
              WHERE listing_source_id = $1
                AND url = $2
                AND url_class = 'product'
@@ -804,6 +834,7 @@ impl ScraperCandidateServiceImpl {
         .bind(schema_review_wait.map(|wait| *wait.review_id.as_uuid()))
         .bind(streak)
         .bind(is_page_error_kind(failure.error_kind))
+        .bind(failure.identity_conflict_carried_identity)
         .execute(&self.pool)
         .await?;
 
@@ -867,6 +898,26 @@ struct UrlFailureUpdate<'a> {
     status_code: Option<i32>,
     next_retry_at: OffsetDateTime,
     expected_last_captured_raw_input_sha256: Option<&'a [u8]>,
+    /// The identity an identity conflict's page showed that another URL carried or claimed.
+    identity_conflict_carried_identity: Option<&'a str>,
+}
+
+impl<'a> UrlFailureUpdate<'a> {
+    /// The update that records `failure`, no identity conflict's carried identity among it.
+    fn of(failure: &'a FetchFailureRequest) -> Self {
+        Self {
+            listing_source_id: &failure.listing_source_id,
+            url: &failure.url,
+            error_kind: &failure.error_kind,
+            error_message: &failure.error_message,
+            status_code: failure.status_code,
+            next_retry_at: failure.next_retry_at,
+            expected_last_captured_raw_input_sha256: failure
+                .expected_last_captured_raw_input_sha256
+                .as_deref(),
+            identity_conflict_carried_identity: None,
+        }
+    }
 }
 
 /// What the crawler stores at `effective_url`, the page a product URL of the ListingSource
@@ -1078,21 +1129,40 @@ macro_rules! holds_new_listing_for_schema_audit {
     };
 }
 
-/// Whether the identity conflict a URL `listing_source_urls su` last recorded is released: the
-/// product schemas of its ListingSource changed, or were removed, since that conflict, so the
-/// next scrape may derive the captured identity again and the URL is due at once instead of at
-/// the end of its growing retry delay
-/// (`docs/crawler/scheduling-and-retries.md#identity-conflicts`).
+/// Whether the identity conflict a URL `listing_source_urls su` last recorded is released, so the
+/// URL is due at once instead of at the end of its growing retry delay
+/// (`docs/crawler/scheduling-and-retries.md#identity-conflicts`): the product schemas of its
+/// ListingSource changed, or were removed, since that conflict, so the next scrape may derive the
+/// captured identity again; or no other live product URL holds the identity the conflicted page
+/// showed any more: none carries it ([`IdentityCarrier`]) and none captured under it is parked in
+/// a conflict of its own, as when the carrier was retired or captured a removal. A parked carrier
+/// still holds its identity: its conflict may end and its page show its product again, and
+/// releasing the URL meanwhile would let a different product that reuses the code write the
+/// carrier's listing.
 macro_rules! identity_conflict_released {
     () => {
         r#"(su.last_error_kind = 'SourceListingIdConflict'
                    AND su.identity_conflict_last IS NOT NULL
-                   AND NOT EXISTS (
-                       SELECT 1
-                       FROM listing_source_product_schemas ps
-                       WHERE ps.listing_source_id = su.listing_source_id
-                         AND ps.updated <= su.identity_conflict_last
-                   ))"#
+                   AND (NOT EXISTS (
+                            SELECT 1
+                            FROM listing_source_product_schemas ps
+                            WHERE ps.listing_source_id = su.listing_source_id
+                              AND ps.updated <= su.identity_conflict_last
+                        )
+                        OR (su.identity_conflict_carried_identity IS NOT NULL
+                            AND NOT EXISTS (
+                                SELECT 1
+                                FROM listing_source_urls carrier
+                                WHERE carrier.listing_source_id = su.listing_source_id
+                                  AND carrier.last_source_listing_id
+                                      = su.identity_conflict_carried_identity
+                                  AND carrier.url <> su.url
+                                  AND carrier.url_class = 'product'
+                                  AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
+                                  AND (carrier.last_error_kind = 'SourceListingIdConflict'
+                                       OR carrier.last_extracted_source_listing_id
+                                          IS NOT DISTINCT FROM carrier.last_source_listing_id)
+                            ))))"#
     };
 }
 
@@ -1922,6 +1992,21 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
                 status_code,
                 next_retry_at,
                 expected_last_captured_raw_input_sha256,
+                identity_conflict_carried_identity: None,
+            },
+            None,
+        )
+        .await
+    }
+
+    async fn mark_identity_conflict(
+        &self,
+        request: &IdentityConflictRequest,
+    ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error> {
+        self.update_url_failure(
+            UrlFailureUpdate {
+                identity_conflict_carried_identity: request.carried_identity.as_deref(),
+                ..UrlFailureUpdate::of(&request.url_failure)
             },
             None,
         )
@@ -1933,21 +2018,8 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
         request: SchemaReviewWaitRequest,
     ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error> {
         let SchemaReviewWaitRequest { url_failure, wait } = request;
-        self.update_url_failure(
-            UrlFailureUpdate {
-                listing_source_id: &url_failure.listing_source_id,
-                url: &url_failure.url,
-                error_kind: &url_failure.error_kind,
-                error_message: &url_failure.error_message,
-                status_code: url_failure.status_code,
-                next_retry_at: url_failure.next_retry_at,
-                expected_last_captured_raw_input_sha256: url_failure
-                    .expected_last_captured_raw_input_sha256
-                    .as_deref(),
-            },
-            Some(wait),
-        )
-        .await
+        self.update_url_failure(UrlFailureUpdate::of(&url_failure), Some(wait))
+            .await
     }
 
     #[allow(clippy::too_many_arguments)]

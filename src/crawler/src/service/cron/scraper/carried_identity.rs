@@ -11,7 +11,7 @@ use super::{
 };
 use crate::scraper::candidate_service::ScraperCandidate;
 use crate::scraper::same_product::{
-    ProductUrlIdentity, SameProductEvidence, same_product_evidence,
+    PageDeclarations, ProductUrlIdentity, SameProductEvidence, same_product_evidence,
 };
 use crate::scraper::scraper_service::ScrapedProduct;
 use tracing::{debug, info, warn};
@@ -81,8 +81,11 @@ async fn settle_first_scrape(
                     settle_shown_identity(
                         candidate,
                         ctx,
-                        page,
-                        identity,
+                        ShownPage {
+                            page,
+                            identity,
+                            declarations: &scraped.page_declarations,
+                        },
                         &claimant.url,
                         claimant.title.as_deref(),
                     )
@@ -96,8 +99,11 @@ async fn settle_first_scrape(
         settle_shown_identity(
             candidate,
             ctx,
-            page,
-            identity,
+            ShownPage {
+                page,
+                identity,
+                declarations: &scraped.page_declarations,
+            },
             &carrier.url,
             carrier.title.as_deref(),
         )
@@ -127,12 +133,15 @@ async fn settle_captured_url(
             settle_shown_identity(
                 candidate,
                 ctx,
-                ProductUrlIdentity {
-                    url: &candidate.url,
-                    captured_identity: Some(captured),
-                    title: candidate.last_captured_title.as_deref(),
+                ShownPage {
+                    page: ProductUrlIdentity {
+                        url: &candidate.url,
+                        captured_identity: Some(captured),
+                        title: candidate.last_captured_title.as_deref(),
+                    },
+                    identity: page_identity,
+                    declarations: &scraped.page_declarations,
                 },
-                page_identity,
                 &carrier.url,
                 carrier.title.as_deref(),
             )
@@ -166,47 +175,63 @@ async fn park_behind_claim(
     persist_identity_conflict(
         candidate,
         ctx,
+        Some(page_identity),
         &known_product_conflict_message(Some(captured), page_identity, claimant_url),
     )
     .await
 }
 
+/// A scraped page that shows an identity another product URL carries: the URL as the
+/// same-product rule compares it, the identity its page derives and what its head declares.
+struct ShownPage<'a> {
+    page: ProductUrlIdentity<'a>,
+    identity: &'a str,
+    declarations: &'a PageDeclarations,
+}
+
 /// Retires `candidate` as the duplicate of `carrier_url` with evidence of one product, and parks
-/// it in an identity conflict without.
+/// it in an identity conflict without, recording the identity it showed so the conflict is
+/// released once no other URL carries it.
 async fn settle_shown_identity(
     candidate: &ScraperCandidate,
     ctx: &ScrapeBatchContext,
-    page: ProductUrlIdentity<'_>,
-    page_identity: &str,
+    shown: ShownPage<'_>,
     carrier_url: &url::Url,
     carrier_title: Option<&str>,
 ) -> ScrapeCandidateOutcome {
+    let ShownPage {
+        page,
+        identity,
+        declarations,
+    } = shown;
     let evidence = same_product_evidence(
         page,
-        page_identity,
+        identity,
+        declarations,
         ProductUrlIdentity {
             url: carrier_url,
-            captured_identity: Some(page_identity),
+            captured_identity: Some(identity),
             title: carrier_title,
         },
     );
     log_shown_identity(
         candidate,
         page.captured_identity,
-        page_identity,
+        identity,
         carrier_url,
         evidence,
     );
     match evidence {
         Some(evidence) => {
-            retire_duplicate_of_known_identity(candidate, ctx, page_identity, carrier_url, evidence)
+            retire_duplicate_of_known_identity(candidate, ctx, identity, carrier_url, evidence)
                 .await
         }
         None => {
             persist_identity_conflict(
                 candidate,
                 ctx,
-                &known_product_conflict_message(page.captured_identity, page_identity, carrier_url),
+                Some(identity),
+                &known_product_conflict_message(page.captured_identity, identity, carrier_url),
             )
             .await
         }
@@ -318,6 +343,7 @@ mod tests {
         title: Option<&str>,
     ) -> ScrapedProduct {
         ScrapedProduct {
+            page_declarations: Default::default(),
             acquired_at: time::OffsetDateTime::now_utc(),
             raw_input: crawler_verified_removal_input(&effective_url)
                 .unwrap_or_else(|error| panic!("test raw input: {error}")),
@@ -393,22 +419,25 @@ mod tests {
             .returning(|_, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
     }
 
+    /// Expects `conflicted` to be parked in an identity conflict that records `carried_identity`,
+    /// the identity its page showed, so the conflict is released once no URL carries it.
     fn expect_conflict(
         scraper_candidates: &mut MockScraperCandidateService,
         conflicted: &url::Url,
+        carried_identity: &'static str,
     ) {
         let conflicted = conflicted.clone();
         scraper_candidates
-            .expect_mark_fetch_failure()
+            .expect_mark_identity_conflict()
             .once()
-            .withf(move |_, url, kind, message, _, _, _| {
-                *url == conflicted
-                    && kind == SOURCE_LISTING_ID_CONFLICT_ERROR_KIND
-                    && message.contains("another known product")
+            .withf(move |request| {
+                let failure = &request.url_failure;
+                failure.url == conflicted
+                    && failure.error_kind == SOURCE_LISTING_ID_CONFLICT_ERROR_KIND
+                    && failure.error_message.contains("another known product")
+                    && request.carried_identity.as_deref() == Some(carried_identity)
             })
-            .returning(|_, _, _, _, _, _, _| {
-                Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
-            });
+            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
     }
 
     /// A captured URL: listing captured as `captured` under the title `title`.
@@ -480,7 +509,7 @@ mod tests {
                 )),
             );
             scraper_candidates.expect_retire_as_duplicate().never();
-            expect_conflict(&mut scraper_candidates, &page);
+            expect_conflict(&mut scraper_candidates, &page, "C327");
             let ctx = scrape_candidate_context(
                 scraper_candidates,
                 scraping("C327", Some("C327"), Some("Stig Lindberg Faience dish")),
@@ -493,6 +522,56 @@ mod tests {
                 outcome.failure_kind.as_deref(),
                 Some(SOURCE_LISTING_ID_CONFLICT_ERROR_KIND)
             );
+        }
+
+        /// A language copy already parked in a long conflict run, as tesorosdelayer.com's French
+        /// pages were, is judged again on its retry against the stored carrier: its head names the
+        /// carrier as an `hreflang` alternate, so it is retired and never fetched again (#3238).
+        #[tokio::test]
+        async fn should_retire_a_parked_language_copy_whose_page_names_the_carrier() {
+            let page = url("https://www.tesoros.example/fra/lote.php?id=83133");
+            let carrier = url("https://www.tesoros.example/esp/lote.php?id=83133");
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            carrying(
+                &mut scraper_candidates,
+                "83133",
+                Some((carrier.as_str(), Some("Antigua foto postal de Córdoba"))),
+            );
+            expect_retired(
+                &mut scraper_candidates,
+                &page,
+                &carrier,
+                SameProductEvidence::LanguageAlternate,
+            );
+            scraper_candidates.expect_mark_identity_conflict().never();
+            scraper_candidates.expect_mark_as_scraped().never();
+            let declared_page = page.clone();
+            let mut scraper_service = MockScraperService::new();
+            scraper_service
+                .expect_scrape()
+                .once()
+                .returning(move |request| {
+                    let html = r#"<html><head>
+                    <link rel="alternate" hreflang="es" href="/esp/lote.php?id=83133">
+                    <link rel="alternate" hreflang="fr" href="/fra/lote.php?id=83133">
+                    </head><body></body></html>"#;
+                    let mut scraped = scraped_product(
+                        request.url.clone(),
+                        "83133",
+                        Some("83133"),
+                        Some("Carte postale ancienne de Cordoue"),
+                    );
+                    scraped.page_declarations = PageDeclarations::of_page(&declared_page, html);
+                    Box::pin(async move { scrape_outcome(Ok(Some(scraped))) })
+                });
+            let ctx = scrape_candidate_context(scraper_candidates, scraper_service);
+            let mut candidate = scraper_candidate("ListingSource", page);
+            candidate.identity_conflict_streak = 9;
+
+            let outcome = scrape_candidate(candidate, &ctx).await;
+
+            assert!(outcome.capture.is_none());
+            assert!(outcome.skipped && !outcome.errored);
         }
 
         #[tokio::test]
@@ -658,7 +737,7 @@ mod tests {
                 });
             let mut scraper_candidates = without_carrier(2);
             scraper_candidates.expect_retire_as_duplicate().never();
-            expect_conflict(&mut scraper_candidates, &second);
+            expect_conflict(&mut scraper_candidates, &second, "#2798");
             let ctx = scrape_candidate_context(scraper_candidates, scraper_service);
 
             let first_outcome =
@@ -808,7 +887,7 @@ mod tests {
                 Some((GILLMARK_CARRIER, Some("June 1971"))),
             );
             scraper_candidates.expect_retire_as_duplicate().never();
-            expect_conflict(&mut scraper_candidates, &page);
+            expect_conflict(&mut scraper_candidates, &page, "5169");
             let ctx = scrape_candidate_context(
                 scraper_candidates,
                 scraping("5168", Some("5169"), Some("June 1971")),
@@ -864,7 +943,7 @@ mod tests {
                 .times(2)
                 .returning(|_, _, _| Box::pin(async { Ok(None) }));
             scraper_candidates.expect_retire_as_duplicate().never();
-            expect_conflict(&mut scraper_candidates, &captured);
+            expect_conflict(&mut scraper_candidates, &captured, "#2798");
             let ctx = scrape_candidate_context(scraper_candidates, scraper_service);
 
             let first_outcome =
