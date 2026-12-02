@@ -319,6 +319,9 @@ mod tests {
         let url = Url::parse(url).unwrap();
         ScrapeRequest {
             listing_source_id: listing_source_core::ListingSourceId::new(),
+            crawl_host: crate::network::policy::canonical_crawl_host(
+                url.host_str().unwrap_or_default(),
+            ),
             source_record_key: url.to_string(),
             last_source_listing_id: None,
             url,

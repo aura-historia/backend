@@ -152,6 +152,10 @@ async fn main() {
                 .scrape(ScrapeRequest {
                     listing_source_id,
                     url: url.clone(),
+                    // A demo target is scraped on its own host.
+                    crawl_host: crawler::network::policy::canonical_crawl_host(
+                        url.host_str().unwrap_or_default(),
+                    ),
                     source_record_key: url.to_string(),
                     last_source_listing_id: None,
                     product_url_pattern: None,
