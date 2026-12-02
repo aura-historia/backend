@@ -5,7 +5,8 @@ use crate::CrawlerReviewId;
 use crate::logging::{SourceLogContext, error_in_source, warn_in_source};
 use crate::metrics::{CrawlerMetric, MetricRecord};
 use crate::network::policy::{
-    DomainFailureKind, NetworkErrorKind, UrlRetry, domain_cooldown, url_retry_after_fetch_failure,
+    DomainFailureKind, NetworkErrorKind, UrlRetry, domain_cooldown, url_on_crawl_host,
+    url_retry_after_fetch_failure,
 };
 use crate::network::politeness::politeness_group;
 use crate::scraper::candidate_service::{
@@ -1481,7 +1482,9 @@ struct HttpFailure {
     kind: NetworkErrorKind,
     status_code: Option<u16>,
     retry_after: Option<Duration>,
-    /// Where the URL redirected, on another host than its own, when that refused the fetch.
+    /// Where the URL redirected, on another host than its own and than its ListingSource's crawl
+    /// host, when that refused the fetch. A redirect onto the crawl host leads to the shop's own
+    /// pages, so it shows no move away from it.
     redirect_off_host: Option<url::Url>,
     expected_last_captured_raw_input_sha256: Option<Vec<u8>>,
     fetch_stats: Option<DomainFetchStats>,
@@ -1512,7 +1515,11 @@ fn http_failure(
         _ => return None,
     };
     let redirect_off_host = match error {
-        ScraperError::RedirectOffHost { target, .. } => Some(target.as_ref().clone()),
+        ScraperError::RedirectOffHost { target, .. }
+            if !url_on_crawl_host(target, &candidate.crawl_host) =>
+        {
+            Some(target.as_ref().clone())
+        }
         _ => None,
     };
     let context = context.unwrap_or(FetchFailureContext {
@@ -6016,6 +6023,37 @@ mod tests {
         assert_eq!(outcome.deferred_urls, 0);
     }
 
+    /// A URL left on a former host whose redirect onto the ListingSource's crawl host settled no
+    /// move leads to the shop's own pages, so it shows the scrape circuit no move away from them.
+    #[test]
+    fn should_give_the_scrape_circuit_no_off_host_target_for_a_redirect_onto_the_crawl_host() {
+        let url = url::Url::parse("https://old-home.example/products/1").unwrap();
+        let candidate = ScraperCandidate {
+            crawl_host: "new-home.example".to_owned(),
+            ..scraper_candidate("ListingSource", url.clone())
+        };
+        let failure_to = |target: &str| {
+            http_failure(
+                &candidate,
+                &ScraperError::RedirectOffHost {
+                    url: url.clone(),
+                    target: Box::new(url::Url::parse(target).unwrap()),
+                    details: "redirect".to_owned(),
+                },
+                None,
+            )
+            .expect("an off-host redirect is an HTTP failure")
+        };
+
+        let onto_crawl_host = failure_to("https://www.new-home.example/products/1");
+        let elsewhere = failure_to("https://marketplace.example/products/1");
+
+        assert_eq!(onto_crawl_host.kind, NetworkErrorKind::UnsafeTarget);
+        assert_eq!(onto_crawl_host.redirect_off_host, None);
+        assert!(onto_crawl_host.answer(None).is_none());
+        assert!(elsewhere.answer(None).is_some());
+    }
+
     /// A shop that moved to another domain redirects every page there: distinct URLs
     /// redirecting to the same other host in a row open the scrape circuit and skip the rest of
     /// the batch, instead of each URL failing on its own.
@@ -6063,6 +6101,7 @@ mod tests {
                     scrape_outcome(Err(ScraperError::RedirectOffHost {
                         url,
                         target: Box::new(target),
+                        details: "redirect target host does not match configured host".to_owned(),
                     }))
                 })
             });
