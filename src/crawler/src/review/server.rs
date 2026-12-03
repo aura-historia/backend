@@ -5315,7 +5315,7 @@ Origin: http://127.0.0.1:7878/x
                     { "check": "PATTERN_MATCHES_EVERY_SAMPLE_URL", "sample_total": 3 },
                     {
                         "check": "PATTERN_TAKES_PROBE_PATHS",
-                        "paths": ["/aura-historia-probe/aura-historia-probe"],
+                        "paths": ["/aurahistoriaprobe/aurahistoriaprobe", "/aura-historia-probe/aurahistoriaprobe"],
                     },
                 ])
             );

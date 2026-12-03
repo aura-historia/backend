@@ -201,7 +201,7 @@ mod tests {
             &sample(),
             vec![
                 FailedApprovalCheck::PatternTakesProbePaths {
-                    paths: vec!["/aura-historia-probe/aura-historia-probe"],
+                    paths: vec!["/aurahistoriaprobe/aurahistoriaprobe"],
                 },
                 FailedApprovalCheck::SampleRedirectsNotFetched { probe_urls: 2 },
             ],
@@ -210,7 +210,7 @@ mod tests {
         assert_eq!(
             checks.failed_checks,
             vec![FailedApprovalCheck::PatternTakesProbePaths {
-                paths: vec!["/aura-historia-probe/aura-historia-probe"],
+                paths: vec!["/aurahistoriaprobe/aurahistoriaprobe"],
             }]
         );
         assert_eq!(

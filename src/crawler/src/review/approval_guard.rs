@@ -368,7 +368,7 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::PatternTakesProbePaths { paths } => write!(
                 formatter,
-                "the pattern takes made-up paths no product URL has ({}): it describes the shop's URLs in general, not its product URLs; anchor it on what only the product URLs share, such as a path prefix, an id or a file extension",
+                "the pattern takes made-up paths no product URL has ({}): it describes the shop's URLs in general, not its product URLs; anchor it on what only the product URLs share, such as a path prefix, an id, a file extension or a slug of several words joined by a separator",
                 paths.join(", ")
             ),
             Self::SampleUrlsRedirectToNonProductPages { fetched, redirects } => write!(
@@ -773,14 +773,25 @@ fn sample_share_check(
     }
 }
 
-/// Paths on a shop's crawl host that no product URL has: its root and made-up words without a
-/// digit, in one and two segments and with a query. A decision that takes one constrains no more
-/// than a URL's shape, such as `^/.+$`, or `.*` with the root excluded, which the sample checks
-/// let through as soon as the sample holds one URL the decision leaves out.
-const PROBE_PATHS: [&str; 4] = [
+/// Paths on a shop's crawl host that no product URL has: its root, and made-up words without a
+/// digit at each depth up to three segments and with a query. A decision that takes one
+/// constrains no more than a URL's shape, such as `^/.+$`, `^/[^/?#]+/[^/?#]+$` or `.*` with the
+/// root excluded, which the sample checks let through as soon as the sample holds one URL the
+/// decision leaves out.
+///
+/// The made-up word in a path's last segment of two or more is a single word without a
+/// separator, while one-segment words come both plain and hyphenated, as a shop's own pages are
+/// named (`/agb`, `/about-us`). A decision that generalises a category segment but requires the
+/// slug after it to hold a separator or a digit, as a product's slug of several words does,
+/// therefore takes none: it tells products from the shop's single-word routes (`/cart`,
+/// `/account/login`) and takes a category added later.
+const PROBE_PATHS: [&str; 7] = [
     "/",
+    "/aurahistoriaprobe",
     "/aura-historia-probe",
-    "/aura-historia-probe/aura-historia-probe",
+    "/aurahistoriaprobe/aurahistoriaprobe",
+    "/aura-historia-probe/aurahistoriaprobe",
+    "/aurahistoriaprobe/aurahistoriaprobe/aurahistoriaprobe",
     "/aura-historia-probe?aura-historia=probe",
 ];
 
@@ -2496,7 +2507,7 @@ mod tests {
         assert_eq!(
             probes(path_and_query("/[^/?#]+/?", None)),
             vec![FailedApprovalCheck::PatternTakesProbePaths {
-                paths: vec![PROBE_PATHS[1]],
+                paths: vec!["/aurahistoriaprobe", "/aura-historia-probe"],
             }]
         );
         assert_eq!(
@@ -2517,6 +2528,58 @@ mod tests {
                 "{anchored}"
             );
         }
+    }
+
+    /// A decision that constrains no more than a URL's depth takes a made-up path of that depth,
+    /// whatever separator or exclusion it adds where no product's slug needs one (modernera.ch's
+    /// reviewer asked for the first, #3221), and a three-segment shape is no exception.
+    #[test]
+    fn should_refuse_a_pattern_of_any_depth_when_it_constrains_only_the_shape() {
+        for (value, exclude) in [
+            (r"/[^/?#]+/[^/?#]+(?:/[^/?#]+)*", None),
+            (r"/[^/?#]+/[^/?#]+/?", Some(r"^/(?:cart|account|search)/")),
+            (r"/[^/?#]+/[^/?#]+/[^/?#]+/?", None),
+            (r"/[^/?#]*-[^/?#]*/[^/?#]+", None),
+            (r"/[^/?#]*-[^/?#]*/?", None),
+        ] {
+            let decision = UrlPatternDecision::Pattern {
+                value: value.to_owned(),
+                exclude: exclude.map(str::to_owned),
+                matching: UrlPatternMatching::PathAndQueryFullMatch,
+            };
+            assert!(
+                sample_checks(decision, &SAMPLE)
+                    .iter()
+                    .any(|check| matches!(
+                        check,
+                        FailedApprovalCheck::PatternTakesProbePaths { .. }
+                    )),
+                "{value}"
+            );
+        }
+    }
+
+    /// A shop whose product URLs are `/<category>/<slug>` with digit-free categories, such as
+    /// modernera.ch and zeitflair.de (#3221), shows its products by a slug of several words: a
+    /// decision that takes any category but requires such a slug takes no made-up path, so it
+    /// takes a category the shop adds later without listing today's.
+    #[test]
+    fn should_pass_a_pattern_that_generalises_the_category_when_the_slug_needs_a_separator() {
+        const ZEITFLAIR: [&str; 6] = [
+            "https://antique-shop.example/",
+            "https://antique-shop.example/impressum/",
+            "https://antique-shop.example/en/cookie-directive-eu/",
+            "https://antique-shop.example/category/alle-objekte/",
+            "https://antique-shop.example/stuehle-sessel/bauhaus-stahlrohr-hocker/",
+            "https://antique-shop.example/en/nachttische/two-bauhaus-bedside-tables-from-kovona/",
+        ];
+        let decision = UrlPatternDecision::Pattern {
+            value: r"(?:/en)?/[^/?#]+/[^/?#]*-[^/?#]*/".to_owned(),
+            exclude: Some(r"^/(?:en/)?category/|^/en/[^/?#]+/$".to_owned()),
+            matching: UrlPatternMatching::PathAndQueryFullMatch,
+        };
+
+        assert_eq!(sample_checks(decision, &ZEITFLAIR), Vec::new());
     }
 
     /// Nothing in a review shows that a shop has no product URLs, so an agent never approves
