@@ -844,7 +844,7 @@ mod tests {
                 "candidate_version": 3, "configuration_sha256": "x",
                 "fetched_at": "2026-12-03T12:00:00Z",
                 "url_hash_review_pages": [
-                    { "url": "https://shop.example/sessel", "captured_identity": "9f2c" },
+                    { "url": "https://shop.example/sessel", "captured_identity": "9f2c", "read_identity": "11067" },
                     { "url": "https://shop.example/lampe", "captured_identity": "4b1a" },
                 ],
             },

@@ -6052,7 +6052,7 @@ async fn url_hash(pool: &sqlx::PgPool, text: &str) -> String {
 /// A URL captured under the hash of its URL, because its page showed no identity then, carries
 /// the identity its page shows now, so a later spelling of the product is its duplicate, and it
 /// keeps its hash; a URL captured under another URL's hash carries nothing. An identity conflict
-/// that such a URL stands behind holds until it no longer shows the identity.
+/// that such a URL stands behind holds until it no longer shows the identity or is parked itself.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn scraper_should_take_a_url_captured_under_its_url_hash_for_the_carrier_of_its_page_identity()
  {
@@ -6135,6 +6135,28 @@ async fn scraper_should_take_a_url_captured_under_its_url_hash_for_the_carrier_o
             .any(|candidate| candidate.url == spelling)
     };
     assert!(!due().await, "the URL-hash carrier holds the identity");
+    let set_conflict = |error_kind: Option<&'static str>| {
+        let pool = pool.clone();
+        let hashed = hashed.clone();
+        async move {
+            sqlx::query("UPDATE listing_source_urls SET last_error_kind = $1 WHERE url = $2")
+                .bind(error_kind)
+                .bind(hashed.as_str())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    set_conflict(Some("SourceListingIdConflict")).await;
+    assert!(
+        due().await,
+        "a parked URL-hash carrier writes no listing under the identity, so it holds nothing"
+    );
+    set_conflict(None).await;
+    assert!(
+        !due().await,
+        "the URL-hash carrier holds the identity again"
+    );
     sqlx::query(
         "UPDATE listing_source_urls SET last_extracted_source_listing_id = '11068' WHERE url = $1",
     )

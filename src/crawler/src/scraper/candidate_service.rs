@@ -1169,9 +1169,10 @@ macro_rules! holds_new_listing_for_schema_audit {
 /// captured identity again; or no other live product URL holds the identity the conflicted page
 /// showed any more: none carries it ([`IdentityCarrier`]) and none captured under it is parked in
 /// a conflict of its own, as when the carrier was retired or captured a removal. A parked carrier
-/// still holds its identity: its conflict may end and its page show its product again, and
-/// releasing the URL meanwhile would let a different product that reuses the code write the
-/// carrier's listing.
+/// captured under the identity still holds it: its conflict may end and its page show its product
+/// again, and releasing the URL meanwhile would let a different product that reuses the code write
+/// the carrier's listing. A parked URL captured under its URL hash holds nothing: it writes no
+/// listing under the identity, whatever its page shows.
 macro_rules! identity_conflict_released {
     () => {
         concat!(
@@ -1196,7 +1197,11 @@ macro_rules! identity_conflict_released {
                                         AND carrier.last_error_kind = 'SourceListingIdConflict')
                                        OR ("#,
             carrier_shows_identity!("su.identity_conflict_carried_identity"),
-            r#"))
+            r#"
+                                           AND (carrier.last_source_listing_id
+                                                    = su.identity_conflict_carried_identity
+                                                OR carrier.last_error_kind
+                                                    IS DISTINCT FROM 'SourceListingIdConflict')))
                             ))))"#
         )
     };

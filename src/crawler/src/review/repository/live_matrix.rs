@@ -150,6 +150,7 @@ impl CrawlerReviewRepository {
             captured_identity_sample: Some(captured_identity_sample),
             url_hash_review_pages: url_hash_pages,
         });
+        matrix.record_url_hash_reads();
         Ok(EvaluatedSchemaMatrix {
             matrix,
             candidate_hash: review.candidate_hash,
@@ -396,6 +397,7 @@ impl CrawlerReviewRepository {
                 captured.url_hash_pages.push(UrlHashReviewPage {
                     url: page_url.to_owned(),
                     captured_identity: captured_identity.clone(),
+                    read_identity: None,
                 });
             } else {
                 captured

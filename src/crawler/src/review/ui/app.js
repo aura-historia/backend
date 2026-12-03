@@ -5858,17 +5858,12 @@ function urlHashListings(matrix) {
 }
 
 // The review pages captured under their URL hash, each with the one identity the schemas that
-// apply to it read from it; a page they read none or several from is left out.
+// apply to it read from it, as the matrix recorded it; a page they read none or several from is
+// left out.
 function urlHashReviewPages(matrix) {
-    const pages = matrix?.live_evaluation?.url_hash_review_pages || [];
-    return pages.map(page => {
-        const identities = [...new Set((matrix.candidates || [])
-            .flatMap(candidate => candidate.pages || [])
-            .filter(evaluation => evaluation.url === page.url && evaluation.apply_ok)
-            .map(evaluation => (evaluation.extracted?.source_listing_id || '').trim())
-            .filter(Boolean))];
-        return { url: page.url, identities };
-    }).filter(page => page.identities.length === 1);
+    return (matrix?.live_evaluation?.url_hash_review_pages || [])
+        .filter(page => page.read_identity)
+        .map(page => ({ url: page.url, identities: [page.read_identity] }));
 }
 
 // What approving the candidate means for listings captured under their URL hash, naming up to
