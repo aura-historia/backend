@@ -384,6 +384,12 @@ pub struct NoSoldPageRecorded {
     pub recorded_urls: usize,
 }
 
+/// The withdrawal of the author's record that it found no sold or unavailable page.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct NoSoldPageWithdrawn {
+    pub review_id: String,
+}
+
 /// The label the author gave the review's ListingSource, which switched its crawling off.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SourceLabelled {
@@ -530,6 +536,14 @@ pub struct PageMarkedNotProduct {
     pub url: String,
     /// The reason the console stored.
     pub reason: String,
+}
+
+/// A review page whose no-product mark was cleared, so the candidate must resolve it again.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PageNotProductCleared {
+    pub review_id: String,
+    pub review_page_id: String,
+    pub url: String,
 }
 
 /// A verdict the console took.

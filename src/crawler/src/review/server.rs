@@ -784,6 +784,31 @@ impl ReviewServer {
 
         if request.method == "POST"
             && request.path.starts_with("/api/reviews/")
+            && request.path.ends_with("/no-sold-page/withdraw")
+        {
+            let Some(review_id) =
+                parse_review_id_with_suffix(request.path, "/no-sold-page/withdraw")
+            else {
+                return HttpResponse::json(400, &json!({ "error": "invalid review id" }));
+            };
+            let payload: NoSoldPageWithdrawalPayload = match serde_json::from_str(request.body) {
+                Ok(value) => value,
+                Err(err) => {
+                    return HttpResponse::json(400, &json!({ "error": err.to_string() }));
+                }
+            };
+            return match self
+                .repository
+                .withdraw_no_sold_page(review_id, actor, &payload.notes)
+                .await
+            {
+                Ok(()) => HttpResponse::json(200, &json!({ "ok": true })),
+                Err(err) => review_error(err),
+            };
+        }
+
+        if request.method == "POST"
+            && request.path.starts_with("/api/reviews/")
             && request.path.ends_with("/candidate")
         {
             let Some(review_id) = parse_review_id_with_suffix(request.path, "/candidate") else {
@@ -1186,6 +1211,14 @@ struct NoSoldPagePayload {
     notes: String,
 }
 
+/// `POST /api/reviews/{id}/no-sold-page/withdraw`: why the review's no-sold-page record no longer
+/// holds.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoSoldPageWithdrawalPayload {
+    notes: String,
+}
+
 /// `POST /api/reviews/{id}/pages/{review_page_id}/not-product`: what the page shows instead of a
 /// product.
 #[derive(Deserialize)]
@@ -1317,7 +1350,9 @@ fn candidate_edited(candidate_version: i64) -> HttpResponse {
 /// current `candidate_version`, one for an approval of incomplete coverage, unacknowledged or
 /// acknowledged at other counts, carries the review's current `coverage`, one for an agent
 /// approval the approval guard refuses lists its `failed_checks`, one for an agent's no-sold-page
-/// record naming pages no agent inspected carries `reason` `PAGES_NOT_INSPECTED`, and one for an
+/// record naming pages no agent inspected carries `reason` `PAGES_NOT_INSPECTED`, one for a
+/// withdrawal of a no-sold-page record the review does not hold `NO_SOLD_PAGE_RECORD_MISSING`, and
+/// one for an
 /// agent request on a review that waits for a human carries `reason` `HUMAN_REQUIRED`, the agents'
 /// `agent_rounds` and the cap as `limit`.
 fn review_error(error: ReviewRepositoryError) -> HttpResponse {
@@ -1349,6 +1384,7 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
         | ReviewRepositoryError::NoRejectionToRevoke(_)
         | ReviewRepositoryError::NoSoldPageUrlCount
         | ReviewRepositoryError::InvalidNoSoldPageNote
+        | ReviewRepositoryError::InvalidNoSoldPageWithdrawalNote
         | ReviewRepositoryError::AgentSourceLabelNeedsNote
         | ReviewRepositoryError::SourceLabelDoesNotFitReview { .. }
         | ReviewRepositoryError::InvalidSourceLabel(_)
@@ -1430,12 +1466,16 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
         | ReviewRepositoryError::NoLiveProductSchemas(_)
         | ReviewRepositoryError::ApprovedRemovedPageTemplatesChanged(_)
         | ReviewRepositoryError::DuplicateReviewPage(_)
+        | ReviewRepositoryError::DuplicateMarkedReviewPage { .. }
         | ReviewRepositoryError::ReviewPageNotMarkedNotProduct(_)
         | ReviewRepositoryError::ApprovalAlreadyRestored(_)
         | ReviewRepositoryError::RejectionAlreadyRevoked(_)
         | ReviewRepositoryError::LiveConfigurationChangedSinceApproval(_)
         | ReviewRepositoryError::UrlPatternReviewSourceNotCrawled(_) => {
             HttpResponse::json(409, &json!({ "error": error.to_string() }))
+        }
+        ReviewRepositoryError::NoSoldPageRecordToWithdraw(_) => {
+            conflict(&error, "NO_SOLD_PAGE_RECORD_MISSING")
         }
         ReviewRepositoryError::NoSoldPageUrlsNotInspected(_) => HttpResponse::json(
             409,

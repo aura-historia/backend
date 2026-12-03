@@ -1072,6 +1072,108 @@ async fn should_count_a_no_sold_page_record_only_until_a_human_acts_on_the_revie
     );
 }
 
+/// The author withdraws a no-sold-page record that no longer holds: the record stays in the trail
+/// and no longer counts, so the agents' approval needs a review page that shows a sold page or a
+/// new record. The reviewer agent may not withdraw it, and a review without a standing record
+/// takes no withdrawal.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_stop_counting_a_no_sold_page_record_once_the_author_withdraws_it() {
+    let pool = get_postgres_client().await;
+    let repository = guarded(&pool, 20);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id = pending_review(
+        &repository,
+        &listing_source_id,
+        "manual_schema_required",
+        &[schema("h1")],
+        vec![page("chair")],
+    )
+    .await;
+    store_live_matrix(&repository, review_id, OffsetDateTime::now_utc()).await;
+    let withdraw = |actor: ReviewActor, notes: &'static str| {
+        repository.withdraw_no_sold_page(review_id, actor, notes)
+    };
+
+    let nothing_recorded = withdraw(ReviewActor::AgentAuthor, "a sold page exists").await;
+    record_no_sold_page(&repository, review_id).await;
+    let reviewer = withdraw(ReviewActor::AgentReviewer, "a sold page exists").await;
+    let blank = withdraw(ReviewActor::AgentAuthor, "  ").await;
+    withdraw(
+        ReviewActor::AgentAuthor,
+        "the reviewer found /products/sold-chair marked sold",
+    )
+    .await
+    .unwrap();
+    let withdrawn_twice = withdraw(ReviewActor::AgentAuthor, "a sold page exists").await;
+    let refused_approval = repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(1))
+        .await;
+    record_no_sold_page(&repository, review_id).await;
+    repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(1))
+        .await
+        .unwrap();
+
+    assert!(
+        matches!(
+            nothing_recorded,
+            Err(ReviewRepositoryError::NoSoldPageRecordToWithdraw(_))
+        ),
+        "{nothing_recorded:?}"
+    );
+    assert!(
+        matches!(
+            reviewer,
+            Err(ReviewRepositoryError::ReviewerMayNotChangeCandidates)
+        ),
+        "{reviewer:?}"
+    );
+    assert!(
+        matches!(
+            blank,
+            Err(ReviewRepositoryError::InvalidNoSoldPageWithdrawalNote)
+        ),
+        "{blank:?}"
+    );
+    assert!(
+        matches!(
+            withdrawn_twice,
+            Err(ReviewRepositoryError::NoSoldPageRecordToWithdraw(_))
+        ),
+        "{withdrawn_twice:?}"
+    );
+    assert_eq!(
+        failed_checks(refused_approval),
+        vec![FailedApprovalCheck::NoSoldPageTested {
+            states_seen: Vec::new(),
+        }]
+    );
+    assert_eq!(
+        trail(&repository, review_id)
+            .await
+            .into_iter()
+            .filter(|(_, action)| matches!(
+                action,
+                ReviewEventAction::NoSoldPageRecorded | ReviewEventAction::NoSoldPageWithdrawn
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (
+                ReviewActor::AgentAuthor,
+                ReviewEventAction::NoSoldPageRecorded
+            ),
+            (
+                ReviewActor::AgentAuthor,
+                ReviewEventAction::NoSoldPageWithdrawn
+            ),
+            (
+                ReviewActor::AgentAuthor,
+                ReviewEventAction::NoSoldPageRecorded
+            ),
+        ]
+    );
+}
+
 /// A legacy single-schema append review makes exactly its candidate live, so its live matrix
 /// evaluates that candidate and a live list changed since the evaluation does not outdate it.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]

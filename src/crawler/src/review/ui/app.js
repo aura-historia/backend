@@ -3494,6 +3494,7 @@ const REVIEW_EVENT_LABELS = {
     PAGE_MARKED_NOT_PRODUCT: 'Page marked as no product',
     PAGE_NOT_PRODUCT_CLEARED: 'No-product mark cleared',
     NO_SOLD_PAGE_RECORDED: 'No sold page found',
+    NO_SOLD_PAGE_WITHDRAWN: 'No-sold-page record withdrawn',
     REPAIR_REQUESTED: 'Repair requested',
     HANDED_TO_HUMAN: 'Handed to a human',
     FINAL_ROUND_STARTED: 'Final round started',

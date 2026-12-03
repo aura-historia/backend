@@ -221,6 +221,14 @@ pub enum ReviewRepositoryError {
         "a record that no sold or unavailable page was found needs notes of at most {MAX_NO_SOLD_PAGE_NOTE_CHARS} characters saying how the pages were searched"
     )]
     InvalidNoSoldPageNote,
+    #[error(
+        "a withdrawal of a record that no sold or unavailable page was found needs notes of 1 to {MAX_NO_SOLD_PAGE_NOTE_CHARS} characters saying why the record no longer holds"
+    )]
+    InvalidNoSoldPageWithdrawalNote,
+    #[error(
+        "review {0} holds no standing record that no sold or unavailable page was found: none was recorded since a human last acted on it, or it was withdrawn"
+    )]
+    NoSoldPageRecordToWithdraw(CrawlerReviewId),
     #[error("review {0} has unsupported artifact type {1}")]
     UnsupportedArtifact(CrawlerReviewId, String),
     #[error("invalid schema field `{0}`")]
@@ -309,6 +317,13 @@ pub enum ReviewRepositoryError {
     ReviewPageUrlNotAllowed(String),
     #[error("URL `{0}` is already a page of this review")]
     DuplicateReviewPage(String),
+    #[error(
+        "URL `{url}` is already review page {review_page_id} of this review, marked as no product page: clear the mark of that page instead of adding it again"
+    )]
+    DuplicateMarkedReviewPage {
+        url: String,
+        review_page_id: CrawlerReviewPageId,
+    },
     #[error(
         "a candidate evaluation fetches at most {MAX_EVALUATED_URLS} URLs next to the review's pages"
     )]
@@ -2033,27 +2048,45 @@ async fn lock_reviewer_page_target(
     )
     .await?;
 
-    let pages = sqlx::query_as::<_, (String, String)>(
-        "SELECT url, role FROM crawler_review_pages WHERE review_id = $1",
+    let pages = sqlx::query_as::<_, (uuid::Uuid, String, String, bool)>(
+        "SELECT review_page_id, url, role, not_product_reason IS NOT NULL \
+         FROM crawler_review_pages WHERE review_id = $1",
     )
     .bind(review_id.as_uuid())
     .fetch_all(&mut **transaction)
     .await?;
     let identity = ReviewPageIdentity::of(url);
-    if pages
-        .iter()
-        .any(|(page_url, _)| ReviewPageIdentity::of_stored(page_url).as_ref() == Some(&identity))
-    {
-        return Err(ReviewRepositoryError::DuplicateReviewPage(url.to_string()));
+    if let Some((page_id, _, _, marked)) = pages.iter().find(|(_, page_url, _, _)| {
+        ReviewPageIdentity::of_stored(page_url).as_ref() == Some(&identity)
+    }) {
+        return Err(duplicate_page_error(url, *page_id, *marked)?);
     }
     let reviewer_pages = pages
         .iter()
-        .filter(|(_, role)| role == PAGE_ROLE_REVIEWER_ADDED)
+        .filter(|(_, _, role, _)| role == PAGE_ROLE_REVIEWER_ADDED)
         .count();
     if reviewer_pages >= MAX_REVIEWER_ADDED_PAGES {
         return Err(ReviewRepositoryError::ReviewPageLimitReached(review_id));
     }
     Ok(product_url_pattern)
+}
+
+/// The refusal of `url`, already the review page `page_id`: a page marked as no product page is
+/// named, so whoever adds it again clears its mark instead.
+fn duplicate_page_error(
+    url: &Url,
+    page_id: uuid::Uuid,
+    marked: bool,
+) -> Result<ReviewRepositoryError, sqlx::Error> {
+    if !marked {
+        return Ok(ReviewRepositoryError::DuplicateReviewPage(url.to_string()));
+    }
+    let review_page_id = CrawlerReviewPageId::try_from(page_id)
+        .map_err(|source| persisted_object_id_error("CrawlerReviewPageId", page_id, source))?;
+    Ok(ReviewRepositoryError::DuplicateMarkedReviewPage {
+        url: url.to_string(),
+        review_page_id,
+    })
 }
 
 /// The approved product URL pattern of the ListingSource, `None` without one or when it does not

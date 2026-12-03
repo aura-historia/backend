@@ -8,8 +8,9 @@ use super::{
 use crate::review::model::{CrawlerReviewPage, SourceLabel};
 use crate::review_mcp::errors::ToolError;
 use crate::review_mcp::views::{
-    CandidateChanged, MatrixAnswer, MatrixView, NoSoldPageRecorded, NoUrlPatternExclusionRecorded,
-    PageAdded, PageMarkedNotProduct, PageRemoved, SourceLabelled, UrlPatternExclusionProposed,
+    CandidateChanged, MatrixAnswer, MatrixView, NoSoldPageRecorded, NoSoldPageWithdrawn,
+    NoUrlPatternExclusionRecorded, PageAdded, PageMarkedNotProduct, PageNotProductCleared,
+    PageRemoved, SourceLabelled, UrlPatternExclusionProposed,
 };
 use crate::review_mcp::wire;
 use crate::scraper::css_selector::product_schema::ProductCssSelectorSchema;
@@ -28,15 +29,19 @@ const UPDATE_CANDIDATE: &str = "Stage a whole candidate on a pending review, rep
 
 const UPDATE_SCHEMA_FIELD: &str = "Change one rule of one schema of a pending product-schema review's candidate; a rule takes the shape update_candidate documents. schema_index is the schema's position in the candidate's schemas; field is a core field (source_listing_id, title, description, price, price_estimate_min, price_estimate_max, state, images) or `raw_attributes.<key>` with a key of the raw attribute registry; rule is the whole new rule, or null to delete an optional rule (title, state and images cannot be deleted). expected_candidate_version is the candidate_version you read; a stale one is refused with CONFLICT and the current candidate_version. Answers the new candidate_version. The change drops the stored matrix: refresh_matrix afterwards.";
 
-const ADD_REVIEW_PAGE: &str = "Add a page of the review's ListingSource to a pending product-schema review, so every later matrix evaluates the candidate on it too: use it for sold, price-on-application or photo-less product pages the candidate must cover. url must be an http(s) URL on the crawl host of the review's ListingSource (otherwise URL_OUTSIDE_REVIEW_SOURCE, before anything is fetched). The console fetches the page now; a redirect to a page that is no product page, a page already on the review, and more than four added pages are refused with INVALID_REQUEST or CONFLICT. A page the shop answers with a bot challenge is not added: the call fails with CONSOLE_FAILED, status 502 and reason BOT_CHALLENGE; retry later. Answers the new review_page_id. Drops the stored matrix: refresh_matrix afterwards.";
+const ADD_REVIEW_PAGE: &str = "Add a page of the review's ListingSource to a pending product-schema review, so every later matrix evaluates the candidate on it too: use it for sold, price-on-application or photo-less product pages the candidate must cover. url must be an http(s) URL on the crawl host of the review's ListingSource (otherwise URL_OUTSIDE_REVIEW_SOURCE, before anything is fetched). The console fetches the page now; a redirect to a page that is no product page, a page already on the review, and more than four added pages are refused with INVALID_REQUEST or CONFLICT; a page already on the review that is marked as no product page is refused with CONFLICT naming its review_page_id: when it is a product page after all, clear its mark with clear_page_not_product instead. A page the shop answers with a bot challenge is not added: the call fails with CONSOLE_FAILED, status 502 and reason BOT_CHALLENGE; retry later. Answers the new review_page_id. Drops the stored matrix: refresh_matrix afterwards.";
 
 const REMOVE_REVIEW_PAGE: &str = "Remove a page that was added to the review, or that waits on it, from a pending product-schema review, for example once the shop deleted the page and every matrix refresh fails on it. Seed and triggering pages cannot be removed (INVALID_REQUEST). review_page_id must be a page of the given review. Drops the stored matrix: refresh_matrix afterwards.";
 
-const MARK_PAGE_NOT_PRODUCT: &str = "Mark a review page of a pending product-schema review as no product page: the dealer's profile, a category or article page, a gift card, anything the URL pattern takes that is no product of the catalogue. Mark it instead of bending the schema to extract it or guessing at the page; the reviewer judges your reason and gives NEEDS_REPAIR when the page is a product after all. reason, 1 to 500 characters, says what the page shows. A marked page is left out of the matrix and of the review's coverage, so no schema has to resolve it, and once the review is approved its URL stops being scraped and stays a non-product page. review_page_id must be a page of the given review, a seed or triggering page included. Drops the stored matrix: refresh_matrix afterwards. A review with human_required true is refused with CONFLICT and reason HUMAN_REQUIRED.";
+const MARK_PAGE_NOT_PRODUCT: &str = "Mark a review page of a pending product-schema review as no product page: the dealer's profile, a category or article page, a gift card, anything the URL pattern takes that is no product of the catalogue. Mark it instead of bending the schema to extract it or guessing at the page; the reviewer judges your reason and gives NEEDS_REPAIR when the page is a product after all. reason, 1 to 500 characters, says what the page shows. A marked page is left out of the matrix and of the review's coverage, so no schema has to resolve it, and once the review is approved its URL stops being scraped and stays a non-product page. review_page_id must be a page of the given review, a seed or triggering page included. A mark that no longer holds, set earlier by you or a human, is cleared with clear_page_not_product. Drops the stored matrix: refresh_matrix afterwards. A review with human_required true is refused with CONFLICT and reason HUMAN_REQUIRED.";
+
+const CLEAR_PAGE_NOT_PRODUCT: &str = "Clear the no-product mark of a review page of a pending product-schema review when the page is a product page after all, such as a triggering page an earlier round marked whose product the candidate now extracts: the page joins the matrix and the review's coverage again, so the candidate must resolve it. review_page_id must be a page of the given review whose not_product_reason get_review shows; a page without a mark is refused with CONFLICT. The clearing is an event of the review's trail; the reviewer judges the page as any other. Drops the stored matrix: refresh_matrix afterwards. A review with human_required true is refused with CONFLICT and reason HUMAN_REQUIRED.";
 
 const DECLARE_REMOVED_PAGE: &str = "Declare a kind of review page removed instead of authoring a schema for it: for a sold or withdrawn item the shop still serves with HTTP 200, a removal notice and no product. Adds one removed-page template to the pending product-schema candidate: selector selects the element holding the notice, and exactly one of text (the notice's text) or regex (a regex the notice's text matches; one that matches any text is refused). Declare a page removed only where the page itself shows a removal notice. The matrix then lists the pages the template matches and whether a schema still extracts a product from them (PRODUCT_STILL_EXTRACTS, a template too broad for that page). expected_candidate_version is the candidate_version you read; a stale one is refused with CONFLICT. Answers the new candidate_version; refresh_matrix afterwards.";
 
-const RECORD_NO_SOLD_PAGE: &str = "Record that you looked for a sold or unavailable product page of the review's ListingSource and found none, so the console accepts a candidate tested on none. An approval needs a review page whose extracted state is sold, out of stock or unavailable (or that a removed-page template captures), or this record. Use it only after you searched: probe your state rule, and the elements where a sold label would sit, on the shop's product pages with probe_selectors, four pages per call, and open its listing pages, its sold or archive section and filters with inspect_page; when you find a sold or unavailable page, add it with add_review_page instead. urls are 8 to 50 distinct pages of the review's ListingSource you opened with inspect_page or probed with probe_selectors on this review since a human last changed or judged it (a URL off its crawl host is refused with URL_OUTSIDE_REVIEW_SOURCE; fewer or more with INVALID_REQUEST; a page not inspected so with CONFLICT and reason PAGES_NOT_INSPECTED, whose error names those pages: inspect them, or leave them out), notes say how you searched and what you saw, in a few sentences. The record changes no candidate and does not move candidate_version. A review agent's approval is judged on it as the trail shows it until a human changes or judges the review; after that, search and record again.";
+const RECORD_NO_SOLD_PAGE: &str = "Record that you looked for a sold or unavailable product page of the review's ListingSource and found none, so the console accepts a candidate tested on none. An approval needs a review page whose extracted state is sold, out of stock or unavailable (or that a removed-page template captures), or this record. Use it only after you searched: probe your state rule, and the elements where a sold label would sit, on the shop's product pages with probe_selectors, four pages per call, and open its listing pages, its sold or archive section and filters with inspect_page; when you find a sold or unavailable page, add it with add_review_page instead. urls are 8 to 50 distinct pages of the review's ListingSource you opened with inspect_page or probed with probe_selectors on this review since a human last changed or judged it (a URL off its crawl host is refused with URL_OUTSIDE_REVIEW_SOURCE; fewer or more with INVALID_REQUEST; a page not inspected so with CONFLICT and reason PAGES_NOT_INSPECTED, whose error names those pages: inspect them, or leave them out), notes say how you searched and what you saw, in a few sentences. The record changes no candidate and does not move candidate_version. A review agent's approval is judged on it as the trail shows it until a human changes or judges the review or you withdraw it with withdraw_no_sold_page; after that, search and record again. It counts only while no review page shows a sold or unavailable product: once one does, the guard passes on that page.";
+
+const WITHDRAW_NO_SOLD_PAGE: &str = "Withdraw your record that no sold or unavailable page was found when it no longer holds: you or the reviewer found a sold or unavailable page of the shop since, or the reviewer's verdict shows the record wrong. Add that page with add_review_page and test the state rule on it instead. notes, 1 to 500 characters, say why the record no longer holds. The record stays in the review's trail and no longer counts: an approval then needs a review page that shows a sold or unavailable product, or a new record_no_sold_page. A review with no standing record, none since a human last changed or judged it or one already withdrawn, is refused with CONFLICT and reason NO_SOLD_PAGE_RECORD_MISSING. Changes no candidate and does not move candidate_version. A review with human_required true is refused with CONFLICT and reason HUMAN_REQUIRED.";
 
 const PROPOSE_URL_PATTERN_EXCLUSION: &str = "Propose to narrow the live URL pattern of the review's ListingSource when the pages you marked with mark_page_not_product are non-product pages the pattern takes that share one URL shape other non-product pages of the shop have too, so each would open another review: pagination such as /page/2/, catalogue, gallery, image-attachment or blog pages, or a sub-view of a product page such as ?mode=question. exclude is a regex searched anywhere in the URL's path and ?query (in the whole URL when the pattern matches FULL_URL_SEARCH), so write it for the path and query without a leading ^, anchored on the literal segments only these pages have, such as /boutique/page/[0-9]+/?$ or [?&]mode=; no lookaround. Mark every review page it takes first. The crawler adds it to the live exclusion and opens a URL-pattern review that the reviewer decides; once approved, the URLs it takes are no longer scraped. Refused with CONFLICT and a reason when it takes a review page you did not mark (EXCLUSION_TAKES_UNMARKED_PAGES), no review page the pattern takes (EXCLUSION_TAKES_NO_REVIEW_PAGE), or a product whose listing was captured (EXCLUSION_DROPS_CAPTURED_PRODUCTS, naming them: then the shape is shared with products and you propose nothing), when the source has no matched pattern (NO_LIVE_URL_PATTERN) or a URL-pattern review of it is pending (URL_PATTERN_REVIEW_PENDING). Never propose one for a removed page, an empty page or one page whose URL shape the products share. note, 1 to 500 characters, says what the pages it takes show. It changes nothing on this review: finish the review as usual. Answers the URL-pattern review it opened and the exclusion its candidate holds.";
 const RECORD_NO_URL_PATTERN_EXCLUSION: &str = "Only on a review the crawler holds for the non-product page loop (a SYSTEM HANDED_TO_HUMAN event of reason NON_PRODUCT_PAGE_LOOP): record why no exclusion of the URL pattern separates the review's pages from the shop's products, so propose_url_pattern_exclusion cannot end the loop, for example placeholder pages or deleted products under the very URL shape real products use. notes, 1 to 500 characters, name the pages and the product URLs that share their shape. Until a human acts on the review, the console then admits the reviewer's verdict that rules the pages you marked no product pages, which it otherwise refuses with NON_PRODUCT_LOOP_UNRESOLVED. Refused with CONFLICT and reason NOT_HELD_FOR_NON_PRODUCT_LOOP on any other review. Never record it when an exclusion would fit: propose that instead.";
@@ -192,6 +197,17 @@ pub(super) struct MarkPageNotProductArguments {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ClearPageNotProductArguments {
+    /// The review's id, such as `cr_01...`, as list_pending_reviews names it.
+    #[schemars(with = "String")]
+    review_id: CrawlerReviewId,
+    /// A marked page of the review, as get_review names it.
+    #[schemars(with = "String")]
+    review_page_id: CrawlerReviewPageId,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct DeclareRemovedPageArguments {
     /// The review's id, such as `cr_01...`, as list_pending_reviews names it.
     #[schemars(with = "String")]
@@ -217,6 +233,16 @@ pub(super) struct RecordNoSoldPageArguments {
     /// The pages of the review's ListingSource you checked: 8 to 50 distinct URLs on its crawl host.
     urls: Vec<String>,
     /// How you searched and what you saw, in a few sentences.
+    notes: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct WithdrawNoSoldPageArguments {
+    /// The review's id, such as `cr_01...`, as list_pending_reviews names it.
+    #[schemars(with = "String")]
+    review_id: CrawlerReviewId,
+    /// Why the record no longer holds, naming the sold or unavailable page found since.
     notes: String,
 }
 
@@ -310,6 +336,13 @@ pub(super) fn tools() -> Result<Vec<ToolDefinition>, ToolSchemaError> {
         )?
         .only_for(Artifact::ProductSchema),
         ToolDefinition::new(
+            "clear_page_not_product",
+            CLEAR_PAGE_NOT_PRODUCT,
+            Effect::Changes,
+            clear_page_not_product,
+        )?
+        .only_for(Artifact::ProductSchema),
+        ToolDefinition::new(
             "propose_url_pattern_exclusion",
             PROPOSE_URL_PATTERN_EXCLUSION,
             Effect::Changes,
@@ -335,6 +368,13 @@ pub(super) fn tools() -> Result<Vec<ToolDefinition>, ToolSchemaError> {
             RECORD_NO_SOLD_PAGE,
             Effect::Changes,
             record_no_sold_page,
+        )?
+        .only_for(Artifact::ProductSchema),
+        ToolDefinition::new(
+            "withdraw_no_sold_page",
+            WITHDRAW_NO_SOLD_PAGE,
+            Effect::Changes,
+            withdraw_no_sold_page,
         )?
         .only_for(Artifact::ProductSchema),
         ToolDefinition::new("label_source", LABEL_SOURCE, Effect::Changes, label_source)?,
@@ -595,6 +635,26 @@ async fn mark_page_not_product(
     })
 }
 
+async fn clear_page_not_product(
+    arguments: ClearPageNotProductArguments,
+    context: Arc<ToolContext>,
+) -> Result<PageNotProductCleared, ToolError> {
+    let review_id = arguments.review_id;
+    let page_id = arguments.review_page_id;
+    let page: CrawlerReviewPage = context
+        .console
+        .delete(&format!(
+            "/api/reviews/{review_id}/pages/{page_id}/not-product"
+        ))
+        .await?
+        .decode()?;
+    Ok(PageNotProductCleared {
+        review_id: review_id.to_string(),
+        review_page_id: page.review_page_id.to_string(),
+        url: page.url,
+    })
+}
+
 async fn declare_removed_page(
     arguments: DeclareRemovedPageArguments,
     context: Arc<ToolContext>,
@@ -671,6 +731,23 @@ async fn record_no_sold_page(
     Ok(NoSoldPageRecorded {
         review_id: review_id.to_string(),
         recorded_urls: recorded.recorded_urls,
+    })
+}
+
+async fn withdraw_no_sold_page(
+    arguments: WithdrawNoSoldPageArguments,
+    context: Arc<ToolContext>,
+) -> Result<NoSoldPageWithdrawn, ToolError> {
+    let review_id = arguments.review_id;
+    context
+        .console
+        .post(
+            &review_path(review_id, "/no-sold-page/withdraw"),
+            &json!({ "notes": arguments.notes }),
+        )
+        .await?;
+    Ok(NoSoldPageWithdrawn {
+        review_id: review_id.to_string(),
     })
 }
 
