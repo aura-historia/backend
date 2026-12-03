@@ -4,9 +4,10 @@
 //! it or the shop's name after a description. The crawler anchors them, so an affix never cuts
 //! text out of the middle of a value.
 //!
-//! A kept affix (`<field>_keep_prefix`, `<field>_keep_suffix`) is the opposite: the value becomes
-//! the affix's match alone, such as the sold marker `SOLD` at the start of a heading, and a value
-//! without a match is dropped ([`KeptAffixes`]).
+//! A kept affix (`<field>_keep_prefix`, `<field>_keep_suffix`, `<field>_keep_line`) is the
+//! opposite: the value becomes the affix's match alone, such as the sold marker `SOLD` at the start
+//! of a heading or `VERKAUFT` on a line of its own inside a paragraph, and a value without a match
+//! is dropped ([`KeptAffixes`]).
 
 use regex::{Regex, RegexBuilder};
 
@@ -25,25 +26,32 @@ pub(crate) enum Side {
     Suffix,
 }
 
-/// What an affix does with its match.
+/// What an affix does with its match, and where.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Action {
-    /// Cuts the match off the value ([`Affixes`]).
-    Cut,
-    /// Keeps the match alone ([`KeptAffixes`]).
-    Keep,
+pub(crate) enum Anchor {
+    /// Cuts the match off the value's start or end ([`Affixes`]).
+    Cut(Side),
+    /// Keeps the match at the value's start or end alone ([`KeptAffixes`]).
+    Keep(Side),
+    /// Keeps the match alone when it is a whole line of the value, as a `<br>` or a block
+    /// element lays one out ([`KeptAffixes`]), so a marker the shop writes on a line of its own
+    /// inside a paragraph counts as one an element of its own holds, and prose never does.
+    KeepLine,
 }
 
-impl Side {
+impl Anchor {
     /// A cut affix is anchored at the value's very start or end. A kept one is anchored at the
-    /// value's first or last letter or digit, so punctuation around a marker, such as the `+++`
-    /// of `+++ verkauft / sold +++`, needs no pattern; its match is group 1.
-    fn anchored(self, action: Action, pattern: &str) -> String {
-        match (action, self) {
-            (Action::Cut, Self::Prefix) => format!(r"\A(?:{pattern})"),
-            (Action::Cut, Self::Suffix) => format!(r"(?:{pattern})\z"),
-            (Action::Keep, Self::Prefix) => format!(r"\A[^\p{{L}}\p{{N}}]*({pattern})"),
-            (Action::Keep, Self::Suffix) => format!(r"({pattern})[^\p{{L}}\p{{N}}]*\z"),
+    /// value's or the line's first or last letter or digit, so punctuation around a marker, such
+    /// as the `+++` of `+++ verkauft / sold +++`, needs no pattern; its match is group 1.
+    fn anchored(self, pattern: &str) -> String {
+        match self {
+            Self::Cut(Side::Prefix) => format!(r"\A(?:{pattern})"),
+            Self::Cut(Side::Suffix) => format!(r"(?:{pattern})\z"),
+            Self::Keep(Side::Prefix) => format!(r"\A[^\p{{L}}\p{{N}}]*({pattern})"),
+            Self::Keep(Side::Suffix) => format!(r"({pattern})[^\p{{L}}\p{{N}}]*\z"),
+            Self::KeepLine => {
+                format!(r"(?m)^[^\p{{L}}\p{{N}}\n]*({pattern})[^\p{{L}}\p{{N}}\n]*$")
+            }
         }
     }
 }
@@ -59,13 +67,11 @@ impl Affixes {
     /// Adds the patterns of one side. A pattern that does not compile, which validation refuses
     /// before a schema is stored, is left out.
     pub(super) fn add(&mut self, side: Side, patterns: &[String]) {
-        add(
-            &mut self.prefixes,
-            &mut self.suffixes,
-            Action::Cut,
-            side,
-            patterns,
-        );
+        let compiled = compiled(Anchor::Cut(side), patterns);
+        match side {
+            Side::Prefix => self.prefixes.extend(compiled),
+            Side::Suffix => self.suffixes.extend(compiled),
+        }
     }
 
     /// Cuts the longest matching prefix and suffix off `value` and trims the whitespace they
@@ -97,29 +103,31 @@ impl Affixes {
     }
 }
 
-/// One field's compiled kept prefixes and suffixes.
+/// One field's compiled kept prefixes, suffixes and lines.
 #[derive(Debug, Clone, Default)]
 pub(super) struct KeptAffixes {
     prefixes: Vec<Regex>,
     suffixes: Vec<Regex>,
+    lines: Vec<Regex>,
 }
 
 impl KeptAffixes {
     /// Adds the patterns of one side. A pattern that does not compile, which validation refuses
     /// before a schema is stored, is left out.
-    pub(super) fn add(&mut self, side: Side, patterns: &[String]) {
-        add(
-            &mut self.prefixes,
-            &mut self.suffixes,
-            Action::Keep,
-            side,
-            patterns,
-        );
+    pub(super) fn add(&mut self, anchor: Anchor, patterns: &[String]) {
+        let compiled = compiled(anchor, patterns);
+        match anchor {
+            Anchor::Keep(Side::Prefix) => self.prefixes.extend(compiled),
+            Anchor::Keep(Side::Suffix) => self.suffixes.extend(compiled),
+            Anchor::KeepLine => self.lines.extend(compiled),
+            Anchor::Cut(_) => {}
+        }
     }
 
-    /// The longest match of a prefix, or else of a suffix, without the whitespace around it;
-    /// `None` when neither matches. A match counts only as whole words: one that a letter or
-    /// digit continues, such as `verkauft` at the start of `verkaufte Arbeiten`, is no match.
+    /// The longest match of a prefix, or else of a suffix, or else of a line pattern on the
+    /// value's first such line, without the whitespace around it; `None` when none matches. A
+    /// match counts only as whole words: one that a letter or digit continues, such as
+    /// `verkauft` at the start of `verkaufte Arbeiten`, is no match.
     pub(super) fn keep(&self, value: &str) -> Option<String> {
         let longest = |regexes: &[Regex]| {
             regexes
@@ -130,6 +138,7 @@ impl KeptAffixes {
         };
         longest(&self.prefixes)
             .or_else(|| longest(&self.suffixes))
+            .or_else(|| longest(&self.lines))
             .map(|found| found.as_str().trim())
             .filter(|kept| kept.chars().any(char::is_alphanumeric))
             .map(str::to_owned)
@@ -142,27 +151,18 @@ fn is_whole_words(value: &str, start: usize, end: usize) -> bool {
     !adjoins(value[..start].chars().next_back()) && !adjoins(value[end..].chars().next())
 }
 
-fn add(
-    prefixes: &mut Vec<Regex>,
-    suffixes: &mut Vec<Regex>,
-    action: Action,
-    side: Side,
-    patterns: &[String],
-) {
-    let compiled = patterns
+/// The patterns anchored as `anchor` says. A pattern that does not compile, which validation
+/// refuses before a schema is stored, is left out.
+fn compiled(anchor: Anchor, patterns: &[String]) -> impl Iterator<Item = Regex> + '_ {
+    patterns
         .iter()
-        .filter_map(|pattern| compile(action, side, pattern).ok());
-    match side {
-        Side::Prefix => prefixes.extend(compiled),
-        Side::Suffix => suffixes.extend(compiled),
-    }
+        .filter_map(move |pattern| compile(anchor, pattern).ok())
 }
 
 /// The first unusable pattern of a key's list, with the reason: the pattern's start, or an
 /// empty text when the list as a whole is unusable.
 pub(super) fn invalid_patterns(
-    action: Action,
-    side: Side,
+    anchor: Anchor,
     patterns: &[String],
 ) -> Option<(String, &'static str)> {
     if patterns.len() > MAX_AFFIX_PATTERNS {
@@ -178,7 +178,7 @@ pub(super) fn invalid_patterns(
         } else if !compiles_alone(pattern) {
             Some("the pattern is no valid regex")
         } else {
-            match compile(action, side, pattern) {
+            match compile(anchor, pattern) {
                 Err(_) => Some("the pattern is no valid regex"),
                 Ok(_) if matches_empty_text(pattern) => Some("the pattern matches an empty text"),
                 Ok(_) => None,
@@ -188,8 +188,8 @@ pub(super) fn invalid_patterns(
     })
 }
 
-fn compile(action: Action, side: Side, pattern: &str) -> Result<Regex, regex::Error> {
-    RegexBuilder::new(&side.anchored(action, pattern))
+fn compile(anchor: Anchor, pattern: &str) -> Result<Regex, regex::Error> {
+    RegexBuilder::new(&anchor.anchored(pattern))
         .size_limit(AFFIX_REGEX_SIZE_LIMIT)
         .build()
 }
@@ -338,10 +338,14 @@ mod tests {
     #[case(&[r"\(\d+\)", r"\(\d+\)"], "the pattern is listed twice")]
     fn should_refuse_unusable_patterns(#[case] patterns: &[&str], #[case] reason: &str) {
         let patterns = patterns.iter().map(|&p| p.to_owned()).collect::<Vec<_>>();
-        for action in [Action::Cut, Action::Keep] {
+        for anchor in [
+            Anchor::Cut(Side::Suffix),
+            Anchor::Keep(Side::Suffix),
+            Anchor::KeepLine,
+        ] {
             assert_eq!(
                 Some(reason),
-                invalid_patterns(action, Side::Suffix, &patterns).map(|(_, reason)| reason)
+                invalid_patterns(anchor, &patterns).map(|(_, reason)| reason)
             );
         }
     }
@@ -349,22 +353,31 @@ mod tests {
     #[test]
     fn should_refuse_overlong_and_too_many_patterns() {
         let overlong = vec!["x".repeat(MAX_AFFIX_PATTERN_CHARS + 1)];
-        assert!(invalid_patterns(Action::Cut, Side::Prefix, &overlong).is_some());
+        assert!(invalid_patterns(Anchor::Cut(Side::Prefix), &overlong).is_some());
         let many = (0..=MAX_AFFIX_PATTERNS)
             .map(|index| format!("VERKAUFT{index}-"))
             .collect::<Vec<_>>();
-        assert!(invalid_patterns(Action::Keep, Side::Prefix, &many).is_some());
+        assert!(invalid_patterns(Anchor::Keep(Side::Prefix), &many).is_some());
         assert_eq!(
             None,
-            invalid_patterns(Action::Keep, Side::Prefix, &many[..MAX_AFFIX_PATTERNS])
+            invalid_patterns(Anchor::KeepLine, &many[..MAX_AFFIX_PATTERNS])
         );
     }
 
+    fn owned(patterns: &[&str]) -> Vec<String> {
+        patterns.iter().map(|&p| p.to_owned()).collect()
+    }
+
     fn kept(prefixes: &[&str], suffixes: &[&str]) -> KeptAffixes {
-        let owned = |patterns: &[&str]| patterns.iter().map(|&p| p.to_owned()).collect::<Vec<_>>();
         let mut kept = KeptAffixes::default();
-        kept.add(Side::Prefix, &owned(prefixes));
-        kept.add(Side::Suffix, &owned(suffixes));
+        kept.add(Anchor::Keep(Side::Prefix), &owned(prefixes));
+        kept.add(Anchor::Keep(Side::Suffix), &owned(suffixes));
+        kept
+    }
+
+    fn kept_lines(lines: &[&str]) -> KeptAffixes {
+        let mut kept = KeptAffixes::default();
+        kept.add(Anchor::KeepLine, &owned(lines));
         kept
     }
 
@@ -422,5 +435,32 @@ mod tests {
             kept.keep("Sold out - Chair - Reserved")
         );
         assert_eq!(Some("Reserved".to_owned()), kept.keep("Chair - Reserved"));
+    }
+
+    #[rstest]
+    // senger-bamberg.de: the sold marker on a line of its own inside the paragraph.
+    #[case(
+        "(1823 – Mailand – 1894)\n\nVERKAUFT\n\nMailand, um 1873\nCarraramarmor",
+        "VERKAUFT"
+    )]
+    #[case("VERKAUFT\nEichenholz, vollrund geschnitzt", "VERKAUFT")]
+    #[case("Eichenholz\n+++ VERKAUFT +++", "VERKAUFT")]
+    fn should_keep_the_marker_when_a_line_holds_it_alone(
+        #[case] value: &str,
+        #[case] marker: &str,
+    ) {
+        assert_eq!(
+            Some(marker.to_owned()),
+            kept_lines(&["VERKAUFT"]).keep(value)
+        );
+    }
+
+    #[rstest]
+    // A line that holds the marker in prose, or starts with it, is no line of the marker alone.
+    #[case("Mailand, um 1873\nDas Gegenstück wurde VERKAUFT.")]
+    #[case("VERKAUFT an einen Sammler in Mailand\nCarraramarmor")]
+    #[case("Mailand, um 1873\nnicht VERKAUFT")]
+    fn should_keep_nothing_when_no_line_holds_the_marker_alone(#[case] value: &str) {
+        assert_eq!(None, kept_lines(&["VERKAUFT"]).keep(value));
     }
 }

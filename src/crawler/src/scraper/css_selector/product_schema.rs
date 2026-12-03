@@ -124,7 +124,7 @@ pub struct ProductCssSelectorSchema {
     pub raw_attributes: BTreeMap<String, ExtractionRule>,
 
     #[schemars(
-        description = "Text to remove from extracted values, by key. `description`: shop boilerplate texts, each copied exactly from the page, such as a shipping, payment, invoice, returns or legal notice, that this shop repeats in the description on every listing and that says nothing about the item; list a whole sentence or paragraph, at least 8 characters, never a single word. `title_prefix`, `title_suffix`, `description_prefix`, `description_suffix`: regexes the crawler anchors at the start or the end of the title, or of each description value, for text the shop adds to the only element that holds the name or description, such as an item or stock number (`\\(\\d+\\)`), a sold prefix (`VERKAUFT-`) or the shop's name (`\\|\\s*Shop`); the crawler adds the anchors and trims the whitespace they leave, a value the patterns would empty stays as extracted, at most 10 patterns per key and 200 characters per pattern. `state_keep_prefix`, `state_keep_suffix`: the opposite, regexes of a sold marker that the state element starts or ends with, such as `SOLD` in a heading `SOLD – Chair` or `Nicht mehr verfügbar` after a title; the crawler anchors each at the element's first or last letter or digit and keeps only the match, as whole words, as the state, and leaves the state out where the element holds no match. Never remove item facts, even when many listings share them, such as condition, size, material, maker, date, or whether a postcard was posted (gelaufen / nicht gelaufen). Leave a key out when the field holds no such text."
+        description = "Text to remove from extracted values, by key. `description`: shop boilerplate texts, each copied exactly from the page, such as a shipping, payment, invoice, returns or legal notice, that this shop repeats in the description on every listing and that says nothing about the item; list a whole sentence or paragraph, at least 8 characters, never a single word. `title_prefix`, `title_suffix`, `description_prefix`, `description_suffix`: regexes the crawler anchors at the start or the end of the title, or of each description value, for text the shop adds to the only element that holds the name or description, such as an item or stock number (`\\(\\d+\\)`), a sold prefix (`VERKAUFT-`) or the shop's name (`\\|\\s*Shop`); the crawler adds the anchors and trims the whitespace they leave, a value the patterns would empty stays as extracted, at most 10 patterns per key and 200 characters per pattern. `state_keep_prefix`, `state_keep_suffix`: the opposite, regexes of a sold marker that the state element starts or ends with, such as `SOLD` in a heading `SOLD – Chair` or `Nicht mehr verfügbar` after a title; the crawler anchors each at the element's first or last letter or digit and keeps only the match, as whole words, as the state, and leaves the state out where the element holds no match. `state_keep_line`: the same for a marker on a line of its own inside the element, between line breaks, such as `VERKAUFT` in a paragraph; a line that holds other words besides the marker is no match. Never remove item facts, even when many listings share them, such as condition, size, material, maker, date, or whether a postcard was posted (gelaufen / nicht gelaufen). Leave a key out when the field holds no such text."
     )]
     #[serde(skip_serializing_if = "Sanitize::is_empty", default)]
     pub sanitize: Sanitize,
@@ -1510,6 +1510,19 @@ mod tests {
         SanitizeKey::StateKeepPrefix,
         "(?i)verkauft",
         "verkauft",
+        Some(ListingAvailability::SoldOut)
+    )]
+    // senger-bamberg.de: the marker on a line of its own inside the paragraph.
+    #[case(
+        r#"<div class="col-sm-3"><h1>Alexander von Humboldt</h2> <h2 style='letter-spacing:0px;'>Filippo Biganzoli<br/></h2>
+           <p>(1823 – Mailand – 1894)<br /> <br />
+VERKAUFT<br /> <br />
+Mailand, um 1873<br />
+Carraramarmor</p></div>"#,
+        "div.col-sm-3 p",
+        SanitizeKey::StateKeepLine,
+        "VERKAUFT",
+        "VERKAUFT",
         Some(ListingAvailability::SoldOut)
     )]
     // antiquitaeten-koenig-soest.de: the page title ends with the marker, which the normalization

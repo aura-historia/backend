@@ -4,8 +4,8 @@
 //! removes them wherever they occur. Affixes are regexes anchored at a value's start or end
 //! ([`affix`]), for text the shop adds to the one element that holds the value, such as an item
 //! number after a title. Kept affixes do the opposite for the `state`: they keep only a sold
-//! marker that a heading or paragraph starts or ends with, and leave the state out where the
-//! element holds none. The schema author lists them. See
+//! marker that a heading or paragraph starts or ends with, or that a line of its own holds, and
+//! leave the state out where the element holds none. The schema author lists them. See
 //! `docs/crawler/extraction-and-review.md#sanitize`.
 //!
 //! Adding a field: add a [`SanitizedField`] variant and its [`SanitizeKey`]s, and pass the field's
@@ -15,7 +15,7 @@
 mod affix;
 
 use crate::scraper::css_selector::rule::ExtractionError;
-use affix::{Action, Affixes, KeptAffixes, Side};
+use affix::{Affixes, Anchor, KeptAffixes, Side};
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -77,13 +77,15 @@ pub enum SanitizeKey {
     StateKeepPrefix,
     // Regexes of which the state keeps only the match at its end; no match leaves it out.
     StateKeepSuffix,
+    // Regexes of which the state keeps only a match that is a whole line; no match leaves it out.
+    StateKeepLine,
 }
 
 /// What a key's entries are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Removal {
     Texts,
-    Affix(Action, Side),
+    Affix(Anchor),
 }
 
 impl SanitizeKey {
@@ -96,6 +98,7 @@ impl SanitizeKey {
             Self::TitleSuffix => "title_suffix",
             Self::StateKeepPrefix => "state_keep_prefix",
             Self::StateKeepSuffix => "state_keep_suffix",
+            Self::StateKeepLine => "state_keep_line",
         }
     }
 
@@ -105,7 +108,9 @@ impl SanitizeKey {
                 SanitizedField::Description
             }
             Self::TitlePrefix | Self::TitleSuffix => SanitizedField::Title,
-            Self::StateKeepPrefix | Self::StateKeepSuffix => SanitizedField::State,
+            Self::StateKeepPrefix | Self::StateKeepSuffix | Self::StateKeepLine => {
+                SanitizedField::State
+            }
         }
     }
 
@@ -113,13 +118,14 @@ impl SanitizeKey {
         match self {
             Self::Description => Removal::Texts,
             Self::DescriptionPrefix | Self::TitlePrefix => {
-                Removal::Affix(Action::Cut, Side::Prefix)
+                Removal::Affix(Anchor::Cut(Side::Prefix))
             }
             Self::DescriptionSuffix | Self::TitleSuffix => {
-                Removal::Affix(Action::Cut, Side::Suffix)
+                Removal::Affix(Anchor::Cut(Side::Suffix))
             }
-            Self::StateKeepPrefix => Removal::Affix(Action::Keep, Side::Prefix),
-            Self::StateKeepSuffix => Removal::Affix(Action::Keep, Side::Suffix),
+            Self::StateKeepPrefix => Removal::Affix(Anchor::Keep(Side::Prefix)),
+            Self::StateKeepSuffix => Removal::Affix(Anchor::Keep(Side::Suffix)),
+            Self::StateKeepLine => Removal::Affix(Anchor::KeepLine),
         }
     }
 }
@@ -199,7 +205,7 @@ impl Sanitize {
             }
             match key.removal() {
                 Removal::Texts => invalid_texts(entries),
-                Removal::Affix(action, side) => affix::invalid_patterns(action, side, entries),
+                Removal::Affix(anchor) => affix::invalid_patterns(anchor, entries),
             }
             .map(|(text, reason)| invalid(text, reason))
         })
@@ -245,16 +251,16 @@ impl Sanitize {
                         matchers.texts.insert(key.field(), matcher);
                     }
                 }
-                Removal::Affix(Action::Cut, side) => matchers
+                Removal::Affix(Anchor::Cut(side)) => matchers
                     .affixes
                     .entry(key.field())
                     .or_default()
                     .add(side, entries),
-                Removal::Affix(Action::Keep, side) => matchers
+                Removal::Affix(anchor) => matchers
                     .kept
                     .entry(key.field())
                     .or_default()
-                    .add(side, entries),
+                    .add(anchor, entries),
             }
         }
         matchers
@@ -592,14 +598,21 @@ mod tests {
             "title_prefix": ["SOLD\\s*–"],
             "state_keep_prefix": ["SOLD"],
             "state_keep_suffix": ["Nicht mehr verfügbar"],
+            "state_keep_line": ["VERKAUFT"],
         });
         let sanitize = serde_json::from_value::<Sanitize>(stored.clone()).unwrap();
         assert_eq!(None, sanitize.invalid());
         assert_eq!(
-            r#"{"description":["Versand weltweit möglich."],"title_prefix":["SOLD\\s*–"],"state_keep_prefix":["SOLD"],"state_keep_suffix":["Nicht mehr verfügbar"]}"#,
+            r#"{"description":["Versand weltweit möglich."],"title_prefix":["SOLD\\s*–"],"state_keep_prefix":["SOLD"],"state_keep_suffix":["Nicht mehr verfügbar"],"state_keep_line":["VERKAUFT"]}"#,
             serde_json::to_string(&sanitize).unwrap()
         );
-        for key in ["state", "state_prefix", "state_suffix", "title_keep_prefix"] {
+        for key in [
+            "state",
+            "state_prefix",
+            "state_suffix",
+            "title_keep_prefix",
+            "state_line",
+        ] {
             assert!(
                 serde_json::from_value::<Sanitize>(serde_json::json!({key: ["SOLD"]})).is_err(),
                 "{key}"
