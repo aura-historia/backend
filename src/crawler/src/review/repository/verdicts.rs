@@ -411,13 +411,16 @@ impl CrawlerReviewRepository {
 }
 
 impl CrawlerReviewRepository {
-    /// Hands a pending review to a human at once: a review agent that cannot take the review
-    /// further, such as an author that has nothing to change on a candidate the reviewer already
-    /// judged, names the cause as `cause` and says why in `note`. The event trail keeps both, and
-    /// `crawler.review.decided` logs the cause, never the note. From then on the review
-    /// waits for a human exactly as one at the repair-round cap does, until a human changes or
-    /// judges it. It counts no needs-repair round, replaces no repair request and changes no
-    /// candidate.
+    /// Hands a pending review to a human at once: the review agent runner, with the author
+    /// agent's token, for an author that cannot take the review further, such as one that has
+    /// nothing to change on a candidate the reviewer already judged, or to end a final round whose
+    /// park the console refused; it names the cause as `cause` and says why in `note`. The reviewer
+    /// agent gives a verdict instead and has no hand-over: no tool of its own and no runner path
+    /// sends one, so the console refuses its token rather than offer a path the agents'
+    /// instructions close. The event trail keeps both, and `crawler.review.decided` logs the
+    /// cause, never the note. From then on the review waits for a human exactly as one at the
+    /// repair-round cap does, until a human changes or judges it. It counts no needs-repair round,
+    /// replaces no repair request and changes no candidate.
     pub async fn hand_to_human(
         &self,
         review_id: CrawlerReviewId,
@@ -425,8 +428,14 @@ impl CrawlerReviewRepository {
         cause: HandoverCause,
         note: Option<&str>,
     ) -> Result<(), ReviewRepositoryError> {
-        if !actor.is_agent() {
-            return Err(ReviewRepositoryError::OnlyAgentsHandOver);
+        match actor {
+            ReviewActor::AgentAuthor => {}
+            ReviewActor::AgentReviewer => {
+                return Err(ReviewRepositoryError::ReviewerMayNotHandOver);
+            }
+            ReviewActor::Human | ReviewActor::System => {
+                return Err(ReviewRepositoryError::OnlyAgentsHandOver);
+            }
         }
         let note = note
             .map(str::trim)
