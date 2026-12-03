@@ -533,8 +533,7 @@ async fn should_carry_urls_and_review_pages_onto_the_spelling_of_the_new_root() 
 
 /// A pending URL pattern review is carried over with its source: its proposed and live patterns
 /// and its labelled sample URLs name the new host. A review whose proposed pattern names the former
-/// host in a spelling the move cannot rewrite is superseded instead. A move suspected from a single
-/// redirecting page applies too, since the operator's new presentation URL confirms it.
+/// host in a spelling the move cannot rewrite is superseded instead.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_carry_a_pending_url_pattern_review_over_or_supersede_it_when_unmovable() {
     let pool = get_postgres_client().await;
@@ -606,14 +605,9 @@ async fn should_carry_a_pending_url_pattern_review_over_or_supersede_it_when_unm
     };
     let movable_version = version(movable_review).await;
     assert!(
-        !record_evidence(
-            &pool,
-            &movable,
-            &moved_to_new_home(),
-            &Url::parse("https://old-home.example/item/1").unwrap(),
-        )
-        .await
-        .unwrap()
+        record_candidate(&pool, &movable, &moved_to_new_home())
+            .await
+            .unwrap()
     );
     let other_move = DetectedDomainMove::of_redirect(
         "other-old.example",
@@ -669,6 +663,66 @@ async fn should_carry_a_pending_url_pattern_review_over_or_supersede_it_when_unm
     .unwrap();
     assert_eq!(move_states, ["APPLIED", "APPLIED"]);
     assert_eq!(review(unmovable_review).await.0, "SUPERSEDED");
+}
+
+/// A move still suspected from fewer redirecting pages than a candidate needs is not applied, even
+/// when an operator points the presentation URL at its host: it is an ordinary root move, whose
+/// URLs move one by one by their redirects.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_carry_nothing_over_for_a_move_only_suspected() {
+    let pool = get_postgres_client().await;
+    let listing_source_id = ListingSourceId::new();
+    sync(
+        &pool,
+        vec![registered(
+            listing_source_id,
+            Some("https://www.old-home.example/"),
+        )],
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO listing_source_urls \
+             (listing_source_id, url, raw_source_record_key, url_class, last_source_listing_id) \
+         VALUES ($1, 'https://www.old-home.example/item?id=1', 'record-1', 'product', '1')",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(
+        !record_evidence(
+            &pool,
+            &listing_source_id,
+            &moved_to_new_home(),
+            &Url::parse("https://www.old-home.example/item?id=1").unwrap(),
+        )
+        .await
+        .unwrap()
+    );
+
+    sync(
+        &pool,
+        vec![registered(
+            listing_source_id,
+            Some("https://www.new-home.example/"),
+        )],
+    )
+    .await;
+
+    let (url, state): (String, String) = sqlx::query_as(
+        "SELECT u.url, m.state \
+         FROM listing_source_urls u \
+         JOIN listing_source_domain_moves m USING (listing_source_id) \
+         WHERE u.listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (url.as_str(), state.as_str()),
+        ("https://www.old-home.example/item?id=1", "SUSPECTED")
+    );
 }
 
 /// A crawl root an operator moves to another host than the one the detected move leads to is an

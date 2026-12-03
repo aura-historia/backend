@@ -172,9 +172,10 @@ pub struct AppliedDomainMove {
     pub reviews_superseded: u64,
 }
 
-/// Applies the detected moves, suspected or candidate, of the sources whose crawl root the scope
-/// now moves from the move's former host onto its new one, because an operator pointed the
-/// presentation URL there, which confirms the move however much evidence it had (`scope`
+/// Applies the candidate moves of the sources whose crawl root the scope now moves from the
+/// move's former host onto its new one, because an operator pointed the presentation URL there. A
+/// move still suspected from fewer pages is not applied: its URLs move one by one by their
+/// redirects, as on any root move (`scope`
 /// pairs each source with the crawl root the scope gives it). Runs in the scope refresh's
 /// transaction, before the move releases the old root. Each source's stored URLs on the former
 /// host are carried over to the new root's origin with their captured identity, and their URL
@@ -203,7 +204,7 @@ pub async fn apply_moves(
          JOIN listing_sources s USING (listing_source_id)
          JOIN UNNEST($1::uuid[], $2::text[]) AS scope(listing_source_id, crawl_host)
               USING (listing_source_id)
-         WHERE m.state IN ('SUSPECTED', 'CANDIDATE')
+         WHERE m.state = 'CANDIDATE'
            AND s.crawl_host = m.from_host
            AND scope.crawl_host = m.to_host
          FOR UPDATE OF m, s",
