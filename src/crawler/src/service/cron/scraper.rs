@@ -2,6 +2,7 @@ use super::job::{CrawlerCronJob, record_activity};
 use super::metrics::emit_pass_record;
 use super::stop::CronStop;
 use crate::CrawlerReviewId;
+use crate::domain_move::DetectedDomainMove;
 use crate::logging::{SourceLogContext, error_in_source, warn_in_source};
 use crate::metrics::{CrawlerMetric, MetricRecord};
 use crate::network::policy::{
@@ -1679,11 +1680,43 @@ async fn persist_http_failure(
             .await,
         ),
     };
+    if !circuit_opened && matches!(answer, Some(FailedAnswer::RedirectOffHost { .. })) {
+        record_domain_move_evidence(candidate, ctx, &failure).await;
+    }
     ScrapeFailureRecord {
         error_kind,
         answer,
         circuit_opened,
         persisted_scrape_health,
+    }
+}
+
+/// Records a page that redirected to the same page on another host, without opening the scrape
+/// circuit, as evidence of a domain move, so a moved shop whose pages come due one at a time is
+/// detected too.
+async fn record_domain_move_evidence(
+    candidate: &ScraperCandidate,
+    ctx: &ScrapeBatchContext,
+    failure: &HttpFailure,
+) {
+    let Some(detected) = failure
+        .redirect_off_host
+        .as_ref()
+        .and_then(|target| DetectedDomainMove::of_redirect(&candidate.crawl_host, target))
+    else {
+        return;
+    };
+    if let Err(error) = ctx
+        .scraper_candidates
+        .record_domain_move_evidence(&candidate.listing_source_id, &detected, &failure.url)
+        .await
+    {
+        warn_in_source!(
+            event = "crawler.domain_move_evidence_write_failed",
+            url = %failure.url,
+            error = %error,
+            "Failed to record a redirect to another host as domain move evidence"
+        );
     }
 }
 
@@ -1708,8 +1741,16 @@ async fn record_scrape_failure(
     domain_kind: DomainFailureKind,
     status_code: Option<u16>,
 ) -> Option<ScrapeHealthSnapshot> {
-    let persisted =
-        write_scrape_failure(candidate, ctx, url_failure, domain_kind, status_code, None).await;
+    let persisted = write_scrape_failure(
+        candidate,
+        ctx,
+        url_failure,
+        domain_kind,
+        status_code,
+        None,
+        None,
+    )
+    .await;
     match &persisted {
         Ok(Some(snapshot)) => debug!(
             event = "crawler.scraper.scrape_failure_recorded",
@@ -1758,6 +1799,15 @@ async fn open_scrape_circuit(
     let domain_cooldown = domain_cooldown(domain_kind, failure_streak, retry_after);
     let next_scrape_at =
         time::OffsetDateTime::now_utc() + time::Duration::seconds(domain_cooldown.as_secs() as i64);
+    // A shop whose pages all redirect to one other host has most likely moved there.
+    let detected_domain_move = (domain_kind == DomainFailureKind::RedirectOffHostBurst)
+        .then(|| {
+            DetectedDomainMove::of_redirect(
+                &candidate.crawl_host,
+                failure.redirect_off_host.as_ref()?,
+            )
+        })
+        .flatten();
     let persisted = write_scrape_failure(
         candidate,
         ctx,
@@ -1765,6 +1815,7 @@ async fn open_scrape_circuit(
         domain_kind,
         status_code,
         Some(next_scrape_at),
+        detected_domain_move,
     )
     .await;
     match &persisted {
@@ -1835,6 +1886,7 @@ async fn write_scrape_failure(
     domain_kind: DomainFailureKind,
     status_code: Option<u16>,
     next_scrape_at: Option<time::OffsetDateTime>,
+    detected_domain_move: Option<DetectedDomainMove>,
 ) -> Result<Option<ScrapeHealthSnapshot>, sqlx::Error> {
     let outcome = ctx
         .scraper_candidates
@@ -1844,6 +1896,7 @@ async fn write_scrape_failure(
             scrape_error_kind: domain_kind,
             scrape_status_code: status_code.map(i32::from),
             next_scrape_at,
+            detected_domain_move,
         })
         .await?;
     if outcome.url_failure == CrawlerUrlWriteOutcome::NoopStale {
@@ -6077,14 +6130,27 @@ mod tests {
             .returning(|_, _, _, _, _, _, _| {
                 Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
             });
+        let moved_to_new_home = DetectedDomainMove::of_redirect(
+            "moved.example.com",
+            &url::Url::parse("https://www.new-home.example/").unwrap(),
+        );
+        let evidence_move = moved_to_new_home.clone();
+        scraper_candidates
+            .expect_record_domain_move_evidence()
+            .times(2)
+            .withf(move |_, detected, url| {
+                Some(detected) == evidence_move.as_ref() && !url.as_str().ends_with("/3")
+            })
+            .returning(|_, _, _| Box::pin(async { Ok(false) }));
         scraper_candidates
             .expect_mark_fetch_failure_and_open_scrape_circuit()
             .once()
-            .withf(|request| {
+            .withf(move |request| {
                 request.url_failure.url.as_str().ends_with("/3")
                     && request.scrape_error_kind == DomainFailureKind::RedirectOffHostBurst
                     && request.scrape_status_code.is_none()
                     && request.next_scrape_at.is_some()
+                    && request.detected_domain_move == moved_to_new_home
             })
             .returning(|_| Box::pin(async { Ok(applied_scrape_circuit_open_outcome()) }));
 

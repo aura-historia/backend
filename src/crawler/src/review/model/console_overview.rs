@@ -25,7 +25,7 @@ pub struct ConsoleOverview {
 }
 
 /// How the ListingSources stand. The six conditions overlap, and `needs_attention` counts a
-/// source once whichever of them it has.
+/// source once whichever of them, or a candidate domain move, it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct SourceCounts {
     /// ListingSources this process is crawling right now.
