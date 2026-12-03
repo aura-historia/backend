@@ -3,7 +3,9 @@
 //! shop repeats in that field on every listing and that says nothing about the item; extraction
 //! removes them wherever they occur. Affixes are regexes anchored at a value's start or end
 //! ([`affix`]), for text the shop adds to the one element that holds the value, such as an item
-//! number after a title. The schema author lists them. See
+//! number after a title. Kept affixes do the opposite for the `state`: they keep only a sold
+//! marker that a heading or paragraph starts or ends with, and leave the state out where the
+//! element holds none. The schema author lists them. See
 //! `docs/crawler/extraction-and-review.md#sanitize`.
 //!
 //! Adding a field: add a [`SanitizedField`] variant and its [`SanitizeKey`]s, and pass the field's
@@ -13,7 +15,7 @@
 mod affix;
 
 use crate::scraper::css_selector::rule::ExtractionError;
-use affix::{Affixes, Side};
+use affix::{Action, Affixes, KeptAffixes, Side};
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -38,6 +40,7 @@ pub(crate) const MAX_SANITIZE_SCHEMA_CHARS: usize = 4_000;
 pub enum SanitizedField {
     Title,
     Description,
+    State,
 }
 
 /// A key of a schema's `sanitize`, as the schema names it: what it removes from which field.
@@ -57,8 +60,8 @@ pub enum SanitizedField {
 )]
 #[serde(rename_all = "snake_case")]
 // The variants carry plain comments: a doc comment would turn the agents' JSON schema of the keys
-// from named properties into `oneOf`. `Description` stays first, so the stored key order, and with
-// it the fingerprint of every schema stored before the affixes, is unchanged.
+// from named properties into `oneOf`. `Description` stays first and new keys go last, so the
+// stored key order, and with it the fingerprint of every schema stored before them, is unchanged.
 pub enum SanitizeKey {
     // Shop boilerplate texts removed wherever they occur in the description.
     Description,
@@ -70,13 +73,17 @@ pub enum SanitizeKey {
     TitlePrefix,
     // Regexes cut off the end of the title.
     TitleSuffix,
+    // Regexes of which the state keeps only the match at its start; no match leaves it out.
+    StateKeepPrefix,
+    // Regexes of which the state keeps only the match at its end; no match leaves it out.
+    StateKeepSuffix,
 }
 
 /// What a key's entries are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Removal {
     Texts,
-    Affix(Side),
+    Affix(Action, Side),
 }
 
 impl SanitizeKey {
@@ -87,6 +94,8 @@ impl SanitizeKey {
             Self::DescriptionSuffix => "description_suffix",
             Self::TitlePrefix => "title_prefix",
             Self::TitleSuffix => "title_suffix",
+            Self::StateKeepPrefix => "state_keep_prefix",
+            Self::StateKeepSuffix => "state_keep_suffix",
         }
     }
 
@@ -96,14 +105,21 @@ impl SanitizeKey {
                 SanitizedField::Description
             }
             Self::TitlePrefix | Self::TitleSuffix => SanitizedField::Title,
+            Self::StateKeepPrefix | Self::StateKeepSuffix => SanitizedField::State,
         }
     }
 
     const fn removal(self) -> Removal {
         match self {
             Self::Description => Removal::Texts,
-            Self::DescriptionPrefix | Self::TitlePrefix => Removal::Affix(Side::Prefix),
-            Self::DescriptionSuffix | Self::TitleSuffix => Removal::Affix(Side::Suffix),
+            Self::DescriptionPrefix | Self::TitlePrefix => {
+                Removal::Affix(Action::Cut, Side::Prefix)
+            }
+            Self::DescriptionSuffix | Self::TitleSuffix => {
+                Removal::Affix(Action::Cut, Side::Suffix)
+            }
+            Self::StateKeepPrefix => Removal::Affix(Action::Keep, Side::Prefix),
+            Self::StateKeepSuffix => Removal::Affix(Action::Keep, Side::Suffix),
         }
     }
 }
@@ -121,11 +137,12 @@ pub struct Sanitize {
     matchers: OnceLock<Matchers>,
 }
 
-/// Per field, the alternation of its texts and its affixes.
+/// Per field, the alternation of its texts, its affixes and its kept affixes.
 #[derive(Debug, Clone, Default)]
 struct Matchers {
     texts: BTreeMap<SanitizedField, Regex>,
     affixes: BTreeMap<SanitizedField, Affixes>,
+    kept: BTreeMap<SanitizedField, KeptAffixes>,
 }
 
 impl PartialEq for Sanitize {
@@ -182,25 +199,31 @@ impl Sanitize {
             }
             match key.removal() {
                 Removal::Texts => invalid_texts(entries),
-                Removal::Affix(side) => affix::invalid_patterns(side, entries),
+                Removal::Affix(action, side) => affix::invalid_patterns(action, side, entries),
             }
             .map(|(text, reason)| invalid(text, reason))
         })
     }
 
     /// Cleans `field`'s extracted values: first removes its texts, then cuts its affixes off
-    /// each remaining value ([`Affixes::strip`]). Neither ever clears the field.
+    /// each remaining value ([`Affixes::strip`]); neither ever clears the field. A field with
+    /// kept affixes keeps of each value only their match and drops a value without one
+    /// ([`KeptAffixes::keep`]), so it can come out empty.
     pub(crate) fn apply(&self, field: SanitizedField, values: Vec<String>) -> Vec<String> {
         let matchers = self.matchers.get_or_init(|| self.compile());
         let values = match matchers.texts.get(&field) {
             Some(matcher) => remove_texts(values, matcher),
             None => values,
         };
-        match matchers.affixes.get(&field) {
+        let values = match matchers.affixes.get(&field) {
             Some(affixes) => values
                 .into_iter()
                 .map(|value| affixes.strip(value))
                 .collect(),
+            None => values,
+        };
+        match matchers.kept.get(&field) {
+            Some(kept) => values.iter().filter_map(|value| kept.keep(value)).collect(),
             None => values,
         }
     }
@@ -222,8 +245,13 @@ impl Sanitize {
                         matchers.texts.insert(key.field(), matcher);
                     }
                 }
-                Removal::Affix(side) => matchers
+                Removal::Affix(Action::Cut, side) => matchers
                     .affixes
+                    .entry(key.field())
+                    .or_default()
+                    .add(side, entries),
+                Removal::Affix(Action::Keep, side) => matchers
+                    .kept
                     .entry(key.field())
                     .or_default()
                     .add(side, entries),
@@ -554,6 +582,52 @@ mod tests {
         assert!(
             serde_json::from_value::<Sanitize>(serde_json::json!({"title": ["VERKAUFT-"]}))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn should_store_kept_state_affixes_after_the_other_keys_and_refuse_a_cut_state_affix() {
+        let stored = serde_json::json!({
+            "description": ["Versand weltweit möglich."],
+            "title_prefix": ["SOLD\\s*–"],
+            "state_keep_prefix": ["SOLD"],
+            "state_keep_suffix": ["Nicht mehr verfügbar"],
+        });
+        let sanitize = serde_json::from_value::<Sanitize>(stored.clone()).unwrap();
+        assert_eq!(None, sanitize.invalid());
+        assert_eq!(
+            r#"{"description":["Versand weltweit möglich."],"title_prefix":["SOLD\\s*–"],"state_keep_prefix":["SOLD"],"state_keep_suffix":["Nicht mehr verfügbar"]}"#,
+            serde_json::to_string(&sanitize).unwrap()
+        );
+        for key in ["state", "state_prefix", "state_suffix", "title_keep_prefix"] {
+            assert!(
+                serde_json::from_value::<Sanitize>(serde_json::json!({key: ["SOLD"]})).is_err(),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_keep_only_the_state_marker_and_leave_the_title_whole() {
+        let sanitize = Sanitize::from([(SanitizeKey::StateKeepPrefix, texts(&["SOLD"]))]);
+        assert_eq!(
+            texts(&["SOLD"]),
+            sanitize.apply(
+                SanitizedField::State,
+                texts(&["SOLD – Biedermeier chair, cherry"])
+            )
+        );
+        assert!(
+            sanitize
+                .apply(SanitizedField::State, texts(&["Biedermeier chair"]))
+                .is_empty()
+        );
+        assert_eq!(
+            "SOLD – Biedermeier chair, cherry",
+            sanitize.apply_to_value(
+                SanitizedField::Title,
+                "SOLD – Biedermeier chair, cherry".to_owned()
+            )
         );
     }
 
