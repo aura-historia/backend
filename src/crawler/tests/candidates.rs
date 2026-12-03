@@ -5264,6 +5264,79 @@ async fn scraper_redirects_to_one_host_across_batches_record_a_candidate_domain_
     );
 }
 
+/// A source's undecided move from its crawl host marks its scraper candidates, and clearing it
+/// removes a suspected or candidate move from that host only: an applied move stays.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_candidates_carry_and_clear_an_undecided_domain_move() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "old-home.example").await;
+    insert_product_url(&pool, listing_source_id, "https://old-home.example/p/1").await;
+    insert_cached_product_schemas(
+        &pool,
+        listing_source_id,
+        serde_json::json!([{ "title": { "type": "text", "selector": "h1", "cardinality": "first" } }]),
+    )
+    .await;
+    let undecided = || async {
+        service
+            .get_candidates(10, 100, &[])
+            .await
+            .unwrap()
+            .iter()
+            .filter(|candidate| candidate.listing_source_id == listing_source_id)
+            .map(|candidate| candidate.domain_move_undecided)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(undecided().await, vec![false]);
+
+    let detected = DetectedDomainMove::of_redirect(
+        "old-home.example",
+        &url::Url::parse("https://new-home.example/p/1").unwrap(),
+    )
+    .unwrap();
+    assert!(
+        record_candidate(&pool, &listing_source_id, &detected)
+            .await
+            .unwrap()
+    );
+    assert_eq!(undecided().await, vec![true]);
+    assert!(
+        !service
+            .clear_undecided_domain_move(&listing_source_id, "other-home.example")
+            .await
+            .unwrap(),
+        "a move from another host stays"
+    );
+    assert!(
+        service
+            .clear_undecided_domain_move(&listing_source_id, "old-home.example")
+            .await
+            .unwrap()
+    );
+    assert_eq!(undecided().await, vec![false]);
+
+    record_candidate(&pool, &listing_source_id, &detected)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE listing_source_domain_moves SET state = 'APPLIED', applied_at = NOW() \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(
+        !service
+            .clear_undecided_domain_move(&listing_source_id, "old-home.example")
+            .await
+            .unwrap(),
+        "an applied move stays"
+    );
+}
+
 /// A slow-host failure recorded as evidence (a streak without a cooldown)
 /// leaves the ListingSource open: the next pass selects its full batch, not a probe.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]

@@ -89,6 +89,27 @@ pub async fn record_candidate<'e>(
     Ok(recorded.rows_affected() == 1)
 }
 
+/// Clears the suspected or candidate move of `listing_source_id` away from `from_host`, the host
+/// that served the source's pages again; `true` when a move was cleared. An applied move, or one
+/// from another host, stays.
+pub async fn clear_undecided<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    listing_source_id: &ListingSourceId,
+    from_host: &str,
+) -> Result<bool, sqlx::Error> {
+    let cleared = sqlx::query(
+        "DELETE FROM listing_source_domain_moves
+         WHERE listing_source_id = $1
+           AND from_host = $2
+           AND state IN ('SUSPECTED', 'CANDIDATE')",
+    )
+    .bind(uuid::Uuid::from(*listing_source_id))
+    .bind(from_host)
+    .execute(executor)
+    .await?;
+    Ok(cleared.rows_affected() == 1)
+}
+
 /// Records that the product page `url` of `listing_source_id` redirected as `detected` describes,
 /// when the scrape circuit did not open on it, so a moved shop whose pages come due one at a time
 /// is detected too; `true` when this page makes the move a candidate, because
@@ -393,7 +414,10 @@ async fn carry_over_review_urls(
                  JOIN crawler_reviews r USING (review_id) WHERE r.listing_source_id = $1 AND ",
                 on_former_host!("t.url")
             ),
-            "UPDATE crawler_review_urls t SET url = moved.new_url
+            // The redirect the console recorded for the former URL says nothing about the new
+            // one, so the console fetches the new URL again.
+            "UPDATE crawler_review_urls t
+             SET url = moved.new_url, redirect_target = NULL, redirect_checked = NULL
              FROM UNNEST($1::uuid[], $2::text[]) AS moved(row_key, new_url)
              WHERE t.review_url_id = moved.row_key",
         ),

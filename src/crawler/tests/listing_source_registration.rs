@@ -445,7 +445,7 @@ async fn should_carry_a_moved_shops_urls_over_when_an_operator_points_it_at_the_
 /// host, and carries the source's review pages over too, so a page a review rejected stays
 /// rejected on the new host.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
-async fn should_carry_urls_and_review_pages_onto_the_spelling_of_the_new_root() {
+async fn should_carry_urls_and_review_pages_and_samples_onto_the_spelling_of_the_new_root() {
     let pool = get_postgres_client().await;
     let listing_source_id = ListingSourceId::new();
     sync(
@@ -496,6 +496,17 @@ async fn should_carry_urls_and_review_pages_onto_the_spelling_of_the_new_root() 
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::query(
+        "INSERT INTO crawler_review_urls \
+             (review_url_id, review_id, url, redirect_target, redirect_checked) \
+         VALUES ($1, $2, 'https://www.old-home.example/item?id=1', \
+                 'https://new-home.example/item?id=1', NOW())",
+    )
+    .bind(*ListingSourceId::new().as_uuid())
+    .bind(review_id)
+    .execute(&pool)
+    .await
+    .unwrap();
     assert!(
         record_candidate(&pool, &listing_source_id, &moved_to_new_home())
             .await
@@ -529,6 +540,17 @@ async fn should_carry_urls_and_review_pages_onto_the_spelling_of_the_new_root() 
             .await
             .unwrap();
     assert_eq!(review_page, "https://new-home.example/list");
+    let review_sample: (String, Option<String>) =
+        sqlx::query_as("SELECT url, redirect_target FROM crawler_review_urls WHERE review_id = $1")
+            .bind(review_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        review_sample,
+        ("https://new-home.example/item?id=1".to_owned(), None),
+        "a carried sample forgets the redirect recorded for its former URL"
+    );
 }
 
 /// A pending URL pattern review is carried over with its source: its proposed and live patterns

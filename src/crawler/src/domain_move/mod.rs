@@ -188,8 +188,7 @@ pub struct CarryOver<'a> {
 /// A URL pattern and its exclusion, matched as `matching`, carried over to the new root; `None`
 /// when either names the former host in a spelling the carry-over cannot rewrite, does not compile,
 /// or does not take each carried URL exactly when the former pattern takes the stored URL it was
-/// carried from, in the new root's `www.` or bare spelling, as when the pattern names the former
-/// scheme. Only a `FULL_URL_SEARCH` pattern
+/// carried from, in its `www.` or bare spelling, as when the pattern names the former scheme. Only a `FULL_URL_SEARCH` pattern
 /// sees the host and scheme; any other matching keeps both as they are.
 pub fn moved_pattern_and_exclude(
     pattern: Option<&str>,
@@ -225,21 +224,24 @@ pub fn moved_pattern_and_exclude(
         let spellings = CrawledUrl::new(url.clone()).page_spellings();
         pattern.takes_page(spellings.iter().map(Url::as_str))
     };
-    // The carry-over unifies the `www.` and bare spellings onto the new root's; the former pattern
-    // is read on the former host in that same spelling, so only a real difference, such as the
-    // scheme, counts.
-    let former_host = match carry_over.new_root.host_str() {
-        Some(host) if host.starts_with("www.") => format!("www.{}", carry_over.from_host),
-        _ => carry_over.from_host.to_owned(),
+    // The carry-over unifies the `www.` and bare spellings onto the new root's, so the former
+    // pattern takes a stored URL when it takes it in either spelling; only a real difference, such
+    // as the scheme, counts.
+    let former_takes = |old_url: &Url| {
+        [
+            carry_over.from_host.to_owned(),
+            format!("www.{}", carry_over.from_host),
+        ]
+        .iter()
+        .any(|host| {
+            let mut respelled = old_url.clone();
+            respelled.set_host(Some(host)).is_ok() && takes(&former, &respelled)
+        })
     };
     carry_over
         .carried
         .iter()
-        .all(|(old_url, new_url)| {
-            let mut respelled = old_url.clone();
-            respelled.set_host(Some(&former_host)).is_ok()
-                && takes(&former, &respelled) == takes(&carried, new_url)
-        })
+        .all(|(old_url, new_url)| former_takes(old_url) == takes(&carried, new_url))
         .then_some((Some(moved_pattern), moved_exclude))
 }
 
@@ -488,6 +490,33 @@ mod tests {
             Some(Some(r"\bnew\-home\.example/item/".to_owned())),
             "a word boundary before the host is no part of it"
         );
+    }
+
+    #[test]
+    fn should_carry_a_host_anchored_pattern_when_the_www_spelling_changes() {
+        for (old_root, pattern, new_root, moved) in [
+            (
+                "https://www.old-home.example",
+                r"^https://www\.old-home\.example/item/",
+                "https://new-home.example/",
+                r"^https://new\-home\.example/item/",
+            ),
+            (
+                "https://old-home.example",
+                r"^https://old-home\.example/item/",
+                "https://www.new-home.example/",
+                r"^https://www\.new\-home\.example/item/",
+            ),
+        ] {
+            let new_root = url(new_root);
+            let urls = carried(old_root, &new_root, &["/item/1", "/about"]);
+
+            assert_eq!(
+                full_url(pattern, &carry_over(&new_root, &urls)),
+                Some(Some(moved.to_owned())),
+                "{pattern} onto {new_root}"
+            );
+        }
     }
 
     #[test]
