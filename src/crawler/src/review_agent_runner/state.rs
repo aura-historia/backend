@@ -66,9 +66,9 @@ pub struct RunnerState {
     /// so a runner of an older build still reads the state.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub unreachable_shops: BTreeMap<CrawlerReviewId, QualificationFailures>,
-    /// Each URL-pattern review whose final round the runner left to a human: no agent process
-    /// works it until a human acts on it or the hold ends. Left out while empty, so a runner of an
-    /// older build still reads the state.
+    /// Each review whose final round the runner left to a human: no agent process works it until
+    /// a human acts on it or the hold ends. Left out while empty, so a runner of an older build
+    /// still reads the state.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub left_for_human: BTreeMap<CrawlerReviewId, LeftForHuman>,
 }
