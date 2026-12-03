@@ -5849,11 +5849,26 @@ function readsIdentityOfUrlHashListing(page) {
     return page.outcome === 'DIFFERS' && page.captured_under_url_hash && (page.identities || []).length === 1;
 }
 
-// The sampled captured listings captured under their URL hash that the candidate reads an identity
-// from.
+// The review pages and sampled captured listings captured under their URL hash that the candidate
+// reads one identity from, each as `{url, identities}`.
 function urlHashListings(matrix) {
-    const pages = matrix?.live_evaluation?.captured_identity_sample?.pages || [];
-    return pages.filter(readsIdentityOfUrlHashListing);
+    const sampled = (matrix?.live_evaluation?.captured_identity_sample?.pages || [])
+        .filter(readsIdentityOfUrlHashListing);
+    return urlHashReviewPages(matrix).concat(sampled);
+}
+
+// The review pages captured under their URL hash, each with the one identity the schemas that
+// apply to it read from it; a page they read none or several from is left out.
+function urlHashReviewPages(matrix) {
+    const pages = matrix?.live_evaluation?.url_hash_review_pages || [];
+    return pages.map(page => {
+        const identities = [...new Set((matrix.candidates || [])
+            .flatMap(candidate => candidate.pages || [])
+            .filter(evaluation => evaluation.url === page.url && evaluation.apply_ok)
+            .map(evaluation => (evaluation.extracted?.source_listing_id || '').trim())
+            .filter(Boolean))];
+        return { url: page.url, identities };
+    }).filter(page => page.identities.length === 1);
 }
 
 // What approving the candidate means for listings captured under their URL hash, naming up to
@@ -5863,7 +5878,7 @@ function urlHashListingNote(listings) {
     const named = listings.slice(0, 3)
         .map(page => `${page.url}: reads ${page.identities[0]}`)
         .join('; ');
-    return `URL-hash listings: ${listings.length} sampled captured listing${listings.length === 1 ? ' was' : 's were'} captured under the hash of the URL because the page showed no identity, and the candidate reads one from the page now (${named}). These listings keep their captured identity; only listings captured from now on take the identity their page shows.`;
+    return `URL-hash listings: ${listings.length} captured listing${listings.length === 1 ? ' was' : 's were'} captured under the hash of the URL because the page showed no identity, and the candidate reads one from the page now (${named}). These listings keep their captured identity; only listings captured from now on take the identity their page shows.`;
 }
 
 // Why approving the candidate changes the shop's identity, naming up to three sampled listings,

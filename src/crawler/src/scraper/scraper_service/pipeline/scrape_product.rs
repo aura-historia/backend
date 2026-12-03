@@ -11,7 +11,8 @@ use crate::scraper::css_selector::removed_page_schema::{
 };
 use crate::scraper::plausibility::capturable_identity;
 use crate::scraper::raw_input::{
-    capture_source_listing_id, crawler_raw_input, pinned_source_listing_id,
+    capture_source_listing_id, crawler_raw_input, is_captured_under_url_hash,
+    pinned_source_listing_id,
 };
 use crate::scraper::same_product::PageDeclarations;
 use crate::scraper::scraper_service::domain::errors::{
@@ -300,6 +301,9 @@ pub(crate) struct FetchedPage<'a> {
     /// The identity the requested URL's listing was captured under, `None` before its first
     /// capture.
     pub(crate) captured_identity: Option<&'a str>,
+    /// The listing was captured under its URL hash, because its page showed no identity then: it
+    /// keeps that hash, which no identity rule is compared with.
+    pub(crate) captured_under_url_hash: bool,
     /// The ListingSource's live product URL pattern, `None` for a scrape without one.
     pub(crate) product_url_pattern: Option<&'a ProductUrlPattern>,
 }
@@ -320,7 +324,9 @@ impl<'a> FetchedPage<'a> {
             html: self.html,
             existing_schemas,
             expected_last_captured_raw_input_sha256: self.expected_last_captured_raw_input_sha256,
-            captured_identity: self.captured_identity,
+            compared_identity: self
+                .captured_identity
+                .filter(|_| !self.captured_under_url_hash),
         }
     }
 }
@@ -679,6 +685,11 @@ impl ScraperServiceImpl {
             html: &page.html,
             expected_last_captured_raw_input_sha256,
             captured_identity: request.last_source_listing_id.as_deref(),
+            captured_under_url_hash: request.last_source_listing_id.as_deref().is_some_and(
+                |identity| {
+                    is_captured_under_url_hash(identity, &request.source_record_key, url.as_str())
+                },
+            ),
             product_url_pattern: request.product_url_pattern.as_ref(),
         };
         // Obtain the effective schema set before the fast path: the page hash is what that set
@@ -858,6 +869,41 @@ impl ScraperServiceImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A listing captured under its URL hash keeps it, so a schema generated for its page is not
+    /// held out of auto-approval for reading an identity; one captured under a read identity is.
+    #[test]
+    fn should_compare_a_generated_schema_with_no_identity_when_the_listing_was_captured_under_its_url_hash()
+     {
+        let listing_source_id = ListingSourceId::new();
+        let url = Url::parse("https://kreutzer.example/produkt/sessel-1980/").unwrap();
+        let page = |captured_identity, captured_under_url_hash| FetchedPage {
+            listing_source_id: &listing_source_id,
+            domain: "kreutzer.example",
+            requested_url: &url,
+            url: &url,
+            status: 200,
+            redirect: RedirectTarget::SamePage,
+            html: "<html></html>",
+            expected_last_captured_raw_input_sha256: None,
+            captured_identity,
+            captured_under_url_hash,
+            product_url_pattern: None,
+        };
+
+        assert_eq!(
+            page(Some("9f2c41"), true)
+                .with_existing_schemas(&[])
+                .compared_identity,
+            None
+        );
+        assert_eq!(
+            page(Some("11067"), false)
+                .with_existing_schemas(&[])
+                .compared_identity,
+            Some("11067")
+        );
+    }
 
     fn target(original: &str, served: &str, pattern: Option<&str>) -> RedirectTarget {
         RedirectTarget::of(

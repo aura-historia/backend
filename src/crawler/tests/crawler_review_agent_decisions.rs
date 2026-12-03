@@ -932,6 +932,78 @@ async fn should_approve_a_candidate_that_reads_an_identity_from_a_listing_captur
     );
 }
 
+/// A review page whose listing was captured under the hash of its URL is no identity agreement
+/// finding when the candidate reads an identity from it: the live matrix lists it apart and the
+/// agents may approve; a review page captured under an identity its page showed still compares.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_list_a_review_page_captured_under_its_url_hash_apart_from_the_identity_findings() {
+    let pool = get_postgres_client().await;
+    let repository = guarded(&pool, 20);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id = pending_review(
+        &repository,
+        &listing_source_id,
+        "manual_schema_required",
+        &[schema("h1"), schema("h2")],
+        vec![page("chair"), page("table")],
+    )
+    .await;
+    let chair = "https://example.com/products/chair";
+    let url_hash: String = Sha256::digest(chair.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    captured_product_url(&pool, &listing_source_id, chair, &url_hash).await;
+    captured_product_url(
+        &pool,
+        &listing_source_id,
+        "https://example.com/products/table",
+        "T-1",
+    )
+    .await;
+    let pages = repository
+        .get_review_pages(review_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|page| {
+            let html = shop_page(&page.url);
+            (page, html)
+        })
+        .collect();
+
+    let evaluated = repository
+        .evaluate_schema_matrix_for_live_pages(
+            review_id,
+            pages,
+            Vec::new(),
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
+
+    let findings_on = |slug: &str| -> Vec<String> {
+        evaluated
+            .matrix
+            .candidates
+            .iter()
+            .flat_map(|candidate| &candidate.pages)
+            .filter(|page| page.url.ends_with(slug))
+            .flat_map(|page| page.identity_agreement_findings.as_slice())
+            .map(|finding| format!("{:?}", finding.check))
+            .collect()
+    };
+    assert_eq!(findings_on("chair"), Vec::<String>::new());
+    assert_eq!(findings_on("table"), vec!["DiffersFromCapturedIdentity"]);
+    let listed: Vec<(String, String)> = evaluated
+        .matrix
+        .url_hash_review_page_reads()
+        .into_iter()
+        .map(|(page, identity)| (page.captured_identity.clone(), identity))
+        .collect();
+    assert_eq!(listed, vec![(url_hash, "chair".to_owned())]);
+}
+
 /// A no-sold-page record stands until a human acts on the review: after a human's verdict hands
 /// it back, the agents' approval needs a new record, and that record names only pages inspected
 /// since then.
