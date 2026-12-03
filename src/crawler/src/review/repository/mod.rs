@@ -229,6 +229,10 @@ pub enum ReviewRepositoryError {
         "review {0} holds no standing record that no sold or unavailable page was found: none was recorded since a human last acted on it, or it was withdrawn"
     )]
     NoSoldPageRecordToWithdraw(CrawlerReviewId),
+    #[error(
+        "the reviewer agent already asked for a repair of candidate version {1} of review {0}, and nothing changed since: it gives one verdict per candidate, so the author's next change opens the review to a verdict again"
+    )]
+    ReviewerAlreadyJudged(CrawlerReviewId, i64),
     #[error("review {0} has unsupported artifact type {1}")]
     UnsupportedArtifact(CrawlerReviewId, String),
     #[error("invalid schema field `{0}`")]

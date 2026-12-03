@@ -384,13 +384,9 @@ async fn should_filter_the_reviews_that_wait_for_a_human_or_a_repair() {
     let handed = pending_schema_review(&repository, handed_source).await;
     let repair = pending_schema_review(&repository, repair_source).await;
     let working = pending_schema_review(&repository, working_source).await;
-    for _ in 0..2 {
+    for actor in [ReviewActor::AgentAuthor, ReviewActor::AgentReviewer] {
         repository
-            .request_repair(
-                capped,
-                ReviewActor::AgentReviewer,
-                Some("the title is wrong"),
-            )
+            .request_repair(capped, actor, Some("the title is wrong"))
             .await
             .unwrap();
     }
@@ -1688,9 +1684,13 @@ async fn should_list_review_events_newest_first_when_asked() {
     let repository = agent_repository(&pool, 5);
     let shop = source(&pool, "Shop", "shop.example.com", true).await;
     let review = pending_schema_review(&repository, shop).await;
-    for note in ["first", "second", "third"] {
+    for (actor, note) in [
+        (ReviewActor::AgentReviewer, "first"),
+        (ReviewActor::AgentAuthor, "second"),
+        (ReviewActor::AgentReviewer, "third"),
+    ] {
         repository
-            .request_repair(review, ReviewActor::AgentReviewer, Some(note))
+            .request_repair(review, actor, Some(note))
             .await
             .unwrap();
     }

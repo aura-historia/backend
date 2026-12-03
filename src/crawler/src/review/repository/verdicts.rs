@@ -977,16 +977,58 @@ async fn lock_review_for_verdict(
     }
     refuse_agent_while_human_required(transaction, review_id, actor, &status, agent_decisions)
         .await?;
+    let candidate_version: i64 = review.try_get("candidate_version")?;
+    if actor == ReviewActor::AgentReviewer {
+        refuse_repeated_reviewer_verdict(transaction, review_id, candidate_version).await?;
+    }
     Ok(ReviewUnderVerdict {
         listing_source_id: listing_source_id_from_uuid(
             review.try_get::<uuid::Uuid, _>("listing_source_id")?,
         )?,
         artifact_type: review.try_get("artifact_type")?,
         candidate_payload: review.try_get("candidate_payload")?,
-        candidate_version: review.try_get("candidate_version")?,
+        candidate_version,
         validation_summary: review.try_get("validation_summary")?,
         removed_page_schemas_base: review.try_get("removed_page_schemas_base")?,
     })
+}
+
+/// Refuses the reviewer agent a further verdict on a review it already judged as it is: its
+/// needs-repair verdict at the current candidate version, with no later event of another actor
+/// and no review page fetched after it, the state in which the review agent runner starts no
+/// reviewer (`reviewer_judged_review`). A reviewer that asked for a repair and
+/// then approved, rejected or asked again on the same candidate gave a second verdict on what it
+/// already judged; a rejection by mistake closes a review no agent can reopen. A new candidate
+/// version, a page the author added, a record it made or withdrew, the final round's start or a
+/// human's event opens the review to a verdict again. The caller holds the review's row lock.
+async fn refuse_repeated_reviewer_verdict(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    review_id: CrawlerReviewId,
+    candidate_version: i64,
+) -> Result<(), ReviewRepositoryError> {
+    let judged = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM crawler_review_events verdict \
+         WHERE verdict.review_id = $1 AND verdict.actor = $2 AND verdict.action = $3 \
+           AND verdict.candidate_version = $4 \
+           AND NOT EXISTS (SELECT 1 FROM crawler_review_events later \
+               WHERE later.review_id = $1 AND later.actor <> $2 \
+                 AND later.created > verdict.created) \
+           AND NOT EXISTS (SELECT 1 FROM crawler_review_pages page \
+               WHERE page.review_id = $1 AND page.fetched > verdict.created))",
+    )
+    .bind(review_id.as_uuid())
+    .bind(ReviewActor::AgentReviewer.as_str())
+    .bind(ReviewEventAction::RepairRequested.as_str())
+    .bind(candidate_version)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if judged {
+        return Err(ReviewRepositoryError::ReviewerAlreadyJudged(
+            review_id,
+            candidate_version,
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses to approve a product-schema candidate whose stored schema `matrix` does not cover

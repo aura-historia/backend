@@ -2727,9 +2727,12 @@ async fn should_refuse_every_agent_change_and_verdict_once_the_agents_reached_th
     assert_eq!(after.events.len(), before.events.len());
 
     let (_, url_pattern_review) = shop_url_pattern_review(&pool, &repository).await;
-    for note in ["label the category pages", "the pattern takes /shop"] {
+    for (actor, note) in [
+        (ReviewActor::AgentAuthor, "label the category pages"),
+        (ReviewActor::AgentReviewer, "the pattern takes /shop"),
+    ] {
         repository
-            .request_repair(url_pattern_review, ReviewActor::AgentReviewer, Some(note))
+            .request_repair(url_pattern_review, actor, Some(note))
             .await
             .unwrap();
     }
@@ -2746,10 +2749,7 @@ async fn should_refuse_every_agent_change_and_verdict_once_the_agents_reached_th
     assert_eq!(
         trail(&repository, url_pattern_review).await,
         vec![
-            (
-                ReviewActor::AgentReviewer,
-                ReviewEventAction::RepairRequested
-            ),
+            (ReviewActor::AgentAuthor, ReviewEventAction::RepairRequested),
             (
                 ReviewActor::AgentReviewer,
                 ReviewEventAction::RepairRequested
@@ -2989,6 +2989,98 @@ async fn should_hand_the_review_back_to_the_agents_with_a_human_change_or_verdic
     );
 }
 
+/// The reviewer agent gives one verdict per state of the review: once it asked for a repair, a
+/// further verdict of its own waits for the author's next change, so a rejection sent by mistake
+/// after the repair request cannot close the review.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_refuse_a_second_reviewer_verdict_until_the_review_changes() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 10);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id = pending_review(
+        &repository,
+        &listing_source_id,
+        "manual_schema_required",
+        &[schema("h1")],
+        vec![page("chair")],
+    )
+    .await;
+    repository
+        .request_repair(
+            review_id,
+            ReviewActor::AgentReviewer,
+            Some("add the identity"),
+        )
+        .await
+        .unwrap();
+
+    let judged_version = version(&repository, review_id).await;
+    for second in [
+        repository
+            .reject_review(
+                review_id,
+                ReviewActor::AgentReviewer,
+                Some("placeholder"),
+                None,
+            )
+            .await,
+        repository
+            .request_repair(review_id, ReviewActor::AgentReviewer, Some("again"))
+            .await,
+    ] {
+        assert!(
+            matches!(
+                second,
+                Err(ReviewRepositoryError::ReviewerAlreadyJudged(id, version))
+                    if id == review_id && version == judged_version
+            ),
+            "{second:?}"
+        );
+    }
+    let review = repository.get_review(review_id).await.unwrap();
+    assert_eq!(review.review.status, STATUS_PENDING_REVIEW);
+
+    repository
+        .update_schema_field(
+            review_id,
+            ReviewActor::AgentAuthor,
+            judged_version,
+            0,
+            "title",
+            Some(rule("h1, h2")),
+        )
+        .await
+        .unwrap();
+    repository
+        .request_repair(review_id, ReviewActor::AgentReviewer, Some("the title"))
+        .await
+        .unwrap();
+    let table = url::Url::parse("https://example.com/products/table").unwrap();
+    repository
+        .add_reviewer_page(
+            review_id,
+            ReviewActor::AgentAuthor,
+            &table,
+            &table,
+            &shop_page(table.as_str()),
+        )
+        .await
+        .unwrap();
+    repository
+        .reject_review(
+            review_id,
+            ReviewActor::AgentReviewer,
+            Some("the shop sells services, not items"),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        trail(&repository, review_id).await.last(),
+        Some(&(ReviewActor::AgentReviewer, ReviewEventAction::Rejected))
+    );
+}
+
 /// Concurrent agent needs-repair verdicts count one after the other under the review's row lock,
 /// so exactly the one that reaches the cap is taken and the rest are refused without an event.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
@@ -3005,7 +3097,7 @@ async fn should_take_exactly_the_verdict_that_reaches_the_repair_cap_when_agents
     )
     .await;
     repository
-        .request_repair(review_id, ReviewActor::AgentReviewer, Some("first round"))
+        .request_repair(review_id, ReviewActor::AgentAuthor, Some("first round"))
         .await
         .unwrap();
     // Another writer holds the review until every racer waits on it, so the racers run together.
@@ -3062,10 +3154,7 @@ async fn should_take_exactly_the_verdict_that_reaches_the_repair_cap_when_agents
     assert_eq!(
         trail(&repository, review_id).await,
         vec![
-            (
-                ReviewActor::AgentReviewer,
-                ReviewEventAction::RepairRequested
-            ),
+            (ReviewActor::AgentAuthor, ReviewEventAction::RepairRequested),
             (
                 ReviewActor::AgentReviewer,
                 ReviewEventAction::RepairRequested

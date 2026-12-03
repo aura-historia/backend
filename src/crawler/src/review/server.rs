@@ -1477,6 +1477,9 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
         ReviewRepositoryError::NoSoldPageRecordToWithdraw(_) => {
             conflict(&error, "NO_SOLD_PAGE_RECORD_MISSING")
         }
+        ReviewRepositoryError::ReviewerAlreadyJudged(..) => {
+            conflict(&error, "REVIEWER_ALREADY_JUDGED")
+        }
         ReviewRepositoryError::NoSoldPageUrlsNotInspected(_) => HttpResponse::json(
             409,
             &json!({ "error": error.to_string(), "reason": "PAGES_NOT_INSPECTED" }),
