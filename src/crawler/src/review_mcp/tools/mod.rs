@@ -866,6 +866,8 @@ mod tests {
                 "title_suffix",
                 "description_prefix",
                 "description_suffix",
+                "state_keep_prefix",
+                "state_keep_suffix",
             ] {
                 assert!(
                     definitions["Sanitize"]["properties"][key].is_object(),

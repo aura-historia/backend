@@ -2355,8 +2355,9 @@ function renderSchemaRule(field, rule) {
     return `<div class="rule"><span class="rule-field">${escapeHtml(fieldLabel(field))}</span><code>${escapeHtml(rule.selector || '')}</code><span class="rule-meta">${escapeHtml(meta)}</span></div>`;
 }
 
-// The schema's sanitize texts, read-only: per field, the shop boilerplate extraction removes from
-// that field on every listing. The author stages them with the whole candidate.
+// The schema's sanitize texts, read-only: per key, the shop boilerplate and affixes extraction
+// removes from a field on every listing, or the sold marker the state keeps (`state_keep_*`).
+// The author stages them with the whole candidate.
 function sanitizeEntries(schema) {
     return Object.entries((schema && schema.sanitize) || {}).filter(([, texts]) => Array.isArray(texts) && texts.length);
 }
@@ -2364,7 +2365,7 @@ function sanitizeEntries(schema) {
 function renderSanitizeTexts(schema) {
     const entries = sanitizeEntries(schema);
     if (!entries.length) return '';
-    return `<div class="section"><div class="small muted">Removed from every listing (sanitize)</div><div class="rule-list">${entries.map(([field, texts]) =>
+    return `<div class="section"><div class="small muted">Removed from every listing, or kept as its state (sanitize)</div><div class="rule-list">${entries.map(([field, texts]) =>
         texts.map(text => `<div class="rule"><span class="rule-field">${escapeHtml(fieldLabel(field))}</span><span>${escapeHtml(text)}</span></div>`).join('')).join('')}</div></div>`;
 }
 
