@@ -1556,6 +1556,35 @@ async fn lock_review_for_change(
     ))
 }
 
+/// Locks the review for `actor`'s change that only a pending product-schema review takes, such as
+/// a mark of one of its pages or a record of the author's findings, and refuses it unless the
+/// review is one, with the refusals of every other change of a review ([`lock_review_for_change`]).
+async fn lock_pending_product_schema_review(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    review_id: CrawlerReviewId,
+    actor: ReviewActor,
+    agent_decisions: &AgentDecisionPolicy,
+) -> Result<(), ReviewRepositoryError> {
+    let (
+        ReviewUnderEdit {
+            artifact_type,
+            status,
+            ..
+        },
+        _,
+    ) = lock_review_for_change(transaction, review_id, actor, agent_decisions).await?;
+    if artifact_type != ARTIFACT_PRODUCT_SCHEMA {
+        return Err(ReviewRepositoryError::UnsupportedArtifact(
+            review_id,
+            artifact_type,
+        ));
+    }
+    if status != STATUS_PENDING_REVIEW {
+        return Err(ReviewRepositoryError::NotPending(review_id));
+    }
+    Ok(())
+}
+
 /// Refuses `actor`'s change of the candidate or pages of the review `review_id` in `status`
 /// unless the actor may change candidates at all (see [`ReviewActor::may_change_candidates`]), the
 /// review is pending or the actor may change decided reviews (see

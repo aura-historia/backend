@@ -9,11 +9,9 @@
 use super::inspected_pages::pages_inspected_since_last_human_event;
 use super::review_events::{ReviewMutation, commit_with_event};
 use super::reviewer_page_url::{ReviewPageIdentity, without_credentials};
-use super::{
-    CrawlerReviewRepository, ReviewRepositoryError, ReviewUnderEdit, lock_review_for_change,
-};
+use super::{CrawlerReviewRepository, ReviewRepositoryError, lock_pending_product_schema_review};
 use crate::CrawlerReviewId;
-use crate::review::model::{ARTIFACT_PRODUCT_SCHEMA, ReviewActor, STATUS_PENDING_REVIEW};
+use crate::review::model::ReviewActor;
 use crate::review::source_url::is_review_source_url;
 use crate::spider::utils::url::CrawledUrl;
 use std::collections::HashSet;
@@ -41,24 +39,13 @@ impl CrawlerReviewRepository {
         notes: &str,
     ) -> Result<usize, ReviewRepositoryError> {
         let mut transaction = self.pool.begin().await?;
-        let (
-            ReviewUnderEdit {
-                artifact_type,
-                status,
-                ..
-            },
-            _,
-        ) = lock_review_for_change(&mut transaction, review_id, actor, &self.agent_decisions)
-            .await?;
-        if artifact_type != ARTIFACT_PRODUCT_SCHEMA {
-            return Err(ReviewRepositoryError::UnsupportedArtifact(
-                review_id,
-                artifact_type,
-            ));
-        }
-        if status != STATUS_PENDING_REVIEW {
-            return Err(ReviewRepositoryError::NotPending(review_id));
-        }
+        lock_pending_product_schema_review(
+            &mut transaction,
+            review_id,
+            actor,
+            &self.agent_decisions,
+        )
+        .await?;
         let crawl_host = sqlx::query_scalar::<_, Option<String>>(
             "SELECT s.crawl_host FROM crawler_reviews r \
              JOIN listing_sources s ON s.listing_source_id = r.listing_source_id \
