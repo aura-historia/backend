@@ -713,8 +713,20 @@ const UNAVAILABLE: &[&str] = &[
     "currently unavailable",
     "temporarily unavailable",
     "not purchasable",
+    "no longer available",
+    "this work is no longer available",
     "nicht verfügbar",
     "derzeit nicht verfügbar",
+    "nicht mehr verfügbar",
+    "nicht lieferbar",
+    "derzeit nicht lieferbar",
+    "nicht mehr lieferbar",
+    "nicht mehr erhältlich",
+    "nicht mehr erhätlich",
+    "nicht zur verfügung",
+    "derzeit nicht zur verfügung",
+    "dieser artikel steht nicht zur verfügung",
+    "dieser artikel steht derzeit nicht zur verfügung",
     "non disponible",
     "indisponible",
     "no disponible",
@@ -723,6 +735,8 @@ const UNAVAILABLE: &[&str] = &[
     "indisponível",
     "non disponibile",
     "niet beschikbaar",
+    "niet meer beschikbaar",
+    "dit werk is niet meer beschikbaar",
     "inte tillgänglig",
     "ej tillgänglig",
     "ikke tilgængelig",
@@ -1424,9 +1438,43 @@ mod tests {
         );
     }
 
+    /// Labels that say an item can no longer be bought without saying it was sold: a dealer of
+    /// unique items shows them on sold pages, a stocked shop on discontinued or out-of-stock ones.
+    #[test]
+    fn should_resolve_no_longer_available_labels_as_unavailable_when_shops_show_them() {
+        for raw in [
+            "Nicht mehr lieferbar",
+            "nicht lieferbar",
+            "Derzeit nicht lieferbar",
+            "Nicht mehr verfügbar",
+            "Nicht mehr erhältlich",
+            "Nicht mehr erhätlich",
+            "Dieser Artikel steht derzeit nicht zur Verfügung!",
+            "Nicht zur Verfügung",
+            "This work is no longer available",
+            "No longer available.",
+            "Dit werk is niet meer beschikbaar",
+            "Niet meer beschikbaar",
+            "Verfügbarkeit: nicht mehr lieferbar",
+        ] {
+            assert_eq!(
+                quick_check_availability(raw),
+                resolved(ListingAvailability::Unavailable),
+                "{raw}"
+            );
+        }
+    }
+
     #[test]
     fn should_return_unsupported_for_unknown_or_prose_values() {
-        for raw in ["limited availability soon", "This antique was sold in 1970"] {
+        for raw in [
+            "limited availability soon",
+            "This antique was sold in 1970",
+            "Ersatzteile sind nicht mehr lieferbar, das Stück ist komplett",
+            "Dieses Modell ist nicht mehr erhältlich, unser Exemplar schon",
+            "Lieferbar, auch wenn andere Händler nicht mehr liefern",
+            "The pattern is no longer available from the maker",
+        ] {
             assert_eq!(
                 quick_check_availability(raw),
                 Ok(ListingAvailabilityQuickCheck::Unsupported(
