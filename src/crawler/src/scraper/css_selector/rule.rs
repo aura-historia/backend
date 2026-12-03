@@ -149,6 +149,7 @@ pub enum ExtractionKind {
     /// boundaries, as the page shows them, so one rule reads `380.-CHF` from
     /// `Long: 12cm<br>Haut: 9cm<br>380.-CHF`, where no element holds the value alone.
     TextLine {
+        #[schemars(extend("minLength" = 1, "maxLength" = 32))]
         containing: TextLineNeedle,
     },
     /// `label` for each element the selector matches, whatever the element shows: the
@@ -156,11 +157,22 @@ pub enum ExtractionKind {
     /// (`div.wert.verkauft`) or its image file (`img[src*='vendu']`). Only a `state` rule
     /// takes it, with a label the availability normalization resolves.
     LabelWhenPresent {
+        #[schemars(extend("minLength" = 1, "maxLength" = 64))]
         label: PresenceLabel,
     },
 }
 
 impl ExtractionKind {
+    /// The kind's name when only the agent mode's author writes it, from what it reads on the
+    /// pages; the `auto` mode's generator is neither offered nor allowed it.
+    pub(crate) fn author_only_name(&self) -> Option<&'static str> {
+        match self {
+            Self::TextLine { .. } => Some("text_line"),
+            Self::LabelWhenPresent { .. } => Some("label_when_present"),
+            _ => None,
+        }
+    }
+
     /// Whether a blank match is a miss like a text rule's, that is, whether the kind yields
     /// a value from what an element shows, not from an attribute it must carry.
     fn is_text_like(&self) -> bool {
@@ -492,8 +504,9 @@ impl ExtractionRule {
         }
     }
 
-    /// How many of the elements `selector` matches hold no visible text, for a text rule:
-    /// the elements [`Self::match_count`] leaves out. `0` for attribute and image URL
+    /// How many of the elements `selector` matches show no value the rule reads, for a text-like
+    /// rule: the elements [`Self::match_count`] leaves out, such as one without visible text, or
+    /// without a line holding a `text_line` needle. `0` for attribute and image URL
     /// rules, whose match count includes every element.
     pub(crate) fn empty_element_count(&self, html: &Html, selector: &Selector) -> usize {
         if self.extract.is_text_like() {
@@ -2882,6 +2895,26 @@ mod tests {
             let round_trip: ExtractionRule =
                 serde_json::from_value(serde_json::to_value(&rule).unwrap()).unwrap();
             assert_eq!(round_trip, rule);
+        }
+    }
+
+    /// The tool schema agents write rules from advertises the needle and label limits the
+    /// validation holds them to.
+    #[test]
+    fn should_advertise_the_needle_and_label_limits_in_the_json_schema() {
+        let schema = serde_json::to_value(schemars::schema_for!(ExtractionRule))
+            .expect("schema serializes")
+            .to_string();
+
+        for (property, max) in [
+            ("containing", MAX_TEXT_LINE_NEEDLE_CHARS),
+            ("label", MAX_PRESENCE_LABEL_CHARS),
+        ] {
+            assert!(
+                schema.contains(&format!("\"{property}\":{{"))
+                    && schema.contains(&format!("\"maxLength\":{max}")),
+                "{property} must carry maxLength {max}: {schema}"
+            );
         }
     }
 }

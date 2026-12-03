@@ -131,6 +131,18 @@ pub struct ProductCssSelectorSchema {
     pub sanitize: Sanitize,
 }
 
+/// Validates `rule` as the rule of `field`, a core field by its JSON key or a raw attribute as
+/// `raw_attributes.<key>`: its selector and kind, and that the field takes its kind. Every path
+/// that stages or validates a schema runs it, so a console or agent edit is held to the same
+/// contract as a generated schema.
+pub(crate) fn validate_rule_for_field(
+    field: &str,
+    rule: &ExtractionRule,
+) -> Result<(), ExtractionError> {
+    rule.validate()?;
+    validate_kind_for_field(field, rule)
+}
+
 /// Refuses a rule kind the field cannot take: a `label_when_present` rule outside `state`, or
 /// with a label the availability normalization does not resolve, which would assert a status
 /// nothing reads; and a `text_line` rule on `source_listing_id`, whose identity must not
@@ -219,10 +231,10 @@ impl ApplySchemaError {
 }
 
 impl ProductCssSelectorSchema {
-    /// Validates every configured rule deterministically (selector syntax and
-    /// attribute names) without applying it to a page.
-    pub(crate) fn validate_rules(&self) -> Result<(), ExtractionError> {
-        let core_fields = [
+    /// Every configured rule with the field it fills, a core field by its JSON key and a raw
+    /// attribute as `raw_attributes.<key>`.
+    pub(crate) fn rules(&self) -> impl Iterator<Item = (String, &ExtractionRule)> {
+        [
             ("source_listing_id", self.source_listing_id.as_ref()),
             ("title", self.title.as_ref()),
             ("description", self.description.as_ref()),
@@ -231,19 +243,21 @@ impl ProductCssSelectorSchema {
             ("price_estimate_max", self.price_estimate_max.as_ref()),
             ("state", self.state.as_ref()),
             ("images", self.images.as_ref()),
-        ];
-        core_fields
-            .into_iter()
-            .filter_map(|(field, rule)| Some((field, rule?)))
-            .chain(
-                self.raw_attributes
-                    .iter()
-                    .map(|(key, rule)| (key.as_str(), rule)),
-            )
-            .try_for_each(|(field, rule)| {
-                rule.validate()?;
-                validate_kind_for_field(field, rule)
-            })?;
+        ]
+        .into_iter()
+        .filter_map(|(field, rule)| Some((field.to_owned(), rule?)))
+        .chain(
+            self.raw_attributes
+                .iter()
+                .map(|(key, rule)| (format!("raw_attributes.{key}"), rule)),
+        )
+    }
+
+    /// Validates every configured rule deterministically (selector syntax and
+    /// attribute names) without applying it to a page.
+    pub(crate) fn validate_rules(&self) -> Result<(), ExtractionError> {
+        self.rules()
+            .try_for_each(|(field, rule)| validate_rule_for_field(&field, rule))?;
         match self.sanitize.invalid() {
             Some(invalid) => Err(invalid.into()),
             None => Ok(()),

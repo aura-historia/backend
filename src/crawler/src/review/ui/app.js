@@ -2349,7 +2349,8 @@ function renderSourceSchemas(source) {
 
 function renderSchemaRule(field, rule) {
     const type = String(rule.type || 'text');
-    const meta = [displayName(type).toLowerCase() + (rule.name ? ` ${rule.name}` : '') + (rule.property ? ` ${displayName(rule.property).toLowerCase()}` : ''),
+    const meta = [displayName(type).toLowerCase() + (rule.name ? ` ${rule.name}` : '') + (rule.property ? ` ${displayName(rule.property).toLowerCase()}` : '')
+            + (rule.containing ? ` “${rule.containing}”` : '') + (rule.label ? ` → ${rule.label}` : ''),
         rule.cardinality === 'all' ? 'all' : '',
         (rule.additional_selectors || []).length ? `+${rule.additional_selectors.length} fallback${rule.additional_selectors.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
     return `<div class="rule"><span class="rule-field">${escapeHtml(fieldLabel(field))}</span><code>${escapeHtml(rule.selector || '')}</code><span class="rule-meta">${escapeHtml(meta)}</span></div>`;
@@ -4371,7 +4372,7 @@ function renderSelectorPanel(schemas, matrix) {
               <option value="attribute_or_text" ${type === 'attribute_or_text' ? 'selected' : ''} title="The attribute when it is not blank, the element's text otherwise">Attribute or text</option>
               <option value="json_ld_offer" ${type === 'json_ld_offer' ? 'selected' : ''} title="availability or price from the offers in the matched ld+json script">JSON-LD offer</option>
               <option value="json_ld_product" ${type === 'json_ld_product' ? 'selected' : ''} title="productID or sku of the Product in the matched ld+json script">JSON-LD product</option>
-              <option value="text_line" ${type === 'text_line' ? 'selected' : ''} title="The first line of the element's text that contains the given text">Text line</option>
+              ${!['source_listing_id', 'images'].includes(selectedField) || type === 'text_line' ? `<option value="text_line" ${type === 'text_line' ? 'selected' : ''} title="The first line of the element's text that contains the given text">Text line</option>` : ''}
               ${selectedField === 'state' || type === 'label_when_present' ? `<option value="label_when_present" ${type === 'label_when_present' ? 'selected' : ''} title="A fixed status label for each matched element, such as a sold badge known only by its class or image">Label when present</option>` : ''}
             </select>
           </label>

@@ -166,7 +166,7 @@ pub struct BrokenCapturedPage {
 }
 
 /// The states of a `NO_SOLD_PAGE_TESTED` refusal, each as `'state' → CODE`, `→ CODE mentioned` or
-/// `→ unresolved`.
+/// `→ unresolved`, marked when its schema reads it on every page.
 /// The checks that block `page`, as `title REPEATED_ACROSS_PAGES on <url>`.
 fn describe_blocking_checks(page: &ImplausiblePage) -> String {
     let checks = page
@@ -207,14 +207,19 @@ fn describe_states(states: &[SeenState]) -> String {
         .iter()
         .map(|seen| {
             format!(
-                "'{}' → {} on {}",
+                "'{}' → {} on {}{}",
                 seen.state,
                 match (seen.resolves_to, seen.mentions) {
                     (Some(code), _) => code.to_owned(),
                     (None, Some(code)) => format!("{code} mentioned"),
                     (None, None) => "unresolved".to_owned(),
                 },
-                seen.url
+                seen.url,
+                if seen.on_every_page {
+                    " (read on every page, so it tells no sold page)"
+                } else {
+                    ""
+                }
             )
         })
         .collect::<Vec<_>>()
@@ -1937,6 +1942,36 @@ mod tests {
         (page, html.replace("Available", state))
     }
 
+    /// A `state` its schema reads the same on every page, such as a presence label whose marker
+    /// the page chrome carries, tells no sold page from one for sale, so it does not pass the
+    /// check; the same label on one page among others does.
+    #[test]
+    fn should_not_count_a_sold_state_its_schema_reads_on_every_page() {
+        let everywhere = [
+            page_in_state("chair", "Sold"),
+            page_in_state("table", "Sold"),
+        ];
+        let one_of_two = [
+            page_in_state("chair", "Sold"),
+            page_in_state("table", "In stock"),
+        ];
+        let checks = |pages: &[(CrawlerReviewPage, String)]| {
+            let matrix = live_matrix(&[schema("h1")], &[], pages, Duration::ZERO);
+            checks_recorded(Some(&matrix), &review_pages(pages), 3, CONFIGURATION, false)
+        };
+
+        let refused = checks(&everywhere);
+        assert!(
+            matches!(
+                refused.as_slice(),
+                [FailedApprovalCheck::NoSoldPageTested { states_seen }]
+                    if states_seen.iter().all(|seen| seen.on_every_page && seen.resolves_to == Some("SOLD_OUT"))
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(checks(&one_of_two), Vec::new());
+    }
+
     /// An approval needs a review page that shows a sold or unavailable product, or the author's
     /// record that it found none.
     #[test]
@@ -1957,12 +1992,14 @@ mod tests {
                         state: "In stock".to_owned(),
                         resolves_to: Some("IN_STOCK"),
                         mentions: None,
+                        on_every_page: false,
                     },
                     SeenState {
                         url: "https://shop.example/products/table".to_owned(),
                         state: "Add to cart".to_owned(),
                         resolves_to: Some("AVAILABLE"),
                         mentions: None,
+                        on_every_page: false,
                     },
                 ],
             }]
@@ -2512,6 +2549,7 @@ mod tests {
                     state: "Sold".to_owned(),
                     resolves_to: None,
                     mentions: Some("SOLD_OUT"),
+                    on_every_page: false,
                 }],
             })
             .ok(),

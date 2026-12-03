@@ -119,6 +119,14 @@ pub(super) enum ProductListingSchemaResponseValidationError {
         keys: Vec<UnregisteredRawAttributeKey>,
     },
     #[error(
+        "field `schemas[{schema_index}].{field}` uses rule type `{kind}`, which is not offered here; use one of the offered types"
+    )]
+    AuthorOnlyRuleKind {
+        schema_index: usize,
+        field: String,
+        kind: &'static str,
+    },
+    #[error(
         "field `schemas` must contain exactly one schema for page_kind `product`, got {schema_count}"
     )]
     SingleProductSchemaCount { schema_count: usize },
@@ -142,6 +150,7 @@ impl ProductListingSchemaResponseValidationError {
             Self::InitialEmptySchemas => "initial_empty_schemas",
             Self::InvalidProductSchemaRule { .. } => "invalid_product_schema_rule",
             Self::UnregisteredRawAttributeKeys { .. } => "unregistered_raw_attribute_key",
+            Self::AuthorOnlyRuleKind { .. } => "author_only_rule_kind",
             Self::SingleProductSchemaCount { .. } => "single_product_schema_count",
             Self::RemovedContainsProductSchemas { .. } => "removed_contains_product_schemas",
             Self::RemovedMissingSchema => "removed_missing_schema",
@@ -151,9 +160,9 @@ impl ProductListingSchemaResponseValidationError {
     }
 }
 
-/// Validates the rules of generated schemas and refuses raw attribute keys outside the
-/// registry, as a console edit does. A refusal goes back to the model as correction feedback
-/// rather than dropping the key, so a mis-keyed value is re-keyed or omitted by the model
+/// Validates the rules of generated schemas and refuses the author-only rule kinds and raw
+/// attribute keys outside the registry, as a console edit does the keys. A refusal goes back to
+/// the model as correction feedback rather than dropping the key, so a mis-keyed value is re-keyed or omitted by the model
 /// instead of silently lost, and a schema never goes live or into review unchecked.
 fn validate_generated_schemas(
     schemas: &[ProductCssSelectorSchema],
@@ -164,7 +173,32 @@ fn validate_generated_schemas(
             source,
         }
     })?;
+    refuse_author_only_rule_kinds(schemas)?;
     refuse_unregistered_raw_attribute_keys(schemas)
+}
+
+/// Refuses a rule kind the generator is not offered, so a model that returns one anyway gets
+/// correction feedback instead of a schema only the agent mode's author may write.
+fn refuse_author_only_rule_kinds(
+    schemas: &[ProductCssSelectorSchema],
+) -> Result<(), ProductListingSchemaResponseValidationError> {
+    schemas
+        .iter()
+        .enumerate()
+        .try_for_each(|(schema_index, schema)| {
+            schema
+                .rules()
+                .try_for_each(|(field, rule)| match rule.extract.author_only_name() {
+                    Some(kind) => Err(
+                        ProductListingSchemaResponseValidationError::AuthorOnlyRuleKind {
+                            schema_index,
+                            field,
+                            kind,
+                        },
+                    ),
+                    None => Ok(()),
+                })
+        })
 }
 
 /// A raw attribute key outside the registry and the index of the generated schema holding it.
@@ -704,6 +738,31 @@ mod tests {
         assert!(error.to_string().contains(
             "`schemas[1].raw_attributes.rawBar`, `schemas[1].raw_attributes.rawFoo`, `schemas[2].raw_attributes.rawBaz`"
         ));
+    }
+
+    /// A model that returns an author-only rule kind anyway gets correction feedback naming the
+    /// field, so the kind never reaches a generated schema.
+    #[test]
+    fn should_refuse_initial_response_using_an_author_only_rule_kind() {
+        let mut schema = valid_product_schema_json();
+        schema["state"] = serde_json::json!({
+            "selector": "div.wert.verkauft",
+            "type": "label_when_present",
+            "label": "sold",
+        });
+
+        let error = initial_response(vec![schema])
+            .try_into_initial()
+            .err()
+            .unwrap_or_else(|| panic!("an author-only rule kind should be refused"));
+
+        assert_eq!(error.feedback_code(), "author_only_rule_kind");
+        assert!(
+            error
+                .to_string()
+                .starts_with("field `schemas[0].state` uses rule type `label_when_present`"),
+            "{error}"
+        );
     }
 
     #[test]
