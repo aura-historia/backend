@@ -339,18 +339,30 @@ pub(super) fn product_schema_generation_response_json_schema() -> String {
     generator_json_schema(schema_for!(ProductListingSchemasGenerationResponse))
 }
 
-/// A JSON schema as the generator sees it, without the product schema's `sanitize`: only the
-/// agent mode's author lists sanitize texts, never the `auto` mode's generator.
+/// The rule kinds only the agent mode's author writes, from what it reads on the pages: the
+/// `auto` mode's generator is not offered them.
+const AUTHOR_ONLY_RULE_KINDS: [&str; 2] = ["text_line", "label_when_present"];
+
+/// A JSON schema as the generator sees it, without the product schema's `sanitize` and the
+/// author-only rule kinds: only the agent mode's author lists sanitize texts and writes those
+/// kinds, never the `auto` mode's generator.
 pub(super) fn generator_json_schema(schema: schemars::Schema) -> String {
     let mut schema = serde_json::to_value(schema).unwrap_or_default();
-    drop_sanitize_properties(&mut schema);
+    drop_author_only_properties(&mut schema);
     serde_json::to_string_pretty(&schema)
         .unwrap_or_else(|_| "Failed to generate response schema".to_owned())
 }
 
-fn drop_sanitize_properties(value: &mut Value) {
+fn drop_author_only_properties(value: &mut Value) {
     match value {
         Value::Object(object) => {
+            if let Some(Value::Array(variants)) = object.get_mut("oneOf") {
+                variants.retain(|variant| {
+                    !variant["properties"]["type"]["const"]
+                        .as_str()
+                        .is_some_and(|kind| AUTHOR_ONLY_RULE_KINDS.contains(&kind))
+                });
+            }
             if let Some(Value::Object(properties)) = object.get_mut("properties") {
                 properties.remove("sanitize");
             }
@@ -358,9 +370,9 @@ fn drop_sanitize_properties(value: &mut Value) {
                 definitions.remove("Sanitize");
                 definitions.remove("SanitizedField");
             }
-            object.values_mut().for_each(drop_sanitize_properties);
+            object.values_mut().for_each(drop_author_only_properties);
         }
-        Value::Array(values) => values.iter_mut().for_each(drop_sanitize_properties),
+        Value::Array(values) => values.iter_mut().for_each(drop_author_only_properties),
         _ => {}
     }
 }
@@ -476,7 +488,7 @@ mod tests {
         let variants = rule["oneOf"]
             .as_array()
             .unwrap_or_else(|| panic!("flattened extraction kind should be represented by oneOf"));
-        assert_eq!(variants.len(), 6);
+        assert_eq!(variants.len(), 8);
         assert!(
             variants
                 .iter()
@@ -499,9 +511,21 @@ mod tests {
                 "attribute_or_text",
                 "json_ld_offer",
                 "json_ld_product",
-                "image_url"
+                "image_url",
+                "text_line",
+                "label_when_present"
             ]
         );
+    }
+
+    #[test]
+    fn should_not_offer_the_author_only_rule_kinds_to_the_generator() {
+        let offered = product_schema_generation_response_json_schema();
+
+        assert!(offered.contains("\"attribute_or_text\""));
+        for kind in AUTHOR_ONLY_RULE_KINDS {
+            assert!(!offered.contains(&format!("\"{kind}\"")), "{kind}");
+        }
     }
 
     fn complete_rule(selector: &str, extraction_type: &str) -> serde_json::Value {

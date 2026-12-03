@@ -4371,10 +4371,18 @@ function renderSelectorPanel(schemas, matrix) {
               <option value="attribute_or_text" ${type === 'attribute_or_text' ? 'selected' : ''} title="The attribute when it is not blank, the element's text otherwise">Attribute or text</option>
               <option value="json_ld_offer" ${type === 'json_ld_offer' ? 'selected' : ''} title="availability or price from the offers in the matched ld+json script">JSON-LD offer</option>
               <option value="json_ld_product" ${type === 'json_ld_product' ? 'selected' : ''} title="productID or sku of the Product in the matched ld+json script">JSON-LD product</option>
+              <option value="text_line" ${type === 'text_line' ? 'selected' : ''} title="The first line of the element's text that contains the given text">Text line</option>
+              ${selectedField === 'state' || type === 'label_when_present' ? `<option value="label_when_present" ${type === 'label_when_present' ? 'selected' : ''} title="A fixed status label for each matched element, such as a sold badge known only by its class or image">Label when present</option>` : ''}
             </select>
           </label>
           ${ruleTypeTakesAttributeName(type) ? `<label class="field">Attribute name
             <input ${disabled} value="${escapeHtmlAttr(effectiveRule.name || '')}" oninput="setCurrentRuleAttributeName(this.value)">
+          </label>` : ''}
+          ${type === 'text_line' ? `<label class="field">Line contains
+            <input ${disabled} value="${escapeHtmlAttr(effectiveRule.containing || '')}" oninput="setCurrentRuleText('containing', this.value)">
+          </label>` : ''}
+          ${type === 'label_when_present' ? `<label class="field">Label
+            <input ${disabled} value="${escapeHtmlAttr(effectiveRule.label || '')}" oninput="setCurrentRuleText('label', this.value)">
           </label>` : ''}
           ${type === 'json_ld_offer' ? `<label class="field">Offer property
             <select ${disabled} onchange="setCurrentRuleOfferProperty(this.value)">
@@ -5615,8 +5623,25 @@ function setCurrentRuleType(type) {
     } else {
         delete rule.property;
     }
+    if (type === 'text_line') {
+        rule.containing = rule.containing || '';
+    } else {
+        delete rule.containing;
+    }
+    if (type === 'label_when_present') {
+        rule.label = rule.label || 'sold';
+    } else {
+        delete rule.label;
+    }
     markDirty();
     rerenderWorkbench();
+}
+
+// Sets the text option of a `text_line` (`containing`) or `label_when_present` (`label`) rule.
+function setCurrentRuleText(key, value) {
+    const rule = ensureCurrentRule();
+    rule[key] = value;
+    markDirty();
 }
 
 function setCurrentRuleOfferProperty(property) {

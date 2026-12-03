@@ -1,8 +1,9 @@
 use crate::scraper::css_selector::rule::{
-    ExtractionError, ExtractionRule, RuleExtraction, element_has_image_like_evidence,
-    split_image_candidate_group,
+    ExtractionError, ExtractionKind, ExtractionRule, RuleExtraction,
+    element_has_image_like_evidence, split_image_candidate_group,
 };
 
+use crate::scraper::availability_text::resolved_availability;
 use crate::scraper::css_selector::raw_attribute_registry::is_registered_key;
 use crate::scraper::css_selector::sanitize::{Sanitize, SanitizedField};
 use listing_source_core::ListingSourceId;
@@ -130,6 +131,33 @@ pub struct ProductCssSelectorSchema {
     pub sanitize: Sanitize,
 }
 
+/// Refuses a rule kind the field cannot take: a `label_when_present` rule outside `state`, or
+/// with a label the availability normalization does not resolve, which would assert a status
+/// nothing reads; and a `text_line` rule on `source_listing_id`, whose identity must not
+/// depend on line layout, or on `images`.
+fn validate_kind_for_field(field: &str, rule: &ExtractionRule) -> Result<(), ExtractionError> {
+    let refused = |reason: String| {
+        Err(ExtractionError::InvalidKind {
+            selector: rule.selector.to_string(),
+            reason,
+        })
+    };
+    match &rule.extract {
+        ExtractionKind::LabelWhenPresent { .. } if field != "state" => {
+            refused(format!("label_when_present is only for state, not {field}"))
+        }
+        ExtractionKind::LabelWhenPresent { label } if resolved_availability(label).is_none() => {
+            refused(format!(
+                "label `{label}` resolves to no availability; use a status label such as sold, verkauft or in stock"
+            ))
+        }
+        ExtractionKind::TextLine { .. } if matches!(field, "source_listing_id" | "images") => {
+            refused(format!("text_line is not for {field}"))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Errors that can occur when applying a [`ProductCssSelectorSchema`] to an HTML document.
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum ApplySchemaError {
@@ -194,20 +222,28 @@ impl ProductCssSelectorSchema {
     /// Validates every configured rule deterministically (selector syntax and
     /// attribute names) without applying it to a page.
     pub(crate) fn validate_rules(&self) -> Result<(), ExtractionError> {
-        [
-            self.source_listing_id.as_ref(),
-            self.title.as_ref(),
-            self.description.as_ref(),
-            self.price.as_ref(),
-            self.price_estimate_min.as_ref(),
-            self.price_estimate_max.as_ref(),
-            self.state.as_ref(),
-            self.images.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-        .chain(self.raw_attributes.values())
-        .try_for_each(ExtractionRule::validate)?;
+        let core_fields = [
+            ("source_listing_id", self.source_listing_id.as_ref()),
+            ("title", self.title.as_ref()),
+            ("description", self.description.as_ref()),
+            ("price", self.price.as_ref()),
+            ("price_estimate_min", self.price_estimate_min.as_ref()),
+            ("price_estimate_max", self.price_estimate_max.as_ref()),
+            ("state", self.state.as_ref()),
+            ("images", self.images.as_ref()),
+        ];
+        core_fields
+            .into_iter()
+            .filter_map(|(field, rule)| Some((field, rule?)))
+            .chain(
+                self.raw_attributes
+                    .iter()
+                    .map(|(key, rule)| (key.as_str(), rule)),
+            )
+            .try_for_each(|(field, rule)| {
+                rule.validate()?;
+                validate_kind_for_field(field, rule)
+            })?;
         match self.sanitize.invalid() {
             Some(invalid) => Err(invalid.into()),
             None => Ok(()),
@@ -1470,6 +1506,67 @@ mod tests {
             schema.validate_rules(),
             Err(ExtractionError::InvalidSanitizeText { .. })
         ));
+    }
+
+    /// A label rule asserts a status, so it belongs on `state` only and must name one the
+    /// availability normalization resolves; a line rule never reads the identity, whose value
+    /// must not depend on line layout.
+    #[rstest::rstest]
+    #[case::label_on_state("state", label_rule("verkauft"), true)]
+    #[case::sold_in_french("state", label_rule("vendu"), true)]
+    #[case::unresolved_label("state", label_rule("wert verkauft"), false)]
+    #[case::label_off_state("price", label_rule("sold"), false)]
+    #[case::label_as_raw_attribute("rawCondition", label_rule("sold"), false)]
+    #[case::line_on_price("price", line_rule("CHF"), true)]
+    #[case::line_on_identity("source_listing_id", line_rule("Nr"), false)]
+    #[case::line_on_images("images", line_rule("jpg"), false)]
+    fn should_take_the_line_and_label_kinds_only_where_they_fit(
+        #[case] field: &str,
+        #[case] rule: ExtractionRule,
+        #[case] accepted: bool,
+    ) {
+        let mut schema = minimal_schema("<ignored>").1;
+        match field {
+            "state" => schema.state = Some(rule),
+            "price" => schema.price = Some(rule),
+            "source_listing_id" => schema.source_listing_id = Some(rule),
+            "images" => schema.images = Some(rule),
+            key => {
+                schema.raw_attributes.insert(key.to_owned(), rule);
+            }
+        }
+
+        let result = schema.validate_rules();
+
+        assert_eq!(result.is_ok(), accepted, "{field}: {result:?}");
+        if !accepted {
+            assert!(
+                matches!(result, Err(ExtractionError::InvalidKind { .. })),
+                "{result:?}"
+            );
+        }
+    }
+
+    fn label_rule(label: &str) -> ExtractionRule {
+        ExtractionRule {
+            selector: "div.verkauft".into(),
+            additional_selectors: vec![],
+            extract: ExtractionKind::LabelWhenPresent {
+                label: label.into(),
+            },
+            cardinality: ExtractionCardinality::First,
+        }
+    }
+
+    fn line_rule(containing: &str) -> ExtractionRule {
+        ExtractionRule {
+            selector: "p".into(),
+            additional_selectors: vec![],
+            extract: ExtractionKind::TextLine {
+                containing: containing.into(),
+            },
+            cardinality: ExtractionCardinality::First,
+        }
     }
 
     #[test]
