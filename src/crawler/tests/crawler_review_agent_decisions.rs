@@ -2703,6 +2703,17 @@ async fn should_hand_a_review_to_a_human_at_once_without_counting_a_round() {
             Some("  "),
         )
         .await;
+    let by_reviewer = repository
+        .hand_to_human(
+            review_id,
+            ReviewActor::AgentReviewer,
+            HandoverCause {
+                reason: HandoverReason::NeedsHuman,
+                category: HandoverCategory::PagesUnreadable,
+            },
+            Some("the reviewer gives a verdict instead"),
+        )
+        .await;
     assert!(matches!(
         by_human,
         Err(ReviewRepositoryError::OnlyAgentsHandOver)
@@ -2710,6 +2721,10 @@ async fn should_hand_a_review_to_a_human_at_once_without_counting_a_round() {
     assert!(matches!(
         without_note,
         Err(ReviewRepositoryError::MissingHandoverNote)
+    ));
+    assert!(matches!(
+        by_reviewer,
+        Err(ReviewRepositoryError::ReviewerMayNotHandOver)
     ));
     assert_eq!(agent_rounds(&repository, review_id).await, (1, false));
 
@@ -2742,7 +2757,7 @@ async fn should_hand_a_review_to_a_human_at_once_without_counting_a_round() {
     let again = repository
         .hand_to_human(
             review_id,
-            ReviewActor::AgentReviewer,
+            ReviewActor::AgentAuthor,
             HandoverCause {
                 reason: HandoverReason::NeedsHuman,
                 category: HandoverCategory::PagesUnreadable,

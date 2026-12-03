@@ -3,10 +3,10 @@
 //! and when the round does not approve or reject the review, parks its ListingSource with the label
 //! the obstacle calls for and a note naming both sides' last positions. The approval guard and the
 //! four-eyes rule decide every approval as before, and a parked source is retried once its label
-//! expires. One disagreement is left to a human instead: a URL-pattern reviewer that still asks
-//! for a repair of a pattern the guard passes, which only a human settles; the source keeps being
-//! crawled and the agents leave the review alone for as long as a park would hold
-//! (`docs/crawler/operations.md`, review agents and review agent runner).
+//! expires. One disagreement is left to a human instead: a reviewer that still asks for a repair
+//! of a candidate the guard passes, which only a human settles; the source keeps being crawled,
+//! and scraped under its live schemas, and the agents leave the review alone for as long as a park
+//! would hold (`docs/crawler/operations.md`, review agents and review agent runner).
 
 mod notes;
 
@@ -38,6 +38,9 @@ const MAX_UNREACHABLE_SHOP_WAITS: u32 = 3;
 /// The console's refusal of an agent verdict that would only close one more round of the
 /// crawler's non-product page loop, which only a narrowing of the URL pattern or a label ends.
 const NON_PRODUCT_LOOP_UNRESOLVED: &str = "NON_PRODUCT_LOOP_UNRESOLVED";
+/// The guard's refusal of a product-schema candidate whose live matrix is older than an agent
+/// approval admits; the matrix still evaluated the candidate, so it says nothing against it.
+const LIVE_MATRIX_EXPIRED: &str = "LIVE_MATRIX_EXPIRED";
 
 /// What the review's trail says before the runner parks its source.
 enum TrailCheck {
@@ -169,23 +172,22 @@ impl Pass<'_> {
         }
     }
 
-    /// Whether the final round on `review` ended in a disagreement only a human settles: a
-    /// URL-pattern review that waits for a human after the final-round reviewer's needs-repair
-    /// verdict while the approval guard passes its candidate. The guard shows the pattern is a
-    /// usable rule; what the reviewer still asks for is a judgement between two such rules, or a
-    /// fix the guard would refuse, which no further agent round settles, so parking the source
-    /// would only switch off its crawl. A review or a guard the runner cannot read counts as no
-    /// tie, and the source is parked as before.
+    /// Whether the final round on `review` ended in a disagreement only a human settles: a review
+    /// that waits for a human after the final-round reviewer's needs-repair verdict while the
+    /// approval guard [passes its candidate](guard_passes). The guard shows the candidate is a
+    /// usable URL pattern or schema; what the reviewer still asks for is a judgement the guard
+    /// cannot make, or a fix the guard would refuse, which no further agent round settles, so
+    /// parking the source would only switch off its crawl, and with it the captures its live
+    /// schemas still make. A review or a guard the runner cannot read counts as no tie, and the
+    /// source is parked as before.
     async fn ends_in_a_human_tie(&self, review: &QueuedReview) -> bool {
-        review.artifact_type == ReviewArtifact::UrlPattern
-            && matches!(
-                waits_for_human(self.console, review.review_id).await,
-                Ok(true)
-            )
-            && matches!(
-                approval_failures(self.console, review.review_id).await,
-                Ok(Some(failed)) if failed.is_empty()
-            )
+        matches!(
+            waits_for_human(self.console, review.review_id).await,
+            Ok(true)
+        ) && matches!(
+            approval_failures(self.console, review.review_id).await,
+            Ok(Some(failed)) if guard_passes(&failed)
+        )
     }
 
     /// Leaves `review`, whose final round ended in a [tie only a human
@@ -223,7 +225,8 @@ impl Pass<'_> {
             listing_source_id = %review.listing_source_id,
             listing_source_name = review.listing_source_name.as_deref(),
             until = %crate::review_agent_runner::digest::timestamp(hold.until),
-            "The final-round reviewer still asks for a repair of a URL pattern the approval guard passes; the review is left to a human and its source stays crawled"
+            artifact_type = %review.artifact_type,
+            "The final-round reviewer still asks for a repair of a candidate the approval guard passes; the review is left to a human and its source stays crawled"
         );
         self.finish_final_round(review, FinalRoundOutcome::LeftForHuman, None);
     }
@@ -753,6 +756,13 @@ fn ended_on_reviewer_repair(events: &[TrailEvent]) -> bool {
         .is_some_and(|event| event.actor == "AGENT_REVIEWER" && event.action == "REPAIR_REQUESTED")
 }
 
+/// Whether the approval guard's `failed` checks pass the candidate: none failed, or only the age of
+/// a product-schema review's live matrix, which still evaluated this candidate and its pages and
+/// found nothing else; a round's two exchanges can outlast the age an agent approval admits.
+fn guard_passes(failed: &[String]) -> bool {
+    failed.iter().all(|check| check == LIVE_MATRIX_EXPIRED)
+}
+
 /// Whether `events`, the review's trail oldest first, holds a final round no human acted after.
 fn final_round_runs_in(events: &[TrailEvent]) -> bool {
     let Some(started) = events
@@ -994,5 +1004,21 @@ mod tests {
             "AGENT_REVIEWER",
             "REPAIR_REQUESTED"
         )]));
+    }
+
+    /// Only the matrix's age says nothing against a candidate the final-round reviewer judged;
+    /// any other refusal keeps the park.
+    #[rstest::rstest]
+    #[case::nothing_failed(&[], true)]
+    #[case::only_the_matrix_age(&["LIVE_MATRIX_EXPIRED"], true)]
+    #[case::a_check_beside_the_age(&["LIVE_MATRIX_EXPIRED", "NO_SOLD_PAGE_TESTED"], false)]
+    #[case::a_refused_pattern(&["PATTERN_TAKES_PROBE_PATHS"], false)]
+    #[case::an_outdated_matrix(&["LIVE_MATRIX_OUTDATED"], false)]
+    fn should_pass_the_guard_only_when_no_check_but_the_matrix_age_failed(
+        #[case] failed: &[&str],
+        #[case] passes: bool,
+    ) {
+        let failed: Vec<String> = failed.iter().map(|check| (*check).to_owned()).collect();
+        assert_eq!(guard_passes(&failed), passes);
     }
 }

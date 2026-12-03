@@ -168,6 +168,10 @@ pub enum ReviewRepositoryError {
     #[error("only a review agent hands a review to a human; a human changes or judges it instead")]
     OnlyAgentsHandOver,
     #[error(
+        "the reviewer agent hands no review to a human; it gives a verdict, and the review agent runner hands a review over with the author agent's token"
+    )]
+    ReviewerMayNotHandOver,
+    #[error(
         "only the author agent starts the agents' final round; a human changes or judges the review instead"
     )]
     FinalRoundNeedsAuthorAgent,

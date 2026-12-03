@@ -88,8 +88,8 @@ pub struct PassSummary {
     pub final_round_repair_passes: usize,
     /// Sources this pass parked after a final round that did not approve.
     pub parked: usize,
-    /// URL-pattern reviews this pass left to a human after their final round, without parking
-    /// their sources: the reviewer still disagreed with a pattern the approval guard passes.
+    /// Reviews this pass left to a human after their final round, without parking their sources:
+    /// the reviewer still disagreed with a candidate the approval guard passes.
     pub left_for_human: usize,
     /// Reviews whose final round was due but that the daily cap on final rounds held back.
     pub final_rounds_held_back: usize,
