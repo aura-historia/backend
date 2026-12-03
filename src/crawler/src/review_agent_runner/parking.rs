@@ -41,9 +41,9 @@ pub enum FinalRoundOutcome {
     /// A human changed or judged the review while its final round ran, which handed it back to
     /// the agents' regular rounds; the runner parks nothing.
     HandedBack,
-    /// The final-round reviewer still asked for a repair of a URL pattern the approval guard
-    /// passes: a disagreement only a human settles, so the runner left the review to a human and
-    /// parked nothing.
+    /// The final-round reviewer still asked for a repair of a URL pattern or product schema the
+    /// approval guard passes: a disagreement only a human settles, so the runner left the review
+    /// to a human and parked nothing.
     LeftForHuman,
 }
 

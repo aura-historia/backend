@@ -112,7 +112,6 @@ impl RunnerState {
             .collect()
     }
 
-    /// The reviewer pause in force at `now`, if any.
     /// Whether the agents leave `review_id` to a human at `now`: the runner left it to one after
     /// its final round, the hold has not ended, and no human acted on the review since, as
     /// `handed_back`, when a human last changed or judged it, says. A hold that ended or that a
@@ -133,6 +132,7 @@ impl RunnerState {
         holds
     }
 
+    /// The reviewer pause in force at `now`, if any.
     pub fn reviewer_pause_at(&self, now: OffsetDateTime) -> Option<ReviewerPause> {
         self.reviewer_paused.filter(|pause| pause.until > now)
     }
