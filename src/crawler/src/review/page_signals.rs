@@ -228,41 +228,37 @@ fn is_page_content(element: ElementRef<'_>) -> bool {
         })
 }
 
+/// Whether `element` is a cart, a list of other products or similar content that is not the
+/// page's own, as its [names](element_names) say.
 fn names_other_content(element: &Element) -> bool {
-    let names = names_of(element);
-    OTHER_CONTENT_WORDS.iter().any(|word| names.contains(word))
+    element_names(element).any(|name| OTHER_CONTENT_WORDS.iter().any(|word| name.contains(word)))
 }
 
-/// The lowercase class, id and `itemprop` of `element`, one string.
-fn names_of(element: &Element) -> String {
-    ["class", "id", "itemprop"]
-        .into_iter()
-        .filter_map(|attribute| element.attr(attribute))
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+/// The lowercase class, id and `itemprop` values of `element`. A class names the element by its
+/// block, without a BEM modifier (`block--modifier`): the modifier tells the block's state or
+/// layout, so an Ecwid product's whole details container (`product-details--zero-price`,
+/// `product-details--description-side`) is neither a price nor a description element, whose text
+/// would show every number and word of the page, and a product block marked `product--in-cart`
+/// is no cart.
+fn element_names(element: &Element) -> impl Iterator<Item = String> + '_ {
+    element
+        .classes()
+        .map(|class| class.split_once("--").map_or(class, |(block, _)| block))
+        .chain(
+            ["id", "itemprop"]
+                .into_iter()
+                .filter_map(|name| element.attr(name)),
+        )
+        .map(str::to_lowercase)
 }
 
 fn is_price_element(element: ElementRef<'_>) -> bool {
     is_named(element, "price")
 }
 
-/// Whether the class, id or `itemprop` of `element` names `word`. A class names the element by its
-/// block, without a BEM modifier (`block--modifier`): the modifier tells the block's state or
-/// layout, so an Ecwid product's whole details container (`product-details--zero-price`,
-/// `product-details--description-side`) is neither a price nor a description element, whose text
-/// would show every number and word of the page.
+/// Whether the [names](element_names) of `element` name `word`.
 fn is_named(element: ElementRef<'_>, word: &str) -> bool {
-    let value = element.value();
-    value
-        .classes()
-        .map(|class| class.split_once("--").map_or(class, |(block, _)| block))
-        .chain(
-            ["id", "itemprop"]
-                .into_iter()
-                .filter_map(|name| value.attr(name)),
-        )
-        .any(|name| name.to_lowercase().contains(word))
+    element_names(element.value()).any(|name| name.contains(word))
 }
 
 fn holds_price_text(element: ElementRef<'_>) -> bool {
@@ -572,6 +568,19 @@ mod tests {
         assert_eq!(
             signals_of("<span class=\"price\">£0.00</span>"),
             (false, false)
+        );
+    }
+
+    /// A state modifier naming a cart, as `product--in-cart`, leaves the product's own block in
+    /// the page's content.
+    #[test]
+    fn should_see_a_price_in_a_product_block_whose_modifier_names_a_cart() {
+        assert_eq!(
+            signals_of(&format!(
+                "<div class=\"product product--in-cart\"><span class=\"price\">€ 450</span>\
+                 <div class=\"description\">{PROSE}</div></div>"
+            )),
+            (true, true)
         );
     }
 
