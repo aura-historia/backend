@@ -4,8 +4,10 @@ use super::{
 };
 use crate::review::captured_identity_sample::CapturedIdentitySample;
 use crate::review::page_coverage::{PageCoverage, page_coverages};
+use crate::scraper::plausibility::capturable_identity;
 use crate::{CrawlerReviewId, CrawlerReviewPageId};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use time::OffsetDateTime;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,6 +41,34 @@ impl SchemaMatrix {
         let stored = validation_summary.get("schema_matrix")?;
         Some(serde_json::from_value(stored.clone()))
     }
+
+    /// The review pages whose listing was captured under its URL hash, each with the one identity
+    /// the schemas that apply to the page read from it. A page they read no identity from is left
+    /// out, as is one they read several from, which the identity agreement check reports.
+    pub fn url_hash_review_page_reads(&self) -> Vec<(&UrlHashReviewPage, String)> {
+        let Some(evaluation) = &self.live_evaluation else {
+            return Vec::new();
+        };
+        evaluation
+            .url_hash_review_pages
+            .iter()
+            .filter_map(|page| {
+                let identities: BTreeSet<String> = self
+                    .candidates
+                    .iter()
+                    .flat_map(|candidate| &candidate.pages)
+                    .filter(|evaluation| evaluation.url == page.url && evaluation.apply_ok)
+                    .filter_map(|evaluation| evaluation.extracted.as_ref())
+                    .filter_map(|raw| capturable_identity(&raw.source_listing_id))
+                    .collect();
+                let mut identities = identities.into_iter();
+                match (identities.next(), identities.next()) {
+                    (Some(identity), None) => Some((page, identity)),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
 }
 
 /// What a live schema matrix evaluated: the review's candidate at `candidate_version`, as the
@@ -58,6 +88,21 @@ pub struct LiveMatrixEvaluation {
     /// guard treats as outdated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captured_identity_sample: Option<CapturedIdentitySample>,
+    /// The review pages whose listing was captured under the hash of its URL, because its page
+    /// showed no identity then. The listing keeps that hash, so the identity a schema reads from
+    /// the page now is no identity agreement finding; it is listed apart instead. Empty in a
+    /// matrix stored before the list, whose findings still compare the hash.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub url_hash_review_pages: Vec<UrlHashReviewPage>,
+}
+
+/// A review page whose listing was captured under the hash of its URL.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UrlHashReviewPage {
+    /// The review page's URL, as the matrix's page evaluations name it.
+    pub url: String,
+    /// The URL hash the listing was captured under and keeps.
+    pub captured_identity: String,
 }
 
 impl LiveMatrixEvaluation {

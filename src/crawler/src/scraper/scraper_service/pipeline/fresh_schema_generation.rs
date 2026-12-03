@@ -34,8 +34,9 @@ pub(crate) struct FreshSchemaGenerationContext<'a> {
     pub(crate) existing_schemas: &'a [ProductCssSelectorSchema],
     pub(crate) expected_last_captured_raw_input_sha256: Option<&'a [u8]>,
     /// The identity the requested URL's listing was captured under, `None` before its first
-    /// capture: a generated schema that derives another one from the page is not auto-approved.
-    pub(crate) captured_identity: Option<&'a str>,
+    /// capture and for a listing captured under its URL hash, which keeps it whatever a rule
+    /// reads: a generated schema that derives another one from the page is not auto-approved.
+    pub(crate) compared_identity: Option<&'a str>,
 }
 
 impl ScraperServiceImpl {
@@ -252,7 +253,7 @@ impl ScraperServiceImpl {
         let pages = vec![triggering_page(&ctx)];
         // A redirected page is judged by its own identity, as its capture is.
         let captured_identities: HashMap<String, String> = ctx
-            .captured_identity
+            .compared_identity
             .filter(|_| ctx.url == ctx.requested_url)
             .map(|identity| (ctx.url.to_string(), identity.to_owned()))
             .into_iter()

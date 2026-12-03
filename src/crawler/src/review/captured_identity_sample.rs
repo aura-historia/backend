@@ -21,7 +21,7 @@ use crate::scraper::css_selector::removed_page_schema::{
 use crate::scraper::plausibility::{
     PageTitleSlots, PlausibilityFindings, capturable_identity, is_link_or_path_identity,
 };
-use crate::scraper::raw_input::is_url_hash_identity;
+use crate::scraper::raw_input::is_captured_under_url_hash;
 use crate::scraper::scraper_service::rank_applicable_schemas;
 use scraper::Html;
 use serde::{Deserialize, Serialize};
@@ -46,13 +46,20 @@ impl CapturedProductUrl {
     /// URL-hash fallback of `source_record_key`, the URL's raw-stream key the capture hashed, or
     /// of the URL itself.
     pub(crate) fn stored(url: Url, captured_identity: String, source_record_key: &str) -> Self {
-        let captured_under_url_hash = is_url_hash_identity(&captured_identity, source_record_key)
-            || is_url_hash_identity(&captured_identity, url.as_str());
+        let captured_under_url_hash =
+            is_captured_under_url_hash(&captured_identity, source_record_key, url.as_str());
         Self {
             url,
             captured_identity,
             captured_under_url_hash,
         }
+    }
+
+    /// The identity a schema's identity rule is compared with on this page: the captured one,
+    /// `None` for a listing captured under its URL hash, which no rule can derive and which the
+    /// listing keeps whatever a rule reads from its page now.
+    pub(crate) fn comparable_identity(&self) -> Option<&str> {
+        (!self.captured_under_url_hash).then_some(self.captured_identity.as_str())
     }
 }
 

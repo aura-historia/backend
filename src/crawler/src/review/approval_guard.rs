@@ -930,6 +930,7 @@ mod tests {
             configuration_sha256: CONFIGURATION.to_owned(),
             fetched_at: OffsetDateTime::now_utc() - fetched_ago,
             captured_identity_sample: Some(CapturedIdentitySample::default()),
+            url_hash_review_pages: Vec::new(),
         });
         matrix
     }

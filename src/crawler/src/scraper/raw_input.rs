@@ -32,6 +32,18 @@ pub(crate) fn is_url_hash_identity(identity: &str, source_record_key: &str) -> b
         .is_ok_and(|fallback| AsRef::<str>::as_ref(&fallback) == identity)
 }
 
+/// Whether a listing of the crawler URL `url`, with the raw-stream key `source_record_key`, was
+/// captured under the URL-hash fallback ([`is_url_hash_identity`] of either) rather than under an
+/// identity its page showed. Such a listing keeps the hash for good; an identity a schema reads
+/// from its page now contradicts nothing it was captured under.
+pub(crate) fn is_captured_under_url_hash(
+    identity: &str,
+    source_record_key: &str,
+    url: &str,
+) -> bool {
+    is_url_hash_identity(identity, source_record_key) || is_url_hash_identity(identity, url)
+}
+
 /// The source listing id a scrape captures: the identity the URL's listing was first captured
 /// under when it has one and the page was served at the URL itself, else the identity the
 /// extraction derives ([`capture_source_listing_id`]). A listing's identity never changes after
