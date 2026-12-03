@@ -1876,8 +1876,11 @@ async fn should_take_the_agent_url_pattern_approval_only_when_the_pattern_takes_
             FailedApprovalCheck::PatternTakesProbePaths {
                 paths: vec![
                     "/",
+                    "/aurahistoriaprobe",
                     "/aura-historia-probe",
-                    "/aura-historia-probe/aura-historia-probe",
+                    "/aurahistoriaprobe/aurahistoriaprobe",
+                    "/aura-historia-probe/aurahistoriaprobe",
+                    "/aurahistoriaprobe/aurahistoriaprobe/aurahistoriaprobe",
                     "/aura-historia-probe?aura-historia=probe",
                 ],
             },
