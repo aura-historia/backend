@@ -6039,6 +6039,112 @@ async fn scraper_should_take_only_a_url_whose_page_showed_its_captured_identity_
     assert_eq!(carrier("A", &swapped_b).await, None);
 }
 
+/// The SHA-256 hex of `text`, the URL-hash identity a page that shows no identity is captured
+/// under when `text` is its URL.
+async fn url_hash(pool: &sqlx::PgPool, text: &str) -> String {
+    sqlx::query_scalar("SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')")
+        .bind(text)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// A URL captured under the hash of its URL, because its page showed no identity then, carries
+/// the identity its page shows now, so a later spelling of the product is its duplicate, and it
+/// keeps its hash; a URL captured under another URL's hash carries nothing. An identity conflict
+/// that such a URL stands behind holds until it no longer shows the identity.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_take_a_url_captured_under_its_url_hash_for_the_carrier_of_its_page_identity()
+ {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "kreutzer.example.com").await;
+    insert_cached_product_schemas(&pool, listing_source_id, serde_json::json!([{}])).await;
+    let hashed = url::Url::parse("https://kreutzer.example.com/produkt/sessel-1980/").unwrap();
+    let foreign_hash = url::Url::parse("https://kreutzer.example.com/produkt/lampe-1970/").unwrap();
+    let spelling = url::Url::parse("https://kreutzer.example.com/en/produkt/sessel-1980/").unwrap();
+    let hashed_identity = url_hash(&pool, hashed.as_str()).await;
+    insert_identity_url(
+        &pool,
+        listing_source_id,
+        &hashed,
+        (&hashed_identity, Some("11067")),
+        CrawlerDisposition::Active,
+        3,
+    )
+    .await;
+    insert_identity_url(
+        &pool,
+        listing_source_id,
+        &foreign_hash,
+        (&hashed_identity, Some("10914")),
+        CrawlerDisposition::Active,
+        2,
+    )
+    .await;
+    insert_product_url(&pool, listing_source_id, spelling.as_str()).await;
+    let carrier = |identity: &'static str| {
+        let service = &service;
+        let spelling = spelling.clone();
+        async move {
+            service
+                .identity_carrier(&listing_source_id, identity, &spelling)
+                .await
+                .unwrap()
+                .map(|carrier| carrier.url)
+        }
+    };
+
+    assert_eq!(carrier("11067").await, Some(hashed.clone()));
+    assert_eq!(
+        carrier("10914").await,
+        None,
+        "another URL's hash is no fallback"
+    );
+    let captured: String =
+        sqlx::query_scalar("SELECT last_source_listing_id FROM listing_source_urls WHERE url = $1")
+            .bind(hashed.as_str())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(captured, hashed_identity, "the URL keeps its captured hash");
+
+    let request = IdentityConflictRequest {
+        url_failure: FetchFailureRequest {
+            listing_source_id,
+            url: spelling.clone(),
+            error_kind: "SourceListingIdConflict".to_owned(),
+            error_message: "the page shows another known product".to_owned(),
+            status_code: None,
+            next_retry_at: time::OffsetDateTime::now_utc() + time::Duration::days(30),
+            expected_last_captured_raw_input_sha256: None,
+        },
+        carried_identity: Some("11067".to_owned()),
+    };
+    assert_eq!(
+        service.mark_identity_conflict(&request).await.unwrap(),
+        CrawlerUrlWriteOutcome::Applied
+    );
+    let due = || async {
+        service
+            .get_candidates(10, 10, &[])
+            .await
+            .unwrap()
+            .into_iter()
+            .any(|candidate| candidate.url == spelling)
+    };
+    assert!(!due().await, "the URL-hash carrier holds the identity");
+    sqlx::query(
+        "UPDATE listing_source_urls SET last_extracted_source_listing_id = '11068' WHERE url = $1",
+    )
+    .bind(hashed.as_str())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(due().await, "no URL holds the identity any more");
+}
+
 /// A capture whose page shows no identity, such as a sold page without the element, keeps the
 /// identity recorded before, so the URL still carries its identity and a later swap to another
 /// product is still seen; a capture that shows another identity records it.
