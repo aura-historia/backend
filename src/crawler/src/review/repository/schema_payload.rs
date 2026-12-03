@@ -680,7 +680,7 @@ mod tests {
             ),
             (
                 vec![invalid_sanitize],
-                "invalid ProductSchema review candidate: schema 0, field `sanitize.description`: sanitize text `Versand` of `description` is unusable:",
+                "invalid ProductSchema review candidate: schema 0, field `sanitize.description`: sanitize entry `Versand` of `description` is unusable:",
             ),
         ];
 
