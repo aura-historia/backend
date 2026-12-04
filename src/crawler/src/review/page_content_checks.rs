@@ -5,7 +5,8 @@
 
 use crate::review::approval_guard::GuardedPage;
 use crate::review::model::{
-    CrawlerReviewPage, PageSignals, SchemaMatrix, SchemaPageEvaluation, SchemaPageReference,
+    CrawlerReviewPage, PageSignals, SchemaCandidateEvaluation, SchemaMatrix, SchemaPageEvaluation,
+    SchemaPageReference,
 };
 use crate::review::page_coverage::PageCoverage;
 use crate::scraper::availability_text::resolved_availability;
@@ -40,8 +41,8 @@ fn signals_of<'a>(
         .find(|signals| signals.page_reference == *page_reference)
 }
 
-/// The `price` and `description` rules missing for review pages that show a price or a
-/// description block: on a page a candidate schema applies to, none of the schemas that apply has
+/// The `price`, `description` and `state` rules missing for review pages that show a price, a
+/// description block or an availability: on a page a candidate schema applies to, none of the schemas that apply has
 /// the rule. An estimate rule captures the amount a price element shows too, as an auction-style
 /// shop shows its estimate there instead of a price. A page no schema applies to, or a template
 /// captures as removed, is left to the coverage checks, and so is a page the matrix did not
@@ -52,6 +53,7 @@ pub(crate) fn missing_content_rules(
 ) -> Vec<MissingContentRule> {
     let mut price = Vec::new();
     let mut description = Vec::new();
+    let mut state = Vec::new();
     for (page, coverage) in coverages {
         if *coverage != PageCoverage::CoveredBySchema {
             continue;
@@ -83,12 +85,19 @@ pub(crate) fn missing_content_rules(
         if signals.shows_description_block && !any_has_rule(&applying, &["description"]) {
             description.push(guarded());
         }
+        if signals.shows_availability && !any_has_rule(&applying, &["state"]) {
+            state.push(guarded());
+        }
     }
-    [("price", price), ("description", description)]
-        .into_iter()
-        .filter(|(_, pages)| !pages.is_empty())
-        .map(|(field, pages)| MissingContentRule { field, pages })
-        .collect()
+    [
+        ("price", price),
+        ("description", description),
+        ("state", state),
+    ]
+    .into_iter()
+    .filter(|(_, pages)| !pages.is_empty())
+    .map(|(field, pages)| MissingContentRule { field, pages })
+    .collect()
 }
 
 /// The rules that capture an amount a price element shows.
@@ -174,36 +183,114 @@ pub(crate) fn candidate_has_sold_state(pages: &[SchemaPageEvaluation]) -> bool {
         .any(|state| StateReading::of(state).shows_sold_or_unavailable())
 }
 
-/// The `state` each candidate schema extracts on `page`, for the schemas that apply to it.
+/// The `state` each candidate schema extracts on `page`, for the schemas that apply to it, with
+/// whether that schema reads the same `state` on every covered review page.
 fn applied_states<'a>(
     matrix: &'a SchemaMatrix,
+    coverages: &[(&CrawlerReviewPage, PageCoverage)],
     page: &CrawlerReviewPage,
-) -> impl Iterator<Item = &'a str> {
-    let reference = SchemaPageReference::Persisted {
+) -> impl Iterator<Item = (&'a str, bool)> {
+    let reference = persisted(page);
+    let covered = covered_references(coverages);
+    matrix.candidates.iter().flat_map(move |candidate| {
+        let constant = state_on_every_covered_page(candidate, &covered);
+        let reference = reference.clone();
+        candidate
+            .pages
+            .iter()
+            .filter(move |evaluation| evaluation.page_reference == reference && evaluation.apply_ok)
+            .filter_map(|evaluation| evaluation.extracted.as_ref())
+            .filter_map(RawExtractedProduct::state)
+            .map(move |state| (state, constant.is_some_and(|constant| constant == state)))
+    })
+}
+
+fn persisted(page: &CrawlerReviewPage) -> SchemaPageReference {
+    SchemaPageReference::Persisted {
         review_page_id: page.review_page_id,
-    };
+    }
+}
+
+/// The review pages a candidate schema covers, the pages a `state` must tell apart.
+fn covered_references(
+    coverages: &[(&CrawlerReviewPage, PageCoverage)],
+) -> Vec<SchemaPageReference> {
+    coverages
+        .iter()
+        .filter(|(_, coverage)| *coverage == PageCoverage::CoveredBySchema)
+        .map(|(page, _)| persisted(page))
+        .collect()
+}
+
+/// The one `state` `candidate` extracts on every covered review page, when there are at least two
+/// and it applies to all of them. Such a state does not tell a sold page from one for sale, as a
+/// presence label whose marker the page chrome also carries, or a selector on the whole page,
+/// does not. A schema that applies to only some covered pages, such as one for the shop's
+/// sold-item template, is judged by its pages' states as they are.
+fn state_on_every_covered_page<'a>(
+    candidate: &'a SchemaCandidateEvaluation,
+    covered: &[SchemaPageReference],
+) -> Option<&'a str> {
+    if covered.len() < 2 {
+        return None;
+    }
+    let mut states = covered.iter().map(|reference| {
+        candidate
+            .pages
+            .iter()
+            .find(|evaluation| evaluation.page_reference == *reference && evaluation.apply_ok)
+            .and_then(|evaluation| evaluation.extracted.as_ref())
+            .and_then(RawExtractedProduct::state)
+    });
+    let first = states.next().flatten()?;
+    states.all(|state| state == Some(first)).then_some(first)
+}
+
+/// A candidate schema that reads one sold or unavailable `state` on every covered review page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SoldStateOnEveryPage {
+    pub schema_index: usize,
+    pub state: String,
+}
+
+/// The candidate schemas that read one sold or unavailable `state` on every covered review page,
+/// at least two. Approving one would mark every listing of the shop sold, so the approval guard
+/// refuses it whether or not the review records that the shop shows no sold page.
+pub(crate) fn sold_states_on_every_page(
+    matrix: &SchemaMatrix,
+    coverages: &[(&CrawlerReviewPage, PageCoverage)],
+) -> Vec<SoldStateOnEveryPage> {
+    let covered = covered_references(coverages);
     matrix
         .candidates
         .iter()
-        .flat_map(|candidate| &candidate.pages)
-        .filter(move |evaluation| evaluation.page_reference == reference && evaluation.apply_ok)
-        .filter_map(|evaluation| evaluation.extracted.as_ref())
-        .filter_map(RawExtractedProduct::state)
+        .filter_map(|candidate| {
+            let state = state_on_every_covered_page(candidate, &covered)?;
+            StateReading::of(state)
+                .shows_sold_or_unavailable()
+                .then(|| SoldStateOnEveryPage {
+                    schema_index: candidate.schema_index,
+                    state: shortened(state),
+                })
+        })
+        .collect()
 }
 
 /// Whether a review page shows a sold or unavailable product: a template captures it as removed,
 /// or a candidate schema extracts a `state` that the ProductListing normalization resolves to sold
 /// out, out of stock or unavailable, as a `schema.org/SoldOut` read from JSON-LD or the label
 /// "Sold" does, or a sentence that mentions such a status. A `state` that names none, such as an
-/// add-to-cart button's text, says nothing about the page.
+/// add-to-cart button's text, says nothing about the page, and neither does one its schema reads
+/// the same on every covered review page.
 pub(crate) fn shows_sold_or_unavailable_page(
     matrix: &SchemaMatrix,
     coverages: &[(&CrawlerReviewPage, PageCoverage)],
 ) -> bool {
     coverages.iter().any(|(page, coverage)| {
         *coverage == PageCoverage::CapturedAsRemoved
-            || applied_states(matrix, page)
-                .any(|state| StateReading::of(state).shows_sold_or_unavailable())
+            || applied_states(matrix, coverages, page).any(|(state, on_every_page)| {
+                !on_every_page && StateReading::of(state).shows_sold_or_unavailable()
+            })
     })
 }
 
@@ -216,6 +303,10 @@ pub struct SeenState {
     pub resolves_to: Option<&'static str>,
     /// The sold, out of stock or unavailable code a word window of an unresolved `state` names.
     pub mentions: Option<&'static str>,
+    /// Whether its schema reads this `state` on every covered review page, so it shows no page as
+    /// sold.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub on_every_page: bool,
 }
 
 /// The states the candidate schemas extract on the review pages they apply to, once per page and
@@ -226,16 +317,22 @@ pub(crate) fn states_seen(
 ) -> Vec<SeenState> {
     let mut seen: Vec<SeenState> = Vec::new();
     for (page, _) in coverages {
-        for state in applied_states(matrix, page) {
+        for (state, on_every_page) in applied_states(matrix, coverages, page) {
             let reading = StateReading::of(state);
             let entry = SeenState {
                 url: page.url.clone(),
                 state: shortened(state),
                 resolves_to: reading.resolved.map(ListingAvailability::as_str),
                 mentions: reading.mentioned.map(ListingAvailability::as_str),
+                on_every_page,
             };
-            if !seen.contains(&entry) {
-                seen.push(entry);
+            match seen
+                .iter_mut()
+                .find(|known| known.url == entry.url && known.state == entry.state)
+            {
+                // A state one schema reads on every page and another does not tells pages apart.
+                Some(known) => known.on_every_page &= entry.on_every_page,
+                None => seen.push(entry),
             }
         }
     }

@@ -108,6 +108,12 @@ pub struct ExtractionRule {
 }
 
 local_string_newtype!(HtmlAttributeName);
+local_string_newtype!(TextLineNeedle);
+local_string_newtype!(PresenceLabel);
+
+/// The most characters a `text_line` needle or a `label_when_present` label holds.
+pub(crate) const MAX_TEXT_LINE_NEEDLE_CHARS: usize = 32;
+pub(crate) const MAX_PRESENCE_LABEL_CHARS: usize = 64;
 #[cfg_attr(feature = "test-data", derive(fake::Dummy))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -138,9 +144,35 @@ pub enum ExtractionKind {
         property: JsonLdProductProperty,
     },
     ImageUrl,
+    /// The first line of the element's visible text that contains `containing`, compared
+    /// case-insensitively; blank when no line does. Lines break at `<br>` and block
+    /// boundaries, as the page shows them, so one rule reads `380.-CHF` from
+    /// `Long: 12cm<br>Haut: 9cm<br>380.-CHF`, where no element holds the value alone.
+    TextLine {
+        #[schemars(extend("minLength" = 1, "maxLength" = 32))]
+        containing: TextLineNeedle,
+    },
+    /// `label` for each element the selector matches, whatever the element shows: the
+    /// selector itself carries the evidence, such as a sold badge known only by its class
+    /// (`div.wert.verkauft`) or its image file (`img[src*='vendu']`). Only a `state` rule
+    /// takes it, with a label the availability normalization resolves.
+    LabelWhenPresent {
+        #[schemars(extend("minLength" = 1, "maxLength" = 64))]
+        label: PresenceLabel,
+    },
 }
 
 impl ExtractionKind {
+    /// The kind's name when only the agent mode's author writes it, from what it reads on the
+    /// pages; the `auto` mode's generator is neither offered nor allowed it.
+    pub(crate) fn author_only_name(&self) -> Option<&'static str> {
+        match self {
+            Self::TextLine { .. } => Some("text_line"),
+            Self::LabelWhenPresent { .. } => Some("label_when_present"),
+            _ => None,
+        }
+    }
+
     /// Whether a blank match is a miss like a text rule's, that is, whether the kind yields
     /// a value from what an element shows, not from an attribute it must carry.
     fn is_text_like(&self) -> bool {
@@ -208,6 +240,10 @@ pub enum ExtractionError {
     )]
     EmptyValue { selector: String },
 
+    /// A rule's kind is unusable as configured, or not taken by the field that holds it.
+    #[error("the kind of the rule on `{selector}` is unusable: {reason}")]
+    InvalidKind { selector: String, reason: String },
+
     #[error("element matched by `{selector}` does not have attribute `{attribute}`")]
     MissingAttribute { selector: String, attribute: String },
 
@@ -239,6 +275,21 @@ impl ExtractionRule {
             return Err(ExtractionError::MissingAttribute {
                 selector: self.selector.to_string(),
                 attribute: String::new(),
+            });
+        }
+        let (text, max_chars) = match &self.extract {
+            ExtractionKind::TextLine { containing } => {
+                (containing.as_ref(), MAX_TEXT_LINE_NEEDLE_CHARS)
+            }
+            ExtractionKind::LabelWhenPresent { label } => {
+                (label.as_ref(), MAX_PRESENCE_LABEL_CHARS)
+            }
+            _ => return Ok(()),
+        };
+        if is_blank(text) || text.chars().count() > max_chars {
+            return Err(ExtractionError::InvalidKind {
+                selector: self.selector.to_string(),
+                reason: format!("its text must hold 1 to {max_chars} characters"),
             });
         }
         Ok(())
@@ -453,8 +504,9 @@ impl ExtractionRule {
         }
     }
 
-    /// How many of the elements `selector` matches hold no visible text, for a text rule:
-    /// the elements [`Self::match_count`] leaves out. `0` for attribute and image URL
+    /// How many of the elements `selector` matches show no value the rule reads, for a text-like
+    /// rule: the elements [`Self::match_count`] leaves out, such as one without visible text, or
+    /// without a line holding a `text_line` needle. `0` for attribute and image URL
     /// rules, whose match count includes every element.
     pub(crate) fn empty_element_count(&self, html: &Html, selector: &Selector) -> usize {
         if self.extract.is_text_like() {
@@ -573,7 +625,23 @@ fn extract_from_element(
                 attribute: "image URL candidate".to_owned(),
             })
         }
+        ExtractionKind::TextLine { containing } => {
+            Ok(text_line_containing(element, containing).unwrap_or_default())
+        }
+        ExtractionKind::LabelWhenPresent { label } => Ok(label.trim().to_owned()),
     }
+}
+
+/// The first line of `element`'s rendered text that contains `needle`, case-insensitively,
+/// trimmed. Lines are always split as rendered: the identity layout keeps no line breaks,
+/// and no `source_listing_id` rule takes this kind.
+fn text_line_containing(element: &scraper::ElementRef<'_>, needle: &str) -> Option<String> {
+    let needle = needle.trim().to_lowercase();
+    visible_text(element, TextLayout::Rendered)
+        .lines()
+        .map(str::trim)
+        .find(|line| line.to_lowercase().contains(&needle))
+        .map(str::to_owned)
 }
 
 /// Whether a text-like rule can take a non-blank value from `element`: visible text, an
@@ -594,7 +662,12 @@ fn element_shows_value(element: &scraper::ElementRef<'_>, kind: &ExtractionKind)
         ExtractionKind::JsonLdProduct { property } => {
             json_ld::product_value(&element.text().collect::<String>(), *property).is_some()
         }
-        ExtractionKind::Attribute { .. } | ExtractionKind::ImageUrl => true,
+        ExtractionKind::TextLine { containing } => {
+            text_line_containing(element, containing).is_some()
+        }
+        ExtractionKind::LabelWhenPresent { .. }
+        | ExtractionKind::Attribute { .. }
+        | ExtractionKind::ImageUrl => true,
     }
 }
 
@@ -2719,5 +2792,129 @@ mod tests {
             serde_json::from_str::<ExtractionRule>(json).is_err(),
             "{json}"
         );
+    }
+
+    fn text_line(containing: &str) -> ExtractionKind {
+        ExtractionKind::TextLine {
+            containing: containing.into(),
+        }
+    }
+
+    fn label_when_present(label: &str) -> ExtractionKind {
+        ExtractionKind::LabelWhenPresent {
+            label: label.into(),
+        }
+    }
+
+    /// A price that shares its paragraph with the dimensions, one `<br>` line each, as
+    /// hehegalerie.ch prints it: the line that names the currency is the price, and a sold
+    /// page whose paragraph names no price yields none rather than the dimensions.
+    #[test]
+    fn should_read_the_line_that_contains_the_needle_when_no_element_holds_it_alone() {
+        let price = rule(
+            "div.technique p",
+            text_line("chf"),
+            ExtractionCardinality::First,
+        );
+        let live = html(
+            r#"<div class="technique"><p>Long: 12cm<br /> Haut; 9cm<br /> 380.-CHF</p></div>"#,
+        );
+        let sold = html(r#"<div class="technique"><p>XIXe siècle.<br /> hauteur: 19cm.</p></div>"#);
+
+        assert_eq!(price.apply(&live).unwrap(), vec!["380.-CHF"]);
+        assert!(matches!(
+            price.apply(&sold),
+            Err(ExtractionError::EmptyValue { .. })
+        ));
+        let selector = Selector::parse(&price.selector).unwrap();
+        assert_eq!(price.match_count(&live, &selector), 1);
+        assert_eq!(price.match_count(&sold, &selector), 0);
+    }
+
+    /// A sold status that only a class carries, its word drawn by CSS (`.verkauft:before`), as
+    /// weitze.net marks it, or only an image file, as hehegalerie.ch does: the selector is the
+    /// evidence, and a page without the marker yields no state.
+    #[rstest]
+    #[case::class(
+        r#"<div class="preis"><div class="wert verkauft"></div></div>"#,
+        "div.preis .wert.verkauft",
+        "verkauft"
+    )]
+    #[case::image(
+        r#"<div class="fullimage"><img src="/img/hehe_vendu_FR.png"></div>"#,
+        "img[src*='vendu']",
+        "sold"
+    )]
+    fn should_yield_the_label_for_an_element_that_shows_nothing(
+        #[case] marked: &str,
+        #[case] selector: &str,
+        #[case] label: &str,
+    ) {
+        let state = rule(
+            selector,
+            label_when_present(label),
+            ExtractionCardinality::First,
+        );
+        let unmarked = html(
+            r#"<div class="preis"><div class="wert"><span itemprop="price" content="35000.00">35.000,00</span></div></div>"#,
+        );
+
+        assert_eq!(state.apply(&html(marked)).unwrap(), vec![label]);
+        assert!(matches!(
+            state.apply(&unmarked),
+            Err(ExtractionError::NoElementMatched { .. })
+        ));
+    }
+
+    #[rstest]
+    #[case::blank_needle(text_line("  "))]
+    #[case::long_needle(text_line(&"x".repeat(MAX_TEXT_LINE_NEEDLE_CHARS + 1)))]
+    #[case::blank_label(label_when_present(""))]
+    #[case::long_label(label_when_present(&"x".repeat(MAX_PRESENCE_LABEL_CHARS + 1)))]
+    fn should_refuse_a_blank_or_overlong_needle_or_label(#[case] kind: ExtractionKind) {
+        assert!(matches!(
+            rule("p", kind, ExtractionCardinality::First).validate(),
+            Err(ExtractionError::InvalidKind { .. })
+        ));
+    }
+
+    #[test]
+    fn should_read_and_write_the_line_and_label_kinds() {
+        for (json, kind) in [
+            (
+                r#"{"selector":"p","type":"text_line","containing":"CHF"}"#,
+                text_line("CHF"),
+            ),
+            (
+                r#"{"selector":"div.verkauft","type":"label_when_present","label":"verkauft"}"#,
+                label_when_present("verkauft"),
+            ),
+        ] {
+            let rule: ExtractionRule = serde_json::from_str(json).unwrap();
+            assert_eq!(rule.extract, kind);
+            let round_trip: ExtractionRule =
+                serde_json::from_value(serde_json::to_value(&rule).unwrap()).unwrap();
+            assert_eq!(round_trip, rule);
+        }
+    }
+
+    /// The tool schema agents write rules from advertises the needle and label limits the
+    /// validation holds them to.
+    #[test]
+    fn should_advertise_the_needle_and_label_limits_in_the_json_schema() {
+        let schema = serde_json::to_value(schemars::schema_for!(ExtractionRule))
+            .expect("schema serializes")
+            .to_string();
+
+        for (property, max) in [
+            ("containing", MAX_TEXT_LINE_NEEDLE_CHARS),
+            ("label", MAX_PRESENCE_LABEL_CHARS),
+        ] {
+            assert!(
+                schema.contains(&format!("\"{property}\":{{"))
+                    && schema.contains(&format!("\"maxLength\":{max}")),
+                "{property} must carry maxLength {max}: {schema}"
+            );
+        }
     }
 }

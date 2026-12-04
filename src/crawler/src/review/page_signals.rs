@@ -1,14 +1,17 @@
 //! What a review page shows that a candidate schema should capture: a price, as an amount with its
 //! currency or a whole amount with a dash in place of the cents in a price element, or as a price
 //! above zero the offers of the page's own JSON-LD item
-//! state and its content shows, and a block of prose in a description element. They are conservative heuristics over the
+//! state and its content shows, a block of prose in a description element, and an availability: a
+//! status label, a cart or enquiry action, or a text-less sold marker. They are conservative heuristics over the
 //! page's own content, so a shop that shows neither never needs the rule; the approval guard
 //! (`docs/crawler/extraction-and-review.md`) compares them with the rules of the candidate. Across
 //! the review pages they also tell whether the shop shows a product photo at all
 //! ([`mark_own_images`]).
 
+use crate::review::field_candidates::class_marks_sold_status;
 use crate::review::model::{PageSignals, SchemaPageReference};
 use crate::review::product_markup::json_ld_scripts;
+use crate::scraper::availability_text::resolved_availability;
 use crate::scraper::css_selector::rule::{JsonLdOfferProperty, json_ld_offer_value};
 use crate::scraper::plausibility::{PageTitleSlots, is_price_text};
 use crate::scraper::scraper_service::image_validation::is_small_image;
@@ -57,6 +60,7 @@ pub(crate) fn page_signals(
         url: url.to_owned(),
         shows_price_text: shown.price_text,
         shows_description_block: shown.description_block,
+        shows_availability: shows_availability(html),
         titles: PageTitleSlots::of(html),
         shows_own_image: true,
     }
@@ -148,6 +152,183 @@ impl ShownContent {
         shown.price_text = shown.price_text || offers_a_shown_price(html);
         shown
     }
+}
+
+/// Lists of other products, whose labels say nothing about this one: a class, id or `itemprop`
+/// containing one of these words marks one, as for the price and description signals. Unlike
+/// those, a page's own cart form counts: its button is the state of a listing for sale.
+const OTHER_PRODUCTS_WORDS: [&str; 8] = [
+    "related",
+    "similar",
+    "recommend",
+    "upsell",
+    "cross-sell",
+    "carousel",
+    "minicart",
+    "mini-cart",
+];
+
+/// Site regions where a shop without `<nav>` links its "Available" and "Sold" sections or
+/// explains its markers. A name marks one when its first word is one of these, or follows a
+/// [region qualifier](REGION_QUALIFIERS), such as `menu`, `site-footer` or `main-navigation`,
+/// but not a listing's own `card-footer` or `product-sidebar`.
+const SITE_REGION_WORDS: [&str; 12] = [
+    "menu",
+    "nav",
+    "navbar",
+    "navigation",
+    "breadcrumb",
+    "breadcrumbs",
+    "crumbs",
+    "legend",
+    "footer",
+    "sidebar",
+    "filter",
+    "filters",
+];
+
+/// Words that name the site's own region before a [region word](SITE_REGION_WORDS).
+const REGION_QUALIFIERS: [&str; 12] = [
+    "site",
+    "page",
+    "main",
+    "global",
+    "primary",
+    "secondary",
+    "top",
+    "mobile",
+    "left",
+    "right",
+    "header",
+    "widget",
+];
+
+/// Words of a class, id or `itemprop` that name an element, or one of its nearest ancestors, for
+/// the listing's status, the price slot that reads "Sold" in place of an amount, or the action
+/// that buys or enquires about it.
+const STATUS_OR_ACTION_WORDS: [&str; 15] = [
+    "stock", "availab", "status", "sold", "verkauf", "badge", "label", "price", "cart", "basket",
+    "buy", "enquir", "inquir", "checkout", "purchase",
+];
+
+/// How many ancestors of a label may name it for a status or an action, as a status line's
+/// container or a buy block's wrapper does.
+const NAMING_ANCESTORS: usize = 3;
+
+/// The most characters a status label or action holds, so a sentence that mentions a status does
+/// not count.
+const MAX_AVAILABILITY_LABEL_CHARS: usize = 60;
+
+/// Whether an element of the page's own content shows an availability a `state` rule reads: a
+/// short text the ProductListing normalization resolves as a whole, such as "Sold", "In stock",
+/// "Add to cart" or "Enquire", on an action (a button, a submit input's value or a
+/// `role="button"` element) or an element named for a status or an action; or a text-less
+/// element whose class names a sold status, such as `div.wert.verkauft`. As conservative as the
+/// price and description signals, it ignores a link in a menu, a breadcrumb or a legend that
+/// merely reads "Sold", a login or search button, and a sentence.
+fn shows_availability(html: &Html) -> bool {
+    html.root_element()
+        .descendants()
+        .filter_map(ElementRef::wrap)
+        .filter(|element| is_listing_content(*element))
+        .any(|element| match short_text(element) {
+            Some(text) if text.is_empty() => {
+                submit_value(element).is_some_and(|value| resolved_availability(value).is_some())
+                    || class_marks_sold_status(element)
+            }
+            Some(text) => {
+                (is_action(element) || is_named_for_status(element))
+                    && resolved_availability(&text).is_some()
+            }
+            None => false,
+        })
+}
+
+/// Whether `element` is part of the page's own content: neither it nor an ancestor is a chrome
+/// tag, a list of other products or a site region. The `<body>` and `<html>` are left out, since
+/// themes put their layout on them, such as `right-sidebar` or `menu-text-align-center`.
+fn is_listing_content(element: ElementRef<'_>) -> bool {
+    std::iter::once(element)
+        .chain(element.ancestors().filter_map(ElementRef::wrap))
+        .filter(|candidate| !matches!(candidate.value().name(), "body" | "html"))
+        .all(|candidate| {
+            let value = candidate.value();
+            !CHROME_TAGS.contains(&value.name())
+                && !names_of_element(value).any(|name| {
+                    OTHER_PRODUCTS_WORDS.iter().any(|word| name.contains(word))
+                        || names_site_region(&name)
+                })
+        })
+}
+
+/// Whether a lowercase class, id or `itemprop` names a [site region](SITE_REGION_WORDS).
+fn names_site_region(name: &str) -> bool {
+    let words: Vec<&str> = name
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.iter().enumerate().any(|(index, word)| {
+        SITE_REGION_WORDS.contains(word)
+            && (index == 0 || REGION_QUALIFIERS.contains(&words[index - 1]))
+    })
+}
+
+/// Whether `element` is an action: a button, a `role="button"` element, or a link styled as one,
+/// such as `a.btn`.
+fn is_action(element: ElementRef<'_>) -> bool {
+    let value = element.value();
+    value.name() == "button"
+        || value.attr("role") == Some("button")
+        || (value.name() == "a"
+            && value.classes().any(|class| {
+                let class = class.to_lowercase();
+                class == "btn" || class == "button"
+            }))
+}
+
+fn is_named_for_status(element: ElementRef<'_>) -> bool {
+    std::iter::once(element)
+        .chain(element.ancestors().filter_map(ElementRef::wrap))
+        .take(1 + NAMING_ANCESTORS)
+        .any(|candidate| {
+            names_of_element(candidate.value()).any(|name| {
+                STATUS_OR_ACTION_WORDS
+                    .iter()
+                    .any(|word| name.contains(word))
+            })
+        })
+}
+
+/// The lowercase classes, `id` and `itemprop` of `element`.
+fn names_of_element(element: &Element) -> impl Iterator<Item = String> + '_ {
+    element
+        .classes()
+        .chain(attribute_names(element))
+        .map(str::to_lowercase)
+}
+
+/// The element's text with its whitespace collapsed, `None` once it holds more than a label does.
+fn short_text(element: ElementRef<'_>) -> Option<String> {
+    let mut text = String::new();
+    for part in element.text() {
+        for word in part.split_whitespace() {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(word);
+            if text.chars().count() > MAX_AVAILABILITY_LABEL_CHARS {
+                return None;
+            }
+        }
+    }
+    Some(text)
+}
+
+fn submit_value<'a>(element: ElementRef<'a>) -> Option<&'a str> {
+    let value = element.value();
+    (value.name() == "input" && value.attr("type") == Some("submit"))
+        .then(|| value.attr("value"))
+        .flatten()
 }
 
 /// Whether the offers of the item a JSON-LD script of the page is about state a price above zero,
@@ -600,5 +781,58 @@ mod tests {
             )),
             (false, false)
         );
+    }
+
+    fn shows_availability_in(body: &str) -> bool {
+        let html = Html::parse_document(&format!("<html><body>{body}</body></html>"));
+        page_signals(
+            SchemaPageReference::Input { page_index: 0 },
+            "https://shop.example/item",
+            &html,
+        )
+        .shows_availability
+    }
+
+    /// An enquiry or cart action, a status label, a submit button's value and a text-less sold
+    /// marker each show an availability, the page's own cart form included.
+    #[rstest::rstest]
+    #[case(r#"<div class="enquire"><div class="button"><a href="javascript:void(0)" role="button">Enquire</a></div></div>"#)]
+    #[case(r#"<form class="cart"><button type="submit">Add to cart</button></form>"#)]
+    #[case(r#"<p class="stock">1 in stock</p>"#)]
+    #[case(r#"<input type="submit" value="In den Warenkorb">"#)]
+    #[case(r#"<div class="wert verkauft"></div>"#)]
+    #[case(r#"<body class="right-sidebar"><form class="cart"><button class="single_add_to_cart_button">Add to cart</button></form></body>"#)]
+    #[case(
+        r#"<body class="ast-right-sidebar"><p class="stock out-of-stock">Out of stock</p></body>"#
+    )]
+    #[case(r#"<body class="fusion-body menu-text-align-center"><p class="stock">Out of stock</p></body>"#)]
+    #[case(r#"<div class="card-footer"><button>Add to cart</button></div>"#)]
+    #[case(r#"<div class="product-sidebar"><div class="product-buybox"><button>Add to cart</button></div></div>"#)]
+    #[case(r#"<div class="price">SOLD</div>"#)]
+    #[case(r#"<span class="label label-danger">Sold</span>"#)]
+    #[case(r#"<a class="btn btn-primary" href="/contact?item=12">Enquire</a>"#)]
+    fn should_see_an_availability_the_listing_shows(#[case] body: &str) {
+        assert!(shows_availability_in(body), "{body}");
+    }
+
+    /// Login, search and contact buttons, a sentence that mentions a status, and labels in site
+    /// chrome or on other products show none.
+    #[rstest::rstest]
+    #[case(r#"<input type="submit" name="Submit" value="Anmelden"><button>Search</button><a>Contact us</a>"#)]
+    #[case(r#"<p>This chair was sold to a private collection in Paris in 1923, and returned to the market later.</p>"#)]
+    #[case(r#"<header><a>Sold</a></header><nav><button>Add to cart</button></nav>"#)]
+    #[case(r#"<div class="related-products"><span>Sold</span></div><div class="mini-cart"><button>Buy now</button></div>"#)]
+    #[case(
+        r#"<div class="menu"><a href="/available">Available</a> | <a href="/sold">Sold</a></div>"#
+    )]
+    #[case(r#"<div class="breadcrumbs"><a href="/">Home</a> › <a href="/sold">Sold</a></div>"#)]
+    #[case(r#"<div class="site-footer"><button>Bestellen</button></div>"#)]
+    #[case(r#"<img src="/static/image-unavailable.png">"#)]
+    #[case(r#"<ul class="legend"><li>Sold</li><li>Reserved</li></ul>"#)]
+    #[case(r#"<div><span>Sold</span></div>"#)]
+    #[case(r#"<div class="main-menu"><a class="btn" href="/sold">Sold</a></div>"#)]
+    #[case(r#"<div id="sidebar"><span class="status">Sold</span></div>"#)]
+    fn should_not_see_an_availability_the_listing_does_not_show(#[case] body: &str) {
+        assert!(!shows_availability_in(body), "{body}");
     }
 }

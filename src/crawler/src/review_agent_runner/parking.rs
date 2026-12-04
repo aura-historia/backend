@@ -5,7 +5,7 @@
 //! pass (`docs/crawler/operations.md`, review agent runner).
 
 use crate::CrawlerReviewId;
-use crate::review::model::RetriedParkedSource;
+use crate::review::model::{RetriedParkedSource, SourceLabel};
 use crate::review_mcp::{ConsoleClient, ConsoleError};
 use listing_source_core::ListingSourceId;
 use serde::{Deserialize, Serialize};
@@ -242,6 +242,7 @@ pub fn digest_section(records: &[ParkingRecord], approved_sources: &[ListingSour
     let mut retried_sources = BTreeSet::new();
     let mut left_for_human: BTreeSet<&str> = BTreeSet::new();
     let mut started = 0;
+    let (mut ended, mut unresolved) = (0, 0);
     for record in records {
         match &record.event {
             ParkingEvent::FinalRound {
@@ -250,6 +251,15 @@ pub fn digest_section(records: &[ParkingRecord], approved_sources: &[ListingSour
                 parked_again: again,
                 ..
             } => {
+                ended += usize::from(matches!(
+                    outcome,
+                    FinalRoundOutcome::Approved
+                        | FinalRoundOutcome::Rejected
+                        | FinalRoundOutcome::Parked
+                        | FinalRoundOutcome::LeftForHuman
+                ));
+                unresolved +=
+                    usize::from(label.as_deref() == Some(SourceLabel::AgentsUnresolved.as_str()));
                 *outcomes
                     .entry(
                         serde_json::to_value(outcome)
@@ -299,6 +309,12 @@ pub fn digest_section(records: &[ParkingRecord], approved_sources: &[ListingSour
         "- Final rounds on reviews: {}",
         join(outcomes.into_iter().collect())
     );
+    if let Some(percent) = (unresolved * 100).checked_div(ended) {
+        let _ = writeln!(
+            out,
+            "- Final rounds on reviews that ended AGENTS_UNRESOLVED: {unresolved} of {ended} ({percent}%)"
+        );
+    }
     let _ = writeln!(
         out,
         "- Sources parked: {} ({parked_again} parked again)",
@@ -449,6 +465,7 @@ mod tests {
 
         for expected in [
             "- Final rounds on reviews: APPROVED 1, LEFT_FOR_HUMAN 1, PARKED 2",
+            "- Final rounds on reviews that ended AGENTS_UNRESOLVED: 1 of 4 (25%)",
             "- Left for a human after their final round, crawled and unlabelled: Modern Era",
             "- Sources parked: AGENTS_UNRESOLVED 1, URL_PATTERN_APPROACH_NOT_APPLICABLE 1 (1 parked again)",
             "- Final rounds on qualifications: QUALIFIED 1",
@@ -457,5 +474,35 @@ mod tests {
         ] {
             assert!(section.contains(expected), "{expected}\n{section}");
         }
+    }
+
+    /// The AGENTS_UNRESOLVED share counts only final rounds that ended in an approval, a
+    /// rejection, a park or a hand-off to a human, and is left out while none ended.
+    #[test]
+    fn should_count_the_unresolved_share_over_ended_final_rounds_only() {
+        let unended = [
+            final_round(FinalRoundOutcome::Open, None, false),
+            final_round(FinalRoundOutcome::NotParked, None, false),
+            final_round(FinalRoundOutcome::HandedBack, None, false),
+        ];
+        let mut records = unended.to_vec();
+        records.extend([
+            final_round(FinalRoundOutcome::Rejected, None, false),
+            final_round(FinalRoundOutcome::LeftForHuman, None, false),
+            final_round(FinalRoundOutcome::Parked, Some("AGENTS_UNRESOLVED"), false),
+        ]);
+
+        let section = digest_section(&records, &[]);
+        let none_ended = digest_section(&unended, &[]);
+
+        assert!(
+            section
+                .contains("- Final rounds on reviews that ended AGENTS_UNRESOLVED: 1 of 3 (33%)"),
+            "{section}"
+        );
+        assert!(
+            !none_ended.contains("ended AGENTS_UNRESOLVED"),
+            "{none_ended}"
+        );
     }
 }

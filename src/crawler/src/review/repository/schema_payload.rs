@@ -1,4 +1,6 @@
-use crate::scraper::css_selector::product_schema::ProductCssSelectorSchema;
+use crate::scraper::css_selector::product_schema::{
+    ProductCssSelectorSchema, validate_rule_for_field,
+};
 use crate::scraper::css_selector::removed_page_schema::{
     RemovedPageSchema, rebase_reviewed_removed_page_schemas,
 };
@@ -188,8 +190,8 @@ where
     T::deserialize(deserializer).map(Some)
 }
 
-/// Validates the rules of every schema, as [`ProductCssSelectorSchema::validate_rules`] does, and
-/// names the first invalid rule by its schema and field.
+/// Validates the rules of every schema, as [`ProductCssSelectorSchema::validate_rules`] does,
+/// including the kinds each field takes, and names the first invalid rule by its schema and field.
 pub(super) fn validate_product_schemas(
     schemas: &[ProductCssSelectorSchema],
 ) -> Result<(), ProductSchemaCandidateFailure> {
@@ -201,12 +203,14 @@ pub(super) fn validate_product_schemas(
         .enumerate()
         .try_for_each(|(schema_index, schema)| {
             SchemaField::rules_of(schema).try_for_each(|(field, rule)| {
-                rule.validate()
-                    .map_err(|source| ProductSchemaCandidateFailure::InvalidRule {
+                let field = field.to_string();
+                validate_rule_for_field(&field, rule).map_err(|source| {
+                    ProductSchemaCandidateFailure::InvalidRule {
                         schema_index,
-                        field: field.to_string(),
+                        field,
                         source,
-                    })
+                    }
+                })
             })?;
             match schema.sanitize.invalid() {
                 Some(invalid) => Err(ProductSchemaCandidateFailure::InvalidRule {
@@ -721,6 +725,46 @@ mod tests {
             )),
             "{error:?}"
         );
+    }
+
+    /// A field edit is held to the kinds each field takes, as a generated schema is: a presence
+    /// label outside `state` or a line read on the identity is refused with the edited field, and
+    /// a presence label on `state` is staged.
+    #[test]
+    fn should_refuse_a_field_edit_whose_kind_the_field_does_not_take() {
+        let payload = serde_json::json!({ "schemas": [schema("h1.product")] });
+        let rule = |extract: serde_json::Value| -> ExtractionRule {
+            let mut rule = serde_json::json!({ "selector": "div.wert.verkauft" });
+            rule.as_object_mut()
+                .expect("object")
+                .extend(extract.as_object().expect("object").clone());
+            serde_json::from_value(rule).expect("rule decodes")
+        };
+        let label = || rule(serde_json::json!({ "type": "label_when_present", "label": "sold" }));
+        let line = || rule(serde_json::json!({ "type": "text_line", "containing": "CHF" }));
+        let refusal = |field: &str, rule: ExtractionRule| {
+            update_schema_field_payload(&payload, 0, field, Some(rule))
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        };
+
+        for (field, rule) in [
+            ("price", label()),
+            ("raw_attributes.rawCondition", label()),
+            ("source_listing_id", line()),
+            ("images", line()),
+        ] {
+            let error = refusal(field, rule);
+            assert!(
+                error
+                    .as_ref()
+                    .is_err_and(|message| message.starts_with(&format!(
+                        "invalid ProductSchema review candidate: schema 0, field `{field}`:"
+                    ))),
+                "{field}: {error:?}"
+            );
+        }
+        assert_eq!(refusal("state", label()), Ok(()));
     }
 
     /// An edit that does not decode is refused with what serde could not decode, such as an

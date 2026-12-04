@@ -15,6 +15,11 @@ pub struct PageSignals {
     pub shows_price_text: bool,
     /// A description element of the page's own content holds a block of prose.
     pub shows_description_block: bool,
+    /// An element of the page's own content shows an availability: a status label, a cart or
+    /// enquiry action the ProductListing normalization resolves, or a text-less sold marker.
+    /// `false` for a page stored before it was kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shows_availability: bool,
     /// The letterless names the page shows where a product's name goes, so reading a stored
     /// matrix decides a letterless `title` as evaluating the page did. Empty for a page stored
     /// before they were kept, which leaves every letterless title implausible.

@@ -66,7 +66,8 @@ pub(super) fn note_with_sides(why: &str, sides: &[(&str, &str)]) -> String {
     shortened(&note, MAX_SOURCE_LABEL_NOTE_CHARS)
 }
 
-fn shortened(text: &str, chars: usize) -> String {
+/// `text` cut to at most `chars` characters, ending in `…` when cut.
+pub(in crate::review_agent_runner::pass) fn shortened(text: &str, chars: usize) -> String {
     if text.chars().count() <= chars {
         return text.to_owned();
     }

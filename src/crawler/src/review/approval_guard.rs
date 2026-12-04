@@ -14,8 +14,8 @@ use crate::review::model::{
     UrlPatternReviewCandidate,
 };
 use crate::review::page_content_checks::{
-    MissingContentRule, SeenState, missing_content_rules, pages_without_signals,
-    shows_sold_or_unavailable_page, states_seen,
+    MissingContentRule, SeenState, SoldStateOnEveryPage, missing_content_rules,
+    pages_without_signals, shows_sold_or_unavailable_page, sold_states_on_every_page, states_seen,
 };
 use crate::review::page_coverage::{PageCoverage, page_coverages};
 use crate::review::schema_evaluation::{
@@ -85,6 +85,13 @@ pub enum FailedApprovalCheck {
     /// the pages they apply to, and what the normalization resolves each to.
     NoSoldPageTested {
         states_seen: Vec<SeenState>,
+    },
+    /// A candidate schema reads one sold or unavailable `state` on every covered review page, at
+    /// least two, as a presence label on a marker the page chrome carries does: approving it
+    /// would mark every listing of the shop sold. A record that the shop shows no sold page does
+    /// not lift it.
+    SoldStateOnEveryPage {
+        schemas: Vec<SoldStateOnEveryPage>,
     },
     /// Captured product URLs of the ListingSource outside the review pages, sampled by the live
     /// matrix, from which a candidate schema derives another identity than the one their listing
@@ -166,7 +173,7 @@ pub struct BrokenCapturedPage {
 }
 
 /// The states of a `NO_SOLD_PAGE_TESTED` refusal, each as `'state' → CODE`, `→ CODE mentioned` or
-/// `→ unresolved`.
+/// `→ unresolved`, marked when its schema reads it on every page.
 /// The checks that block `page`, as `title REPEATED_ACROSS_PAGES on <url>`.
 fn describe_blocking_checks(page: &ImplausiblePage) -> String {
     let checks = page
@@ -207,14 +214,19 @@ fn describe_states(states: &[SeenState]) -> String {
         .iter()
         .map(|seen| {
             format!(
-                "'{}' → {} on {}",
+                "'{}' → {} on {}{}",
                 seen.state,
                 match (seen.resolves_to, seen.mentions) {
                     (Some(code), _) => code.to_owned(),
                     (None, Some(code)) => format!("{code} mentioned"),
                     (None, None) => "unresolved".to_owned(),
                 },
-                seen.url
+                seen.url,
+                if seen.on_every_page {
+                    " (read on every page, so it tells no sold page)"
+                } else {
+                    ""
+                }
             )
         })
         .collect::<Vec<_>>()
@@ -307,8 +319,20 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::NoSoldPageTested { states_seen } => write!(
                 formatter,
-                "no review page's state resolves to sold or unavailable; states seen: {}; add a sold page with add_review_page and refresh the matrix, or record the pages you checked with record_no_sold_page when the shop has none",
+                "no review page's state resolves to sold or unavailable; states seen: {}; add a sold page with add_review_page and refresh the matrix, or record the pages you checked with record_no_sold_page when the shop has none; a state read on every page needs a rule that tells the pages apart",
                 describe_states(states_seen)
+            ),
+            Self::SoldStateOnEveryPage { schemas } => write!(
+                formatter,
+                "a schema reads the same sold or unavailable state on every review page: {}; it would mark every listing sold: point the state rule at the listing's own status element, or add a review page of an item for sale with add_review_page to show that the rule tells them apart",
+                schemas
+                    .iter()
+                    .map(|schema| format!(
+                        "schema {} reads '{}'",
+                        schema.schema_index, schema.state
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
             Self::CapturedIdentityDiffers {
                 sample_total,
@@ -479,6 +503,12 @@ pub(crate) fn product_schema_approval_checks(
     );
     if !implausible.is_empty() {
         failed.push(FailedApprovalCheck::ImplausibleExtraction { pages: implausible });
+    }
+    let sold_everywhere = sold_states_on_every_page(matrix, &coverages);
+    if !sold_everywhere.is_empty() {
+        failed.push(FailedApprovalCheck::SoldStateOnEveryPage {
+            schemas: sold_everywhere,
+        });
     }
     if !review.no_sold_page_recorded && !shows_sold_or_unavailable_page(matrix, &coverages) {
         failed.push(FailedApprovalCheck::NoSoldPageTested {
@@ -1613,6 +1643,77 @@ mod tests {
         );
     }
 
+    /// A `state` rule on another schema that applies to the same pages captures their
+    /// availability, so the stateless schema is not refused for it.
+    #[test]
+    fn should_accept_a_state_rule_another_applying_schema_holds() {
+        let pages = with_price_and_description([
+            product_page("chair", "h1", "Chair"),
+            product_page("table", "h1", "Table"),
+        ])
+        .map(|(page, html)| {
+            (
+                page,
+                html.replace(
+                    "<span id=\"state\">Available</span>",
+                    "<span id=\"state\"><button>Enquire</button></span>",
+                ),
+            )
+        });
+        let mut stateless = schema("h1");
+        stateless.state = None;
+        stateless.price = Some(rule(".price", ExtractionKind::Text));
+        stateless.description = Some(rule(".description", ExtractionKind::Text));
+        let mut with_state = stateless.clone();
+        with_state.state = Some(rule("#state", ExtractionKind::Text));
+        let matrix = live_matrix(&[stateless, with_state], &[], &pages, Duration::ZERO);
+
+        let refused = checks_recorded(Some(&matrix), &review_pages(&pages), 3, CONFIGURATION, true);
+
+        assert!(
+            !refused
+                .iter()
+                .any(|check| matches!(check, FailedApprovalCheck::ContentRuleMissing { .. })),
+            "{refused:?}"
+        );
+    }
+
+    /// A page that shows an availability, such as an enquiry button, needs a `state` rule: a
+    /// candidate that leaves it out leaves every listing without one.
+    #[test]
+    fn should_name_the_pages_that_show_an_availability_no_state_rule_captures() {
+        let pages = with_price_and_description([
+            product_page("chair", "h1", "Chair"),
+            product_page("table", "h1", "Table"),
+        ])
+        .map(|(page, html)| {
+            (
+                page,
+                html.replace(
+                    "<span id=\"state\">Available</span>",
+                    "<button>Enquire</button>",
+                ),
+            )
+        });
+        let mut stateless = schema("h1");
+        stateless.state = None;
+        stateless.price = Some(rule(".price", ExtractionKind::Text));
+        stateless.description = Some(rule(".description", ExtractionKind::Text));
+        let matrix = live_matrix(&[stateless], &[], &pages, Duration::ZERO);
+
+        let refused = checks_recorded(Some(&matrix), &review_pages(&pages), 3, CONFIGURATION, true);
+
+        assert_eq!(
+            refused,
+            vec![FailedApprovalCheck::ContentRuleMissing {
+                rules: vec![MissingContentRule {
+                    field: "state",
+                    pages: pages.iter().map(|(page, _)| guarded(page)).collect(),
+                }],
+            }]
+        );
+    }
+
     #[test]
     fn should_pass_rules_for_what_the_pages_show_and_pages_that_show_nothing_to_capture() {
         let shown = with_price_and_description([
@@ -1991,6 +2092,79 @@ mod tests {
         (page, html.replace("Available", state))
     }
 
+    /// A `state` its schema reads the same on every covered page, such as a presence label whose
+    /// marker the page chrome carries, tells no sold page from one for sale: it does not pass the
+    /// sold-page check, and a sold one is refused on its own, a record that the shop shows no
+    /// sold page included, since approving it would mark every listing sold. The same label on
+    /// one page among others passes.
+    #[test]
+    fn should_refuse_a_sold_state_its_schema_reads_on_every_page_even_with_a_record() {
+        let everywhere = [
+            page_in_state("chair", "Sold"),
+            page_in_state("table", "Sold"),
+        ];
+        let one_of_two = [
+            page_in_state("chair", "Sold"),
+            page_in_state("table", "In stock"),
+        ];
+        let checks = |pages: &[(CrawlerReviewPage, String)], recorded: bool| {
+            let matrix = live_matrix(&[schema("h1")], &[], pages, Duration::ZERO);
+            checks_recorded(
+                Some(&matrix),
+                &review_pages(pages),
+                3,
+                CONFIGURATION,
+                recorded,
+            )
+        };
+        let sold_everywhere = FailedApprovalCheck::SoldStateOnEveryPage {
+            schemas: vec![SoldStateOnEveryPage {
+                schema_index: 0,
+                state: "Sold".to_owned(),
+            }],
+        };
+
+        let refused = checks(&everywhere, false);
+        assert!(
+            matches!(
+                refused.as_slice(),
+                [first, FailedApprovalCheck::NoSoldPageTested { states_seen }]
+                    if *first == sold_everywhere
+                        && states_seen.iter().all(|seen| seen.on_every_page && seen.resolves_to == Some("SOLD_OUT"))
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(checks(&everywhere, true), vec![sold_everywhere]);
+        assert_eq!(checks(&one_of_two, false), Vec::new());
+    }
+
+    /// A schema for the shop's sold-item template applies only to the sold pages and reads
+    /// "Sold" on each of them: it tells the pages apart, so it passes the sold-page check.
+    #[test]
+    fn should_count_the_sold_state_of_a_schema_for_the_sold_template_alone() {
+        let sold = |slug: &str| {
+            let (page, html) = product_page(slug, "h2", slug);
+            (page, html.replace("Available", "Sold"))
+        };
+        let pages = [
+            product_page("chair", "h1", "Chair"),
+            sold("table"),
+            sold("lamp"),
+        ];
+        let matrix = live_matrix(&[schema("h1"), schema("h2")], &[], &pages, Duration::ZERO);
+
+        assert_eq!(
+            checks_recorded(
+                Some(&matrix),
+                &review_pages(&pages),
+                3,
+                CONFIGURATION,
+                false
+            ),
+            Vec::new()
+        );
+    }
+
     /// An approval needs a review page that shows a sold or unavailable product, or the author's
     /// record that it found none.
     #[test]
@@ -2011,12 +2185,14 @@ mod tests {
                         state: "In stock".to_owned(),
                         resolves_to: Some("IN_STOCK"),
                         mentions: None,
+                        on_every_page: false,
                     },
                     SeenState {
                         url: "https://shop.example/products/table".to_owned(),
                         state: "Add to cart".to_owned(),
                         resolves_to: Some("AVAILABLE"),
                         mentions: None,
+                        on_every_page: false,
                     },
                 ],
             }]
@@ -2618,6 +2794,7 @@ mod tests {
                     state: "Sold".to_owned(),
                     resolves_to: None,
                     mentions: Some("SOLD_OUT"),
+                    on_every_page: false,
                 }],
             })
             .ok(),

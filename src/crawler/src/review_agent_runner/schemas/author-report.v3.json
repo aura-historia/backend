@@ -23,7 +23,7 @@
     },
     "summary": {
       "type": "string",
-      "description": "What you staged and how you tested it, naming the page URLs."
+      "description": "What you staged and how you tested it, naming the page URLs, and, briefly, for each fix a needs-repair verdict asked for that you did not apply as asked, what you tried, what was refused and what you staged instead."
     },
     "risks": {
       "type": "array",

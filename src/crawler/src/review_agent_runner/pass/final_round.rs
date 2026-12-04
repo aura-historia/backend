@@ -10,7 +10,7 @@
 
 mod notes;
 
-use super::{Pass, Step};
+use super::{AgentProcess, Pass, Step};
 use crate::review::agent_decisions::FINAL_ROUND_REPAIR_PASSES;
 use crate::review::model::{
     FinalRoundStatus, HandoverCategory, HandoverCause, HandoverReason, SourceLabel,
@@ -24,7 +24,8 @@ use crate::review_agent_runner::reports::{
     AgentReport, AuthorAction, AuthorReport, ReviewerReport, TrailVerdict,
 };
 use crate::review_agent_runner::state::{LeftForHuman, QualificationFailures};
-use crate::review_mcp::{AgentRole, ConsoleError};
+use crate::review_mcp::ConsoleError;
+pub(super) use notes::shortened;
 use notes::{final_round_positions, note_with_sides, park_note, trail_text};
 use serde::Deserialize;
 use time::OffsetDateTime;
@@ -234,7 +235,7 @@ impl Pass<'_> {
     /// Runs one exchange of the final round on `review`: the final-round author and, when it
     /// leaves a candidate the guard does not refuse outright, the final-round reviewer.
     async fn final_round_exchange(&self, review: &QueuedReview) -> Exchange {
-        let author = match self.run_process(AgentRole::Author, review).await.step {
+        let author = match self.run_process(AgentProcess::Author, review).await.step {
             Step::NotStarted | Step::UsageLimit | Step::RunnerStop => return Exchange::Interrupted,
             Step::NoDecision => None,
             Step::Reported(AgentReport::Author(report)) => Some(report),
@@ -262,7 +263,14 @@ impl Pass<'_> {
             self.hold_back_reviewer(review, until);
             return Exchange::Interrupted;
         }
-        let processed = self.run_process(AgentRole::Reviewer, review).await;
+        let processed = self
+            .run_process(
+                AgentProcess::Reviewer {
+                    author: author.as_ref(),
+                },
+                review,
+            )
+            .await;
         let reviewer = match processed.step {
             Step::NotStarted | Step::UsageLimit | Step::RunnerStop => return Exchange::Interrupted,
             Step::Reported(report) => {

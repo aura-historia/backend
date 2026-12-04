@@ -71,6 +71,9 @@ struct Fields {
     title: Vec<String>,
     price: Vec<String>,
     state: Vec<String>,
+    /// Text-less elements whose class or image file names a sold or unavailable status, the
+    /// markers a `label_when_present` state reads.
+    state_markers: Vec<String>,
     source_listing_id: Vec<String>,
     description: Vec<String>,
     /// Images per container selector, with the first image's URL.
@@ -100,6 +103,13 @@ impl Fields {
         }
         if is_action(element) {
             push(&mut self.state, element, &action_label(element, &text));
+        }
+        if text.is_empty()
+            && let Some(marker) = status_marker(element)
+            && self.state_markers.len() < MAX_CANDIDATES
+            && !self.state_markers.contains(&marker)
+        {
+            self.state_markers.push(marker);
         }
         if let Some(availability) = value
             .attr("href")
@@ -134,6 +144,13 @@ impl Fields {
         section(&mut out, "title", &self.title);
         section(&mut out, "price", &self.price);
         section(&mut out, "state", &self.state);
+        if !self.state_markers.is_empty() {
+            section(
+                &mut out,
+                "state markers (no text; read with label_when_present)",
+                &self.state_markers,
+            );
+        }
         section(&mut out, "source_listing_id", &self.source_listing_id);
         section(&mut out, "description", &self.description);
         let mut galleries: Vec<_> = self.images.iter().collect();
@@ -214,6 +231,56 @@ fn json_ld_values(html: &Html) -> Vec<(String, String)> {
         }
     }
     values
+}
+
+/// Whether a text-less element marks a sold or unavailable status by a class, such as
+/// `div.wert.verkauft`. An image file name is left out: a placeholder such as
+/// `image-unavailable.png` names no listing's status.
+pub(crate) fn class_marks_sold_status(element: ElementRef<'_>) -> bool {
+    class_marker(element).is_some()
+}
+
+/// A text-less element that marks a sold or unavailable status by a class, such as
+/// `div.wert.verkauft` whose word CSS draws, or by its image file, such as `hehe_vendu_FR.png`:
+/// its selector and the status word with the availability it resolves to.
+fn status_marker(element: ElementRef<'_>) -> Option<String> {
+    if let Some((word, code)) = class_marker(element) {
+        return Some(format!("{} | `{word}` → {code}", notation(element)));
+    }
+    let value = element.value();
+    let file_name = (value.name() == "img")
+        .then(|| value.attr("src"))
+        .flatten()
+        .and_then(|source| source.rsplit('/').next())?;
+    let (word, code) = status_words(file_name).into_iter().find_map(sold_word)?;
+    Some(format!(
+        "img[src*='{word}'] | {file_name} `{word}` → {code}"
+    ))
+}
+
+/// The first class word of `element` that names a sold or unavailable status, with its code.
+fn class_marker(element: ElementRef<'_>) -> Option<(String, &'static str)> {
+    classes(element).flat_map(status_words).find_map(sold_word)
+}
+
+/// The words of a class or file name that could name a status, lowercased.
+fn status_words(names: &str) -> Vec<String> {
+    names
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|word| word.chars().count() >= 4)
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// `word` with the code of the sold or unavailable status it names, `None` for any other word.
+fn sold_word(word: String) -> Option<(String, &'static str)> {
+    let reading = StateReading::of(&word);
+    let code = reading
+        .shows_sold_or_unavailable()
+        .then(|| reading.resolved.or(reading.mentioned))
+        .flatten()?
+        .as_str();
+    Some((word, code))
 }
 
 /// The element in CSS notation: its tag, id, classes and the attributes that name what it is.
@@ -392,6 +459,27 @@ mod tests {
             );
         }
         assert!(!digest.contains("Menu"), "{digest}");
+    }
+
+    /// A status only markup shows, a class whose word CSS draws or an image file without alt
+    /// text, is listed as a marker with the availability its word resolves to, so the author
+    /// sees it although it holds no text; an empty element without such a word is not.
+    #[test]
+    fn should_list_text_less_status_markers_with_their_resolved_status() {
+        let page = PAGE.replace(
+            r#"<p class="price">£120.00</p>"#,
+            r#"<div class="wert verkauft"></div><img src="/wp-content/uploads/hehe_vendu_FR.png"><div class="wert aufanfrage"></div><span class="spacer"></span>"#,
+        );
+
+        let digest = field_candidates(&page);
+
+        assert!(
+            digest.contains(
+                "state markers (no text; read with label_when_present):\n  div.wert.verkauft | `verkauft` → SOLD_OUT\n  img[src*='vendu'] | hehe_vendu_FR.png `vendu` → SOLD_OUT\n"
+            ),
+            "{digest}"
+        );
+        assert!(!field_candidates(PAGE).contains("state markers"));
     }
 
     #[test]

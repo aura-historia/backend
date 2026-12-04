@@ -1603,6 +1603,35 @@ echo "end $role $review" >> "$dir/order.log"
         }
     }
 
+    /// The reviewer reads why the author did what it did: the console's trail records the
+    /// author's edits without their reasons, so the reviewer's prompt carries the report the
+    /// author left on the candidate in the same pass, as data after its instructions (#3161).
+    #[tokio::test]
+    async fn should_give_the_reviewer_the_report_the_author_left_on_the_candidate() {
+        let pending = review("PENDING_REVIEW", true);
+        let fixture = Fixture::new(vec![pending]).await;
+
+        run_with(&fixture.settings(&["--once"], &[])).await;
+
+        let calls = fixture.claude.calls();
+        let [author, reviewer] = calls.as_slice() else {
+            panic!("an author and a reviewer process: {calls:?}");
+        };
+        let report = "The author's report on the candidate it left";
+        assert!(!author["stdin"].contains(report), "{}", author["stdin"]);
+        for expected in [
+            report,
+            "- action: STAGED at candidate_version 2",
+            "- summary: \"Staged and tested on /item/1.\"",
+        ] {
+            assert!(
+                reviewer["stdin"].contains(expected),
+                "{expected}\n{}",
+                reviewer["stdin"]
+            );
+        }
+    }
+
     #[tokio::test]
     async fn should_work_each_pending_review_with_a_fresh_author_then_reviewer_process() {
         let first = review("PENDING_REVIEW", true);
@@ -2154,6 +2183,55 @@ echo "end $role $review" >> "$dir/order.log"
                 ..
             } if label == "AGENTS_UNRESOLVED"
         ));
+    }
+
+    /// Each final-round reviewer reads the report of the author of its own exchange: the
+    /// second judgment gets the repair pass's report, never the first exchange's (#3161).
+    #[tokio::test]
+    async fn should_give_each_final_round_reviewer_its_own_exchange_author_report() {
+        let stuck = review("PENDING_REVIEW", true);
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        for (exchange, summary) in [
+            (1, "First exchange's report."),
+            (2, "Repair pass's report."),
+        ] {
+            let mut envelope = author_envelope("STAGED", 0.5);
+            envelope["structured_output"]["summary"] = json!(summary);
+            fixture
+                .claude
+                .answer(&format!("{}-author.{exchange}", stuck.review_id), envelope);
+        }
+        fixture.claude.answer(
+            &format!("{}-reviewer.1", stuck.review_id),
+            reviewer_envelope("NEEDS_REPAIR", "ACCEPTED", 0.25),
+        );
+        fixture
+            .claude
+            .decide(&format!("{}.1", stuck.review_id), "REPAIR_REQUESTED");
+
+        run_with(&fixture.settings(&[], &[])).await;
+
+        let calls = fixture.claude.calls();
+        let reviewers: Vec<&str> = calls
+            .iter()
+            .filter(|call| call["argv"].contains("\"--role\",\"reviewer\""))
+            .map(|call| call["stdin"].as_str())
+            .collect();
+        let [first, second] = reviewers.as_slice() else {
+            panic!("two final-round reviewers: {calls:?}");
+        };
+        assert!(
+            first.contains("- summary: \"First exchange's report.\""),
+            "{first}"
+        );
+        assert!(!first.contains("Repair pass's report."), "{first}");
+        assert!(
+            second.contains("- summary: \"Repair pass's report.\""),
+            "{second}"
+        );
+        assert!(!second.contains("First exchange's report."), "{second}");
     }
 
     /// A final round whose reviewer still asks for a repair of a URL pattern (#3221) or a product
