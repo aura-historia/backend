@@ -1,4 +1,4 @@
-use crate::network::policy::NetworkErrorKind;
+use crate::network::policy::{NetworkErrorKind, url_on_crawl_host};
 
 use crate::logging::warn_in_source;
 use crate::scraper::candidate_service::RedirectDestination;
@@ -11,7 +11,8 @@ use crate::scraper::css_selector::removed_page_schema::{
 };
 use crate::scraper::plausibility::capturable_identity;
 use crate::scraper::raw_input::{
-    capture_source_listing_id, crawler_raw_input, pinned_source_listing_id,
+    capture_source_listing_id, crawler_raw_input, is_captured_under_url_hash,
+    pinned_source_listing_id,
 };
 use crate::scraper::same_product::PageDeclarations;
 use crate::scraper::scraper_service::domain::errors::{
@@ -77,7 +78,10 @@ impl Redirect {
     ) -> Self {
         let original = CrawledUrl::new(original_url.clone());
         let target = CrawledUrl::new(final_url.clone());
-        if original.is_same_page(&target) || differ_only_in_language_segment(&original, &target) {
+        if original.is_same_page(&target)
+            || (is_same_logical_host(original_url, final_url)
+                && differ_only_in_language_segment(&original, &target))
+        {
             return Self {
                 target: RedirectTarget::SamePage,
                 url: original_url.clone(),
@@ -300,6 +304,9 @@ pub(crate) struct FetchedPage<'a> {
     /// The identity the requested URL's listing was captured under, `None` before its first
     /// capture.
     pub(crate) captured_identity: Option<&'a str>,
+    /// The listing was captured under its URL hash, because its page showed no identity then: it
+    /// keeps that hash, which no identity rule is compared with.
+    pub(crate) captured_under_url_hash: bool,
     /// The ListingSource's live product URL pattern, `None` for a scrape without one.
     pub(crate) product_url_pattern: Option<&'a ProductUrlPattern>,
 }
@@ -320,7 +327,9 @@ impl<'a> FetchedPage<'a> {
             html: self.html,
             existing_schemas,
             expected_last_captured_raw_input_sha256: self.expected_last_captured_raw_input_sha256,
-            captured_identity: self.captured_identity,
+            compared_identity: self
+                .captured_identity
+                .filter(|_| !self.captured_under_url_hash),
         }
     }
 }
@@ -385,21 +394,42 @@ struct FetchedProductPage {
     final_url: Url,
     status: u16,
     redirect: RedirectTarget,
+    /// Whether the page lives on the ListingSource's crawl host while the requested URL is stored
+    /// on another host, one the source left.
+    relocated: bool,
+}
+
+/// The failure of a URL stored on a host its ListingSource left whose redirect onto the crawl host
+/// to `target` settles no move, for `reason`. The former host only sent the URL to the new one, so
+/// nothing the target shows is removal evidence for the stored URL
+/// (`docs/crawler/networking.md#destination-policy`).
+fn relocation_settles_no_move(request: &ScrapeRequest, target: Url, reason: &str) -> ScraperError {
+    ScraperError::RedirectOffHost {
+        url: request.url.clone(),
+        details: format!("redirect onto the crawl host settles no move: target={target}, {reason}"),
+        target: Box::new(target),
+    }
 }
 
 impl FetchedProductPage {
-    /// Locates the page `fetched` from the requested `url`. A redirect that only adds or removes
-    /// the trailing slash or a language segment leads to the page the row is stored under, so
-    /// the row keeps its URL (`docs/crawler/networking.md#stored-urls`). Fails when a redirect
-    /// left the requested URL's host (or its `www.` twin) or led to the homepage.
+    /// Locates the page `fetched` from the URL `request` names. A redirect that only adds or
+    /// removes the trailing slash or a language segment leads to the page the row is stored
+    /// under, so the row keeps its URL (`docs/crawler/networking.md#stored-urls`). Fails when a
+    /// redirect left both the requested URL's host (or its `www.` twin) and the ListingSource's
+    /// crawl host, or led to the homepage. A URL stored on a host the source left moves onto its
+    /// crawl host only to a product page there; a redirect there to the homepage or outside the
+    /// product URL pattern settles no move and is no removal evidence
+    /// (`docs/crawler/networking.md#destination-policy`).
     #[allow(clippy::result_large_err)]
     fn locate(
-        url: &Url,
+        request: &ScrapeRequest,
         fetched: FetchedHtml,
-        product_url_pattern: Option<&ProductUrlPattern>,
         acquired_at: time::OffsetDateTime,
     ) -> Result<Self, ScraperError> {
-        if !is_same_logical_host(url, &fetched.final_url) {
+        let url = &request.url;
+        let product_url_pattern = request.product_url_pattern.as_ref();
+        let relocated = !is_same_logical_host(url, &fetched.final_url);
+        if relocated && !url_on_crawl_host(&fetched.final_url, &request.crawl_host) {
             return Err(ScraperError::HttpError {
                 url: url.clone(),
                 kind: NetworkErrorKind::UnsafeTarget,
@@ -414,6 +444,17 @@ impl FetchedProductPage {
             target: redirect,
             url: effective_url,
         } = Redirect::of(url, &fetched.final_url, product_url_pattern);
+        if relocated && !redirect.is_product_page() {
+            let reason = match redirect {
+                RedirectTarget::Homepage => "the homepage",
+                _ => "a page outside the product URL pattern",
+            };
+            return Err(relocation_settles_no_move(
+                request,
+                fetched.final_url,
+                &format!("it leads to {reason}"),
+            ));
+        }
         if redirect == RedirectTarget::Homepage {
             return Err(ScraperError::product_listing_removed(
                 url.clone(),
@@ -436,6 +477,7 @@ impl FetchedProductPage {
             final_url: fetched.final_url,
             status,
             redirect,
+            relocated,
         })
     }
 
@@ -603,22 +645,39 @@ impl ScraperServiceImpl {
         &self,
         request: &ScrapeRequest,
     ) -> Result<Option<ScrapedProduct>, ScraperError> {
-        let listing_source_id = &request.listing_source_id;
         let url = &request.url;
-        let expected_last_captured_raw_input_sha256 =
-            request.expected_last_captured_raw_input_sha256.as_deref();
-
         begin_transport_observation();
         let domain = url
             .host_str()
             .ok_or_else(|| ScraperError::NoHost { url: url.clone() })?;
         let fetched = self.fetch_product_page(request, domain).await?;
-        let page = FetchedProductPage::locate(
-            url,
-            fetched,
-            request.product_url_pattern.as_ref(),
-            time::OffsetDateTime::now_utc(),
-        )?;
+        let page = FetchedProductPage::locate(request, fetched, time::OffsetDateTime::now_utc())?;
+        if !page.relocated {
+            return self.scrape_located_page(request, domain, page).await;
+        }
+        let target = page.final_url.clone();
+        match self.scrape_located_page(request, domain, page).await {
+            Err(ScraperError::ProductListingRemoved(removal)) => Err(relocation_settles_no_move(
+                request,
+                target,
+                &format!("its page shows removal evidence: {}", removal.details),
+            )),
+            scraped => scraped,
+        }
+    }
+
+    /// Scrapes the page `request`'s URL was located at: settles a redirect, applies the removal
+    /// guards, and extracts and captures the product.
+    async fn scrape_located_page(
+        &self,
+        request: &ScrapeRequest,
+        domain: &str,
+        page: FetchedProductPage,
+    ) -> Result<Option<ScrapedProduct>, ScraperError> {
+        let listing_source_id = &request.listing_source_id;
+        let url = &request.url;
+        let expected_last_captured_raw_input_sha256 =
+            request.expected_last_captured_raw_input_sha256.as_deref();
 
         // Where the redirect led is known from the fetch, so a page the crawler stores settles
         // the URL before anything is extracted from it.
@@ -679,6 +738,11 @@ impl ScraperServiceImpl {
             html: &page.html,
             expected_last_captured_raw_input_sha256,
             captured_identity: request.last_source_listing_id.as_deref(),
+            captured_under_url_hash: request.last_source_listing_id.as_deref().is_some_and(
+                |identity| {
+                    is_captured_under_url_hash(identity, &request.source_record_key, url.as_str())
+                },
+            ),
             product_url_pattern: request.product_url_pattern.as_ref(),
         };
         // Obtain the effective schema set before the fast path: the page hash is what that set
@@ -858,6 +922,41 @@ impl ScraperServiceImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A listing captured under its URL hash keeps it, so a schema generated for its page is not
+    /// held out of auto-approval for reading an identity; one captured under a read identity is.
+    #[test]
+    fn should_compare_a_generated_schema_with_no_identity_when_the_listing_was_captured_under_its_url_hash()
+     {
+        let listing_source_id = ListingSourceId::new();
+        let url = Url::parse("https://kreutzer.example/produkt/sessel-1980/").unwrap();
+        let page = |captured_identity, captured_under_url_hash| FetchedPage {
+            listing_source_id: &listing_source_id,
+            domain: "kreutzer.example",
+            requested_url: &url,
+            url: &url,
+            status: 200,
+            redirect: RedirectTarget::SamePage,
+            html: "<html></html>",
+            expected_last_captured_raw_input_sha256: None,
+            captured_identity,
+            captured_under_url_hash,
+            product_url_pattern: None,
+        };
+
+        assert_eq!(
+            page(Some("9f2c41"), true)
+                .with_existing_schemas(&[])
+                .compared_identity,
+            None
+        );
+        assert_eq!(
+            page(Some("11067"), false)
+                .with_existing_schemas(&[])
+                .compared_identity,
+            Some("11067")
+        );
+    }
 
     fn target(original: &str, served: &str, pattern: Option<&str>) -> RedirectTarget {
         RedirectTarget::of(

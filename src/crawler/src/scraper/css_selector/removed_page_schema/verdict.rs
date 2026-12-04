@@ -2,7 +2,7 @@ use scraper::Html;
 
 use super::{RemovedPageMatch, RemovedPageSchema};
 use crate::scraper::css_selector::product_schema::RawExtractedProduct;
-use crate::scraper::raw_input::capture_source_listing_id;
+use crate::scraper::raw_input::{capture_source_listing_id, is_url_hash_identity};
 
 /// What a page's removed-page templates say about it once the product schemas' extractions of
 /// the same page are weighed against them. The scraper's removal guard and the review's schema
@@ -39,7 +39,10 @@ pub fn match_removed_page(
 /// crawler already knows the listing's identity, the same source listing id. A related-item card
 /// on a soft-404 page therefore does not count as evidence. Plausibility is deliberately not
 /// required: an extraction that fails a plausibility check must reach schema work, not
-/// withdrawal. `source_record_key` stands in for an identity the page does not yield.
+/// withdrawal. `source_record_key` stands in for an identity the page does not yield. A listing
+/// captured under that URL hash names no identity a schema could read, so any product extraction
+/// counts for it, as for a listing never captured: the live schemas may read an identity from its
+/// page now, which never equals the hash.
 pub fn removed_page_verdict<'a>(
     matches: Vec<RemovedPageMatch>,
     extractions: impl IntoIterator<Item = &'a RawExtractedProduct>,
@@ -50,6 +53,8 @@ pub fn removed_page_verdict<'a>(
         return RemovedPageVerdict::NotRemoved;
     }
 
+    let known_identity =
+        last_source_listing_id.filter(|known| !is_url_hash_identity(known, source_record_key));
     let product_still_extracts = extractions.into_iter().any(|raw| {
         let Some(title) = raw.title().map(str::trim) else {
             return false;
@@ -57,7 +62,7 @@ pub fn removed_page_verdict<'a>(
         if matches.iter().any(|matched| matched.is_notice(title)) {
             return false;
         }
-        last_source_listing_id.is_none_or(|known| {
+        known_identity.is_none_or(|known| {
             captured_identity(&raw.source_listing_id, source_record_key)
                 .is_some_and(|extracted| extracted == known)
         })
@@ -176,6 +181,27 @@ mod tests {
         );
 
         assert!(matches!(verdict, RemovedPageVerdict::Removed { .. }));
+    }
+
+    /// A listing captured under its URL hash keeps that identity, while the live schemas may read
+    /// one from its page now; the product they extract is evidence, as the review matrix sees it.
+    #[test]
+    fn should_keep_a_product_page_captured_under_its_url_hash_when_a_schema_reads_an_identity() {
+        let url_hash = capture_source_listing_id("", RECORD_KEY)
+            .unwrap()
+            .to_string();
+        let extractions = [extraction("Biedermeier Chair", "11067")];
+
+        let verdict = verdict(
+            vec![notice_template("no longer available")],
+            &extractions,
+            Some(&url_hash),
+        );
+
+        assert!(matches!(
+            verdict,
+            RemovedPageVerdict::ProductStillExtracts { .. }
+        ));
     }
 
     #[test]

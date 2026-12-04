@@ -3,17 +3,16 @@
 //! tested on no such page until a human next acts on the review. The record is an event of the
 //! review's trail that names the URLs the author checked, each one an agent
 //! [inspected](super::inspected_pages) for the review since a human last acted on it; it changes
-//! no candidate, so it never counts as authoring for the four-eyes rule. The contract is in
-//! `docs/crawler/extraction-and-review.md` (approval guard).
+//! no candidate, so it never counts as authoring for the four-eyes rule. The author or a human
+//! withdraws a record that no longer holds with an event of its own, which keeps the record in
+//! the trail. The contract is in `docs/crawler/extraction-and-review.md` (approval guard).
 
 use super::inspected_pages::pages_inspected_since_last_human_event;
-use super::review_events::{ReviewMutation, commit_with_event};
+use super::review_events::{ReviewMutation, commit_with_event, has_no_sold_page_record};
 use super::reviewer_page_url::{ReviewPageIdentity, without_credentials};
-use super::{
-    CrawlerReviewRepository, ReviewRepositoryError, ReviewUnderEdit, lock_review_for_change,
-};
+use super::{CrawlerReviewRepository, ReviewRepositoryError, lock_pending_product_schema_review};
 use crate::CrawlerReviewId;
-use crate::review::model::{ARTIFACT_PRODUCT_SCHEMA, ReviewActor, STATUS_PENDING_REVIEW};
+use crate::review::model::ReviewActor;
 use crate::review::source_url::is_review_source_url;
 use crate::spider::utils::url::CrawledUrl;
 use std::collections::HashSet;
@@ -41,24 +40,13 @@ impl CrawlerReviewRepository {
         notes: &str,
     ) -> Result<usize, ReviewRepositoryError> {
         let mut transaction = self.pool.begin().await?;
-        let (
-            ReviewUnderEdit {
-                artifact_type,
-                status,
-                ..
-            },
-            _,
-        ) = lock_review_for_change(&mut transaction, review_id, actor, &self.agent_decisions)
-            .await?;
-        if artifact_type != ARTIFACT_PRODUCT_SCHEMA {
-            return Err(ReviewRepositoryError::UnsupportedArtifact(
-                review_id,
-                artifact_type,
-            ));
-        }
-        if status != STATUS_PENDING_REVIEW {
-            return Err(ReviewRepositoryError::NotPending(review_id));
-        }
+        lock_pending_product_schema_review(
+            &mut transaction,
+            review_id,
+            actor,
+            &self.agent_decisions,
+        )
+        .await?;
         let crawl_host = sqlx::query_scalar::<_, Option<String>>(
             "SELECT s.crawl_host FROM crawler_reviews r \
              JOIN listing_sources s ON s.listing_source_id = r.listing_source_id \
@@ -90,6 +78,41 @@ impl CrawlerReviewRepository {
         )
         .await?;
         Ok(recorded)
+    }
+
+    /// Withdraws the standing no-sold-page record of the pending product-schema review, as
+    /// `actor` says in `notes` why it no longer holds, such as a sold page found since. The record
+    /// stays in the trail and no longer counts for the approval guard; only a new record does.
+    /// Those who record it withdraw it: the author agent and humans. A review whose trail holds no
+    /// standing record is refused.
+    pub async fn withdraw_no_sold_page(
+        &self,
+        review_id: CrawlerReviewId,
+        actor: ReviewActor,
+        notes: &str,
+    ) -> Result<(), ReviewRepositoryError> {
+        let notes = notes.trim();
+        if notes.is_empty() || notes.chars().count() > MAX_NO_SOLD_PAGE_NOTE_CHARS {
+            return Err(ReviewRepositoryError::InvalidNoSoldPageWithdrawalNote);
+        }
+        let mut transaction = self.pool.begin().await?;
+        lock_pending_product_schema_review(
+            &mut transaction,
+            review_id,
+            actor,
+            &self.agent_decisions,
+        )
+        .await?;
+        if !has_no_sold_page_record(&mut *transaction, review_id).await? {
+            return Err(ReviewRepositoryError::NoSoldPageRecordToWithdraw(review_id));
+        }
+        commit_with_event(
+            transaction,
+            review_id,
+            actor,
+            ReviewMutation::NoSoldPageWithdrawn { notes },
+        )
+        .await
     }
 }
 

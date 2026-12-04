@@ -3,6 +3,7 @@
 
 use crate::authoring::CrawlerAuthoringMode;
 use crate::crawl_root::{CrawlRoot, CrawlRootRejection};
+use crate::domain_move::repository::{AppliedDomainMove, apply_moves};
 use async_trait::async_trait;
 use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId};
 use sqlx::PgPool;
@@ -55,6 +56,8 @@ pub struct ListingSourceSnapshotResult {
     pub disabled: u64,
     /// Sources whose stored crawl root the snapshot replaced or removed.
     pub moved_crawl_roots: u64,
+    /// Detected domain moves the snapshot applied, carrying their stored URLs over.
+    pub applied_domain_moves: Vec<AppliedDomainMove>,
 }
 
 /// Reads the authoritative crawler scope.
@@ -74,8 +77,9 @@ pub trait ListingSourceRegistrationRepository: Send + Sync {
     /// the qualification gate a source that waits for its qualification or was not qualified,
     /// disables every crawl-enabled source it does not hold, and moves each source whose stored
     /// crawl root differs to the snapshot's: the move clears the crawl state, frontier and
-    /// qualification of the old root and keeps the source's URLs, URL pattern and scrape state. All of it commits
-    /// together or not at all.
+    /// qualification of the old root and keeps the source's URLs, URL pattern and scrape state. A
+    /// move onto the host a detected domain move leads to carries the source's stored URLs over to
+    /// that host and keeps its qualification. All of it commits together or not at all.
     async fn apply_snapshot(
         &self,
         listing_sources: &[ScopedListingSource],
@@ -132,6 +136,26 @@ impl ListingSourceRegistrationService {
                 moved = result.moved_crawl_roots,
                 "moved the crawl roots of listing sources whose presentation URL changed"
             );
+        }
+        for applied in &result.applied_domain_moves {
+            info!(
+                event = "crawler.domain_move_applied",
+                listing_source_id = %applied.listing_source_id,
+                from_host = %applied.from_host,
+                to_host = %applied.to_host,
+                urls = applied.urls,
+                urls_left = applied.urls_left,
+                url_pattern_reviews_superseded = applied.reviews_superseded,
+                "carried a moved listing source's stored URLs over to its new host"
+            );
+            if !applied.pattern_moved {
+                warn!(
+                    event = "crawler.domain_move_pattern_unmovable",
+                    listing_source_id = %applied.listing_source_id,
+                    from_host = %applied.from_host,
+                    "a moved listing source's URL pattern names its former host in a spelling the move cannot rewrite; it is qualified again"
+                );
+            }
         }
         self.report_skips(&scope, skips);
 
@@ -322,6 +346,16 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
             })
             .collect::<Vec<_>>();
 
+        let scope_roots = listing_sources
+            .iter()
+            .map(|listing_source| {
+                (
+                    uuid::Uuid::from(listing_source.listing_source_id),
+                    listing_source.crawl_root.clone(),
+                )
+            })
+            .collect::<Vec<_>>();
+
         let disabled = sqlx::query(
             "UPDATE listing_sources \
              SET crawl_enabled = FALSE, updated = NOW() \
@@ -337,6 +371,26 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
              WHERE in_crawl_scope AND NOT (listing_source_id = ANY($1::uuid[]))",
         )
         .bind(&enabled_ids)
+        .execute(&mut *transaction)
+        .await?;
+
+        // Ahead of the move, which releases the old root's host.
+        let applied_domain_moves = apply_moves(&mut transaction, &scope_roots).await?;
+        let domain_moved_ids = applied_domain_moves
+            .iter()
+            .map(|applied| applied.listing_source_id)
+            .collect::<Vec<_>>();
+        // A source whose pages all redirected to the new host paused its scraping; its URLs
+        // are on that host now.
+        sqlx::query(
+            "UPDATE listing_sources \
+             SET scrape_failure_streak = 0, last_scrape_error_kind = NULL, \
+                 last_scrape_status_code = NULL, next_scrape_at = NULL, \
+                 scrape_failing_since = NULL, updated = NOW() \
+             WHERE listing_source_id = ANY($1) \
+               AND last_scrape_error_kind = 'REDIRECT_OFF_HOST_BURST'",
+        )
+        .bind(&domain_moved_ids)
         .execute(&mut *transaction)
         .await?;
 
@@ -371,7 +425,18 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
             .await?;
         // A moved root may present another site, so its qualification no longer stands and a
         // backfill source loses its pass: the source waits for a new qualification, and its
-        // history records a cleared one as the crawler's.
+        // history records a cleared one as the crawler's. A domain move the shop's own
+        // redirects showed presents the same shop, so its qualification stands while its URL
+        // pattern still matches.
+        let requalified_ids = moved_ids
+            .iter()
+            .filter(|id| {
+                !applied_domain_moves
+                    .iter()
+                    .any(|applied| applied.listing_source_id == **id && applied.pattern_moved)
+            })
+            .copied()
+            .collect::<Vec<_>>();
         sqlx::query(
             "WITH moved AS ( \
                  SELECT listing_source_id, qualification IS NOT NULL AS was_qualified \
@@ -386,7 +451,7 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
              INSERT INTO listing_source_qualification_events (listing_source_id, actor) \
              SELECT listing_source_id, 'SYSTEM' FROM cleared WHERE was_qualified",
         )
-        .bind(&moved_ids)
+        .bind(&requalified_ids)
         .execute(&mut *transaction)
         .await?;
 
@@ -434,6 +499,7 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
         Ok(ListingSourceSnapshotResult {
             disabled,
             moved_crawl_roots: moved_ids.len() as u64,
+            applied_domain_moves,
         })
     }
 }

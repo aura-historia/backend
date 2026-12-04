@@ -5,6 +5,7 @@
 
 pub mod authoring;
 pub mod crawl_root;
+pub mod domain_move;
 pub mod llm_runtime;
 pub mod local_db;
 pub mod logging;

@@ -57,7 +57,7 @@ use tracing::debug;
 /// The approval-guard checks of the URL-pattern review `review_id`'s `candidate`, read from its
 /// stored sample, the sample redirects the console recorded and the ListingSource's captured
 /// product URLs, which `url_classifier` classifies as approval would.
-async fn guarded_url_pattern_checks(
+pub(super) async fn guarded_url_pattern_checks(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
     listing_source_id: &ListingSourceId,
@@ -411,13 +411,16 @@ impl CrawlerReviewRepository {
 }
 
 impl CrawlerReviewRepository {
-    /// Hands a pending review to a human at once: a review agent that cannot take the review
-    /// further, such as an author that has nothing to change on a candidate the reviewer already
-    /// judged, names the cause as `cause` and says why in `note`. The event trail keeps both, and
-    /// `crawler.review.decided` logs the cause, never the note. From then on the review
-    /// waits for a human exactly as one at the repair-round cap does, until a human changes or
-    /// judges it. It counts no needs-repair round, replaces no repair request and changes no
-    /// candidate.
+    /// Hands a pending review to a human at once: the review agent runner, with the author
+    /// agent's token, for an author that cannot take the review further, such as one that has
+    /// nothing to change on a candidate the reviewer already judged, or to end a final round whose
+    /// park the console refused; it names the cause as `cause` and says why in `note`. The reviewer
+    /// agent gives a verdict instead and has no hand-over: no tool of its own and no runner path
+    /// sends one, so the console refuses its token rather than offer a path the agents'
+    /// instructions close. The event trail keeps both, and `crawler.review.decided` logs the
+    /// cause, never the note. From then on the review waits for a human exactly as one at the
+    /// repair-round cap does, until a human changes or judges it. It counts no needs-repair round,
+    /// replaces no repair request and changes no candidate.
     pub async fn hand_to_human(
         &self,
         review_id: CrawlerReviewId,
@@ -425,8 +428,14 @@ impl CrawlerReviewRepository {
         cause: HandoverCause,
         note: Option<&str>,
     ) -> Result<(), ReviewRepositoryError> {
-        if !actor.is_agent() {
-            return Err(ReviewRepositoryError::OnlyAgentsHandOver);
+        match actor {
+            ReviewActor::AgentAuthor => {}
+            ReviewActor::AgentReviewer => {
+                return Err(ReviewRepositoryError::ReviewerMayNotHandOver);
+            }
+            ReviewActor::Human | ReviewActor::System => {
+                return Err(ReviewRepositoryError::OnlyAgentsHandOver);
+            }
         }
         let note = note
             .map(str::trim)
@@ -968,16 +977,58 @@ async fn lock_review_for_verdict(
     }
     refuse_agent_while_human_required(transaction, review_id, actor, &status, agent_decisions)
         .await?;
+    let candidate_version: i64 = review.try_get("candidate_version")?;
+    if actor == ReviewActor::AgentReviewer {
+        refuse_repeated_reviewer_verdict(transaction, review_id, candidate_version).await?;
+    }
     Ok(ReviewUnderVerdict {
         listing_source_id: listing_source_id_from_uuid(
             review.try_get::<uuid::Uuid, _>("listing_source_id")?,
         )?,
         artifact_type: review.try_get("artifact_type")?,
         candidate_payload: review.try_get("candidate_payload")?,
-        candidate_version: review.try_get("candidate_version")?,
+        candidate_version,
         validation_summary: review.try_get("validation_summary")?,
         removed_page_schemas_base: review.try_get("removed_page_schemas_base")?,
     })
+}
+
+/// Refuses the reviewer agent a further verdict on a review it already judged as it is: its
+/// needs-repair verdict at the current candidate version, with no later event of another actor
+/// and no review page fetched after it, the state in which the review agent runner starts no
+/// reviewer (`reviewer_judged_review`). A reviewer that asked for a repair and
+/// then approved, rejected or asked again on the same candidate gave a second verdict on what it
+/// already judged; a rejection by mistake closes a review no agent can reopen. A new candidate
+/// version, a page the author added, a record it made or withdrew, the final round's start or a
+/// human's event opens the review to a verdict again. The caller holds the review's row lock.
+async fn refuse_repeated_reviewer_verdict(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    review_id: CrawlerReviewId,
+    candidate_version: i64,
+) -> Result<(), ReviewRepositoryError> {
+    let judged = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM crawler_review_events verdict \
+         WHERE verdict.review_id = $1 AND verdict.actor = $2 AND verdict.action = $3 \
+           AND verdict.candidate_version = $4 \
+           AND NOT EXISTS (SELECT 1 FROM crawler_review_events later \
+               WHERE later.review_id = $1 AND later.actor <> $2 \
+                 AND later.created > verdict.created) \
+           AND NOT EXISTS (SELECT 1 FROM crawler_review_pages page \
+               WHERE page.review_id = $1 AND page.fetched > verdict.created))",
+    )
+    .bind(review_id.as_uuid())
+    .bind(ReviewActor::AgentReviewer.as_str())
+    .bind(ReviewEventAction::RepairRequested.as_str())
+    .bind(candidate_version)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if judged {
+        return Err(ReviewRepositoryError::ReviewerAlreadyJudged(
+            review_id,
+            candidate_version,
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses to approve a product-schema candidate whose stored schema `matrix` does not cover

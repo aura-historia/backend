@@ -9,13 +9,10 @@ use super::rejected_pages::store_url_classes_clearing_retry;
 use super::review_events::{ReviewMutation, commit_with_event};
 use super::reviewer_page_url::ReviewPageIdentity;
 use super::{
-    CrawlerReviewRepository, ReviewRepositoryError, ReviewUnderEdit, drop_cached_schema_matrix,
-    lock_review_for_change, row_to_page,
+    CrawlerReviewRepository, ReviewRepositoryError, drop_cached_schema_matrix,
+    lock_pending_product_schema_review, row_to_page,
 };
-use crate::review::agent_decisions::AgentDecisionPolicy;
-use crate::review::model::{
-    ARTIFACT_PRODUCT_SCHEMA, CrawlerReviewPage, ReviewActor, STATUS_PENDING_REVIEW,
-};
+use crate::review::model::{CrawlerReviewPage, ReviewActor};
 use crate::spider::classification::url_metadata::UrlClass;
 use crate::{CrawlerReviewId, CrawlerReviewPageId};
 use listing_source_core::ListingSourceId;
@@ -107,34 +104,6 @@ impl CrawlerReviewRepository {
         );
         Ok(page)
     }
-}
-
-/// Locks the review for `actor`'s change of its pages and refuses it unless the review is a
-/// pending product-schema review, with the refusals of every other change of a review.
-async fn lock_pending_product_schema_review(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    review_id: CrawlerReviewId,
-    actor: ReviewActor,
-    agent_decisions: &AgentDecisionPolicy,
-) -> Result<(), ReviewRepositoryError> {
-    let (
-        ReviewUnderEdit {
-            artifact_type,
-            status,
-            ..
-        },
-        _,
-    ) = lock_review_for_change(transaction, review_id, actor, agent_decisions).await?;
-    if artifact_type != ARTIFACT_PRODUCT_SCHEMA {
-        return Err(ReviewRepositoryError::UnsupportedArtifact(
-            review_id,
-            artifact_type,
-        ));
-    }
-    if status != STATUS_PENDING_REVIEW {
-        return Err(ReviewRepositoryError::NotPending(review_id));
-    }
-    Ok(())
 }
 
 /// Sets the mark of the page of the locked review to `reason`, `None` clearing it, and returns the

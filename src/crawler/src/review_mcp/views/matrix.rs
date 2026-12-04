@@ -47,6 +47,24 @@ pub struct LiveEvaluationView {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(default)]
     pub captured_page_losses: Vec<CapturedPageLossView>,
+    /// Review pages and sampled captured product pages whose listing was captured under the hash of
+    /// its URL, because the page showed no identity then, and from which the candidate reads one
+    /// identity now. This is no `CAPTURED_IDENTITY_DIFFERS` and no `DIFFERS_FROM_CAPTURED_IDENTITY`:
+    /// no rule can derive the hash, and the listing keeps its captured identity for good; only
+    /// listings captured from now on take the identity their page shows. Name these listings in
+    /// your summary.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub url_hash_listings: Vec<UrlHashListingView>,
+}
+
+/// A captured product page whose listing keeps the URL hash it was captured under, and the
+/// identity the candidate reads from it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct UrlHashListingView {
+    pub url: String,
+    pub captured_identity: String,
+    pub read_identity: String,
 }
 
 /// What the candidate would lose on one captured product page the live schemas extract.
@@ -224,8 +242,19 @@ impl MatrixView {
             .live_evaluation
             .as_ref()
             .map_or(LinkIdentity::Blocks, LiveMatrixEvaluation::link_identity);
+        let url_hash_review_pages: Vec<UrlHashListingView> = matrix
+            .url_hash_review_page_reads()
+            .into_iter()
+            .map(|(page, identity)| UrlHashListingView {
+                url: page.url.clone(),
+                captured_identity: page.captured_identity.clone(),
+                read_identity: identity,
+            })
+            .collect();
         Self {
-            live_evaluation: matrix.live_evaluation.map(LiveEvaluationView::of),
+            live_evaluation: matrix
+                .live_evaluation
+                .map(|evaluation| LiveEvaluationView::of(evaluation, url_hash_review_pages)),
             not_evaluated_pages: not_evaluated_pages
                 .into_iter()
                 .map(|page_id| page_id.to_string())
@@ -257,7 +286,12 @@ impl MatrixView {
 }
 
 impl LiveEvaluationView {
-    fn of(evaluation: LiveMatrixEvaluation) -> Self {
+    /// The view of `evaluation`, listing the `url_hash_review_pages` the candidate reads an
+    /// identity from before the sampled URL-hash listings.
+    fn of(
+        evaluation: LiveMatrixEvaluation,
+        url_hash_review_pages: Vec<UrlHashListingView>,
+    ) -> Self {
         Self {
             candidate_version: evaluation.candidate_version,
             fetched_at: timestamp(evaluation.fetched_at),
@@ -284,6 +318,20 @@ impl LiveEvaluationView {
                         CapturedPageLoss::Fields(fields) => fields,
                     },
                 })
+                .collect(),
+            url_hash_listings: url_hash_review_pages
+                .into_iter()
+                .chain(
+                    evaluation
+                        .captured_identity_sample
+                        .iter()
+                        .flat_map(|sample| sample.url_hash_listings())
+                        .map(|(page, identity)| UrlHashListingView {
+                            url: page.url.clone(),
+                            captured_identity: page.captured_identity.clone(),
+                            read_identity: identity.to_owned(),
+                        }),
+                )
                 .collect(),
         }
     }
@@ -729,6 +777,89 @@ mod tests {
         assert!(
             view["live_evaluation"]["captured_page_losses"].is_null(),
             "a sample stored before the fields lists no loss"
+        );
+    }
+
+    /// A listing captured under its URL hash whose page the candidate reads an identity from is
+    /// listed apart; one captured under an identity its page showed is not.
+    #[test]
+    fn should_list_the_sampled_url_hash_listings_the_candidate_reads_an_identity_from() {
+        let sampled = |url: &str, captured: &str, hashed: bool| {
+            json!({
+                "url": url, "captured_identity": captured, "captured_under_url_hash": hashed,
+                "outcome": "DIFFERS", "identities": ["11067"],
+            })
+        };
+        let matrix = decoded(json!({
+            "review_id": null,
+            "candidates": [],
+            "live_evaluation": {
+                "candidate_version": 3, "configuration_sha256": "x",
+                "fetched_at": "2026-12-02T12:00:00Z",
+                "captured_identity_sample": { "pages": [
+                    sampled("https://shop.example/a", "9f2c", true),
+                    sampled("https://shop.example/b", "SKU-1", false),
+                ]},
+            },
+            "not_evaluated_pages": [],
+        }));
+
+        let view = json!(MatrixView::of(matrix));
+
+        assert_eq!(
+            view["live_evaluation"]["url_hash_listings"],
+            json!([{
+                "url": "https://shop.example/a",
+                "captured_identity": "9f2c",
+                "read_identity": "11067",
+            }])
+        );
+    }
+
+    /// kreutzer-modern.de: a review page whose listing was captured under its URL hash is listed
+    /// with the identity the candidate reads from it; one the candidate reads nothing from is not.
+    #[test]
+    fn should_list_the_review_pages_captured_under_their_url_hash_the_candidate_reads_an_identity_from()
+     {
+        let page = |url: &str, identity: &str| {
+            json!({
+                "page_reference": { "kind": "persisted", "review_page_id": CrawlerReviewPageId::new().to_string() },
+                "url": url, "role": "PRIMARY", "apply_ok": true,
+                "extracted": {
+                    "source_listing_id": identity, "title": "Sessel", "description": [],
+                    "price": null, "price_estimate_min": null, "price_estimate_max": null,
+                    "state": null, "images": [], "raw_attributes": {},
+                },
+                "error": null, "plausibility_findings": [], "cross_page_findings": [],
+                "identity_agreement_findings": [], "fields": [],
+            })
+        };
+        let matrix = decoded(json!({
+            "review_id": null,
+            "candidates": [{ "schema_index": 0, "pages": [
+                page("https://shop.example/sessel", "11067"),
+                page("https://shop.example/lampe", ""),
+            ]}],
+            "live_evaluation": {
+                "candidate_version": 3, "configuration_sha256": "x",
+                "fetched_at": "2026-12-03T12:00:00Z",
+                "url_hash_review_pages": [
+                    { "url": "https://shop.example/sessel", "captured_identity": "9f2c", "read_identity": "11067" },
+                    { "url": "https://shop.example/lampe", "captured_identity": "4b1a" },
+                ],
+            },
+            "not_evaluated_pages": [],
+        }));
+
+        let view = json!(MatrixView::of(matrix));
+
+        assert_eq!(
+            view["live_evaluation"]["url_hash_listings"],
+            json!([{
+                "url": "https://shop.example/sessel",
+                "captured_identity": "9f2c",
+                "read_identity": "11067",
+            }])
         );
     }
 

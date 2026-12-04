@@ -125,7 +125,7 @@ pub struct ProductCssSelectorSchema {
     pub raw_attributes: BTreeMap<String, ExtractionRule>,
 
     #[schemars(
-        description = "Shop boilerplate to remove from extracted values, keyed by the schema field it is removed from (only description so far): each entry is a text copied exactly from the page, such as a shipping, payment, invoice, returns or legal notice, that this shop repeats in that field on every listing and that says nothing about the item. List a whole sentence or paragraph, at least 8 characters, never a single word. Never list item facts, even when many listings share them, such as condition, size, material, maker, date, or whether a postcard was posted (gelaufen / nicht gelaufen). Leave it out when the field holds no such text."
+        description = "Text to remove from extracted values, by key. `description`: shop boilerplate texts, each copied exactly from the page, such as a shipping, payment, invoice, returns or legal notice, that this shop repeats in the description on every listing and that says nothing about the item; list a whole sentence or paragraph, at least 8 characters, never a single word. `title_prefix`, `title_suffix`, `description_prefix`, `description_suffix`: regexes the crawler anchors at the start or the end of the title, or of each description value, for text the shop adds to the only element that holds the name or description, such as an item or stock number (`\\(\\d+\\)`), a sold prefix (`VERKAUFT-`) or the shop's name (`\\|\\s*Shop`); the crawler adds the anchors and trims the whitespace they leave, a value the patterns would empty stays as extracted, at most 10 patterns per key and 200 characters per pattern. `state_keep_prefix`, `state_keep_suffix`: the opposite, regexes of a sold marker that the state element starts or ends with, such as `SOLD` in a heading `SOLD – Chair` or `Nicht mehr verfügbar` after a title; the crawler anchors each at the element's first or last letter or digit and keeps only the match, as whole words, as the state, and leaves the state out where the element holds no match. `state_keep_line`: the same for a marker on a line of its own inside the element, between line breaks, such as `VERKAUFT` in a paragraph; a line that holds other words besides the marker is no match. Never remove item facts, even when many listings share them, such as condition, size, material, maker, date, or whether a postcard was posted (gelaufen / nicht gelaufen). Leave a key out when the field holds no such text."
     )]
     #[serde(skip_serializing_if = "Sanitize::is_empty", default)]
     pub sanitize: Sanitize,
@@ -482,8 +482,14 @@ impl ProductCssSelectorSchema {
             .map_err(ApplySchemaError::PriceEstimateMin)?;
         let price_estimate_max = single("price_estimate_max", &self.price_estimate_max, first)
             .map_err(ApplySchemaError::PriceEstimateMax)?;
-        let state =
-            single("state", &self.state, first_non_blank).map_err(ApplySchemaError::State)?;
+        // A state with kept affixes (`sanitize`) is only their match, and left out without one.
+        let state = match &self.state {
+            None => None,
+            Some(rule) => misses
+                .tolerate("state", rule.apply(html), OptionalMissLog::Debug)
+                .map(|values| first_non_blank(self.sanitize.apply(SanitizedField::State, values)))
+                .map_err(ApplySchemaError::State)?,
+        };
 
         let images = misses
             .tolerate(
@@ -534,13 +540,15 @@ impl ProductCssSelectorSchema {
     /// to its template: a rule whose selectors find no element means the schema does not fit the
     /// page, such as another template of the shop or one the shop redesigned, so the page is not
     /// captured with the rest of the rules' stray matches. An element without text is a page that
-    /// shows no title, as some shops do for every item, and is captured without one.
+    /// shows no title, as some shops do for every item, and is captured without one. The title
+    /// is the one the rule picks, without the schema's title affixes (`sanitize`).
     fn anchor_title(&self, html: &Html) -> Result<Option<String>, ApplySchemaError> {
         let Some(rule) = &self.title else {
             return Ok(None);
         };
         match rule.apply(html) {
-            Ok(values) => Ok(first_non_blank(values)),
+            Ok(values) => Ok(first_non_blank(values)
+                .map(|title| self.sanitize.apply_to_value(SanitizedField::Title, title))),
             Err(ExtractionError::EmptyValue { .. }) => Ok(Some(String::new())),
             Err(error) => Err(ApplySchemaError::Title(error)),
         }
@@ -818,7 +826,8 @@ pub(crate) struct SchemaApplication {
 
 #[cfg(test)]
 mod tests {
-    use crate::scraper::css_selector::sanitize::{Sanitize, SanitizedField};
+    use crate::scraper::css_selector::sanitize::{Sanitize, SanitizeKey};
+    use product_listing_core::listing_availability::ListingAvailability;
     use rstest::rstest;
     use scraper::Html;
     use std::collections::BTreeMap;
@@ -1451,7 +1460,7 @@ mod tests {
         let schema = ProductCssSelectorSchema {
             description: Some(text_rule_all("p.desc")),
             sanitize: Sanitize::from([(
-                SanitizedField::Description,
+                SanitizeKey::Description,
                 vec![
                     "Versand innerhalb Deutschlands als Großbrief.".to_owned(),
                     "Eine Rechnung mit ausgewiesener MwSt. liegt bei.".to_owned(),
@@ -1478,7 +1487,7 @@ mod tests {
         let schema = ProductCssSelectorSchema {
             description: Some(text_rule_all("p.desc")),
             sanitize: Sanitize::from([(
-                SanitizedField::Description,
+                SanitizeKey::Description,
                 vec!["Versand weltweit möglich.".to_owned()],
             )]),
             ..minimal_schema("<ignored>").1
@@ -1490,6 +1499,195 @@ mod tests {
         );
     }
 
+    /// antike-tueren-baustoffe.de: the only heading that names the product carries a sold
+    /// marker before the name and the stock code after it.
+    #[test]
+    fn should_extract_the_title_without_its_affixes_when_the_schema_lists_them() {
+        let html = Html::parse_document(
+            r#"<html><body>
+                <span id="product-id">HD1-149</span>
+                <h1>(VERKAUFT) Eichentür um 1890/00 -  HD1/149</h1>
+                <span id="state">Ausverkauft</span>
+            </body></html>"#,
+        );
+        let schema = ProductCssSelectorSchema {
+            sanitize: Sanitize::from([
+                (SanitizeKey::TitlePrefix, vec![r"\(VERKAUFT\)".to_owned()]),
+                (
+                    SanitizeKey::TitleSuffix,
+                    vec![r"-\s+[A-Z]+\d*/\d+".to_owned()],
+                ),
+            ]),
+            ..minimal_schema("<ignored>").1
+        };
+
+        assert_eq!(
+            Some("Eichentür um 1890/00".to_owned()),
+            schema.apply(&html).unwrap().title
+        );
+    }
+
+    /// Shops that mark a sold item only inside its heading or a paragraph: the `state` reads that
+    /// element and keeps only the marker, which the normalization resolves at runtime.
+    #[rstest]
+    // antike-moebel.at: the h1 starts with the marker.
+    #[case(
+        r#"<h1 class="font-175345"><span>SOLD &#8211; Biedermeier chair, cherry</span></h1>
+           <div class="uncode_text_column"><p>Ref.: A108</p><p>Biedermeier chair, cherry, around 1820</p></div>"#,
+        "h1",
+        SanitizeKey::StateKeepPrefix,
+        "SOLD",
+        "SOLD",
+        Some(ListingAvailability::SoldOut)
+    )]
+    // senger-bamberg.de: the description paragraph opens with the marker on a line of its own.
+    #[case(
+        r#"<div class="col-sm-3"><h1>Barbara</h2> <h2 style='letter-spacing:0px;'>Oberrhein, um 1480/90<br/></h2>
+           <p>VERKAUFT<br />Eichenholz, vollrund geschnitzt,<br />originale Fassung<br />Höhe: 56 cm</p></div>"#,
+        "h2 + p",
+        SanitizeKey::StateKeepPrefix,
+        "VERKAUFT",
+        "VERKAUFT",
+        Some(ListingAvailability::SoldOut)
+    )]
+    // xn--antiquitten-kaufen-stb.com: an unclassed span of the description holds the marker.
+    #[case(
+        r#"<h1 class="product--title" itemprop="name"> Helene Varges (1877-1946): Enzian </h1>
+           <div class="product--description" itemprop="description"><p><span style="font-size: small;">Linolschnitt, 20,5 x 14 cm</span></p>
+           <p><span style="font-size: small; font-style: oblique; font-weight: bold;">+++ verkauft / sold +++</span></p>
+           <p><span style="font-size: small;">an wen sie ihre Arbeiten verkaufte.</span></p></div>"#,
+        "span[style*='oblique']",
+        SanitizeKey::StateKeepPrefix,
+        "(?i)verkauft",
+        "verkauft",
+        Some(ListingAvailability::SoldOut)
+    )]
+    // senger-bamberg.de: the marker on a line of its own inside the paragraph.
+    #[case(
+        r#"<div class="col-sm-3"><h1>Alexander von Humboldt</h2> <h2 style='letter-spacing:0px;'>Filippo Biganzoli<br/></h2>
+           <p>(1823 – Mailand – 1894)<br /> <br />
+VERKAUFT<br /> <br />
+Mailand, um 1873<br />
+Carraramarmor</p></div>"#,
+        "div.col-sm-3 p",
+        SanitizeKey::StateKeepLine,
+        "VERKAUFT",
+        "VERKAUFT",
+        Some(ListingAvailability::SoldOut)
+    )]
+    // antiquitaeten-koenig-soest.de: the page title ends with the marker, which the normalization
+    // does not know yet (backend#3223).
+    #[case(
+        r#"<h1 class="zak-page-title">
+				Art-Déco Anrichte, Makassar, Schwarzlack, Frankreich um 1930 &#8211; Nicht mehr verfügbar &#8211;
+			</h1>"#,
+        "h1.zak-page-title",
+        SanitizeKey::StateKeepSuffix,
+        "Nicht mehr verfügbar",
+        "Nicht mehr verfügbar",
+        None
+    )]
+    fn should_extract_only_the_sold_marker_as_state_when_the_schema_keeps_it(
+        #[case] body: &str,
+        #[case] state_selector: &str,
+        #[case] key: SanitizeKey,
+        #[case] pattern: &str,
+        #[case] state: &str,
+        #[case] availability: Option<ListingAvailability>,
+    ) {
+        let schema = ProductCssSelectorSchema {
+            source_listing_id: None,
+            state: Some(text_rule(state_selector)),
+            sanitize: Sanitize::from([(key, vec![pattern.to_owned()])]),
+            ..minimal_schema("<ignored>").1
+        };
+        assert_eq!(
+            Ok(()),
+            schema.validate_rules().map_err(|error| error.to_string())
+        );
+
+        let sold = schema
+            .apply(&Html::parse_document(&format!(
+                "<html><body>{body}</body></html>"
+            )))
+            .unwrap();
+
+        assert_eq!(Some(state), sold.state());
+        assert_eq!(
+            availability,
+            crate::scraper::availability_text::resolved_availability(state)
+        );
+    }
+
+    /// An available item's heading holds no marker: the `state` is left out rather than read as
+    /// the whole heading, and the title still anchors the schema.
+    #[test]
+    fn should_leave_the_state_out_when_its_element_holds_no_kept_marker() {
+        let html = Html::parse_document(
+            r#"<html><body>
+                <h1><span>Biedermeier chair, cherry</span></h1><span class="price">€ 1.200</span>
+            </body></html>"#,
+        );
+        let schema = ProductCssSelectorSchema {
+            source_listing_id: None,
+            price: Some(text_rule("span.price")),
+            state: Some(text_rule("h1")),
+            sanitize: Sanitize::from([
+                (SanitizeKey::TitlePrefix, vec![r"SOLD\s*–".to_owned()]),
+                (SanitizeKey::StateKeepPrefix, vec!["SOLD".to_owned()]),
+            ]),
+            ..minimal_schema("<ignored>").1
+        };
+
+        let available = schema.apply(&html).unwrap();
+
+        assert_eq!(None, available.state);
+        assert_eq!(Some("Biedermeier chair, cherry"), available.title());
+    }
+
+    /// burbriantiek.nl: the description ends with the shop's name, after a notice removed as a
+    /// text.
+    #[test]
+    fn should_cut_a_description_suffix_after_removing_its_texts() {
+        let html = Html::parse_document(
+            r#"<html><body>
+                <span id="product-id">2742301</span><h1>Antieke kast</h1><span id="state">ok</span>
+                <p class="desc">Antieke kast in hout. Verzending in overleg mogelijk. | Burbri</p>
+            </body></html>"#,
+        );
+        let schema = ProductCssSelectorSchema {
+            description: Some(text_rule_all("p.desc")),
+            sanitize: Sanitize::from([
+                (
+                    SanitizeKey::Description,
+                    vec!["Verzending in overleg mogelijk.".to_owned()],
+                ),
+                (
+                    SanitizeKey::DescriptionSuffix,
+                    vec![r"\|\s*Burbri".to_owned()],
+                ),
+            ]),
+            ..minimal_schema("<ignored>").1
+        };
+
+        assert_eq!(
+            vec!["Antieke kast in hout."],
+            schema.apply(&html).unwrap().description
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_schema_whose_title_affix_is_no_regex() {
+        let schema = ProductCssSelectorSchema {
+            sanitize: Sanitize::from([(SanitizeKey::TitleSuffix, vec![r"\((\d+\)".to_owned()])]),
+            ..minimal_schema("<ignored>").1
+        };
+        assert!(matches!(
+            schema.validate_rules(),
+            Err(ExtractionError::InvalidSanitizeText { field, .. }) if field == "title_suffix"
+        ));
+    }
+
     #[test]
     fn should_store_a_schema_without_sanitize_texts_as_before() {
         let schema = minimal_schema("<ignored>").1;
@@ -1498,12 +1696,16 @@ mod tests {
 
         let with_texts = ProductCssSelectorSchema {
             sanitize: Sanitize::from([(
-                SanitizedField::Description,
+                SanitizeKey::Description,
                 vec!["Versand weltweit möglich.".to_owned()],
             )]),
             ..schema
         };
         let stored = serde_json::to_value(&with_texts).unwrap();
+        assert_eq!(
+            serde_json::json!({"description": ["Versand weltweit möglich."]}),
+            stored["sanitize"]
+        );
         assert_eq!(
             with_texts,
             serde_json::from_value::<ProductCssSelectorSchema>(stored).unwrap()
@@ -1513,7 +1715,7 @@ mod tests {
     #[test]
     fn should_refuse_a_schema_whose_sanitize_text_is_too_short() {
         let schema = ProductCssSelectorSchema {
-            sanitize: Sanitize::from([(SanitizedField::Description, vec!["Versand".to_owned()])]),
+            sanitize: Sanitize::from([(SanitizeKey::Description, vec!["Versand".to_owned()])]),
             ..minimal_schema("<ignored>").1
         };
         assert!(matches!(

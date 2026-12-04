@@ -1,7 +1,7 @@
 //! Fetching the requested product page: each fetch failure becomes the scrape error and the
 //! transport observation that the scrape's outcome reports.
 
-use crate::network::policy::NetworkErrorKind;
+use crate::network::policy::{NetworkErrorKind, domain_failure_kind, url_on_crawl_host};
 use crate::scraper::scraper_service::domain::errors::{
     HttpErrorMetadata, RemovalEvidence, RemovalEvidenceKind, ScraperError,
 };
@@ -101,6 +101,32 @@ fn answered_status(result: &Result<FetchedHtml, FetchError>) -> Option<u16> {
     }
 }
 
+/// A fetch failure the scrape circuit counts against the host that answered it.
+struct CrawlHostFailure {
+    kind: NetworkErrorKind,
+    status: Option<u16>,
+    retry_after: Option<std::time::Duration>,
+}
+
+/// `error` as a failure of the host that answered it, when the scrape circuit counts its kind.
+fn crawl_host_failure(error: &FetchError) -> Option<CrawlHostFailure> {
+    let (kind, status, retry_after) = match error {
+        FetchError::Network { kind, .. } => (*kind, None, None),
+        FetchError::NetworkWithMetadata {
+            kind,
+            status,
+            retry_after,
+            ..
+        } => (*kind, *status, *retry_after),
+        _ => return None,
+    };
+    domain_failure_kind(kind).map(|_| CrawlHostFailure {
+        kind,
+        status,
+        retry_after,
+    })
+}
+
 impl ScraperServiceImpl {
     /// The scrape error of a URL that answered with no HTML document at `final_url`, which is no
     /// product page: a URL whose listing was never captured takes the no-product verdict, as an
@@ -123,6 +149,73 @@ impl ScraperServiceImpl {
         ScraperError::NotProductPage { url, details }
     }
 
+    /// Fetches `target`, the page on the ListingSource's crawl host that `request`'s URL, stored on
+    /// a host the source left such as a shop's former domain, redirected to
+    /// (`docs/crawler/networking.md#destination-policy`). The target is admitted by robots.txt and
+    /// paced as a request of its own. The former host answered with the redirect, so whatever
+    /// the target answers is never removal evidence. A failure the scrape circuit counts (a
+    /// timeout, a lost connection, 408, 429, 503, 504) is the crawl host's own answer, with its
+    /// status and `Retry-After`, so the circuit holds the crawl host back as for any of its pages;
+    /// any other failure at the target fails the URL as the redirect off its host.
+    async fn follow_onto_crawl_host(
+        &self,
+        request: &ScrapeRequest,
+        domain: &str,
+        target: Url,
+        fetch_started_at: std::time::Instant,
+    ) -> Result<FetchedHtml, ScraperError> {
+        debug!(target = %target, "Following a redirect from a former host onto the crawl host");
+        let followed = self.html_fetcher.fetch(&target).await;
+        record_product_page_fetch(answered_status(&followed), fetch_started_at.elapsed());
+        let error = match followed {
+            Ok(fetched) => {
+                record_transport_success();
+                return Ok(fetched);
+            }
+            Err(error) => error,
+        };
+        let url = &request.url;
+        if let Some(failure) = crawl_host_failure(&error) {
+            record_transport_failure(
+                url,
+                FetchFailureSource::Primary,
+                request.expected_last_captured_raw_input_sha256.as_deref(),
+                failure.kind,
+                failure.status,
+                failure.retry_after,
+                self.domain_fetch_stats_for(domain, failure.kind),
+            );
+            return Err(ScraperError::HttpErrorWithMetadata(Box::new(
+                HttpErrorMetadata {
+                    url: url.clone(),
+                    kind: failure.kind,
+                    status_code: failure.status,
+                    retry_after: failure.retry_after,
+                    details: format!(
+                        "the crawl host failed at the target of a former host's redirect: target={target}: {error}"
+                    ),
+                },
+            )));
+        }
+        record_transport_failure(
+            url,
+            FetchFailureSource::Primary,
+            request.expected_last_captured_raw_input_sha256.as_deref(),
+            NetworkErrorKind::UnsafeTarget,
+            None,
+            None,
+            None,
+        );
+        record_transport_success();
+        Err(ScraperError::RedirectOffHost {
+            url: url.clone(),
+            details: format!(
+                "redirect onto the crawl host failed at its target, which settles no move: target={target}: {error}"
+            ),
+            target: Box::new(target),
+        })
+    }
+
     /// Fetches the page `request` names on `domain` and records the transport observation. A
     /// 404 or 410, or a redirect on the shop's own host to the homepage or to a page outside the
     /// product URL pattern that robots.txt disallows, fails as a removed listing; every other
@@ -138,7 +231,16 @@ impl ScraperServiceImpl {
             request.expected_last_captured_raw_input_sha256.as_deref();
         debug!(domain, "Fetching product page HTML");
         let fetch_started_at = std::time::Instant::now();
-        let fetch_result = self.html_fetcher.fetch(url).await;
+        let fetch_result = match self.html_fetcher.fetch(url).await {
+            Err(FetchError::RedirectOffHost { target })
+                if url_on_crawl_host(&target, &request.crawl_host) =>
+            {
+                return self
+                    .follow_onto_crawl_host(request, domain, target, fetch_started_at)
+                    .await;
+            }
+            result => result,
+        };
         record_product_page_fetch(answered_status(&fetch_result), fetch_started_at.elapsed());
         match fetch_result {
             Ok(fetched) => {
@@ -206,6 +308,28 @@ impl ScraperServiceImpl {
             }) => {
                 record_transport_success();
                 Err(self.non_html_answer(request, final_url, media_type).await)
+            }
+            // The shop answered with a redirect off its host and off the crawl host, which is not
+            // followed: the URL fails, and the target tells the scrape circuit where the shop's
+            // pages lead.
+            Err(FetchError::RedirectOffHost { target }) => {
+                record_transport_failure(
+                    url,
+                    FetchFailureSource::Primary,
+                    expected_last_captured_raw_input_sha256,
+                    NetworkErrorKind::UnsafeTarget,
+                    None,
+                    None,
+                    None,
+                );
+                record_transport_success();
+                Err(ScraperError::RedirectOffHost {
+                    url: url.clone(),
+                    details: format!(
+                        "redirect target host does not match configured host: target={target}"
+                    ),
+                    target: Box::new(target),
+                })
             }
             Err(FetchError::PageDirectiveRefused { final_url, details }) => {
                 let kind = NetworkErrorKind::PageDirectiveDisallowed;
@@ -301,6 +425,9 @@ mod tests {
         let url = Url::parse(url).unwrap();
         ScrapeRequest {
             listing_source_id: listing_source_core::ListingSourceId::new(),
+            crawl_host: crate::network::policy::canonical_crawl_host(
+                url.host_str().unwrap_or_default(),
+            ),
             source_record_key: url.to_string(),
             last_source_listing_id: None,
             url,
@@ -487,6 +614,200 @@ mod tests {
             assert!(details.contains("image/jpeg"), "{details}");
             assert!(details.contains(image().as_str()), "{details}");
             assert_eq!(health, DomainFetchHealth::Responsive);
+        }
+    }
+
+    /// A shop that moved to another domain redirects the product page there. Unless the target
+    /// settles a move onto the crawl host, the URL fails as `UnsafeTarget` with the target, and the
+    /// redirect is a responsive answer, which the scrape circuit needs to see a run of such
+    /// redirects.
+    mod redirect_off_host {
+        use crate::network::policy::NetworkErrorKind;
+        use crate::scraper::candidate_service::MockScraperCandidateService;
+        use crate::scraper::css_selector::product_schema_service::MockProductListingSchemaService;
+        use crate::scraper::scraper_service::domain::product::{DomainFetchHealth, ScrapeRequest};
+        use crate::scraper::scraper_service::html_fetcher::{FetchError, MockHtmlFetcher};
+        use crate::scraper::scraper_service::service::{
+            DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE, ScraperServiceImpl,
+        };
+        use crate::scraper::scraper_service::tests::{
+            listing_source_id, normal_request, product_url, with_test_scrape_observation,
+        };
+        use crate::scraper::scraper_service::{ScraperError, ScraperService};
+        use std::sync::Arc;
+        use url::Url;
+
+        fn new_home() -> Url {
+            Url::parse("https://www.new-home.example/product/vase").unwrap()
+        }
+
+        #[tokio::test]
+        async fn should_fail_as_an_unsafe_target_that_names_the_target_and_answered() {
+            let mut fetcher = MockHtmlFetcher::new();
+            fetcher.expect_fetch().once().returning(|_| {
+                Box::pin(async { Err(FetchError::RedirectOffHost { target: new_home() }) })
+            });
+            fetcher.expect_domain_fetch_stats().returning(|_| None);
+            let scraper = ScraperServiceImpl::new_with_schema_seed_pages(
+                Box::new(fetcher),
+                Box::new(MockProductListingSchemaService::new()),
+                Arc::new(MockScraperCandidateService::new()),
+                1,
+                DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE,
+            );
+            let url = product_url();
+
+            let outcome = with_test_scrape_observation(
+                scraper.scrape(normal_request(&listing_source_id(), &url)),
+            )
+            .await;
+
+            let Err(ScraperError::RedirectOffHost {
+                url: reported,
+                target,
+                ..
+            }) = &outcome.result
+            else {
+                panic!("expected an off-host redirect, got {:?}", outcome.result);
+            };
+            assert_eq!(reported, &url);
+            assert_eq!(**target, new_home());
+            assert_eq!(outcome.scrape_health, DomainFetchHealth::Responsive);
+            let failure = outcome
+                .fetch_failure
+                .expect("the fetch failure is recorded");
+            assert_eq!(failure.kind, NetworkErrorKind::UnsafeTarget);
+            assert_eq!(failure.status_code, None);
+        }
+
+        /// A URL left on a shop's former host whose redirect onto the crawl host ends in a 404
+        /// shows no removal on the former host: it fails as the redirect, and the 404 is not
+        /// recorded against the former host.
+        #[tokio::test]
+        async fn should_fail_as_the_redirect_when_its_target_on_the_crawl_host_fails() {
+            let mut fetcher = MockHtmlFetcher::new();
+            fetcher
+                .expect_fetch()
+                .once()
+                .withf(|fetched| fetched == &product_url())
+                .returning(|_| {
+                    Box::pin(async { Err(FetchError::RedirectOffHost { target: new_home() }) })
+                });
+            fetcher
+                .expect_fetch()
+                .once()
+                .withf(|fetched| fetched == &new_home())
+                .returning(|_| {
+                    Box::pin(async {
+                        Err(FetchError::Network {
+                            kind: NetworkErrorKind::HttpStatus(404),
+                            details: "HTTP 404".to_owned(),
+                        })
+                    })
+                });
+            fetcher.expect_domain_fetch_stats().returning(|_| None);
+            let scraper = ScraperServiceImpl::new_with_schema_seed_pages(
+                Box::new(fetcher),
+                Box::new(MockProductListingSchemaService::new()),
+                Arc::new(MockScraperCandidateService::new()),
+                1,
+                DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE,
+            );
+            let url = product_url();
+            let request = ScrapeRequest {
+                crawl_host: "new-home.example".to_owned(),
+                ..normal_request(&listing_source_id(), &url)
+            };
+
+            let outcome = with_test_scrape_observation(scraper.scrape(request)).await;
+
+            let Err(ScraperError::RedirectOffHost {
+                target, details, ..
+            }) = &outcome.result
+            else {
+                panic!(
+                    "expected the redirect to fail the URL, got {:?}",
+                    outcome.result
+                );
+            };
+            assert_eq!(**target, new_home());
+            assert!(details.contains("404"), "{details}");
+            assert_eq!(outcome.scrape_health, DomainFetchHealth::Responsive);
+            let failure = outcome
+                .fetch_failure
+                .expect("the fetch failure is recorded");
+            assert_eq!(failure.kind, NetworkErrorKind::UnsafeTarget);
+            assert_eq!(failure.status_code, None);
+        }
+
+        /// A failure at the crawl-host target that the scrape circuit counts is the crawl host's
+        /// own answer, with its status and `Retry-After`, so the circuit holds the crawl host back.
+        #[tokio::test]
+        async fn should_fail_as_the_crawl_hosts_own_answer_when_its_target_is_unavailable() {
+            let mut fetcher = MockHtmlFetcher::new();
+            fetcher
+                .expect_fetch()
+                .once()
+                .withf(|fetched| fetched == &product_url())
+                .returning(|_| {
+                    Box::pin(async { Err(FetchError::RedirectOffHost { target: new_home() }) })
+                });
+            fetcher
+                .expect_fetch()
+                .once()
+                .withf(|fetched| fetched == &new_home())
+                .returning(|_| {
+                    Box::pin(async {
+                        Err(FetchError::NetworkWithMetadata {
+                            kind: NetworkErrorKind::HttpStatus(503),
+                            status: Some(503),
+                            retry_after: Some(std::time::Duration::from_secs(120)),
+                            details: "HTTP 503".to_owned(),
+                        })
+                    })
+                });
+            fetcher.expect_domain_fetch_stats().returning(|_| None);
+            let scraper = ScraperServiceImpl::new_with_schema_seed_pages(
+                Box::new(fetcher),
+                Box::new(MockProductListingSchemaService::new()),
+                Arc::new(MockScraperCandidateService::new()),
+                1,
+                DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE,
+            );
+            let url = product_url();
+            let request = ScrapeRequest {
+                crawl_host: "new-home.example".to_owned(),
+                ..normal_request(&listing_source_id(), &url)
+            };
+
+            let outcome = with_test_scrape_observation(scraper.scrape(request)).await;
+
+            let Err(ScraperError::HttpErrorWithMetadata(metadata)) = &outcome.result else {
+                panic!(
+                    "expected the crawl host's failure, got {:?}",
+                    outcome.result
+                );
+            };
+            assert_eq!(
+                (metadata.kind, metadata.status_code, metadata.retry_after),
+                (
+                    NetworkErrorKind::HttpStatus(503),
+                    Some(503),
+                    Some(std::time::Duration::from_secs(120))
+                )
+            );
+            assert!(
+                matches!(
+                    outcome.scrape_health,
+                    DomainFetchHealth::CircuitFailure { .. }
+                ),
+                "{:?}",
+                outcome.scrape_health
+            );
+            let failure = outcome
+                .fetch_failure
+                .expect("the fetch failure is recorded");
+            assert_eq!(failure.kind, NetworkErrorKind::HttpStatus(503));
         }
     }
 }

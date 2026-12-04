@@ -68,6 +68,7 @@ mod selector_probe;
 mod source_label;
 mod source_pages;
 mod source_qualification;
+mod url_pattern_check;
 mod url_pattern_narrowing;
 
 use schema_matrix::NoMatrixAnswer;
@@ -328,6 +329,9 @@ impl ReviewServer {
             return response;
         }
         if let Some(response) = self.route_url_pattern_exclusion(&request, actor).await {
+            return response;
+        }
+        if let Some(response) = self.route_url_pattern_check(&request).await {
             return response;
         }
         if let Some(response) = self.route_source_qualification(&request, actor).await {
@@ -780,6 +784,31 @@ impl ReviewServer {
 
         if request.method == "POST"
             && request.path.starts_with("/api/reviews/")
+            && request.path.ends_with("/no-sold-page/withdraw")
+        {
+            let Some(review_id) =
+                parse_review_id_with_suffix(request.path, "/no-sold-page/withdraw")
+            else {
+                return HttpResponse::json(400, &json!({ "error": "invalid review id" }));
+            };
+            let payload: NoSoldPageWithdrawalPayload = match serde_json::from_str(request.body) {
+                Ok(value) => value,
+                Err(err) => {
+                    return HttpResponse::json(400, &json!({ "error": err.to_string() }));
+                }
+            };
+            return match self
+                .repository
+                .withdraw_no_sold_page(review_id, actor, &payload.notes)
+                .await
+            {
+                Ok(()) => HttpResponse::json(200, &json!({ "ok": true })),
+                Err(err) => review_error(err),
+            };
+        }
+
+        if request.method == "POST"
+            && request.path.starts_with("/api/reviews/")
             && request.path.ends_with("/candidate")
         {
             let Some(review_id) = parse_review_id_with_suffix(request.path, "/candidate") else {
@@ -1182,6 +1211,14 @@ struct NoSoldPagePayload {
     notes: String,
 }
 
+/// `POST /api/reviews/{id}/no-sold-page/withdraw`: why the review's no-sold-page record no longer
+/// holds.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoSoldPageWithdrawalPayload {
+    notes: String,
+}
+
 /// `POST /api/reviews/{id}/pages/{review_page_id}/not-product`: what the page shows instead of a
 /// product.
 #[derive(Deserialize)]
@@ -1313,7 +1350,9 @@ fn candidate_edited(candidate_version: i64) -> HttpResponse {
 /// current `candidate_version`, one for an approval of incomplete coverage, unacknowledged or
 /// acknowledged at other counts, carries the review's current `coverage`, one for an agent
 /// approval the approval guard refuses lists its `failed_checks`, one for an agent's no-sold-page
-/// record naming pages no agent inspected carries `reason` `PAGES_NOT_INSPECTED`, and one for an
+/// record naming pages no agent inspected carries `reason` `PAGES_NOT_INSPECTED`, one for a
+/// withdrawal of a no-sold-page record the review does not hold `NO_SOLD_PAGE_RECORD_MISSING`, and
+/// one for an
 /// agent request on a review that waits for a human carries `reason` `HUMAN_REQUIRED`, the agents'
 /// `agent_rounds` and the cap as `limit`.
 fn review_error(error: ReviewRepositoryError) -> HttpResponse {
@@ -1345,6 +1384,7 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
         | ReviewRepositoryError::NoRejectionToRevoke(_)
         | ReviewRepositoryError::NoSoldPageUrlCount
         | ReviewRepositoryError::InvalidNoSoldPageNote
+        | ReviewRepositoryError::InvalidNoSoldPageWithdrawalNote
         | ReviewRepositoryError::AgentSourceLabelNeedsNote
         | ReviewRepositoryError::SourceLabelDoesNotFitReview { .. }
         | ReviewRepositoryError::InvalidSourceLabel(_)
@@ -1367,6 +1407,9 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
             forbidden(&error, "AGENTS_CANNOT_INSPECT_URL_PATTERN_PAGES")
         }
         ReviewRepositoryError::OnlyAgentsHandOver => forbidden(&error, "HAND_OVER_NEEDS_AGENT"),
+        ReviewRepositoryError::ReviewerMayNotHandOver => {
+            forbidden(&error, "HAND_OVER_NEEDS_AUTHOR_AGENT")
+        }
         ReviewRepositoryError::FinalRoundNeedsAuthorAgent => {
             forbidden(&error, "FINAL_ROUND_NEEDS_AUTHOR_AGENT")
         }
@@ -1423,12 +1466,19 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
         | ReviewRepositoryError::NoLiveProductSchemas(_)
         | ReviewRepositoryError::ApprovedRemovedPageTemplatesChanged(_)
         | ReviewRepositoryError::DuplicateReviewPage(_)
+        | ReviewRepositoryError::DuplicateMarkedReviewPage { .. }
         | ReviewRepositoryError::ReviewPageNotMarkedNotProduct(_)
         | ReviewRepositoryError::ApprovalAlreadyRestored(_)
         | ReviewRepositoryError::RejectionAlreadyRevoked(_)
         | ReviewRepositoryError::LiveConfigurationChangedSinceApproval(_)
         | ReviewRepositoryError::UrlPatternReviewSourceNotCrawled(_) => {
             HttpResponse::json(409, &json!({ "error": error.to_string() }))
+        }
+        ReviewRepositoryError::NoSoldPageRecordToWithdraw(_) => {
+            conflict(&error, "NO_SOLD_PAGE_RECORD_MISSING")
+        }
+        ReviewRepositoryError::ReviewerAlreadyJudged(..) => {
+            conflict(&error, "REVIEWER_ALREADY_JUDGED")
         }
         ReviewRepositoryError::NoSoldPageUrlsNotInspected(_) => HttpResponse::json(
             409,
@@ -5253,6 +5303,82 @@ Origin: http://127.0.0.1:7878/x
                 "{approve_status} {refused}"
             );
             assert_eq!(refused["failed_checks"], finding);
+        }
+
+        /// The reviewer agent tests a repair it would ask for: the console answers the guard's
+        /// checks of the proposed pattern on the stored sample and the sample URLs it decides
+        /// otherwise than the candidate, and stages, fetches and records nothing.
+        #[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]
+        async fn should_check_a_proposed_pattern_without_staging_it() {
+            let pool = test_api::get_postgres_client().await;
+            let (server, _, review_id) =
+                url_pattern_review_server(&pool, Arc::new(super::StaticHtmlFetcher)).await;
+            let (status, staged) = send_as(
+                &server,
+                AUTHOR_TOKEN,
+                &format!("POST /api/reviews/{review_id}/candidate"),
+                &json!({
+                    "expected_candidate_version": 1,
+                    "decision": {
+                        "type": "PATTERN",
+                        "value": "^/item/[^/?#]+$",
+                        "matching": "PATH_AND_QUERY_FULL_MATCH",
+                    },
+                    "current_pattern": null,
+                })
+                .to_string(),
+            )
+            .await;
+            assert!(status.starts_with("HTTP/1.1 200"), "{status} {staged}");
+            let check = |value: &str| {
+                json!({
+                    "decision": {
+                        "type": "PATTERN",
+                        "value": value,
+                        "matching": "PATH_AND_QUERY_FULL_MATCH",
+                    }
+                })
+                .to_string()
+            };
+            let route = format!("POST /api/reviews/{review_id}/url-pattern-check");
+
+            let (status, shape_only) = send_as(
+                &server,
+                REVIEWER_TOKEN,
+                &route,
+                &check("^/[^/?#]+/[^/?#]+$"),
+            )
+            .await;
+            let (invalid_status, invalid) =
+                send_as(&server, REVIEWER_TOKEN, &route, &check("^/item/(")).await;
+            let (_, review) =
+                send_as(&server, TOKEN, &format!("GET /api/reviews/{review_id}"), "").await;
+
+            assert!(status.starts_with("HTTP/1.1 200"), "{status} {shape_only}");
+            assert_eq!(
+                shape_only["failed_checks"],
+                json!([
+                    { "check": "PATTERN_MATCHES_EVERY_SAMPLE_URL", "sample_total": 3 },
+                    {
+                        "check": "PATTERN_TAKES_PROBE_PATHS",
+                        "paths": ["/aurahistoriaprobe/aurahistoriaprobe", "/aura-historia-probe/aurahistoriaprobe"],
+                    },
+                ])
+            );
+            assert_eq!(shape_only["sample_total"], 3);
+            assert_eq!(shape_only["taken_total"], 3);
+            assert_eq!(
+                shape_only["changed"],
+                json!([{ "url": "https://antique-shop.example/shop/chairs", "taken": true }])
+            );
+            assert!(
+                invalid_status.starts_with("HTTP/1.1 400"),
+                "{invalid_status} {invalid}"
+            );
+            assert_eq!(
+                review["review"]["candidate_version"],
+                staged["candidate_version"]
+            );
         }
     }
 

@@ -373,7 +373,7 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::PatternTakesProbePaths { paths } => write!(
                 formatter,
-                "the pattern takes made-up paths no product URL has ({}): it describes the shop's URLs in general, not its product URLs; anchor it on what only the product URLs share, such as a path prefix, an id or a file extension",
+                "the pattern takes made-up paths no product URL has ({}): it describes the shop's URLs in general, not its product URLs; anchor it on what only the product URLs share, such as a path prefix, an id, a file extension or a slug of several words joined by a separator",
                 paths.join(", ")
             ),
             Self::SampleUrlsRedirectToNonProductPages { fetched, redirects } => write!(
@@ -778,14 +778,25 @@ fn sample_share_check(
     }
 }
 
-/// Paths on a shop's crawl host that no product URL has: its root and made-up words without a
-/// digit, in one and two segments and with a query. A decision that takes one constrains no more
-/// than a URL's shape, such as `^/.+$`, or `.*` with the root excluded, which the sample checks
-/// let through as soon as the sample holds one URL the decision leaves out.
-const PROBE_PATHS: [&str; 4] = [
+/// Paths on a shop's crawl host that no product URL has: its root, and made-up words without a
+/// digit at each depth up to three segments and with a query. A decision that takes one
+/// constrains no more than a URL's shape, such as `^/.+$`, `^/[^/?#]+/[^/?#]+$` or `.*` with the
+/// root excluded, which the sample checks let through as soon as the sample holds one URL the
+/// decision leaves out.
+///
+/// The made-up word in a path's last segment of two or more is a single word without a
+/// separator, while one-segment words come both plain and hyphenated, as a shop's own pages are
+/// named (`/agb`, `/about-us`). A decision that generalises a category segment but requires the
+/// slug after it to hold a separator or a digit, as a product's slug of several words does,
+/// therefore takes none: it tells products from the shop's single-word routes (`/cart`,
+/// `/account/login`) and takes a category added later.
+const PROBE_PATHS: [&str; 7] = [
     "/",
+    "/aurahistoriaprobe",
     "/aura-historia-probe",
-    "/aura-historia-probe/aura-historia-probe",
+    "/aurahistoriaprobe/aurahistoriaprobe",
+    "/aura-historia-probe/aurahistoriaprobe",
+    "/aurahistoriaprobe/aurahistoriaprobe/aurahistoriaprobe",
     "/aura-historia-probe?aura-historia=probe",
 ];
 
@@ -924,6 +935,7 @@ mod tests {
             configuration_sha256: CONFIGURATION.to_owned(),
             fetched_at: OffsetDateTime::now_utc() - fetched_ago,
             captured_identity_sample: Some(CapturedIdentitySample::default()),
+            url_hash_review_pages: Vec::new(),
         });
         matrix
     }
@@ -939,12 +951,16 @@ mod tests {
     ) -> SchemaMatrix {
         let sampled: Vec<SampledCapturedPage> = captured
             .iter()
-            .map(|(slug, captured_identity, html)| SampledCapturedPage {
-                page: CapturedProductUrl {
-                    url: url::Url::parse(&format!("https://shop.example/products/{slug}")).unwrap(),
-                    captured_identity: (*captured_identity).to_owned(),
-                },
-                html: html.clone(),
+            .map(|(slug, captured_identity, html)| {
+                let url = format!("https://shop.example/products/{slug}");
+                SampledCapturedPage {
+                    page: CapturedProductUrl::stored(
+                        url::Url::parse(&url).unwrap(),
+                        (*captured_identity).to_owned(),
+                        &url,
+                    ),
+                    html: html.clone(),
+                }
             })
             .collect();
         matrix
@@ -1783,6 +1799,7 @@ mod tests {
                 pages: vec![CapturedIdentityPage {
                     url: "https://shop.example/products/lamp-0815".to_owned(),
                     captured_identity: "SKU-0815".to_owned(),
+                    captured_under_url_hash: false,
                     outcome: CapturedIdentityOutcome::Differs {
                         identities: vec!["lamp-0815".to_owned()],
                     },
@@ -1802,6 +1819,43 @@ mod tests {
         assert!(refused[0].to_string().contains(
             "https://shop.example/products/lamp-0815 captured as 'SKU-0815', derives 'lamp-0815'"
         ));
+    }
+
+    /// A listing captured under its URL hash while its page showed no identity, whose page the
+    /// candidate now reads an identity from, contradicts no rule: the guard lets it pass and the
+    /// listing keeps its captured hash (#3222).
+    #[test]
+    fn should_pass_an_identity_read_from_a_captured_url_whose_listing_holds_its_url_hash() {
+        let pages = [product_page("chair", "h1", "Chair")];
+        let schemas = [schema("h1")];
+        let (_, sessel_html) = product_page("sessel-11067", "h1", "Sessel");
+        let url_hash = url_hash_identity("https://shop.example/products/sessel-11067");
+        let matrix = with_captured_sample(
+            live_matrix(&schemas, &[], &pages, Duration::ZERO),
+            &schemas,
+            &[],
+            &[("sessel-11067", &url_hash, Some(sessel_html))],
+        );
+
+        assert_eq!(checks(Some(&matrix), &review_pages(&pages)), Vec::new());
+        let sample = matrix
+            .live_evaluation
+            .as_ref()
+            .and_then(|evaluation| evaluation.captured_identity_sample.as_ref())
+            .unwrap();
+        assert_eq!(
+            sample
+                .url_hash_listings()
+                .map(|(page, identity)| (page.url.as_str(), identity))
+                .collect::<Vec<_>>(),
+            vec![("https://shop.example/products/sessel-11067", "sessel-11067")]
+        );
+    }
+
+    fn url_hash_identity(url: &str) -> String {
+        crate::scraper::raw_input::capture_source_listing_id("", url)
+            .unwrap()
+            .to_string()
     }
 
     #[test]
@@ -2519,7 +2573,7 @@ mod tests {
         assert_eq!(
             probes(path_and_query("/[^/?#]+/?", None)),
             vec![FailedApprovalCheck::PatternTakesProbePaths {
-                paths: vec![PROBE_PATHS[1]],
+                paths: vec!["/aurahistoriaprobe", "/aura-historia-probe"],
             }]
         );
         assert_eq!(
@@ -2540,6 +2594,58 @@ mod tests {
                 "{anchored}"
             );
         }
+    }
+
+    /// A decision that constrains no more than a URL's depth takes a made-up path of that depth,
+    /// whatever separator or exclusion it adds where no product's slug needs one (modernera.ch's
+    /// reviewer asked for the first, #3221), and a three-segment shape is no exception.
+    #[test]
+    fn should_refuse_a_pattern_of_any_depth_when_it_constrains_only_the_shape() {
+        for (value, exclude) in [
+            (r"/[^/?#]+/[^/?#]+(?:/[^/?#]+)*", None),
+            (r"/[^/?#]+/[^/?#]+/?", Some(r"^/(?:cart|account|search)/")),
+            (r"/[^/?#]+/[^/?#]+/[^/?#]+/?", None),
+            (r"/[^/?#]*-[^/?#]*/[^/?#]+", None),
+            (r"/[^/?#]*-[^/?#]*/?", None),
+        ] {
+            let decision = UrlPatternDecision::Pattern {
+                value: value.to_owned(),
+                exclude: exclude.map(str::to_owned),
+                matching: UrlPatternMatching::PathAndQueryFullMatch,
+            };
+            assert!(
+                sample_checks(decision, &SAMPLE)
+                    .iter()
+                    .any(|check| matches!(
+                        check,
+                        FailedApprovalCheck::PatternTakesProbePaths { .. }
+                    )),
+                "{value}"
+            );
+        }
+    }
+
+    /// A shop whose product URLs are `/<category>/<slug>` with digit-free categories, such as
+    /// modernera.ch and zeitflair.de (#3221), shows its products by a slug of several words: a
+    /// decision that takes any category but requires such a slug takes no made-up path, so it
+    /// takes a category the shop adds later without listing today's.
+    #[test]
+    fn should_pass_a_pattern_that_generalises_the_category_when_the_slug_needs_a_separator() {
+        const ZEITFLAIR: [&str; 6] = [
+            "https://antique-shop.example/",
+            "https://antique-shop.example/impressum/",
+            "https://antique-shop.example/en/cookie-directive-eu/",
+            "https://antique-shop.example/category/alle-objekte/",
+            "https://antique-shop.example/stuehle-sessel/bauhaus-stahlrohr-hocker/",
+            "https://antique-shop.example/en/nachttische/two-bauhaus-bedside-tables-from-kovona/",
+        ];
+        let decision = UrlPatternDecision::Pattern {
+            value: r"(?:/en)?/[^/?#]+/[^/?#]*-[^/?#]*/".to_owned(),
+            exclude: Some(r"^/(?:en/)?category/|^/en/[^/?#]+/$".to_owned()),
+            matching: UrlPatternMatching::PathAndQueryFullMatch,
+        };
+
+        assert_eq!(sample_checks(decision, &ZEITFLAIR), Vec::new());
     }
 
     /// Nothing in a review shows that a shop has no product URLs, so an agent never approves

@@ -298,7 +298,7 @@ const TONES = {
     PENDING_REVIEW: 'warn', APPROVED: 'ok', REJECTED: 'bad', SUPERSEDED: 'neutral',
     human_required: 'bad', waiting_for_repair: 'warn', live: 'ok', rejection_revoked: 'neutral', source_disabled: 'neutral',
     rejected_by_model: 'bad',
-    crawl_needs_operator: 'bad', crawl_failing: 'bad', failing_to_scrape: 'bad', blocked_by_review: 'warn', removals_held: 'warn', identity_conflict: 'bad', page_identity_changed: 'warn',
+    crawl_needs_operator: 'bad', crawl_failing: 'bad', domain_moved: 'bad', failing_to_scrape: 'bad', blocked_by_review: 'warn', removals_held: 'warn', identity_conflict: 'bad', page_identity_changed: 'warn',
     healthy: 'ok', not_scraped_yet: 'neutral', crawling_disabled: 'neutral', labelled: 'neutral',
     awaiting_qualification: 'warn', qualification_needs_human: 'bad', qualification_parked: 'neutral',
     QUALIFIED: 'ok', DISQUALIFIED: 'bad', NEEDS_HUMAN: 'bad',
@@ -1655,6 +1655,14 @@ function sourceConditions(source) {
             detail: failureDetail(failure), title: failureDetail(failure)
         });
     }
+    if (source.domain_move_to_host) {
+        conditions.push({
+            key: 'domain_moved', text: 'Moved to another domain',
+            more: `pages redirect to ${source.domain_move_to_host}`,
+            since: source.domain_move_detected_at, sinceLabel: 'Detected',
+            title: `The product pages redirect to the same pages on ${source.domain_move_to_host}. If it is the same shop, point the presentation URL at it in the admin API; the next scope refresh moves the source there with its listings`
+        });
+    }
     const streak = Number(source.scrape_failure_streak) || 0;
     if (streak > 0) {
         const paused = source.scrape_paused_until
@@ -1800,6 +1808,7 @@ const FAILURES = {
     HTTP_504: {label: 'Gateway timeout (504)', cause: 'The shop answers 504: its gateway timed out.', profile: 'circuit'},
     HTTP_5XX_BURST: {label: 'Server errors (5xx)', cause: 'Several pages in a row answered with a server error.', profile: 'circuit'},
     HTTP_STATUS_BURST: {label: 'Rejected by the shop', cause: 'Several pages in a row answered with the same status, which means the shop rejects the scraper.', profile: 'circuit'},
+    REDIRECT_OFF_HOST_BURST: {label: 'Redirected to another host', cause: 'Several pages in a row redirected to the same pages on another host, which the scraper does not follow: the shop most likely moved to another domain. Check the new site is the same shop and point the presentation URL at it; the next scope refresh moves the source with its listings.', profile: 'circuit'},
     CONNECTION_DROPPED: {label: 'Connections dropped', cause: "The shop closes the scraper's connections without answering, for robots.txt or for pages, which most likely means it blocks the AuraHistoriaBot user agent. Ask the shop to allow-list AuraHistoriaBot, or disable the source.", profile: 'circuit'},
     HttpError: {label: 'HTTP error', cause: 'The page answered with an error status.', profile: 'page'},
     RobotsDisallowed: {label: 'Disallowed by robots.txt', cause: "The shop's robots.txt forbids this page.", profile: 'page'},
@@ -1866,7 +1875,7 @@ function sourceColumns() {
 // The ListingSource rows. In the attention order, with no filter, a heading row names each
 // condition the rows share, with how many sources have it.
 const SOURCE_GROUP_LABELS = {
-    crawl_needs_operator: 'Crawl needs operator', crawl_failing: 'Crawl failing', failing_to_scrape: 'Failing to scrape', blocked_by_review: 'Blocked by review',
+    crawl_needs_operator: 'Crawl needs operator', crawl_failing: 'Crawl failing', domain_moved: 'Moved to another domain', failing_to_scrape: 'Failing to scrape', blocked_by_review: 'Blocked by review',
     removals_held: 'Removals held', identity_conflict: 'Identity conflict', healthy: 'Healthy', not_scraped_yet: 'Not scraped yet', crawling_disabled: 'Crawling disabled', labelled: 'Labelled',
     awaiting_qualification: 'Awaiting qualification', qualification_needs_human: 'Qualification needs a human',
     qualification_parked: 'Qualification parked'
@@ -2356,8 +2365,9 @@ function renderSchemaRule(field, rule) {
     return `<div class="rule"><span class="rule-field">${escapeHtml(fieldLabel(field))}</span><code>${escapeHtml(rule.selector || '')}</code><span class="rule-meta">${escapeHtml(meta)}</span></div>`;
 }
 
-// The schema's sanitize texts, read-only: per field, the shop boilerplate extraction removes from
-// that field on every listing. The author stages them with the whole candidate.
+// The schema's sanitize texts, read-only: per key, the shop boilerplate and affixes extraction
+// removes from a field on every listing, or the sold marker the state keeps (`state_keep_*`).
+// The author stages them with the whole candidate.
 function sanitizeEntries(schema) {
     return Object.entries((schema && schema.sanitize) || {}).filter(([, texts]) => Array.isArray(texts) && texts.length);
 }
@@ -2365,7 +2375,7 @@ function sanitizeEntries(schema) {
 function renderSanitizeTexts(schema) {
     const entries = sanitizeEntries(schema);
     if (!entries.length) return '';
-    return `<div class="section"><div class="small muted">Removed from every listing (sanitize)</div><div class="rule-list">${entries.map(([field, texts]) =>
+    return `<div class="section"><div class="small muted">Removed from every listing, or kept as its state (sanitize)</div><div class="rule-list">${entries.map(([field, texts]) =>
         texts.map(text => `<div class="rule"><span class="rule-field">${escapeHtml(fieldLabel(field))}</span><span>${escapeHtml(text)}</span></div>`).join('')).join('')}</div></div>`;
 }
 
@@ -2673,7 +2683,7 @@ function watchSourceStatus(source) {
     sourceStatusWatch = status.key;
 }
 
-const SOURCE_CONDITION_KEYS = new Set(['crawl_needs_operator', 'crawl_failing', 'failing_to_scrape', 'blocked_by_review', 'removals_held', 'identity_conflict']);
+const SOURCE_CONDITION_KEYS = new Set(['crawl_needs_operator', 'crawl_failing', 'domain_moved', 'failing_to_scrape', 'blocked_by_review', 'removals_held', 'identity_conflict']);
 
 function renderSourceChange() {
     if (!sourceChange) return '';
@@ -3495,6 +3505,7 @@ const REVIEW_EVENT_LABELS = {
     PAGE_MARKED_NOT_PRODUCT: 'Page marked as no product',
     PAGE_NOT_PRODUCT_CLEARED: 'No-product mark cleared',
     NO_SOLD_PAGE_RECORDED: 'No sold page found',
+    NO_SOLD_PAGE_WITHDRAWN: 'No-sold-page record withdrawn',
     REPAIR_REQUESTED: 'Repair requested',
     HANDED_TO_HUMAN: 'Handed to a human',
     FINAL_ROUND_STARTED: 'Final round started',
@@ -4905,6 +4916,7 @@ function renderCoverageSection(matrix) {
       <div class="section-head"><h3>Coverage</h3>${badge(`${coverage.covered} of ${coverage.total} page${coverage.total === 1 ? '' : 's'}${coverage.notEvaluated ? ` · ${coverage.notEvaluated} not evaluated` : ''}`, tone)}</div>
       <div class="small muted">${escapeHtml(coverageSentences(matrix, coverage))}</div>
       ${capturedIdentityChanges(matrix).length ? `<div class="small tone-warn">${escapeHtml(identityChangeWarning(capturedIdentityChanges(matrix)))}</div>` : ''}
+      ${urlHashListings(matrix).length ? `<div class="small muted">${escapeHtml(urlHashListingNote(urlHashListings(matrix)))}</div>` : ''}
       ${capturedTitleChanges(matrix).length ? `<div class="small tone-warn">${escapeHtml(titleChangeNote(capturedTitleChanges(matrix)))}</div>` : ''}
       ${capturedPageLosses(matrix).length ? `<div class="small tone-warn">${escapeHtml(pageLossNote(capturedPageLosses(matrix)))}</div>` : ''}
       <div class="actions">
@@ -5836,7 +5848,11 @@ function approveReview() {
         : '';
     openActionPanel({
         title: 'Approve?',
-        message: [coverageMessage, identityChangeWarning(identityChanges)].filter(Boolean).join(' '),
+        message: [
+            coverageMessage,
+            identityChangeWarning(identityChanges),
+            urlHashListingNote(urlHashListings(selectedMatrix))
+        ].filter(Boolean).join(' '),
         notes: 'optional',
         confirmLabel: shownCoverage || identityChanges.length ? 'Approve anyway' : 'Approve',
         // The panel stays open while the reviewer works on: edits made since it opened, or a
@@ -5856,10 +5872,45 @@ function approveReview() {
 }
 
 // The sampled captured listings from which the candidate the matrix evaluated derives another
-// identity than the one the listing was captured under, from the matrix's live evaluation.
+// identity than the one the listing was captured under, from the matrix's live evaluation, other
+// than URL-hash listings.
 function capturedIdentityChanges(matrix) {
     const pages = matrix?.live_evaluation?.captured_identity_sample?.pages || [];
-    return pages.filter(page => page.outcome === 'DIFFERS');
+    return pages.filter(page => page.outcome === 'DIFFERS' && !readsIdentityOfUrlHashListing(page));
+}
+
+// Whether a sampled listing was captured under the hash of its URL, while its page showed no
+// identity, and the candidate reads one identity from its page now. No rule can derive the hash,
+// so the agents' approval guard lets it pass, unlike another identity change.
+function readsIdentityOfUrlHashListing(page) {
+    return page.outcome === 'DIFFERS' && page.captured_under_url_hash && (page.identities || []).length === 1;
+}
+
+// The review pages and sampled captured listings captured under their URL hash that the candidate
+// reads one identity from, each as `{url, identities}`.
+function urlHashListings(matrix) {
+    const sampled = (matrix?.live_evaluation?.captured_identity_sample?.pages || [])
+        .filter(readsIdentityOfUrlHashListing);
+    return urlHashReviewPages(matrix).concat(sampled);
+}
+
+// The review pages captured under their URL hash, each with the one identity the schemas that
+// apply to it read from it, as the matrix recorded it; a page they read none or several from is
+// left out.
+function urlHashReviewPages(matrix) {
+    return (matrix?.live_evaluation?.url_hash_review_pages || [])
+        .filter(page => page.read_identity)
+        .map(page => ({ url: page.url, identities: [page.read_identity] }));
+}
+
+// What approving the candidate means for listings captured under their URL hash, naming up to
+// three.
+function urlHashListingNote(listings) {
+    if (!listings.length) return '';
+    const named = listings.slice(0, 3)
+        .map(page => `${page.url}: reads ${page.identities[0]}`)
+        .join('; ');
+    return `URL-hash listings: ${listings.length} captured listing${listings.length === 1 ? ' was' : 's were'} captured under the hash of the URL because the page showed no identity, and the candidate reads one from the page now (${named}). These listings keep their captured identity; only listings captured from now on take the identity their page shows.`;
 }
 
 // Why approving the candidate changes the shop's identity, naming up to three sampled listings,

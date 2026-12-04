@@ -24,7 +24,8 @@ impl QueryValue for SourceActivity {
 /// `Labelled` are disjoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceStatus {
-    /// Any of the six conditions below.
+    /// Any of the six conditions below, or a candidate domain move
+    /// (`docs/crawler/README.md#domain-moves`).
     NeedsAttention,
     /// Crawl-enabled and none of the conditions.
     Healthy,

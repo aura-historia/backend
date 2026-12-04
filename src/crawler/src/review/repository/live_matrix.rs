@@ -17,7 +17,7 @@ use crate::review::captured_identity_sample::{
 };
 use crate::review::model::{
     ARTIFACT_PRODUCT_SCHEMA, CrawlerReviewPage, LiveMatrixEvaluation, ReviewActor,
-    ReviewSchemaMatrix, SchemaMatrix, SchemaReviewPageInput,
+    ReviewSchemaMatrix, SchemaMatrix, SchemaReviewPageInput, UrlHashReviewPage,
 };
 use crate::review::schema_evaluation::evaluate_schema_matrix_for_live_review_pages;
 use crate::scraper::css_selector::product_schema::ProductCssSelectorSchema;
@@ -28,6 +28,7 @@ use crate::scraper::css_selector::removed_page_schema::RemovedPageSchema;
 use crate::scraper::css_selector::removed_page_schema_repository::{
     RemovedPageSchemaRepository, RemovedPageSchemaRepositoryImpl,
 };
+use crate::scraper::raw_input::is_captured_under_url_hash;
 use sqlx::Row;
 use std::collections::HashMap;
 use time::OffsetDateTime;
@@ -47,6 +48,16 @@ impl EvaluatedSchemaMatrix {
             .as_ref()
             .map(|evaluation| evaluation.candidate_version)
     }
+}
+
+/// The identities the listings of a matrix's pages were captured under, by page URL.
+#[derive(Default)]
+struct CapturedPageIdentities {
+    /// The identities each schema's identity rule is compared with on its page.
+    compared: HashMap<String, String>,
+    /// The pages whose listing was captured under its URL hash: no rule can derive it and the
+    /// listing keeps it, so the identity a schema reads from the page now contradicts nothing.
+    url_hash_pages: Vec<UrlHashReviewPage>,
 }
 
 /// A product-schema candidate proposed for a review and not stored, ready to be evaluated on
@@ -100,7 +111,10 @@ impl CrawlerReviewRepository {
         let candidate = ProductSchemaReviewCandidate::read(&review.candidate_payload)?;
         let going_live = self.going_live(&review, &candidate).await?;
         let page_urls: Vec<&str> = pages.iter().map(|(page, _)| page.url.as_str()).collect();
-        let captured_identities = self
+        let CapturedPageIdentities {
+            compared: captured_identities,
+            url_hash_pages,
+        } = self
             .captured_identities(review.listing_source_id, &page_urls)
             .await?;
         let page_ids = pages
@@ -134,7 +148,9 @@ impl CrawlerReviewRepository {
             configuration_sha256,
             fetched_at,
             captured_identity_sample: Some(captured_identity_sample),
+            url_hash_review_pages: url_hash_pages,
         });
+        matrix.record_url_hash_reads();
         Ok(EvaluatedSchemaMatrix {
             matrix,
             candidate_hash: review.candidate_hash,
@@ -206,7 +222,8 @@ impl CrawlerReviewRepository {
             .collect();
         let captured_identities = self
             .captured_identities(proposal.listing_source_id, &page_urls)
-            .await?;
+            .await?
+            .compared;
         evaluate_on_blocking_thread(move || {
             evaluate_schema_matrix_for_live_review_pages(
                 proposal.review_id,
@@ -301,14 +318,14 @@ impl CrawlerReviewRepository {
 
     /// A random sample of at most [`CAPTURED_IDENTITY_SAMPLE_SIZE`] active or sold product URLs of
     /// the ListingSource whose listings were captured, other than `excluded_urls`, each with the
-    /// identity it was captured under. A stored URL that no longer parses is left out.
+    /// identity it was captured under and whether that is its URL-hash fallback. A stored URL that no longer parses is left out.
     pub(super) async fn captured_product_urls(
         &self,
         listing_source_id: uuid::Uuid,
         excluded_urls: &[String],
     ) -> Result<Vec<CapturedProductUrl>, ReviewRepositoryError> {
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT url, last_source_listing_id
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT url, last_source_listing_id, raw_source_record_key
              FROM listing_source_urls
              WHERE listing_source_id = $1
                AND url_class = 'product'
@@ -325,11 +342,12 @@ impl CrawlerReviewRepository {
         .await?;
         Ok(rows
             .into_iter()
-            .filter_map(|(url, captured_identity)| {
-                Some(CapturedProductUrl {
-                    url: Url::parse(&url).ok()?,
+            .filter_map(|(url, captured_identity, source_record_key)| {
+                Some(CapturedProductUrl::stored(
+                    Url::parse(&url).ok()?,
                     captured_identity,
-                })
+                    &source_record_key,
+                ))
             })
             .collect())
     }
@@ -343,7 +361,7 @@ impl CrawlerReviewRepository {
         &self,
         listing_source_id: uuid::Uuid,
         page_urls: &[&str],
-    ) -> Result<HashMap<String, String>, ReviewRepositoryError> {
+    ) -> Result<CapturedPageIdentities, ReviewRepositoryError> {
         let pages: Vec<(&str, Option<ReviewPageIdentity>)> = page_urls
             .iter()
             .map(|url| (*url, ReviewPageIdentity::of_stored(url)))
@@ -352,8 +370,8 @@ impl CrawlerReviewRepository {
             .iter()
             .flat_map(|(url, _)| ReviewPageIdentity::stored_spellings(url))
             .collect();
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT url, last_source_listing_id
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT url, last_source_listing_id, raw_source_record_key
              FROM listing_source_urls
              WHERE listing_source_id = $1
                AND url = ANY($2)
@@ -364,19 +382,30 @@ impl CrawlerReviewRepository {
         .bind(&spellings)
         .fetch_all(&self.pool)
         .await?;
-        Ok(pages
-            .into_iter()
-            .filter_map(|(page_url, identity)| {
-                rows.iter()
-                    .find(|(url, _)| url == page_url)
-                    .or_else(|| {
-                        rows.iter().find(|(url, _)| {
-                            identity.is_some() && ReviewPageIdentity::of_stored(url) == identity
-                        })
+        let mut captured = CapturedPageIdentities::default();
+        for (page_url, identity) in pages {
+            let Some((url, captured_identity, source_record_key)) =
+                rows.iter().find(|(url, _, _)| url == page_url).or_else(|| {
+                    rows.iter().find(|(url, _, _)| {
+                        identity.is_some() && ReviewPageIdentity::of_stored(url) == identity
                     })
-                    .map(|(_, captured)| (page_url.to_owned(), captured.clone()))
-            })
-            .collect())
+                })
+            else {
+                continue;
+            };
+            if is_captured_under_url_hash(captured_identity, source_record_key, url) {
+                captured.url_hash_pages.push(UrlHashReviewPage {
+                    url: page_url.to_owned(),
+                    captured_identity: captured_identity.clone(),
+                    read_identity: None,
+                });
+            } else {
+                captured
+                    .compared
+                    .insert(page_url.to_owned(), captured_identity.clone());
+            }
+        }
+        Ok(captured)
     }
 
     /// Refuses, before `actor`'s live job on the review fetches anything (a live matrix refresh, a

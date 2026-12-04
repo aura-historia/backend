@@ -1,4 +1,6 @@
 use crawler::CrawlerReviewId;
+use crawler::domain_move::DetectedDomainMove;
+use crawler::domain_move::repository::record_candidate;
 use crawler::network::policy::DomainFailureKind;
 use crawler::scraper::candidate_service::{
     FetchFailureRequest, HeldPageDirectiveWithdrawal, IdentityConflictRequest,
@@ -104,6 +106,7 @@ fn circuit_open_request(
         scrape_error_kind,
         scrape_status_code,
         next_scrape_at: Some(next_scrape_at),
+        detected_domain_move: None,
     }
 }
 
@@ -5046,6 +5049,294 @@ async fn scraper_recovery_probe_429_with_non_null_fence_reopens_scrape_circuit()
     );
 }
 
+/// A scrape circuit that opens on a run of pages redirecting to one other host records a
+/// candidate domain move from the source's crawl host for an operator. Recording the same move
+/// again keeps its detection time, an applied one starts anew, a move to another host replaces it,
+/// and a move from a host the source is no longer on is not recorded.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_redirect_off_host_burst_records_a_candidate_domain_move() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "old-home.example").await;
+    let url = "https://old-home.example/p/1";
+    insert_product_url(&pool, listing_source_id, url).await;
+    let detected = |from_host: &str, to_host: &str| {
+        DetectedDomainMove::of_redirect(
+            from_host,
+            &url::Url::parse(&format!("https://www.{to_host}/p/1")).unwrap(),
+        )
+    };
+    let move_row = || async {
+        sqlx::query_as::<_, (String, String, String)>(
+            "SELECT from_host, to_host, state FROM listing_source_domain_moves \
+             WHERE listing_source_id = $1",
+        )
+        .bind(listing_source_id.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+
+    let outcome = service
+        .mark_fetch_failure_and_open_scrape_circuit(ScrapeCircuitOpenRequest {
+            detected_domain_move: detected("old-home.example", "new-home.example"),
+            ..circuit_open_request(
+                fetch_failure_request(
+                    listing_source_id,
+                    url::Url::parse(url).unwrap(),
+                    "HttpError",
+                    "redirect target host does not match configured host",
+                    None,
+                    time::OffsetDateTime::now_utc() + time::Duration::days(1),
+                    None,
+                ),
+                ScrapeHealthSnapshot::default(),
+                DomainFailureKind::RedirectOffHostBurst,
+                None,
+                time::OffsetDateTime::now_utc() + time::Duration::hours(6),
+            )
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(outcome.scrape_circuit, CrawlerUrlWriteOutcome::Applied);
+    assert_eq!(
+        move_row().await,
+        (
+            "old-home.example".to_owned(),
+            "new-home.example".to_owned(),
+            "CANDIDATE".to_owned()
+        )
+    );
+    let record = |from_host: &'static str, to_host: &'static str| {
+        let move_ = detected(from_host, to_host).unwrap();
+        let pool = pool.clone();
+        async move {
+            record_candidate(&pool, &listing_source_id, &move_)
+                .await
+                .unwrap()
+        }
+    };
+    let detected_at = || async {
+        sqlx::query_scalar::<_, time::OffsetDateTime>(
+            "SELECT detected_at FROM listing_source_domain_moves WHERE listing_source_id = $1",
+        )
+        .bind(listing_source_id.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let first_detected = detected_at().await;
+    assert!(record("old-home.example", "new-home.example").await);
+    assert_eq!(
+        detected_at().await,
+        first_detected,
+        "the same move keeps its detection time"
+    );
+    sqlx::query(
+        "UPDATE listing_source_domain_moves SET state = 'APPLIED', applied_at = NOW() \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(
+        record("old-home.example", "new-home.example").await,
+        "an applied move of a source back on its former host starts anew"
+    );
+    assert_eq!(move_row().await.2, "CANDIDATE");
+    assert!(
+        !record("elsewhere.example", "new-home.example").await,
+        "a source not on the former host records nothing"
+    );
+    assert!(record("old-home.example", "other-home.example").await);
+    assert_eq!(
+        move_row().await,
+        (
+            "old-home.example".to_owned(),
+            "other-home.example".to_owned(),
+            "CANDIDATE".to_owned()
+        )
+    );
+}
+
+/// Product pages of a source that redirect to the same pages on one other host one at a time, each
+/// without opening the scrape circuit, make the move a candidate once enough distinct pages did.
+/// A repeated page counts once, a page redirecting elsewhere starts the evidence again, stale
+/// evidence starts anew, and a standing candidate from the crawl host is left as it is.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_redirects_to_one_host_across_batches_record_a_candidate_domain_move() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "old-home.example").await;
+    let to = |to_host: &str| {
+        DetectedDomainMove::of_redirect(
+            "old-home.example",
+            &url::Url::parse(&format!("https://{to_host}/p/1")).unwrap(),
+        )
+        .unwrap()
+    };
+    let page = |n: u32| url::Url::parse(&format!("https://old-home.example/p/{n}")).unwrap();
+    let evidence = |to_host: &'static str, n: u32| {
+        let service = &service;
+        let move_ = to(to_host);
+        async move {
+            service
+                .record_domain_move_evidence(&listing_source_id, &move_, &page(n))
+                .await
+                .unwrap()
+        }
+    };
+    let move_row = || async {
+        sqlx::query_as::<_, (String, String, i32)>(
+            "SELECT to_host, state, cardinality(evidence_urls) FROM listing_source_domain_moves \
+             WHERE listing_source_id = $1",
+        )
+        .bind(listing_source_id.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+
+    assert!(!evidence("new-home.example", 1).await);
+    assert!(
+        !evidence("new-home.example", 1).await,
+        "a repeated page counts once"
+    );
+    assert_eq!(
+        move_row().await,
+        ("new-home.example".to_owned(), "SUSPECTED".to_owned(), 1)
+    );
+    assert!(!evidence("new-home.example", 2).await);
+    assert!(!evidence("other-home.example", 3).await);
+    assert_eq!(
+        move_row().await,
+        ("other-home.example".to_owned(), "SUSPECTED".to_owned(), 1),
+        "a page redirecting to another host starts the evidence again"
+    );
+    sqlx::query(
+        "UPDATE listing_source_domain_moves SET detected_at = NOW() - INTERVAL '15 days' \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(!evidence("other-home.example", 4).await);
+    assert!(!evidence("other-home.example", 5).await);
+    assert_eq!(
+        move_row().await.2,
+        2,
+        "evidence older than the window starts anew"
+    );
+    assert!(
+        evidence("other-home.example", 6).await,
+        "the third distinct page makes the move a candidate"
+    );
+    assert_eq!(
+        move_row().await,
+        ("other-home.example".to_owned(), "CANDIDATE".to_owned(), 3)
+    );
+    assert!(
+        !evidence("other-home.example", 7).await,
+        "a standing candidate is not promoted again"
+    );
+    assert!(!evidence("new-home.example", 8).await);
+    assert_eq!(
+        move_row().await,
+        ("other-home.example".to_owned(), "CANDIDATE".to_owned(), 3),
+        "one page does not overrule a standing candidate"
+    );
+    let elsewhere = DetectedDomainMove::of_redirect(
+        "elsewhere.example",
+        &url::Url::parse("https://new-home.example/p/1").unwrap(),
+    )
+    .unwrap();
+    assert!(
+        !service
+            .record_domain_move_evidence(&listing_source_id, &elsewhere, &page(9))
+            .await
+            .unwrap(),
+        "a source not on the former host records nothing"
+    );
+}
+
+/// A source's undecided move from its crawl host marks its scraper candidates, and clearing it
+/// removes a suspected or candidate move from that host only: an applied move stays.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_candidates_carry_and_clear_an_undecided_domain_move() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "old-home.example").await;
+    insert_product_url(&pool, listing_source_id, "https://old-home.example/p/1").await;
+    insert_cached_product_schemas(
+        &pool,
+        listing_source_id,
+        serde_json::json!([{ "title": { "type": "text", "selector": "h1", "cardinality": "first" } }]),
+    )
+    .await;
+    let undecided = || async {
+        service
+            .get_candidates(10, 100, &[])
+            .await
+            .unwrap()
+            .iter()
+            .filter(|candidate| candidate.listing_source_id == listing_source_id)
+            .map(|candidate| candidate.domain_move_undecided)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(undecided().await, vec![false]);
+
+    let detected = DetectedDomainMove::of_redirect(
+        "old-home.example",
+        &url::Url::parse("https://new-home.example/p/1").unwrap(),
+    )
+    .unwrap();
+    assert!(
+        record_candidate(&pool, &listing_source_id, &detected)
+            .await
+            .unwrap()
+    );
+    assert_eq!(undecided().await, vec![true]);
+    assert!(
+        !service
+            .clear_undecided_domain_move(&listing_source_id, "other-home.example")
+            .await
+            .unwrap(),
+        "a move from another host stays"
+    );
+    assert!(
+        service
+            .clear_undecided_domain_move(&listing_source_id, "old-home.example")
+            .await
+            .unwrap()
+    );
+    assert_eq!(undecided().await, vec![false]);
+
+    record_candidate(&pool, &listing_source_id, &detected)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE listing_source_domain_moves SET state = 'APPLIED', applied_at = NOW() \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(
+        !service
+            .clear_undecided_domain_move(&listing_source_id, "old-home.example")
+            .await
+            .unwrap(),
+        "an applied move stays"
+    );
+}
+
 /// A slow-host failure recorded as evidence (a streak without a cooldown)
 /// leaves the ListingSource open: the next pass selects its full batch, not a probe.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
@@ -5075,6 +5366,7 @@ async fn scraper_recorded_scrape_failure_keeps_the_full_batch_eligible() {
             scrape_error_kind: DomainFailureKind::Timeout,
             scrape_status_code: None,
             next_scrape_at: None,
+            detected_domain_move: None,
         })
         .await
         .unwrap();
@@ -6037,6 +6329,134 @@ async fn scraper_should_take_only_a_url_whose_page_showed_its_captured_identity_
     }
     assert_eq!(carrier("B", &swapped_a).await, None);
     assert_eq!(carrier("A", &swapped_b).await, None);
+}
+
+/// The SHA-256 hex of `text`, the URL-hash identity a page that shows no identity is captured
+/// under when `text` is its URL.
+async fn url_hash(pool: &sqlx::PgPool, text: &str) -> String {
+    sqlx::query_scalar("SELECT encode(sha256(convert_to($1, 'UTF8')), 'hex')")
+        .bind(text)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// A URL captured under the hash of its URL, because its page showed no identity then, carries
+/// the identity its page shows now, so a later spelling of the product is its duplicate, and it
+/// keeps its hash; a URL captured under another URL's hash carries nothing. An identity conflict
+/// that such a URL stands behind holds until it no longer shows the identity or is parked itself.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_take_a_url_captured_under_its_url_hash_for_the_carrier_of_its_page_identity()
+ {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "kreutzer.example.com").await;
+    insert_cached_product_schemas(&pool, listing_source_id, serde_json::json!([{}])).await;
+    let hashed = url::Url::parse("https://kreutzer.example.com/produkt/sessel-1980/").unwrap();
+    let foreign_hash = url::Url::parse("https://kreutzer.example.com/produkt/lampe-1970/").unwrap();
+    let spelling = url::Url::parse("https://kreutzer.example.com/en/produkt/sessel-1980/").unwrap();
+    let hashed_identity = url_hash(&pool, hashed.as_str()).await;
+    insert_identity_url(
+        &pool,
+        listing_source_id,
+        &hashed,
+        (&hashed_identity, Some("11067")),
+        CrawlerDisposition::Active,
+        3,
+    )
+    .await;
+    insert_identity_url(
+        &pool,
+        listing_source_id,
+        &foreign_hash,
+        (&hashed_identity, Some("10914")),
+        CrawlerDisposition::Active,
+        2,
+    )
+    .await;
+    insert_product_url(&pool, listing_source_id, spelling.as_str()).await;
+    let carrier = |identity: &'static str| {
+        let service = &service;
+        let spelling = spelling.clone();
+        async move {
+            service
+                .identity_carrier(&listing_source_id, identity, &spelling)
+                .await
+                .unwrap()
+                .map(|carrier| carrier.url)
+        }
+    };
+
+    assert_eq!(carrier("11067").await, Some(hashed.clone()));
+    assert_eq!(
+        carrier("10914").await,
+        None,
+        "another URL's hash is no fallback"
+    );
+    let captured: String =
+        sqlx::query_scalar("SELECT last_source_listing_id FROM listing_source_urls WHERE url = $1")
+            .bind(hashed.as_str())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(captured, hashed_identity, "the URL keeps its captured hash");
+
+    let request = IdentityConflictRequest {
+        url_failure: FetchFailureRequest {
+            listing_source_id,
+            url: spelling.clone(),
+            error_kind: "SourceListingIdConflict".to_owned(),
+            error_message: "the page shows another known product".to_owned(),
+            status_code: None,
+            next_retry_at: time::OffsetDateTime::now_utc() + time::Duration::days(30),
+            expected_last_captured_raw_input_sha256: None,
+        },
+        carried_identity: Some("11067".to_owned()),
+    };
+    assert_eq!(
+        service.mark_identity_conflict(&request).await.unwrap(),
+        CrawlerUrlWriteOutcome::Applied
+    );
+    let due = || async {
+        service
+            .get_candidates(10, 10, &[])
+            .await
+            .unwrap()
+            .into_iter()
+            .any(|candidate| candidate.url == spelling)
+    };
+    assert!(!due().await, "the URL-hash carrier holds the identity");
+    let set_conflict = |error_kind: Option<&'static str>| {
+        let pool = pool.clone();
+        let hashed = hashed.clone();
+        async move {
+            sqlx::query("UPDATE listing_source_urls SET last_error_kind = $1 WHERE url = $2")
+                .bind(error_kind)
+                .bind(hashed.as_str())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    set_conflict(Some("SourceListingIdConflict")).await;
+    assert!(
+        due().await,
+        "a parked URL-hash carrier writes no listing under the identity, so it holds nothing"
+    );
+    set_conflict(None).await;
+    assert!(
+        !due().await,
+        "the URL-hash carrier holds the identity again"
+    );
+    sqlx::query(
+        "UPDATE listing_source_urls SET last_extracted_source_listing_id = '11068' WHERE url = $1",
+    )
+    .bind(hashed.as_str())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(due().await, "no URL holds the identity any more");
 }
 
 /// A capture whose page shows no identity, such as a sold page without the element, keeps the

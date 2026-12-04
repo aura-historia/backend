@@ -74,6 +74,10 @@ pub struct FetchFailureContext {
 pub struct ScrapeRequest {
     pub listing_source_id: ListingSourceId,
     pub url: Url,
+    /// The ListingSource's crawl host, without one leading `www.`: the host its URLs belong to
+    /// now. A URL stored on a host the source left may redirect onto it
+    /// (`docs/crawler/networking.md#destination-policy`).
+    pub crawl_host: String,
     pub source_record_key: String,
     /// Source listing id captured by the last successful scrape of this URL, when
     /// known. The removal guard only accepts product evidence under this identity.
@@ -372,7 +376,9 @@ pub(crate) fn scrape_health_for_scraper_error(error: &ScraperError) -> DomainFet
             },
             None => DomainFetchHealth::Responsive,
         },
-        ScraperError::ProductListingRemoved(_)
+        // The shop answered with a redirect, which the scraper does not follow.
+        ScraperError::RedirectOffHost { .. }
+        | ScraperError::ProductListingRemoved(_)
         | ScraperError::NotProductPage { .. }
         | ScraperError::EmptyDocument { .. }
         | ScraperError::NonHtmlAnswer { .. }

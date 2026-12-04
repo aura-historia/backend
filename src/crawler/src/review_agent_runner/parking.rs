@@ -41,6 +41,10 @@ pub enum FinalRoundOutcome {
     /// A human changed or judged the review while its final round ran, which handed it back to
     /// the agents' regular rounds; the runner parks nothing.
     HandedBack,
+    /// The final-round reviewer still asked for a repair of a URL pattern or product schema the
+    /// approval guard passes: a disagreement only a human settles, so the runner left the review
+    /// to a human and parked nothing.
+    LeftForHuman,
 }
 
 /// One entry of the parking ledger.
@@ -236,6 +240,7 @@ pub fn digest_section(records: &[ParkingRecord], approved_sources: &[ListingSour
     let mut qualifications: BTreeMap<&str, usize> = BTreeMap::new();
     let mut retried_by_label: BTreeMap<&str, usize> = BTreeMap::new();
     let mut retried_sources = BTreeSet::new();
+    let mut left_for_human: BTreeSet<&str> = BTreeSet::new();
     let mut started = 0;
     let (mut ended, mut unresolved) = (0, 0);
     for record in records {
@@ -251,6 +256,7 @@ pub fn digest_section(records: &[ParkingRecord], approved_sources: &[ListingSour
                     FinalRoundOutcome::Approved
                         | FinalRoundOutcome::Rejected
                         | FinalRoundOutcome::Parked
+                        | FinalRoundOutcome::LeftForHuman
                 ));
                 unresolved +=
                     usize::from(label.as_deref() == Some(SourceLabel::AgentsUnresolved.as_str()));
@@ -266,6 +272,9 @@ pub fn digest_section(records: &[ParkingRecord], approved_sources: &[ListingSour
                     *parked_by_label.entry(label).or_default() += 1;
                 }
                 parked_again += usize::from(*again);
+                if *outcome == FinalRoundOutcome::LeftForHuman {
+                    left_for_human.insert(&record.listing_source_name);
+                }
             }
             ParkingEvent::FinalQualification { decided } => {
                 *qualifications
@@ -316,6 +325,13 @@ pub fn digest_section(records: &[ParkingRecord], approved_sources: &[ListingSour
                 .collect()
         )
     );
+    if !left_for_human.is_empty() {
+        let _ = writeln!(
+            out,
+            "- Left for a human after their final round, crawled and unlabelled: {}",
+            left_for_human.into_iter().collect::<Vec<_>>().join(", ")
+        );
+    }
     let _ = writeln!(
         out,
         "- Final rounds on qualifications: {}",
@@ -433,6 +449,10 @@ mod tests {
                 false,
             ),
             ParkingRecord {
+                listing_source_name: "Modern Era".to_owned(),
+                ..final_round(FinalRoundOutcome::LeftForHuman, None, false)
+            },
+            ParkingRecord {
                 event: ParkingEvent::FinalQualification {
                     decided: Some("QUALIFIED".to_owned()),
                 },
@@ -444,8 +464,9 @@ mod tests {
         let section = digest_section(&records, &[retried.listing_source_id]);
 
         for expected in [
-            "- Final rounds on reviews: APPROVED 1, PARKED 2",
-            "- Final rounds on reviews that ended AGENTS_UNRESOLVED: 1 of 3 (33%)",
+            "- Final rounds on reviews: APPROVED 1, LEFT_FOR_HUMAN 1, PARKED 2",
+            "- Final rounds on reviews that ended AGENTS_UNRESOLVED: 1 of 4 (25%)",
+            "- Left for a human after their final round, crawled and unlabelled: Modern Era",
             "- Sources parked: AGENTS_UNRESOLVED 1, URL_PATTERN_APPROACH_NOT_APPLICABLE 1 (1 parked again)",
             "- Final rounds on qualifications: QUALIFIED 1",
             "- Parks expired and retried: BOT_PROTECTION 1",
@@ -456,7 +477,7 @@ mod tests {
     }
 
     /// The AGENTS_UNRESOLVED share counts only final rounds that ended in an approval, a
-    /// rejection or a park, and is left out while none ended.
+    /// rejection, a park or a hand-off to a human, and is left out while none ended.
     #[test]
     fn should_count_the_unresolved_share_over_ended_final_rounds_only() {
         let unended = [
@@ -467,6 +488,7 @@ mod tests {
         let mut records = unended.to_vec();
         records.extend([
             final_round(FinalRoundOutcome::Rejected, None, false),
+            final_round(FinalRoundOutcome::LeftForHuman, None, false),
             final_round(FinalRoundOutcome::Parked, Some("AGENTS_UNRESOLVED"), false),
         ]);
 
@@ -475,7 +497,7 @@ mod tests {
 
         assert!(
             section
-                .contains("- Final rounds on reviews that ended AGENTS_UNRESOLVED: 1 of 2 (50%)"),
+                .contains("- Final rounds on reviews that ended AGENTS_UNRESOLVED: 1 of 3 (33%)"),
             "{section}"
         );
         assert!(

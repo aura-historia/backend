@@ -29,6 +29,9 @@ fn primary_request(
 ) -> ScrapeRequest {
     ScrapeRequest {
         listing_source_id,
+        crawl_host: crate::network::policy::canonical_crawl_host(
+            url.host_str().unwrap_or_default(),
+        ),
         source_record_key: url.to_string(),
         last_source_listing_id: None,
         url,

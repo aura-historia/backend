@@ -370,6 +370,7 @@ fn log_pass_finished(
                 final_round_repair_passes = summary.final_round_repair_passes,
                 final_rounds_held_back = summary.final_rounds_held_back,
                 parked = summary.parked,
+                left_for_human = summary.left_for_human,
                 reviewers_held_back = summary.reviewers_held_back,
                 cooling_down = summary.cooling_down,
                 worked = summary.worked,
@@ -2126,16 +2127,17 @@ echo "end $role $review" >> "$dir/order.log"
         );
     }
 
-    /// A final round that does not approve leaves no review waiting for a human: when the
-    /// final-round reviewer still asks for a repair after the author's repair pass, the runner
-    /// parks the source with `AGENTS_UNRESOLVED` and a note naming both sides' last positions, and
-    /// records the park for the digest.
+    /// A product-schema final round that does not approve a candidate the guard refuses leaves no
+    /// review waiting for a human: when the final-round reviewer still asks for a repair after the
+    /// author's repair pass, the runner parks the source with `AGENTS_UNRESOLVED` and a note
+    /// naming both sides' last positions, and records the park for the digest.
     #[tokio::test]
     async fn should_park_the_source_when_the_final_round_does_not_approve() {
         let stuck = review("PENDING_REVIEW", true);
         let fixture = Fixture::new(vec![stuck.clone()]).await;
         fixture.claude.mark("human", stuck.review_id);
         fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.guard_refuses(stuck.review_id);
         fixture.claude.answer(
             "reviewer",
             reviewer_envelope("NEEDS_REPAIR", "ACCEPTED", 0.25),
@@ -2232,6 +2234,74 @@ echo "end $role $review" >> "$dir/order.log"
         assert!(!second.contains("First exchange's report."), "{second}");
     }
 
+    /// A final round whose reviewer still asks for a repair of a URL pattern (#3221) or a product
+    /// schema (#3161) the approval guard passes ends in a disagreement only a human settles: the
+    /// runner parks nothing, so the source stays crawled and its live schemas keep capturing,
+    /// records the outcome for the digest and starts no process on the review on its next run. A
+    /// candidate the guard refuses parks the source as before.
+    #[rstest::rstest]
+    #[case::url_pattern("URL_PATTERN")]
+    #[case::product_schema("PRODUCT_SCHEMA")]
+    #[tokio::test]
+    async fn should_leave_a_tie_the_guard_passes_to_a_human_without_parking(
+        #[case] artifact_type: &str,
+    ) {
+        for guard_passes in [true, false] {
+            let stuck = CrawlerReview {
+                artifact_type: artifact_type.to_owned(),
+                ..review("PENDING_REVIEW", true)
+            };
+            let fixture = Fixture::new(vec![stuck.clone()]).await;
+            fixture.claude.mark("human", stuck.review_id);
+            fixture.claude.mark("final_due", stuck.review_id);
+            if !guard_passes {
+                fixture.claude.guard_refuses(stuck.review_id);
+            }
+            fixture.claude.answer(
+                "reviewer",
+                reviewer_envelope("NEEDS_REPAIR", "ACCEPTED", 0.25),
+            );
+            fixture.claude.decide("reviewer", "REPAIR_REQUESTED");
+            let settings = fixture.settings(&[], &[]);
+
+            let run = summary(&run_with(&settings).await);
+            let records = parking::records_since(fixture.state.path(), OffsetDateTime::UNIX_EPOCH);
+            let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+
+            if !guard_passes {
+                assert_eq!((run.parked, run.left_for_human), (1, 0));
+                continue;
+            }
+            assert_eq!(
+                (
+                    run.final_rounds,
+                    run.parked,
+                    run.left_for_human,
+                    run.processes
+                ),
+                (1, 0, 1, 4)
+            );
+            assert!(
+                !fixture.claude.directory.path().join("parked.log").exists(),
+                "nothing is parked"
+            );
+            assert!(matches!(
+                &records.last().map(|record| &record.event),
+                Some(parking::ParkingEvent::FinalRound {
+                    outcome: parking::FinalRoundOutcome::LeftForHuman,
+                    label: None,
+                    ..
+                })
+            ));
+            assert!(
+                state.left_for_human.contains_key(&stuck.review_id),
+                "{state:?}"
+            );
+            let next = summary(&run_with(&settings).await);
+            assert_eq!((next.processes, next.parked), (0, 0));
+        }
+    }
+
     /// A final-round reviewer that asks for a repair leaves the final-round author one repair
     /// pass: the author repairs the candidate with the reviewer's notes on the trail, and the
     /// reviewer judges it again, here approving it, so the source is not parked.
@@ -2286,6 +2356,7 @@ echo "end $role $review" >> "$dir/order.log"
         let fixture = Fixture::new(vec![stuck.clone()]).await;
         fixture.claude.mark("human", stuck.review_id);
         fixture.claude.mark("final_open", stuck.review_id);
+        fixture.claude.guard_refuses(stuck.review_id);
         std::fs::write(
             fixture.claude.directory.path().join("decided.log"),
             format!("{} REPAIR_REQUESTED\n", stuck.review_id),
@@ -2394,6 +2465,7 @@ echo "end $role $review" >> "$dir/order.log"
         fixture.claude.mark("human", stuck.review_id);
         fixture.claude.mark("final_due", stuck.review_id);
         fixture.claude.mark("park_refused", stuck.review_id);
+        fixture.claude.guard_refuses(stuck.review_id);
         fixture.claude.answer(
             "reviewer",
             reviewer_envelope("NEEDS_REPAIR", "ACCEPTED", 0.25),

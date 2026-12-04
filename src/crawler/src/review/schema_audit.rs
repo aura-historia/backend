@@ -145,13 +145,13 @@ pub(crate) fn audit_live_schemas(
     if pages.is_empty() {
         return SchemaAuditFindings::default();
     }
+    // A listing captured under its URL hash keeps it whatever the live schemas read now, so its
+    // page is no evidence against their identity rule.
     let captured_identities: HashMap<String, String> = sampled
         .iter()
-        .map(|sampled| {
-            (
-                sampled.page.url.to_string(),
-                sampled.page.captured_identity.clone(),
-            )
+        .filter_map(|sampled| {
+            let identity = sampled.page.comparable_identity()?;
+            Some((sampled.page.url.to_string(), identity.to_owned()))
         })
         .collect();
     let matrix = evaluate_schema_matrix_for_captured_pages(
@@ -280,6 +280,7 @@ mod tests {
                 url: Url::parse(&format!("https://shop.example/rare-books/{id}.aspx"))
                     .unwrap_or_else(|error| panic!("a test URL must parse: {error}")),
                 captured_identity: id.to_owned(),
+                captured_under_url_hash: false,
             },
             html: Some(format!(
                 "<html><head><title>{name} First Edition - Bauman Rare Books</title></head>\
@@ -432,6 +433,23 @@ mod tests {
                 findings.codes(),
                 vec!["source_listing_id DIFFERS_FROM_CAPTURED_IDENTITY"]
             );
+        }
+
+        /// kreutzer-modern.de: a listing captured under its URL hash keeps it, so the identity the
+        /// live schemas read from its page now reopens no review.
+        #[test]
+        fn should_not_report_an_identity_read_from_a_listing_captured_under_its_url_hash() {
+            let mut sampled = sample();
+            sampled[0].page.captured_identity = "9f2c41".to_owned();
+            sampled[0].page.captured_under_url_hash = true;
+
+            let findings = audit_live_schemas(
+                "Bauman Rare Books",
+                &[schema_with_title(text("h4"))],
+                &sampled,
+            );
+
+            assert!(findings.is_empty(), "{:?}", findings.codes());
         }
 
         /// Burbri Antiek's heading adds the article number, which is also the product's identity.

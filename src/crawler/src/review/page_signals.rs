@@ -197,9 +197,11 @@ fn is_listing_content(element: ElementRef<'_>) -> bool {
         .chain(element.ancestors().filter_map(ElementRef::wrap))
         .all(|candidate| {
             let value = candidate.value();
-            let names = names_of(value);
             !CHROME_TAGS.contains(&value.name())
-                && !OTHER_PRODUCTS_WORDS.iter().any(|word| names.contains(word))
+                && !value.classes().chain(attribute_names(value)).any(|name| {
+                    let name = name.to_lowercase();
+                    OTHER_PRODUCTS_WORDS.iter().any(|word| name.contains(word))
+                })
         })
 }
 
@@ -305,23 +307,42 @@ fn is_page_content(element: ElementRef<'_>) -> bool {
         })
 }
 
+/// Whether `element` is a cart, a list of other products or similar content that is not the
+/// page's own. A class counts with its BEM modifier, since a modifier may name such content
+/// (`products--related`, `grid--upsell`).
 fn names_other_content(element: &Element) -> bool {
-    let names = names_of(element);
-    OTHER_CONTENT_WORDS.iter().any(|word| names.contains(word))
+    element
+        .classes()
+        .chain(attribute_names(element))
+        .any(|name| {
+            let name = name.to_lowercase();
+            OTHER_CONTENT_WORDS.iter().any(|word| name.contains(word))
+        })
 }
 
-/// The lowercase class, id and `itemprop` of `element`, one string.
-fn names_of(element: &Element) -> String {
-    ["class", "id", "itemprop"]
+/// Whether the class, id or `itemprop` of `element` names `word`. A class names the element by its
+/// block, without a BEM modifier (`block--modifier`): the modifier tells the block's state or
+/// layout, so an Ecwid product's whole details container (`product-details--zero-price`,
+/// `product-details--description-side`) is neither a price nor a description element, whose text
+/// would show every number and word of the page.
+fn is_named(element: ElementRef<'_>, word: &str) -> bool {
+    let value = element.value();
+    value
+        .classes()
+        .map(|class| class.split_once("--").map_or(class, |(block, _)| block))
+        .chain(attribute_names(value))
+        .any(|name| name.to_lowercase().contains(word))
+}
+
+/// The `id` and `itemprop` of `element`, which name it as a class does.
+fn attribute_names(element: &Element) -> impl Iterator<Item = &str> {
+    ["id", "itemprop"]
         .into_iter()
-        .filter_map(|attribute| element.attr(attribute))
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+        .filter_map(|name| element.attr(name))
 }
 
 fn is_price_element(element: ElementRef<'_>) -> bool {
-    names_of(element.value()).contains("price")
+    is_named(element, "price")
 }
 
 fn holds_price_text(element: ElementRef<'_>) -> bool {
@@ -337,7 +358,7 @@ fn has_only_zero_digits(text: &str) -> bool {
 }
 
 fn is_description_element(element: ElementRef<'_>) -> bool {
-    names_of(element.value()).contains("description")
+    is_named(element, "description")
 }
 
 fn holds_prose(element: ElementRef<'_>) -> bool {
@@ -539,6 +560,47 @@ mod tests {
         assert_eq!(signals_of(&shown("not json", row)), (false, false));
     }
 
+    /// An Ecwid product page (antiquites-deauville.fr, #3220), trimmed: the details container's
+    /// modifiers name a price and a description, and its text holds the page's every number.
+    fn ecwid_product(price_row_modifier: &str, shown_price: &str, description: &str) -> String {
+        format!(
+            r#"<div class="product-details product-details--layout-sidebar-right product-details--description-side product-details--small-images product-details--{price_row_modifier}"><div class="details-gallery__picture-counter">+3 +2</div><h1 class="product-details__product-title ec-header-h3">Bureau en chêne</h1><div class="product-details-module product-details__product-price-row product-details__product-price-row--{price_row_modifier}"><div class="product-details-module__content" itemprop="offers" itemscope=""><div class="product-details__product-price ec-price-item" itemprop="price" content="0"><meta itemprop="priceCurrency" content="EUR"><span class="details-product-price__value ec-price-item notranslate">{shown_price}</span></div></div></div><div class="product-details-module__title">Détails du produit</div>{description}<div class="product-details__product-sku">Dimensions : 120 x 65 cm, vers 1900</div></div><script type="application/ld+json">{{"@type":"Product","offers":{{"@type":"Offer","priceCurrency":"EUR","price":"0.0","availability":"http://schema.org/InStock"}}}}</script>"#
+        )
+    }
+
+    /// The shop shows the placeholder `€0.00` on every product: neither its details container nor
+    /// its price row shows a price, and the container's layout modifier is no description.
+    #[test]
+    fn should_see_no_price_when_an_ecwid_page_shows_the_zero_placeholder() {
+        assert_eq!(
+            signals_of(&ecwid_product("zero-price", "&euro;0.00", "")),
+            (false, false)
+        );
+    }
+
+    /// The same theme still shows a real price in its price row, and a description in its own
+    /// element: one page with a price among placeholder pages keeps the price check there.
+    #[test]
+    fn should_see_a_price_and_a_description_when_an_ecwid_page_shows_them() {
+        let description = format!(
+            r#"<div class="product-details__product-description" itemprop="description">{PROSE}</div>"#
+        );
+
+        assert_eq!(
+            signals_of(&ecwid_product("on-sale", "&euro;4,500.00", &description)),
+            (true, true)
+        );
+    }
+
+    /// A modifier on a block that is itself a price element, as `price--sale`, still names one.
+    #[test]
+    fn should_see_a_price_in_a_modified_price_block() {
+        assert_eq!(
+            signals_of("<span class=\"price price--sale\">€ 450</span>"),
+            (true, false)
+        );
+    }
+
     #[test]
     fn should_see_a_price_range_when_a_price_element_or_the_json_ld_offers_one() {
         assert_eq!(
@@ -589,6 +651,18 @@ mod tests {
         );
         assert_eq!(
             signals_of("<span class=\"price\">£0.00</span>"),
+            (false, false)
+        );
+    }
+
+    /// A modifier may name other products' content, as `products--related` does.
+    #[test]
+    fn should_ignore_other_products_named_by_a_modifier() {
+        assert_eq!(
+            signals_of(&format!(
+                "<section class=\"products products--related\"><span class=\"price\">£20</span>\
+                 <div class=\"description\">{PROSE}</div></section>"
+            )),
             (false, false)
         );
     }

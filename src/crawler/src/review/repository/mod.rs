@@ -60,6 +60,7 @@ mod source_label;
 mod source_park;
 mod source_qualification;
 mod url_pattern_narrowing;
+mod url_pattern_proposal;
 mod url_pattern_sample;
 mod verdicts;
 
@@ -167,6 +168,10 @@ pub enum ReviewRepositoryError {
     #[error("only a review agent hands a review to a human; a human changes or judges it instead")]
     OnlyAgentsHandOver,
     #[error(
+        "the reviewer agent hands no review to a human; it gives a verdict, and the review agent runner hands a review over with the author agent's token"
+    )]
+    ReviewerMayNotHandOver,
+    #[error(
         "only the author agent starts the agents' final round; a human changes or judges the review instead"
     )]
     FinalRoundNeedsAuthorAgent,
@@ -216,6 +221,18 @@ pub enum ReviewRepositoryError {
         "a record that no sold or unavailable page was found needs notes of at most {MAX_NO_SOLD_PAGE_NOTE_CHARS} characters saying how the pages were searched"
     )]
     InvalidNoSoldPageNote,
+    #[error(
+        "a withdrawal of a record that no sold or unavailable page was found needs notes of 1 to {MAX_NO_SOLD_PAGE_NOTE_CHARS} characters saying why the record no longer holds"
+    )]
+    InvalidNoSoldPageWithdrawalNote,
+    #[error(
+        "review {0} holds no standing record that no sold or unavailable page was found: none was recorded since a human last acted on it, or it was withdrawn"
+    )]
+    NoSoldPageRecordToWithdraw(CrawlerReviewId),
+    #[error(
+        "the reviewer agent already asked for a repair of candidate version {1} of review {0}, and nothing changed since: it gives one verdict per candidate, so the author's next change opens the review to a verdict again"
+    )]
+    ReviewerAlreadyJudged(CrawlerReviewId, i64),
     #[error("review {0} has unsupported artifact type {1}")]
     UnsupportedArtifact(CrawlerReviewId, String),
     #[error("invalid schema field `{0}`")]
@@ -304,6 +321,13 @@ pub enum ReviewRepositoryError {
     ReviewPageUrlNotAllowed(String),
     #[error("URL `{0}` is already a page of this review")]
     DuplicateReviewPage(String),
+    #[error(
+        "URL `{url}` is already review page {review_page_id} of this review, marked as no product page: clear the mark of that page instead of adding it again"
+    )]
+    DuplicateMarkedReviewPage {
+        url: String,
+        review_page_id: CrawlerReviewPageId,
+    },
     #[error(
         "a candidate evaluation fetches at most {MAX_EVALUATED_URLS} URLs next to the review's pages"
     )]
@@ -1551,6 +1575,35 @@ async fn lock_review_for_change(
     ))
 }
 
+/// Locks the review for `actor`'s change that only a pending product-schema review takes, such as
+/// a mark of one of its pages or a record of the author's findings, and refuses it unless the
+/// review is one, with the refusals of every other change of a review ([`lock_review_for_change`]).
+async fn lock_pending_product_schema_review(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    review_id: CrawlerReviewId,
+    actor: ReviewActor,
+    agent_decisions: &AgentDecisionPolicy,
+) -> Result<(), ReviewRepositoryError> {
+    let (
+        ReviewUnderEdit {
+            artifact_type,
+            status,
+            ..
+        },
+        _,
+    ) = lock_review_for_change(transaction, review_id, actor, agent_decisions).await?;
+    if artifact_type != ARTIFACT_PRODUCT_SCHEMA {
+        return Err(ReviewRepositoryError::UnsupportedArtifact(
+            review_id,
+            artifact_type,
+        ));
+    }
+    if status != STATUS_PENDING_REVIEW {
+        return Err(ReviewRepositoryError::NotPending(review_id));
+    }
+    Ok(())
+}
+
 /// Refuses `actor`'s change of the candidate or pages of the review `review_id` in `status`
 /// unless the actor may change candidates at all (see [`ReviewActor::may_change_candidates`]), the
 /// review is pending or the actor may change decided reviews (see
@@ -1999,27 +2052,45 @@ async fn lock_reviewer_page_target(
     )
     .await?;
 
-    let pages = sqlx::query_as::<_, (String, String)>(
-        "SELECT url, role FROM crawler_review_pages WHERE review_id = $1",
+    let pages = sqlx::query_as::<_, (uuid::Uuid, String, String, bool)>(
+        "SELECT review_page_id, url, role, not_product_reason IS NOT NULL \
+         FROM crawler_review_pages WHERE review_id = $1",
     )
     .bind(review_id.as_uuid())
     .fetch_all(&mut **transaction)
     .await?;
     let identity = ReviewPageIdentity::of(url);
-    if pages
-        .iter()
-        .any(|(page_url, _)| ReviewPageIdentity::of_stored(page_url).as_ref() == Some(&identity))
-    {
-        return Err(ReviewRepositoryError::DuplicateReviewPage(url.to_string()));
+    if let Some((page_id, _, _, marked)) = pages.iter().find(|(_, page_url, _, _)| {
+        ReviewPageIdentity::of_stored(page_url).as_ref() == Some(&identity)
+    }) {
+        return Err(duplicate_page_error(url, *page_id, *marked)?);
     }
     let reviewer_pages = pages
         .iter()
-        .filter(|(_, role)| role == PAGE_ROLE_REVIEWER_ADDED)
+        .filter(|(_, _, role, _)| role == PAGE_ROLE_REVIEWER_ADDED)
         .count();
     if reviewer_pages >= MAX_REVIEWER_ADDED_PAGES {
         return Err(ReviewRepositoryError::ReviewPageLimitReached(review_id));
     }
     Ok(product_url_pattern)
+}
+
+/// The refusal of `url`, already the review page `page_id`: a page marked as no product page is
+/// named, so whoever adds it again clears its mark instead.
+fn duplicate_page_error(
+    url: &Url,
+    page_id: uuid::Uuid,
+    marked: bool,
+) -> Result<ReviewRepositoryError, sqlx::Error> {
+    if !marked {
+        return Ok(ReviewRepositoryError::DuplicateReviewPage(url.to_string()));
+    }
+    let review_page_id = CrawlerReviewPageId::try_from(page_id)
+        .map_err(|source| persisted_object_id_error("CrawlerReviewPageId", page_id, source))?;
+    Ok(ReviewRepositoryError::DuplicateMarkedReviewPage {
+        url: url.to_string(),
+        review_page_id,
+    })
 }
 
 /// The approved product URL pattern of the ListingSource, `None` without one or when it does not

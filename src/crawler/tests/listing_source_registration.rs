@@ -4,6 +4,8 @@
 
 use async_trait::async_trait;
 use crawler::CrawlRoot;
+use crawler::domain_move::DetectedDomainMove;
+use crawler::domain_move::repository::{record_candidate, record_evidence};
 use crawler::review::model::{ReviewActor, SourceLabel, SourceLabelRequest};
 use crawler::review::repository::CrawlerReviewRepository;
 use crawler::service::listing_source_registration::{
@@ -32,6 +34,10 @@ type ListingSourceRow = (
     time::OffsetDateTime,
     time::OffsetDateTime,
 );
+
+/// A stored URL: its URL, record key, captured identity, URL failure kind and whether it is due
+/// without a retry delay.
+type StoredUrlRow = (String, String, Option<String>, Option<String>, bool);
 
 /// A source's crawl root, URL pattern and crawl state, as the snapshot leaves them.
 type CrawlStateRow = (
@@ -87,6 +93,29 @@ impl ListingSourceRegistrationSource for FixedScope {
     ) -> Result<Vec<RegisteredListingSource>, ListingSourceSyncError> {
         Ok(self.0.clone())
     }
+}
+
+/// The move of a source crawled on `old-home.example` whose pages redirect to `new-home.example`.
+fn moved_to_new_home() -> DetectedDomainMove {
+    DetectedDomainMove::of_redirect(
+        "old-home.example",
+        &Url::parse("https://www.new-home.example/item?id=1").unwrap(),
+    )
+    .unwrap()
+}
+
+/// Syncs `scope` under the qualification gate, as `agent` mode runs.
+async fn sync_gated(pool: &PgPool, scope: Vec<RegisteredListingSource>) {
+    ListingSourceRegistrationService::new(
+        Box::new(FixedScope(scope)),
+        Box::new(ListingSourceRegistrationRepositoryImpl::new(
+            pool.clone(),
+            QualificationGate::Required,
+        )),
+    )
+    .sync()
+    .await
+    .unwrap_or_else(|error| panic!("sync the scope: {error}"));
 }
 
 async fn sync(pool: &PgPool, scope: Vec<RegisteredListingSource>) {
@@ -283,6 +312,507 @@ async fn should_move_the_crawl_root_and_reset_crawl_state_when_the_presentation_
     );
 }
 
+/// A shop whose pages redirect to another domain is moved by the refresh that reads the
+/// presentation URL an operator pointed at that domain: its crawl root moves, and its stored URLs on
+/// the former host are carried over to the same pages on the new host with their captured
+/// identity and without their page hash, while a page the spider already stored on the new host keeps its row and the former
+/// one stays. Its qualification stands, its paused scraping resumes and a URL pattern naming the
+/// former host names the new one.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_carry_a_moved_shops_urls_over_when_an_operator_points_it_at_the_new_host() {
+    let pool = get_postgres_client().await;
+    let listing_source_id = ListingSourceId::new();
+    sync(
+        &pool,
+        vec![registered(
+            listing_source_id,
+            Some("https://www.old-home.example/"),
+        )],
+    )
+    .await;
+    sqlx::query(
+        "UPDATE listing_sources \
+         SET qualification = 'QUALIFIED', qualification_note = 'a shop', qualified_at = NOW(), \
+             qualified_by = 'HUMAN', \
+             url_pattern = '^https://www\\.old\\-home\\.example/item\\?id=', \
+             url_pattern_state = 'MATCHED', url_pattern_matching = 'FULL_URL_SEARCH', \
+             scrape_failure_streak = 1, last_scrape_error_kind = 'REDIRECT_OFF_HOST_BURST', \
+             next_scrape_at = NOW() + INTERVAL '6 hours', scrape_failing_since = NOW() \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (url, identity) in [
+        ("https://www.old-home.example/item?id=1", Some("1")),
+        ("https://old-home.example/item?id=2", None),
+        ("https://www.old-home.example/item?id=3", Some("3")),
+        ("https://www.new-home.example/item?id=3", None),
+    ] {
+        sqlx::query(
+            "INSERT INTO listing_source_urls \
+                 (listing_source_id, url, raw_source_record_key, url_class, \
+                  last_source_listing_id, last_captured_title, last_error_kind, next_retry_at, \
+                  last_scraped_hash) \
+             VALUES ($1, $2, $2, 'product', $3, 'Item ' || $3, 'HttpError', \
+                     NOW() + INTERVAL '1 day', 'page-hash')",
+        )
+        .bind(listing_source_id.as_uuid())
+        .bind(url)
+        .bind(identity)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    assert!(
+        record_candidate(&pool, &listing_source_id, &moved_to_new_home())
+            .await
+            .unwrap()
+    );
+
+    sync_gated(
+        &pool,
+        vec![registered(
+            listing_source_id,
+            Some("https://www.new-home.example/"),
+        )],
+    )
+    .await;
+
+    let (_, root, pattern, ..) = crawl_state(&pool, listing_source_id).await;
+    assert_eq!(root.as_deref(), Some("https://www.new-home.example/"));
+    assert_eq!(
+        pattern.as_deref(),
+        Some(r"^https://www\.new\-home\.example/item\?id=")
+    );
+    let urls: Vec<StoredUrlRow> = sqlx::query_as(
+        "SELECT url, raw_source_record_key, last_source_listing_id, last_error_kind, \
+                next_retry_at IS NULL AND last_scraped_hash IS NULL \
+         FROM listing_source_urls WHERE listing_source_id = $1 ORDER BY url",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let carried = |id: u8, identity: Option<&str>, record_key: &str| {
+        (
+            format!("https://www.new-home.example/item?id={id}"),
+            record_key.to_owned(),
+            identity.map(str::to_owned),
+            None,
+            true,
+        )
+    };
+    assert_eq!(
+        urls,
+        vec![
+            carried(1, Some("1"), "https://www.old-home.example/item?id=1"),
+            carried(2, None, "https://old-home.example/item?id=2"),
+            (
+                "https://www.new-home.example/item?id=3".to_owned(),
+                "https://www.new-home.example/item?id=3".to_owned(),
+                None,
+                Some("HttpError".to_owned()),
+                false,
+            ),
+            (
+                "https://www.old-home.example/item?id=3".to_owned(),
+                "https://www.old-home.example/item?id=3".to_owned(),
+                Some("3".to_owned()),
+                Some("HttpError".to_owned()),
+                false,
+            ),
+        ]
+    );
+    let (qualification, enabled, circuit, state): (Option<String>, bool, Option<String>, String) =
+        sqlx::query_as(
+            "SELECT s.qualification, s.crawl_enabled, s.last_scrape_error_kind, m.state \
+             FROM listing_sources s JOIN listing_source_domain_moves m USING (listing_source_id) \
+             WHERE listing_source_id = $1",
+        )
+        .bind(listing_source_id.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        (qualification.as_deref(), enabled, circuit, state.as_str()),
+        (Some("QUALIFIED"), true, None, "APPLIED")
+    );
+}
+
+/// A domain move carries the URLs onto the spelling of the root the operator gave, here the bare
+/// host, and carries the source's review pages over too, so a page a review rejected stays
+/// rejected on the new host.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_carry_urls_and_review_pages_and_samples_onto_the_spelling_of_the_new_root() {
+    let pool = get_postgres_client().await;
+    let listing_source_id = ListingSourceId::new();
+    sync(
+        &pool,
+        vec![registered(
+            listing_source_id,
+            Some("https://www.old-home.example/"),
+        )],
+    )
+    .await;
+    sqlx::query(
+        "UPDATE listing_sources \
+         SET qualification = 'QUALIFIED', qualification_note = 'a shop', qualified_at = NOW(), \
+             qualified_by = 'HUMAN' \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO listing_source_urls \
+             (listing_source_id, url, raw_source_record_key, url_class, last_source_listing_id) \
+         VALUES ($1, 'https://www.old-home.example/item?id=1', 'record-1', 'product', '1')",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let review_id = *ListingSourceId::new().as_uuid();
+    sqlx::query(
+        "INSERT INTO crawler_reviews \
+             (review_id, listing_source_id, artifact_type, status, reason, candidate_payload) \
+         VALUES ($1, $2, 'URL_PATTERN', 'APPROVED', 'manual_url_pattern_required', '{}'::jsonb)",
+    )
+    .bind(review_id)
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO crawler_review_pages \
+             (review_page_id, review_id, url, role, html_hash, not_product_reason) \
+         VALUES ($1, $2, 'https://www.old-home.example/list', 'PRIMARY', 'h', 'a list page')",
+    )
+    .bind(*ListingSourceId::new().as_uuid())
+    .bind(review_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO crawler_review_urls \
+             (review_url_id, review_id, url, redirect_target, redirect_checked) \
+         VALUES ($1, $2, 'https://www.old-home.example/item?id=1', \
+                 'https://new-home.example/item?id=1', NOW())",
+    )
+    .bind(*ListingSourceId::new().as_uuid())
+    .bind(review_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(
+        record_candidate(&pool, &listing_source_id, &moved_to_new_home())
+            .await
+            .unwrap()
+    );
+
+    sync_gated(
+        &pool,
+        vec![registered(
+            listing_source_id,
+            Some("https://new-home.example/"),
+        )],
+    )
+    .await;
+
+    let (url, record_key): (String, String) = sqlx::query_as(
+        "SELECT url, raw_source_record_key FROM listing_source_urls WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (url.as_str(), record_key.as_str()),
+        ("https://new-home.example/item?id=1", "record-1")
+    );
+    let review_page: String =
+        sqlx::query_scalar("SELECT url FROM crawler_review_pages WHERE review_id = $1")
+            .bind(review_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(review_page, "https://new-home.example/list");
+    let review_sample: (String, Option<String>) =
+        sqlx::query_as("SELECT url, redirect_target FROM crawler_review_urls WHERE review_id = $1")
+            .bind(review_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        review_sample,
+        ("https://new-home.example/item?id=1".to_owned(), None),
+        "a carried sample forgets the redirect recorded for its former URL"
+    );
+}
+
+/// A pending URL pattern review is carried over with its source: its proposed and live patterns
+/// and its labelled sample URLs name the new host. A review whose proposed pattern names the former
+/// host in a spelling the move cannot rewrite is superseded instead.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_carry_a_pending_url_pattern_review_over_or_supersede_it_when_unmovable() {
+    let pool = get_postgres_client().await;
+    let movable = ListingSourceId::new();
+    let unmovable = ListingSourceId::new();
+    sync(
+        &pool,
+        vec![
+            registered(movable, Some("https://old-home.example/")),
+            registered(unmovable, Some("https://other-old.example/")),
+        ],
+    )
+    .await;
+    let pending_review = |listing_source_id: ListingSourceId, payload: serde_json::Value| {
+        let pool = pool.clone();
+        async move {
+            let review_id = *ListingSourceId::new().as_uuid();
+            sqlx::query(
+                "INSERT INTO crawler_reviews \
+                     (review_id, listing_source_id, artifact_type, status, reason, \
+                      candidate_payload) \
+                 VALUES ($1, $2, 'URL_PATTERN', 'PENDING_REVIEW', 'manual_url_pattern_required', \
+                         $3)",
+            )
+            .bind(review_id)
+            .bind(listing_source_id.as_uuid())
+            .bind(payload)
+            .execute(&pool)
+            .await
+            .unwrap();
+            review_id
+        }
+    };
+    let movable_review = pending_review(
+        movable,
+        serde_json::json!({
+            "decision": {"type": "PATTERN", "value": r"old-home\.example/item/"},
+            "current_pattern": null,
+            "sample_labels": {
+                "labelled_at": "2026-12-01T00:00:00Z",
+                "labels": [{
+                    "url": "https://old-home.example/item/1",
+                    "label": "PRODUCT",
+                    "reason": "an item",
+                }],
+            },
+        }),
+    )
+    .await;
+    let unmovable_review = pending_review(
+        unmovable,
+        serde_json::json!({
+            "decision": {"type": "PATTERN", "value": r"other-old[.]example/item/"},
+            "current_pattern": null,
+        }),
+    )
+    .await;
+    let version = |review_id: uuid::Uuid| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT candidate_version FROM crawler_reviews WHERE review_id = $1",
+            )
+            .bind(review_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let movable_version = version(movable_review).await;
+    assert!(
+        record_candidate(&pool, &movable, &moved_to_new_home())
+            .await
+            .unwrap()
+    );
+    let other_move = DetectedDomainMove::of_redirect(
+        "other-old.example",
+        &Url::parse("https://new-other.example/item/1").unwrap(),
+    )
+    .unwrap();
+    assert!(
+        record_candidate(&pool, &unmovable, &other_move)
+            .await
+            .unwrap()
+    );
+
+    sync(
+        &pool,
+        vec![
+            registered(movable, Some("https://new-home.example/")),
+            registered(unmovable, Some("https://new-other.example/")),
+        ],
+    )
+    .await;
+
+    let review = |review_id: uuid::Uuid| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (String, serde_json::Value)>(
+                "SELECT status, candidate_payload FROM crawler_reviews WHERE review_id = $1",
+            )
+            .bind(review_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let (status, payload) = review(movable_review).await;
+    assert_eq!(status, "PENDING_REVIEW");
+    assert_eq!(payload["decision"]["value"], r"new\-home\.example/item/");
+    assert_eq!(
+        payload["sample_labels"]["labels"][0]["url"],
+        "https://new-home.example/item/1"
+    );
+    assert!(
+        version(movable_review).await > movable_version,
+        "an edit based on the former candidate is refused as stale"
+    );
+    let move_states: Vec<String> = sqlx::query_scalar(
+        "SELECT state FROM listing_source_domain_moves WHERE listing_source_id = ANY($1) \
+         ORDER BY listing_source_id = $2",
+    )
+    .bind(vec![*movable.as_uuid(), *unmovable.as_uuid()])
+    .bind(movable.as_uuid())
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(move_states, ["APPLIED", "APPLIED"]);
+    assert_eq!(review(unmovable_review).await.0, "SUPERSEDED");
+}
+
+/// A move still suspected from fewer redirecting pages than a candidate needs is not applied, even
+/// when an operator points the presentation URL at its host: it is an ordinary root move, whose
+/// URLs move one by one by their redirects.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_carry_nothing_over_for_a_move_only_suspected() {
+    let pool = get_postgres_client().await;
+    let listing_source_id = ListingSourceId::new();
+    sync(
+        &pool,
+        vec![registered(
+            listing_source_id,
+            Some("https://www.old-home.example/"),
+        )],
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO listing_source_urls \
+             (listing_source_id, url, raw_source_record_key, url_class, last_source_listing_id) \
+         VALUES ($1, 'https://www.old-home.example/item?id=1', 'record-1', 'product', '1')",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(
+        !record_evidence(
+            &pool,
+            &listing_source_id,
+            &moved_to_new_home(),
+            &Url::parse("https://www.old-home.example/item?id=1").unwrap(),
+        )
+        .await
+        .unwrap()
+    );
+
+    sync(
+        &pool,
+        vec![registered(
+            listing_source_id,
+            Some("https://www.new-home.example/"),
+        )],
+    )
+    .await;
+
+    let (url, state): (String, String) = sqlx::query_as(
+        "SELECT u.url, m.state \
+         FROM listing_source_urls u \
+         JOIN listing_source_domain_moves m USING (listing_source_id) \
+         WHERE u.listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (url.as_str(), state.as_str()),
+        ("https://www.old-home.example/item?id=1", "SUSPECTED")
+    );
+}
+
+/// A crawl root an operator moves to another host than the one the detected move leads to is an
+/// ordinary root move: nothing is carried over, the qualification is cleared and the candidate
+/// stays for the host the pages redirect to.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_carry_nothing_over_to_a_host_no_detected_move_leads_to() {
+    let pool = get_postgres_client().await;
+    let listing_source_id = ListingSourceId::new();
+    sync(
+        &pool,
+        vec![registered(
+            listing_source_id,
+            Some("https://www.old-home.example/"),
+        )],
+    )
+    .await;
+    sqlx::query(
+        "UPDATE listing_sources \
+         SET qualification = 'QUALIFIED', qualification_note = 'a shop', qualified_at = NOW(), \
+             qualified_by = 'HUMAN' \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO listing_source_urls \
+             (listing_source_id, url, raw_source_record_key, url_class, last_source_listing_id) \
+         VALUES ($1, 'https://www.old-home.example/item?id=1', 'record-1', 'product', '1')",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(
+        record_candidate(&pool, &listing_source_id, &moved_to_new_home())
+            .await
+            .unwrap()
+    );
+
+    sync_gated(
+        &pool,
+        vec![registered(
+            listing_source_id,
+            Some("https://www.other-shop.example/"),
+        )],
+    )
+    .await;
+
+    let (url, qualification, state): (String, Option<String>, String) = sqlx::query_as(
+        "SELECT u.url, s.qualification, m.state \
+         FROM listing_source_urls u \
+         JOIN listing_sources s USING (listing_source_id) \
+         JOIN listing_source_domain_moves m USING (listing_source_id) \
+         WHERE u.listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (url.as_str(), qualification, state.as_str()),
+        ("https://www.old-home.example/item?id=1", None, "CANDIDATE")
+    );
+}
+
 /// A source that leaves the scope keeps its crawl root, crawl state and URLs with crawling
 /// disabled, and comes back with them when the scope holds it again with the same URL.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
@@ -434,7 +964,7 @@ async fn should_fail_closed_on_a_persisted_crawl_root_its_url_does_not_derive() 
               crawl_root_url, crawl_host) \
          VALUES ($1, 'Corrupt', 'corrupt', TRUE, 'https://shop.example/', 'other.example')",
     )
-    .bind(ListingSourceId::new().as_uuid())
+    .bind(*ListingSourceId::new().as_uuid())
     .execute(&pool)
     .await
     .unwrap();

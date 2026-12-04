@@ -90,6 +90,7 @@ pub(super) mod test_support {
             page_error_streak: 0,
             page_directive_refusals: None,
             identity_conflict_streak: 0,
+            domain_move_undecided: false,
         }
     }
 }

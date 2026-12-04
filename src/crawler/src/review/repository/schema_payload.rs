@@ -215,7 +215,7 @@ pub(super) fn validate_product_schemas(
             match schema.sanitize.invalid() {
                 Some(invalid) => Err(ProductSchemaCandidateFailure::InvalidRule {
                     schema_index,
-                    field: format!("sanitize.{}", invalid.field.as_str()),
+                    field: format!("sanitize.{}", invalid.key.as_str()),
                     source: invalid.into(),
                 }),
                 None => Ok(()),
@@ -666,7 +666,7 @@ mod tests {
         let invalid_raw_attribute = with_raw_attribute(schema("h1.product"), "rawMaterial", "a[");
         let mut invalid_sanitize = schema("h1.product");
         invalid_sanitize.sanitize = crate::scraper::css_selector::sanitize::Sanitize::from([(
-            crate::scraper::css_selector::sanitize::SanitizedField::Description,
+            crate::scraper::css_selector::sanitize::SanitizeKey::Description,
             vec!["Versand".to_owned()],
         )]);
         let cases = [
@@ -684,7 +684,7 @@ mod tests {
             ),
             (
                 vec![invalid_sanitize],
-                "invalid ProductSchema review candidate: schema 0, field `sanitize.description`: sanitize text `Versand` of `description` is unusable:",
+                "invalid ProductSchema review candidate: schema 0, field `sanitize.description`: sanitize entry `Versand` of `description` is unusable:",
             ),
         ];
 

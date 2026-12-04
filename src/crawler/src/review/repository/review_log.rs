@@ -337,6 +337,10 @@ impl ReviewLogEntry {
                     "No sold or unavailable page recorded for a review",
                 )
             }],
+            ReviewMutation::NoSoldPageWithdrawn { .. } => vec![changed(
+                "no_sold_page_withdrawn",
+                "No-sold-page record of a review withdrawn",
+            )],
             ReviewMutation::NoUrlPatternExclusionRecorded { .. } => vec![changed(
                 "no_url_pattern_exclusion_recorded",
                 "No URL-pattern exclusion fits a review held for the non-product page loop",

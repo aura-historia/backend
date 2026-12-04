@@ -68,6 +68,9 @@ pub struct ScraperCandidate {
     /// now, which grow its retry delay; 0 when its last outcome was none
     /// (`docs/crawler/scheduling-and-retries.md#identity-conflicts`).
     pub identity_conflict_streak: u32,
+    /// The ListingSource has a suspected or candidate domain move away from its crawl host, which
+    /// a batch whose pages the crawl host serves clears (`docs/crawler/README.md#domain-moves`).
+    pub domain_move_undecided: bool,
 }
 
 /// Refusals in a row, at least, after which a stored listing whose page refuses capture by its
@@ -235,13 +238,14 @@ pub enum RedirectDestination {
 }
 
 /// The product URL of a ListingSource that carries a source listing id another URL's page shows:
-/// the earliest stored product URL of the ListingSource, not retired, that was captured under the
-/// identity and whose page showed it at its last capture (`last_extracted_source_listing_id` equals
-/// `last_source_listing_id`). A URL in an identity conflict, one whose page identity is not yet
-/// recorded and one whose last capture was a removal (which forgets the page identity) carry
-/// nothing, so two URLs whose pages swapped identities never retire or strand each other, and a
-/// product that moved to another URL is not judged against the page it left
-/// (`docs/crawler/scheduling-and-retries.md#captured-identity`).
+/// the earliest stored product URL of the ListingSource, not retired, whose page showed the
+/// identity at its last capture (`last_extracted_source_listing_id`) and that was captured under
+/// it, or under the hash of its URL because its page showed no identity then. Such a URL keeps
+/// capturing under its hash, but a later spelling of its product is still its duplicate. A URL in
+/// an identity conflict, one whose page identity is not yet recorded and one whose last capture
+/// was a removal (which forgets the page identity) carry nothing, so two URLs whose pages swapped
+/// identities never retire or strand each other, and a product that moved to another URL is not
+/// judged against the page it left (`docs/crawler/scheduling-and-retries.md#captured-identity`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentityCarrier {
     pub url: Url,
@@ -249,14 +253,47 @@ pub struct IdentityCarrier {
     pub title: Option<String>,
 }
 
-/// Whether the URL `listing_source_urls carrier` carries the identity it was captured under, as
-/// an [`IdentityCarrier`] does, so every query that looks for a carrier reads one definition.
-macro_rules! carries_its_captured_identity {
+/// Whether the URL `listing_source_urls carrier` was captured under the hash of its URL or of its
+/// raw-stream key, the fallback of a page that showed no identity, as
+/// [`is_url_hash_identity`](crate::scraper::raw_input::is_url_hash_identity) recognises it.
+macro_rules! carrier_captured_under_url_hash {
     () => {
-        r#"carrier.last_extracted_source_listing_id IS NOT DISTINCT FROM carrier.last_source_listing_id
+        r#"carrier.last_source_listing_id IN (
+               encode(sha256(convert_to(carrier.url, 'UTF8')), 'hex'),
+               encode(sha256(convert_to(carrier.raw_source_record_key, 'UTF8')), 'hex'))"#
+    };
+}
+
+/// Whether the page of the URL `listing_source_urls carrier` showed `$identity` at its last capture
+/// and the URL was captured under it, or under its URL hash, so it holds that identity whatever
+/// else it carries. Both arms read `last_extracted_source_listing_id`, which
+/// `idx_listing_source_urls_page_identity` serves.
+macro_rules! carrier_shows_identity {
+    ($identity:literal) => {
+        concat!(
+            "carrier.last_extracted_source_listing_id = ",
+            $identity,
+            "
+           AND (carrier.last_source_listing_id = ",
+            $identity,
+            " OR ",
+            carrier_captured_under_url_hash!(),
+            ")"
+        )
+    };
+}
+
+/// Whether the URL `listing_source_urls carrier` carries `$identity`, as an [`IdentityCarrier`]
+/// does, so every query that looks for a carrier reads one definition.
+macro_rules! carries_identity {
+    ($identity:literal) => {
+        concat!(
+            carrier_shows_identity!($identity),
+            r#"
            AND carrier.last_error_kind IS DISTINCT FROM 'SourceListingIdConflict'
            AND carrier.url_class = 'product'
            AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')"#
+        )
     };
 }
 
@@ -276,10 +313,9 @@ where
         "SELECT carrier.url, carrier.last_captured_title
          FROM listing_source_urls carrier
          WHERE carrier.listing_source_id = $1
-           AND carrier.last_source_listing_id = $2
            AND carrier.url <> $3
            AND ",
-        carries_its_captured_identity!(),
+        carries_identity!("$2"),
         "
          ORDER BY carrier.created, carrier.url
          LIMIT 1"
@@ -387,6 +423,10 @@ pub struct ScrapeCircuitOpenRequest {
     /// End of the scrape-circuit cooldown. `None` records the kind and streak as
     /// evidence while the ListingSource stays open for scraping.
     pub next_scrape_at: Option<OffsetDateTime>,
+    /// The move a circuit that opened on a run of pages redirecting to one other host detected:
+    /// an opened circuit records it as a candidate domain move for an operator
+    /// (`docs/crawler/README.md#domain-moves`).
+    pub detected_domain_move: Option<crate::domain_move::DetectedDomainMove>,
 }
 
 /// Calculates the next scrape failure streak from one candidate snapshot.
@@ -564,6 +604,26 @@ pub trait ScraperCandidateService: Send + Sync {
         next_retry_at: OffsetDateTime,
         expected_last_captured_raw_input_sha256: Option<&[u8]>,
     ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error>;
+
+    /// Records that the product page `url` redirected to the same page on another host while the
+    /// scrape circuit stayed closed, as evidence of a domain move
+    /// (`docs/crawler/README.md#domain-moves`); `true` when this page makes the move a candidate
+    /// for an operator.
+    async fn record_domain_move_evidence(
+        &self,
+        listing_source_id: &ListingSourceId,
+        detected: &crate::domain_move::DetectedDomainMove,
+        url: &Url,
+    ) -> Result<bool, sqlx::Error>;
+
+    /// Clears the suspected or candidate domain move of `listing_source_id` away from
+    /// `crawl_host`, because the crawl host served the source's pages again; `true` when a move
+    /// was cleared.
+    async fn clear_undecided_domain_move(
+        &self,
+        listing_source_id: &ListingSourceId,
+        crawl_host: &str,
+    ) -> Result<bool, sqlx::Error>;
 
     /// Records URL failure state and attempts to open the scrape circuit.
     ///
@@ -1040,6 +1100,7 @@ struct ScraperCandidateRow {
     page_directive_refusal_streak: i32,
     page_directive_refused_since: Option<OffsetDateTime>,
     identity_conflict_streak: i32,
+    domain_move_undecided: bool,
 }
 
 /// The ListingSource conditions of scraper eligibility over `listing_sources s`: crawling is
@@ -1136,12 +1197,14 @@ macro_rules! holds_new_listing_for_schema_audit {
 /// captured identity again; or no other live product URL holds the identity the conflicted page
 /// showed any more: none carries it ([`IdentityCarrier`]) and none captured under it is parked in
 /// a conflict of its own, as when the carrier was retired or captured a removal. A parked carrier
-/// still holds its identity: its conflict may end and its page show its product again, and
-/// releasing the URL meanwhile would let a different product that reuses the code write the
-/// carrier's listing.
+/// captured under the identity still holds it: its conflict may end and its page show its product
+/// again, and releasing the URL meanwhile would let a different product that reuses the code write
+/// the carrier's listing. A parked URL captured under its URL hash holds nothing: it writes no
+/// listing under the identity, whatever its page shows.
 macro_rules! identity_conflict_released {
     () => {
-        r#"(su.last_error_kind = 'SourceListingIdConflict'
+        concat!(
+            r#"(su.last_error_kind = 'SourceListingIdConflict'
                    AND su.identity_conflict_last IS NOT NULL
                    AND (NOT EXISTS (
                             SELECT 1
@@ -1154,15 +1217,21 @@ macro_rules! identity_conflict_released {
                                 SELECT 1
                                 FROM listing_source_urls carrier
                                 WHERE carrier.listing_source_id = su.listing_source_id
-                                  AND carrier.last_source_listing_id
-                                      = su.identity_conflict_carried_identity
                                   AND carrier.url <> su.url
                                   AND carrier.url_class = 'product'
                                   AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
-                                  AND (carrier.last_error_kind = 'SourceListingIdConflict'
-                                       OR carrier.last_extracted_source_listing_id
-                                          IS NOT DISTINCT FROM carrier.last_source_listing_id)
+                                  AND ((carrier.last_source_listing_id
+                                            = su.identity_conflict_carried_identity
+                                        AND carrier.last_error_kind = 'SourceListingIdConflict')
+                                       OR ("#,
+            carrier_shows_identity!("su.identity_conflict_carried_identity"),
+            r#"
+                                           AND (carrier.last_source_listing_id
+                                                    = su.identity_conflict_carried_identity
+                                                OR carrier.last_error_kind
+                                                    IS DISTINCT FROM 'SourceListingIdConflict')))
                             ))))"#
+        )
     };
 }
 
@@ -1293,7 +1362,14 @@ const SCRAPER_CANDIDATE_QUERY: &str = concat!(
         u.removed_by_redirect_target,
         u.page_error_streak, u.last_error_kind,
         u.page_directive_refusal_streak, u.page_directive_refused_since,
-        u.identity_conflict_streak
+        u.identity_conflict_streak,
+        EXISTS (
+            SELECT 1
+            FROM listing_source_domain_moves m
+            WHERE m.listing_source_id = s.listing_source_id
+              AND m.state IN ('SUSPECTED', 'CANDIDATE')
+              AND m.from_host = s.crawl_host
+        ) AS domain_move_undecided
     FROM selected_sources s
     CROSS JOIN LATERAL (
         SELECT
@@ -1438,6 +1514,7 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
                 page_error_streak,
                 page_directive_refusals,
                 identity_conflict_streak,
+                domain_move_undecided: row.domain_move_undecided,
             });
         }
 
@@ -2023,6 +2100,34 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
     }
 
     #[allow(clippy::too_many_arguments)]
+    async fn record_domain_move_evidence(
+        &self,
+        listing_source_id: &ListingSourceId,
+        detected: &crate::domain_move::DetectedDomainMove,
+        url: &Url,
+    ) -> Result<bool, sqlx::Error> {
+        let promoted = crate::domain_move::repository::record_evidence(
+            &self.pool,
+            listing_source_id,
+            detected,
+            url,
+        )
+        .await?;
+        if promoted {
+            detected.warn_candidate(listing_source_id);
+        }
+        Ok(promoted)
+    }
+
+    async fn clear_undecided_domain_move(
+        &self,
+        listing_source_id: &ListingSourceId,
+        crawl_host: &str,
+    ) -> Result<bool, sqlx::Error> {
+        crate::domain_move::repository::clear_undecided(&self.pool, listing_source_id, crawl_host)
+            .await
+    }
+
     async fn mark_fetch_failure_and_open_scrape_circuit(
         &self,
         request: ScrapeCircuitOpenRequest,
@@ -2087,6 +2192,25 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
                 listing_source_id = %url_failure.listing_source_id,
                 "Skipped stale scrape circuit opening"
             );
+        } else if let Some(detected) = &request.detected_domain_move {
+            // The circuit opening stands; a candidate that could not be recorded is detected again
+            // by the next redirecting pages.
+            match crate::domain_move::repository::record_candidate(
+                &self.pool,
+                &url_failure.listing_source_id,
+                detected,
+            )
+            .await
+            {
+                Ok(true) => detected.warn_candidate(&url_failure.listing_source_id),
+                Ok(false) => {}
+                Err(error) => tracing::warn!(
+                    event = "crawler.domain_move_candidate_write_failed",
+                    listing_source_id = %url_failure.listing_source_id,
+                    error = %error,
+                    "Failed to record a candidate domain move after opening the scrape circuit"
+                ),
+            }
         }
         Ok(ScrapeCircuitOpenOutcome {
             url_failure: url_failure_outcome,

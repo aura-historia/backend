@@ -166,6 +166,8 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
             AS mass_removal_confirmed_until,
         CASE WHEN s.mass_removal_confirmed_until > NOW() THEN s.mass_removal_confirmed_by END
             AS mass_removal_confirmed_by,
+        dm.to_host AS domain_move_to_host,
+        dm.detected_at AS domain_move_detected_at,
         s.last_crawl_outcome IS NOT DISTINCT FROM $2 AS needs_operator
     FROM listing_sources s
     LEFT JOIN (
@@ -222,6 +224,9 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
                END AS blocked_urls
     ) b
     LEFT JOIN blocking bl ON bl.listing_source_id = s.listing_source_id
+    LEFT JOIN listing_source_domain_moves dm
+        ON dm.listing_source_id = s.listing_source_id
+       AND dm.state = 'CANDIDATE' AND dm.from_host = s.crawl_host
     WHERE $1::uuid IS NULL OR s.listing_source_id = $1
 ";
 
@@ -456,13 +461,14 @@ fn status_name(status: SourceStatus) -> &'static str {
 
 /// The overview rows with whether each needs attention: a crawl-enabled ListingSource whose last
 /// crawl failed or waits for an operator, with blocked URLs, a scrape failure streak, held
-/// removals or URLs in an identity conflict; and whether it is stale ([`SourceStatus::Stale`],
+/// removals, URLs in an identity conflict or a candidate domain move; and whether it is stale ([`SourceStatus::Stale`],
 /// after [`STALE_AFTER_DAYS`](crate::review::model::STALE_AFTER_DAYS)).
 pub(super) const RANKED_SELECT: &str = "SELECT overview.*,
                     crawl_enabled AND (crawl_failed OR needs_operator OR blocked_urls > 0
                                        OR scrape_failure_streak > 0
                                        OR held_removal_urls > 0
-                                       OR identity_conflict_urls > 0) AS needs_attention,
+                                       OR identity_conflict_urls > 0
+                                       OR domain_move_to_host IS NOT NULL) AS needs_attention,
                     crawl_enabled
                         AND COALESCE(idle_since, source_created) < NOW() - INTERVAL '3 days'
                         AS stale
@@ -535,8 +541,8 @@ fn overview_page_sql(sort: SourceSort, direction: SortDirection) -> String {
 /// primary status, so every group is one run of rows: crawl-enabled sources first and labelled ones
 /// last; among the disabled ones, those whose qualification waits for a human, then those that wait
 /// for their qualification, then the others; among the crawl-enabled ones the conditions in the
-/// console's order of severity (crawl waits for an operator, last crawl failed, scrape failure
-/// streak, blocked URLs, identity conflicts, held removals), then those never scraped before the
+/// console's order of severity (crawl waits for an operator, last crawl failed, candidate domain
+/// move, scrape failure streak, blocked URLs, identity conflicts, held removals), then those never scraped before the
 /// healthy ones; within a group the longest scrape failure streaks, the most pending reviews and
 /// the most recently updated first.
 pub(super) fn order_by(sort: SourceSort, direction: SortDirection) -> String {
@@ -548,6 +554,7 @@ pub(super) fn order_by(sort: SourceSort, direction: SortDirection) -> String {
             "(NOT crawl_enabled AND in_crawl_scope AND qualification IS NULL)",
             "needs_operator",
             "crawl_failed",
+            "(domain_move_to_host IS NOT NULL)",
             "(scrape_failure_streak > 0)",
             "(blocked_urls > 0)",
             "(identity_conflict_urls > 0)",
@@ -609,6 +616,8 @@ fn overview_of_row(
             "mass_removal_confirmed_by",
             row.try_get("mass_removal_confirmed_by")?,
         )?,
+        domain_move_to_host: row.try_get("domain_move_to_host")?,
+        domain_move_detected_at: row.try_get("domain_move_detected_at")?,
         url_error_kinds: Vec::new(),
         crawling_since: running_since(running, WorkLockScope::Spider, listing_source_id, now),
         scraping_since: running_since(running, WorkLockScope::Scraper, listing_source_id, now),
