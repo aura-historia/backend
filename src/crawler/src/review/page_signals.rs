@@ -1,14 +1,17 @@
 //! What a review page shows that a candidate schema should capture: a price, as an amount with its
 //! currency or a whole amount with a dash in place of the cents in a price element, or as a price
 //! above zero the offers of the page's own JSON-LD item
-//! state and its content shows, and a block of prose in a description element. They are conservative heuristics over the
+//! state and its content shows, a block of prose in a description element, and an availability: a
+//! status label, a cart or enquiry action, or a text-less sold marker. They are conservative heuristics over the
 //! page's own content, so a shop that shows neither never needs the rule; the approval guard
 //! (`docs/crawler/extraction-and-review.md`) compares them with the rules of the candidate. Across
 //! the review pages they also tell whether the shop shows a product photo at all
 //! ([`mark_own_images`]).
 
+use crate::review::field_candidates::marks_sold_status;
 use crate::review::model::{PageSignals, SchemaPageReference};
 use crate::review::product_markup::json_ld_scripts;
+use crate::scraper::availability_text::resolved_availability;
 use crate::scraper::css_selector::rule::{JsonLdOfferProperty, json_ld_offer_value};
 use crate::scraper::plausibility::{PageTitleSlots, is_price_text};
 use crate::scraper::scraper_service::image_validation::is_small_image;
@@ -57,6 +60,7 @@ pub(crate) fn page_signals(
         url: url.to_owned(),
         shows_price_text: shown.price_text,
         shows_description_block: shown.description_block,
+        shows_availability: shows_availability(html),
         titles: PageTitleSlots::of(html),
         shows_own_image: true,
     }
@@ -148,6 +152,79 @@ impl ShownContent {
         shown.price_text = shown.price_text || offers_a_shown_price(html);
         shown
     }
+}
+
+/// Lists of other products, whose labels say nothing about this one. Unlike the price and
+/// description signals, a page's own cart form counts: its button is the state of a listing for
+/// sale.
+const OTHER_PRODUCTS_WORDS: [&str; 8] = [
+    "related",
+    "similar",
+    "recommend",
+    "upsell",
+    "cross-sell",
+    "carousel",
+    "minicart",
+    "mini-cart",
+];
+
+/// The most characters a status label or action holds, so a sentence that mentions a status does
+/// not count.
+const MAX_AVAILABILITY_LABEL_CHARS: usize = 60;
+
+/// Whether an element of the page's own content shows an availability a `state` rule reads: a
+/// short text the ProductListing normalization resolves as a whole, such as "Sold", "In stock",
+/// "Add to cart" or "Enquire", a submit button's value doing so, or a text-less element whose
+/// class or image file names a sold status. A login or search form's button, a contact link and a
+/// sentence resolve to nothing.
+fn shows_availability(html: &Html) -> bool {
+    html.root_element()
+        .descendants()
+        .filter_map(ElementRef::wrap)
+        .filter(|element| is_listing_content(*element))
+        .any(|element| match short_text(element) {
+            Some(text) if text.is_empty() => {
+                submit_value(element).is_some_and(|value| resolved_availability(value).is_some())
+                    || marks_sold_status(element)
+            }
+            Some(text) => resolved_availability(&text).is_some(),
+            None => false,
+        })
+}
+
+fn is_listing_content(element: ElementRef<'_>) -> bool {
+    std::iter::once(element)
+        .chain(element.ancestors().filter_map(ElementRef::wrap))
+        .all(|candidate| {
+            let value = candidate.value();
+            let names = names_of(value);
+            !CHROME_TAGS.contains(&value.name())
+                && !OTHER_PRODUCTS_WORDS.iter().any(|word| names.contains(word))
+        })
+}
+
+/// The element's text with its whitespace collapsed, `None` once it holds more than a label does.
+fn short_text(element: ElementRef<'_>) -> Option<String> {
+    let mut text = String::new();
+    for part in element.text() {
+        for word in part.split_whitespace() {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(word);
+            if text.chars().count() > MAX_AVAILABILITY_LABEL_CHARS {
+                return None;
+            }
+        }
+    }
+    Some(text)
+}
+
+fn submit_value<'a>(element: ElementRef<'a>) -> Option<&'a str> {
+    let value = element.value();
+    (value.name() == "input" && value.attr("type") == Some("submit"))
+        .then(|| value.attr("value"))
+        .flatten()
 }
 
 /// Whether the offers of the item a JSON-LD script of the page is about state a price above zero,
@@ -528,5 +605,39 @@ mod tests {
             )),
             (false, false)
         );
+    }
+
+    fn shows_availability_in(body: &str) -> bool {
+        let html = Html::parse_document(&format!("<html><body>{body}</body></html>"));
+        page_signals(
+            SchemaPageReference::Input { page_index: 0 },
+            "https://shop.example/item",
+            &html,
+        )
+        .shows_availability
+    }
+
+    /// An enquiry or cart action, a status label, a submit button's value and a text-less sold
+    /// marker each show an availability, the page's own cart form included.
+    #[rstest::rstest]
+    #[case(r#"<div class="enquire"><div class="button"><a href="javascript:void(0)" role="button">Enquire</a></div></div>"#)]
+    #[case(r#"<form class="cart"><button type="submit">Add to cart</button></form>"#)]
+    #[case(r#"<p class="stock">1 in stock</p>"#)]
+    #[case(r#"<input type="submit" value="In den Warenkorb">"#)]
+    #[case(r#"<div class="wert verkauft"></div>"#)]
+    #[case(r#"<img src="/uploads/hehe_vendu_FR.png">"#)]
+    fn should_see_an_availability_the_listing_shows(#[case] body: &str) {
+        assert!(shows_availability_in(body), "{body}");
+    }
+
+    /// Login, search and contact buttons, a sentence that mentions a status, and labels in site
+    /// chrome or on other products show none.
+    #[rstest::rstest]
+    #[case(r#"<input type="submit" name="Submit" value="Anmelden"><button>Search</button><a>Contact us</a>"#)]
+    #[case(r#"<p>This chair was sold to a private collection in Paris in 1923, and returned to the market later.</p>"#)]
+    #[case(r#"<header><a>Sold</a></header><nav><button>Add to cart</button></nav>"#)]
+    #[case(r#"<div class="related-products"><span>Sold</span></div><div class="mini-cart"><button>Buy now</button></div>"#)]
+    fn should_not_see_an_availability_the_listing_does_not_show(#[case] body: &str) {
+        assert!(!shows_availability_in(body), "{body}");
     }
 }

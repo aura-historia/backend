@@ -41,8 +41,8 @@ fn signals_of<'a>(
         .find(|signals| signals.page_reference == *page_reference)
 }
 
-/// The `price` and `description` rules missing for review pages that show a price or a
-/// description block: on a page a candidate schema applies to, none of the schemas that apply has
+/// The `price`, `description` and `state` rules missing for review pages that show a price, a
+/// description block or an availability: on a page a candidate schema applies to, none of the schemas that apply has
 /// the rule. An estimate rule captures the amount a price element shows too, as an auction-style
 /// shop shows its estimate there instead of a price. A page no schema applies to, or a template
 /// captures as removed, is left to the coverage checks, and so is a page the matrix did not
@@ -53,6 +53,7 @@ pub(crate) fn missing_content_rules(
 ) -> Vec<MissingContentRule> {
     let mut price = Vec::new();
     let mut description = Vec::new();
+    let mut state = Vec::new();
     for (page, coverage) in coverages {
         if *coverage != PageCoverage::CoveredBySchema {
             continue;
@@ -84,12 +85,19 @@ pub(crate) fn missing_content_rules(
         if signals.shows_description_block && !any_has_rule(&applying, &["description"]) {
             description.push(guarded());
         }
+        if signals.shows_availability && !any_has_rule(&applying, &["state"]) {
+            state.push(guarded());
+        }
     }
-    [("price", price), ("description", description)]
-        .into_iter()
-        .filter(|(_, pages)| !pages.is_empty())
-        .map(|(field, pages)| MissingContentRule { field, pages })
-        .collect()
+    [
+        ("price", price),
+        ("description", description),
+        ("state", state),
+    ]
+    .into_iter()
+    .filter(|(_, pages)| !pages.is_empty())
+    .map(|(field, pages)| MissingContentRule { field, pages })
+    .collect()
 }
 
 /// The rules that capture an amount a price element shows.

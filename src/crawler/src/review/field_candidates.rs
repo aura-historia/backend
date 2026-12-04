@@ -233,6 +233,12 @@ fn json_ld_values(html: &Html) -> Vec<(String, String)> {
     values
 }
 
+/// Whether a text-less element marks a sold or unavailable status by a class or its image file,
+/// as [`status_marker`] lists it.
+pub(crate) fn marks_sold_status(element: ElementRef<'_>) -> bool {
+    status_marker(element).is_some()
+}
+
 /// A text-less element that marks a sold or unavailable status by a class, such as
 /// `div.wert.verkauft` whose word CSS draws, or by its image file, such as `hehe_vendu_FR.png`:
 /// its selector and the status word with the availability it resolves to.

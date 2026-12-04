@@ -1602,6 +1602,34 @@ mod tests {
         );
     }
 
+    /// A page that shows an availability, such as an enquiry button, needs a `state` rule: a
+    /// candidate that leaves it out leaves every listing without one.
+    #[test]
+    fn should_name_the_pages_that_show_an_availability_no_state_rule_captures() {
+        let pages = with_price_and_description([
+            product_page("chair", "h1", "Chair"),
+            product_page("table", "h1", "Table"),
+        ])
+        .map(|(page, html)| (page, html.replace("Available", "Enquire")));
+        let mut stateless = schema("h1");
+        stateless.state = None;
+        stateless.price = Some(rule(".price", ExtractionKind::Text));
+        stateless.description = Some(rule(".description", ExtractionKind::Text));
+        let matrix = live_matrix(&[stateless], &[], &pages, Duration::ZERO);
+
+        let refused = checks_recorded(Some(&matrix), &review_pages(&pages), 3, CONFIGURATION, true);
+
+        assert_eq!(
+            refused,
+            vec![FailedApprovalCheck::ContentRuleMissing {
+                rules: vec![MissingContentRule {
+                    field: "state",
+                    pages: pages.iter().map(|(page, _)| guarded(page)).collect(),
+                }],
+            }]
+        );
+    }
+
     #[test]
     fn should_pass_rules_for_what_the_pages_show_and_pages_that_show_nothing_to_capture() {
         let shown = with_price_and_description([
