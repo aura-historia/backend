@@ -3,14 +3,14 @@ use crawler::domain_move::DetectedDomainMove;
 use crawler::domain_move::repository::record_candidate;
 use crawler::network::policy::DomainFailureKind;
 use crawler::scraper::candidate_service::{
-    FetchFailureRequest, HeldPageDirectiveWithdrawal, IdentityConflictRequest,
-    PageDirectiveRefusalRun, RedirectDestination, RedirectUrlMove, RemovalCompletion,
-    SchemaReviewWait, SchemaReviewWaitRequest, ScrapeCircuitOpenRequest, ScrapeCompletion,
-    ScrapeHealthSnapshot, ScraperCandidateService, ScraperCandidateServiceImpl, UnsettledRedirect,
-    UnsettledRedirectRequest,
+    DeclaredCarrier, DeclaringPage, FetchFailureRequest, HeldPageDirectiveWithdrawal,
+    IdentityConflictRequest, PageDirectiveRefusalRun, RedirectDestination, RedirectUrlMove,
+    RemovalCompletion, SchemaReviewWait, SchemaReviewWaitRequest, ScrapeCircuitOpenRequest,
+    ScrapeCompletion, ScrapeHealthSnapshot, ScraperCandidateService, ScraperCandidateServiceImpl,
+    UnsettledRedirect, UnsettledRedirectRequest,
 };
 use crawler::scraper::duplicate_retirement::{DuplicateEvidence, DuplicateRetirement};
-use crawler::scraper::same_product::SameProductEvidence;
+use crawler::scraper::same_product::{PageDeclaration, SameProductEvidence};
 use crawler::spider::candidate_service::{
     AWAITING_URL_PATTERN_REVIEW_CRAWL_OUTCOME, CrawlRateLimitWrite, NEEDS_OPERATOR_CRAWL_OUTCOME,
     RATE_LIMITED_CRAWL_OUTCOME, SpiderCandidateService, SpiderCandidateServiceImpl,
@@ -1953,6 +1953,7 @@ async fn scraper_should_count_the_urls_at_a_redirect_target_through_their_remova
             expected_last_captured_raw_input_sha256: None,
             removed_by_templates: Vec::new(),
             removed_by_redirect_target: Some(error_page.clone()),
+            retired_as_duplicate: None,
         })
         .await
         .unwrap();
@@ -2169,6 +2170,7 @@ async fn scraper_mark_removed_should_reactivate_sold_url_after_durable_capture()
                 expected_last_captured_raw_input_sha256: None,
                 removed_by_templates: Vec::new(),
                 removed_by_redirect_target: None,
+                retired_as_duplicate: None,
             })
             .await
             .unwrap(),
@@ -2237,6 +2239,7 @@ async fn scraper_mark_removed_should_forget_the_page_hash_of_the_last_product_sc
                 expected_last_captured_raw_input_sha256: Some(product_capture.to_vec()),
                 removed_by_templates: Vec::new(),
                 removed_by_redirect_target: None,
+                retired_as_duplicate: None,
             })
             .await
             .unwrap(),
@@ -2288,6 +2291,7 @@ async fn scraper_mark_removed_should_record_the_templates_until_a_product_captur
             expected_last_captured_raw_input_sha256: None,
             removed_by_templates: vec![template.clone()],
             removed_by_redirect_target: None,
+            retired_as_duplicate: None,
         })
         .await
         .unwrap();
@@ -6009,6 +6013,8 @@ async fn crawler_database_should_record_every_duplicate_evidence() {
         DuplicateEvidence::SameProduct(SameProductEvidence::IdentityToken),
         DuplicateEvidence::SameProduct(SameProductEvidence::LanguageDirectory),
         DuplicateEvidence::SameProduct(SameProductEvidence::Title),
+        DuplicateEvidence::DeclaredCopy(PageDeclaration::CanonicalLink),
+        DuplicateEvidence::DeclaredCopy(PageDeclaration::LanguageAlternate),
     ];
 
     for (index, evidence) in evidences.into_iter().enumerate() {
@@ -6576,4 +6582,238 @@ async fn scraper_should_record_a_page_identity_change_and_count_it_in_the_source
         .unwrap();
 
     assert_eq!(overview.page_identity_changed_urls, 1);
+}
+
+// ---------------------------------------------------------------------------
+// declared_carrier
+// ---------------------------------------------------------------------------
+
+/// Stores `url` as a product URL whose listing was captured under `captured`, created
+/// `age_days` ago.
+async fn insert_captured_translation(
+    pool: &sqlx::PgPool,
+    listing_source_id: ListingSourceId,
+    url: &url::Url,
+    captured: &str,
+    age_days: i32,
+) {
+    insert_identity_url(
+        pool,
+        listing_source_id,
+        url,
+        (captured, Some(captured)),
+        CrawlerDisposition::Active,
+        age_days,
+    )
+    .await;
+    sqlx::query(
+        "UPDATE listing_source_urls SET last_captured_raw_input_sha256 = $2 WHERE url = $1",
+    )
+    .bind(url.as_str())
+    .bind(vec![5_u8; 32])
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// The language versions of Librairie Camille Sourget's Christmas catalogue, each a WordPress
+/// post with its own identity (#3261).
+fn catalogue_versions(host: &str) -> [url::Url; 3] {
+    [
+        "/ouvrages/catalogue-de-noel/",
+        "/de/ouvrages/weihnachtskatalog/",
+        "/en/ouvrages/christmas-catalogue/",
+    ]
+    .map(|path| url::Url::parse(&format!("https://{host}{path}")).unwrap())
+}
+
+/// A first scrape's declared carrier is the earliest captured product URL among the pages its
+/// head names, in either trailing-slash spelling, whatever identity it carries; the page itself,
+/// a page never captured, one whose capture was forgotten for a removal, one in an identity
+/// conflict and a retired one carry nothing.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_find_the_captured_page_a_first_scrape_declares() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "declared.example.com").await;
+    let [french, german, english] = catalogue_versions("declared.example.com");
+    insert_product_url(&pool, listing_source_id, english.as_str()).await;
+    insert_captured_translation(&pool, listing_source_id, &german, "33817", 2).await;
+    insert_captured_translation(&pool, listing_source_id, &french, "33816", 1).await;
+    let declared = [
+        french.clone(),
+        url::Url::parse(german.as_str().trim_end_matches('/')).unwrap(),
+        english.clone(),
+    ];
+    let declared_carrier = |page: &url::Url| {
+        let (service, page, declared) = (&service, page.clone(), declared.clone());
+        async move {
+            service
+                .declared_carrier(
+                    &listing_source_id,
+                    DeclaringPage::FirstScrape { url: &page },
+                    &declared,
+                )
+                .await
+                .unwrap()
+        }
+    };
+
+    assert_eq!(
+        declared_carrier(&english).await,
+        Some(DeclaredCarrier {
+            url: german.clone(),
+            source_listing_id: "33817".to_owned(),
+        })
+    );
+    assert_eq!(
+        declared_carrier(&german).await.map(|carrier| carrier.url),
+        Some(french.clone()),
+        "a page never carries for itself"
+    );
+
+    for (update, what) in [
+        (
+            "UPDATE listing_source_urls SET last_captured_title = NULL, \
+             last_captured_raw_input_sha256 = NULL WHERE url = $1",
+            "a capture forgotten for a removal",
+        ),
+        (
+            "UPDATE listing_source_urls SET last_error_kind = 'SourceListingIdConflict' \
+             WHERE url = $1",
+            "an identity conflict",
+        ),
+        (
+            "UPDATE listing_source_urls SET crawler_disposition = 'DUPLICATE', \
+             duplicate_of_url = url, duplicate_evidence = 'SPELLING', \
+             duplicate_retired_at = NOW() WHERE url = $1",
+            "a retired URL",
+        ),
+    ] {
+        sqlx::query("UPDATE listing_source_urls SET last_error_kind = NULL, crawler_disposition = 'ACTIVE', duplicate_of_url = NULL, duplicate_evidence = NULL, duplicate_retired_at = NULL, last_captured_title = 'Tea bowl', last_captured_raw_input_sha256 = $2 WHERE url = $1")
+            .bind(german.as_str())
+            .bind(vec![5_u8; 32])
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(update)
+            .bind(german.as_str())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            declared_carrier(&english).await.map(|carrier| carrier.url),
+            Some(french.clone()),
+            "{what} carries nothing"
+        );
+    }
+}
+
+/// A captured page's declared carrier is stored before it and carries another identity, so of
+/// two captured translations that name each other only the later one finds a carrier.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_find_only_an_earlier_page_of_another_identity_a_captured_page_declares() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "captured-declared.example.com").await;
+    let [french, german, english] = catalogue_versions("captured-declared.example.com");
+    insert_captured_translation(&pool, listing_source_id, &german, "33817", 3).await;
+    insert_captured_translation(&pool, listing_source_id, &english, "33818", 2).await;
+    insert_captured_translation(&pool, listing_source_id, &french, "33817", 4).await;
+    let declared = [french.clone(), german.clone(), english.clone()];
+    let declared_carrier = |page: &url::Url, captured_identity: &'static str| {
+        let (service, page, declared) = (&service, page.clone(), declared.clone());
+        async move {
+            service
+                .declared_carrier(
+                    &listing_source_id,
+                    DeclaringPage::Captured {
+                        url: &page,
+                        captured_identity,
+                    },
+                    &declared,
+                )
+                .await
+                .unwrap()
+                .map(|carrier| carrier.url)
+        }
+    };
+
+    assert_eq!(
+        declared_carrier(&english, "33818").await,
+        Some(french.clone())
+    );
+    assert_eq!(
+        declared_carrier(&german, "33817").await,
+        None,
+        "the earlier page carries the German page's own identity"
+    );
+    assert_eq!(declared_carrier(&french, "33817").await, None);
+}
+
+/// A removal that completes a declared copy's retirement leaves the URL retired with its record,
+/// in the write that records the removal.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_mark_removed_should_retire_a_declared_copy_with_its_removal() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "withdrawn-copy.example.com").await;
+    let [_, german, english] = catalogue_versions("withdrawn-copy.example.com");
+    insert_captured_translation(&pool, listing_source_id, &english, "33818", 1).await;
+    sqlx::query(
+        "UPDATE listing_source_urls SET last_captured_raw_input_sha256 = NULL WHERE url = $1",
+    )
+    .bind(english.as_str())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        service
+            .mark_removed(&RemovalCompletion {
+                listing_source_id,
+                url: english.clone(),
+                raw_input_sha256: vec![9; 32],
+                expected_last_captured_raw_input_sha256: None,
+                removed_by_templates: Vec::new(),
+                removed_by_redirect_target: None,
+                retired_as_duplicate: Some(DuplicateRetirement {
+                    duplicate_of: german.clone(),
+                    evidence: DuplicateEvidence::DeclaredCopy(PageDeclaration::LanguageAlternate),
+                }),
+            })
+            .await
+            .unwrap(),
+        CrawlerUrlWriteOutcome::Applied
+    );
+
+    let row: (
+        String,
+        Option<String>,
+        Option<String>,
+        bool,
+        Option<Vec<u8>>,
+    ) = sqlx::query_as(
+        "SELECT crawler_disposition, duplicate_of_url, duplicate_evidence, \
+                duplicate_retired_at IS NOT NULL, last_captured_raw_input_sha256 \
+         FROM listing_source_urls WHERE url = $1",
+    )
+    .bind(english.as_str())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        (
+            "DUPLICATE".to_owned(),
+            Some(german.to_string()),
+            Some("LANGUAGE_ALTERNATE_OTHER_IDENTITY".to_owned()),
+            true,
+            Some(vec![9; 32]),
+        )
+    );
 }

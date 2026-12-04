@@ -333,6 +333,108 @@ where
     .transpose()
 }
 
+/// A product URL of a ListingSource that a scraped page's head names as itself, by its canonical
+/// link or a language alternate, and that carries a captured listing of its own: a product URL,
+/// not retired and not in an identity conflict, whose last capture recorded a product (an
+/// identity, a raw input and a title; a captured removal clears the title)
+/// (`docs/crawler/scheduling-and-retries.md#declared-copies`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredCarrier {
+    pub url: Url,
+    /// The identity the carrier's listing was captured under.
+    pub source_listing_id: String,
+}
+
+/// The page whose head declares the pages a [`DeclaredCarrier`] is looked up among.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeclaringPage<'a> {
+    /// A page whose listing was never captured: any declared carrier counts.
+    FirstScrape { url: &'a Url },
+    /// A page whose listing was captured under `captured_identity`: only a carrier of another
+    /// identity counts, and only one stored before the page (earlier `created`, then the lower
+    /// URL), so of two captured pages that name each other only the later one gives way.
+    Captured {
+        url: &'a Url,
+        captured_identity: &'a str,
+    },
+}
+
+impl DeclaringPage<'_> {
+    fn url(&self) -> &Url {
+        match self {
+            Self::FirstScrape { url } | Self::Captured { url, .. } => url,
+        }
+    }
+
+    fn captured_identity(&self) -> Option<&str> {
+        match self {
+            Self::FirstScrape { .. } => None,
+            Self::Captured {
+                captured_identity, ..
+            } => Some(captured_identity),
+        }
+    }
+}
+
+/// The earliest stored [`DeclaredCarrier`] of `page` among the product URLs of
+/// `listing_source_id` stored under one of `declared` (each in every
+/// [page spelling](CrawledUrl::page_spellings)), never the page itself in any spelling.
+pub async fn declared_carrier<'e, E>(
+    executor: E,
+    listing_source_id: &ListingSourceId,
+    page: DeclaringPage<'_>,
+    declared: &[Url],
+) -> Result<Option<DeclaredCarrier>, sqlx::Error>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    let spellings = |url: &Url| {
+        CrawledUrl::new(url.clone())
+            .page_spellings()
+            .into_iter()
+            .map(String::from)
+    };
+    let declared: Vec<String> = declared.iter().flat_map(spellings).collect();
+    let page_spellings: Vec<String> = spellings(page.url()).collect();
+    let row: Option<(String, String)> = sqlx::query_as(
+        "SELECT carrier.url, carrier.last_source_listing_id
+         FROM listing_source_urls carrier
+         WHERE carrier.listing_source_id = $1
+           AND carrier.url = ANY($2)
+           AND carrier.url <> ALL($3)
+           AND carrier.url_class = 'product'
+           AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
+           AND carrier.last_error_kind IS DISTINCT FROM 'SourceListingIdConflict'
+           AND carrier.last_source_listing_id IS NOT NULL
+           AND carrier.last_captured_raw_input_sha256 IS NOT NULL
+           AND carrier.last_captured_title IS NOT NULL
+           AND ($4::text IS NULL OR (
+               carrier.last_source_listing_id <> $4
+               AND (carrier.created, carrier.url) < (
+                   SELECT page.created, page.url
+                   FROM listing_source_urls page
+                   WHERE page.listing_source_id = $1 AND page.url = $5)))
+         ORDER BY carrier.created, carrier.url
+         LIMIT 1",
+    )
+    .bind(uuid::Uuid::from(*listing_source_id))
+    .bind(&declared)
+    .bind(&page_spellings)
+    .bind(page.captured_identity())
+    .bind(page.url().as_str())
+    .fetch_optional(executor)
+    .await?;
+    row.map(|(url, source_listing_id)| {
+        Url::parse(&url)
+            .map(|url| DeclaredCarrier {
+                url,
+                source_listing_id,
+            })
+            .map_err(|error| sqlx::Error::Decode(Box::new(error)))
+    })
+    .transpose()
+}
+
 /// Durable completion state for one ordinary crawler scrape.
 #[derive(Debug, Clone)]
 pub struct ScrapeCompletion {
@@ -369,6 +471,10 @@ pub struct RemovalCompletion {
     pub removed_by_templates: Vec<RemovedPageSchema>,
     /// The shared redirect target whose sharing showed the removal, if it did.
     pub removed_by_redirect_target: Option<Url>,
+    /// The retirement the removal completes: a [declared copy](DeclaredCarrier) of another
+    /// URL's captured listing is withdrawn and retired as that URL's duplicate in one write, so
+    /// it never keeps the removal live without the retirement, or the reverse.
+    pub retired_as_duplicate: Option<DuplicateRetirement>,
 }
 
 /// A schema-seed URL together with the raw-input fence observed when it was
@@ -524,6 +630,14 @@ pub trait ScraperCandidateService: Send + Sync {
         source_listing_id: &str,
         excluding_url: &Url,
     ) -> Result<Option<IdentityCarrier>, sqlx::Error>;
+    /// The [declared carrier](DeclaredCarrier) of `page` among the ListingSource's product URLs
+    /// stored under one of `declared`, the pages its head names.
+    async fn declared_carrier<'a>(
+        &self,
+        listing_source_id: &ListingSourceId,
+        page: DeclaringPage<'a>,
+        declared: &[Url],
+    ) -> Result<Option<DeclaredCarrier>, sqlx::Error>;
     /// What the crawler stores at the page a scrape of a URL of `listing_source_id` was
     /// redirected to, read before any raw observation is queued.
     async fn redirect_destination(
@@ -559,7 +673,8 @@ pub trait ScraperCandidateService: Send + Sync {
     /// holds one of them unchanged, retired or narrowed since the page was matched, the URL is
     /// left due at once, as the change's re-arm leaves the removals it finds. A removal a shared
     /// redirect target showed records that target (`removed_by_redirect_target`), so the evidence
-    /// outlives the write.
+    /// outlives the write. A removal that completes a retirement (`retired_as_duplicate`) leaves
+    /// the URL `DUPLICATE` with its retirement record instead of eligible for rechecks.
     async fn mark_removed(
         &self,
         completion: &RemovalCompletion,
@@ -1684,6 +1799,15 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
         .await
     }
 
+    async fn declared_carrier<'a>(
+        &self,
+        listing_source_id: &ListingSourceId,
+        page: DeclaringPage<'a>,
+        declared: &[Url],
+    ) -> Result<Option<DeclaredCarrier>, sqlx::Error> {
+        declared_carrier(&self.pool, listing_source_id, page, declared).await
+    }
+
     async fn redirect_destination(
         &self,
         listing_source_id: &ListingSourceId,
@@ -1851,6 +1975,7 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
             expected_last_captured_raw_input_sha256,
             removed_by_templates,
             removed_by_redirect_target,
+            retired_as_duplicate,
         } = completion;
         let listing_source_id_uuid: uuid::Uuid = (*listing_source_id).into();
         let mut transaction = self.pool.begin().await?;
@@ -1881,7 +2006,10 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
                  last_extracted_source_listing_id = NULL,
                  removed_by_templates = $5,
                  removed_by_redirect_target = $7,
-                 crawler_disposition = 'ACTIVE',
+                 crawler_disposition = CASE WHEN $8::text IS NULL THEN 'ACTIVE' ELSE $10 END,
+                 duplicate_of_url = $8,
+                 duplicate_evidence = $9,
+                 duplicate_retired_at = CASE WHEN $8::text IS NULL THEN NULL ELSE NOW() END,
                  failure_count = 0,
                  page_error_streak = 0,
                  page_directive_refusal_streak = 0,
@@ -1904,6 +2032,17 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
         .bind(removed_by_templates)
         .bind(templates_still_stored)
         .bind(removed_by_redirect_target.as_ref().map(Url::as_str))
+        .bind(
+            retired_as_duplicate
+                .as_ref()
+                .map(|retirement| retirement.duplicate_of.as_str()),
+        )
+        .bind(
+            retired_as_duplicate
+                .as_ref()
+                .map(|retirement| retirement.evidence.as_str()),
+        )
+        .bind(CrawlerDisposition::Duplicate.as_str())
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;

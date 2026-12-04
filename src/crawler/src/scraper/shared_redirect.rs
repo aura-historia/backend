@@ -63,6 +63,7 @@ pub fn shared_redirect_removal(
             None,
         ),
         removed_by_templates: Vec::new(),
+        retired_as_duplicate: None,
     })
 }
 

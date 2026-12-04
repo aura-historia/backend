@@ -1,6 +1,7 @@
 //! The identities a scraper batch's first scrapes claimed before their captures are durable
 //! (`docs/crawler/networking.md#duplicate-source-listing-ids`).
 
+use crate::scraper::same_product::{PageDeclaration, PageDeclarations};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -9,6 +10,20 @@ use std::sync::{Arc, Mutex, PoisonError};
 pub(super) struct Claimant {
     pub(super) url: url::Url,
     pub(super) title: Option<String>,
+}
+
+/// Why a first scrape may not claim its identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ClaimRefusal {
+    /// Another URL claimed the identity first.
+    Claimed(Claimant),
+    /// The page's head names, by `declaration`, a URL that claimed another identity first: the
+    /// page is a declared copy of that URL's product
+    /// (`docs/crawler/scheduling-and-retries.md#declared-copies`).
+    DeclaredCopy {
+        claimant_url: url::Url,
+        declaration: PageDeclaration,
+    },
 }
 
 /// The identities a batch's first scrapes claimed, each with the URL that claimed it. A captured
@@ -23,29 +38,37 @@ pub(super) struct Claimant {
 pub(super) struct ClaimedIdentities(Mutex<HashMap<String, Claimant>>);
 
 impl ClaimedIdentities {
-    /// Claims `source_listing_id` for `url`, or answers the URL that claimed it first. The URL
+    /// Claims `source_listing_id` for `url`, whose page's head declares `declarations`, or
+    /// refuses: another URL claimed the identity first, or the head names a URL that claimed
+    /// another identity first. One lock covers the check and the claim, so of two language
+    /// versions with their own identities scraped side by side only the first captures. The URL
     /// that holds the claim may claim it again.
     pub(super) fn claim(
         self: &Arc<Self>,
         source_listing_id: &str,
         url: &url::Url,
         title: Option<&str>,
-    ) -> Result<IdentityClaim, Claimant> {
+        declarations: &PageDeclarations,
+    ) -> Result<IdentityClaim, ClaimRefusal> {
         let mut claimed = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         match claimed.get(source_listing_id) {
-            Some(claimant) if claimant.url != *url => Err(claimant.clone()),
-            Some(_) => Ok(self.claim_of(source_listing_id, url)),
-            None => {
-                claimed.insert(
-                    source_listing_id.to_owned(),
-                    Claimant {
-                        url: url.clone(),
-                        title: title.map(str::to_owned),
-                    },
-                );
-                Ok(self.claim_of(source_listing_id, url))
+            Some(claimant) if claimant.url != *url => {
+                return Err(ClaimRefusal::Claimed(claimant.clone()));
             }
+            Some(_) => return Ok(self.claim_of(source_listing_id, url)),
+            None => {}
         }
+        if let Some(refusal) = declared_claimant(&claimed, url, declarations) {
+            return Err(refusal);
+        }
+        claimed.insert(
+            source_listing_id.to_owned(),
+            Claimant {
+                url: url.clone(),
+                title: title.map(str::to_owned),
+            },
+        );
+        Ok(self.claim_of(source_listing_id, url))
     }
 
     /// Releases `url`'s claim of `source_listing_id`; a claim another URL holds stays.
@@ -78,6 +101,30 @@ impl ClaimedIdentities {
             kept: false,
         }
     }
+}
+
+/// The claimant other than `url` that `declarations` name, the lowest URL when several do.
+fn declared_claimant(
+    claimed: &HashMap<String, Claimant>,
+    url: &url::Url,
+    declarations: &PageDeclarations,
+) -> Option<ClaimRefusal> {
+    if declarations.is_empty() {
+        return None;
+    }
+    claimed
+        .values()
+        .filter(|claimant| claimant.url != *url)
+        .filter_map(|claimant| {
+            declarations
+                .declaration_of(&claimant.url)
+                .map(|declaration| (&claimant.url, declaration))
+        })
+        .min_by(|(left, _), (right, _)| left.as_str().cmp(right.as_str()))
+        .map(|(claimant_url, declaration)| ClaimRefusal::DeclaredCopy {
+            claimant_url: claimant_url.clone(),
+            declaration,
+        })
 }
 
 /// A claim a first scrape holds until its outcome is known: [`IdentityClaim::keep`] once its
@@ -122,17 +169,42 @@ mod tests {
         let first = url("/product/223/table/");
         let second = url("/product/223/table-1/");
 
-        let claim = claims.claim(IDENTITY, &first, Some("Table")).unwrap();
-        let again = claims.claim(IDENTITY, &first, Some("Table")).unwrap();
+        let claim = claims
+            .claim(
+                IDENTITY,
+                &first,
+                Some("Table"),
+                &PageDeclarations::default(),
+            )
+            .unwrap();
+        let again = claims
+            .claim(
+                IDENTITY,
+                &first,
+                Some("Table"),
+                &PageDeclarations::default(),
+            )
+            .unwrap();
 
         assert_eq!(
-            claims.claim(IDENTITY, &second, None).err(),
-            Some(Claimant {
+            claims
+                .claim(IDENTITY, &second, None, &PageDeclarations::default())
+                .err(),
+            Some(ClaimRefusal::Claimed(Claimant {
                 url: first,
                 title: Some("Table".to_owned())
-            })
+            }))
         );
-        assert!(claims.claim("another identity", &second, None).is_ok());
+        assert!(
+            claims
+                .claim(
+                    "another identity",
+                    &second,
+                    None,
+                    &PageDeclarations::default()
+                )
+                .is_ok()
+        );
         claim.keep();
         again.keep();
     }
@@ -146,7 +218,14 @@ mod tests {
         let captured = url("/product/9/dresser/");
 
         assert_eq!(claims.claimant(IDENTITY, &captured), None);
-        let claim = claims.claim(IDENTITY, &first, Some("Table")).unwrap();
+        let claim = claims
+            .claim(
+                IDENTITY,
+                &first,
+                Some("Table"),
+                &PageDeclarations::default(),
+            )
+            .unwrap();
 
         assert_eq!(
             claims.claimant(IDENTITY, &captured),
@@ -167,9 +246,17 @@ mod tests {
         let first = url("/product/223/table/");
         let second = url("/product/223/table-1/");
 
-        drop(claims.claim(IDENTITY, &first, None).unwrap());
+        drop(
+            claims
+                .claim(IDENTITY, &first, None, &PageDeclarations::default())
+                .unwrap(),
+        );
 
-        assert!(claims.claim(IDENTITY, &second, None).is_ok());
+        assert!(
+            claims
+                .claim(IDENTITY, &second, None, &PageDeclarations::default())
+                .is_ok()
+        );
     }
 
     #[test]
@@ -178,14 +265,19 @@ mod tests {
         let first = url("/product/223/table/");
         let second = url("/product/223/table-1/");
 
-        claims.claim(IDENTITY, &first, None).unwrap().keep();
+        claims
+            .claim(IDENTITY, &first, None, &PageDeclarations::default())
+            .unwrap()
+            .keep();
 
         assert_eq!(
             claims
-                .claim(IDENTITY, &second, None)
-                .err()
-                .map(|claimant| claimant.url),
-            Some(first)
+                .claim(IDENTITY, &second, None, &PageDeclarations::default())
+                .err(),
+            Some(ClaimRefusal::Claimed(Claimant {
+                url: first,
+                title: None
+            }))
         );
     }
 
@@ -194,10 +286,17 @@ mod tests {
         let claims = Arc::new(ClaimedIdentities::default());
         let first = url("/product/223/table/");
         let second = url("/product/223/table-1/");
-        claims.claim(IDENTITY, &first, None).unwrap().keep();
+        claims
+            .claim(IDENTITY, &first, None, &PageDeclarations::default())
+            .unwrap()
+            .keep();
 
         claims.release(IDENTITY, &second);
 
-        assert!(claims.claim(IDENTITY, &second, None).is_err());
+        assert!(
+            claims
+                .claim(IDENTITY, &second, None, &PageDeclarations::default())
+                .is_err()
+        );
     }
 }

@@ -66,6 +66,20 @@ impl PageDeclarations {
         }
     }
 
+    /// Whether the head declares no other page: no canonical link and no language alternate.
+    pub fn is_empty(&self) -> bool {
+        self.canonical_link.is_none() && self.language_alternates.is_empty()
+    }
+
+    /// The pages the head declares: its canonical link, then its language alternates.
+    pub fn declared_pages(&self) -> Vec<Url> {
+        self.canonical_link
+            .iter()
+            .chain(&self.language_alternates)
+            .cloned()
+            .collect()
+    }
+
     /// How these declarations name `page`: by the canonical link, or else by a language
     /// alternate, that is its [page spelling](page_spelling).
     pub fn declaration_of(&self, page: &Url) -> Option<PageDeclaration> {
@@ -96,6 +110,15 @@ pub enum PageDeclaration {
 }
 
 impl PageDeclaration {
+    /// How the declaration reads in a message: the declaring page's `canonical link` or one of
+    /// its `language alternates`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::CanonicalLink => "its canonical link",
+            Self::LanguageAlternate => "a language alternate",
+        }
+    }
+
     /// The same-product signal the declaration is.
     pub fn evidence(self) -> SameProductEvidence {
         match self {

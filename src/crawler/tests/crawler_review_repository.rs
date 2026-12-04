@@ -935,6 +935,7 @@ async fn should_rearm_pages_of_retired_templates_when_approved() {
                 expected_last_captured_raw_input_sha256: None,
                 removed_by_templates: templates.to_vec(),
                 removed_by_redirect_target: None,
+                retired_as_duplicate: None,
             })
             .await
             .unwrap();
@@ -957,6 +958,7 @@ async fn should_rearm_pages_of_retired_templates_when_approved() {
             expected_last_captured_raw_input_sha256: None,
             removed_by_templates: vec![notice_schema("no longer available")],
             removed_by_redirect_target: None,
+            retired_as_duplicate: None,
         })
         .await
         .unwrap();
@@ -1079,6 +1081,7 @@ async fn should_leave_a_removal_by_a_template_narrowed_meanwhile_due_at_once() {
                     expected_last_captured_raw_input_sha256: None,
                     removed_by_templates: vec![narrowed.clone()],
                     removed_by_redirect_target: None,
+                    retired_as_duplicate: None,
                 })
                 .await
         }
@@ -1115,6 +1118,7 @@ async fn should_leave_a_removal_by_a_template_narrowed_meanwhile_due_at_once() {
                 expected_last_captured_raw_input_sha256: None,
                 removed_by_templates: vec![kept.clone()],
                 removed_by_redirect_target: None,
+                retired_as_duplicate: None,
             })
             .await
             .unwrap(),
@@ -1160,6 +1164,7 @@ async fn should_rearm_pages_of_the_templates_a_restore_retires() {
             expected_last_captured_raw_input_sha256: None,
             removed_by_templates: vec![added.clone()],
             removed_by_redirect_target: None,
+            retired_as_duplicate: None,
         })
         .await
         .unwrap();

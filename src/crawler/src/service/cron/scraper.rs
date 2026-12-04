@@ -53,6 +53,7 @@ use tokio::task::JoinSet;
 use tracing::{Instrument, debug, error, info, warn};
 
 mod carried_identity;
+mod declared_copy;
 mod identity_claims;
 mod page_directive_withdrawal;
 mod page_identity_change;
@@ -813,6 +814,7 @@ async fn refresh_repeated_removal(
             expected_last_captured_raw_input_sha256: Some(raw_input_sha256.to_vec()),
             removed_by_templates: removal.removed_by_templates.clone(),
             removed_by_redirect_target: removal.removed_by_redirect_target().cloned(),
+            retired_as_duplicate: removal.retired_as_duplicate.clone(),
         })
         .await
     {
@@ -879,6 +881,7 @@ fn removal_capture_request(
             expected_last_captured_raw_input_sha256: None,
             removed_by_templates: removal.removed_by_templates,
             removed_by_redirect_target,
+            retired_as_duplicate: removal.retired_as_duplicate,
         }),
         on_failure: RawCaptureFailureAction::MarkScraperFailure {
             listing_source_id: candidate.listing_source_id,
@@ -3810,6 +3813,7 @@ mod tests {
             details: "HTTP status 404".to_owned(),
             evidence: RemovalEvidence::gone_status(404),
             removed_by_templates: Vec::new(),
+            retired_as_duplicate: None,
         }
     }
 

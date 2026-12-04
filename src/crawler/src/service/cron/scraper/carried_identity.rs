@@ -4,7 +4,10 @@
 //! parks it in an identity conflict, so it neither captures another product's content under its
 //! own listing nor retires a different product that shares a reused identity.
 
-use super::identity_claims::IdentityClaim;
+use super::declared_copy::{
+    retire_declared_copy, retire_declared_first_scrape, withdraw_declared_copy,
+};
+use super::identity_claims::{ClaimRefusal, IdentityClaim};
 use super::{
     ScrapeBatchContext, ScrapeCandidateOutcome, errored_outcome, persist_identity_conflict,
     retire_duplicate_of_known_identity,
@@ -31,14 +34,18 @@ pub(super) enum CarriedIdentity {
 /// Decides whether the scrape of `candidate` captures, and settles it otherwise:
 /// - a first scrape (no captured identity) whose identity another URL carries, or claimed
 ///   earlier in the batch, is retired as that URL's duplicate with evidence of one product and
-///   parked in a conflict without; otherwise it captures and claims the identity;
+///   parked in a conflict without; one whose head names a URL that carries, or claimed, a
+///   listing of another identity is retired as that URL's [declared copy](super::declared_copy);
+///   otherwise it captures and claims the identity;
 /// - an unredirected scrape of a captured URL captures under its captured identity, unless its
 ///   page shows another identity that another URL carries: then it is retired with evidence of
 ///   one product and parked in a conflict without; one that another URL only claimed earlier in
-///   the batch parks it in a conflict, since that claimant's capture may still fail;
+///   the batch parks it in a conflict, since that claimant's capture may still fail; one whose
+///   head names a URL stored before it that carries a listing of another identity is withdrawn
+///   and retired as its declared copy;
 /// - a redirected scrape keeps its own identity, which the redirect's conflict check judged.
 ///
-/// It looks the carrier up at most once.
+/// It looks the carrier of the page identity up at most once.
 pub(super) async fn settle_carried_identity(
     candidate: &ScraperCandidate,
     ctx: &ScrapeBatchContext,
@@ -71,13 +78,25 @@ async fn settle_first_scrape(
     {
         Ok(Some(carrier)) => carrier,
         Ok(None) => {
+            if let Some(outcome) =
+                retire_declared_first_scrape(candidate, ctx, &scraped.page_declarations).await
+            {
+                return CarriedIdentity::Settled(Box::new(outcome));
+            }
             return match ctx.claimed_identities.claim(
                 identity,
                 &candidate.url,
                 scraped.title.as_deref(),
+                &scraped.page_declarations,
             ) {
                 Ok(claim) => CarriedIdentity::Capture(Some(claim)),
-                Err(claimant) => CarriedIdentity::Settled(Box::new(
+                Err(ClaimRefusal::DeclaredCopy {
+                    claimant_url,
+                    declaration,
+                }) => CarriedIdentity::Settled(Box::new(
+                    retire_declared_copy(candidate, ctx, &claimant_url, None, declaration).await,
+                )),
+                Err(ClaimRefusal::Claimed(claimant)) => CarriedIdentity::Settled(Box::new(
                     settle_shown_identity(
                         candidate,
                         ctx,
@@ -122,7 +141,7 @@ async fn settle_captured_url(
         .as_deref()
         .filter(|identity| *identity != captured)
     else {
-        return CarriedIdentity::Capture(None);
+        return capture_unless_declared_copy(candidate, ctx, captured, scraped).await;
     };
     match ctx
         .scraper_candidates
@@ -154,9 +173,24 @@ async fn settle_captured_url(
             Some(claimant) => CarriedIdentity::Settled(Box::new(
                 park_behind_claim(candidate, ctx, captured, page_identity, &claimant.url).await,
             )),
-            None => CarriedIdentity::Capture(None),
+            None => capture_unless_declared_copy(candidate, ctx, captured, scraped).await,
         },
         Err(error) => lookup_failed(candidate, &error),
+    }
+}
+
+/// Captures the scrape of a URL captured under `captured`, unless its page is the
+/// [declared copy](super::declared_copy) of a URL stored before it: then the URL's listing is
+/// withdrawn and the URL retired.
+async fn capture_unless_declared_copy(
+    candidate: &ScraperCandidate,
+    ctx: &ScrapeBatchContext,
+    captured: &str,
+    scraped: &ScrapedProduct,
+) -> CarriedIdentity {
+    match withdraw_declared_copy(candidate, ctx, captured, &scraped.page_declarations).await {
+        Some(outcome) => CarriedIdentity::Settled(Box::new(outcome)),
+        None => CarriedIdentity::Capture(None),
     }
 }
 
