@@ -1,6 +1,6 @@
 ---
 name: refactor-while-implementing
-description: "Use whenever implementing a GitHub issue, ticket, feature, bug fix or any code change in aura-historia/backend, from the first read of the code to the final commit. It keeps the code the change touches modular, readable and maintainable by tidying before the change, shaping the change itself, and finishing with a structure pass, all without widening the ticket. Apply it even when the user only says 'implement #NNNN', 'fix this' or 'add X', and before any edit that spans more than one function."
+description: "Use whenever implementing a GitHub issue, ticket, feature, bug fix or any code change in aura-historia/backend, from the first read of the code to the final commit. It keeps the code the change touches modular, readable and maintainable by tidying before the change, shaping the change itself, and finishing with a structure pass, all without widening the ticket, then has an independent reviewer check the change and fixes its findings before validation and the dev run. Apply it even when the user only says 'implement #NNNN', 'fix this' or 'add X', and before any edit that spans more than one function."
 ---
 
 # Refactor while implementing
@@ -42,15 +42,41 @@ through. Everything else becomes a note for a ticket, never a detour.
 3. **Make the change.** Build the behaviour in the shape the tidying prepared, following the
    design rules below. Put new behaviour where the architecture says it lives, not where the
    call happens to be. Write or extend the tests next to the behaviour they prove.
-4. **Finishing pass.** Before committing, re-read the whole diff as the reviewer will. Ask: can
-   each function be named by one verb phrase; does each file still have one reason to change;
-   did the change add a variant, a flag or a copy where a signature change would do; does every
-   error keep its cause; could a newcomer follow the path from caller to effect without the
-   ticket? Fix what the answers expose, as a second structural commit when it is separable.
+   Before committing, re-read the whole diff for structure: can each function be named by one
+   verb phrase; does each file still have one reason to change; did the change add a variant, a
+   flag or a copy where a signature change would do; does every error keep its cause; could a
+   newcomer follow the path from caller to effect without the ticket? Fix what the answers
+   expose, as a second structural commit when it is separable.
+4. **Independent review, then fix its findings.** The author reviews with the assumptions that
+   produced the change, so a fresh reviewer reads it instead. Commit first, so the review reads
+   a fixed diff, then spawn one fresh agent (not a fork of yourself) and brief it as a peer:
+   - the repository, and that it reads AGENTS.md and the owning docs first;
+   - the diff, `git diff <base>...HEAD` against the fetched target branch, normally
+     `origin/develop`, and the commits with their messages;
+   - the intent in a few lines: the ticket, what the change must do, the contracts it touches;
+   - what to hunt for: correctness bugs, regressions for cases that worked before, paths the
+     change forgot (every caller and every entry point that validates or writes the same thing),
+     persisted or public contract changes, lost error causes, tests that do not prove their
+     claim;
+   - after a merge or rebase with conflicts, the conflicted files, each compared with both
+     parents for lost, duplicated or now contradictory content;
+   - the limits: it edits, commits and posts nothing, and reports each finding with `path:line`,
+     a concrete failure scenario and a suggested fix, ranked important or nit, plus what it
+     checked and found sound.
+
+   Do not tell it what you believe is fine: an agent given the expected answer tends to confirm
+   it. Treat the report as claims and verify each finding by reading the code and, where you
+   can, reproducing it with a test. Fix each confirmed finding with a test that fails on the
+   defect first, in a commit of its own that names the findings; reject the others with the
+   reason, and record a real defect the change did not cause as a ticket with `path:line`.
+   Review again with a fresh reviewer when the fixes changed behaviour beyond the finding's
+   lines, such as a new check or a new path, and stop when a round confirms no important
+   finding.
 5. **Validate and hand over.** Run the checks from AGENTS.md (`fmt`, `check`, `clippy` with
-   `-D warnings`, the crate's tests, `--locked`). For crawler changes also run the
-   `crawler-dev-verify` skill. The PR summary states what was tidied and why, and lists the
-   findings left for tickets with `path:line`.
+   `-D warnings`, the crate's tests, `--locked`) on the fixed code. For crawler changes then run
+   the `crawler-dev-verify` skill, so the dev run exercises the reviewed and fixed change. The PR
+   summary states what was tidied and why, each review finding as fixed, rejected with the
+   reason or left for a ticket, and the findings left for tickets with `path:line`.
 
 ## Design rules for the new code
 
@@ -97,5 +123,7 @@ tidying into the behavioural commit to save a step: the split is what makes both
 - The ticket's behaviour is implemented, tested and validated with the AGENTS.md checks.
 - The code on the change's path reads better than before, and nothing outside it moved.
 - Structural and behavioural commits are separate and each message says which it is.
+- A reviewer that did not write the change read its whole diff, and every finding is fixed with
+  a test, rejected with a reason or recorded for a ticket, before the dev run.
 - The summary lists what was tidied, what was deliberately left, and the ticket-worthy
   findings with `path:line`.
