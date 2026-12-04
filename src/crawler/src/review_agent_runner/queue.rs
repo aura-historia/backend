@@ -577,7 +577,7 @@ mod tests {
     }
 
     /// Only the reviewer's needs-repair verdict on the review as it is now counts as judged: a
-    /// later page or no-sold-page record of the author leaves the candidate version as it was but
+    /// later page or no-sold-page record of the author, or its withdrawal, leaves the candidate version as it was but
     /// gives the reviewer something new.
     #[test]
     fn should_count_a_review_as_judged_only_when_the_reviewer_s_verdict_ends_its_trail() {
@@ -599,6 +599,7 @@ mod tests {
         assert!(!judged_by_reviewer(&[], &[], 2));
         for change in [
             ReviewEventAction::NoSoldPageRecorded,
+            ReviewEventAction::NoSoldPageWithdrawn,
             ReviewEventAction::PageAdded,
             ReviewEventAction::PageRemoved,
             ReviewEventAction::PageMarkedNotProduct,

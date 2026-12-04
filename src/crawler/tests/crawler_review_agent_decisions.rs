@@ -36,6 +36,7 @@ use crawler::spider::classification::url_classifier::UrlClassifier;
 use listing_source_core::ListingSourceId;
 use regex::Regex;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::num::NonZeroU32;
 use std::time::Duration;
@@ -857,6 +858,152 @@ async fn should_refuse_the_agent_approval_of_a_candidate_that_changes_the_captur
     );
 }
 
+/// A listing captured under the hash of its URL, because its page showed no identity then, holds
+/// no identity a rule could keep: the agents may approve a candidate that reads one from its page,
+/// and the listing keeps its captured identity (#3222).
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_approve_a_candidate_that_reads_an_identity_from_a_listing_captured_under_its_url_hash()
+ {
+    let pool = get_postgres_client().await;
+    let repository = guarded(&pool, 20);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id = pending_review(
+        &repository,
+        &listing_source_id,
+        "manual_schema_required",
+        &[schema("h1"), schema("h2")],
+        vec![page("chair"), page("table")],
+    )
+    .await;
+    let lamp = "https://example.com/products/lamp";
+    let url_hash: String = Sha256::digest(lamp.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    captured_product_url(&pool, &listing_source_id, lamp, &url_hash).await;
+
+    let sample = repository
+        .captured_identity_sample_urls(review_id)
+        .await
+        .unwrap();
+    assert!(
+        sample[0].captured_under_url_hash,
+        "the sample recognises the URL-hash fallback: {sample:?}"
+    );
+    let pages = repository
+        .get_review_pages(review_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|page| {
+            let html = shop_page(&page.url);
+            (page, html)
+        })
+        .collect();
+    let sampled = sample
+        .into_iter()
+        .map(|page| SampledCapturedPage {
+            html: Some(shop_page(page.url.as_str())),
+            page,
+        })
+        .collect();
+    let evaluated = repository
+        .evaluate_schema_matrix_for_live_pages(review_id, pages, sampled, OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    repository
+        .store_schema_matrix_if_current(review_id, ReviewActor::Human, evaluated)
+        .await
+        .unwrap();
+
+    repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(1))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        repository
+            .get_review(review_id)
+            .await
+            .unwrap()
+            .review
+            .status,
+        STATUS_APPROVED
+    );
+}
+
+/// A review page whose listing was captured under the hash of its URL is no identity agreement
+/// finding when the candidate reads an identity from it: the live matrix lists it apart and the
+/// agents may approve; a review page captured under an identity its page showed still compares.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_list_a_review_page_captured_under_its_url_hash_apart_from_the_identity_findings() {
+    let pool = get_postgres_client().await;
+    let repository = guarded(&pool, 20);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id = pending_review(
+        &repository,
+        &listing_source_id,
+        "manual_schema_required",
+        &[schema("h1"), schema("h2")],
+        vec![page("chair"), page("table")],
+    )
+    .await;
+    let chair = "https://example.com/products/chair";
+    let url_hash: String = Sha256::digest(chair.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    captured_product_url(&pool, &listing_source_id, chair, &url_hash).await;
+    captured_product_url(
+        &pool,
+        &listing_source_id,
+        "https://example.com/products/table",
+        "T-1",
+    )
+    .await;
+    let pages = repository
+        .get_review_pages(review_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|page| {
+            let html = shop_page(&page.url);
+            (page, html)
+        })
+        .collect();
+
+    let evaluated = repository
+        .evaluate_schema_matrix_for_live_pages(
+            review_id,
+            pages,
+            Vec::new(),
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
+
+    let findings_on = |slug: &str| -> Vec<String> {
+        evaluated
+            .matrix
+            .candidates
+            .iter()
+            .flat_map(|candidate| &candidate.pages)
+            .filter(|page| page.url.ends_with(slug))
+            .flat_map(|page| page.identity_agreement_findings.as_slice())
+            .map(|finding| format!("{:?}", finding.check))
+            .collect()
+    };
+    assert_eq!(findings_on("chair"), Vec::<String>::new());
+    assert_eq!(findings_on("table"), vec!["DiffersFromCapturedIdentity"]);
+    let listed: Vec<(String, String)> = evaluated
+        .matrix
+        .url_hash_review_page_reads()
+        .into_iter()
+        .map(|(page, identity)| (page.captured_identity.clone(), identity))
+        .collect();
+    assert_eq!(listed, vec![(url_hash, "chair".to_owned())]);
+}
+
 /// A no-sold-page record stands until a human acts on the review: after a human's verdict hands
 /// it back, the agents' approval needs a new record, and that record names only pages inspected
 /// since then.
@@ -922,6 +1069,108 @@ async fn should_count_a_no_sold_page_record_only_until_a_human_acts_on_the_revie
             Err(ReviewRepositoryError::NoSoldPageUrlsNotInspected(_))
         ),
         "{inspected_before_the_human:?}"
+    );
+}
+
+/// The author withdraws a no-sold-page record that no longer holds: the record stays in the trail
+/// and no longer counts, so the agents' approval needs a review page that shows a sold page or a
+/// new record. The reviewer agent may not withdraw it, and a review without a standing record
+/// takes no withdrawal.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_stop_counting_a_no_sold_page_record_once_the_author_withdraws_it() {
+    let pool = get_postgres_client().await;
+    let repository = guarded(&pool, 20);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id = pending_review(
+        &repository,
+        &listing_source_id,
+        "manual_schema_required",
+        &[schema("h1")],
+        vec![page("chair")],
+    )
+    .await;
+    store_live_matrix(&repository, review_id, OffsetDateTime::now_utc()).await;
+    let withdraw = |actor: ReviewActor, notes: &'static str| {
+        repository.withdraw_no_sold_page(review_id, actor, notes)
+    };
+
+    let nothing_recorded = withdraw(ReviewActor::AgentAuthor, "a sold page exists").await;
+    record_no_sold_page(&repository, review_id).await;
+    let reviewer = withdraw(ReviewActor::AgentReviewer, "a sold page exists").await;
+    let blank = withdraw(ReviewActor::AgentAuthor, "  ").await;
+    withdraw(
+        ReviewActor::AgentAuthor,
+        "the reviewer found /products/sold-chair marked sold",
+    )
+    .await
+    .unwrap();
+    let withdrawn_twice = withdraw(ReviewActor::AgentAuthor, "a sold page exists").await;
+    let refused_approval = repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(1))
+        .await;
+    record_no_sold_page(&repository, review_id).await;
+    repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(1))
+        .await
+        .unwrap();
+
+    assert!(
+        matches!(
+            nothing_recorded,
+            Err(ReviewRepositoryError::NoSoldPageRecordToWithdraw(_))
+        ),
+        "{nothing_recorded:?}"
+    );
+    assert!(
+        matches!(
+            reviewer,
+            Err(ReviewRepositoryError::ReviewerMayNotChangeCandidates)
+        ),
+        "{reviewer:?}"
+    );
+    assert!(
+        matches!(
+            blank,
+            Err(ReviewRepositoryError::InvalidNoSoldPageWithdrawalNote)
+        ),
+        "{blank:?}"
+    );
+    assert!(
+        matches!(
+            withdrawn_twice,
+            Err(ReviewRepositoryError::NoSoldPageRecordToWithdraw(_))
+        ),
+        "{withdrawn_twice:?}"
+    );
+    assert_eq!(
+        failed_checks(refused_approval),
+        vec![FailedApprovalCheck::NoSoldPageTested {
+            states_seen: Vec::new(),
+        }]
+    );
+    assert_eq!(
+        trail(&repository, review_id)
+            .await
+            .into_iter()
+            .filter(|(_, action)| matches!(
+                action,
+                ReviewEventAction::NoSoldPageRecorded | ReviewEventAction::NoSoldPageWithdrawn
+            ))
+            .collect::<Vec<_>>(),
+        [
+            (
+                ReviewActor::AgentAuthor,
+                ReviewEventAction::NoSoldPageRecorded
+            ),
+            (
+                ReviewActor::AgentAuthor,
+                ReviewEventAction::NoSoldPageWithdrawn
+            ),
+            (
+                ReviewActor::AgentAuthor,
+                ReviewEventAction::NoSoldPageRecorded
+            ),
+        ]
     );
 }
 
@@ -1801,8 +2050,11 @@ async fn should_take_the_agent_url_pattern_approval_only_when_the_pattern_takes_
             FailedApprovalCheck::PatternTakesProbePaths {
                 paths: vec![
                     "/",
+                    "/aurahistoriaprobe",
                     "/aura-historia-probe",
-                    "/aura-historia-probe/aura-historia-probe",
+                    "/aurahistoriaprobe/aurahistoriaprobe",
+                    "/aura-historia-probe/aurahistoriaprobe",
+                    "/aurahistoriaprobe/aurahistoriaprobe/aurahistoriaprobe",
                     "/aura-historia-probe?aura-historia=probe",
                 ],
             },
@@ -2475,9 +2727,12 @@ async fn should_refuse_every_agent_change_and_verdict_once_the_agents_reached_th
     assert_eq!(after.events.len(), before.events.len());
 
     let (_, url_pattern_review) = shop_url_pattern_review(&pool, &repository).await;
-    for note in ["label the category pages", "the pattern takes /shop"] {
+    for (actor, note) in [
+        (ReviewActor::AgentAuthor, "label the category pages"),
+        (ReviewActor::AgentReviewer, "the pattern takes /shop"),
+    ] {
         repository
-            .request_repair(url_pattern_review, ReviewActor::AgentReviewer, Some(note))
+            .request_repair(url_pattern_review, actor, Some(note))
             .await
             .unwrap();
     }
@@ -2494,10 +2749,7 @@ async fn should_refuse_every_agent_change_and_verdict_once_the_agents_reached_th
     assert_eq!(
         trail(&repository, url_pattern_review).await,
         vec![
-            (
-                ReviewActor::AgentReviewer,
-                ReviewEventAction::RepairRequested
-            ),
+            (ReviewActor::AgentAuthor, ReviewEventAction::RepairRequested),
             (
                 ReviewActor::AgentReviewer,
                 ReviewEventAction::RepairRequested
@@ -2553,6 +2805,17 @@ async fn should_hand_a_review_to_a_human_at_once_without_counting_a_round() {
             Some("  "),
         )
         .await;
+    let by_reviewer = repository
+        .hand_to_human(
+            review_id,
+            ReviewActor::AgentReviewer,
+            HandoverCause {
+                reason: HandoverReason::NeedsHuman,
+                category: HandoverCategory::PagesUnreadable,
+            },
+            Some("the reviewer gives a verdict instead"),
+        )
+        .await;
     assert!(matches!(
         by_human,
         Err(ReviewRepositoryError::OnlyAgentsHandOver)
@@ -2560,6 +2823,10 @@ async fn should_hand_a_review_to_a_human_at_once_without_counting_a_round() {
     assert!(matches!(
         without_note,
         Err(ReviewRepositoryError::MissingHandoverNote)
+    ));
+    assert!(matches!(
+        by_reviewer,
+        Err(ReviewRepositoryError::ReviewerMayNotHandOver)
     ));
     assert_eq!(agent_rounds(&repository, review_id).await, (1, false));
 
@@ -2592,7 +2859,7 @@ async fn should_hand_a_review_to_a_human_at_once_without_counting_a_round() {
     let again = repository
         .hand_to_human(
             review_id,
-            ReviewActor::AgentReviewer,
+            ReviewActor::AgentAuthor,
             HandoverCause {
                 reason: HandoverReason::NeedsHuman,
                 category: HandoverCategory::PagesUnreadable,
@@ -2722,6 +2989,98 @@ async fn should_hand_the_review_back_to_the_agents_with_a_human_change_or_verdic
     );
 }
 
+/// The reviewer agent gives one verdict per state of the review: once it asked for a repair, a
+/// further verdict of its own waits for the author's next change, so a rejection sent by mistake
+/// after the repair request cannot close the review.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_refuse_a_second_reviewer_verdict_until_the_review_changes() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 10);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id = pending_review(
+        &repository,
+        &listing_source_id,
+        "manual_schema_required",
+        &[schema("h1")],
+        vec![page("chair")],
+    )
+    .await;
+    repository
+        .request_repair(
+            review_id,
+            ReviewActor::AgentReviewer,
+            Some("add the identity"),
+        )
+        .await
+        .unwrap();
+
+    let judged_version = version(&repository, review_id).await;
+    for second in [
+        repository
+            .reject_review(
+                review_id,
+                ReviewActor::AgentReviewer,
+                Some("placeholder"),
+                None,
+            )
+            .await,
+        repository
+            .request_repair(review_id, ReviewActor::AgentReviewer, Some("again"))
+            .await,
+    ] {
+        assert!(
+            matches!(
+                second,
+                Err(ReviewRepositoryError::ReviewerAlreadyJudged(id, version))
+                    if id == review_id && version == judged_version
+            ),
+            "{second:?}"
+        );
+    }
+    let review = repository.get_review(review_id).await.unwrap();
+    assert_eq!(review.review.status, STATUS_PENDING_REVIEW);
+
+    repository
+        .update_schema_field(
+            review_id,
+            ReviewActor::AgentAuthor,
+            judged_version,
+            0,
+            "title",
+            Some(rule("h1, h2")),
+        )
+        .await
+        .unwrap();
+    repository
+        .request_repair(review_id, ReviewActor::AgentReviewer, Some("the title"))
+        .await
+        .unwrap();
+    let table = url::Url::parse("https://example.com/products/table").unwrap();
+    repository
+        .add_reviewer_page(
+            review_id,
+            ReviewActor::AgentAuthor,
+            &table,
+            &table,
+            &shop_page(table.as_str()),
+        )
+        .await
+        .unwrap();
+    repository
+        .reject_review(
+            review_id,
+            ReviewActor::AgentReviewer,
+            Some("the shop sells services, not items"),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        trail(&repository, review_id).await.last(),
+        Some(&(ReviewActor::AgentReviewer, ReviewEventAction::Rejected))
+    );
+}
+
 /// Concurrent agent needs-repair verdicts count one after the other under the review's row lock,
 /// so exactly the one that reaches the cap is taken and the rest are refused without an event.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
@@ -2738,7 +3097,7 @@ async fn should_take_exactly_the_verdict_that_reaches_the_repair_cap_when_agents
     )
     .await;
     repository
-        .request_repair(review_id, ReviewActor::AgentReviewer, Some("first round"))
+        .request_repair(review_id, ReviewActor::AgentAuthor, Some("first round"))
         .await
         .unwrap();
     // Another writer holds the review until every racer waits on it, so the racers run together.
@@ -2795,10 +3154,7 @@ async fn should_take_exactly_the_verdict_that_reaches_the_repair_cap_when_agents
     assert_eq!(
         trail(&repository, review_id).await,
         vec![
-            (
-                ReviewActor::AgentReviewer,
-                ReviewEventAction::RepairRequested
-            ),
+            (ReviewActor::AgentAuthor, ReviewEventAction::RepairRequested),
             (
                 ReviewActor::AgentReviewer,
                 ReviewEventAction::RepairRequested

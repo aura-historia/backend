@@ -338,6 +338,7 @@ async fn should_work_reviews_through_each_role_s_own_tools_within_the_console_s_
             "probe_selectors",
             "refresh_matrix",
             "check_approval",
+            "check_url_pattern",
             "mark_needs_repair",
             "evaluate_candidate",
             "update_candidate",
@@ -346,10 +347,12 @@ async fn should_work_reviews_through_each_role_s_own_tools_within_the_console_s_
             "add_review_page",
             "remove_review_page",
             "mark_page_not_product",
+            "clear_page_not_product",
             "propose_url_pattern_exclusion",
             "record_no_url_pattern_exclusion",
             "declare_removed_page",
             "record_no_sold_page",
+            "withdraw_no_sold_page",
             "label_source",
         ]
     );
@@ -362,6 +365,7 @@ async fn should_work_reviews_through_each_role_s_own_tools_within_the_console_s_
             "probe_selectors",
             "refresh_matrix",
             "check_approval",
+            "check_url_pattern",
             "mark_needs_repair",
             "approve",
             "reject",
@@ -604,6 +608,50 @@ async fn should_work_reviews_through_each_role_s_own_tools_within_the_console_s_
         marked_pages,
         [Value::Null, json!("the dealer's own profile")]
     );
+    // A marked page added again is named, so the author clears a mark that no longer holds and
+    // marks the page again once it shows no product after all.
+    let added_again = author
+        .call(
+            "add_review_page",
+            json!({ "review_id": product_schema.to_string(), "url": format!("{SHOP}/item/table") }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(added_again["kind"], "CONFLICT", "{added_again}");
+    assert!(
+        added_again["error"]
+            .as_str()
+            .unwrap()
+            .contains(added["review_page_id"].as_str().unwrap()),
+        "{added_again}"
+    );
+    let cleared = author
+        .call(
+            "clear_page_not_product",
+            json!({ "review_id": product_schema.to_string(), "review_page_id": added["review_page_id"] }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cleared["url"], format!("{SHOP}/item/table"));
+    let unmarked = author
+        .call(
+            "clear_page_not_product",
+            json!({ "review_id": product_schema.to_string(), "review_page_id": added["review_page_id"] }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(unmarked["kind"], "CONFLICT", "{unmarked}");
+    author
+        .call(
+            "mark_page_not_product",
+            json!({
+                "review_id": product_schema.to_string(),
+                "review_page_id": added["review_page_id"],
+                "reason": "the dealer's own profile",
+            }),
+        )
+        .await
+        .unwrap();
     let stale = author
         .call(
             "update_schema_field",
@@ -663,6 +711,38 @@ async fn should_work_reviews_through_each_role_s_own_tools_within_the_console_s_
         .await
         .unwrap();
     assert_eq!(recorded["recorded_urls"], 8);
+
+    // The author withdraws a record that no longer holds, and records again once it searched.
+    let withdrawal = json!({
+        "review_id": product_schema.to_string(),
+        "notes": "the listing's sold section holds item/sold",
+    });
+    author
+        .call("withdraw_no_sold_page", withdrawal.clone())
+        .await
+        .unwrap();
+    let withdrawn_twice = author
+        .call("withdraw_no_sold_page", withdrawal)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (
+            withdrawn_twice["kind"].clone(),
+            withdrawn_twice["reason"].clone()
+        ),
+        (json!("CONFLICT"), json!("NO_SOLD_PAGE_RECORD_MISSING"))
+    );
+    author
+        .call(
+            "record_no_sold_page",
+            json!({
+                "review_id": product_schema.to_string(),
+                "urls": checked,
+                "notes": "searched the listing and its sold section",
+            }),
+        )
+        .await
+        .unwrap();
 
     // The reviewer's approval is the console's to take: refused without a live matrix of the
     // staged version, taken once the matrix is refreshed.

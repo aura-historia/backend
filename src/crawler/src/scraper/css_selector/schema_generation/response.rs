@@ -356,7 +356,7 @@ fn drop_sanitize_properties(value: &mut Value) {
             }
             if let Some(Value::Object(definitions)) = object.get_mut("$defs") {
                 definitions.remove("Sanitize");
-                definitions.remove("SanitizedField");
+                definitions.remove("SanitizeKey");
             }
             object.values_mut().for_each(drop_sanitize_properties);
         }

@@ -238,13 +238,14 @@ pub enum RedirectDestination {
 }
 
 /// The product URL of a ListingSource that carries a source listing id another URL's page shows:
-/// the earliest stored product URL of the ListingSource, not retired, that was captured under the
-/// identity and whose page showed it at its last capture (`last_extracted_source_listing_id` equals
-/// `last_source_listing_id`). A URL in an identity conflict, one whose page identity is not yet
-/// recorded and one whose last capture was a removal (which forgets the page identity) carry
-/// nothing, so two URLs whose pages swapped identities never retire or strand each other, and a
-/// product that moved to another URL is not judged against the page it left
-/// (`docs/crawler/scheduling-and-retries.md#captured-identity`).
+/// the earliest stored product URL of the ListingSource, not retired, whose page showed the
+/// identity at its last capture (`last_extracted_source_listing_id`) and that was captured under
+/// it, or under the hash of its URL because its page showed no identity then. Such a URL keeps
+/// capturing under its hash, but a later spelling of its product is still its duplicate. A URL in
+/// an identity conflict, one whose page identity is not yet recorded and one whose last capture
+/// was a removal (which forgets the page identity) carry nothing, so two URLs whose pages swapped
+/// identities never retire or strand each other, and a product that moved to another URL is not
+/// judged against the page it left (`docs/crawler/scheduling-and-retries.md#captured-identity`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentityCarrier {
     pub url: Url,
@@ -252,14 +253,47 @@ pub struct IdentityCarrier {
     pub title: Option<String>,
 }
 
-/// Whether the URL `listing_source_urls carrier` carries the identity it was captured under, as
-/// an [`IdentityCarrier`] does, so every query that looks for a carrier reads one definition.
-macro_rules! carries_its_captured_identity {
+/// Whether the URL `listing_source_urls carrier` was captured under the hash of its URL or of its
+/// raw-stream key, the fallback of a page that showed no identity, as
+/// [`is_url_hash_identity`](crate::scraper::raw_input::is_url_hash_identity) recognises it.
+macro_rules! carrier_captured_under_url_hash {
     () => {
-        r#"carrier.last_extracted_source_listing_id IS NOT DISTINCT FROM carrier.last_source_listing_id
+        r#"carrier.last_source_listing_id IN (
+               encode(sha256(convert_to(carrier.url, 'UTF8')), 'hex'),
+               encode(sha256(convert_to(carrier.raw_source_record_key, 'UTF8')), 'hex'))"#
+    };
+}
+
+/// Whether the page of the URL `listing_source_urls carrier` showed `$identity` at its last capture
+/// and the URL was captured under it, or under its URL hash, so it holds that identity whatever
+/// else it carries. Both arms read `last_extracted_source_listing_id`, which
+/// `idx_listing_source_urls_page_identity` serves.
+macro_rules! carrier_shows_identity {
+    ($identity:literal) => {
+        concat!(
+            "carrier.last_extracted_source_listing_id = ",
+            $identity,
+            "
+           AND (carrier.last_source_listing_id = ",
+            $identity,
+            " OR ",
+            carrier_captured_under_url_hash!(),
+            ")"
+        )
+    };
+}
+
+/// Whether the URL `listing_source_urls carrier` carries `$identity`, as an [`IdentityCarrier`]
+/// does, so every query that looks for a carrier reads one definition.
+macro_rules! carries_identity {
+    ($identity:literal) => {
+        concat!(
+            carrier_shows_identity!($identity),
+            r#"
            AND carrier.last_error_kind IS DISTINCT FROM 'SourceListingIdConflict'
            AND carrier.url_class = 'product'
            AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')"#
+        )
     };
 }
 
@@ -279,10 +313,9 @@ where
         "SELECT carrier.url, carrier.last_captured_title
          FROM listing_source_urls carrier
          WHERE carrier.listing_source_id = $1
-           AND carrier.last_source_listing_id = $2
            AND carrier.url <> $3
            AND ",
-        carries_its_captured_identity!(),
+        carries_identity!("$2"),
         "
          ORDER BY carrier.created, carrier.url
          LIMIT 1"
@@ -1164,12 +1197,14 @@ macro_rules! holds_new_listing_for_schema_audit {
 /// captured identity again; or no other live product URL holds the identity the conflicted page
 /// showed any more: none carries it ([`IdentityCarrier`]) and none captured under it is parked in
 /// a conflict of its own, as when the carrier was retired or captured a removal. A parked carrier
-/// still holds its identity: its conflict may end and its page show its product again, and
-/// releasing the URL meanwhile would let a different product that reuses the code write the
-/// carrier's listing.
+/// captured under the identity still holds it: its conflict may end and its page show its product
+/// again, and releasing the URL meanwhile would let a different product that reuses the code write
+/// the carrier's listing. A parked URL captured under its URL hash holds nothing: it writes no
+/// listing under the identity, whatever its page shows.
 macro_rules! identity_conflict_released {
     () => {
-        r#"(su.last_error_kind = 'SourceListingIdConflict'
+        concat!(
+            r#"(su.last_error_kind = 'SourceListingIdConflict'
                    AND su.identity_conflict_last IS NOT NULL
                    AND (NOT EXISTS (
                             SELECT 1
@@ -1182,15 +1217,21 @@ macro_rules! identity_conflict_released {
                                 SELECT 1
                                 FROM listing_source_urls carrier
                                 WHERE carrier.listing_source_id = su.listing_source_id
-                                  AND carrier.last_source_listing_id
-                                      = su.identity_conflict_carried_identity
                                   AND carrier.url <> su.url
                                   AND carrier.url_class = 'product'
                                   AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
-                                  AND (carrier.last_error_kind = 'SourceListingIdConflict'
-                                       OR carrier.last_extracted_source_listing_id
-                                          IS NOT DISTINCT FROM carrier.last_source_listing_id)
+                                  AND ((carrier.last_source_listing_id
+                                            = su.identity_conflict_carried_identity
+                                        AND carrier.last_error_kind = 'SourceListingIdConflict')
+                                       OR ("#,
+            carrier_shows_identity!("su.identity_conflict_carried_identity"),
+            r#"
+                                           AND (carrier.last_source_listing_id
+                                                    = su.identity_conflict_carried_identity
+                                                OR carrier.last_error_kind
+                                                    IS DISTINCT FROM 'SourceListingIdConflict')))
                             ))))"#
+        )
     };
 }
 

@@ -82,7 +82,9 @@ pub use sample_labels::{
     LabelledSampleUrl, SampleLabelCounts, SampleLabelInput, SampleLabels, SampleUrlLabel,
 };
 pub use schema_candidate_evaluation::SchemaCandidateEvaluation;
-pub use schema_matrix::{LiveMatrixEvaluation, ReviewSchemaMatrix, SchemaMatrix};
+pub use schema_matrix::{
+    LiveMatrixEvaluation, ReviewSchemaMatrix, SchemaMatrix, UrlHashReviewPage,
+};
 pub use schema_page_evaluation::{
     ApprovalExemptions, LinkIdentity, PriceTextOnState, SchemaPageEvaluation, SchemaPageReference,
 };

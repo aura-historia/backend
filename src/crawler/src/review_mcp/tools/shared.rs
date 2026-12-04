@@ -10,9 +10,10 @@ use crate::review::page_projection::PageView;
 use crate::review_mcp::errors::ToolError;
 use crate::review_mcp::views::{
     MAX_PENDING_REVIEWS, MatrixAnswer, MatrixView, PageProjectionView, PendingReviews, ReviewView,
-    SelectorProbeView, VerdictTaken,
+    SelectorProbeView, VerdictTaken, relative_url,
 };
 use crate::review_mcp::wire;
+use crate::spider::classification::product_url_pattern::UrlPatternMatching;
 use crate::{CrawlerReviewId, CrawlerReviewPageId};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -85,7 +86,9 @@ const REFRESH_MATRIX: &str = "Evaluate a product-schema review's current candida
 
 const CHECK_APPROVAL: &str = "Run the console's approval guard on a review's current candidate without approving it: failed_checks lists every check an agent approval would fail now, by its code (such as PATTERN_MATCHES_NO_SAMPLE_URL, PATTERN_MATCHES_EVERY_SAMPLE_URL, PATTERN_TAKES_PROBE_PATHS, SAMPLE_URLS_REDIRECT_TO_NON_PRODUCT_PAGES, SAMPLE_REDIRECTS_NOT_FETCHED or NO_PATTERN_NEEDS_HUMAN on a URL-pattern review, PAGES_NOT_COVERED, CONTENT_RULE_MISSING or NO_SOLD_PAGE_TESTED on a product-schema review) with what it names, the same answer an approval would get; an empty list means the guard would pass. A product-schema review is judged on its stored matrix, so refresh_matrix first: LIVE_MATRIX_MISSING, LIVE_MATRIX_OUTDATED and LIVE_MATRIX_EXPIRED say that the matrix is absent, for another candidate or too old, and are the only checks then worth reading. The four-eyes rule and the hourly cap of agent approvals are not part of the answer. Reads only; fetches nothing from the shop.";
 
-const MARK_NEEDS_REPAIR: &str = "Give the review the needs-repair verdict: it stays pending, and your notes become its repair request, which tells the author agent or a human what to fix. Use it when the candidate is wrong but can be fixed. notes are required and must be concrete: name the page URL, the schema index or field, and what is wrong with it. Each needs-repair verdict of an agent is one round of the agents' back-and-forth on the review: the verdict that reaches the cap is taken, and from then on the review waits for a human (human_required true), so this and every other change or verdict of yours on it is refused with CONFLICT and reason HUMAN_REQUIRED. Changes no candidate; refused for a review that is no longer pending.";
+const CHECK_URL_PATTERN: &str = "Run the console's approval guard on a URL pattern you only propose for a URL_PATTERN review, without staging it, so you know before you stage or ask for it whether an agent could approve it. Give review_id, value (a regex matched by full match against a URL's path and ?query, as update_candidate takes it) and, optionally, exclude (a regex searched anywhere in them). failed_checks lists every check an agent approval of that pattern would fail on the review's whole stored sample, as check_approval names them (such as PATTERN_TAKES_PROBE_PATHS for a pattern that constrains no more than a URL's shape, which a slug that must hold a separator or a digit avoids, PATTERN_MATCHES_EVERY_SAMPLE_URL or CAPTURED_PRODUCT_URLS_DROPPED); empty means it would pass them. Where the pattern's URLs redirect is checked only once it is staged: check_approval reads it then. sample_total counts the sample URLs on the shop's crawl host, taken_total those the pattern takes, and changed lists, as path and ?query, up to 50 of the changed_total sample URLs the pattern decides otherwise than the review's candidate, each with taken true when the pattern takes it and the candidate does not. Changes nothing and fetches nothing from the shop.";
+
+const MARK_NEEDS_REPAIR: &str = "Give the review the needs-repair verdict: it stays pending, and your notes become its repair request, which tells the author agent or a human what to fix. Use it when the candidate is wrong but can be fixed. notes are required and must be concrete: name the page URL, the schema index or field, and what is wrong with it. Each needs-repair verdict of an agent is one round of the agents' back-and-forth on the review: the verdict that reaches the cap is taken, and from then on the review waits for a human (human_required true), so this and every other change or verdict of yours on it is refused with CONFLICT and reason HUMAN_REQUIRED. The reviewer agent gives one verdict per candidate: once it asked for a repair, its further verdict waits for a change of the author or a human and until then is refused with CONFLICT and reason REVIEWER_ALREADY_JUDGED. Changes no candidate; refused for a review that is no longer pending.";
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -180,6 +183,19 @@ pub(super) struct ProbedSelectorArgument {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub(super) struct CheckUrlPatternArguments {
+    /// The review's id, such as `cr_01...`, as list_pending_reviews names it.
+    #[schemars(with = "String")]
+    review_id: CrawlerReviewId,
+    /// The proposed regex, matched by full match against a URL's path and ?query.
+    value: String,
+    /// The proposed exclusion, searched anywhere in the path and ?query; left out, none.
+    #[serde(default)]
+    exclude: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(super) struct NotesArguments {
     /// The review's id, such as `cr_01...`, as list_pending_reviews names it.
     #[schemars(with = "String")]
@@ -218,6 +234,13 @@ pub(super) fn tools() -> Result<Vec<ToolDefinition>, ToolSchemaError> {
             Effect::Reads,
             check_approval,
         )?,
+        ToolDefinition::new(
+            "check_url_pattern",
+            CHECK_URL_PATTERN,
+            Effect::Reads,
+            check_url_pattern,
+        )?
+        .only_for(Artifact::UrlPattern),
         ToolDefinition::new(
             "mark_needs_repair",
             MARK_NEEDS_REPAIR,
@@ -380,6 +403,53 @@ pub(super) async fn approval_checks(
         .get(&review_path(review_id, "/approval-checks"))
         .await?
         .decode()?)
+}
+
+/// The approval guard's dry run of a proposed URL pattern, as the console answers it.
+#[derive(Debug, serde::Serialize, Deserialize, JsonSchema)]
+pub(super) struct UrlPatternCheck {
+    /// Every check an agent approval of the pattern would fail, each with its `check` code and
+    /// what it names; empty when it would pass them.
+    failed_checks: Vec<serde_json::Value>,
+    sample_total: usize,
+    taken_total: usize,
+    changed_total: usize,
+    changed: Vec<ChangedSampleUrl>,
+}
+
+#[derive(Debug, serde::Serialize, Deserialize, JsonSchema)]
+pub(super) struct ChangedSampleUrl {
+    /// The sample URL as path and ?query when it is on the shop's crawl host.
+    url: String,
+    /// Whether the proposed pattern takes it; the candidate does the opposite.
+    taken: bool,
+}
+
+async fn check_url_pattern(
+    arguments: CheckUrlPatternArguments,
+    context: Arc<ToolContext>,
+) -> Result<UrlPatternCheck, ToolError> {
+    let mut decision = json!({
+        "type": "PATTERN",
+        "value": arguments.value,
+        "matching": UrlPatternMatching::PathAndQueryFullMatch,
+    });
+    if let Some(exclude) = arguments.exclude {
+        decision["exclude"] = json!(exclude);
+    }
+    let crawl_host = review_source_crawl_host(&context, arguments.review_id).await?;
+    let mut check: UrlPatternCheck = context
+        .console
+        .post(
+            &review_path(arguments.review_id, "/url-pattern-check"),
+            &json!({ "decision": decision }),
+        )
+        .await?
+        .decode()?;
+    for changed in &mut check.changed {
+        changed.url = relative_url(&changed.url, crawl_host.as_deref());
+    }
+    Ok(check)
 }
 
 async fn refresh_matrix(

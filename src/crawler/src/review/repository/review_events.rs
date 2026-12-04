@@ -73,6 +73,12 @@ pub(super) enum ReviewMutation<'a> {
         /// The pages the author checked, in the crawler's spelling.
         checked_urls: Vec<String>,
     },
+    /// `POST /api/reviews/{id}/no-sold-page/withdraw`; the notes say why the record no longer
+    /// holds.
+    NoSoldPageWithdrawn {
+        #[serde(skip)]
+        notes: &'a str,
+    },
     /// `POST /api/reviews/{id}/no-url-pattern-exclusion`; the notes are the author's account of
     /// why no exclusion separates the review's pages from the shop's products.
     NoUrlPatternExclusionRecorded {
@@ -253,6 +259,7 @@ impl ReviewMutation<'_> {
             Self::PageMarkedNotProduct { .. } => ReviewEventAction::PageMarkedNotProduct,
             Self::PageNotProductCleared { .. } => ReviewEventAction::PageNotProductCleared,
             Self::NoSoldPageRecorded { .. } => ReviewEventAction::NoSoldPageRecorded,
+            Self::NoSoldPageWithdrawn { .. } => ReviewEventAction::NoSoldPageWithdrawn,
             Self::NoUrlPatternExclusionRecorded { .. } => {
                 ReviewEventAction::NoUrlPatternExclusionRecorded
             }
@@ -278,6 +285,7 @@ impl ReviewMutation<'_> {
             | Self::HandedToHuman { note, .. }
             | Self::HandedToHumanByCrawler { note, .. } => Some(note),
             Self::NoSoldPageRecorded { notes, .. }
+            | Self::NoSoldPageWithdrawn { notes }
             | Self::NoUrlPatternExclusionRecorded { notes } => Some(notes),
             Self::ProductSchemasApproved { notes, .. }
             | Self::UrlPatternApproved { notes, .. }
@@ -336,8 +344,9 @@ pub(super) async fn commit_with_event(
 }
 
 /// Whether the review's trail holds a record that no sold or unavailable page of the ListingSource
-/// was found that no later `HUMAN` event follows: a human's change or verdict hands the review
-/// back, and the agents search again for its next approval.
+/// was found that no later `HUMAN` event and no later withdrawal of the record follows: a human's
+/// change or verdict hands the review back, and the agents search again for its next approval; a
+/// withdrawal says the record no longer holds, so only a new record counts again.
 pub(super) async fn has_no_sold_page_record<'e>(
     executor: impl sqlx::PgExecutor<'e>,
     review_id: CrawlerReviewId,
@@ -345,13 +354,15 @@ pub(super) async fn has_no_sold_page_record<'e>(
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM crawler_review_events e \
          WHERE e.review_id = $1 AND e.action = $2 \
-           AND NOT EXISTS (SELECT 1 FROM crawler_review_events h \
-                           WHERE h.review_id = e.review_id AND h.actor = $3 \
-                             AND h.created > e.created))",
+           AND NOT EXISTS (SELECT 1 FROM crawler_review_events later \
+                           WHERE later.review_id = e.review_id \
+                             AND (later.actor = $3 OR later.action = $4) \
+                             AND later.created > e.created))",
     )
     .bind(review_id.as_uuid())
     .bind(ReviewEventAction::NoSoldPageRecorded.as_str())
     .bind(ReviewActor::Human.as_str())
+    .bind(ReviewEventAction::NoSoldPageWithdrawn.as_str())
     .fetch_one(executor)
     .await
 }

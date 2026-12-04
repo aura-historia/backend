@@ -91,6 +91,7 @@ pub(super) enum Artifact {
     /// Reviews of every artifact type.
     Any,
     ProductSchema,
+    UrlPattern,
 }
 
 impl Artifact {
@@ -98,6 +99,7 @@ impl Artifact {
         match self {
             Self::Any => true,
             Self::ProductSchema => artifact_type == ARTIFACT_PRODUCT_SCHEMA,
+            Self::UrlPattern => artifact_type == ARTIFACT_URL_PATTERN,
         }
     }
 }
@@ -547,6 +549,7 @@ mod tests {
             "probe_selectors",
             "refresh_matrix",
             "check_approval",
+            "check_url_pattern",
             "mark_needs_repair",
         ];
         let author = [
@@ -557,10 +560,12 @@ mod tests {
             "add_review_page",
             "remove_review_page",
             "mark_page_not_product",
+            "clear_page_not_product",
             "propose_url_pattern_exclusion",
             "record_no_url_pattern_exclusion",
             "declare_removed_page",
             "record_no_sold_page",
+            "withdraw_no_sold_page",
             "label_source",
         ];
         let reviewer = ["approve", "reject"];
@@ -709,6 +714,7 @@ mod tests {
                 "list_pending_reviews",
                 "get_review",
                 "check_approval",
+                "check_url_pattern",
                 "mark_needs_repair",
                 "update_candidate",
                 "label_source",
@@ -731,10 +737,12 @@ mod tests {
                 "add_review_page",
                 "remove_review_page",
                 "mark_page_not_product",
+                "clear_page_not_product",
                 "propose_url_pattern_exclusion",
                 "record_no_url_pattern_exclusion",
                 "declare_removed_page",
                 "record_no_sold_page",
+                "withdraw_no_sold_page",
                 "label_source",
             ]
         );
@@ -744,6 +752,7 @@ mod tests {
                 "list_pending_reviews",
                 "get_review",
                 "check_approval",
+                "check_url_pattern",
                 "mark_needs_repair",
                 "approve",
                 "reject",
@@ -838,8 +847,8 @@ mod tests {
         }
     }
 
-    /// The author lists sanitize texts by field on every tool that takes a whole candidate, and
-    /// only for fields that can be sanitized.
+    /// The author lists sanitize texts and affixes by key on every tool that takes a whole
+    /// candidate, and only under keys that remove something.
     #[test]
     fn should_offer_the_author_sanitize_texts_keyed_by_field() {
         let tools = tools_for(AgentRole::Author).unwrap_or_else(|error| panic!("{error}"));
@@ -855,10 +864,21 @@ mod tests {
                 definitions["ProductCssSelectorSchema"]["properties"]["sanitize"]["$ref"],
                 "{name}"
             );
-            assert!(
-                definitions["Sanitize"]["properties"]["description"].is_object(),
-                "{name}"
-            );
+            for key in [
+                "description",
+                "title_prefix",
+                "title_suffix",
+                "description_prefix",
+                "description_suffix",
+                "state_keep_prefix",
+                "state_keep_suffix",
+                "state_keep_line",
+            ] {
+                assert!(
+                    definitions["Sanitize"]["properties"][key].is_object(),
+                    "{name} {key}"
+                );
+            }
             assert_eq!(
                 Value::Bool(false),
                 definitions["Sanitize"]["additionalProperties"],
