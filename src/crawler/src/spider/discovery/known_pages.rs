@@ -119,9 +119,9 @@ fn is_directory_index(file: &str) -> bool {
 /// Answers Spider's request for a link whose page the crawl already knows without a request
 /// (`docs/crawler/scheduling-and-retries.md#discovery-coverage`).
 ///
-/// Spider checks its visited set, where the known spellings are marked, against a link as the
-/// page writes it, and hands the link decoder the link only when it fetches it. A known page
-/// linked with session or tracking parameters, or under a Shopify collection, passes that check.
+/// Spider checks its visited set, where the known spellings are marked, against a link in the
+/// stored spelling the link decoder gives it, so a known page linked with session or tracking
+/// parameters never gets here. A known page linked under a Shopify collection passes that check.
 /// A fetch engine is the one veto Spider consults with the URL it requests: this one serves
 /// those links an empty `304 Not Modified`, which Spider neither retries nor reads links from,
 /// and the relay drops the answer by its URL.
