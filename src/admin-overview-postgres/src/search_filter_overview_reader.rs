@@ -2,7 +2,9 @@
 //! statistics of the latest stored calculation.
 
 use crate::{
-    row_mapping::{AdminOverviewRowMappingError, count, group_count, group_measure, windows},
+    row_mapping::{
+        AdminOverviewRowMappingError, count, group_count, group_measure, matching_run, windows,
+    },
     user_engagement_statistics::read_engagement_statistics,
 };
 use admin_overview_service::{
@@ -15,10 +17,8 @@ use admin_overview_service::{
         get_admin_overview::AdminOverviewUserTierCounts,
         get_admin_search_filter_overview::{
             AdminIntentTranslationCounts, AdminSearchFilterComposition, AdminSearchFilterCounts,
-            AdminSearchFilterLanguageCount, AdminSearchFilterMatching,
-            AdminSearchFilterMatchingRun, AdminSearchFilterMatchingRunStatus,
-            AdminSearchFilterOverview, AdminSearchFilterStateCounts, AdminSearchFiltersPerUser,
-            ByMatchingEvidencePolicy,
+            AdminSearchFilterLanguageCount, AdminSearchFilterMatching, AdminSearchFilterOverview,
+            AdminSearchFilterStateCounts, AdminSearchFiltersPerUser, ByMatchingEvidencePolicy,
         },
     },
 };
@@ -356,7 +356,7 @@ impl TryFrom<SearchFilterRow> for AdminSearchFilterOverview {
                 lot_dates: count("with_lot_dates", row.with_lot_dates)?,
             },
             matching: AdminSearchFilterMatching {
-                latest_run: latest_run(
+                latest_run: matching_run(
                     row.latest_run_window_end,
                     row.latest_run_status.as_deref(),
                     row.latest_run_filters,
@@ -402,54 +402,12 @@ fn language_counts(
     Ok(counts)
 }
 
-fn latest_run(
-    window_end: Option<OffsetDateTime>,
-    status: Option<&str>,
-    filters: i64,
-    failed_filters: i64,
-) -> Result<Option<AdminSearchFilterMatchingRun>, AdminOverviewRowMappingError> {
-    let (filters, failed_filters) = (
-        count("latest_run_filters", filters)?,
-        count("latest_run_failed_filters", failed_filters)?,
-    );
-    let (window_end, status) = match (window_end, status) {
-        (None, None) if filters == 0 => return Ok(None),
-        (Some(window_end), Some(status)) => (window_end, status),
-        _ => {
-            return Err(AdminOverviewRowMappingError::Measure {
-                field: "latest_run",
-                reason: "a run without its window or status",
-            });
-        }
-    };
-    let status = match status {
-        "RUNNING" => AdminSearchFilterMatchingRunStatus::Running,
-        "COMPLETED" => AdminSearchFilterMatchingRunStatus::Completed,
-        "INTERRUPTED" => AdminSearchFilterMatchingRunStatus::Interrupted,
-        _ => {
-            return Err(AdminOverviewRowMappingError::Measure {
-                field: "latest_run_status",
-                reason: "unknown persisted status",
-            });
-        }
-    };
-    if failed_filters > filters {
-        return Err(AdminOverviewRowMappingError::Measure {
-            field: "latest_run_failed_filters",
-            reason: "more than the run's saved searches",
-        });
-    }
-    Ok(Some(AdminSearchFilterMatchingRun {
-        window_end,
-        status,
-        filters,
-        failed_filters,
-    }))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use admin_overview_service::use_cases::get_admin_search_filter_overview::{
+        AdminSearchFilterMatchingRun, AdminSearchFilterMatchingRunStatus,
+    };
     use time::macros::datetime;
 
     fn row() -> SearchFilterRow {

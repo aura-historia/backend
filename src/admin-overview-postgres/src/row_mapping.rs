@@ -1,10 +1,16 @@
 //! Maps stored aggregates into overview values, failing closed on values no valid state yields.
 
-use admin_overview_service::AdminWindowCounts;
+use admin_overview_service::{
+    AdminWindowCounts,
+    use_cases::get_admin_search_filter_overview::{
+        AdminSearchFilterMatchingRun, AdminSearchFilterMatchingRunStatus,
+    },
+};
 use geo::{CountryCode, InvalidCountryCode, country_from_code, reference::ReferenceRelease};
 use listing_source_core::{
     InvalidListingSourceType, ListingSourceType, PlatformTechnology, PlatformTechnologyError,
 };
+use time::OffsetDateTime;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum AdminOverviewRowMappingError {
@@ -130,6 +136,53 @@ pub(crate) fn windows(
         });
     }
     Ok(counts)
+}
+
+/// A matching run read from nullable columns: none when there is no run, whose saved searches
+/// then count zero.
+pub(crate) fn matching_run(
+    window_end: Option<OffsetDateTime>,
+    status: Option<&str>,
+    filters: i64,
+    failed_filters: i64,
+) -> Result<Option<AdminSearchFilterMatchingRun>, AdminOverviewRowMappingError> {
+    let (filters, failed_filters) = (
+        count("matching_run_filters", filters)?,
+        count("matching_run_failed_filters", failed_filters)?,
+    );
+    let (window_end, status) = match (window_end, status) {
+        (None, None) if filters == 0 => return Ok(None),
+        (Some(window_end), Some(status)) => (window_end, status),
+        _ => {
+            return Err(AdminOverviewRowMappingError::Measure {
+                field: "matching_run",
+                reason: "a run without its window or status",
+            });
+        }
+    };
+    let status = match status {
+        "RUNNING" => AdminSearchFilterMatchingRunStatus::Running,
+        "COMPLETED" => AdminSearchFilterMatchingRunStatus::Completed,
+        "INTERRUPTED" => AdminSearchFilterMatchingRunStatus::Interrupted,
+        _ => {
+            return Err(AdminOverviewRowMappingError::Measure {
+                field: "matching_run_status",
+                reason: "unknown persisted status",
+            });
+        }
+    };
+    if failed_filters > filters {
+        return Err(AdminOverviewRowMappingError::Measure {
+            field: "matching_run_failed_filters",
+            reason: "more than the run's saved searches",
+        });
+    }
+    Ok(Some(AdminSearchFilterMatchingRun {
+        window_end,
+        status,
+        filters,
+        failed_filters,
+    }))
 }
 
 pub(crate) fn listing_source_type(
