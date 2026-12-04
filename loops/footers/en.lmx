@@ -1,7 +1,10 @@
-<Paragraph align="center" fontSize="12" lineHeight="150">
+<Divider color="#D5CFC5" borderWidth="1" paddingTop="8" paddingBottom="28" />
+<Paragraph align="center" fontSize="14" lineHeight="140" paddingBottom="4"><Strong textColor="#170D0E">AURA HISTORIA</Strong></Paragraph>
+<Paragraph align="center" fontSize="13" lineHeight="150" paddingBottom="20"><Text textColor="#6B5E58">The global art and antiques market, in a single search.</Text></Paragraph>
+<Paragraph align="center" fontSize="12" lineHeight="160" paddingBottom="6">
   You are receiving this email because you subscribed to the Aura Historia newsletter.
   <Link href="{system.unsubscribe_link}">Unsubscribe or change your email settings</Link>
 </Paragraph>
-<Paragraph align="center" fontSize="12" lineHeight="150">
+<Paragraph align="center" fontSize="12" lineHeight="160" paddingBottom="8">
   {system.company_name} · {system.company_address} · <Link href="mailto:contact@aura-historia.com">contact@aura-historia.com</Link>
 </Paragraph>

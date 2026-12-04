@@ -256,6 +256,25 @@ describe('webapp links open the email language and carry UTM parameters', () => 
   });
 });
 
+describe('font sizes stay within what Loops compiles', () => {
+  test('should report a font size outside 12 to 64 in an email or a footer', () => {
+    const root = writeFixture({
+      workflows: [SEARCH_ALERTS],
+      files: {
+        'emails/feature-search-alerts/de.lmx': emailFile('feature-search-alerts', 'de', {
+          body: '<Paragraph fontSize="11">Klein</Paragraph>\n<H1 fontSize="72">Groß</H1>\n<Paragraph fontSize="12">Gut</Paragraph>',
+        }),
+      },
+    });
+    writeFileSync(path.join(root, 'footers', 'fr.lmx'), readFileSync(path.join(root, 'footers', 'fr.lmx'), 'utf8').replace('fontSize="12"', 'fontSize="10"'));
+    assert.deepEqual(problemsOf(root), [
+      'footers/fr.lmx: fontSize="10" must be between 12 and 64',
+      'emails/feature-search-alerts/de.lmx: fontSize="11" must be between 12 and 64',
+      'emails/feature-search-alerts/de.lmx: fontSize="72" must be between 12 and 64',
+    ]);
+  });
+});
+
 describe('feature emails are at least two days apart', () => {
   test('should accept feature emails two days apart', () => {
     assert.deepEqual(problemsOf(writeFixture({ workflows: [SEARCH_ALERTS, RATE_MATCHES] })), []);

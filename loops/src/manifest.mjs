@@ -192,6 +192,7 @@ function validateFooters(raw, languages, root, report) {
     try {
       const footer = parseFooterFile(text, source);
       checkFooterContent(footer.lmx, source, report);
+      checkFontSizes(footer.lmx, source, report);
       byLanguage[language] = { name: `${name} (${language})`, lmx: footer.lmx };
     } catch (error) {
       report(error.message);
@@ -458,6 +459,7 @@ function loadEmailContent(emailKey, context, report) {
       const email = parseEmailFile(text, source);
       checkEmailVariables(email, source, context.knownProperties, report);
       checkWebappLinks(email.lmx, { emailKey, language, source }, report);
+      checkFontSizes(email.lmx, source, report);
       content[language] = email;
     } catch (error) {
       report(error.message);
@@ -511,6 +513,18 @@ function checkWebappLinks(lmx, { emailKey, language, source }, report) {
     };
     if (utm('utm_source') !== 'loops' || utm('utm_medium') !== 'email' || !utm('utm_campaign') || utm('utm_content') !== emailKey) {
       report(`${source}: link '${href}' must carry utm_source=loops, utm_medium=email, a utm_campaign and utm_content=${emailKey}, each once`);
+    }
+  }
+}
+
+/** Loops refuses to compile a block font size outside this range, so apply would fail on it. */
+const FONT_SIZE_RANGE = { min: 12, max: 64 };
+
+function checkFontSizes(lmx, source, report) {
+  for (const match of lmx.matchAll(/\bfontSize="([^"]*)"/g)) {
+    const size = Number(match[1]);
+    if (!Number.isFinite(size) || size < FONT_SIZE_RANGE.min || size > FONT_SIZE_RANGE.max) {
+      report(`${source}: fontSize="${match[1]}" must be between ${FONT_SIZE_RANGE.min} and ${FONT_SIZE_RANGE.max}`);
     }
   }
 }
