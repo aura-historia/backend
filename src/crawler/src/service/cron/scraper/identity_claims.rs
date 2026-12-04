@@ -117,7 +117,7 @@ fn declared_claimant(
         .filter(|claimant| claimant.url != *url)
         .filter_map(|claimant| {
             declarations
-                .declaration_of(&claimant.url)
+                .declaration_naming(&claimant.url)
                 .map(|declaration| (&claimant.url, declaration))
         })
         .min_by(|(left, _), (right, _)| left.as_str().cmp(right.as_str()))
@@ -161,6 +161,69 @@ mod tests {
 
     fn url(path: &str) -> url::Url {
         url::Url::parse(&format!("https://example.com{path}")).unwrap()
+    }
+
+    /// The head of a page served under `page`, canonical to `canonical` and naming `alternates`.
+    fn head(page: &url::Url, canonical: &url::Url, alternates: &[&url::Url]) -> PageDeclarations {
+        let alternates: String = alternates
+            .iter()
+            .map(|alternate| format!(r#"<link rel="alternate" hreflang="x" href="{alternate}">"#))
+            .collect();
+        PageDeclarations::of_page(
+            page,
+            &format!(
+                r#"<html><head><link rel="canonical" href="{canonical}">{alternates}</head></html>"#
+            ),
+        )
+    }
+
+    #[test]
+    fn should_refuse_a_first_scrape_whose_head_names_a_claimant_of_another_identity() {
+        let claims = Arc::new(ClaimedIdentities::default());
+        let german = url("/de/ouvrages/weihnachtskatalog/");
+        let english = url("/en/ouvrages/christmas-catalogue/");
+        let _claim = claims
+            .claim(
+                "33817",
+                &german,
+                Some("Weihnachtskatalog"),
+                &head(&german, &german, &[&english]),
+            )
+            .unwrap();
+
+        assert_eq!(
+            claims
+                .claim(
+                    "33818",
+                    &english,
+                    None,
+                    &head(&english, &english, &[&german])
+                )
+                .err(),
+            Some(ClaimRefusal::DeclaredCopy {
+                claimant_url: german,
+                declaration: PageDeclaration::LanguageAlternate,
+            })
+        );
+    }
+
+    /// A shop that routes its products by a pager-shaped parameter gives each product its own
+    /// URL that differs only there; a self-canonical names the page itself, never the product
+    /// one parameter value away (#3261).
+    #[test]
+    fn should_claim_a_page_whose_head_names_only_itself_beside_a_claimant_one_parameter_away() {
+        let claims = Arc::new(ClaimedIdentities::default());
+        let first = url("/detail.php?pg=41");
+        let second = url("/detail.php?pg=42");
+        let _first = claims
+            .claim("41", &first, Some("Bowl"), &head(&first, &first, &[]))
+            .unwrap();
+
+        assert!(
+            claims
+                .claim("42", &second, Some("Vase"), &head(&second, &second, &[]))
+                .is_ok()
+        );
     }
 
     #[test]

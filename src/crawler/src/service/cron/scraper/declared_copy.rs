@@ -136,7 +136,7 @@ async fn declared_carrier(
         .await?;
     Ok(carrier.and_then(|carrier| {
         declarations
-            .declaration_of(&carrier.url)
+            .declaration_naming(&carrier.url)
             .map(|declaration| (carrier, declaration))
     }))
 }
@@ -196,7 +196,7 @@ fn log_declared_copy(
         carrier_identity = carrier_identity.unwrap_or_default(),
         declaration = declaration.evidence().as_str(),
         outcome = outcome.as_str(),
-        crawler_url_write_outcome = ?outcome.write_outcome(),
+        crawler_url_write_outcome = outcome.write_outcome().map(tracing::field::debug),
         "A product page declares another product URL of its ListingSource that carries a listing of its own"
     );
 }
