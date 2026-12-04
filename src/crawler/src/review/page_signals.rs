@@ -154,11 +154,10 @@ impl ShownContent {
     }
 }
 
-/// Content whose labels say nothing about this listing: lists of other products, and the site's
-/// menus, breadcrumbs, legends, footers, sidebars and filters where a shop without `<nav>` links
-/// its "Available" and "Sold" sections. Unlike the price and description signals, a page's own
-/// cart form counts: its button is the state of a listing for sale.
-const NOT_THE_LISTING_WORDS: [&str; 15] = [
+/// Lists of other products, whose labels say nothing about this one: a class, id or `itemprop`
+/// containing one of these words marks one, as for the price and description signals. Unlike
+/// those, a page's own cart form counts: its button is the state of a listing for sale.
+const OTHER_PRODUCTS_WORDS: [&str; 8] = [
     "related",
     "similar",
     "recommend",
@@ -167,20 +166,49 @@ const NOT_THE_LISTING_WORDS: [&str; 15] = [
     "carousel",
     "minicart",
     "mini-cart",
+];
+
+/// Site regions where a shop without `<nav>` links its "Available" and "Sold" sections or
+/// explains its markers. A name marks one when its first word is one of these, or follows a
+/// [region qualifier](REGION_QUALIFIERS), such as `menu`, `site-footer` or `main-navigation`,
+/// but not a listing's own `card-footer` or `product-sidebar`.
+const SITE_REGION_WORDS: [&str; 12] = [
     "menu",
-    "crumb",
+    "nav",
+    "navbar",
+    "navigation",
+    "breadcrumb",
+    "breadcrumbs",
+    "crumbs",
     "legend",
     "footer",
     "sidebar",
     "filter",
-    "navigation",
+    "filters",
+];
+
+/// Words that name the site's own region before a [region word](SITE_REGION_WORDS).
+const REGION_QUALIFIERS: [&str; 12] = [
+    "site",
+    "page",
+    "main",
+    "global",
+    "primary",
+    "secondary",
+    "top",
+    "mobile",
+    "left",
+    "right",
+    "header",
+    "widget",
 ];
 
 /// Words of a class, id or `itemprop` that name an element, or one of its nearest ancestors, for
-/// the listing's status or the action that buys or enquires about it.
-const STATUS_OR_ACTION_WORDS: [&str; 13] = [
-    "stock", "availab", "status", "sold", "verkauf", "badge", "cart", "basket", "buy", "enquir",
-    "inquir", "checkout", "purchase",
+/// the listing's status, the price slot that reads "Sold" in place of an amount, or the action
+/// that buys or enquires about it.
+const STATUS_OR_ACTION_WORDS: [&str; 15] = [
+    "stock", "availab", "status", "sold", "verkauf", "badge", "label", "price", "cart", "basket",
+    "buy", "enquir", "inquir", "checkout", "purchase",
 ];
 
 /// How many ancestors of a label may name it for a status or an action, as a status line's
@@ -216,20 +244,46 @@ fn shows_availability(html: &Html) -> bool {
         })
 }
 
+/// Whether `element` is part of the page's own content: neither it nor an ancestor is a chrome
+/// tag, a list of other products or a site region. The `<body>` and `<html>` are left out, since
+/// themes put their layout on them, such as `right-sidebar` or `menu-text-align-center`.
 fn is_listing_content(element: ElementRef<'_>) -> bool {
     std::iter::once(element)
         .chain(element.ancestors().filter_map(ElementRef::wrap))
+        .filter(|candidate| !matches!(candidate.value().name(), "body" | "html"))
         .all(|candidate| {
             let value = candidate.value();
             !CHROME_TAGS.contains(&value.name())
-                && !names_of_element(value)
-                    .any(|name| NOT_THE_LISTING_WORDS.iter().any(|word| name.contains(word)))
+                && !names_of_element(value).any(|name| {
+                    OTHER_PRODUCTS_WORDS.iter().any(|word| name.contains(word))
+                        || names_site_region(&name)
+                })
         })
 }
 
+/// Whether a lowercase class, id or `itemprop` names a [site region](SITE_REGION_WORDS).
+fn names_site_region(name: &str) -> bool {
+    let words: Vec<&str> = name
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect();
+    words.iter().enumerate().any(|(index, word)| {
+        SITE_REGION_WORDS.contains(word)
+            && (index == 0 || REGION_QUALIFIERS.contains(&words[index - 1]))
+    })
+}
+
+/// Whether `element` is an action: a button, a `role="button"` element, or a link styled as one,
+/// such as `a.btn`.
 fn is_action(element: ElementRef<'_>) -> bool {
     let value = element.value();
-    value.name() == "button" || value.attr("role") == Some("button")
+    value.name() == "button"
+        || value.attr("role") == Some("button")
+        || (value.name() == "a"
+            && value.classes().any(|class| {
+                let class = class.to_lowercase();
+                class == "btn" || class == "button"
+            }))
 }
 
 fn is_named_for_status(element: ElementRef<'_>) -> bool {
@@ -747,6 +801,16 @@ mod tests {
     #[case(r#"<p class="stock">1 in stock</p>"#)]
     #[case(r#"<input type="submit" value="In den Warenkorb">"#)]
     #[case(r#"<div class="wert verkauft"></div>"#)]
+    #[case(r#"<body class="right-sidebar"><form class="cart"><button class="single_add_to_cart_button">Add to cart</button></form></body>"#)]
+    #[case(
+        r#"<body class="ast-right-sidebar"><p class="stock out-of-stock">Out of stock</p></body>"#
+    )]
+    #[case(r#"<body class="fusion-body menu-text-align-center"><p class="stock">Out of stock</p></body>"#)]
+    #[case(r#"<div class="card-footer"><button>Add to cart</button></div>"#)]
+    #[case(r#"<div class="product-sidebar"><div class="product-buybox"><button>Add to cart</button></div></div>"#)]
+    #[case(r#"<div class="price">SOLD</div>"#)]
+    #[case(r#"<span class="label label-danger">Sold</span>"#)]
+    #[case(r#"<a class="btn btn-primary" href="/contact?item=12">Enquire</a>"#)]
     fn should_see_an_availability_the_listing_shows(#[case] body: &str) {
         assert!(shows_availability_in(body), "{body}");
     }
@@ -766,6 +830,8 @@ mod tests {
     #[case(r#"<img src="/static/image-unavailable.png">"#)]
     #[case(r#"<ul class="legend"><li>Sold</li><li>Reserved</li></ul>"#)]
     #[case(r#"<div><span>Sold</span></div>"#)]
+    #[case(r#"<div class="main-menu"><a class="btn" href="/sold">Sold</a></div>"#)]
+    #[case(r#"<div id="sidebar"><span class="status">Sold</span></div>"#)]
     fn should_not_see_an_availability_the_listing_does_not_show(#[case] body: &str) {
         assert!(!shows_availability_in(body), "{body}");
     }
