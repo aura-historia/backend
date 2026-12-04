@@ -199,7 +199,7 @@ impl ListingRemoval {
         Self {
             details: format!(
                 "the page names {carrier} by {}, which carries a listing of its own",
-                declaration.as_str()
+                declaration.phrase()
             ),
             evidence: RemovalEvidence::page(RemovalEvidenceKind::DeclaredCopy, url.clone(), None),
             url,

@@ -297,6 +297,9 @@ enum DeferralReason {
     UrlLock,
     /// The ListingSource's scraper lock was held.
     SourceLock,
+    /// The page is a declared copy of a URL whose own removal the same batch found, so it is
+    /// judged again once that removal is settled instead of being withdrawn with it.
+    DeclaredCarrierRemoved,
 }
 
 impl DeferralReason {
@@ -310,6 +313,7 @@ impl DeferralReason {
             Self::RobotsCrawlDelayTooLong => "robots_crawl_delay_too_long",
             Self::UrlLock => "url_lock",
             Self::SourceLock => "source_lock",
+            Self::DeclaredCarrierRemoved => "declared_carrier_removed",
         }
     }
 
@@ -2516,6 +2520,8 @@ async fn settle_new_removals(
     ctx: &ScrapeBatchContext,
     outcome: &mut ScrapeBatchOutcome,
 ) {
+    let (removals, copies_of_removed) = defer_copies_of_removed_carriers(removals);
+    outcome.record_deferred(DeferralReason::DeclaredCarrierRemoved, copies_of_removed);
     if let Some(mass_removal) = MassRemoval::of(removals.len(), scraped_urls) {
         let confirmed_until = match ctx
             .scraper_candidates
@@ -2568,6 +2574,30 @@ async fn settle_new_removals(
             outcome.scraped_pages.record(ScrapedPageOutcome::Skipped);
         }
     }
+}
+
+/// Leaves out of `removals` each declared copy whose carrier is itself among them, returning the
+/// others and the number left out. Withdrawing both would lose the product the copy still shows;
+/// a copy left out writes nothing, so the next pass judges it again once its carrier's removal
+/// is settled, and captures it when the carrier is gone.
+fn defer_copies_of_removed_carriers(removals: Vec<NewRemoval>) -> (Vec<NewRemoval>, usize) {
+    let removed: HashSet<String> = removals
+        .iter()
+        .map(|removal| removal.candidate.url.as_str().to_owned())
+        .collect();
+    let total = removals.len();
+    let kept: Vec<NewRemoval> = removals
+        .into_iter()
+        .filter(|removal| {
+            removal
+                .removal
+                .retired_as_duplicate
+                .as_ref()
+                .is_none_or(|retirement| !removed.contains(retirement.duplicate_of.as_str()))
+        })
+        .collect();
+    let deferred = total - kept.len();
+    (kept, deferred)
 }
 
 /// Records each removal of a mass removal as scraped without a capture, so its listing stays and
@@ -7038,6 +7068,75 @@ mod tests {
                     )
                 })
                 .count()
+        }
+
+        fn new_removal(candidate: &ScraperCandidate, removal: ListingRemoval) -> NewRemoval {
+            NewRemoval {
+                candidate: candidate.clone(),
+                input: crawler_verified_removal_input(&candidate.url)
+                    .unwrap_or_else(|error| panic!("test removal input: {error}")),
+                raw_input_sha256: removal_sha256(&candidate.url),
+                removal,
+                telemetry: ScrapeTelemetry::default(),
+            }
+        }
+
+        fn gone(candidate: &ScraperCandidate) -> ListingRemoval {
+            ListingRemoval {
+                url: candidate.url.clone(),
+                details: "HTTP status 404".to_owned(),
+                evidence: RemovalEvidence::gone_status(404),
+                removed_by_templates: Vec::new(),
+                retired_as_duplicate: None,
+            }
+        }
+
+        fn declared_copy_of(
+            candidate: &ScraperCandidate,
+            carrier: &ScraperCandidate,
+        ) -> ListingRemoval {
+            ListingRemoval::declared_copy(
+                candidate.url.clone(),
+                carrier.url.clone(),
+                crate::scraper::same_product::PageDeclaration::LanguageAlternate,
+            )
+        }
+
+        /// A batch that finds both a carrier gone and its declared copy must not withdraw the
+        /// copy too: the copy still shows the product, so it waits for the next pass, which
+        /// captures it once the carrier's removal is settled (#3261).
+        #[test]
+        fn should_defer_a_declared_copy_whose_carrier_the_batch_removes() {
+            let (candidates, _) = source_batch(HOST, 4);
+            let [carrier, copy, removed, other_copy] = &candidates[..] else {
+                panic!("four candidates");
+            };
+            let live_carrier = scraper_candidate(
+                "ListingSource",
+                url::Url::parse(&format!("https://{HOST}/product/live")).unwrap(),
+            );
+
+            let (kept, deferred) = defer_copies_of_removed_carriers(vec![
+                new_removal(carrier, gone(carrier)),
+                new_removal(copy, declared_copy_of(copy, carrier)),
+                new_removal(removed, gone(removed)),
+                new_removal(other_copy, declared_copy_of(other_copy, &live_carrier)),
+            ]);
+
+            let kept: Vec<&str> = kept
+                .iter()
+                .map(|removal| removal.candidate.url.as_str())
+                .collect();
+            assert_eq!(
+                kept,
+                [
+                    carrier.url.as_str(),
+                    removed.url.as_str(),
+                    other_copy.url.as_str()
+                ],
+                "the copy of a live carrier is still withdrawn"
+            );
+            assert_eq!(deferred, 1);
         }
 
         /// A fault that makes every page of a shop look removed must not withdraw its catalogue:

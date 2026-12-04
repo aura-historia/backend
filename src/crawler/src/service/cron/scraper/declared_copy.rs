@@ -16,6 +16,7 @@ use crate::scraper::duplicate_retirement::{DuplicateEvidence, DuplicateRetiremen
 use crate::scraper::same_product::{PageDeclaration, PageDeclarations};
 use crate::scraper::scraper_service::domain::errors::ListingRemoval;
 use crate::service::cron::scraper::url_outcome::SkipReason;
+use crate::spider::classification::url_metadata::CrawlerUrlWriteOutcome;
 use tracing::{debug, warn};
 
 /// The event of a scrape whose page is a declared copy of another URL's captured listing.
@@ -70,7 +71,7 @@ pub(super) async fn withdraw_declared_copy(
         &carrier.url,
         Some(&carrier.source_listing_id),
         declaration,
-        "withdrawn_duplicate",
+        DeclaredCopyOutcome::Withdrawing,
     );
     let removal = ListingRemoval::declared_copy(candidate.url.clone(), carrier.url, declaration);
     Some(handle_verified_removal(candidate, ctx, removal).await)
@@ -91,14 +92,14 @@ pub(super) async fn retire_declared_copy(
         evidence: DuplicateEvidence::DeclaredCopy(declaration),
     };
     match retire_as_duplicate(candidate, ctx, &retirement).await {
-        Ok(_) => {
+        Ok(write_outcome) => {
             log_declared_copy(
                 candidate,
                 None,
                 carrier_url,
                 carrier_identity,
                 declaration,
-                "retired_duplicate",
+                DeclaredCopyOutcome::Retired(write_outcome),
             );
             skipped_outcome(SkipReason::DuplicateUrl)
         }
@@ -150,6 +151,32 @@ fn lookup_failed(candidate: &ScraperCandidate, error: &sqlx::Error) -> ScrapeCan
     errored_outcome("DeclaredCarrierLookup")
 }
 
+/// What a scrape did with a declared copy.
+#[derive(Debug, Clone, Copy)]
+enum DeclaredCopyOutcome {
+    /// The first scrape's URL was retired, or the write found the URL changed (`NoopStale`).
+    Retired(CrawlerUrlWriteOutcome),
+    /// The captured listing's removal was handed to the batch, whose mass-removal guard may
+    /// still hold it; the URL's own outcome record says which.
+    Withdrawing,
+}
+
+impl DeclaredCopyOutcome {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Retired(_) => "retired_duplicate",
+            Self::Withdrawing => "withdrawing_duplicate",
+        }
+    }
+
+    fn write_outcome(self) -> Option<CrawlerUrlWriteOutcome> {
+        match self {
+            Self::Retired(write_outcome) => Some(write_outcome),
+            Self::Withdrawing => None,
+        }
+    }
+}
+
 /// Logs a page that is a declared copy, at DEBUG: a shop in N languages repeats it for every
 /// product's N - 1 copies on their first scrape, and the retirement records keep each one.
 fn log_declared_copy(
@@ -158,7 +185,7 @@ fn log_declared_copy(
     carrier_url: &url::Url,
     carrier_identity: Option<&str>,
     declaration: PageDeclaration,
-    outcome: &str,
+    outcome: DeclaredCopyOutcome,
 ) {
     debug!(
         event = DECLARED_COPY_EVENT,
@@ -168,7 +195,8 @@ fn log_declared_copy(
         carrier_url = %carrier_url,
         carrier_identity = carrier_identity.unwrap_or_default(),
         declaration = declaration.evidence().as_str(),
-        outcome,
+        outcome = outcome.as_str(),
+        crawler_url_write_outcome = ?outcome.write_outcome(),
         "A product page declares another product URL of its ListingSource that carries a listing of its own"
     );
 }
@@ -182,7 +210,6 @@ mod tests {
     use crate::scraper::raw_input::crawler_verified_removal_input;
     use crate::scraper::scraper_service::{MockScraperService, ScrapedProduct};
     use crate::service::cron::test_support::scraper_candidate;
-    use crate::spider::classification::url_metadata::CrawlerUrlWriteOutcome;
 
     /// Librairie Camille Sourget's Christmas catalogue: WPML stores each language version as its
     /// own post, so each derives its own identity, and every page names all of them (#3261).

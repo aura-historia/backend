@@ -6630,7 +6630,7 @@ fn catalogue_versions(host: &str) -> [url::Url; 3] {
 /// A first scrape's declared carrier is the earliest captured product URL among the pages its
 /// head names, in either trailing-slash spelling, whatever identity it carries; the page itself,
 /// a page never captured, one whose capture was forgotten for a removal, one in an identity
-/// conflict and a retired one carry nothing.
+/// conflict, one whose removal is held and a retired one carry nothing.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn scraper_should_find_the_captured_page_a_first_scrape_declares() {
     let pool = get_postgres_client().await;
@@ -6683,6 +6683,10 @@ async fn scraper_should_find_the_captured_page_a_first_scrape_declares() {
             "UPDATE listing_source_urls SET last_error_kind = 'SourceListingIdConflict' \
              WHERE url = $1",
             "an identity conflict",
+        ),
+        (
+            "UPDATE listing_source_urls SET last_error_kind = 'MassRemovalHeld' WHERE url = $1",
+            "a URL whose removal the mass-removal guard holds",
         ),
         (
             "UPDATE listing_source_urls SET crawler_disposition = 'DUPLICATE', \
@@ -6752,6 +6756,51 @@ async fn scraper_should_find_only_an_earlier_page_of_another_identity_a_captured
         "the earlier page carries the German page's own identity"
     );
     assert_eq!(declared_carrier(&french, "33817").await, None);
+}
+
+/// Withdrawing a captured page withdraws the listing of its identity, which every URL carrying
+/// that identity shares, so the earliest of them decides: a page whose identity an earlier URL
+/// carries keeps capturing while that URL does, even when a carrier of another identity was
+/// stored before the page itself.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_judge_a_captured_page_by_the_earliest_url_of_its_identity() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "identity-keeper.example.com").await;
+    let [french, german, english] = catalogue_versions("identity-keeper.example.com");
+    insert_captured_translation(&pool, listing_source_id, &french, "33818", 4).await;
+    insert_captured_translation(&pool, listing_source_id, &german, "33817", 3).await;
+    insert_captured_translation(&pool, listing_source_id, &english, "33818", 2).await;
+    let declared = [french.clone(), german.clone(), english.clone()];
+    let declared_carrier = |page: &url::Url, captured_identity: &'static str| {
+        let (service, page, declared) = (&service, page.clone(), declared.clone());
+        async move {
+            service
+                .declared_carrier(
+                    &listing_source_id,
+                    DeclaringPage::Captured {
+                        url: &page,
+                        captured_identity,
+                    },
+                    &declared,
+                )
+                .await
+                .unwrap()
+                .map(|carrier| carrier.url)
+        }
+    };
+
+    assert_eq!(
+        declared_carrier(&english, "33818").await,
+        None,
+        "the French page, stored before the German one, keeps the English page's listing"
+    );
+    assert_eq!(
+        declared_carrier(&german, "33817").await,
+        Some(french.clone())
+    );
+    assert_eq!(declared_carrier(&french, "33818").await, None);
 }
 
 /// A removal that completes a declared copy's retirement leaves the URL retired with its record,

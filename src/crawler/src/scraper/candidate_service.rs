@@ -17,6 +17,7 @@ use crate::network::policy::{DomainFailureKind, is_page_error_status};
 use crate::scraper::css_selector::removed_page_schema::RemovedPageSchema;
 use crate::scraper::css_selector::removed_page_schema_repository::share_stored_removed_page_schemas;
 use crate::scraper::duplicate_retirement::DuplicateRetirement;
+use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
 use crate::scraper::scraper_service::DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE;
 use crate::spider::classification::url_metadata::{
     CrawlerDisposition, CrawlerUrlWriteOutcome, UrlClass,
@@ -335,7 +336,8 @@ where
 
 /// A product URL of a ListingSource that a scraped page's head names as itself, by its canonical
 /// link or a language alternate, and that carries a captured listing of its own: a product URL,
-/// not retired and not in an identity conflict, whose last capture recorded a product (an
+/// not retired, not in an identity conflict and without a removal the mass-removal guard holds,
+/// whose last capture recorded a product (an
 /// identity, a raw input and a title; a captured removal clears the title)
 /// (`docs/crawler/scheduling-and-retries.md#declared-copies`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -351,8 +353,11 @@ pub enum DeclaringPage<'a> {
     /// A page whose listing was never captured: any declared carrier counts.
     FirstScrape { url: &'a Url },
     /// A page whose listing was captured under `captured_identity`: only a carrier of another
-    /// identity counts, and only one stored before the page (earlier `created`, then the lower
-    /// URL), so of two captured pages that name each other only the later one gives way.
+    /// identity counts, and only one stored before every live URL that carries
+    /// `captured_identity` (earlier `created`, then the lower URL), so of two captured pages that
+    /// name each other only the later one gives way. Withdrawing the page withdraws the listing
+    /// of its identity, which every URL carrying that identity shares, so the earliest of them
+    /// decides, not the page alone.
     Captured {
         url: &'a Url,
         captured_identity: &'a str,
@@ -404,16 +409,22 @@ where
            AND carrier.url <> ALL($3)
            AND carrier.url_class = 'product'
            AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
-           AND carrier.last_error_kind IS DISTINCT FROM 'SourceListingIdConflict'
+           AND COALESCE(carrier.last_error_kind, '') NOT IN ('SourceListingIdConflict', $6)
            AND carrier.last_source_listing_id IS NOT NULL
            AND carrier.last_captured_raw_input_sha256 IS NOT NULL
            AND carrier.last_captured_title IS NOT NULL
            AND ($4::text IS NULL OR (
                carrier.last_source_listing_id <> $4
                AND (carrier.created, carrier.url) < (
-                   SELECT page.created, page.url
-                   FROM listing_source_urls page
-                   WHERE page.listing_source_id = $1 AND page.url = $5)))
+                   SELECT keeper.created, keeper.url
+                   FROM listing_source_urls keeper
+                   WHERE keeper.listing_source_id = $1
+                     AND keeper.url_class = 'product'
+                     AND keeper.last_source_listing_id = $4
+                     AND (keeper.url = $5
+                          OR keeper.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD'))
+                   ORDER BY keeper.created, keeper.url
+                   LIMIT 1)))
          ORDER BY carrier.created, carrier.url
          LIMIT 1",
     )
@@ -422,6 +433,7 @@ where
     .bind(&page_spellings)
     .bind(page.captured_identity())
     .bind(page.url().as_str())
+    .bind(MASS_REMOVAL_HELD_ERROR_KIND)
     .fetch_optional(executor)
     .await?;
     row.map(|(url, source_listing_id)| {

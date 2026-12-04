@@ -112,7 +112,7 @@ pub enum PageDeclaration {
 impl PageDeclaration {
     /// How the declaration reads in a message: the declaring page's `canonical link` or one of
     /// its `language alternates`.
-    pub fn as_str(self) -> &'static str {
+    pub fn phrase(self) -> &'static str {
         match self {
             Self::CanonicalLink => "its canonical link",
             Self::LanguageAlternate => "a language alternate",
