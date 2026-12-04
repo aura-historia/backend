@@ -27,9 +27,13 @@ pub fn platform_tls_config() -> Result<rustls::ClientConfig, rustls::Error> {
 
 fn build_platform_tls_config() -> Result<rustls::ClientConfig, rustls::Error> {
     // reqwest 0.12's own fallback when no process-wide provider is installed.
+    // rustls deprecates the ring provider for lacking post-quantum key exchange;
+    // it stays until reqwest's fallback moves, so both clients negotiate alike.
+    #[allow(deprecated)]
+    let fallback = || Arc::new(rustls::crypto::ring::default_provider());
     let provider = rustls::crypto::CryptoProvider::get_default()
         .cloned()
-        .unwrap_or_else(|| Arc::new(rustls::crypto::ring::default_provider()));
+        .unwrap_or_else(fallback);
     let mut config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()?
         .with_platform_verifier()?
