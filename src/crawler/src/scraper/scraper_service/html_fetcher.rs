@@ -14,6 +14,7 @@ use crate::network::robots_directives::{DirectiveRefusal, PageDirectives};
 use crate::scraper::scraper_service::auto_throttle::{
     ScraperAutoThrottle, ScraperAutoThrottleConfig,
 };
+use crate::spider::utils::url::CrawledUrl;
 use robots::RobotsCache;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -156,6 +157,11 @@ pub enum FetchError {
     /// `media_type` that is no HTML document; the body was not read.
     #[error("the answer is no HTML page: final_url={final_url}, content_type={media_type}")]
     NotHtml { final_url: Url, media_type: String },
+    /// The URL redirected to `target`, on another host than the URL's bare or `www.` host, which
+    /// the scraper does not follow; `target` is in the crawler's stored spelling, so it can be
+    /// logged (`docs/crawler/networking.md#stored-urls`).
+    #[error("redirect target host does not match configured host: target={target}")]
+    RedirectOffHost { target: Url },
 }
 
 impl FetchError {
@@ -167,6 +173,7 @@ impl FetchError {
             FetchError::RedirectDisallowed { .. } => NetworkErrorKind::RobotsDisallowed,
             FetchError::PageDirectiveRefused { .. } => NetworkErrorKind::PageDirectiveDisallowed,
             FetchError::NotHtml { .. } => NetworkErrorKind::NotHtml,
+            FetchError::RedirectOffHost { .. } => NetworkErrorKind::UnsafeTarget,
         }
     }
 
@@ -176,7 +183,8 @@ impl FetchError {
             | FetchError::RobotsRefused { .. }
             | FetchError::RedirectDisallowed { .. }
             | FetchError::PageDirectiveRefused { .. }
-            | FetchError::NotHtml { .. } => None,
+            | FetchError::NotHtml { .. }
+            | FetchError::RedirectOffHost { .. } => None,
             FetchError::NetworkWithMetadata { status, .. } => *status,
         }
     }
@@ -187,7 +195,8 @@ impl FetchError {
             | FetchError::RobotsRefused { .. }
             | FetchError::RedirectDisallowed { .. }
             | FetchError::PageDirectiveRefused { .. }
-            | FetchError::NotHtml { .. } => None,
+            | FetchError::NotHtml { .. }
+            | FetchError::RedirectOffHost { .. } => None,
             FetchError::NetworkWithMetadata { retry_after, .. } => *retry_after,
         }
     }
@@ -428,9 +437,9 @@ impl ReqwestHtmlFetcher {
                 break;
             }
             if !is_same_or_www_host(url, &next_url) {
-                return Err(AttemptError::Failed(unsafe_fetch_error(
-                    "redirect target host does not match configured host",
-                )));
+                return Err(AttemptError::Failed(FetchError::RedirectOffHost {
+                    target: CrawledUrl::new(next_url).as_url().clone(),
+                }));
             }
             self.trailing_slash
                 .observe_redirect(&current_url, &next_url);
@@ -2295,6 +2304,31 @@ mod tests {
             ),
             "{error:?}"
         );
+        assert_eq!(shop.page_requests().len(), 1);
+    }
+
+    /// A shop that moved to another domain redirects there; the target is not requested, and
+    /// the error names it so the scrape circuit can tell that every page leads to one host.
+    #[tokio::test]
+    async fn should_report_a_redirect_to_another_host_with_its_target_unrequested() {
+        let shop = spawn_shop(
+            robots_txt("User-agent: *\nAllow: /\n"),
+            vec!["HTTP/1.1 301 Moved Permanently\r\nLocation: https://www.moved.example/item?id=7#gallery\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"],
+            Duration::ZERO,
+        )
+        .await;
+
+        let error = unthrottled_fetcher().fetch(&shop.url).await.unwrap_err();
+
+        assert!(
+            matches!(
+                &error,
+                FetchError::RedirectOffHost { target }
+                    if target.as_str() == "https://www.moved.example/item?id=7"
+            ),
+            "{error:?}"
+        );
+        assert_eq!(error.kind(), NetworkErrorKind::UnsafeTarget);
         assert_eq!(shop.page_requests().len(), 1);
     }
 

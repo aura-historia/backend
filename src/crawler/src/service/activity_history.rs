@@ -64,6 +64,11 @@ pub struct ScrapedPages {
 }
 
 impl ScrapedPages {
+    /// The pages the shop served: new, changed or unchanged, not removed or skipped.
+    pub fn served(&self) -> usize {
+        self.new + self.changed + self.unchanged
+    }
+
     pub fn record(&mut self, outcome: ScrapedPageOutcome) {
         let count = match outcome {
             ScrapedPageOutcome::New => &mut self.new,

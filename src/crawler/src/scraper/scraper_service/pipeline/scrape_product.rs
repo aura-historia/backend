@@ -1,4 +1,4 @@
-use crate::network::policy::NetworkErrorKind;
+use crate::network::policy::{NetworkErrorKind, url_on_crawl_host};
 
 use crate::logging::warn_in_source;
 use crate::scraper::candidate_service::RedirectDestination;
@@ -77,7 +77,10 @@ impl Redirect {
     ) -> Self {
         let original = CrawledUrl::new(original_url.clone());
         let target = CrawledUrl::new(final_url.clone());
-        if original.is_same_page(&target) || differ_only_in_language_segment(&original, &target) {
+        if original.is_same_page(&target)
+            || (is_same_logical_host(original_url, final_url)
+                && differ_only_in_language_segment(&original, &target))
+        {
             return Self {
                 target: RedirectTarget::SamePage,
                 url: original_url.clone(),
@@ -385,21 +388,42 @@ struct FetchedProductPage {
     final_url: Url,
     status: u16,
     redirect: RedirectTarget,
+    /// Whether the page lives on the ListingSource's crawl host while the requested URL is stored
+    /// on another host, one the source left.
+    relocated: bool,
+}
+
+/// The failure of a URL stored on a host its ListingSource left whose redirect onto the crawl host
+/// to `target` settles no move, for `reason`. The former host only sent the URL to the new one, so
+/// nothing the target shows is removal evidence for the stored URL
+/// (`docs/crawler/networking.md#destination-policy`).
+fn relocation_settles_no_move(request: &ScrapeRequest, target: Url, reason: &str) -> ScraperError {
+    ScraperError::RedirectOffHost {
+        url: request.url.clone(),
+        details: format!("redirect onto the crawl host settles no move: target={target}, {reason}"),
+        target: Box::new(target),
+    }
 }
 
 impl FetchedProductPage {
-    /// Locates the page `fetched` from the requested `url`. A redirect that only adds or removes
-    /// the trailing slash or a language segment leads to the page the row is stored under, so
-    /// the row keeps its URL (`docs/crawler/networking.md#stored-urls`). Fails when a redirect
-    /// left the requested URL's host (or its `www.` twin) or led to the homepage.
+    /// Locates the page `fetched` from the URL `request` names. A redirect that only adds or
+    /// removes the trailing slash or a language segment leads to the page the row is stored
+    /// under, so the row keeps its URL (`docs/crawler/networking.md#stored-urls`). Fails when a
+    /// redirect left both the requested URL's host (or its `www.` twin) and the ListingSource's
+    /// crawl host, or led to the homepage. A URL stored on a host the source left moves onto its
+    /// crawl host only to a product page there; a redirect there to the homepage or outside the
+    /// product URL pattern settles no move and is no removal evidence
+    /// (`docs/crawler/networking.md#destination-policy`).
     #[allow(clippy::result_large_err)]
     fn locate(
-        url: &Url,
+        request: &ScrapeRequest,
         fetched: FetchedHtml,
-        product_url_pattern: Option<&ProductUrlPattern>,
         acquired_at: time::OffsetDateTime,
     ) -> Result<Self, ScraperError> {
-        if !is_same_logical_host(url, &fetched.final_url) {
+        let url = &request.url;
+        let product_url_pattern = request.product_url_pattern.as_ref();
+        let relocated = !is_same_logical_host(url, &fetched.final_url);
+        if relocated && !url_on_crawl_host(&fetched.final_url, &request.crawl_host) {
             return Err(ScraperError::HttpError {
                 url: url.clone(),
                 kind: NetworkErrorKind::UnsafeTarget,
@@ -414,6 +438,17 @@ impl FetchedProductPage {
             target: redirect,
             url: effective_url,
         } = Redirect::of(url, &fetched.final_url, product_url_pattern);
+        if relocated && !redirect.is_product_page() {
+            let reason = match redirect {
+                RedirectTarget::Homepage => "the homepage",
+                _ => "a page outside the product URL pattern",
+            };
+            return Err(relocation_settles_no_move(
+                request,
+                fetched.final_url,
+                &format!("it leads to {reason}"),
+            ));
+        }
         if redirect == RedirectTarget::Homepage {
             return Err(ScraperError::product_listing_removed(
                 url.clone(),
@@ -436,6 +471,7 @@ impl FetchedProductPage {
             final_url: fetched.final_url,
             status,
             redirect,
+            relocated,
         })
     }
 
@@ -603,22 +639,39 @@ impl ScraperServiceImpl {
         &self,
         request: &ScrapeRequest,
     ) -> Result<Option<ScrapedProduct>, ScraperError> {
-        let listing_source_id = &request.listing_source_id;
         let url = &request.url;
-        let expected_last_captured_raw_input_sha256 =
-            request.expected_last_captured_raw_input_sha256.as_deref();
-
         begin_transport_observation();
         let domain = url
             .host_str()
             .ok_or_else(|| ScraperError::NoHost { url: url.clone() })?;
         let fetched = self.fetch_product_page(request, domain).await?;
-        let page = FetchedProductPage::locate(
-            url,
-            fetched,
-            request.product_url_pattern.as_ref(),
-            time::OffsetDateTime::now_utc(),
-        )?;
+        let page = FetchedProductPage::locate(request, fetched, time::OffsetDateTime::now_utc())?;
+        if !page.relocated {
+            return self.scrape_located_page(request, domain, page).await;
+        }
+        let target = page.final_url.clone();
+        match self.scrape_located_page(request, domain, page).await {
+            Err(ScraperError::ProductListingRemoved(removal)) => Err(relocation_settles_no_move(
+                request,
+                target,
+                &format!("its page shows removal evidence: {}", removal.details),
+            )),
+            scraped => scraped,
+        }
+    }
+
+    /// Scrapes the page `request`'s URL was located at: settles a redirect, applies the removal
+    /// guards, and extracts and captures the product.
+    async fn scrape_located_page(
+        &self,
+        request: &ScrapeRequest,
+        domain: &str,
+        page: FetchedProductPage,
+    ) -> Result<Option<ScrapedProduct>, ScraperError> {
+        let listing_source_id = &request.listing_source_id;
+        let url = &request.url;
+        let expected_last_captured_raw_input_sha256 =
+            request.expected_last_captured_raw_input_sha256.as_deref();
 
         // Where the redirect led is known from the fetch, so a page the crawler stores settles
         // the URL before anything is extracted from it.

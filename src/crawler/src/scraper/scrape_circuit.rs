@@ -6,7 +6,8 @@
 //! (scraper circuits) owns the durable contract.
 
 use crate::network::policy::{
-    DomainFailureKind, NetworkErrorKind, domain_failure_kind, is_crawler_rejection_status,
+    DomainFailureKind, NetworkErrorKind, canonical_crawl_host, domain_failure_kind,
+    is_crawler_rejection_status, redirect_keeps_page,
 };
 use crate::network::politeness::{RATE_LIMIT_MAX_PAUSE, politeness_group};
 use crate::scraper::candidate_service::{ScrapeHealthSnapshot, next_scrape_failure_streak};
@@ -30,37 +31,98 @@ pub const SERVER_FAILURE_BURST_URLS: usize = 3;
 /// or a bot challenge with the same status, in a row before the
 /// `HTTP_STATUS_BURST` circuit opens; a single such answer stays URL-scoped.
 pub const REJECTION_STATUS_BURST_URLS: usize = 3;
+/// Distinct URLs of one batch that redirect to the same page on the same other
+/// host in a row before the `REDIRECT_OFF_HOST_BURST` circuit opens; a single
+/// such redirect stays URL-scoped.
+pub const REDIRECT_OFF_HOST_BURST_URLS: usize = 3;
 /// Distinct URLs of one batch that answer 429 on a shared platform before the
 /// `HTTP_429` circuit opens although each answer asked for a short wait
 /// (`docs/crawler/scheduling-and-retries.md#scraper-circuits`).
 pub const SHARED_PLATFORM_RATE_LIMIT_URLS: usize = 3;
 
 /// The HTTP answer a failed fetch got, as the trip rules read it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FailedAnswer {
-    status: u16,
-    bot_challenge: bool,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FailedAnswer {
+    /// An HTTP status, or a bot challenge answered with one.
+    Status { status: u16, bot_challenge: bool },
+    /// A redirect to the same path and query on another host than the
+    /// requested URL's bare or `www.` host, which the scraper does not follow:
+    /// the page, not the shop's catalogue, is still there, so the host moved.
+    /// `host` is the target's host without one leading `www.`.
+    RedirectOffHost { host: String },
+}
+
+/// What a run of answers that refuse every page of a shop has in common.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum UniformRefusal {
+    /// The same crawler-rejection status, or a bot challenge with it.
+    Status(u16),
+    /// A redirect to the same other host.
+    RedirectHost(String),
 }
 
 impl FailedAnswer {
     /// The answer a fetch that failed with `kind` and `status` got; `None`
     /// when the failure carries no HTTP status.
     pub fn of(kind: NetworkErrorKind, status: Option<u16>) -> Option<Self> {
-        status.map(|status| Self {
+        status.map(|status| Self::Status {
             status,
             bot_challenge: kind == NetworkErrorKind::BotChallenge,
         })
     }
 
+    /// The answer of a fetch of `requested` that redirected to `target` on
+    /// another host, when the target names the same path and query, apart
+    /// from a trailing slash; `None` for any other target. Shops also send
+    /// some pages to another host on purpose, such as sold items to a sister
+    /// shop, and those redirects lead elsewhere on that host: they stay with
+    /// their URLs, since their URLs, failing first in every batch, would
+    /// otherwise trip the circuit on the shop's healthy pages too.
+    pub fn redirect_off_host(requested: &Url, target: &Url) -> Option<Self> {
+        let host = target
+            .host_str()
+            .filter(|_| redirect_keeps_page(requested, target))?;
+        Some(Self::RedirectOffHost {
+            host: canonical_crawl_host(host),
+        })
+    }
+
+    /// The HTTP status the answer carried, if it was no redirect.
+    pub fn status(&self) -> Option<u16> {
+        match self {
+            Self::Status { status, .. } => Some(*status),
+            Self::RedirectOffHost { .. } => None,
+        }
+    }
+
     /// Whether the answer rejects the crawler as such rather than one page:
     /// a crawler-rejection status, or a bot challenge, whatever status it was
     /// answered with.
-    fn rejects_crawler(self) -> bool {
-        self.bot_challenge || is_crawler_rejection_status(self.status)
+    fn rejects_crawler(&self) -> bool {
+        match self {
+            Self::Status {
+                status,
+                bot_challenge,
+            } => *bot_challenge || is_crawler_rejection_status(*status),
+            Self::RedirectOffHost { .. } => false,
+        }
     }
 
-    fn is_server_failure(self) -> bool {
-        matches!(self.status, 500 | 502)
+    fn is_server_failure(&self) -> bool {
+        matches!(self.status(), Some(500 | 502))
+    }
+
+    /// What a run of this answer shares with the answers before it, when the
+    /// answer refuses every page alike: a rejection by its status, a redirect
+    /// off the host by its target host.
+    fn uniform_refusal(&self) -> Option<UniformRefusal> {
+        match self {
+            Self::Status { status, .. } if self.rejects_crawler() => {
+                Some(UniformRefusal::Status(*status))
+            }
+            Self::Status { .. } => None,
+            Self::RedirectOffHost { host } => Some(UniformRefusal::RedirectHost(host.clone())),
+        }
     }
 }
 
@@ -92,26 +154,27 @@ pub struct BatchEvidence {
     /// The URLs that answered 429.
     rate_limited_urls: HashSet<Url>,
     /// The URLs that answered the same crawler-rejection status, or a bot
-    /// challenge with the same status, since the last other outcome.
-    rejection_run: Option<RejectionRun>,
+    /// challenge with the same status, or redirected to the same other host,
+    /// since the last other outcome.
+    refusal_run: Option<RefusalRun>,
 }
 
 #[derive(Debug)]
-struct RejectionRun {
-    status: u16,
+struct RefusalRun {
+    refusal: UniformRefusal,
     urls: HashSet<Url>,
 }
 
 impl BatchEvidence {
-    /// Decides what a candidate's fetch failure means for the ListingSource, given
-    /// its current scrape-health snapshot, the evidence gathered before it and
-    /// the `Retry-After` the answer carried.
+    /// Decides what a candidate's fetch failure of `kind` means for the ListingSource, given
+    /// its current scrape-health snapshot, the evidence gathered before it, the HTTP answer the
+    /// fetch failed with, if any, and the `Retry-After` that answer carried.
     pub fn decide(
         &self,
         scrape_health: &ScrapeHealthSnapshot,
         candidate_url: &Url,
         kind: NetworkErrorKind,
-        status_code: Option<u16>,
+        answer: Option<&FailedAnswer>,
         retry_after: Option<Duration>,
     ) -> ScrapeCircuitDecision {
         if kind == NetworkErrorKind::HttpStatus(429)
@@ -131,7 +194,7 @@ impl BatchEvidence {
                     ScrapeCircuitDecision::RecordFailure(kind)
                 }
             }
-            None => match FailedAnswer::of(kind, status_code) {
+            None => match answer {
                 Some(answer)
                     if answer.is_server_failure()
                         && distinct_with(&self.server_failure_urls, candidate_url)
@@ -141,11 +204,18 @@ impl BatchEvidence {
                 }
                 Some(answer)
                     if answer.rejects_crawler()
-                        && (is_status_burst_probe(scrape_health)
-                            || self.rejection_run_with(answer, candidate_url)
+                        && (is_burst_probe(scrape_health, DomainFailureKind::HttpStatusBurst)
+                            || self.refusal_run_with(answer, candidate_url)
                                 >= REJECTION_STATUS_BURST_URLS) =>
                 {
                     ScrapeCircuitDecision::Open(DomainFailureKind::HttpStatusBurst)
+                }
+                Some(answer @ FailedAnswer::RedirectOffHost { .. })
+                    if is_burst_probe(scrape_health, DomainFailureKind::RedirectOffHostBurst)
+                        || self.refusal_run_with(answer, candidate_url)
+                            >= REDIRECT_OFF_HOST_BURST_URLS =>
+                {
+                    ScrapeCircuitDecision::Open(DomainFailureKind::RedirectOffHostBurst)
                 }
                 _ => ScrapeCircuitDecision::UrlLocal,
             },
@@ -163,10 +233,13 @@ impl BatchEvidence {
         if matches!(transport, DomainFetchHealth::NotObserved) {
             return;
         }
-        self.extend_or_end_rejection_run(candidate_url, transport, failure);
+        self.extend_or_end_refusal_run(candidate_url, transport, failure.as_ref());
         match transport {
             DomainFetchHealth::Responsive => {
-                if failure.is_some_and(FailedAnswer::is_server_failure) {
+                if failure
+                    .as_ref()
+                    .is_some_and(FailedAnswer::is_server_failure)
+                {
                     self.server_failure_urls.insert(candidate_url.clone());
                 }
             }
@@ -175,7 +248,7 @@ impl BatchEvidence {
             }
             _ => {}
         }
-        if failure.is_some_and(|answer| answer.status == 429) {
+        if failure.is_some_and(|answer| answer.status() == Some(429)) {
             self.rate_limited_urls.insert(candidate_url.clone());
         }
         self.attempted_urls.insert(candidate_url.clone());
@@ -191,43 +264,43 @@ impl BatchEvidence {
         self.slow_host_urls.len()
     }
 
-    /// Distinct URLs in the current run of answers with `answer`'s status
-    /// once `candidate_url` answers it too; zero when `answer` does not reject
-    /// the crawler as such.
-    pub fn rejection_run_with(&self, answer: FailedAnswer, candidate_url: &Url) -> usize {
-        if !answer.rejects_crawler() {
+    /// Distinct URLs in the current run of answers that refuse every page as
+    /// `answer` does (the same rejection status, or a redirect to the same
+    /// other host) once `candidate_url` answers it too; zero when `answer`
+    /// refuses only its own page.
+    pub fn refusal_run_with(&self, answer: &FailedAnswer, candidate_url: &Url) -> usize {
+        let Some(refusal) = answer.uniform_refusal() else {
             return 0;
-        }
-        match &self.rejection_run {
-            Some(run) if run.status == answer.status => distinct_with(&run.urls, candidate_url),
+        };
+        match &self.refusal_run {
+            Some(run) if run.refusal == refusal => distinct_with(&run.urls, candidate_url),
             _ => 1,
         }
     }
 
-    /// An answer that rejects the crawler extends the run of its status or
+    /// An answer that refuses every page extends the run of its refusal or
     /// starts a new one; any other observed outcome ends the run.
-    fn extend_or_end_rejection_run(
+    fn extend_or_end_refusal_run(
         &mut self,
         candidate_url: &Url,
         transport: &DomainFetchHealth,
-        failure: Option<FailedAnswer>,
+        failure: Option<&FailedAnswer>,
     ) {
-        let rejection_status = match (transport, failure) {
-            (DomainFetchHealth::Responsive, Some(answer)) if answer.rejects_crawler() => {
-                answer.status
-            }
-            _ => {
-                self.rejection_run = None;
-                return;
-            }
+        let refusal = match (transport, failure) {
+            (DomainFetchHealth::Responsive, Some(answer)) => answer.uniform_refusal(),
+            _ => None,
         };
-        match &mut self.rejection_run {
-            Some(run) if run.status == rejection_status => {
+        let Some(refusal) = refusal else {
+            self.refusal_run = None;
+            return;
+        };
+        match &mut self.refusal_run {
+            Some(run) if run.refusal == refusal => {
                 run.urls.insert(candidate_url.clone());
             }
             run => {
-                *run = Some(RejectionRun {
-                    status: rejection_status,
+                *run = Some(RefusalRun {
+                    refusal,
                     urls: HashSet::from([candidate_url.clone()]),
                 });
             }
@@ -268,13 +341,12 @@ impl BatchEvidence {
     }
 }
 
-/// Whether the ListingSource is being probed after a `HTTP_STATUS_BURST` cooldown:
-/// a probe that is rejected the same way keeps the circuit open, with a
-/// grown cooldown, instead of closing it as a responsive fetch.
-fn is_status_burst_probe(scrape_health: &ScrapeHealthSnapshot) -> bool {
+/// Whether the ListingSource is being probed after a cooldown of the burst
+/// circuit `burst`: a probe that is refused the same way keeps the circuit
+/// open, with a grown cooldown, instead of closing it as a responsive fetch.
+fn is_burst_probe(scrape_health: &ScrapeHealthSnapshot, burst: DomainFailureKind) -> bool {
     scrape_health.next_scrape_at.is_some()
-        && scrape_health.last_scrape_error_kind.as_deref()
-            == Some(DomainFailureKind::HttpStatusBurst.as_str())
+        && scrape_health.last_scrape_error_kind.as_deref() == Some(burst.as_str())
 }
 
 /// How many distinct URLs `urls` holds once `url` is counted.
@@ -337,7 +409,7 @@ mod tests {
                 &healthy(),
                 &url("1"),
                 NetworkErrorKind::HttpStatus(429),
-                Some(429),
+                status(429).as_ref(),
                 None
             ),
             ScrapeCircuitDecision::Open(DomainFailureKind::Http429)
@@ -454,7 +526,7 @@ mod tests {
                 &healthy(),
                 &url("1"),
                 NetworkErrorKind::HttpStatus(500),
-                Some(500),
+                status(500).as_ref(),
                 None
             ),
             ScrapeCircuitDecision::UrlLocal
@@ -473,7 +545,7 @@ mod tests {
                 &healthy(),
                 &url("1"),
                 NetworkErrorKind::HttpStatus(500),
-                Some(500),
+                status(500).as_ref(),
                 None
             ),
             ScrapeCircuitDecision::UrlLocal,
@@ -484,7 +556,7 @@ mod tests {
                 &healthy(),
                 &url("3"),
                 NetworkErrorKind::HttpStatus(502),
-                Some(502),
+                status(502).as_ref(),
                 None
             ),
             ScrapeCircuitDecision::Open(DomainFailureKind::Http5xxBurst)
@@ -502,7 +574,7 @@ mod tests {
                 &healthy(),
                 &url("3"),
                 NetworkErrorKind::HttpStatus(400),
-                Some(400),
+                status(400).as_ref(),
                 None
             ),
             ScrapeCircuitDecision::UrlLocal
@@ -517,13 +589,13 @@ mod tests {
         evidence: &BatchEvidence,
         scrape_health: &ScrapeHealthSnapshot,
         path: &str,
-        status: u16,
+        code: u16,
     ) -> ScrapeCircuitDecision {
         evidence.decide(
             scrape_health,
             &url(path),
-            NetworkErrorKind::HttpStatus(status),
-            Some(status),
+            NetworkErrorKind::HttpStatus(code),
+            status(code).as_ref(),
             None,
         )
     }
@@ -551,7 +623,7 @@ mod tests {
             "a URL that already counts is not a third piece of evidence"
         );
         assert_eq!(
-            evidence.rejection_run_with(status(405).unwrap(), &url("3")),
+            evidence.refusal_run_with(&status(405).unwrap(), &url("3")),
             3
         );
         assert_eq!(
@@ -572,7 +644,7 @@ mod tests {
             let mut evidence = BatchEvidence::default();
             evidence.observe(&url("1"), &DomainFetchHealth::Responsive, status(405));
             evidence.observe(&url("2"), &DomainFetchHealth::Responsive, status(405));
-            evidence.observe(&url("3"), &transport, failure_status);
+            evidence.observe(&url("3"), &transport, failure_status.clone());
 
             assert_eq!(
                 rejected(&evidence, "4", 405),
@@ -642,13 +714,13 @@ mod tests {
         evidence: &BatchEvidence,
         scrape_health: &ScrapeHealthSnapshot,
         path: &str,
-        status: u16,
+        code: u16,
     ) -> ScrapeCircuitDecision {
         evidence.decide(
             scrape_health,
             &url(path),
             NetworkErrorKind::BotChallenge,
-            Some(status),
+            challenge(code).as_ref(),
             None,
         )
     }
@@ -685,7 +757,7 @@ mod tests {
             let mut evidence = BatchEvidence::default();
             evidence.observe(&url("1"), &DomainFetchHealth::Responsive, challenge(202));
             evidence.observe(&url("2"), &DomainFetchHealth::Responsive, challenge(202));
-            evidence.observe(&url("3"), &transport, failure);
+            evidence.observe(&url("3"), &transport, failure.clone());
 
             assert_eq!(
                 challenged_with(&evidence, &healthy(), "4", 202),
@@ -704,6 +776,121 @@ mod tests {
         assert_eq!(
             challenged_with(&evidence, &cooled_down, "1", 202),
             ScrapeCircuitDecision::Open(DomainFailureKind::HttpStatusBurst)
+        );
+    }
+
+    fn moved_to(host: &str) -> Option<FailedAnswer> {
+        FailedAnswer::redirect_off_host(
+            &url("item?id=7"),
+            &Url::parse(&format!("https://{host}/item/?id=7")).unwrap(),
+        )
+    }
+
+    /// Only a redirect that keeps the page counts: a shop that sends some pages elsewhere on
+    /// another host, such as sold items to a sister shop, has not moved.
+    #[test]
+    fn should_count_only_a_redirect_that_keeps_the_page_as_a_move() {
+        let elsewhere = |target: &str| {
+            FailedAnswer::redirect_off_host(&url("item?id=7"), &Url::parse(target).unwrap())
+        };
+
+        assert_eq!(
+            moved_to("www.new-home.example"),
+            Some(FailedAnswer::RedirectOffHost {
+                host: "new-home.example".to_owned()
+            })
+        );
+        assert_eq!(elsewhere("https://sister.example/sold"), None);
+        assert_eq!(elsewhere("https://sister.example/item?id=8"), None);
+        assert_eq!(elsewhere("https://sister.example/item"), None);
+    }
+
+    fn redirected_with(
+        evidence: &BatchEvidence,
+        scrape_health: &ScrapeHealthSnapshot,
+        path: &str,
+        host: &str,
+    ) -> ScrapeCircuitDecision {
+        evidence.decide(
+            scrape_health,
+            &url(path),
+            NetworkErrorKind::UnsafeTarget,
+            moved_to(host).as_ref(),
+            None,
+        )
+    }
+
+    /// A shop that moved to another domain sends every page there, so its URLs are not
+    /// refetched one by one each pass; a single redirect off the host stays with its URL.
+    #[test]
+    fn should_open_a_redirect_off_host_burst_on_the_third_distinct_url_redirecting_to_one_host() {
+        let mut evidence = BatchEvidence::default();
+        assert_eq!(
+            redirected_with(&evidence, &healthy(), "1", "new-home.example"),
+            ScrapeCircuitDecision::UrlLocal
+        );
+        evidence.observe(
+            &url("1"),
+            &DomainFetchHealth::Responsive,
+            moved_to("new-home.example"),
+        );
+        evidence.observe(
+            &url("2"),
+            &DomainFetchHealth::Responsive,
+            moved_to("www.new-home.example"),
+        );
+
+        assert_eq!(
+            redirected_with(&evidence, &healthy(), "3", "new-home.example"),
+            ScrapeCircuitDecision::Open(DomainFailureKind::RedirectOffHostBurst),
+            "the bare and www. hosts are one target"
+        );
+    }
+
+    #[test]
+    fn should_end_a_redirect_off_host_run_on_another_target_host_or_outcome() {
+        for (transport, failure) in [
+            (DomainFetchHealth::Responsive, None),
+            (DomainFetchHealth::Responsive, moved_to("elsewhere.example")),
+            (DomainFetchHealth::Responsive, status(403)),
+        ] {
+            let mut evidence = BatchEvidence::default();
+            evidence.observe(
+                &url("1"),
+                &DomainFetchHealth::Responsive,
+                moved_to("new-home.example"),
+            );
+            evidence.observe(
+                &url("2"),
+                &DomainFetchHealth::Responsive,
+                moved_to("new-home.example"),
+            );
+            evidence.observe(&url("3"), &transport, failure.clone());
+
+            assert_eq!(
+                redirected_with(&evidence, &healthy(), "4", "new-home.example"),
+                ScrapeCircuitDecision::UrlLocal,
+                "{failure:?} ends the run"
+            );
+        }
+    }
+
+    #[test]
+    fn should_keep_a_redirect_off_host_burst_open_when_its_probe_redirects_off_host_again() {
+        let evidence = BatchEvidence::default();
+        let mut cooled_down = recorded(DomainFailureKind::RedirectOffHostBurst, 1);
+        cooled_down.next_scrape_at = Some(time::OffsetDateTime::now_utc());
+
+        assert_eq!(
+            redirected_with(&evidence, &cooled_down, "1", "new-home.example"),
+            ScrapeCircuitDecision::Open(DomainFailureKind::RedirectOffHostBurst)
+        );
+        let mut status_burst = recorded(DomainFailureKind::HttpStatusBurst, 1);
+        status_burst.next_scrape_at = Some(time::OffsetDateTime::now_utc());
+        assert_eq!(
+            redirected_with(&evidence, &status_burst, "1", "new-home.example"),
+            ScrapeCircuitDecision::UrlLocal,
+            "a probe of another burst circuit is judged on its own"
         );
     }
 
@@ -811,7 +998,7 @@ mod tests {
             &healthy(),
             url,
             NetworkErrorKind::HttpStatus(429),
-            Some(429),
+            status(429).as_ref(),
             retry_after,
         )
     }
@@ -869,7 +1056,7 @@ mod tests {
                 &probe,
                 &platform_url("1"),
                 NetworkErrorKind::HttpStatus(429),
-                Some(429),
+                status(429).as_ref(),
                 Some(Duration::from_secs(8)),
             ),
             ScrapeCircuitDecision::Open(DomainFailureKind::Http429)

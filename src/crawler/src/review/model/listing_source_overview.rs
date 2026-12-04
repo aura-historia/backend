@@ -77,6 +77,13 @@ pub struct ListingSourceOverview {
     pub mass_removal_confirmed_until: Option<time::OffsetDateTime>,
     /// Who confirmed it; `None` with `mass_removal_confirmed_until`.
     pub mass_removal_confirmed_by: Option<ReviewActor>,
+    /// The host the source's product pages redirect to, the same pages there, when that made a
+    /// candidate domain move from its crawl host: an operator who finds the same shop there points
+    /// the presentation URL at it (`docs/crawler/README.md#domain-moves`). `None` without one.
+    pub domain_move_to_host: Option<String>,
+    /// When the candidate domain move was detected; `None` with `domain_move_to_host`.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub domain_move_detected_at: Option<time::OffsetDateTime>,
     /// The last error kind of the product URLs that carry one, with the number of URLs per kind,
     /// the most frequent first.
     /// Only on the ListingSource's own page; the list leaves it out.
@@ -176,6 +183,8 @@ mod tests {
             page_identity_changed_urls: 0,
             mass_removal_confirmed_until: None,
             mass_removal_confirmed_by: None,
+            domain_move_to_host: None,
+            domain_move_detected_at: None,
             url_error_kinds: Vec::new(),
             crawling_since: None,
             scraping_since: None,

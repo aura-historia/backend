@@ -68,6 +68,9 @@ pub struct ScraperCandidate {
     /// now, which grow its retry delay; 0 when its last outcome was none
     /// (`docs/crawler/scheduling-and-retries.md#identity-conflicts`).
     pub identity_conflict_streak: u32,
+    /// The ListingSource has a suspected or candidate domain move away from its crawl host, which
+    /// a batch whose pages the crawl host serves clears (`docs/crawler/README.md#domain-moves`).
+    pub domain_move_undecided: bool,
 }
 
 /// Refusals in a row, at least, after which a stored listing whose page refuses capture by its
@@ -387,6 +390,10 @@ pub struct ScrapeCircuitOpenRequest {
     /// End of the scrape-circuit cooldown. `None` records the kind and streak as
     /// evidence while the ListingSource stays open for scraping.
     pub next_scrape_at: Option<OffsetDateTime>,
+    /// The move a circuit that opened on a run of pages redirecting to one other host detected:
+    /// an opened circuit records it as a candidate domain move for an operator
+    /// (`docs/crawler/README.md#domain-moves`).
+    pub detected_domain_move: Option<crate::domain_move::DetectedDomainMove>,
 }
 
 /// Calculates the next scrape failure streak from one candidate snapshot.
@@ -564,6 +571,26 @@ pub trait ScraperCandidateService: Send + Sync {
         next_retry_at: OffsetDateTime,
         expected_last_captured_raw_input_sha256: Option<&[u8]>,
     ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error>;
+
+    /// Records that the product page `url` redirected to the same page on another host while the
+    /// scrape circuit stayed closed, as evidence of a domain move
+    /// (`docs/crawler/README.md#domain-moves`); `true` when this page makes the move a candidate
+    /// for an operator.
+    async fn record_domain_move_evidence(
+        &self,
+        listing_source_id: &ListingSourceId,
+        detected: &crate::domain_move::DetectedDomainMove,
+        url: &Url,
+    ) -> Result<bool, sqlx::Error>;
+
+    /// Clears the suspected or candidate domain move of `listing_source_id` away from
+    /// `crawl_host`, because the crawl host served the source's pages again; `true` when a move
+    /// was cleared.
+    async fn clear_undecided_domain_move(
+        &self,
+        listing_source_id: &ListingSourceId,
+        crawl_host: &str,
+    ) -> Result<bool, sqlx::Error>;
 
     /// Records URL failure state and attempts to open the scrape circuit.
     ///
@@ -1040,6 +1067,7 @@ struct ScraperCandidateRow {
     page_directive_refusal_streak: i32,
     page_directive_refused_since: Option<OffsetDateTime>,
     identity_conflict_streak: i32,
+    domain_move_undecided: bool,
 }
 
 /// The ListingSource conditions of scraper eligibility over `listing_sources s`: crawling is
@@ -1293,7 +1321,14 @@ const SCRAPER_CANDIDATE_QUERY: &str = concat!(
         u.removed_by_redirect_target,
         u.page_error_streak, u.last_error_kind,
         u.page_directive_refusal_streak, u.page_directive_refused_since,
-        u.identity_conflict_streak
+        u.identity_conflict_streak,
+        EXISTS (
+            SELECT 1
+            FROM listing_source_domain_moves m
+            WHERE m.listing_source_id = s.listing_source_id
+              AND m.state IN ('SUSPECTED', 'CANDIDATE')
+              AND m.from_host = s.crawl_host
+        ) AS domain_move_undecided
     FROM selected_sources s
     CROSS JOIN LATERAL (
         SELECT
@@ -1438,6 +1473,7 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
                 page_error_streak,
                 page_directive_refusals,
                 identity_conflict_streak,
+                domain_move_undecided: row.domain_move_undecided,
             });
         }
 
@@ -2023,6 +2059,34 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
     }
 
     #[allow(clippy::too_many_arguments)]
+    async fn record_domain_move_evidence(
+        &self,
+        listing_source_id: &ListingSourceId,
+        detected: &crate::domain_move::DetectedDomainMove,
+        url: &Url,
+    ) -> Result<bool, sqlx::Error> {
+        let promoted = crate::domain_move::repository::record_evidence(
+            &self.pool,
+            listing_source_id,
+            detected,
+            url,
+        )
+        .await?;
+        if promoted {
+            detected.warn_candidate(listing_source_id);
+        }
+        Ok(promoted)
+    }
+
+    async fn clear_undecided_domain_move(
+        &self,
+        listing_source_id: &ListingSourceId,
+        crawl_host: &str,
+    ) -> Result<bool, sqlx::Error> {
+        crate::domain_move::repository::clear_undecided(&self.pool, listing_source_id, crawl_host)
+            .await
+    }
+
     async fn mark_fetch_failure_and_open_scrape_circuit(
         &self,
         request: ScrapeCircuitOpenRequest,
@@ -2087,6 +2151,25 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
                 listing_source_id = %url_failure.listing_source_id,
                 "Skipped stale scrape circuit opening"
             );
+        } else if let Some(detected) = &request.detected_domain_move {
+            // The circuit opening stands; a candidate that could not be recorded is detected again
+            // by the next redirecting pages.
+            match crate::domain_move::repository::record_candidate(
+                &self.pool,
+                &url_failure.listing_source_id,
+                detected,
+            )
+            .await
+            {
+                Ok(true) => detected.warn_candidate(&url_failure.listing_source_id),
+                Ok(false) => {}
+                Err(error) => tracing::warn!(
+                    event = "crawler.domain_move_candidate_write_failed",
+                    listing_source_id = %url_failure.listing_source_id,
+                    error = %error,
+                    "Failed to record a candidate domain move after opening the scrape circuit"
+                ),
+            }
         }
         Ok(ScrapeCircuitOpenOutcome {
             url_failure: url_failure_outcome,

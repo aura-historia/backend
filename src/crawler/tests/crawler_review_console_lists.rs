@@ -5,6 +5,8 @@
 
 use crawler::CrawlerReviewId;
 use crawler::authoring::CrawlerAuthoringMode;
+use crawler::domain_move::DetectedDomainMove;
+use crawler::domain_move::repository::record_candidate;
 use crawler::review::agent_decisions::{AgentDecisionPolicy, AgentLimits};
 use crawler::review::model::{
     ArtifactType, HandoverCategory, HandoverCause, HandoverReason, ListPage, ListWindow,
@@ -718,6 +720,76 @@ async fn should_rank_crawl_enabled_sources_in_the_groups_the_console_shows() {
         "a healthy source with more pending reviews must not split the never-scraped group: {ids:?}"
     );
     assert_eq!(position(healthy), ids.len() - 1);
+}
+
+/// A candidate domain move from the source's crawl host shows its new host, needs attention and
+/// ranks ahead of a scrape failure streak; a move from a host the source left shows nothing.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_show_a_candidate_domain_move_and_rank_it_for_attention() {
+    let pool = get_postgres_client().await;
+    let moved = source(&pool, "Moved", "old-home.example", true).await;
+    let failing = source(&pool, "Failing", "failing.example.com", true).await;
+    let left = source(&pool, "Left", "since.example", true).await;
+    sqlx::query(
+        "UPDATE listing_sources SET scrape_failure_streak = 3, last_scrape_error_kind = 'TIMEOUT' \
+         WHERE listing_source_id = $1",
+    )
+    .bind(failing.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let to_new_home = |from_host: &str| {
+        DetectedDomainMove::of_redirect(
+            from_host,
+            &url::Url::parse("https://new-home.example/item/1").unwrap(),
+        )
+        .unwrap()
+    };
+    assert!(
+        record_candidate(&pool, &moved, &to_new_home("old-home.example"))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !record_candidate(&pool, &left, &to_new_home("before.example"))
+            .await
+            .unwrap(),
+        "the source is not on the former host"
+    );
+    sqlx::query(
+        "INSERT INTO listing_source_domain_moves \
+             (listing_source_id, from_host, to_host, state, detected_at, updated) \
+         VALUES ($1, 'before.example', 'new-home.example', 'CANDIDATE', NOW(), NOW())",
+    )
+    .bind(left.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let ranked = list_sources(&pool, ListingSourceQuery::default()).await;
+    let attention = list_sources(
+        &pool,
+        ListingSourceQuery {
+            status: Some(SourceStatus::NeedsAttention),
+            ..ListingSourceQuery::default()
+        },
+    )
+    .await;
+
+    let ids = source_ids(&ranked);
+    let position = |id| ids.iter().position(|ranked| *ranked == id).unwrap();
+    assert!(position(moved) < position(failing), "{ids:?}");
+    let shown = |id| {
+        ranked
+            .items
+            .iter()
+            .find(|source| source.listing_source_id == id)
+            .and_then(|source| source.domain_move_to_host.clone())
+    };
+    assert_eq!(shown(moved).as_deref(), Some("new-home.example"));
+    assert_eq!(shown(left), None);
+    assert!(source_ids(&attention).contains(&moved));
+    assert!(!source_ids(&attention).contains(&left));
 }
 
 #[aura_integration_test(services = [POSTGRES], isolated = true)]

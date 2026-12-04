@@ -298,7 +298,7 @@ const TONES = {
     PENDING_REVIEW: 'warn', APPROVED: 'ok', REJECTED: 'bad', SUPERSEDED: 'neutral',
     human_required: 'bad', waiting_for_repair: 'warn', live: 'ok', rejection_revoked: 'neutral', source_disabled: 'neutral',
     rejected_by_model: 'bad',
-    crawl_needs_operator: 'bad', crawl_failing: 'bad', failing_to_scrape: 'bad', blocked_by_review: 'warn', removals_held: 'warn', identity_conflict: 'bad', page_identity_changed: 'warn',
+    crawl_needs_operator: 'bad', crawl_failing: 'bad', domain_moved: 'bad', failing_to_scrape: 'bad', blocked_by_review: 'warn', removals_held: 'warn', identity_conflict: 'bad', page_identity_changed: 'warn',
     healthy: 'ok', not_scraped_yet: 'neutral', crawling_disabled: 'neutral', labelled: 'neutral',
     awaiting_qualification: 'warn', qualification_needs_human: 'bad', qualification_parked: 'neutral',
     QUALIFIED: 'ok', DISQUALIFIED: 'bad', NEEDS_HUMAN: 'bad',
@@ -1655,6 +1655,14 @@ function sourceConditions(source) {
             detail: failureDetail(failure), title: failureDetail(failure)
         });
     }
+    if (source.domain_move_to_host) {
+        conditions.push({
+            key: 'domain_moved', text: 'Moved to another domain',
+            more: `pages redirect to ${source.domain_move_to_host}`,
+            since: source.domain_move_detected_at, sinceLabel: 'Detected',
+            title: `The product pages redirect to the same pages on ${source.domain_move_to_host}. If it is the same shop, point the presentation URL at it in the admin API; the next scope refresh moves the source there with its listings`
+        });
+    }
     const streak = Number(source.scrape_failure_streak) || 0;
     if (streak > 0) {
         const paused = source.scrape_paused_until
@@ -1800,6 +1808,7 @@ const FAILURES = {
     HTTP_504: {label: 'Gateway timeout (504)', cause: 'The shop answers 504: its gateway timed out.', profile: 'circuit'},
     HTTP_5XX_BURST: {label: 'Server errors (5xx)', cause: 'Several pages in a row answered with a server error.', profile: 'circuit'},
     HTTP_STATUS_BURST: {label: 'Rejected by the shop', cause: 'Several pages in a row answered with the same status, which means the shop rejects the scraper.', profile: 'circuit'},
+    REDIRECT_OFF_HOST_BURST: {label: 'Redirected to another host', cause: 'Several pages in a row redirected to the same pages on another host, which the scraper does not follow: the shop most likely moved to another domain. Check the new site is the same shop and point the presentation URL at it; the next scope refresh moves the source with its listings.', profile: 'circuit'},
     CONNECTION_DROPPED: {label: 'Connections dropped', cause: "The shop closes the scraper's connections without answering, for robots.txt or for pages, which most likely means it blocks the AuraHistoriaBot user agent. Ask the shop to allow-list AuraHistoriaBot, or disable the source.", profile: 'circuit'},
     HttpError: {label: 'HTTP error', cause: 'The page answered with an error status.', profile: 'page'},
     RobotsDisallowed: {label: 'Disallowed by robots.txt', cause: "The shop's robots.txt forbids this page.", profile: 'page'},
@@ -1866,7 +1875,7 @@ function sourceColumns() {
 // The ListingSource rows. In the attention order, with no filter, a heading row names each
 // condition the rows share, with how many sources have it.
 const SOURCE_GROUP_LABELS = {
-    crawl_needs_operator: 'Crawl needs operator', crawl_failing: 'Crawl failing', failing_to_scrape: 'Failing to scrape', blocked_by_review: 'Blocked by review',
+    crawl_needs_operator: 'Crawl needs operator', crawl_failing: 'Crawl failing', domain_moved: 'Moved to another domain', failing_to_scrape: 'Failing to scrape', blocked_by_review: 'Blocked by review',
     removals_held: 'Removals held', identity_conflict: 'Identity conflict', healthy: 'Healthy', not_scraped_yet: 'Not scraped yet', crawling_disabled: 'Crawling disabled', labelled: 'Labelled',
     awaiting_qualification: 'Awaiting qualification', qualification_needs_human: 'Qualification needs a human',
     qualification_parked: 'Qualification parked'
@@ -2672,7 +2681,7 @@ function watchSourceStatus(source) {
     sourceStatusWatch = status.key;
 }
 
-const SOURCE_CONDITION_KEYS = new Set(['crawl_needs_operator', 'crawl_failing', 'failing_to_scrape', 'blocked_by_review', 'removals_held', 'identity_conflict']);
+const SOURCE_CONDITION_KEYS = new Set(['crawl_needs_operator', 'crawl_failing', 'domain_moved', 'failing_to_scrape', 'blocked_by_review', 'removals_held', 'identity_conflict']);
 
 function renderSourceChange() {
     if (!sourceChange) return '';

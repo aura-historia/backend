@@ -3,6 +3,8 @@ use crate::scraper::candidate_service::RedirectDestination;
 use crate::scraper::scraper_service::domain::errors::{
     ListingRemoval, RemovalEvidenceKind, ScraperError,
 };
+use crate::scraper::scraper_service::domain::product::ScrapedProduct;
+use crate::scraper::scraper_service::html_fetcher::FetchError;
 use crate::scraper::scraper_service::pipeline::scrape_product::{
     Redirect, RedirectTarget, is_redirect_to_non_product_page,
 };
@@ -748,6 +750,192 @@ async fn should_extract_the_page_when_no_row_stores_the_redirect_target() {
         .expect("the page must be captured");
 
     assert_eq!(scraped.effective_url, target);
+}
+
+/// A scraper whose fetch of `url` redirects off its host to `target`, which serves the sample
+/// product page.
+fn scraper_redirecting_onto(
+    url: &Url,
+    target: &Url,
+    schema_svc: MockProductListingSchemaService,
+    cand_svc: MockScraperCandidateService,
+) -> ScraperServiceImpl {
+    let mut fetcher = MockHtmlFetcher::new();
+    let (requested, moved) = (url.clone(), target.clone());
+    fetcher
+        .expect_fetch()
+        .once()
+        .withf(move |fetched| fetched == &requested)
+        .returning(move |_| {
+            let target = moved.clone();
+            Box::pin(async move { Err(FetchError::RedirectOffHost { target }) })
+        });
+    let served = target.clone();
+    fetcher
+        .expect_fetch()
+        .once()
+        .withf(move |fetched| fetched == &served)
+        .returning(move |fetched| {
+            let served = fetched.clone();
+            Box::pin(async move { Ok(fetch_result_for(sample_html(), served)) })
+        });
+    fetcher.expect_domain_fetch_stats().returning(|_| None);
+    ScraperServiceImpl::new_with_schema_seed_pages(
+        Box::new(fetcher),
+        Box::new(schema_svc),
+        Arc::new(cand_svc),
+        1,
+        DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE,
+    )
+}
+
+fn schemas_of(id: ListingSourceId) -> MockProductListingSchemaService {
+    let schema = listing_source_product_schemas(id);
+    let mut schema_svc = MockProductListingSchemaService::new();
+    schema_svc.expect_find_product_schema().returning(move |_| {
+        let schema = schema.clone();
+        Box::pin(async move { Ok(Some(schema)) })
+    });
+    schema_svc
+}
+
+fn destination_of(destination: RedirectDestination) -> MockScraperCandidateService {
+    let mut cand_svc = MockScraperCandidateService::new();
+    cand_svc
+        .expect_redirect_destination()
+        .once()
+        .returning(move |_, _| Box::pin(async move { Ok(destination) }));
+    cand_svc
+}
+
+/// A request for `url`, stored on `old-home.example`, of a ListingSource whose crawl host is now
+/// `new-home.example`.
+fn request_after_move(id: &ListingSourceId, url: &Url) -> ScrapeRequest {
+    ScrapeRequest {
+        crawl_host: "new-home.example".to_owned(),
+        ..normal_request_with_pattern(id, url, r"ShowBookDetails=\d+")
+    }
+}
+
+fn old_home_url() -> Url {
+    Url::parse("https://www.old-home.example/index.php?ShowBookDetails=36145").unwrap()
+}
+
+fn assert_settles_no_move(result: &Result<Option<ScrapedProduct>, ScraperError>, reason: &str) {
+    let Err(ScraperError::RedirectOffHost { details, .. }) = result else {
+        panic!("expected the redirect to fail the URL without removal, got {result:?}");
+    };
+    assert!(details.contains("settles no move"), "{details}");
+    assert!(details.contains(reason), "{details}");
+}
+
+/// A shop that moved to another domain redirects its former URLs to the same pages there. Once
+/// the ListingSource's crawl host is the new domain, a URL stored on the former one follows the
+/// redirect onto it, the page is extracted there and the row moves to it.
+#[tokio::test]
+async fn should_follow_a_redirect_from_a_former_host_onto_the_crawl_host() {
+    let id = listing_source_id();
+    let url = old_home_url();
+    let target =
+        Url::parse("https://www.new-home.example/index.php?ShowBookDetails=36145").unwrap();
+    let service = scraper_redirecting_onto(
+        &url,
+        &target,
+        schemas_of(id),
+        destination_of(RedirectDestination::Unknown),
+    );
+
+    let scraped = service
+        .scrape(request_after_move(&id, &url))
+        .await
+        .result
+        .unwrap_or_else(|error| panic!("{error:?}"))
+        .expect("the page must be captured");
+
+    assert_eq!(scraped.effective_url, target);
+}
+
+/// A shop that moved and sends its former URLs to the new homepage shows no removal on the
+/// former host: the URL fails as the redirect, and its listing is not withdrawn.
+#[tokio::test]
+async fn should_not_withdraw_a_url_whose_former_host_redirects_to_the_crawl_hosts_homepage() {
+    let id = listing_source_id();
+    let url = old_home_url();
+    let service = scraper_redirecting_onto(
+        &url,
+        &Url::parse("https://www.new-home.example/").unwrap(),
+        MockProductListingSchemaService::new(),
+        MockScraperCandidateService::new(),
+    );
+
+    let result = service.scrape(request_after_move(&id, &url)).await.result;
+
+    assert_settles_no_move(&result, "the homepage");
+}
+
+/// Removal evidence at the target of a redirect onto the crawl host, here a target stored as no
+/// product URL, withdraws nothing: the former host only sent the URL there.
+#[tokio::test]
+async fn should_not_withdraw_a_url_whose_redirect_onto_the_crawl_host_shows_removal_evidence() {
+    let id = listing_source_id();
+    let url = old_home_url();
+    let service = scraper_redirecting_onto(
+        &url,
+        &Url::parse("https://www.new-home.example/index.php?ShowBookDetails=1").unwrap(),
+        MockProductListingSchemaService::new(),
+        destination_of(RedirectDestination::NotAProductOfListingSource),
+    );
+
+    let result = service.scrape(request_after_move(&id, &url)).await.result;
+
+    assert_settles_no_move(&result, "removal evidence");
+}
+
+/// A redirect that drops a language segment names the same page on the URL's own host only; on
+/// another host it leads to another page, which the row moves to.
+#[test]
+fn should_take_a_language_segment_change_onto_another_host_as_another_page() {
+    let original = Url::parse("https://old-home.example/de/item/5").unwrap();
+    let final_url = Url::parse("https://new-home.example/item/5").unwrap();
+
+    let redirect = Redirect::of(&original, &final_url, None);
+
+    assert_eq!(redirect.target, RedirectTarget::ProductPage);
+    assert_eq!(redirect.url, final_url);
+}
+
+/// A redirect off the URL's host to anywhere but the ListingSource's crawl host stays refused:
+/// the target is not requested.
+#[tokio::test]
+async fn should_not_follow_a_redirect_off_the_host_to_another_host_than_the_crawl_host() {
+    let id = listing_source_id();
+    let url = Url::parse("https://example.com/products/ladle").unwrap();
+    let mut fetcher = MockHtmlFetcher::new();
+    fetcher.expect_fetch().once().returning(|_| {
+        Box::pin(async {
+            Err(FetchError::RedirectOffHost {
+                target: Url::parse("https://marketplace.example/products/ladle").unwrap(),
+            })
+        })
+    });
+    fetcher.expect_domain_fetch_stats().returning(|_| None);
+    let service = ScraperServiceImpl::new_with_schema_seed_pages(
+        Box::new(fetcher),
+        Box::new(MockProductListingSchemaService::new()),
+        Arc::new(MockScraperCandidateService::new()),
+        1,
+        DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE,
+    );
+
+    let result = service
+        .scrape(normal_request_with_pattern(&id, &url, r"/products/"))
+        .await
+        .result;
+
+    assert!(
+        matches!(&result, Err(ScraperError::RedirectOffHost { .. })),
+        "{result:?}"
+    );
 }
 
 /// Butchoff sends `/artworkdetail/<id>/<slug>` to `/en-us/artworkdetail/<id>/<slug>`. A redirect
