@@ -43,11 +43,14 @@ FROM (SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date - 1 AS day) previo
 // the day that still exist. A user is active in a run of days ending with the day when their
 // last active day falls into it or later, so activity after midnight before `as_of` counts as
 // well. Matches and watchlist alerts are counted per user along their `(user_id, created)`
-// indexes, which PostgreSQL 16 cannot skip-scan; every match and alert has its user. `$2` to
-// `$8` are the ProductListing counts and coverage measured before.
+// indexes, which PostgreSQL 16 cannot skip-scan; every match and alert has its user. `bounds`
+// is inlined so the planner sees each bound as a constant and estimates one day of rows, not a
+// third of the table; watched listings are looked up one by one, so their count, never the
+// catalogue, sets the cost. `$2` to `$8` are the ProductListing counts and coverage measured
+// before.
 const RECORD_SQL: &str = r#"
 WITH
-bounds AS (
+bounds AS NOT MATERIALIZED (
     SELECT
         $1::date AS day,
         $1::date::timestamp AT TIME ZONE 'UTC' AS day_start,
@@ -190,7 +193,12 @@ watched_counts AS (
     FROM (
         SELECT DISTINCT product_listing_id FROM product_listing_watchlist WHERE state = 'ACTIVE'
     ) watched
-    JOIN product_listings listing ON listing.product_listing_id = watched.product_listing_id
+    CROSS JOIN LATERAL (
+        SELECT candidate.lifecycle, candidate.availability
+        FROM product_listings candidate
+        WHERE candidate.product_listing_id = watched.product_listing_id
+        LIMIT 1
+    ) listing
 ),
 alert_counts AS (
     SELECT
@@ -387,14 +395,15 @@ struct BigintOverflow {
     source: std::num::TryFromIntError,
 }
 
+/// Only an outage is temporary; an internal read failure would repeat on every retry.
 fn read_failure(source: AdminOverviewReadError) -> AdminDailyStatisticsRecordError {
     match source {
-        AdminOverviewReadError::InvalidReadModel { source } => {
-            AdminDailyStatisticsRecordError::InvalidReadModel { source }
-        }
-        AdminOverviewReadError::TemporarilyUnavailable { source }
-        | AdminOverviewReadError::Internal { source } => {
+        AdminOverviewReadError::TemporarilyUnavailable { source } => {
             AdminDailyStatisticsRecordError::TemporarilyUnavailable { source }
+        }
+        AdminOverviewReadError::InvalidReadModel { source }
+        | AdminOverviewReadError::Internal { source } => {
+            AdminDailyStatisticsRecordError::InvalidReadModel { source }
         }
     }
 }
@@ -422,5 +431,46 @@ fn invalid(
 fn temporary(source: sqlx::Error) -> AdminDailyStatisticsRecordError {
     AdminDailyStatisticsRecordError::TemporarilyUnavailable {
         source: box_error(source),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use application::error::static_error;
+
+    #[test]
+    fn should_retry_only_an_outage_of_the_reads_before_the_record() {
+        assert!(matches!(
+            read_failure(AdminOverviewReadError::TemporarilyUnavailable {
+                source: static_error("outage"),
+            }),
+            AdminDailyStatisticsRecordError::TemporarilyUnavailable { .. }
+        ));
+        for source in [
+            AdminOverviewReadError::InvalidReadModel {
+                source: static_error("invalid"),
+            },
+            AdminOverviewReadError::Internal {
+                source: static_error("internal"),
+            },
+        ] {
+            assert!(matches!(
+                read_failure(source),
+                AdminDailyStatisticsRecordError::InvalidReadModel { .. }
+            ));
+        }
+    }
+
+    #[test]
+    fn should_reject_a_count_beyond_a_postgres_bigint() {
+        assert_eq!(
+            Ok(i64::MAX),
+            bigint("total", i64::MAX.unsigned_abs()).map_err(|_| ())
+        );
+        assert!(matches!(
+            bigint("total", u64::MAX),
+            Err(AdminDailyStatisticsRecordError::InvalidReadModel { .. })
+        ));
     }
 }

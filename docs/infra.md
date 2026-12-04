@@ -387,7 +387,9 @@ recorded, so later runs that day do nothing and recorders never double-count. It
 keep each day's levels close to midnight, and reads the large tables only along their creation
 indexes or the ProductListing estimate and sample, never whole. A failed record fails the run
 and is retried hourly, but only until the next midnight: a day no run recorded stays missing,
-and the history shows the gap rather than a zero.
+and the history shows the gap rather than a zero. Its cost grows with the saved-search matches
+of the last 30 days, so watch the step's logged duration against its 300-second statement
+timeout: a record that keeps timing out loses every day until it is made cheaper.
 
 ## Rebuilding OpenSearch
 

@@ -28577,7 +28577,7 @@ components:
           properties:
             days:
               type: array
-              maxItems: 365
+              maxItems: 30
               items:
                 allOf:
                   - $ref: "#/components/schemas/AdminHistoryDayData"
@@ -28785,8 +28785,8 @@ components:
       type: object
       description: |
         `total` and `byLifecycle` follow the estimate rule of `counts`: exact below an estimated
-        100,000 ProductListings, from planner statistics from there on, where `byLifecycle` can
-        add up to less than `total`.
+        100,000 ProductListings, from planner statistics from there on. `byLifecycle` adds up to
+        `total` either way.
       required: [total, byLifecycle, created, coverage]
       properties:
         total: { type: integer, format: int64, minimum: 0 }

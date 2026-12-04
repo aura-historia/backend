@@ -5,8 +5,9 @@
 --
 -- Levels are counted at `as_of`. Flows count what was created within the day and still existed
 -- at `as_of`. ProductListing counts follow the live overview: exact below an estimated 100,000
--- listings, from planner statistics above, so the lifecycle split may sum below the total; the
--- coverage shares are measured on every active listing or a stable sample of them. Match
+-- listings, from planner statistics above, with a lifecycle split that adds up to the total
+-- either way; the coverage shares are measured on every active listing or a stable sample of
+-- them. Match
 -- feedback covers the matches created in the 720 hours before the day ended. The matching run
 -- is the latest one whose window ended within the day, with its status at `as_of`.
 CREATE TABLE admin_daily_statistics (
@@ -163,7 +164,7 @@ CREATE TABLE admin_daily_statistics (
     ),
     CONSTRAINT admin_daily_statistics_product_listings_check CHECK (
         LEAST(active_product_listings, withdrawn_product_listings, product_listings_created) >= 0
-        AND active_product_listings + withdrawn_product_listings <= product_listings
+        AND active_product_listings + withdrawn_product_listings = product_listings
         AND product_listing_measurement IN ('EXACT', 'SAMPLE')
         AND active_listings_with_images BETWEEN 0 AND 1
         AND active_listings_with_availability BETWEEN 0 AND 1

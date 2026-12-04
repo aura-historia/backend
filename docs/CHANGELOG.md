@@ -12,7 +12,7 @@ Only document REST API contract and user-visible behavior changes here. No inter
   - **ProductListings:** total and by lifecycle (estimated like `counts`), created, and the shares of active listings with images, availability and embedding, with their `measurement`.
 - **New query parameter:** these endpoints accept `historyDays`, from 1 to 365 and 30 by default. Any other value returns `400 BAD_QUERY_PARAMETER_VALUE` with `source.field` `historyDays`.
 - **Additive:** `GET /v1/admin/overview` gains a required `trends` of the last 30 closed days: users, signups, active users, active saved searches, active watchlist entries, active listings and listings created, each the same figure as in its drill-down's `history`.
-- **Missing days:** recording starts with this release and nothing is backfilled, so `days` starts empty. A day that was not recorded is missing from `days`, not zero. Weekly and monthly views are left to the client.
+- **Missing days:** nothing is backfilled. The first recorded day is the one before the deployment, read by the first maintenance run after it, so its levels include changes up to that run's `asOf`. A day that was not recorded is missing from `days`, not zero. Weekly and monthly views are left to the client.
 
 ## 2026-11-30 — Active users in the admin user overview (#3196)
 
