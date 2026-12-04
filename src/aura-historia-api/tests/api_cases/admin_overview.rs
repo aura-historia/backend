@@ -103,6 +103,7 @@ async fn should_aggregate_representative_admin_overview_counts() {
     );
     assert_eq!(json!(1), body["partnerships"]["total"]);
     assert_eq!(json!(0), body["productListings"]["total"]);
+    assert_eq!(json!([]), body["trends"]["days"]);
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
@@ -182,6 +183,7 @@ async fn should_serve_drill_down_overviews_to_admins_only() {
         assert_eq!(reqwest::StatusCode::OK, status, "{path}");
         assert_eq!(Some("no-store".to_owned()), cache_control);
         assert_eq!(json!(1), body["schemaVersion"]);
+        assert_eq!(json!([]), body["history"]["days"], "{path}");
     }
 
     for path in [

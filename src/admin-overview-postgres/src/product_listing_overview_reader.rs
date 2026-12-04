@@ -124,7 +124,7 @@ struct SqlxAdminProductListingOverviewReader<'tx> {
 }
 
 #[derive(Debug, sqlx::FromRow)]
-struct ContentStatisticsRow {
+pub(crate) struct ContentStatisticsRow {
     /// `None` in the row of all listings.
     listing_source_type: Option<String>,
     listings: i64,
@@ -153,23 +153,32 @@ impl AdminProductListingOverviewReader for SqlxAdminProductListingOverviewReader
         &mut self,
     ) -> Result<AdminProductListingOverview, AdminOverviewReadError> {
         let counts = read_product_listing_counts(self.connection).await?;
-        let estimated_listings: f64 = sqlx::query_scalar(ESTIMATED_LISTINGS_SQL)
-            .fetch_one(&mut *self.connection)
-            .await
-            .map_err(temporary)?;
-        let (measurement, sample_percent) = measurement(estimated_listings);
-        let rows = sqlx::query_as::<_, ContentStatisticsRow>(CONTENT_STATISTICS_SQL)
-            .bind(sample_percent)
-            .bind(SAMPLE_SEED)
-            .fetch_all(&mut *self.connection)
-            .await
-            .map_err(temporary)?;
+        let (measurement, rows) = read_content_statistics(self.connection).await?;
         overview(counts, measurement, rows).map_err(|source| {
             AdminOverviewReadError::InvalidReadModel {
                 source: box_error(source),
             }
         })
     }
+}
+
+/// Measures the active listings, exactly or from a sample, into one row of all listings and
+/// one row per source type with measured listings; [`content_statistics`] maps them.
+pub(crate) async fn read_content_statistics(
+    connection: &mut sqlx::PgConnection,
+) -> Result<(AdminProductListingMeasurement, Vec<ContentStatisticsRow>), AdminOverviewReadError> {
+    let estimated_listings: f64 = sqlx::query_scalar(ESTIMATED_LISTINGS_SQL)
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(temporary)?;
+    let (measurement, sample_percent) = measurement(estimated_listings);
+    let rows = sqlx::query_as::<_, ContentStatisticsRow>(CONTENT_STATISTICS_SQL)
+        .bind(sample_percent)
+        .bind(SAMPLE_SEED)
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(temporary)?;
+    Ok((measurement, rows))
 }
 
 fn temporary(source: sqlx::Error) -> AdminOverviewReadError {
@@ -192,6 +201,24 @@ fn overview(
     measurement: AdminProductListingMeasurement,
     rows: Vec<ContentStatisticsRow>,
 ) -> Result<AdminProductListingOverview, AdminOverviewRowMappingError> {
+    let ContentStatistics { all, by_type } = content_statistics(rows)?;
+    Ok(AdminProductListingOverview {
+        counts,
+        measurement,
+        all,
+        by_type,
+    })
+}
+
+/// The content statistics of all measured listings and of those of each source type.
+pub(crate) struct ContentStatistics {
+    pub(crate) all: AdminProductListingContentStatistics,
+    pub(crate) by_type: ByListingSourceType<AdminProductListingContentStatistics>,
+}
+
+pub(crate) fn content_statistics(
+    rows: Vec<ContentStatisticsRow>,
+) -> Result<ContentStatistics, AdminOverviewRowMappingError> {
     let mut all = None;
     let mut by_type = ByListingSourceType::<AdminProductListingContentStatistics>::default();
     for row in rows {
@@ -202,9 +229,7 @@ fn overview(
             Some(listing_source_type) => *by_type.get_mut(listing_source_type?) = statistics,
         }
     }
-    Ok(AdminProductListingOverview {
-        counts,
-        measurement,
+    Ok(ContentStatistics {
         all: all.ok_or(AdminOverviewRowMappingError::Measure {
             field: "product_listing_content_statistics",
             reason: "missing the row of all listings",

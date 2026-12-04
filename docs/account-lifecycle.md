@@ -58,11 +58,14 @@ procedures belong in [infrastructure](infra.md).
 ## Last active day
 
 The backend keeps the last UTC day each user was active, for two purposes only: the active
-users of the [admin user overview](swagger.yaml) and the engagement stage of
+users of the [admin user overview](swagger.yaml), live and in its daily history, and the
+engagement stage of
 [marketing email](marketing-consent.md#lifecycle-properties), which must not send a
 re-engagement email to someone who still uses Aura. It holds the day and nothing else: no time, IP address or request detail.
 It is overwritten at most once a day and removed with the account. Accounts start without a
-day, and nothing backfills one.
+day, and nothing backfills one. The history records only each day's counts, never who was
+active. A user active only after midnight, before the closed day is recorded, still counts as
+active on that day, since only their latest day is kept.
 
 A day counts when a request authenticated as the user, on REST or MCP: with the web app's
 Cognito session or with any Aura access token, whether from an OAuth connection, a registered

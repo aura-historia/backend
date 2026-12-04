@@ -1,6 +1,10 @@
 use crate::{
     admin_authorization::begin_admin_overview_read,
-    ports::{AdminOverviewReader, AdminOverviewReaderFactory},
+    history::{AdminDailyTrends, AdminHistoryDays, AdminOverviewWithHistory},
+    ports::{
+        AdminDailyStatisticsReader, AdminDailyStatisticsReaderFactory, AdminOverviewReader,
+        AdminOverviewReaderFactory,
+    },
     query_error::AdminOverviewQueryError,
 };
 use application::{
@@ -125,35 +129,41 @@ pub struct AdminOverviewActiveListingAvailabilityCounts {
     pub sold_out: u64,
 }
 
+/// The landing overview with the trends of the last [`AdminHistoryDays::DEFAULT`] closed days.
+pub type AdminOverviewWithTrends = AdminOverviewWithHistory<AdminOverview, AdminDailyTrends>;
+
 #[async_trait::async_trait]
 pub trait GetAdminOverviewUseCase: Send + Sync {
     async fn execute(
         &self,
         context: &OperationContext,
-    ) -> Result<AdminOverview, AdminOverviewQueryError>;
+    ) -> Result<AdminOverviewWithTrends, AdminOverviewQueryError>;
 }
 
-pub struct GetAdminOverviewHandler<U, R, A> {
+pub struct GetAdminOverviewHandler<U, R, H, A> {
     unit_of_work: U,
     reader: R,
+    history: H,
     admins: A,
 }
 
-impl<U, R, A> GetAdminOverviewHandler<U, R, A> {
-    pub fn new(unit_of_work: U, reader: R, admins: A) -> Self {
+impl<U, R, H, A> GetAdminOverviewHandler<U, R, H, A> {
+    pub fn new(unit_of_work: U, reader: R, history: H, admins: A) -> Self {
         Self {
             unit_of_work,
             reader,
+            history,
             admins,
         }
     }
 }
 
 #[async_trait::async_trait]
-impl<U, R, A> GetAdminOverviewUseCase for GetAdminOverviewHandler<U, R, A>
+impl<U, R, H, A> GetAdminOverviewUseCase for GetAdminOverviewHandler<U, R, H, A>
 where
     U: UnitOfWork,
     R: AdminOverviewReaderFactory<U::Tx>,
+    H: AdminDailyStatisticsReaderFactory<U::Tx>,
     A: UserAdminReaderFactory<U::Tx>,
 {
     #[tracing::instrument(
@@ -169,14 +179,20 @@ where
     async fn execute(
         &self,
         context: &OperationContext,
-    ) -> Result<AdminOverview, AdminOverviewQueryError> {
+    ) -> Result<AdminOverviewWithTrends, AdminOverviewQueryError> {
         let mut tx = begin_admin_overview_read(context, &self.unit_of_work, &self.admins).await?;
         let overview = self.reader.in_transaction(&mut tx).read_overview().await?;
+        let history = self
+            .history
+            .in_transaction(&mut tx)
+            .read_daily_statistics(AdminHistoryDays::DEFAULT)
+            .await?
+            .map(AdminDailyTrends::from);
         tx.commit()
             .await
             .map_err(|source| AdminOverviewQueryError::CommitTransaction { source })?;
 
-        Ok(overview)
+        Ok(AdminOverviewWithHistory { overview, history })
     }
 }
 
@@ -186,8 +202,8 @@ mod tests {
     use crate::{
         ports::AdminOverviewReadError,
         test_support::{
-            FakeAdminReaderFactory, FakeTransaction, FakeUnitOfWork, SharedState, State,
-            admin_actor, context, lock,
+            FakeAdminReaderFactory, FakeHistoryReaderFactory, FakeTransaction, FakeUnitOfWork,
+            SharedState, State, admin_actor, context, history, lock,
         },
     };
     use application::{
@@ -250,8 +266,12 @@ mod tests {
         overview: AdminOverview,
         actor: Option<UserAdminActorView>,
         reader_failure: Option<ReaderFailure>,
-    ) -> GetAdminOverviewHandler<FakeUnitOfWork, FakeOverviewReaderFactory, FakeAdminReaderFactory>
-    {
+    ) -> GetAdminOverviewHandler<
+        FakeUnitOfWork,
+        FakeOverviewReaderFactory,
+        FakeHistoryReaderFactory,
+        FakeAdminReaderFactory,
+    > {
         GetAdminOverviewHandler::new(
             FakeUnitOfWork::new(&state),
             FakeOverviewReaderFactory {
@@ -259,12 +279,13 @@ mod tests {
                 overview,
                 failure: reader_failure,
             },
+            FakeHistoryReaderFactory::new(&state),
             FakeAdminReaderFactory { state, actor },
         )
     }
 
     #[tokio::test]
-    async fn should_authorize_admin_and_commit_overview_read() {
+    async fn should_authorize_admin_and_commit_overview_read_with_default_trends() {
         let state = Arc::new(Mutex::new(State::default()));
         let expected = AdminOverview {
             users: AdminOverviewUsers {
@@ -283,17 +304,19 @@ mod tests {
         .execute(&context(Principal::User(UserId::new())))
         .await;
 
-        let overview = match result {
-            Ok(overview) => overview,
+        let read = match result {
+            Ok(read) => read,
             Err(error) => panic!("overview read failed: {error}"),
         };
-        assert_eq!(expected, overview);
+        assert_eq!(expected, read.overview);
+        assert_eq!(history().map(AdminDailyTrends::from), read.history);
         let state = lock(&state);
         assert_eq!(1, state.begins);
         assert_eq!(1, state.admin_bindings);
         assert_eq!(1, state.admin_reads);
         assert_eq!(1, state.reader_bindings);
         assert_eq!(1, state.reads);
+        assert_eq!(vec![AdminHistoryDays::DEFAULT.get()], state.history_reads);
         assert_eq!(1, state.commits);
     }
 
@@ -309,6 +332,7 @@ mod tests {
         assert_eq!(1, state.begins);
         assert_eq!(1, state.admin_reads);
         assert_eq!(0, state.reads);
+        assert!(state.history_reads.is_empty());
         assert_eq!(0, state.commits);
     }
 
@@ -333,11 +357,11 @@ mod tests {
             .execute(&context(Principal::System))
             .await;
 
-        let overview = match result {
-            Ok(overview) => overview,
+        let read = match result {
+            Ok(read) => read,
             Err(error) => panic!("overview read failed: {error}"),
         };
-        assert_eq!(AdminOverview::default(), overview);
+        assert_eq!(AdminOverview::default(), read.overview);
         let state = lock(&state);
         assert_eq!(0, state.admin_reads);
         assert_eq!(1, state.reads);

@@ -1,15 +1,20 @@
 use super::{
     AdminOverviewUserRoleCountsData, AdminOverviewUserTierCountsData, WindowCountsData,
-    authenticate, respond,
+    WithHistoryData, authenticate, requested_history_days, respond,
 };
 use crate::state::AdminOverviewState;
+use admin_overview_service::AdminDailyUserStatistics;
 use admin_overview_service::use_cases::get_admin_user_overview::{
     AdminActiveUsers, AdminActiveUsersByTier, AdminBrowsingDestinationCounts, AdminCountryCount,
     AdminCurrencyCount, AdminIntegrationUsers, AdminLanguageCount, AdminMeasurementUnitCounts,
     AdminUserAccounts, AdminUserActivity, AdminUserDeletions, AdminUserEngagement,
     AdminUserIntegrations, AdminUserMarketingConsent, AdminUserOverview, AdminUserPreferences,
 };
-use axum::{extract::State, http::HeaderMap, response::Response};
+use axum::{
+    extract::{RawQuery, State},
+    http::HeaderMap,
+    response::Response,
+};
 use serde::Serialize;
 
 const ADMIN_USER_OVERVIEW_SCHEMA_VERSION: u8 = 1;
@@ -336,25 +341,83 @@ impl From<AdminUserDeletions> for AdminUserDeletionsData {
     }
 }
 
+/// A recorded day's user figures, as the user overview's history reports them.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminDailyUserStatisticsData {
+    total: u64,
+    by_tier: AdminOverviewUserTierCountsData,
+    suspended: u64,
+    signups: u64,
+    deletions: u64,
+    active: AdminActiveUsersData,
+    active_by_tier: AdminActiveUsersByTierData,
+    with_marketing_consent: u64,
+    marketing_consent_granted: u64,
+    marketing_consent_withdrawn: u64,
+    with_active_search_filter: u64,
+    with_active_watchlist: u64,
+    with_integration: u64,
+    with_integration_used_last_7_days: u64,
+}
+
+impl From<AdminDailyUserStatistics> for AdminDailyUserStatisticsData {
+    fn from(value: AdminDailyUserStatistics) -> Self {
+        Self {
+            total: value.total,
+            by_tier: value.by_tier.into(),
+            suspended: value.suspended,
+            signups: value.signups,
+            deletions: value.deletions,
+            active: value.active.into(),
+            active_by_tier: value.active_by_tier.into(),
+            with_marketing_consent: value.with_marketing_consent,
+            marketing_consent_granted: value.marketing_consent_granted,
+            marketing_consent_withdrawn: value.marketing_consent_withdrawn,
+            with_active_search_filter: value.with_active_search_filter,
+            with_active_watchlist: value.with_active_watchlist,
+            with_integration: value.with_integration,
+            with_integration_used_last_7_days: value.with_integration_used_last_7_days,
+        }
+    }
+}
+
 pub(crate) async fn get_admin_user_overview(
     State(state): State<AdminOverviewState>,
     headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
 ) -> Response {
     let context = match authenticate(&state, &headers).await {
         Ok(context) => context,
         Err(response) => return *response,
     };
-    respond::<AdminUserOverviewData, _>(state.use_cases.get_user_overview.execute(&context).await)
+    let history_days = match requested_history_days(raw_query.as_deref()) {
+        Ok(history_days) => history_days,
+        Err(response) => return *response,
+    };
+    respond::<WithHistoryData<AdminUserOverviewData, AdminDailyUserStatisticsData>, _>(
+        state
+            .use_cases
+            .get_user_overview
+            .execute(&context, history_days)
+            .await,
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin_overview::test_support::{get, test_router, unused_use_cases};
+    use crate::admin_overview::test_support::{
+        get, history, history_json, test_router, unused_use_cases,
+    };
     use crate::state::AdminOverviewUseCases;
     use admin_overview_service::{
-        AdminOverviewQueryError, AdminWindowCounts, GetAdminUserOverviewUseCase,
-        use_cases::get_admin_overview::AdminOverviewUserTierCounts,
+        AdminHistoryDays, AdminOverviewQueryError, AdminOverviewWithHistory, AdminWindowCounts,
+        GetAdminUserOverviewUseCase,
+        use_cases::{
+            get_admin_overview::AdminOverviewUserTierCounts,
+            get_admin_user_overview::AdminUserOverviewWithHistory,
+        },
     };
     use application::operation_context::OperationContext;
     use axum::http::StatusCode;
@@ -362,24 +425,118 @@ mod tests {
     use localization::Language;
     use money::Currency;
     use serde_json::json;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
-    struct Fixed(AdminUserOverview);
+    /// Returns its overview with [`history`] of [`day`], recording the history days it was asked
+    /// for.
+    struct Fixed(AdminUserOverview, Arc<Mutex<Vec<u16>>>);
+
+    impl Fixed {
+        fn new(overview: AdminUserOverview) -> Self {
+            Self(overview, Arc::default())
+        }
+    }
 
     #[async_trait::async_trait]
     impl GetAdminUserOverviewUseCase for Fixed {
         async fn execute(
             &self,
             _: &OperationContext,
-        ) -> Result<AdminUserOverview, AdminOverviewQueryError> {
-            Ok(self.0.clone())
+            history_days: AdminHistoryDays,
+        ) -> Result<AdminUserOverviewWithHistory, AdminOverviewQueryError> {
+            self.1
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(history_days.get());
+            Ok(AdminOverviewWithHistory {
+                overview: self.0.clone(),
+                history: history(day()),
+            })
+        }
+    }
+
+    fn day() -> AdminDailyUserStatistics {
+        AdminDailyUserStatistics {
+            total: 11,
+            by_tier: AdminOverviewUserTierCounts {
+                free: 8,
+                pro: 2,
+                ultimate: 1,
+            },
+            suspended: 1,
+            signups: 2,
+            deletions: 1,
+            active: AdminActiveUsers {
+                today: 3,
+                last_7_days: 5,
+                last_30_days: 9,
+            },
+            active_by_tier: AdminActiveUsersByTier {
+                pro: AdminActiveUsers {
+                    today: 1,
+                    last_7_days: 1,
+                    last_30_days: 2,
+                },
+                ..Default::default()
+            },
+            with_marketing_consent: 4,
+            marketing_consent_granted: 1,
+            marketing_consent_withdrawn: 2,
+            with_active_search_filter: 6,
+            with_active_watchlist: 5,
+            with_integration: 3,
+            with_integration_used_last_7_days: 2,
+        }
+    }
+
+    async fn requested_history_days(query: &str) -> (StatusCode, serde_json::Value, Vec<u16>) {
+        let use_case = Fixed::new(AdminUserOverview::default());
+        let requested = Arc::clone(&use_case.1);
+        let router = test_router(AdminOverviewUseCases {
+            get_user_overview: Arc::new(use_case),
+            ..unused_use_cases()
+        });
+
+        let (status, body) = get(router, &format!("/v1/admin/users/overview{query}")).await;
+
+        let requested = requested
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        (status, body, requested)
+    }
+
+    #[tokio::test]
+    async fn should_read_the_requested_history_days_or_thirty_by_default() {
+        for (query, days) in [("", 30), ("?historyDays=1", 1), ("?historyDays=365", 365)] {
+            let (status, _, requested) = requested_history_days(query).await;
+
+            assert_eq!(StatusCode::OK, status, "{query}");
+            assert_eq!(vec![days], requested, "{query}");
+        }
+    }
+
+    #[tokio::test]
+    async fn should_reject_history_days_outside_one_to_a_year_without_reading() {
+        for query in [
+            "?historyDays=0",
+            "?historyDays=366",
+            "?historyDays=-1",
+            "?historyDays=week",
+        ] {
+            let (status, body, requested) = requested_history_days(query).await;
+
+            assert_eq!(StatusCode::BAD_REQUEST, status, "{query}");
+            assert_eq!(json!("BAD_QUERY_PARAMETER_VALUE"), body["error"], "{query}");
+            assert_eq!(json!("historyDays"), body["source"]["field"], "{query}");
+            assert!(requested.is_empty(), "{query}");
         }
     }
 
     #[tokio::test]
     async fn should_return_versioned_user_counts() {
         let router = test_router(AdminOverviewUseCases {
-            get_user_overview: Arc::new(Fixed(AdminUserOverview {
+            get_user_overview: Arc::new(Fixed::new(AdminUserOverview {
                 accounts: AdminUserAccounts {
                     total: 4,
                     signups: AdminWindowCounts {
@@ -515,7 +672,27 @@ mod tests {
                     },
                     "showingSensitiveContent": 0
                 },
-                "deletions": { "deleted": zero_windows, "providerDeletionPending": 0 }
+                "deletions": { "deleted": zero_windows, "providerDeletionPending": 0 },
+                "history": history_json(json!({
+                    "total": 11,
+                    "byTier": { "free": 8, "pro": 2, "ultimate": 1 },
+                    "suspended": 1,
+                    "signups": 2,
+                    "deletions": 1,
+                    "active": { "today": 3, "last7Days": 5, "last30Days": 9 },
+                    "activeByTier": {
+                        "free": { "today": 0, "last7Days": 0, "last30Days": 0 },
+                        "pro": { "today": 1, "last7Days": 1, "last30Days": 2 },
+                        "ultimate": { "today": 0, "last7Days": 0, "last30Days": 0 }
+                    },
+                    "withMarketingConsent": 4,
+                    "marketingConsentGranted": 1,
+                    "marketingConsentWithdrawn": 2,
+                    "withActiveSearchFilter": 6,
+                    "withActiveWatchlist": 5,
+                    "withIntegration": 3,
+                    "withIntegrationUsedLast7Days": 2
+                }))
             }),
             body
         );

@@ -28,16 +28,25 @@ impl StoredCalculation {
         connection: &mut sqlx::PgConnection,
         max_age: Duration,
     ) -> Result<bool, sqlx::Error> {
-        sqlx::query(RAISE_TIMEOUTS_SQL)
-            .bind(self.timeout)
-            .execute(&mut *connection)
-            .await?;
-        sqlx::query(self.serialize_refreshes_sql)
-            .execute(&mut *connection)
-            .await?;
+        begin_serialized(connection, self.timeout, self.serialize_refreshes_sql).await?;
         sqlx::query_scalar(self.current_sql)
             .bind(max_age.as_secs_f64())
             .fetch_one(&mut *connection)
             .await
     }
+}
+
+/// Raises the transaction's statement and lock timeouts to `timeout`, then takes the lock of
+/// `serialize_sql`, so a calculation can wait for a concurrent one instead of failing.
+pub(crate) async fn begin_serialized(
+    connection: &mut sqlx::PgConnection,
+    timeout: &'static str,
+    serialize_sql: &'static str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(RAISE_TIMEOUTS_SQL)
+        .bind(timeout)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query(serialize_sql).execute(&mut *connection).await?;
+    Ok(())
 }

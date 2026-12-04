@@ -1,15 +1,20 @@
 use super::{
     AdminOverviewListingSourceMethodAssignmentCountsData, CountDistributionData,
-    ListingSourceTypeData, authenticate, respond,
+    ListingSourceTypeData, WithHistoryData, authenticate, requested_history_days, respond,
 };
 use crate::state::AdminOverviewState;
+use admin_overview_service::AdminDailyListingSourceStatistics;
 use admin_overview_service::use_cases::get_admin_listing_source_overview::{
     AdminListingSourceActivity, AdminListingSourceCountryCount, AdminListingSourceCounts,
     AdminListingSourceGroupStatistics, AdminListingSourceListingStatistics,
     AdminListingSourceOverview, AdminListingSourcePlatformTechnologyCount,
     AdminListingSourcePresence, AdminListingsPerSource,
 };
-use axum::{extract::State, http::HeaderMap, response::Response};
+use axum::{
+    extract::{RawQuery, State},
+    http::HeaderMap,
+    response::Response,
+};
 use serde::Serialize;
 use time::OffsetDateTime;
 
@@ -196,19 +201,46 @@ impl From<AdminListingSourceActivity> for AdminListingSourceActivityData {
     }
 }
 
+/// A recorded day's ListingSource figures, as the ListingSource overview's history reports them.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminDailyListingSourceStatisticsData {
+    total: u64,
+    by_type: ListingSourceTypeData<u64>,
+    with_new_listings: u64,
+}
+
+impl From<AdminDailyListingSourceStatistics> for AdminDailyListingSourceStatisticsData {
+    fn from(value: AdminDailyListingSourceStatistics) -> Self {
+        Self {
+            total: value.total,
+            by_type: value.by_type.into(),
+            with_new_listings: value.with_new_listings,
+        }
+    }
+}
+
 pub(crate) async fn get_admin_listing_source_overview(
     State(state): State<AdminOverviewState>,
     headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
 ) -> Response {
     let context = match authenticate(&state, &headers).await {
         Ok(context) => context,
         Err(response) => return *response,
     };
-    respond::<AdminListingSourceOverviewData, _>(
+    let history_days = match requested_history_days(raw_query.as_deref()) {
+        Ok(history_days) => history_days,
+        Err(response) => return *response,
+    };
+    respond::<
+        WithHistoryData<AdminListingSourceOverviewData, AdminDailyListingSourceStatisticsData>,
+        _,
+    >(
         state
             .use_cases
             .get_listing_source_overview
-            .execute(&context)
+            .execute(&context, history_days)
             .await,
     )
 }
@@ -216,12 +248,15 @@ pub(crate) async fn get_admin_listing_source_overview(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin_overview::test_support::{get, test_router, unused_use_cases};
+    use crate::admin_overview::test_support::{
+        get, history, history_json, test_router, unused_use_cases,
+    };
     use crate::state::AdminOverviewUseCases;
+    use admin_overview_service::use_cases::get_admin_listing_source_overview::AdminListingSourceOverviewWithHistory;
     use admin_overview_service::use_cases::get_admin_overview::AdminOverviewListingSourceMethodAssignmentCounts;
     use admin_overview_service::{
-        AdminCountDistribution, AdminOverviewQueryError, ByListingSourceType,
-        GetAdminListingSourceOverviewUseCase,
+        AdminCountDistribution, AdminHistoryDays, AdminOverviewQueryError,
+        AdminOverviewWithHistory, ByListingSourceType, GetAdminListingSourceOverviewUseCase,
     };
     use application::operation_context::OperationContext;
     use axum::http::StatusCode;
@@ -238,8 +273,20 @@ mod tests {
         async fn execute(
             &self,
             _: &OperationContext,
-        ) -> Result<AdminListingSourceOverview, AdminOverviewQueryError> {
-            Ok(self.0.clone())
+            _: AdminHistoryDays,
+        ) -> Result<AdminListingSourceOverviewWithHistory, AdminOverviewQueryError> {
+            Ok(AdminOverviewWithHistory {
+                overview: self.0.clone(),
+                history: history(AdminDailyListingSourceStatistics {
+                    total: 4,
+                    by_type: ByListingSourceType {
+                        dealer: 3,
+                        auction_house: 1,
+                        ..Default::default()
+                    },
+                    with_new_listings: 2,
+                }),
+            })
         }
     }
 
@@ -305,7 +352,14 @@ mod tests {
                     "methodAssignments": {
                         "webCrawl": 2, "shopify": 1, "woocommerce": 0, "partnerApi": 0
                     }
-                }
+                },
+                "history": history_json(json!({
+                    "total": 4,
+                    "byType": {
+                        "dealer": 3, "auctionHouse": 1, "marketplace": 0, "auctionPlatform": 0
+                    },
+                    "withNewListings": 2
+                }))
             }),
             body
         );

@@ -379,6 +379,18 @@ calculation, a new database answers `503` for the public overview and omits the 
 with the data; watch each step's logged duration against its statement timeout before the data
 outgrows it, because a refresh that keeps timing out repeats its scan every hour.
 
+The `history` and `trends` of the admin overviews are different: each closed UTC day's figures
+are recorded once and are **not rebuildable**, since past levels such as active users cannot be
+derived again from current state; only the database backups keep them. The first step of every
+hourly cleanup records the day before the database's current UTC day unless it is already
+recorded, so later runs that day do nothing and recorders never double-count. It runs first to
+keep each day's levels close to midnight, and reads the large tables only along their creation
+indexes or the ProductListing estimate and sample, never whole. A failed record fails the run
+and is retried hourly, but only until the next midnight: a day no run recorded stays missing,
+and the history shows the gap rather than a zero. Its cost grows with the saved-search matches
+of the last 30 days, so watch the step's logged duration against its 300-second statement
+timeout: a record that keeps timing out loses every day until it is made cheaper.
+
 ## Rebuilding OpenSearch
 
 OpenSearch is a rebuildable projection and is not backed up. Rebuild it from PostgreSQL with

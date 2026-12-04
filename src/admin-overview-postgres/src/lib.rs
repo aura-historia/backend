@@ -1,4 +1,6 @@
 mod admin_overview_reader;
+mod daily_statistics;
+mod daily_statistics_recorder;
 mod listing_source_ingestion_counts;
 mod listing_source_overview_reader;
 mod listing_source_statistics_refresher;
@@ -13,6 +15,8 @@ mod user_overview_reader;
 mod watchlist_overview_reader;
 
 pub use admin_overview_reader::*;
+pub use daily_statistics::SqlxAdminDailyStatisticsReaderFactory;
+pub use daily_statistics_recorder::SqlxAdminDailyStatisticsRecorderFactory;
 pub use listing_source_overview_reader::SqlxAdminListingSourceOverviewReaderFactory;
 pub use listing_source_statistics_refresher::SqlxAdminListingSourceStatisticsRefresherFactory;
 pub use product_listing_overview_reader::SqlxAdminProductListingOverviewReaderFactory;

@@ -1,13 +1,19 @@
 use super::{
     AdminOverviewProductListingLifecycleCountsData, AdminOverviewUserTierCountsData,
-    CountDistributionData, ListingSourceTypeData, WindowCountsData, authenticate, respond,
+    CountDistributionData, ListingSourceTypeData, WindowCountsData, WithHistoryData, authenticate,
+    requested_history_days, respond,
 };
 use crate::state::AdminOverviewState;
+use admin_overview_service::AdminDailyWatchlistStatistics;
 use admin_overview_service::use_cases::get_admin_watchlist_overview::{
     AdminWatchedListings, AdminWatchlistAlerts, AdminWatchlistEntryCounts, AdminWatchlistOverview,
     AdminWatchlistPerUser, AdminWatchlistStateCounts,
 };
-use axum::{extract::State, http::HeaderMap, response::Response};
+use axum::{
+    extract::{RawQuery, State},
+    http::HeaderMap,
+    response::Response,
+};
 use serde::Serialize;
 use time::OffsetDateTime;
 
@@ -134,19 +140,54 @@ impl From<AdminWatchlistAlerts> for AdminWatchlistAlertsData {
     }
 }
 
+/// A recorded day's watchlist figures, as the watchlist overview's history reports them.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminDailyWatchlistStatisticsData {
+    total: u64,
+    by_state: AdminWatchlistStateCountsData,
+    active_with_notifications: u64,
+    created: u64,
+    watched_listings: u64,
+    watched_listings_active_sold_or_unavailable: u64,
+    price_changed_alerts: u64,
+    availability_changed_alerts: u64,
+}
+
+impl From<AdminDailyWatchlistStatistics> for AdminDailyWatchlistStatisticsData {
+    fn from(value: AdminDailyWatchlistStatistics) -> Self {
+        Self {
+            total: value.total,
+            by_state: value.by_state.into(),
+            active_with_notifications: value.active_with_notifications,
+            created: value.created,
+            watched_listings: value.watched_listings,
+            watched_listings_active_sold_or_unavailable: value
+                .watched_listings_active_sold_or_unavailable,
+            price_changed_alerts: value.price_changed_alerts,
+            availability_changed_alerts: value.availability_changed_alerts,
+        }
+    }
+}
+
 pub(crate) async fn get_admin_watchlist_overview(
     State(state): State<AdminOverviewState>,
     headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
 ) -> Response {
     let context = match authenticate(&state, &headers).await {
         Ok(context) => context,
         Err(response) => return *response,
     };
-    respond::<AdminWatchlistOverviewData, _>(
+    let history_days = match requested_history_days(raw_query.as_deref()) {
+        Ok(history_days) => history_days,
+        Err(response) => return *response,
+    };
+    respond::<WithHistoryData<AdminWatchlistOverviewData, AdminDailyWatchlistStatisticsData>, _>(
         state
             .use_cases
             .get_watchlist_overview
-            .execute(&context)
+            .execute(&context, history_days)
             .await,
     )
 }
@@ -154,11 +195,14 @@ pub(crate) async fn get_admin_watchlist_overview(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin_overview::test_support::{get, test_router, unused_use_cases};
+    use crate::admin_overview::test_support::{
+        get, history, history_json, test_router, unused_use_cases,
+    };
     use crate::state::AdminOverviewUseCases;
     use admin_overview_service::{
-        AdminOverviewQueryError, AdminWindowCounts, ByListingSourceType,
-        GetAdminWatchlistOverviewUseCase,
+        AdminHistoryDays, AdminOverviewQueryError, AdminOverviewWithHistory, AdminWindowCounts,
+        ByListingSourceType, GetAdminWatchlistOverviewUseCase,
+        use_cases::get_admin_watchlist_overview::AdminWatchlistOverviewWithHistory,
     };
     use application::operation_context::OperationContext;
     use axum::http::StatusCode;
@@ -173,8 +217,25 @@ mod tests {
         async fn execute(
             &self,
             _: &OperationContext,
-        ) -> Result<AdminWatchlistOverview, AdminOverviewQueryError> {
-            Ok(self.0.clone())
+            _: AdminHistoryDays,
+        ) -> Result<AdminWatchlistOverviewWithHistory, AdminOverviewQueryError> {
+            Ok(AdminOverviewWithHistory {
+                overview: self.0.clone(),
+                history: history(AdminDailyWatchlistStatistics {
+                    total: 14,
+                    by_state: AdminWatchlistStateCounts {
+                        active: 11,
+                        inactive_by_user: 2,
+                        inactive_by_restricted_plan: 1,
+                    },
+                    active_with_notifications: 8,
+                    created: 3,
+                    watched_listings: 9,
+                    watched_listings_active_sold_or_unavailable: 2,
+                    price_changed_alerts: 4,
+                    availability_changed_alerts: 1,
+                }),
+            })
         }
     }
 
@@ -235,6 +296,19 @@ mod tests {
         assert_eq!(
             json!({ "free": 0, "pro": 0, "ultimate": 0 }),
             body["perUser"]["usersAtQuota"]
+        );
+        assert_eq!(
+            history_json(json!({
+                "total": 14,
+                "byState": { "active": 11, "inactiveByUser": 2, "inactiveByRestrictedPlan": 1 },
+                "activeWithNotifications": 8,
+                "created": 3,
+                "watchedListings": 9,
+                "watchedListingsActiveSoldOrUnavailable": 2,
+                "priceChangedAlerts": 4,
+                "availabilityChangedAlerts": 1
+            })),
+            body["history"]
         );
     }
 }

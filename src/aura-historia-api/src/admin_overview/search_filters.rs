@@ -1,7 +1,9 @@
 use super::{
-    AdminOverviewUserTierCountsData, CountDistributionData, WindowCountsData, authenticate, respond,
+    AdminOverviewUserTierCountsData, CountDistributionData, WindowCountsData, WithHistoryData,
+    authenticate, requested_history_days, respond,
 };
 use crate::state::AdminOverviewState;
+use admin_overview_service::AdminDailySearchFilterStatistics;
 use admin_overview_service::use_cases::get_admin_search_filter_overview::{
     AdminIntentTranslationCounts, AdminMatchFeedback, AdminMatchFeedbackStatistics,
     AdminSearchFilterComposition, AdminSearchFilterCounts, AdminSearchFilterLanguageCount,
@@ -9,7 +11,11 @@ use admin_overview_service::use_cases::get_admin_search_filter_overview::{
     AdminSearchFilterMatchingRunStatus, AdminSearchFilterOverview, AdminSearchFilterStateCounts,
     AdminSearchFiltersPerUser, ByMatchingEvidencePolicy,
 };
-use axum::{extract::State, http::HeaderMap, response::Response};
+use axum::{
+    extract::{RawQuery, State},
+    http::HeaderMap,
+    response::Response,
+};
 use serde::Serialize;
 use time::OffsetDateTime;
 
@@ -311,19 +317,55 @@ impl From<AdminMatchFeedback> for AdminMatchFeedbackData {
     }
 }
 
+/// A recorded day's saved-search figures, as the saved-search overview's history reports them.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminDailySearchFilterStatisticsData {
+    total: u64,
+    by_state: AdminSearchFilterStateCountsData,
+    active_with_notifications: u64,
+    active_by_matching_evidence_policy: MatchingEvidencePolicyData<u64>,
+    created: u64,
+    matches_created: u64,
+    match_feedback_last_30_days: AdminMatchFeedbackData,
+    /// Omitted for a day without a matching run whose window ended within it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    matching_run: Option<AdminSearchFilterMatchingRunData>,
+}
+
+impl From<AdminDailySearchFilterStatistics> for AdminDailySearchFilterStatisticsData {
+    fn from(value: AdminDailySearchFilterStatistics) -> Self {
+        Self {
+            total: value.total,
+            by_state: value.by_state.into(),
+            active_with_notifications: value.active_with_notifications,
+            active_by_matching_evidence_policy: value.active_by_matching_evidence_policy.into(),
+            created: value.created,
+            matches_created: value.matches_created,
+            match_feedback_last_30_days: value.match_feedback_last_30_days.into(),
+            matching_run: value.matching_run.map(Into::into),
+        }
+    }
+}
+
 pub(crate) async fn get_admin_search_filter_overview(
     State(state): State<AdminOverviewState>,
     headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
 ) -> Response {
     let context = match authenticate(&state, &headers).await {
         Ok(context) => context,
         Err(response) => return *response,
     };
-    respond::<AdminSearchFilterOverviewData, _>(
+    let history_days = match requested_history_days(raw_query.as_deref()) {
+        Ok(history_days) => history_days,
+        Err(response) => return *response,
+    };
+    respond::<WithHistoryData<AdminSearchFilterOverviewData, AdminDailySearchFilterStatisticsData>, _>(
         state
             .use_cases
             .get_search_filter_overview
-            .execute(&context)
+            .execute(&context, history_days)
             .await,
     )
 }
@@ -331,11 +373,14 @@ pub(crate) async fn get_admin_search_filter_overview(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin_overview::test_support::{get, test_router, unused_use_cases};
+    use crate::admin_overview::test_support::{
+        get, history, history_json, test_router, unused_use_cases,
+    };
     use crate::state::AdminOverviewUseCases;
     use admin_overview_service::{
-        AdminCountDistribution, AdminOverviewQueryError, AdminWindowCounts,
-        GetAdminSearchFilterOverviewUseCase,
+        AdminCountDistribution, AdminHistoryDays, AdminOverviewQueryError,
+        AdminOverviewWithHistory, AdminWindowCounts, GetAdminSearchFilterOverviewUseCase,
+        use_cases::get_admin_search_filter_overview::AdminSearchFilterOverviewWithHistory,
     };
     use application::operation_context::OperationContext;
     use axum::http::StatusCode;
@@ -351,8 +396,38 @@ mod tests {
         async fn execute(
             &self,
             _: &OperationContext,
-        ) -> Result<AdminSearchFilterOverview, AdminOverviewQueryError> {
-            Ok(self.0.clone())
+            _: AdminHistoryDays,
+        ) -> Result<AdminSearchFilterOverviewWithHistory, AdminOverviewQueryError> {
+            Ok(AdminOverviewWithHistory {
+                overview: self.0.clone(),
+                history: history(AdminDailySearchFilterStatistics {
+                    total: 9,
+                    by_state: AdminSearchFilterStateCounts {
+                        active: 6,
+                        inactive_by_user: 2,
+                        inactive_by_restricted_plan: 1,
+                    },
+                    active_with_notifications: 4,
+                    active_by_matching_evidence_policy: ByMatchingEvidencePolicy {
+                        text_only: 5,
+                        text_and_one_image: 1,
+                        enhanced_text_and_four_images: 0,
+                    },
+                    created: 2,
+                    matches_created: 7,
+                    match_feedback_last_30_days: AdminMatchFeedback {
+                        positive: 3,
+                        negative: 1,
+                        none: 20,
+                    },
+                    matching_run: Some(AdminSearchFilterMatchingRun {
+                        window_end: datetime!(2026-12-03 03:00 UTC),
+                        status: AdminSearchFilterMatchingRunStatus::Completed,
+                        filters: 6,
+                        failed_filters: 1,
+                    }),
+                }),
+            })
         }
     }
 
@@ -393,6 +468,32 @@ mod tests {
         );
         assert_eq!(json!({ "interruptedRunsLast30Days": 0 }), body["matching"]);
         assert_eq!(None, body.get("matchStatistics"));
+    }
+
+    #[tokio::test]
+    async fn should_report_each_recorded_day_of_the_history() {
+        let body = overview_body(AdminSearchFilterOverview::default()).await;
+
+        assert_eq!(
+            history_json(json!({
+                "total": 9,
+                "byState": { "active": 6, "inactiveByUser": 2, "inactiveByRestrictedPlan": 1 },
+                "activeWithNotifications": 4,
+                "activeByMatchingEvidencePolicy": {
+                    "textOnly": 5, "textAndOneImage": 1, "enhancedTextAndFourImages": 0
+                },
+                "created": 2,
+                "matchesCreated": 7,
+                "matchFeedbackLast30Days": { "positive": 3, "negative": 1, "none": 20 },
+                "matchingRun": {
+                    "windowEnd": "2026-12-03T03:00:00Z",
+                    "status": "COMPLETED",
+                    "filters": 6,
+                    "failedFilters": 1
+                }
+            })),
+            body["history"]
+        );
     }
 
     #[tokio::test]
