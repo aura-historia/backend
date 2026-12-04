@@ -233,47 +233,54 @@ fn json_ld_values(html: &Html) -> Vec<(String, String)> {
     values
 }
 
-/// Whether a text-less element marks a sold or unavailable status by a class or its image file,
-/// as [`status_marker`] lists it.
-pub(crate) fn marks_sold_status(element: ElementRef<'_>) -> bool {
-    status_marker(element).is_some()
+/// Whether a text-less element marks a sold or unavailable status by a class, such as
+/// `div.wert.verkauft`. An image file name is left out: a placeholder such as
+/// `image-unavailable.png` names no listing's status.
+pub(crate) fn class_marks_sold_status(element: ElementRef<'_>) -> bool {
+    class_marker(element).is_some()
 }
 
 /// A text-less element that marks a sold or unavailable status by a class, such as
 /// `div.wert.verkauft` whose word CSS draws, or by its image file, such as `hehe_vendu_FR.png`:
 /// its selector and the status word with the availability it resolves to.
 fn status_marker(element: ElementRef<'_>) -> Option<String> {
+    if let Some((word, code)) = class_marker(element) {
+        return Some(format!("{} | `{word}` → {code}", notation(element)));
+    }
     let value = element.value();
     let file_name = (value.name() == "img")
         .then(|| value.attr("src"))
         .flatten()
-        .and_then(|source| source.rsplit('/').next())
-        .unwrap_or_default();
-    let words = |names: &str| {
-        names
-            .split(|character: char| !character.is_alphanumeric())
-            .filter(|word| word.chars().count() >= 4)
-            .map(str::to_lowercase)
-            .collect::<Vec<_>>()
-    };
-    let sold = |word: &String| {
-        let reading = StateReading::of(word);
-        reading
-            .shows_sold_or_unavailable()
-            .then(|| reading.resolved.or(reading.mentioned))
-            .flatten()
-            .map(|availability| (word.clone(), availability.as_str()))
-    };
-    if let Some((word, code)) = classes(element)
-        .flat_map(words)
-        .find_map(|word| sold(&word))
-    {
-        return Some(format!("{} | `{word}` → {code}", notation(element)));
-    }
-    let (word, code) = words(file_name).iter().find_map(sold)?;
+        .and_then(|source| source.rsplit('/').next())?;
+    let (word, code) = status_words(file_name).into_iter().find_map(sold_word)?;
     Some(format!(
         "img[src*='{word}'] | {file_name} `{word}` → {code}"
     ))
+}
+
+/// The first class word of `element` that names a sold or unavailable status, with its code.
+fn class_marker(element: ElementRef<'_>) -> Option<(String, &'static str)> {
+    classes(element).flat_map(status_words).find_map(sold_word)
+}
+
+/// The words of a class or file name that could name a status, lowercased.
+fn status_words(names: &str) -> Vec<String> {
+    names
+        .split(|character: char| !character.is_alphanumeric())
+        .filter(|word| word.chars().count() >= 4)
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// `word` with the code of the sold or unavailable status it names, `None` for any other word.
+fn sold_word(word: String) -> Option<(String, &'static str)> {
+    let reading = StateReading::of(&word);
+    let code = reading
+        .shows_sold_or_unavailable()
+        .then(|| reading.resolved.or(reading.mentioned))
+        .flatten()?
+        .as_str();
+    Some((word, code))
 }
 
 /// The element in CSS notation: its tag, id, classes and the attributes that name what it is.

@@ -8,7 +8,7 @@
 //! the review pages they also tell whether the shop shows a product photo at all
 //! ([`mark_own_images`]).
 
-use crate::review::field_candidates::marks_sold_status;
+use crate::review::field_candidates::class_marks_sold_status;
 use crate::review::model::{PageSignals, SchemaPageReference};
 use crate::review::product_markup::json_ld_scripts;
 use crate::scraper::availability_text::resolved_availability;
@@ -154,10 +154,11 @@ impl ShownContent {
     }
 }
 
-/// Lists of other products, whose labels say nothing about this one. Unlike the price and
-/// description signals, a page's own cart form counts: its button is the state of a listing for
-/// sale.
-const OTHER_PRODUCTS_WORDS: [&str; 8] = [
+/// Content whose labels say nothing about this listing: lists of other products, and the site's
+/// menus, breadcrumbs, legends, footers, sidebars and filters where a shop without `<nav>` links
+/// its "Available" and "Sold" sections. Unlike the price and description signals, a page's own
+/// cart form counts: its button is the state of a listing for sale.
+const NOT_THE_LISTING_WORDS: [&str; 15] = [
     "related",
     "similar",
     "recommend",
@@ -166,7 +167,25 @@ const OTHER_PRODUCTS_WORDS: [&str; 8] = [
     "carousel",
     "minicart",
     "mini-cart",
+    "menu",
+    "crumb",
+    "legend",
+    "footer",
+    "sidebar",
+    "filter",
+    "navigation",
 ];
+
+/// Words of a class, id or `itemprop` that name an element, or one of its nearest ancestors, for
+/// the listing's status or the action that buys or enquires about it.
+const STATUS_OR_ACTION_WORDS: [&str; 13] = [
+    "stock", "availab", "status", "sold", "verkauf", "badge", "cart", "basket", "buy", "enquir",
+    "inquir", "checkout", "purchase",
+];
+
+/// How many ancestors of a label may name it for a status or an action, as a status line's
+/// container or a buy block's wrapper does.
+const NAMING_ANCESTORS: usize = 3;
 
 /// The most characters a status label or action holds, so a sentence that mentions a status does
 /// not count.
@@ -174,9 +193,11 @@ const MAX_AVAILABILITY_LABEL_CHARS: usize = 60;
 
 /// Whether an element of the page's own content shows an availability a `state` rule reads: a
 /// short text the ProductListing normalization resolves as a whole, such as "Sold", "In stock",
-/// "Add to cart" or "Enquire", a submit button's value doing so, or a text-less element whose
-/// class or image file names a sold status. A login or search form's button, a contact link and a
-/// sentence resolve to nothing.
+/// "Add to cart" or "Enquire", on an action (a button, a submit input's value or a
+/// `role="button"` element) or an element named for a status or an action; or a text-less
+/// element whose class names a sold status, such as `div.wert.verkauft`. As conservative as the
+/// price and description signals, it ignores a link in a menu, a breadcrumb or a legend that
+/// merely reads "Sold", a login or search button, and a sentence.
 fn shows_availability(html: &Html) -> bool {
     html.root_element()
         .descendants()
@@ -185,9 +206,12 @@ fn shows_availability(html: &Html) -> bool {
         .any(|element| match short_text(element) {
             Some(text) if text.is_empty() => {
                 submit_value(element).is_some_and(|value| resolved_availability(value).is_some())
-                    || marks_sold_status(element)
+                    || class_marks_sold_status(element)
             }
-            Some(text) => resolved_availability(&text).is_some(),
+            Some(text) => {
+                (is_action(element) || is_named_for_status(element))
+                    && resolved_availability(&text).is_some()
+            }
             None => false,
         })
 }
@@ -198,11 +222,35 @@ fn is_listing_content(element: ElementRef<'_>) -> bool {
         .all(|candidate| {
             let value = candidate.value();
             !CHROME_TAGS.contains(&value.name())
-                && !value.classes().chain(attribute_names(value)).any(|name| {
-                    let name = name.to_lowercase();
-                    OTHER_PRODUCTS_WORDS.iter().any(|word| name.contains(word))
-                })
+                && !names_of_element(value)
+                    .any(|name| NOT_THE_LISTING_WORDS.iter().any(|word| name.contains(word)))
         })
+}
+
+fn is_action(element: ElementRef<'_>) -> bool {
+    let value = element.value();
+    value.name() == "button" || value.attr("role") == Some("button")
+}
+
+fn is_named_for_status(element: ElementRef<'_>) -> bool {
+    std::iter::once(element)
+        .chain(element.ancestors().filter_map(ElementRef::wrap))
+        .take(1 + NAMING_ANCESTORS)
+        .any(|candidate| {
+            names_of_element(candidate.value()).any(|name| {
+                STATUS_OR_ACTION_WORDS
+                    .iter()
+                    .any(|word| name.contains(word))
+            })
+        })
+}
+
+/// The lowercase classes, `id` and `itemprop` of `element`.
+fn names_of_element(element: &Element) -> impl Iterator<Item = String> + '_ {
+    element
+        .classes()
+        .chain(attribute_names(element))
+        .map(str::to_lowercase)
 }
 
 /// The element's text with its whitespace collapsed, `None` once it holds more than a label does.
@@ -699,7 +747,6 @@ mod tests {
     #[case(r#"<p class="stock">1 in stock</p>"#)]
     #[case(r#"<input type="submit" value="In den Warenkorb">"#)]
     #[case(r#"<div class="wert verkauft"></div>"#)]
-    #[case(r#"<img src="/uploads/hehe_vendu_FR.png">"#)]
     fn should_see_an_availability_the_listing_shows(#[case] body: &str) {
         assert!(shows_availability_in(body), "{body}");
     }
@@ -711,6 +758,14 @@ mod tests {
     #[case(r#"<p>This chair was sold to a private collection in Paris in 1923, and returned to the market later.</p>"#)]
     #[case(r#"<header><a>Sold</a></header><nav><button>Add to cart</button></nav>"#)]
     #[case(r#"<div class="related-products"><span>Sold</span></div><div class="mini-cart"><button>Buy now</button></div>"#)]
+    #[case(
+        r#"<div class="menu"><a href="/available">Available</a> | <a href="/sold">Sold</a></div>"#
+    )]
+    #[case(r#"<div class="breadcrumbs"><a href="/">Home</a> › <a href="/sold">Sold</a></div>"#)]
+    #[case(r#"<div class="site-footer"><button>Bestellen</button></div>"#)]
+    #[case(r#"<img src="/static/image-unavailable.png">"#)]
+    #[case(r#"<ul class="legend"><li>Sold</li><li>Reserved</li></ul>"#)]
+    #[case(r#"<div><span>Sold</span></div>"#)]
     fn should_not_see_an_availability_the_listing_does_not_show(#[case] body: &str) {
         assert!(!shows_availability_in(body), "{body}");
     }
