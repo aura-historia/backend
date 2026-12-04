@@ -11,14 +11,13 @@ use crate::network::policy::{
 };
 use crate::network::politeness::politeness_group;
 use crate::scraper::candidate_service::{
-    FetchFailureRequest, IdentityConflictRequest, RedirectUrlMove, SchemaReviewWait,
-    SchemaReviewWaitRequest, ScrapeCircuitOpenRequest, ScrapeCompletion, ScrapeHealthSnapshot,
-    ScraperCandidate, ScraperCandidateService, UnsettledRedirect, UnsettledRedirectRequest,
-    next_scrape_failure_streak,
+    FetchFailureRequest, IdentityConflictRequest, RedirectUrlMove, RemovalCompletion,
+    SchemaReviewWait, SchemaReviewWaitRequest, ScrapeCircuitOpenRequest, ScrapeCompletion,
+    ScrapeHealthSnapshot, ScraperCandidate, ScraperCandidateService, UnsettledRedirect,
+    UnsettledRedirectRequest, next_scrape_failure_streak,
 };
 use crate::scraper::candidate_service::{HeldPageDirectiveWithdrawal, PageDirectiveRefusalRun};
 use crate::scraper::css_selector::product_schema_service::ProductListingSchemaServiceError;
-use crate::scraper::css_selector::removed_page_schema::RemovedPageSchema;
 use crate::scraper::duplicate_retirement::{DuplicateEvidence, DuplicateRetirement};
 use crate::scraper::raw_input::{crawler_provenance, crawler_verified_removal_input};
 use crate::scraper::removal_guard::{MASS_REMOVAL_HELD_ERROR_KIND, MassRemoval};
@@ -152,14 +151,7 @@ struct RawCaptureRequest {
 
 enum RawCaptureSuccessAction {
     MarkScraped(CandidateMeta),
-    MarkRemoved {
-        listing_source_id: ListingSourceId,
-        url: url::Url,
-        raw_input_sha256: Vec<u8>,
-        expected_last_captured_raw_input_sha256: Option<Vec<u8>>,
-        removed_by_templates: Vec<RemovedPageSchema>,
-        removed_by_redirect_target: Option<url::Url>,
-    },
+    MarkRemoved(RemovalCompletion),
 }
 
 enum RawCaptureFailureAction {
@@ -176,7 +168,7 @@ impl RawCaptureRequest {
     /// captured for the first time or again.
     fn page_outcome(&self) -> ScrapedPageOutcome {
         match &self.on_success {
-            RawCaptureSuccessAction::MarkRemoved { .. } => ScrapedPageOutcome::Removed,
+            RawCaptureSuccessAction::MarkRemoved(_) => ScrapedPageOutcome::Removed,
             RawCaptureSuccessAction::MarkScraped(meta)
                 if meta.expected_last_captured_raw_input_sha256.is_none() =>
             {
@@ -558,41 +550,24 @@ async fn flush_batch(
             (
                 ProductListingRawCaptureOutcome::Persisted
                 | ProductListingRawCaptureOutcome::DiscardedUnsendable,
-                RawCaptureSuccessAction::MarkRemoved {
-                    listing_source_id,
-                    url,
-                    raw_input_sha256,
-                    expected_last_captured_raw_input_sha256,
-                    removed_by_templates,
-                    removed_by_redirect_target,
-                },
+                RawCaptureSuccessAction::MarkRemoved(completion),
                 _,
-            ) => match scraper_candidates
-                .mark_removed(
-                    &listing_source_id,
-                    &url,
-                    &raw_input_sha256,
-                    expected_last_captured_raw_input_sha256.as_deref(),
-                    &removed_by_templates,
-                    removed_by_redirect_target.as_ref(),
-                )
-                .await
-            {
+            ) => match scraper_candidates.mark_removed(&completion).await {
                 Ok(CrawlerUrlWriteOutcome::Applied) => {
                     mark_as_scraped_count += 1;
                 }
                 Ok(CrawlerUrlWriteOutcome::NoopStale) => {
                     stale_completion_count += 1;
                     debug!(
-                        listing_source_id = %listing_source_id,
-                        url = %url,
+                        listing_source_id = %completion.listing_source_id,
+                        url = %completion.url,
                         crawler_url_write_outcome = "stale_noop",
                         "Skipped stale crawler removal completion after durable raw capture"
                     );
                 }
                 Err(error) => {
                     mark_as_scraped_failure_count += 1;
-                    warn!(error = %error, listing_source_id = %listing_source_id, url = %url, "Raw removal capture committed but crawler scrape metadata update failed");
+                    warn!(error = %error, listing_source_id = %completion.listing_source_id, url = %completion.url, "Raw removal capture committed but crawler scrape metadata update failed");
                 }
             },
             (
@@ -831,14 +806,14 @@ async fn refresh_repeated_removal(
 ) -> ScrapeCandidateOutcome {
     match ctx
         .scraper_candidates
-        .mark_removed(
-            &candidate.listing_source_id,
-            &candidate.url,
-            raw_input_sha256,
-            Some(raw_input_sha256),
-            &removal.removed_by_templates,
-            removal.removed_by_redirect_target(),
-        )
+        .mark_removed(&RemovalCompletion {
+            listing_source_id: candidate.listing_source_id,
+            url: candidate.url.clone(),
+            raw_input_sha256: raw_input_sha256.to_vec(),
+            expected_last_captured_raw_input_sha256: Some(raw_input_sha256.to_vec()),
+            removed_by_templates: removal.removed_by_templates.clone(),
+            removed_by_redirect_target: removal.removed_by_redirect_target().cloned(),
+        })
         .await
     {
         Ok(CrawlerUrlWriteOutcome::Applied) => unchanged_page_outcome(),
@@ -897,14 +872,14 @@ fn removal_capture_request(
             input,
             provenance,
         ),
-        on_success: RawCaptureSuccessAction::MarkRemoved {
+        on_success: RawCaptureSuccessAction::MarkRemoved(RemovalCompletion {
             listing_source_id: candidate.listing_source_id,
             url: candidate.url.clone(),
             raw_input_sha256,
             expected_last_captured_raw_input_sha256: None,
             removed_by_templates: removal.removed_by_templates,
             removed_by_redirect_target,
-        },
+        }),
         on_failure: RawCaptureFailureAction::MarkScraperFailure {
             listing_source_id: candidate.listing_source_id,
             url: candidate.url.clone(),
@@ -4385,20 +4360,13 @@ mod tests {
         scraper_candidates
             .expect_mark_removed()
             .once()
-            .withf(
-                move |source_id,
-                      candidate_url,
-                      raw_input_sha256,
-                      expected_raw_input_sha256,
-                      _,
-                      _| {
-                    *source_id == listing_source_id
-                        && candidate_url.as_str() == "https://example.com/product/removed"
-                        && raw_input_sha256.len() == 32
-                        && expected_raw_input_sha256.is_none()
-                },
-            )
-            .returning(|_, _, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            .withf(move |completion| {
+                completion.listing_source_id == listing_source_id
+                    && completion.url.as_str() == "https://example.com/product/removed"
+                    && completion.raw_input_sha256.len() == 32
+                    && completion.expected_last_captured_raw_input_sha256.is_none()
+            })
+            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
 
         let raw_capture: Arc<dyn ProductListingRawCaptureService> = Arc::new(raw_capture);
         let scraper_candidates: Arc<dyn ScraperCandidateService> = Arc::new(scraper_candidates);
@@ -4813,11 +4781,11 @@ mod tests {
 
         let Some(RawCaptureRequest {
             on_success:
-                RawCaptureSuccessAction::MarkRemoved {
+                RawCaptureSuccessAction::MarkRemoved(RemovalCompletion {
                     removed_by_redirect_target,
                     removed_by_templates,
                     ..
-                },
+                }),
             ..
         }) = &outcome.capture
         else {
@@ -5105,15 +5073,14 @@ mod tests {
             scraper_candidates
                 .expect_mark_removed()
                 .once()
-                .withf(move |source_id, url, raw_input_sha256, expected, _, _| {
-                    *source_id == listing_source_id
-                        && url.as_str() == URL
-                        && raw_input_sha256 == removal_sha256().as_slice()
-                        && *expected == Some(removal_sha256().as_slice())
+                .withf(move |completion| {
+                    completion.listing_source_id == listing_source_id
+                        && completion.url.as_str() == URL
+                        && completion.raw_input_sha256 == removal_sha256()
+                        && completion.expected_last_captured_raw_input_sha256
+                            == Some(removal_sha256())
                 })
-                .returning(|_, _, _, _, _, _| {
-                    Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
-                });
+                .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
             let ctx = scrape_candidate_context(scraper_candidates, removed_scraper());
 
             let outcome = scrape_candidate(candidate, &ctx).await;
@@ -5146,7 +5113,7 @@ mod tests {
                 scraper_candidates
                     .expect_mark_removed()
                     .once()
-                    .return_once(move |_, _, _, _, _, _| Box::pin(async move { write }));
+                    .return_once(move |_| Box::pin(async move { write }));
                 let ctx = scrape_candidate_context(scraper_candidates, removed_scraper());
 
                 let outcome = scrape_candidate(candidate, &ctx).await;
@@ -5179,10 +5146,10 @@ mod tests {
             );
             assert!(matches!(
                 request.on_success,
-                RawCaptureSuccessAction::MarkRemoved {
+                RawCaptureSuccessAction::MarkRemoved(RemovalCompletion {
                     expected_last_captured_raw_input_sha256: None,
                     ..
-                }
+                })
             ));
         }
 
@@ -5252,7 +5219,7 @@ mod tests {
             failing_candidates
                 .expect_mark_removed()
                 .once()
-                .returning(|_, _, _, _, _, _| Box::pin(async { Err(sqlx::Error::PoolTimedOut) }));
+                .returning(|_| Box::pin(async { Err(sqlx::Error::PoolTimedOut) }));
             let raw_capture: Arc<dyn ProductListingRawCaptureService> = Arc::new(raw_capture);
             let failing_candidates: Arc<dyn ScraperCandidateService> = Arc::new(failing_candidates);
             flush_batch(
@@ -7063,7 +7030,7 @@ mod tests {
                 .filter(|queued| {
                     matches!(
                         queued.request.on_success,
-                        RawCaptureSuccessAction::MarkRemoved { .. }
+                        RawCaptureSuccessAction::MarkRemoved(_)
                     )
                 })
                 .count()
@@ -7354,9 +7321,7 @@ mod tests {
             scraper_candidates
                 .expect_mark_removed()
                 .times(20)
-                .returning(|_, _, _, _, _, _| {
-                    Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
-                });
+                .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
             scraper_candidates
                 .expect_forget_capture_before_removal()
                 .never();

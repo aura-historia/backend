@@ -4,9 +4,9 @@ use crawler::domain_move::repository::record_candidate;
 use crawler::network::policy::DomainFailureKind;
 use crawler::scraper::candidate_service::{
     FetchFailureRequest, HeldPageDirectiveWithdrawal, IdentityConflictRequest,
-    PageDirectiveRefusalRun, RedirectDestination, RedirectUrlMove, SchemaReviewWait,
-    SchemaReviewWaitRequest, ScrapeCircuitOpenRequest, ScrapeCompletion, ScrapeHealthSnapshot,
-    ScraperCandidateService, ScraperCandidateServiceImpl, UnsettledRedirect,
+    PageDirectiveRefusalRun, RedirectDestination, RedirectUrlMove, RemovalCompletion,
+    SchemaReviewWait, SchemaReviewWaitRequest, ScrapeCircuitOpenRequest, ScrapeCompletion,
+    ScrapeHealthSnapshot, ScraperCandidateService, ScraperCandidateServiceImpl, UnsettledRedirect,
     UnsettledRedirectRequest,
 };
 use crawler::scraper::duplicate_retirement::{DuplicateEvidence, DuplicateRetirement};
@@ -1946,14 +1946,14 @@ async fn scraper_should_count_the_urls_at_a_redirect_target_through_their_remova
             .unwrap();
     }
     let removed = service
-        .mark_removed(
-            &listing_source_id,
-            &urls[3],
-            &[7; 32],
-            None,
-            &[],
-            Some(&error_page),
-        )
+        .mark_removed(&RemovalCompletion {
+            listing_source_id,
+            url: urls[3].clone(),
+            raw_input_sha256: vec![7; 32],
+            expected_last_captured_raw_input_sha256: None,
+            removed_by_templates: Vec::new(),
+            removed_by_redirect_target: Some(error_page.clone()),
+        })
         .await
         .unwrap();
 
@@ -2162,7 +2162,14 @@ async fn scraper_mark_removed_should_reactivate_sold_url_after_durable_capture()
     let removal_hash = vec![7; 32];
     assert_eq!(
         service
-            .mark_removed(&listing_source_id, &url, &removal_hash, None, &[], None)
+            .mark_removed(&RemovalCompletion {
+                listing_source_id,
+                url: url.clone(),
+                raw_input_sha256: removal_hash.to_vec(),
+                expected_last_captured_raw_input_sha256: None,
+                removed_by_templates: Vec::new(),
+                removed_by_redirect_target: None,
+            })
             .await
             .unwrap(),
         CrawlerUrlWriteOutcome::Applied
@@ -2223,14 +2230,14 @@ async fn scraper_mark_removed_should_forget_the_page_hash_of_the_last_product_sc
 
     assert_eq!(
         service
-            .mark_removed(
-                &listing_source_id,
-                &url,
-                &[9; 32],
-                Some(&product_capture),
-                &[],
-                None
-            )
+            .mark_removed(&RemovalCompletion {
+                listing_source_id,
+                url: url.clone(),
+                raw_input_sha256: vec![9; 32],
+                expected_last_captured_raw_input_sha256: Some(product_capture.to_vec()),
+                removed_by_templates: Vec::new(),
+                removed_by_redirect_target: None,
+            })
             .await
             .unwrap(),
         CrawlerUrlWriteOutcome::Applied
@@ -2274,14 +2281,14 @@ async fn scraper_mark_removed_should_record_the_templates_until_a_product_captur
     };
     let removal = [7; 32];
     service
-        .mark_removed(
-            &listing_source_id,
-            &url,
-            &removal,
-            None,
-            std::slice::from_ref(&template),
-            None,
-        )
+        .mark_removed(&RemovalCompletion {
+            listing_source_id,
+            url: url.clone(),
+            raw_input_sha256: removal.to_vec(),
+            expected_last_captured_raw_input_sha256: None,
+            removed_by_templates: vec![template.clone()],
+            removed_by_redirect_target: None,
+        })
         .await
         .unwrap();
     let recorded = || async {

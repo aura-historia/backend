@@ -66,17 +66,41 @@ impl PageDeclarations {
         }
     }
 
-    /// The signal by which these declarations name `carrier` as the declaring page's product:
-    /// the canonical link, or a language alternate, is the carrier's [page spelling](page_spelling).
-    fn naming(&self, carrier: &Url) -> Option<SameProductEvidence> {
-        let carrier = page_spelling(carrier);
-        let names = |declared: &Url| page_spelling(declared) == carrier;
+    /// How these declarations name `page`: by the canonical link, or else by a language
+    /// alternate, that is its [page spelling](page_spelling).
+    pub fn declaration_of(&self, page: &Url) -> Option<PageDeclaration> {
+        let page = page_spelling(page);
+        let names = |declared: &Url| page_spelling(declared) == page;
         if self.canonical_link.as_ref().is_some_and(names) {
-            Some(SameProductEvidence::CanonicalLink)
+            Some(PageDeclaration::CanonicalLink)
         } else if self.language_alternates.iter().any(names) {
-            Some(SameProductEvidence::LanguageAlternate)
+            Some(PageDeclaration::LanguageAlternate)
         } else {
             None
+        }
+    }
+
+    /// The signal by which these declarations name `carrier` as the declaring page's product.
+    fn naming(&self, carrier: &Url) -> Option<SameProductEvidence> {
+        self.declaration_of(carrier).map(PageDeclaration::evidence)
+    }
+}
+
+/// How a page's head names another page as itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageDeclaration {
+    /// The page's `<link rel="canonical">`: the page is a copy of the other page.
+    CanonicalLink,
+    /// One of the page's `hreflang` alternates: the page is a translation of the other page.
+    LanguageAlternate,
+}
+
+impl PageDeclaration {
+    /// The same-product signal the declaration is.
+    pub fn evidence(self) -> SameProductEvidence {
+        match self {
+            Self::CanonicalLink => SameProductEvidence::CanonicalLink,
+            Self::LanguageAlternate => SameProductEvidence::LanguageAlternate,
         }
     }
 }

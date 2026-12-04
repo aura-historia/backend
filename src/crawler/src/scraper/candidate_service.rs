@@ -356,6 +356,21 @@ pub struct ScrapeCompletion {
     pub expected_last_captured_raw_input_sha256: Option<Vec<u8>>,
 }
 
+/// Durable completion state for one verified removal whose raw delete is captured
+/// ([`ScraperCandidateService::mark_removed`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovalCompletion {
+    pub listing_source_id: ListingSourceId,
+    pub url: Url,
+    pub raw_input_sha256: Vec<u8>,
+    pub expected_last_captured_raw_input_sha256: Option<Vec<u8>>,
+    /// The stored removed-page templates whose match withdrew the page; empty for a removal the
+    /// shop's response showed.
+    pub removed_by_templates: Vec<RemovedPageSchema>,
+    /// The shared redirect target whose sharing showed the removal, if it did.
+    pub removed_by_redirect_target: Option<Url>,
+}
+
 /// A schema-seed URL together with the raw-input fence observed when it was
 /// selected. The fence is used if the seed later produces a transport failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -547,12 +562,7 @@ pub trait ScraperCandidateService: Send + Sync {
     /// outlives the write.
     async fn mark_removed(
         &self,
-        listing_source_id: &ListingSourceId,
-        url: &Url,
-        raw_input_sha256: &[u8],
-        expected_last_captured_raw_input_sha256: Option<&[u8]>,
-        removed_by_templates: &[RemovedPageSchema],
-        removed_by_redirect_target: Option<&Url>,
+        completion: &RemovalCompletion,
     ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error>;
     /// Touch a page/schema fast-path scrape without changing the raw input or disposition.
     async fn touch_scraped(
@@ -1832,13 +1842,16 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
 
     async fn mark_removed(
         &self,
-        listing_source_id: &ListingSourceId,
-        url: &Url,
-        raw_input_sha256: &[u8],
-        expected_last_captured_raw_input_sha256: Option<&[u8]>,
-        removed_by_templates: &[RemovedPageSchema],
-        removed_by_redirect_target: Option<&Url>,
+        completion: &RemovalCompletion,
     ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error> {
+        let RemovalCompletion {
+            listing_source_id,
+            url,
+            raw_input_sha256,
+            expected_last_captured_raw_input_sha256,
+            removed_by_templates,
+            removed_by_redirect_target,
+        } = completion;
         let listing_source_id_uuid: uuid::Uuid = (*listing_source_id).into();
         let mut transaction = self.pool.begin().await?;
         // A scrape that matched a template the reviewer retires or narrows before this write
@@ -1886,11 +1899,11 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
         )
         .bind(listing_source_id_uuid)
         .bind(url.to_string())
-        .bind(raw_input_sha256)
-        .bind(expected_last_captured_raw_input_sha256)
+        .bind(raw_input_sha256.as_slice())
+        .bind(expected_last_captured_raw_input_sha256.as_deref())
         .bind(removed_by_templates)
         .bind(templates_still_stored)
-        .bind(removed_by_redirect_target.map(Url::as_str))
+        .bind(removed_by_redirect_target.as_ref().map(Url::as_str))
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;
