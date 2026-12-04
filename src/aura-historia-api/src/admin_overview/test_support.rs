@@ -9,16 +9,17 @@ use crate::{
     state::{AdminOverviewState, AdminOverviewUseCases},
 };
 use admin_overview_service::{
-    AdminOverviewQueryError, GetAdminListingSourceOverviewUseCase, GetAdminOverviewUseCase,
+    AdminHistory, AdminHistoryDay, AdminHistoryDays, AdminOverviewQueryError,
+    GetAdminListingSourceOverviewUseCase, GetAdminOverviewUseCase,
     GetAdminProductListingOverviewUseCase, GetAdminSearchFilterOverviewUseCase,
     GetAdminUserOverviewUseCase, GetAdminWatchlistOverviewUseCase,
     use_cases::{
-        get_admin_listing_source_overview::AdminListingSourceOverview,
-        get_admin_overview::AdminOverview,
-        get_admin_product_listing_overview::AdminProductListingOverview,
-        get_admin_search_filter_overview::AdminSearchFilterOverview,
-        get_admin_user_overview::AdminUserOverview,
-        get_admin_watchlist_overview::AdminWatchlistOverview,
+        get_admin_listing_source_overview::AdminListingSourceOverviewWithHistory,
+        get_admin_overview::AdminOverviewWithTrends,
+        get_admin_product_listing_overview::AdminProductListingOverviewWithHistory,
+        get_admin_search_filter_overview::AdminSearchFilterOverviewWithHistory,
+        get_admin_user_overview::AdminUserOverviewWithHistory,
+        get_admin_watchlist_overview::AdminWatchlistOverviewWithHistory,
     },
 };
 use application::operation_context::OperationContext;
@@ -29,6 +30,7 @@ use axum::{
     routing::get as get_route,
 };
 use std::{collections::BTreeSet, sync::Arc};
+use time::macros::{date, datetime};
 use tower::ServiceExt;
 use user_core::user_id::UserId;
 
@@ -65,7 +67,7 @@ impl GetAdminOverviewUseCase for Unused {
     async fn execute(
         &self,
         _: &OperationContext,
-    ) -> Result<AdminOverview, AdminOverviewQueryError> {
+    ) -> Result<AdminOverviewWithTrends, AdminOverviewQueryError> {
         unreachable!("this test does not read the admin overview")
     }
 }
@@ -75,7 +77,8 @@ impl GetAdminListingSourceOverviewUseCase for Unused {
     async fn execute(
         &self,
         _: &OperationContext,
-    ) -> Result<AdminListingSourceOverview, AdminOverviewQueryError> {
+        _: AdminHistoryDays,
+    ) -> Result<AdminListingSourceOverviewWithHistory, AdminOverviewQueryError> {
         unreachable!("this test does not read the listing source overview")
     }
 }
@@ -85,7 +88,8 @@ impl GetAdminProductListingOverviewUseCase for Unused {
     async fn execute(
         &self,
         _: &OperationContext,
-    ) -> Result<AdminProductListingOverview, AdminOverviewQueryError> {
+        _: AdminHistoryDays,
+    ) -> Result<AdminProductListingOverviewWithHistory, AdminOverviewQueryError> {
         unreachable!("this test does not read the product listing overview")
     }
 }
@@ -95,7 +99,8 @@ impl GetAdminUserOverviewUseCase for Unused {
     async fn execute(
         &self,
         _: &OperationContext,
-    ) -> Result<AdminUserOverview, AdminOverviewQueryError> {
+        _: AdminHistoryDays,
+    ) -> Result<AdminUserOverviewWithHistory, AdminOverviewQueryError> {
         unreachable!("this test does not read the user overview")
     }
 }
@@ -105,7 +110,8 @@ impl GetAdminSearchFilterOverviewUseCase for Unused {
     async fn execute(
         &self,
         _: &OperationContext,
-    ) -> Result<AdminSearchFilterOverview, AdminOverviewQueryError> {
+        _: AdminHistoryDays,
+    ) -> Result<AdminSearchFilterOverviewWithHistory, AdminOverviewQueryError> {
         unreachable!("this test does not read the saved-search overview")
     }
 }
@@ -115,9 +121,32 @@ impl GetAdminWatchlistOverviewUseCase for Unused {
     async fn execute(
         &self,
         _: &OperationContext,
-    ) -> Result<AdminWatchlistOverview, AdminOverviewQueryError> {
+        _: AdminHistoryDays,
+    ) -> Result<AdminWatchlistOverviewWithHistory, AdminOverviewQueryError> {
         unreachable!("this test does not read the watchlist overview")
     }
+}
+
+/// A history of the 30 days up to 2026-12-03 with `statistics` recorded for its last day only.
+pub(super) fn history<T>(statistics: T) -> AdminHistory<T> {
+    AdminHistory {
+        from: date!(2026 - 11 - 04),
+        to: date!(2026 - 12 - 03),
+        days: vec![AdminHistoryDay {
+            day: date!(2026 - 12 - 03),
+            as_of: datetime!(2026-12-04 00:00:02 UTC),
+            statistics,
+        }],
+    }
+}
+
+/// The JSON of [`history`] whose day reports `statistics`.
+pub(super) fn history_json(statistics: serde_json::Value) -> serde_json::Value {
+    let mut day = serde_json::json!({ "day": "2026-12-03", "asOf": "2026-12-04T00:00:02Z" });
+    if let (Some(day), Some(statistics)) = (day.as_object_mut(), statistics.as_object()) {
+        day.extend(statistics.clone());
+    }
+    serde_json::json!({ "from": "2026-11-04", "to": "2026-12-03", "days": [day] })
 }
 
 /// Use cases that fail the test when reached, for the routes a test does not exercise.

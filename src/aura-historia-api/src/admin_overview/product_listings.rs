@@ -1,11 +1,21 @@
-use super::{AdminOverviewProductListingsData, ListingSourceTypeData, authenticate, respond};
+use super::{
+    AdminOverviewProductListingLifecycleCountsData, AdminOverviewProductListingsData,
+    ListingSourceTypeData, WithHistoryData, authenticate, requested_history_days, respond,
+};
 use crate::state::AdminOverviewState;
 use admin_overview_service::use_cases::get_admin_product_listing_overview::{
     AdminAvailabilityShares, AdminPriceKindShares, AdminProductListingContentStatistics,
     AdminProductListingCoverage, AdminProductListingMeasurement, AdminProductListingOverview,
     AdminValueDistribution,
 };
-use axum::{extract::State, http::HeaderMap, response::Response};
+use admin_overview_service::{
+    AdminDailyProductListingCoverage, AdminDailyProductListingStatistics,
+};
+use axum::{
+    extract::{RawQuery, State},
+    http::HeaderMap,
+    response::Response,
+};
 use serde::Serialize;
 
 const ADMIN_PRODUCT_LISTING_OVERVIEW_SCHEMA_VERSION: u8 = 1;
@@ -170,19 +180,69 @@ impl From<AdminPriceKindShares> for AdminPriceKindSharesData {
     }
 }
 
+/// A recorded day's ProductListing figures, as the ProductListing overview's history reports
+/// them.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminDailyProductListingStatisticsData {
+    total: u64,
+    by_lifecycle: AdminOverviewProductListingLifecycleCountsData,
+    created: u64,
+    coverage: AdminDailyProductListingCoverageData,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminDailyProductListingCoverageData {
+    measurement: AdminProductListingMeasurementData,
+    images: f64,
+    availability: f64,
+    embedding: f64,
+}
+
+impl From<AdminDailyProductListingStatistics> for AdminDailyProductListingStatisticsData {
+    fn from(value: AdminDailyProductListingStatistics) -> Self {
+        Self {
+            total: value.total,
+            by_lifecycle: value.by_lifecycle.into(),
+            created: value.created,
+            coverage: value.coverage.into(),
+        }
+    }
+}
+
+impl From<AdminDailyProductListingCoverage> for AdminDailyProductListingCoverageData {
+    fn from(value: AdminDailyProductListingCoverage) -> Self {
+        Self {
+            measurement: value.measurement.into(),
+            images: value.images,
+            availability: value.availability,
+            embedding: value.embedding,
+        }
+    }
+}
+
 pub(crate) async fn get_admin_product_listing_overview(
     State(state): State<AdminOverviewState>,
     headers: HeaderMap,
+    RawQuery(raw_query): RawQuery,
 ) -> Response {
     let context = match authenticate(&state, &headers).await {
         Ok(context) => context,
         Err(response) => return *response,
     };
-    respond::<AdminProductListingOverviewData, _>(
+    let history_days = match requested_history_days(raw_query.as_deref()) {
+        Ok(history_days) => history_days,
+        Err(response) => return *response,
+    };
+    respond::<
+        WithHistoryData<AdminProductListingOverviewData, AdminDailyProductListingStatisticsData>,
+        _,
+    >(
         state
             .use_cases
             .get_product_listing_overview
-            .execute(&context)
+            .execute(&context, history_days)
             .await,
     )
 }
@@ -190,13 +250,17 @@ pub(crate) async fn get_admin_product_listing_overview(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::admin_overview::test_support::{get, test_router, unused_use_cases};
+    use crate::admin_overview::test_support::{
+        get, history, history_json, test_router, unused_use_cases,
+    };
     use crate::state::AdminOverviewUseCases;
     use admin_overview_service::use_cases::get_admin_overview::{
         AdminOverviewProductListingLifecycleCounts, AdminOverviewProductListings,
     };
+    use admin_overview_service::use_cases::get_admin_product_listing_overview::AdminProductListingOverviewWithHistory;
     use admin_overview_service::{
-        AdminOverviewQueryError, ByListingSourceType, GetAdminProductListingOverviewUseCase,
+        AdminHistoryDays, AdminOverviewQueryError, AdminOverviewWithHistory, ByListingSourceType,
+        GetAdminProductListingOverviewUseCase,
     };
     use application::operation_context::OperationContext;
     use axum::http::StatusCode;
@@ -210,8 +274,25 @@ mod tests {
         async fn execute(
             &self,
             _: &OperationContext,
-        ) -> Result<AdminProductListingOverview, AdminOverviewQueryError> {
-            Ok(self.0.clone())
+            _: AdminHistoryDays,
+        ) -> Result<AdminProductListingOverviewWithHistory, AdminOverviewQueryError> {
+            Ok(AdminOverviewWithHistory {
+                overview: self.0.clone(),
+                history: history(AdminDailyProductListingStatistics {
+                    total: 120,
+                    by_lifecycle: AdminOverviewProductListingLifecycleCounts {
+                        active: 100,
+                        withdrawn: 20,
+                    },
+                    created: 15,
+                    coverage: AdminDailyProductListingCoverage {
+                        measurement: AdminProductListingMeasurement::Exact,
+                        images: 0.75,
+                        availability: 0.5,
+                        embedding: 0.25,
+                    },
+                }),
+            })
         }
     }
 
@@ -303,5 +384,19 @@ mod tests {
         );
         assert_eq!(body["all"], body["byType"]["dealer"]);
         assert_eq!(json!(0), body["byType"]["marketplace"]["listings"]);
+        assert_eq!(
+            history_json(json!({
+                "total": 120,
+                "byLifecycle": { "active": 100, "withdrawn": 20 },
+                "created": 15,
+                "coverage": {
+                    "measurement": "EXACT",
+                    "images": 0.75,
+                    "availability": 0.5,
+                    "embedding": 0.25
+                }
+            })),
+            body["history"]
+        );
     }
 }

@@ -1,4 +1,6 @@
 mod admin_overview_reader;
+mod daily_statistics_reader;
+mod daily_statistics_recorder;
 mod listing_source_overview_reader;
 mod listing_source_statistics_refresher;
 mod product_listing_overview_reader;
@@ -8,6 +10,8 @@ mod user_overview_reader;
 mod watchlist_overview_reader;
 
 pub use admin_overview_reader::*;
+pub use daily_statistics_reader::*;
+pub use daily_statistics_recorder::*;
 pub use listing_source_overview_reader::*;
 pub use listing_source_statistics_refresher::*;
 pub use product_listing_overview_reader::*;

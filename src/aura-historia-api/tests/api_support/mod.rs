@@ -7,9 +7,10 @@ use fakes::{
 };
 
 use admin_overview_postgres::{
-    SqlxAdminListingSourceOverviewReaderFactory, SqlxAdminOverviewReaderFactory,
-    SqlxAdminProductListingOverviewReaderFactory, SqlxAdminSearchFilterOverviewReaderFactory,
-    SqlxAdminUserOverviewReaderFactory, SqlxAdminWatchlistOverviewReaderFactory,
+    SqlxAdminDailyStatisticsReaderFactory, SqlxAdminListingSourceOverviewReaderFactory,
+    SqlxAdminOverviewReaderFactory, SqlxAdminProductListingOverviewReaderFactory,
+    SqlxAdminSearchFilterOverviewReaderFactory, SqlxAdminUserOverviewReaderFactory,
+    SqlxAdminWatchlistOverviewReaderFactory,
 };
 use admin_overview_service::{
     GetAdminListingSourceOverviewHandler, GetAdminOverviewHandler,
@@ -2040,31 +2041,37 @@ async fn test_state(
                 get_overview: Arc::new(GetAdminOverviewHandler::new(
                     unit_of_work.clone(),
                     SqlxAdminOverviewReaderFactory::new(),
+                    SqlxAdminDailyStatisticsReaderFactory::new(),
                     user_postgres::SqlxUserAdminReaderFactory::new(),
                 )),
                 get_listing_source_overview: Arc::new(GetAdminListingSourceOverviewHandler::new(
                     unit_of_work.clone(),
                     SqlxAdminListingSourceOverviewReaderFactory::new(),
+                    SqlxAdminDailyStatisticsReaderFactory::new(),
                     user_postgres::SqlxUserAdminReaderFactory::new(),
                 )),
                 get_product_listing_overview: Arc::new(GetAdminProductListingOverviewHandler::new(
                     unit_of_work.clone(),
                     SqlxAdminProductListingOverviewReaderFactory::new(),
+                    SqlxAdminDailyStatisticsReaderFactory::new(),
                     user_postgres::SqlxUserAdminReaderFactory::new(),
                 )),
                 get_user_overview: Arc::new(GetAdminUserOverviewHandler::new(
                     unit_of_work.clone(),
                     SqlxAdminUserOverviewReaderFactory::new(),
+                    SqlxAdminDailyStatisticsReaderFactory::new(),
                     user_postgres::SqlxUserAdminReaderFactory::new(),
                 )),
                 get_search_filter_overview: Arc::new(GetAdminSearchFilterOverviewHandler::new(
                     unit_of_work.clone(),
                     SqlxAdminSearchFilterOverviewReaderFactory::new(),
+                    SqlxAdminDailyStatisticsReaderFactory::new(),
                     user_postgres::SqlxUserAdminReaderFactory::new(),
                 )),
                 get_watchlist_overview: Arc::new(GetAdminWatchlistOverviewHandler::new(
                     unit_of_work.clone(),
                     SqlxAdminWatchlistOverviewReaderFactory::new(),
+                    SqlxAdminDailyStatisticsReaderFactory::new(),
                     user_postgres::SqlxUserAdminReaderFactory::new(),
                 )),
             },

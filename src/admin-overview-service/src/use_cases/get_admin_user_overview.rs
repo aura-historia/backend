@@ -1,6 +1,10 @@
 use crate::{
     admin_authorization::begin_admin_overview_read,
-    ports::{AdminUserOverviewReader, AdminUserOverviewReaderFactory},
+    history::{AdminDailyUserStatistics, AdminHistoryDays, AdminOverviewWithHistory},
+    ports::{
+        AdminDailyStatisticsReader, AdminDailyStatisticsReaderFactory, AdminUserOverviewReader,
+        AdminUserOverviewReaderFactory,
+    },
     query_error::AdminOverviewQueryError,
     use_cases::get_admin_overview::{AdminOverviewUserRoleCounts, AdminOverviewUserTierCounts},
     window_counts::AdminWindowCounts,
@@ -184,35 +188,43 @@ pub struct AdminUserDeletions {
     pub provider_deletion_pending: u64,
 }
 
+/// The live overview with the history of its daily figures.
+pub type AdminUserOverviewWithHistory =
+    AdminOverviewWithHistory<AdminUserOverview, AdminDailyUserStatistics>;
+
 #[async_trait::async_trait]
 pub trait GetAdminUserOverviewUseCase: Send + Sync {
     async fn execute(
         &self,
         context: &OperationContext,
-    ) -> Result<AdminUserOverview, AdminOverviewQueryError>;
+        history_days: AdminHistoryDays,
+    ) -> Result<AdminUserOverviewWithHistory, AdminOverviewQueryError>;
 }
 
-pub struct GetAdminUserOverviewHandler<U, R, A> {
+pub struct GetAdminUserOverviewHandler<U, R, H, A> {
     unit_of_work: U,
     reader: R,
+    history: H,
     admins: A,
 }
 
-impl<U, R, A> GetAdminUserOverviewHandler<U, R, A> {
-    pub fn new(unit_of_work: U, reader: R, admins: A) -> Self {
+impl<U, R, H, A> GetAdminUserOverviewHandler<U, R, H, A> {
+    pub fn new(unit_of_work: U, reader: R, history: H, admins: A) -> Self {
         Self {
             unit_of_work,
             reader,
+            history,
             admins,
         }
     }
 }
 
 #[async_trait::async_trait]
-impl<U, R, A> GetAdminUserOverviewUseCase for GetAdminUserOverviewHandler<U, R, A>
+impl<U, R, H, A> GetAdminUserOverviewUseCase for GetAdminUserOverviewHandler<U, R, H, A>
 where
     U: UnitOfWork,
     R: AdminUserOverviewReaderFactory<U::Tx>,
+    H: AdminDailyStatisticsReaderFactory<U::Tx>,
     A: UserAdminReaderFactory<U::Tx>,
 {
     #[tracing::instrument(
@@ -223,23 +235,31 @@ where
             actor_id = tracing::field::Empty,
             request_id = %context.request_id,
             correlation_id = %context.correlation_id,
+            history_days = history_days.get(),
         )
     )]
     async fn execute(
         &self,
         context: &OperationContext,
-    ) -> Result<AdminUserOverview, AdminOverviewQueryError> {
+        history_days: AdminHistoryDays,
+    ) -> Result<AdminUserOverviewWithHistory, AdminOverviewQueryError> {
         let mut tx = begin_admin_overview_read(context, &self.unit_of_work, &self.admins).await?;
         let overview = self
             .reader
             .in_transaction(&mut tx)
             .read_user_overview()
             .await?;
+        let history = self
+            .history
+            .in_transaction(&mut tx)
+            .read_daily_statistics(history_days)
+            .await?
+            .map(|day| day.users);
         tx.commit()
             .await
             .map_err(|source| AdminOverviewQueryError::CommitTransaction { source })?;
 
-        Ok(overview)
+        Ok(AdminOverviewWithHistory { overview, history })
     }
 }
 
@@ -249,8 +269,8 @@ mod tests {
     use crate::{
         ports::AdminOverviewReadError,
         test_support::{
-            FakeAdminReaderFactory, FakeTransaction, FakeUnitOfWork, SharedState, State,
-            admin_actor, context, lock,
+            FakeAdminReaderFactory, FakeHistoryReaderFactory, FakeTransaction, FakeUnitOfWork,
+            SharedState, State, admin_actor, context, history, lock,
         },
     };
     use application::{error::static_error, operation_context::Principal};
@@ -305,26 +325,46 @@ mod tests {
         }
     }
 
-    async fn execute(
+    fn handler(
+        state: &SharedState,
         reader_fails: bool,
-    ) -> (
-        Result<AdminUserOverview, AdminOverviewQueryError>,
-        SharedState,
-    ) {
-        let state = Arc::new(Mutex::new(State::default()));
-        let result = GetAdminUserOverviewHandler::new(
-            FakeUnitOfWork::new(&state),
+        history_fails: bool,
+    ) -> GetAdminUserOverviewHandler<
+        FakeUnitOfWork,
+        FakeReaderFactory,
+        FakeHistoryReaderFactory,
+        FakeAdminReaderFactory,
+    > {
+        GetAdminUserOverviewHandler::new(
+            FakeUnitOfWork::new(state),
             FakeReaderFactory {
-                state: Arc::clone(&state),
+                state: Arc::clone(state),
                 fails: reader_fails,
             },
+            FakeHistoryReaderFactory {
+                state: Arc::clone(state),
+                fails: history_fails,
+            },
             FakeAdminReaderFactory {
-                state: Arc::clone(&state),
+                state: Arc::clone(state),
                 actor: Some(admin_actor()),
             },
         )
-        .execute(&context(Principal::User(UserId::new())))
-        .await;
+    }
+
+    async fn execute(
+        reader_fails: bool,
+    ) -> (
+        Result<AdminUserOverviewWithHistory, AdminOverviewQueryError>,
+        SharedState,
+    ) {
+        let state = Arc::new(Mutex::new(State::default()));
+        let result = handler(&state, reader_fails, false)
+            .execute(
+                &context(Principal::User(UserId::new())),
+                AdminHistoryDays::DEFAULT,
+            )
+            .await;
         (result, state)
     }
 
@@ -333,14 +373,52 @@ mod tests {
         let (result, state) = execute(false).await;
 
         match result {
-            Ok(read) => assert_eq!(overview(), read),
+            Ok(read) => assert_eq!(
+                AdminOverviewWithHistory {
+                    overview: overview(),
+                    history: history().map(|day| day.users),
+                },
+                read
+            ),
             Err(error) => panic!("overview read failed: {error}"),
         }
         let state = lock(&state);
         assert_eq!(1, state.begins);
         assert_eq!(1, state.admin_reads);
         assert_eq!(1, state.reads);
+        assert_eq!(vec![AdminHistoryDays::DEFAULT.get()], state.history_reads);
         assert_eq!(1, state.commits);
+    }
+
+    #[tokio::test]
+    async fn should_read_the_requested_history_days() {
+        let state = Arc::new(Mutex::new(State::default()));
+        let days = AdminHistoryDays::try_from(AdminHistoryDays::MAX).expect("valid history days");
+
+        let result = handler(&state, false, false)
+            .execute(&context(Principal::User(UserId::new())), days)
+            .await;
+
+        assert!(result.is_ok());
+        assert_eq!(vec![AdminHistoryDays::MAX], lock(&state).history_reads);
+    }
+
+    #[tokio::test]
+    async fn should_preserve_history_failure_without_committing() {
+        let state = Arc::new(Mutex::new(State::default()));
+
+        let result = handler(&state, false, true)
+            .execute(
+                &context(Principal::User(UserId::new())),
+                AdminHistoryDays::DEFAULT,
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(AdminOverviewQueryError::ReaderTemporarilyUnavailable { .. })
+        ));
+        assert_eq!(0, lock(&state).commits);
     }
 
     #[tokio::test]

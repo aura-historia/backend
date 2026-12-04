@@ -3,6 +3,7 @@
 //! command fails after the last step, naming every failed step. Each step's runner, failure
 //! diagnostics and tests live in its own module.
 
+mod admin_daily_statistics;
 mod admin_listing_source_statistics;
 mod admin_user_engagement_statistics;
 mod expiry_cleanups;
@@ -14,13 +15,15 @@ mod saved_search_notification_recovery;
 mod test_support;
 
 use crate::OpsError;
+use admin_daily_statistics::run_admin_daily_statistics_record;
 use admin_listing_source_statistics::run_admin_listing_source_statistics_refresh;
 use admin_overview_postgres::{
-    SqlxAdminListingSourceStatisticsRefresherFactory,
+    SqlxAdminDailyStatisticsRecorderFactory, SqlxAdminListingSourceStatisticsRefresherFactory,
     SqlxAdminUserEngagementStatisticsRefresherFactory,
 };
 use admin_overview_service::{
-    RefreshAdminListingSourceStatisticsHandler, RefreshAdminUserEngagementStatisticsHandler,
+    RecordAdminDailyStatisticsHandler, RefreshAdminListingSourceStatisticsHandler,
+    RefreshAdminUserEngagementStatisticsHandler,
 };
 use admin_user_engagement_statistics::run_admin_user_engagement_statistics_refresh;
 use expiry_cleanups::run_expiry_cleanups;
@@ -79,10 +82,14 @@ pub(crate) async fn run() -> Result<Value, OpsError> {
     let batch_size =
         cleanup_batch_size_from_env().map_err(|error| OpsError::Config(error.into()))?;
     // The pool's statement timeout bounds every step; the catalogue overview and admin statistics
-    // refreshes raise it for their own transaction only (`set_config(.., true)`), so their full
+    // refreshes and record raise it for their own transaction only (`set_config(.., true)`), so their full
     // aggregates are not cut off at the pool's bound.
     let pool = crate::pool().await?;
 
+    let daily_statistics = RecordAdminDailyStatisticsHandler::new(
+        SqlxUnitOfWork::new(pool.clone()),
+        SqlxAdminDailyStatisticsRecorderFactory::new(),
+    );
     let credentials = CleanupExpiredCredentialsAndProviderReceiptsHandler::new(
         SqlxExpiredCredentialCleanup::new(pool.clone()),
     );
@@ -134,8 +141,10 @@ pub(crate) async fn run() -> Result<Value, OpsError> {
         SqlxAdminUserEngagementStatisticsRefresherFactory::new(),
     );
 
-    let mut steps =
-        Vec::from(run_expiry_cleanups(&credentials, &consent, &resolutions, batch_size).await);
+    // First: the day's levels are read when the record runs, so the first run after midnight
+    // UTC reads them closest to the day's end. It is due once a day and bounded by indexes.
+    let mut steps = vec![run_admin_daily_statistics_record(&daily_statistics).await];
+    steps.extend(run_expiry_cleanups(&credentials, &consent, &resolutions, batch_size).await);
     steps.push(run_listing_geography_recovery(&geography).await);
     steps.push(
         run_saved_search_notification_recovery(&notifications, batch_size.get() as usize).await,

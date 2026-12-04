@@ -1,8 +1,12 @@
 use crate::{
     admin_authorization::begin_admin_overview_read,
     count_distribution::AdminCountDistribution,
+    history::{AdminDailyWatchlistStatistics, AdminHistoryDays, AdminOverviewWithHistory},
     listing_source_type_breakdown::ByListingSourceType,
-    ports::{AdminWatchlistOverviewReader, AdminWatchlistOverviewReaderFactory},
+    ports::{
+        AdminDailyStatisticsReader, AdminDailyStatisticsReaderFactory,
+        AdminWatchlistOverviewReader, AdminWatchlistOverviewReaderFactory,
+    },
     query_error::AdminOverviewQueryError,
     tier_quotas::AdminTierQuotas,
     use_cases::get_admin_overview::{
@@ -74,35 +78,43 @@ pub struct AdminWatchlistAlerts {
     pub availability_changed: AdminWindowCounts,
 }
 
+/// The live overview with the history of its daily figures.
+pub type AdminWatchlistOverviewWithHistory =
+    AdminOverviewWithHistory<AdminWatchlistOverview, AdminDailyWatchlistStatistics>;
+
 #[async_trait::async_trait]
 pub trait GetAdminWatchlistOverviewUseCase: Send + Sync {
     async fn execute(
         &self,
         context: &OperationContext,
-    ) -> Result<AdminWatchlistOverview, AdminOverviewQueryError>;
+        history_days: AdminHistoryDays,
+    ) -> Result<AdminWatchlistOverviewWithHistory, AdminOverviewQueryError>;
 }
 
-pub struct GetAdminWatchlistOverviewHandler<U, R, A> {
+pub struct GetAdminWatchlistOverviewHandler<U, R, H, A> {
     unit_of_work: U,
     reader: R,
+    history: H,
     admins: A,
 }
 
-impl<U, R, A> GetAdminWatchlistOverviewHandler<U, R, A> {
-    pub fn new(unit_of_work: U, reader: R, admins: A) -> Self {
+impl<U, R, H, A> GetAdminWatchlistOverviewHandler<U, R, H, A> {
+    pub fn new(unit_of_work: U, reader: R, history: H, admins: A) -> Self {
         Self {
             unit_of_work,
             reader,
+            history,
             admins,
         }
     }
 }
 
 #[async_trait::async_trait]
-impl<U, R, A> GetAdminWatchlistOverviewUseCase for GetAdminWatchlistOverviewHandler<U, R, A>
+impl<U, R, H, A> GetAdminWatchlistOverviewUseCase for GetAdminWatchlistOverviewHandler<U, R, H, A>
 where
     U: UnitOfWork,
     R: AdminWatchlistOverviewReaderFactory<U::Tx>,
+    H: AdminDailyStatisticsReaderFactory<U::Tx>,
     A: UserAdminReaderFactory<U::Tx>,
 {
     #[tracing::instrument(
@@ -113,23 +125,31 @@ where
             actor_id = tracing::field::Empty,
             request_id = %context.request_id,
             correlation_id = %context.correlation_id,
+            history_days = history_days.get(),
         )
     )]
     async fn execute(
         &self,
         context: &OperationContext,
-    ) -> Result<AdminWatchlistOverview, AdminOverviewQueryError> {
+        history_days: AdminHistoryDays,
+    ) -> Result<AdminWatchlistOverviewWithHistory, AdminOverviewQueryError> {
         let mut tx = begin_admin_overview_read(context, &self.unit_of_work, &self.admins).await?;
         let overview = self
             .reader
             .in_transaction(&mut tx)
             .read_watchlist_overview(AdminTierQuotas::active_watchlist_entries())
             .await?;
+        let history = self
+            .history
+            .in_transaction(&mut tx)
+            .read_daily_statistics(history_days)
+            .await?
+            .map(|day| day.watchlist);
         tx.commit()
             .await
             .map_err(|source| AdminOverviewQueryError::CommitTransaction { source })?;
 
-        Ok(overview)
+        Ok(AdminOverviewWithHistory { overview, history })
     }
 }
 
@@ -139,8 +159,8 @@ mod tests {
     use crate::{
         ports::AdminOverviewReadError,
         test_support::{
-            FakeAdminReaderFactory, FakeTransaction, FakeUnitOfWork, SharedState, State,
-            admin_actor, context, lock,
+            FakeAdminReaderFactory, FakeHistoryReaderFactory, FakeTransaction, FakeUnitOfWork,
+            SharedState, State, admin_actor, context, history, lock,
         },
     };
     use application::{error::static_error, operation_context::Principal};
@@ -203,7 +223,7 @@ mod tests {
     async fn execute(
         reader_fails: bool,
     ) -> (
-        Result<AdminWatchlistOverview, AdminOverviewQueryError>,
+        Result<AdminWatchlistOverviewWithHistory, AdminOverviewQueryError>,
         SharedState,
         Option<AdminTierQuotas>,
     ) {
@@ -216,12 +236,16 @@ mod tests {
                 quotas: Arc::clone(&quotas),
                 fails: reader_fails,
             },
+            FakeHistoryReaderFactory::new(&state),
             FakeAdminReaderFactory {
                 state: Arc::clone(&state),
                 actor: Some(admin_actor()),
             },
         )
-        .execute(&context(Principal::User(UserId::new())))
+        .execute(
+            &context(Principal::User(UserId::new())),
+            AdminHistoryDays::DEFAULT,
+        )
         .await;
         let quotas = *lock(&quotas);
         (result, state, quotas)
@@ -232,7 +256,13 @@ mod tests {
         let (result, state, quotas) = execute(false).await;
 
         match result {
-            Ok(read) => assert_eq!(overview(), read),
+            Ok(read) => assert_eq!(
+                AdminOverviewWithHistory {
+                    overview: overview(),
+                    history: history().map(|day| day.watchlist),
+                },
+                read
+            ),
             Err(error) => panic!("overview read failed: {error}"),
         }
         assert_eq!(Some(AdminTierQuotas::active_watchlist_entries()), quotas);
@@ -240,6 +270,7 @@ mod tests {
         assert_eq!(1, state.begins);
         assert_eq!(1, state.admin_reads);
         assert_eq!(1, state.reads);
+        assert_eq!(vec![AdminHistoryDays::DEFAULT.get()], state.history_reads);
         assert_eq!(1, state.commits);
     }
 

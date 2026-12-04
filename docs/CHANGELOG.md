@@ -2,6 +2,18 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-04 — Daily history in the admin overviews (#3257)
+
+- **Additive:** `GET /v1/admin/users/overview`, `/v1/admin/search-filters/overview`, `/v1/admin/watchlist/overview`, `/v1/admin/listing-sources/overview` and `/v1/admin/product-listings/overview` gain a required `history`: `from` and `to`, the closed UTC days covered, and `days`, the figures recorded for each of them, oldest first, each with its `day` and `asOf`. `to` is the day before the read's UTC day. Each day is recorded once, shortly after it ended, and never recalculated. Levels such as totals, states and active users are counted at `asOf`; flows such as signups, created saved searches, entries and listings, matches and alerts count what was created within the day and still existed at `asOf`. The figures are:
+  - **Users:** total, by tier, suspended, signups, deletions, active users and active users by tier (with the day as "today"), marketing consent with its grants and withdrawals, and users with an active saved search, an active watchlist entry, an integration, and an integration used in the last 7 days.
+  - **Saved searches:** by state, with notifications, by matching evidence policy, created, matches created, match feedback of the last 30 days, and the matching run whose window ended within the day.
+  - **Watchlist:** by state, with notifications, created, watched listings, watched active listings that are sold or unavailable, and price and availability alerts.
+  - **ListingSources:** total, by type, and those with a new listing.
+  - **ProductListings:** total and by lifecycle (estimated like `counts`), created, and the shares of active listings with images, availability and embedding, with their `measurement`.
+- **New query parameter:** these endpoints accept `historyDays`, from 1 to 365 and 30 by default. Any other value returns `400 BAD_QUERY_PARAMETER_VALUE` with `source.field` `historyDays`.
+- **Additive:** `GET /v1/admin/overview` gains a required `trends` of the last 30 closed days: users, signups, active users, active saved searches, active watchlist entries, active listings and listings created, each the same figure as in its drill-down's `history`.
+- **Missing days:** recording starts with this release and nothing is backfilled, so `days` starts empty. A day that was not recorded is missing from `days`, not zero. Weekly and monthly views are left to the client.
+
 ## 2026-11-30 — Active users in the admin user overview (#3196)
 
 - **Additive:** `GET /v1/admin/users/overview` (`getAdminUserOverview`) gains `activity`: users active today, in the last 7 and in the last 30 UTC days (`active`), and the same per tier (`activeByTier`). A user is active on a day when a request authenticated as them on REST or MCP, with the web app's session or any Aura access token, including those of integrations acting for them. Only the last active day is stored, so these are counts as of the read, not a history; recording starts with this release, so earlier activity is not counted.

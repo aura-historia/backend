@@ -6,9 +6,15 @@ mod test_support;
 mod users;
 mod watchlist;
 
-use crate::{auth::protected_context, error::ApiError, state::AdminOverviewState};
+use crate::{
+    auth::protected_context,
+    error::{ApiError, BAD_QUERY_PARAMETER_VALUE},
+    state::AdminOverviewState,
+};
 use admin_overview_service::{
-    AdminCountDistribution, AdminOverviewQueryError, AdminWindowCounts, ByListingSourceType,
+    AdminCountDistribution, AdminDailyTrends, AdminHistory, AdminHistoryDays,
+    AdminOverviewQueryError, AdminOverviewWithHistory, AdminWindowCounts, ByListingSourceType,
+    InvalidAdminHistoryDays,
     use_cases::get_admin_overview::{
         AdminOverview, AdminOverviewActiveListingAvailabilityCounts,
         AdminOverviewContentNoticeStateCounts, AdminOverviewContentNotices,
@@ -16,6 +22,7 @@ use admin_overview_service::{
         AdminOverviewPartnershipApplicationStateCounts, AdminOverviewPartnershipApplications,
         AdminOverviewProductListingLifecycleCounts, AdminOverviewProductListings,
         AdminOverviewUserRoleCounts, AdminOverviewUserTierCounts, AdminOverviewUsers,
+        AdminOverviewWithTrends,
     },
 };
 use application::operation_context::OperationContext;
@@ -25,7 +32,8 @@ use axum::{
     http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize, Serializer};
+use time::{Date, OffsetDateTime};
 
 pub(crate) use listing_sources::get_admin_listing_source_overview;
 pub(crate) use product_listings::get_admin_product_listing_overview;
@@ -92,6 +100,144 @@ impl From<AdminCountDistribution> for CountDistributionData {
             median: value.median,
             p90: value.p90,
             max: value.max,
+        }
+    }
+}
+
+/// The `historyDays` query parameter of a drill-down overview.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryQuery {
+    #[serde(default)]
+    history_days: Option<String>,
+}
+
+/// The closed days a drill-down's history covers, [`AdminHistoryDays::DEFAULT`] unless the
+/// query asks otherwise.
+fn history_days(raw_query: Option<&str>) -> Result<AdminHistoryDays, ApiError> {
+    let query: HistoryQuery = crate::wire::from_query_str(raw_query.unwrap_or_default())
+        .map_err(|error| bad_query("query", error))?;
+    let Some(days) = query.history_days else {
+        return Ok(AdminHistoryDays::DEFAULT);
+    };
+    days.parse::<u16>()
+        .ok()
+        .and_then(|days| AdminHistoryDays::try_from(days).ok())
+        .ok_or_else(|| bad_query("historyDays", InvalidAdminHistoryDays))
+}
+
+fn bad_query(field: &'static str, detail: impl std::fmt::Display) -> ApiError {
+    ApiError::bad_request(BAD_QUERY_PARAMETER_VALUE)
+        .with_query_field(field)
+        .with_detail(detail.to_string())
+}
+
+/// A drill-down overview's live figures with the `history` of its daily figures.
+#[derive(Debug, Serialize)]
+struct WithHistoryData<O, H> {
+    #[serde(flatten)]
+    overview: O,
+    history: HistoryData<H>,
+}
+
+impl<O, H, OV, HV> From<AdminOverviewWithHistory<OV, HV>> for WithHistoryData<O, H>
+where
+    O: From<OV>,
+    H: From<HV>,
+{
+    fn from(value: AdminOverviewWithHistory<OV, HV>) -> Self {
+        Self {
+            overview: value.overview.into(),
+            history: value.history.into(),
+        }
+    }
+}
+
+/// The recorded days among the closed UTC days `from` to `to`, oldest first; a day without a
+/// record is missing, not zero.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryData<T> {
+    #[serde(serialize_with = "calendar_date")]
+    from: Date,
+    #[serde(serialize_with = "calendar_date")]
+    to: Date,
+    days: Vec<HistoryDayData<T>>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryDayData<T> {
+    #[serde(serialize_with = "calendar_date")]
+    day: Date,
+    #[serde(with = "time::serde::rfc3339")]
+    as_of: OffsetDateTime,
+    #[serde(flatten)]
+    statistics: T,
+}
+
+impl<T, U: Into<T>> From<AdminHistory<U>> for HistoryData<T> {
+    fn from(value: AdminHistory<U>) -> Self {
+        Self {
+            from: value.from,
+            to: value.to,
+            days: value
+                .days
+                .into_iter()
+                .map(|day| HistoryDayData {
+                    day: day.day,
+                    as_of: day.as_of,
+                    statistics: day.statistics.into(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A UTC calendar day as `YYYY-MM-DD`.
+fn calendar_date<S: Serializer>(date: &Date, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(date)
+}
+
+/// The landing overview with the `trends` of its headline figures.
+#[derive(Debug, Serialize)]
+struct AdminOverviewWithTrendsData {
+    #[serde(flatten)]
+    overview: AdminOverviewData,
+    trends: HistoryData<AdminDailyTrendsData>,
+}
+
+impl From<AdminOverviewWithTrends> for AdminOverviewWithTrendsData {
+    fn from(value: AdminOverviewWithTrends) -> Self {
+        Self {
+            overview: value.overview.into(),
+            trends: value.history.into(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminDailyTrendsData {
+    users: u64,
+    signups: u64,
+    active_users: u64,
+    active_search_filters: u64,
+    active_watchlist_entries: u64,
+    active_product_listings: u64,
+    product_listings_created: u64,
+}
+
+impl From<AdminDailyTrends> for AdminDailyTrendsData {
+    fn from(value: AdminDailyTrends) -> Self {
+        Self {
+            users: value.users,
+            signups: value.signups,
+            active_users: value.active_users,
+            active_search_filters: value.active_search_filters,
+            active_watchlist_entries: value.active_watchlist_entries,
+            active_product_listings: value.active_product_listings,
+            product_listings_created: value.product_listings_created,
         }
     }
 }
@@ -402,7 +548,12 @@ pub(crate) async fn get_admin_overview(
         Ok(context) => context,
         Err(response) => return *response,
     };
-    respond::<AdminOverviewData, _>(state.use_cases.get_overview.execute(&context).await)
+    respond::<AdminOverviewWithTrendsData, _>(state.use_cases.get_overview.execute(&context).await)
+}
+
+/// The history days a drill-down request asks for, or the no-store response that rejects them.
+fn requested_history_days(raw_query: Option<&str>) -> Result<AdminHistoryDays, Box<Response>> {
+    history_days(raw_query).map_err(|error| Box::new(no_store(error.into_response())))
 }
 
 /// The caller's operation context, or the no-store response that rejects its credentials.
@@ -435,7 +586,7 @@ fn no_store(mut response: Response) -> Response {
 mod tests {
     use super::*;
     use crate::admin_overview::test_support::{
-        FakeAuthenticator, router_with_authenticator, unused_use_cases,
+        FakeAuthenticator, history, history_json, router_with_authenticator, unused_use_cases,
     };
     use crate::state::AdminOverviewUseCases;
     use application::{
@@ -452,7 +603,7 @@ mod tests {
     use user_core::user_id::UserId;
 
     type Requests = Arc<Mutex<Vec<OperationContext>>>;
-    type Outcome = Arc<Mutex<Option<Result<AdminOverview, AdminOverviewQueryError>>>>;
+    type Outcome = Arc<Mutex<Option<Result<AdminOverviewWithTrends, AdminOverviewQueryError>>>>;
 
     #[derive(Clone)]
     struct FakeGetAdminOverviewUseCase {
@@ -465,7 +616,7 @@ mod tests {
         async fn execute(
             &self,
             context: &OperationContext,
-        ) -> Result<AdminOverview, AdminOverviewQueryError> {
+        ) -> Result<AdminOverviewWithTrends, AdminOverviewQueryError> {
             lock(&self.requests).push(context.clone());
             lock(&self.outcome).take().unwrap_or_else(|| {
                 Err(AdminOverviewQueryError::ReaderInternal {
@@ -476,7 +627,7 @@ mod tests {
     }
 
     fn test_router(
-        outcome: Result<AdminOverview, AdminOverviewQueryError>,
+        outcome: Result<AdminOverviewWithTrends, AdminOverviewQueryError>,
         requests: Requests,
         reject_auth: bool,
     ) -> Router {
@@ -493,6 +644,18 @@ mod tests {
                 reject: reject_auth,
             },
         )
+    }
+
+    fn trends() -> AdminDailyTrends {
+        AdminDailyTrends {
+            users: 3,
+            signups: 1,
+            active_users: 2,
+            active_search_filters: 4,
+            active_watchlist_entries: 5,
+            active_product_listings: 6,
+            product_listings_created: 7,
+        }
     }
 
     fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -536,16 +699,23 @@ mod tests {
             parties_total: 2,
             ..Default::default()
         };
-        let response = test_router(Ok(overview), Arc::clone(&requests), false)
-            .oneshot(
-                Request::builder()
-                    .uri("/v1/admin/overview")
-                    .header("authorization", "Bearer valid")
-                    .body(Body::empty())
-                    .unwrap_or_else(|error| panic!("failed to build request: {error}")),
-            )
-            .await
-            .unwrap_or_else(|error| panic!("request failed: {error}"));
+        let response = test_router(
+            Ok(AdminOverviewWithHistory {
+                overview,
+                history: history(trends()),
+            }),
+            Arc::clone(&requests),
+            false,
+        )
+        .oneshot(
+            Request::builder()
+                .uri("/v1/admin/overview")
+                .header("authorization", "Bearer valid")
+                .body(Body::empty())
+                .unwrap_or_else(|error| panic!("failed to build request: {error}")),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("request failed: {error}"));
 
         assert_eq!(StatusCode::OK, response.status());
         assert_eq!(
@@ -596,7 +766,16 @@ mod tests {
                         "unavailable": 0, "reserved": 0, "outOfStock": 0, "soldOut": 0
                     },
                     "activeWithoutAvailability": 0
-                }
+                },
+                "trends": history_json(serde_json::json!({
+                    "users": 3,
+                    "signups": 1,
+                    "activeUsers": 2,
+                    "activeSearchFilters": 4,
+                    "activeWatchlistEntries": 5,
+                    "activeProductListings": 6,
+                    "productListingsCreated": 7
+                }))
             }),
             json(response).await
         );
@@ -641,7 +820,11 @@ mod tests {
     #[tokio::test]
     async fn should_reject_invalid_credentials_without_calling_overview() {
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let response = test_router(Ok(AdminOverview::default()), Arc::clone(&requests), true)
+        let overview = AdminOverviewWithHistory {
+            overview: AdminOverview::default(),
+            history: history(trends()),
+        };
+        let response = test_router(Ok(overview), Arc::clone(&requests), true)
             .oneshot(
                 Request::builder()
                     .uri("/v1/admin/overview")

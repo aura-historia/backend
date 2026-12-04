@@ -56,9 +56,10 @@ use crate::state::{
 };
 use crate::transport::with_transport_middleware;
 use admin_overview_postgres::{
-    SqlxAdminListingSourceOverviewReaderFactory, SqlxAdminOverviewReaderFactory,
-    SqlxAdminProductListingOverviewReaderFactory, SqlxAdminSearchFilterOverviewReaderFactory,
-    SqlxAdminUserOverviewReaderFactory, SqlxAdminWatchlistOverviewReaderFactory,
+    SqlxAdminDailyStatisticsReaderFactory, SqlxAdminListingSourceOverviewReaderFactory,
+    SqlxAdminOverviewReaderFactory, SqlxAdminProductListingOverviewReaderFactory,
+    SqlxAdminSearchFilterOverviewReaderFactory, SqlxAdminUserOverviewReaderFactory,
+    SqlxAdminWatchlistOverviewReaderFactory,
 };
 use admin_overview_service::{
     GetAdminListingSourceOverviewHandler, GetAdminOverviewHandler,
@@ -1580,31 +1581,37 @@ async fn app_state_from_config_and_runtime(
     let get_admin_overview = GetAdminOverviewHandler::new(
         unit_of_work.clone(),
         SqlxAdminOverviewReaderFactory::new(),
+        SqlxAdminDailyStatisticsReaderFactory::new(),
         SqlxUserAdminReaderFactory::new(),
     );
     let get_admin_listing_source_overview = GetAdminListingSourceOverviewHandler::new(
         unit_of_work.clone(),
         SqlxAdminListingSourceOverviewReaderFactory::new(),
+        SqlxAdminDailyStatisticsReaderFactory::new(),
         SqlxUserAdminReaderFactory::new(),
     );
     let get_admin_product_listing_overview = GetAdminProductListingOverviewHandler::new(
         unit_of_work.clone(),
         SqlxAdminProductListingOverviewReaderFactory::new(),
+        SqlxAdminDailyStatisticsReaderFactory::new(),
         SqlxUserAdminReaderFactory::new(),
     );
     let get_admin_user_overview = GetAdminUserOverviewHandler::new(
         unit_of_work.clone(),
         SqlxAdminUserOverviewReaderFactory::new(),
+        SqlxAdminDailyStatisticsReaderFactory::new(),
         SqlxUserAdminReaderFactory::new(),
     );
     let get_admin_search_filter_overview = GetAdminSearchFilterOverviewHandler::new(
         unit_of_work.clone(),
         SqlxAdminSearchFilterOverviewReaderFactory::new(),
+        SqlxAdminDailyStatisticsReaderFactory::new(),
         SqlxUserAdminReaderFactory::new(),
     );
     let get_admin_watchlist_overview = GetAdminWatchlistOverviewHandler::new(
         unit_of_work.clone(),
         SqlxAdminWatchlistOverviewReaderFactory::new(),
+        SqlxAdminDailyStatisticsReaderFactory::new(),
         SqlxUserAdminReaderFactory::new(),
     );
     let public_overview = runtime.public_overview();

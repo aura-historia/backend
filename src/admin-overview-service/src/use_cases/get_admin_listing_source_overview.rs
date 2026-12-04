@@ -1,8 +1,12 @@
 use crate::{
     admin_authorization::begin_admin_overview_read,
     count_distribution::AdminCountDistribution,
+    history::{AdminDailyListingSourceStatistics, AdminHistoryDays, AdminOverviewWithHistory},
     listing_source_type_breakdown::ByListingSourceType,
-    ports::{AdminListingSourceOverviewReader, AdminListingSourceOverviewReaderFactory},
+    ports::{
+        AdminDailyStatisticsReader, AdminDailyStatisticsReaderFactory,
+        AdminListingSourceOverviewReader, AdminListingSourceOverviewReaderFactory,
+    },
     query_error::AdminOverviewQueryError,
     use_cases::get_admin_overview::AdminOverviewListingSourceMethodAssignmentCounts,
 };
@@ -97,35 +101,44 @@ pub struct AdminListingSourceActivity {
     pub quiet_sources: u64,
 }
 
+/// The live overview with the history of its daily figures.
+pub type AdminListingSourceOverviewWithHistory =
+    AdminOverviewWithHistory<AdminListingSourceOverview, AdminDailyListingSourceStatistics>;
+
 #[async_trait::async_trait]
 pub trait GetAdminListingSourceOverviewUseCase: Send + Sync {
     async fn execute(
         &self,
         context: &OperationContext,
-    ) -> Result<AdminListingSourceOverview, AdminOverviewQueryError>;
+        history_days: AdminHistoryDays,
+    ) -> Result<AdminListingSourceOverviewWithHistory, AdminOverviewQueryError>;
 }
 
-pub struct GetAdminListingSourceOverviewHandler<U, R, A> {
+pub struct GetAdminListingSourceOverviewHandler<U, R, H, A> {
     unit_of_work: U,
     reader: R,
+    history: H,
     admins: A,
 }
 
-impl<U, R, A> GetAdminListingSourceOverviewHandler<U, R, A> {
-    pub fn new(unit_of_work: U, reader: R, admins: A) -> Self {
+impl<U, R, H, A> GetAdminListingSourceOverviewHandler<U, R, H, A> {
+    pub fn new(unit_of_work: U, reader: R, history: H, admins: A) -> Self {
         Self {
             unit_of_work,
             reader,
+            history,
             admins,
         }
     }
 }
 
 #[async_trait::async_trait]
-impl<U, R, A> GetAdminListingSourceOverviewUseCase for GetAdminListingSourceOverviewHandler<U, R, A>
+impl<U, R, H, A> GetAdminListingSourceOverviewUseCase
+    for GetAdminListingSourceOverviewHandler<U, R, H, A>
 where
     U: UnitOfWork,
     R: AdminListingSourceOverviewReaderFactory<U::Tx>,
+    H: AdminDailyStatisticsReaderFactory<U::Tx>,
     A: UserAdminReaderFactory<U::Tx>,
 {
     #[tracing::instrument(
@@ -136,23 +149,31 @@ where
             actor_id = tracing::field::Empty,
             request_id = %context.request_id,
             correlation_id = %context.correlation_id,
+            history_days = history_days.get(),
         )
     )]
     async fn execute(
         &self,
         context: &OperationContext,
-    ) -> Result<AdminListingSourceOverview, AdminOverviewQueryError> {
+        history_days: AdminHistoryDays,
+    ) -> Result<AdminListingSourceOverviewWithHistory, AdminOverviewQueryError> {
         let mut tx = begin_admin_overview_read(context, &self.unit_of_work, &self.admins).await?;
         let overview = self
             .reader
             .in_transaction(&mut tx)
             .read_listing_source_overview()
             .await?;
+        let history = self
+            .history
+            .in_transaction(&mut tx)
+            .read_daily_statistics(history_days)
+            .await?
+            .map(|day| day.listing_sources);
         tx.commit()
             .await
             .map_err(|source| AdminOverviewQueryError::CommitTransaction { source })?;
 
-        Ok(overview)
+        Ok(AdminOverviewWithHistory { overview, history })
     }
 }
 
@@ -162,8 +183,8 @@ mod tests {
     use crate::{
         ports::AdminOverviewReadError,
         test_support::{
-            FakeAdminReaderFactory, FakeTransaction, FakeUnitOfWork, SharedState, State,
-            admin_actor, context, lock,
+            FakeAdminReaderFactory, FakeHistoryReaderFactory, FakeTransaction, FakeUnitOfWork,
+            SharedState, State, admin_actor, context, history, lock,
         },
     };
     use application::{error::static_error, operation_context::Principal};
@@ -221,7 +242,7 @@ mod tests {
     async fn execute(
         reader_fails: bool,
     ) -> (
-        Result<AdminListingSourceOverview, AdminOverviewQueryError>,
+        Result<AdminListingSourceOverviewWithHistory, AdminOverviewQueryError>,
         SharedState,
     ) {
         let state = Arc::new(Mutex::new(State::default()));
@@ -231,12 +252,16 @@ mod tests {
                 state: Arc::clone(&state),
                 fails: reader_fails,
             },
+            FakeHistoryReaderFactory::new(&state),
             FakeAdminReaderFactory {
                 state: Arc::clone(&state),
                 actor: Some(admin_actor()),
             },
         )
-        .execute(&context(Principal::User(UserId::new())))
+        .execute(
+            &context(Principal::User(UserId::new())),
+            AdminHistoryDays::DEFAULT,
+        )
         .await;
         (result, state)
     }
@@ -246,13 +271,20 @@ mod tests {
         let (result, state) = execute(false).await;
 
         match result {
-            Ok(read) => assert_eq!(overview(), read),
+            Ok(read) => assert_eq!(
+                AdminOverviewWithHistory {
+                    overview: overview(),
+                    history: history().map(|day| day.listing_sources),
+                },
+                read
+            ),
             Err(error) => panic!("overview read failed: {error}"),
         }
         let state = lock(&state);
         assert_eq!(1, state.begins);
         assert_eq!(1, state.admin_reads);
         assert_eq!(1, state.reads);
+        assert_eq!(vec![AdminHistoryDays::DEFAULT.get()], state.history_reads);
         assert_eq!(1, state.commits);
     }
 
