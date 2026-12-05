@@ -779,7 +779,7 @@ mod tests {
         let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
         let html = br#"<html><head><base href="https://shop.example/frames/"></head>
             <frameset cols="20%,*"><frame src="navigation.htm"><frame src="/denied/inhalt.htm">
-            <frame src="katalog.php?a=1&amp;b=2">
+            <frame src="katalog.php?a=1&amp;amp;b=2">
             <frame src="https://antiquariat.example/shop.jsp"></frameset></html>"#;
         let framed =
             br#"<html><body><iframe src="../katalog/inhalt_1.htm"></iframe></body></html>"#;
@@ -792,7 +792,7 @@ mod tests {
         assert_eq!(
             recorded,
             spellings(&[
-                "/frames/katalog.php?a=1&b=2",
+                "/frames/katalog.php?a=1&amp;b=2",
                 "/frames/navigation.htm",
                 "/katalog/inhalt_1.htm"
             ]),
