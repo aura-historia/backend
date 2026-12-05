@@ -2627,21 +2627,23 @@ async fn relay_library_pages(
                 );
             }
         }
+        // A redirect's target is its one link: it waits in the found links like the others.
+        let redirect = filter.redirects.answer(
+            status_code,
+            page.get_url(),
+            page.headers.as_ref(),
+            &filter.found_links,
+        );
         // Only now that its links are recorded is the page relayed, and the root judged: the
-        // crawl chooses its frontier once the relay took every page and the root was judged, and
-        // on a multi-threaded runtime it would otherwise choose it before these links, which for
-        // a root that only names frames are all the crawl can follow.
+        // crawl chooses its frontier once the relay relayed every page and the root was judged,
+        // and on a multi-threaded runtime it would otherwise choose it before these links, which
+        // for a root that only names frames, or a frame that redirects, are all it can follow.
         filter.page_directives.forget(&page);
         if let Some(verdict) = verdict {
             root_verdict.send_replace(Some(verdict));
         }
 
-        match filter.redirects.answer(
-            status_code,
-            page.get_url(),
-            page.headers.as_ref(),
-            &filter.found_links,
-        ) {
+        match redirect {
             RedirectAnswer::Followed => {
                 diagnostics.redirects_followed += 1;
                 continue;
@@ -2703,8 +2705,8 @@ impl Spider for SpiderImpl {
 #[derive(Clone, Default)]
 struct JudgedDirectives {
     judged: Arc<Mutex<HashMap<String, PageDirectives>>>,
-    /// Notified whenever the last entry is taken or forgotten.
-    all_taken: Arc<Notify>,
+    /// Notified whenever the last entry is forgotten.
+    all_relayed: Arc<Notify>,
     /// Set while the crawl visits its frontier: Spider follows no link, so every page it fetches
     /// is one the crawl chose by [priority](super::frontier::FrontierPriority).
     following_paused: Arc<AtomicBool>,
@@ -2746,7 +2748,7 @@ impl JudgedDirectives {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
-        self.all_taken.notify_waiters();
+        self.all_relayed.notify_waiters();
     }
 
     /// The directives the hook judged on the page, or judged now for a page Spider delivered
@@ -2765,12 +2767,12 @@ impl JudgedDirectives {
         let mut judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
         let removed = judged.remove(url);
         if judged.is_empty() {
-            self.all_taken.notify_waiters();
+            self.all_relayed.notify_waiters();
         }
         removed
     }
 
-    /// How many judged pages the relay has not taken yet.
+    /// How many judged pages the relay has not relayed yet.
     fn unrelayed(&self) -> usize {
         self.judged
             .lock()
@@ -2778,12 +2780,12 @@ impl JudgedDirectives {
             .len()
     }
 
-    /// Returns once the relay took every page the hook judged.
+    /// Returns once the relay relayed every page the hook judged.
     async fn relayed(&self) {
         loop {
-            let all_taken = self.all_taken.notified();
-            tokio::pin!(all_taken);
-            all_taken.as_mut().enable();
+            let all_relayed = self.all_relayed.notified();
+            tokio::pin!(all_relayed);
+            all_relayed.as_mut().enable();
             let empty = self
                 .judged
                 .lock()
@@ -2792,7 +2794,7 @@ impl JudgedDirectives {
             if empty {
                 return;
             }
-            all_taken.await;
+            all_relayed.await;
         }
     }
 }
@@ -4674,6 +4676,46 @@ mod tests {
         );
         assert_eq!(crawl.diagnostics.completion, CrawlCompletion::Completed);
         assert_eq!(crawl.diagnostics.failure_kind, None);
+    }
+
+    /// A frontier page that redirects contributes only its target, which the relay records
+    /// before it releases the page; the crawl that chose its next batch at the release would
+    /// otherwise end with the target left behind. The race is narrow, so the crawl runs often.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn should_follow_the_redirect_of_a_frame_before_the_crawl_ends() {
+        for _ in 0..20 {
+            let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+                "/" => SiteResponse::Html(
+                    "200 OK",
+                    r#"<html><head><title>Shop</title></head><frameset cols="200,*">
+                       <frame src="/category"></frameset></html>"#
+                        .to_string(),
+                ),
+                "/category" => SiteResponse::Redirect("/category/"),
+                "/category/" => {
+                    SiteResponse::Html("200 OK", r#"<a href="/products/1">1</a>"#.to_string())
+                }
+                "/products/1" => SiteResponse::Html("200 OK", "<p>page</p>".to_string()),
+                _ => SiteResponse::Html("404 Not Found", String::new()),
+            }))
+            .await;
+            let spider =
+                SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
+
+            let crawl = run_sitemap_crawl(&spider, Some("/products/"), CrawlSeeds::default()).await;
+            site.finish().await;
+
+            assert_eq!(
+                crawl.delivered(PageOrigin::Fetched),
+                HashSet::from([
+                    "http://example.com/",
+                    "http://example.com/category/",
+                    "http://example.com/products/1",
+                ]),
+                "{:?}",
+                crawl.diagnostics
+            );
+        }
     }
 
     #[tokio::test]
