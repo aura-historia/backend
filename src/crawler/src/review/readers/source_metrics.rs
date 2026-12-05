@@ -5,8 +5,8 @@
 use super::ListingSourceOverviewReader;
 use super::listing_source_overview::{OVERVIEW_CTES, RANKED_SELECT, order_by};
 use crate::review::model::{
-    AgeDistribution, CRAWL_RUN_HOURS, CrawlFreshness, FailureKindCount, FailureKinds, Freshness,
-    HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES, PageFreshness, STALE_AFTER_DAYS,
+    AgeDistribution, CRAWL_RUN_HOURS, Coverage, CrawlFreshness, FailureKindCount, FailureKinds,
+    Freshness, HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES, PageFreshness, STALE_AFTER_DAYS,
     SortDirection, SourceFunnel, SourceSort, Throughput,
 };
 use crate::review::repository::listing_source_id_from_uuid;
@@ -33,7 +33,8 @@ pub struct HealthCounts {
     pub labelled: i64,
     /// Sources the review agents parked until they try them again.
     pub parked: i64,
-    /// Crawl-enabled sources the crawler has not worked for [`STALE_AFTER_DAYS`]; informational.
+    /// Crawl-enabled sources the crawler has not worked for [`STALE_AFTER_DAYS`], except those
+    /// whose crawl waits for an operator; informational.
     pub stale: i64,
     /// Crawl-enabled sources whose shop's rate limit holds their next crawl back right now.
     pub rate_limited: i64,
@@ -48,14 +49,16 @@ pub struct SourceMetrics {
     pub freshness: Freshness,
     pub throughput: Throughput,
     pub funnel: SourceFunnel,
+    pub coverage: Coverage,
     pub crawls: CrawlFreshness,
     pub pages: PageFreshness,
 }
 
 impl ListingSourceOverviewReader {
     /// The first page's numbers over all ListingSources, in one pass over their product URLs:
-    /// how many are in each condition that needs an operator, how fresh the crawl-enabled ones
-    /// and their pages are, the longest idle stale ones and the recent work.
+    /// how many are in each condition that needs an operator, how much of them is scraped, how
+    /// fresh the crawl-enabled ones and their pages are, the longest idle stale ones and the
+    /// recent work.
     pub async fn source_metrics(&self) -> Result<SourceMetrics, sqlx::Error> {
         let row = sqlx::query(sqlx::AssertSqlSafe(source_metrics_sql()))
             .bind(None::<uuid::Uuid>)
@@ -108,6 +111,11 @@ impl ListingSourceOverviewReader {
                 crawl_enabled: crawl_sources,
                 with_schema: row.try_get("funnel_with_schema")?,
                 labelled: row.try_get("labelled")?,
+            },
+            coverage: Coverage {
+                sources_scraped: row.try_get("coverage_sources_scraped")?,
+                product_urls: row.try_get("coverage_product_urls")?,
+                product_urls_scraped: row.try_get("coverage_product_urls_scraped")?,
             },
             crawls: CrawlFreshness {
                 total: crawl_sources,
@@ -219,6 +227,11 @@ fn source_metrics_sql() -> String {
                     AS funnel_qualification_needs_human,
                 COUNT(*) FILTER (WHERE qualification = 'QUALIFIED') AS funnel_qualified,
                 COUNT(*) FILTER (WHERE crawl_enabled AND has_product_schemas) AS funnel_with_schema,
+                COUNT(*) FILTER (WHERE crawl_enabled AND product_urls > never_scraped)
+                    AS coverage_sources_scraped,
+                COALESCE(SUM(product_urls), 0)::BIGINT AS coverage_product_urls,
+                COALESCE(SUM(product_urls - never_scraped), 0)::BIGINT
+                    AS coverage_product_urls_scraped,
                 COUNT(*) FILTER (WHERE crawl_enabled AND last_complete_crawl IS NULL)
                     AS never_complete,
                 COUNT(*) FILTER (WHERE crawl_enabled

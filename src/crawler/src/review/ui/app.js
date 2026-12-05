@@ -623,7 +623,7 @@ function overviewTilesHtml() {
       ${overviewTile('info', sources?.scraping_now, 'Scraping now', {href: '#sources&activity=scraping', live: true})}
       ${pagesScrapedTile(overviewCounts?.activity)}
       ${overviewTile('bad', sources?.needs_attention, 'Sources need attention', {href: '#sources&status=needs_attention', delta: 'needs_attention'})}
-      ${overviewTile('warn', sources?.stale, 'Stale sources', {href: STALE_SOURCES_HASH, delta: 'stale', sub: `no scrape or crawl for ${overviewCounts?.freshness.stale_after_days ?? 3} days`})}
+      ${overviewTile('warn', sources?.stale, 'Stale sources', {href: STALE_SOURCES_HASH, delta: 'stale', sub: `no scrape or crawl for ${overviewCounts?.freshness.stale_after_days ?? 3} days`, title: 'Crawl-enabled sources the crawler has not worked; those whose crawl waits for an operator count under Needs attention instead'})}
       ${overviewTile('warn', reviews ? pendingReviewCount() : undefined, 'Pending reviews', {href: CRAWLED_PENDING_REVIEWS_HASH, delta: 'pending', sub: 'of crawl-enabled sources'})}
     </div>`;
 }
@@ -679,9 +679,26 @@ function headNote(text) {
     return `<span class="small muted">${escapeHtml(text)}</span>`;
 }
 
+// How much of what the crawler knows it has scraped, each figure a share of its whole; none has a
+// list of its own, so none links.
+function coverageHtml(o) {
+    const total = o.funnel.total;
+    const coverage = o.coverage;
+    const days = o.crawls.full_crawl_interval_days;
+    const pagesScraped = o.pages.total - o.pages.never_scraped;
+    const lowerBound = 'Product URLs are those the spider found, so the catalogue of a shop it never crawled completely is larger than counted.';
+    return `<div class="metric-grid two">
+        ${metric(escapeHtml(shareText(coverage.sources_scraped, total)), 'Sources scraped', {sub: `${formatCount(coverage.sources_scraped)} of ${formatCount(total)}`, title: 'Crawl-enabled sources with at least one scraped product page, of all sources'})}
+        ${metric(escapeHtml(shareText(o.crawls.complete, total)), `Crawled completely, ${days} days`, {sub: `${formatCount(o.crawls.complete)} of ${formatCount(total)}`, title: `Crawl-enabled sources whose last complete crawl, a full crawl that followed every link, is at most ${days} days old, of all sources`})}
+        ${metric(escapeHtml(shareText(coverage.product_urls_scraped, coverage.product_urls)), 'Product URLs scraped', {sub: `${formatCount(coverage.product_urls_scraped)} of ${formatCount(coverage.product_urls)}, all sources`, title: `Product URLs scraped at least once, of those of all sources. ${lowerBound}`})}
+        ${metric(escapeHtml(shareText(pagesScraped, o.pages.total)), 'Product URLs scraped, crawl-enabled', {sub: `${formatCount(pagesScraped)} of ${formatCount(o.pages.total)}`, title: `Product URLs scraped at least once, of those of crawl-enabled sources. ${lowerBound}`})}
+      </div>`;
+}
+
 // How far the sources got towards being scraped, one row per stage with its share of all sources
-// as a thin bar; each row links to the list of exactly what it counts.
-function funnelCardHtml(funnel) {
+// as a thin bar, each row linking to the list of exactly what it counts, and the coverage.
+function funnelCardHtml(o) {
+    const funnel = o.funnel;
     const stages = [
         ['All sources', funnel.total, '#sources', 0],
         ['In crawl scope', funnel.in_scope, '#sources&status=in_scope', 0],
@@ -698,7 +715,7 @@ function funnelCardHtml(funnel) {
         const row = count ? `<a class="count-row" href="${escapeHtmlAttr(href)}">${body}</a>` : `<div class="count-row zero">${body}</div>`;
         return `<li${aside ? ' class="funnel-aside"' : ''}>${row}</li>`;
     }).join('');
-    return overviewCard('Sources', headNote('from known to scraped'), `<ul class="count-list funnel-list">${rows}</ul>`);
+    return overviewCard('Sources', headNote('from known to scraped'), `${coverageHtml(o)}<ul class="count-list funnel-list">${rows}</ul>`);
 }
 
 function overviewCardsHtml() {
@@ -706,7 +723,7 @@ function overviewCardsHtml() {
     if (overviewCounts === null) return '';
     const o = overviewCounts;
     return `<div class="overview-cols">
-        <div class="overview-col">${crawlFreshnessCardHtml(o.crawls)}${attentionCardHtml(o)}${funnelCardHtml(o.funnel)}${reviewQueueCardHtml(o)}</div>
+        <div class="overview-col">${crawlFreshnessCardHtml(o.crawls)}${funnelCardHtml(o)}${attentionCardHtml(o)}${reviewQueueCardHtml(o)}</div>
         <div class="overview-col">${pageFreshnessCardHtml(o.pages, o.freshness)}${activityCardHtml(o)}${idleSourcesCardHtml(o.freshness, o.sources)}</div>
       </div>`;
 }
@@ -885,7 +902,7 @@ function ageRow(label, ages) {
 }
 
 function longestIdleHtml(freshness, staleTotal) {
-    if (!freshness.longest_idle.length) return `<p class="small muted">No crawl-enabled source has been idle for ${freshness.stale_after_days} days.</p>`;
+    if (!freshness.longest_idle.length) return `<p class="small muted">No crawl-enabled source has been idle for ${freshness.stale_after_days} days, apart from those whose crawl waits for an operator.</p>`;
     const rows = freshness.longest_idle.map(source => {
         const age = source.idle_since
             ? timeSpan(source.idle_since, 'bare', `Last scrape or crawl ${formatDate(source.idle_since)}`)

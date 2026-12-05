@@ -1157,6 +1157,7 @@ async fn should_count_the_sources_and_pending_reviews_of_the_first_page() {
                 "qualification_needs_human": 0, "qualified": 0, "crawl_enabled": 3,
                 "with_schema": 0, "labelled": 0
             },
+            "coverage": { "sources_scraped": 0, "product_urls": 0, "product_urls_scraped": 0 },
             "crawls": {
                 "total": 3, "full_crawl_interval_days": 7, "complete": 0,
                 "complete_before": 0, "never_complete": 3, "last_run_truncated": 0
@@ -1389,8 +1390,9 @@ async fn should_sum_the_activity_added_in_each_clock_hour_and_forget_expired_hou
     );
 }
 
-/// The Overview's freshness, throughput and page freshness over the crawl-enabled sources, and
-/// its stale count, which the `stale` list shows longest idle first as `longest_idle` names them.
+/// The Overview's freshness, throughput, page freshness and coverage, and its stale count, which
+/// the `stale` list shows longest idle first as `longest_idle` names them. A source whose crawl
+/// waits for an operator is not stale, however long it has been idle.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources() {
     let pool = get_postgres_client().await;
@@ -1400,6 +1402,15 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
     let never = source(&pool, "Never", "never.example.com", true).await;
     let new = source(&pool, "New", "new.example.com", true).await;
     let disabled = source(&pool, "Disabled", "disabled.example.com", false).await;
+    let stopped = source(&pool, "Stopped", "stopped.example.com", true).await;
+    SpiderCandidateServiceImpl::new(pool.clone())
+        .mark_crawl_needs_operator(
+            &CrawledRoot::new(stopped, "https://stopped.example.com/".to_owned()),
+            "RateLimited",
+            5,
+        )
+        .await
+        .unwrap();
     for (id, set) in [
         (
             fresh,
@@ -1413,6 +1424,10 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
              next_scrape_at = NOW() + INTERVAL '1 hour'",
         ),
         (never, "created = NOW() - INTERVAL '10 days'"),
+        (
+            stopped,
+            "last_crawl_run_at = NOW() - INTERVAL '20 days', created = NOW() - INTERVAL '30 days'",
+        ),
         (
             new,
             "last_crawl_run_at = date_trunc('hour', NOW(), 'UTC') - INTERVAL '290 minutes'",
@@ -1499,7 +1514,16 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
 
     assert_eq!(
         overview.sources.stale, 2,
-        "idle and never; not new or disabled"
+        "idle and never; not new, disabled or the one waiting for an operator"
+    );
+    assert_eq!(
+        (
+            overview.sources.crawl_needs_operator,
+            overview.sources.needs_attention
+        ),
+        (1, 3),
+        "the source waiting for an operator needs attention instead, beside the failed crawl \
+         and the held removal"
     );
     assert_eq!(stale.total, overview.sources.stale);
     assert_eq!(
@@ -1536,7 +1560,8 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
     );
     assert_eq!(
         overview.freshness.since_last_crawl.map(|ages| ages.sources),
-        Some(3)
+        Some(4),
+        "the one waiting for an operator keeps its age"
     );
     assert_eq!(overview.throughput.pages_scraped_1h, 1);
     assert_eq!(
@@ -1575,6 +1600,11 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
         "the pages of the crawl-enabled sources by their last scrape"
     );
     assert_eq!(
+        serde_json::to_value(overview.coverage).unwrap(),
+        json!({ "sources_scraped": 2, "product_urls": 6, "product_urls_scraped": 5 }),
+        "fresh and idle have a scraped page; the disabled source's page counts among all URLs"
+    );
+    assert_eq!(
         (
             overview.sources.rate_limited,
             overview.sources.scrape_paused
@@ -1608,8 +1638,8 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
     assert_eq!(
         serde_json::to_value(overview.crawls).unwrap(),
         json!({
-            "total": 4, "full_crawl_interval_days": 7, "complete": 1, "complete_before": 1,
-            "never_complete": 2, "last_run_truncated": 2
+            "total": 5, "full_crawl_interval_days": 7, "complete": 1, "complete_before": 1,
+            "never_complete": 3, "last_run_truncated": 2
         }),
         "the crawl-enabled sources by their last complete crawl"
     );

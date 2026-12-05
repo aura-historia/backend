@@ -461,15 +461,17 @@ fn status_name(status: SourceStatus) -> &'static str {
 
 /// The overview rows with whether each needs attention: a crawl-enabled ListingSource whose last
 /// crawl failed or waits for an operator, with blocked URLs, a scrape failure streak, held
-/// removals, URLs in an identity conflict or a candidate domain move; and whether it is stale ([`SourceStatus::Stale`],
-/// after [`STALE_AFTER_DAYS`](crate::review::model::STALE_AFTER_DAYS)).
+/// removals, URLs in an identity conflict or a candidate domain move; and whether it is stale
+/// ([`SourceStatus::Stale`], after [`STALE_AFTER_DAYS`](crate::review::model::STALE_AFTER_DAYS)).
+/// A source whose crawl waits for an operator is idle by design and needs attention for it, so
+/// it is not stale.
 pub(super) const RANKED_SELECT: &str = "SELECT overview.*,
                     crawl_enabled AND (crawl_failed OR needs_operator OR blocked_urls > 0
                                        OR scrape_failure_streak > 0
                                        OR held_removal_urls > 0
                                        OR identity_conflict_urls > 0
                                        OR domain_move_to_host IS NOT NULL) AS needs_attention,
-                    crawl_enabled
+                    crawl_enabled AND NOT needs_operator
                         AND COALESCE(idle_since, source_created) < NOW() - INTERVAL '3 days'
                         AS stale
              FROM overview";
@@ -742,6 +744,14 @@ mod tests {
                 "(SELECT NOW() - INTERVAL '{STALE_AFTER_DAYS} days'))\n                   AS overdue_pages"
             )),
             "the overdue condition names STALE_AFTER_DAYS as a literal"
+        );
+    }
+
+    #[test]
+    fn should_leave_sources_waiting_for_an_operator_out_of_the_stale_ones() {
+        assert!(
+            RANKED_SELECT.contains("crawl_enabled AND NOT needs_operator\n"),
+            "the stale condition excludes the sources `crawl_needs_operator` counts: {RANKED_SELECT}"
         );
     }
 

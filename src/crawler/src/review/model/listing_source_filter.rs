@@ -59,7 +59,8 @@ pub enum SourceStatus {
     IdentityConflict,
     /// Crawl-enabled, and neither its scraper nor its spider has worked it for
     /// [`STALE_AFTER_DAYS`]: its `idle_since`, or its creation when it was never worked, is older.
-    /// Informational, not one of the conditions that need attention.
+    /// Informational, not one of the conditions that need attention; a source whose crawl waits
+    /// for an operator is in [`Self::CrawlNeedsOperator`] instead.
     Stale,
     /// Crawl-enabled, and its shop's rate limit holds its next crawl back right now.
     RateLimited,
