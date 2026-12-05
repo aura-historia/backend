@@ -723,8 +723,8 @@ function overviewCardsHtml() {
     if (overviewCounts === null) return '';
     const o = overviewCounts;
     return `<div class="overview-cols">
-        <div class="overview-col">${crawlFreshnessCardHtml(o.crawls)}${funnelCardHtml(o)}${attentionCardHtml(o)}${reviewQueueCardHtml(o)}</div>
-        <div class="overview-col">${pageFreshnessCardHtml(o.pages, o.freshness)}${activityCardHtml(o)}${idleSourcesCardHtml(o.freshness, o.sources)}</div>
+        <div class="overview-col">${crawlFreshnessCardHtml(o.crawls)}${funnelCardHtml(o)}${attentionCardHtml(o)}</div>
+        <div class="overview-col">${pageFreshnessCardHtml(o.pages, o.freshness)}${activityCardHtml(o)}${reviewQueueCardHtml(o)}</div>
       </div>`;
 }
 
@@ -893,36 +893,6 @@ function activityCardHtml(o) {
           <div class="chart" data-chart="crawls" tabindex="0" role="group" aria-label="Crawl runs completed and failed in each of the last 24 clock hours. Use the arrow keys to read an hour."></div>
           ${chartTableHtml('crawls', ['Hour', 'Completed', 'Failed', 'Other', 'New product URLs'], hours.map((entry, index) => [hourCell(entry, index), formatCount(entry.crawl_runs_completed), formatCount(entry.crawl_runs_failed), formatCount(entry.crawl_runs_other), formatCount(entry.product_urls_found)]))}
         </div>`);
-}
-
-function ageRow(label, ages) {
-    if (!ages) return `<tr><th scope="row">${escapeHtml(label)}</th><td colspan="3" class="muted">no source yet</td></tr>`;
-    return `<tr><th scope="row">${escapeHtml(label)}<span class="metric-sub">${pluralize(ages.sources, 'source', 'sources')}</span></th>
-        <td>${durationText(ages.median_secs)}</td><td>${durationText(ages.mean_secs)}</td><td title="Nine in ten sources are fresher; the longest is ${escapeHtmlAttr(durationText(ages.max_secs))}">${durationText(ages.p90_secs)}</td></tr>`;
-}
-
-function longestIdleHtml(freshness, staleTotal) {
-    if (!freshness.longest_idle.length) return `<p class="small muted">No crawl-enabled source has been idle for ${freshness.stale_after_days} days, apart from those whose crawl waits for an operator.</p>`;
-    const rows = freshness.longest_idle.map(source => {
-        const age = source.idle_since
-            ? timeSpan(source.idle_since, 'bare', `Last scrape or crawl ${formatDate(source.idle_since)}`)
-            : '<span class="time">never worked</span>';
-        return `<li><a href="${escapeHtmlAttr(sourceHash(source.listing_source_id))}">${escapeHtml(listingSourceName(source))}</a>${age}</li>`;
-    }).join('');
-    const more = staleTotal > freshness.longest_idle.length ? `<a class="small" href="${STALE_SOURCES_HASH}">All ${formatCount(staleTotal)} stale sources →</a>` : '';
-    return `<div class="idle-list"><div class="failing-urls-title">Longest idle</div><ul>${rows}</ul>${more}</div>`;
-}
-
-function idleSourcesCardHtml(freshness, sources) {
-    const held = [
-        sources.rate_limited ? `<a href="#sources&status=rate_limited">${escapeHtml(pluralize(sources.rate_limited, 'source', 'sources'))}</a> rate-limited by the shop` : '',
-        sources.scrape_paused ? `<a href="#sources&status=scrape_paused">${escapeHtml(pluralize(sources.scrape_paused, 'source', 'sources'))}</a> with scrapes paused by the circuit` : ''
-    ].filter(Boolean).join(' · ');
-    return overviewCard('Source idle time', headNote('crawl-enabled sources'), `
-        <table class="metric-table"><thead><tr><th scope="col">Time since the last…</th><th scope="col">Median</th><th scope="col">Mean</th><th scope="col">p90</th></tr></thead>
-          <tbody>${ageRow('Scraped page', freshness.since_last_scrape)}${ageRow('Crawl run', freshness.since_last_crawl)}</tbody></table>
-        ${longestIdleHtml(freshness, sources.stale)}
-        ${held ? `<p class="small muted">Held back right now: ${held}.</p>` : ''}`);
 }
 
 function signedCount(value) {

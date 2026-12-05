@@ -664,11 +664,6 @@ a.count-row:hover .count-label { color: var(--accent); text-decoration: underlin
 .share { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
 .share-value { font-size: var(--fs-stat); font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; }
 .share-label { color: var(--ink-2); font-size: var(--fs-sm); }
-.idle-list { display: grid; gap: var(--s-2); }
-.idle-list ul { display: grid; margin: 0; padding: 0; list-style: none; }
-.idle-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: 5px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
-.idle-list li:first-child { border-top: 0; }
-.idle-list li a { min-width: 0; overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 /* Charts: inline SVG drawn by app.js. One hue per series, thin columns with a rounded data end
    on one axis, hairline grid, the figures in ink; the palette is checked for colour-vision
    deficiency against both surfaces. */
