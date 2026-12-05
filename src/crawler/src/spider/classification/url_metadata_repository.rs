@@ -410,7 +410,14 @@ impl UrlMetadataRepositoryImpl {
             .into_iter()
             .unzip();
             renamed += moved_from.len() as u64;
-            repoint_duplicates(transaction, listing_source_id, &moved_from, &moved_to).await?;
+            repoint_duplicates(
+                &mut **transaction,
+                &listing_source_id,
+                &moved_from,
+                &moved_to,
+            )
+            .await
+            .map_err(database_error)?;
         }
         if renamed > 0 {
             tracing::info!(
@@ -670,7 +677,9 @@ impl UrlMetadataRepositoryImpl {
         .await
         .map_err(database_error)?
         .rows_affected();
-        repoint_duplicates(transaction, listing_source_id, &sources, &targets).await?;
+        repoint_duplicates(&mut **transaction, &listing_source_id, &sources, &targets)
+            .await
+            .map_err(database_error)?;
         let retired = sqlx::query(
             "UPDATE listing_source_urls \
              SET crawler_disposition = $3, next_retry_at = NULL, updated = NOW() \
@@ -1038,15 +1047,18 @@ fn duplicate_rows_of(links: &[DiscoveredUrl], stored: &[url::Url]) -> Vec<Duplic
 }
 
 /// Repoints the retirement records of the ListingSource's duplicates from each of `from` to the
-/// URL at the same place in `to`, the URLs just renamed: a retirement names its carrier by its
-/// stored URL, which the scraper's declared-copy sweep reads
+/// URL at the same place in `to`, after the URLs were renamed: a retirement keeps naming its
+/// carrier by its stored URL, which the scraper's declared-copy sweep reads
 /// (`docs/crawler/scheduling-and-retries.md#declared-copies`).
-async fn repoint_duplicates(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    listing_source_id: ListingSourceId,
+pub(crate) async fn repoint_duplicates<'e, E>(
+    executor: E,
+    listing_source_id: &ListingSourceId,
     from: &[String],
     to: &[String],
-) -> Result<(), UrlMetadataRepositoryError> {
+) -> Result<(), sqlx::Error>
+where
+    E: sqlx::PgExecutor<'e>,
+{
     if from.is_empty() {
         return Ok(());
     }
@@ -1056,12 +1068,11 @@ async fn repoint_duplicates(
          WHERE duplicate.listing_source_id = $1 \
            AND duplicate.duplicate_of_url = renamed.from_url",
     )
-    .bind(uuid::Uuid::from(listing_source_id))
+    .bind(uuid::Uuid::from(*listing_source_id))
     .bind(from)
     .bind(to)
-    .execute(&mut **transaction)
-    .await
-    .map_err(database_error)?;
+    .execute(executor)
+    .await?;
     Ok(())
 }
 

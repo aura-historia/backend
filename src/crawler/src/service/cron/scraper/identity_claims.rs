@@ -45,6 +45,9 @@ struct Claims {
     claimants: HashMap<String, Claimant>,
     /// The first scrapes refused so far as the declared copies of each claimant URL.
     declared_copies: HashMap<url::Url, u64>,
+    /// The captured pages withdrawn so far as the declared copies of each stored carrier URL,
+    /// which the carrier's stored count shows only once the batch settles their removals.
+    withdrawn_copies: HashMap<url::Url, u64>,
 }
 
 impl ClaimedIdentities {
@@ -53,8 +56,9 @@ impl ClaimedIdentities {
     /// another identity first. One lock covers the check and the claim, so of two language
     /// versions with their own identities scraped side by side only the first captures. The URL
     /// that holds the claim may claim it again. A claimant that already has
-    /// [`MAX_DECLARED_COPIES_PER_CARRIER`] declared copies in the batch refuses none: the page
-    /// claims its own identity, and the saturation is warned about.
+    /// [`MAX_DECLARED_COPIES_PER_CARRIER`] declared copies in the batch gives way to another the
+    /// head names; when every named claimant has them, the page claims its own identity, and the
+    /// saturation is warned about.
     pub(super) fn claim(
         self: &Arc<Self>,
         source_listing_id: &str,
@@ -70,11 +74,7 @@ impl ClaimedIdentities {
             Some(_) => return Ok(self.claim_of(source_listing_id, url)),
             None => {}
         }
-        if let Some(ClaimRefusal::DeclaredCopy {
-            claimant_url,
-            declaration,
-        }) = declared_claimant(&claims.claimants, url, declarations)
-        {
+        if let Some((claimant_url, declaration)) = claims.declared_claimant(url, declarations) {
             let copies = claims
                 .declared_copies
                 .entry(claimant_url.clone())
@@ -110,6 +110,18 @@ impl ClaimedIdentities {
             .cloned()
     }
 
+    /// How many captured pages the batch is withdrawing as the declared copies of `carrier`.
+    pub(super) fn withdrawn_copies(&self, carrier: &url::Url) -> u64 {
+        let claims = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        claims.withdrawn_copies.get(carrier).copied().unwrap_or(0)
+    }
+
+    /// Counts one more captured page the batch withdraws as a declared copy of `carrier`.
+    pub(super) fn record_withdrawn_copy(&self, carrier: &url::Url) {
+        let mut claims = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *claims.withdrawn_copies.entry(carrier.clone()).or_default() += 1;
+    }
+
     /// Releases `url`'s claim of `source_listing_id`; a claim another URL holds stays.
     pub(super) fn release(&self, source_listing_id: &str, url: &url::Url) {
         let mut claims = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -132,28 +144,35 @@ impl ClaimedIdentities {
     }
 }
 
-/// The claimant other than `url` that `declarations` name, the lowest URL when several do.
-fn declared_claimant(
-    claimed: &HashMap<String, Claimant>,
-    url: &url::Url,
-    declarations: &PageDeclarations,
-) -> Option<ClaimRefusal> {
-    if declarations.is_empty() {
-        return None;
+impl Claims {
+    /// The claimant other than `url` that `declarations` name and that captured a title, as a
+    /// stored carrier must have: the lowest URL with fewer than
+    /// [`MAX_DECLARED_COPIES_PER_CARRIER`] declared copies, else the lowest URL.
+    fn declared_claimant(
+        &self,
+        url: &url::Url,
+        declarations: &PageDeclarations,
+    ) -> Option<(url::Url, PageDeclaration)> {
+        if declarations.is_empty() {
+            return None;
+        }
+        self.claimants
+            .values()
+            .filter(|claimant| claimant.url != *url && claimant.title.is_some())
+            .filter_map(|claimant| {
+                declarations
+                    .declaration_naming(&claimant.url)
+                    .map(|declaration| (&claimant.url, declaration))
+            })
+            .min_by_key(|(claimant_url, _)| {
+                let saturated = self
+                    .declared_copies
+                    .get(*claimant_url)
+                    .is_some_and(|copies| *copies >= MAX_DECLARED_COPIES_PER_CARRIER);
+                (saturated, claimant_url.as_str())
+            })
+            .map(|(claimant_url, declaration)| (claimant_url.clone(), declaration))
     }
-    claimed
-        .values()
-        .filter(|claimant| claimant.url != *url)
-        .filter_map(|claimant| {
-            declarations
-                .declaration_naming(&claimant.url)
-                .map(|declaration| (&claimant.url, declaration))
-        })
-        .min_by(|(left, _), (right, _)| left.as_str().cmp(right.as_str()))
-        .map(|(claimant_url, declaration)| ClaimRefusal::DeclaredCopy {
-            claimant_url: claimant_url.clone(),
-            declaration,
-        })
 }
 
 /// A claim a first scrape holds until its outcome is known: [`IdentityClaim::keep`] once its
@@ -266,6 +285,69 @@ mod tests {
             );
         }
         assert!(naming_featured(MAX_DECLARED_COPIES_PER_CARRIER).is_ok());
+    }
+
+    /// Past the limit a page names another claimant its head names, as a stored carrier past
+    /// the limit gives way to the next page the head names.
+    #[test]
+    fn should_refuse_a_page_as_the_copy_of_a_named_claimant_that_is_not_saturated() {
+        let claims = Arc::new(ClaimedIdentities::default());
+        let featured = url("/product/featured");
+        let other = url("/product/other");
+        for (identity, page) in [("1", &featured), ("2", &other)] {
+            claims
+                .claim(identity, page, Some("Featured"), &head(page, page, &[]))
+                .unwrap()
+                .keep();
+        }
+        for index in 0..MAX_DECLARED_COPIES_PER_CARRIER {
+            let page = url(&format!("/product/{index}"));
+            assert!(
+                claims
+                    .claim(
+                        &format!("p{index}"),
+                        &page,
+                        None,
+                        &head(&page, &featured, &[])
+                    )
+                    .is_err()
+            );
+        }
+        let english = url("/en/product/featured");
+
+        assert_eq!(
+            claims
+                .claim("3", &english, None, &head(&english, &featured, &[&other]))
+                .err(),
+            Some(ClaimRefusal::DeclaredCopy {
+                claimant_url: other,
+                declaration: PageDeclaration::LanguageAlternate,
+            })
+        );
+    }
+
+    /// A claimant whose scrape found no title carries no listing the scheduler would keep its
+    /// copies retired for, as a stored carrier without a captured title carries none: the page
+    /// claims its own identity instead of being put back on every pass.
+    #[test]
+    fn should_claim_a_page_whose_head_names_only_a_claimant_without_a_title() {
+        let claims = Arc::new(ClaimedIdentities::default());
+        let german = url("/de/ouvrages/weihnachtskatalog/");
+        let english = url("/en/ouvrages/christmas-catalogue/");
+        let _claim = claims
+            .claim("33817", &german, None, &head(&german, &german, &[&english]))
+            .unwrap();
+
+        assert!(
+            claims
+                .claim(
+                    "33818",
+                    &english,
+                    Some("Christmas catalogue"),
+                    &head(&english, &english, &[&german])
+                )
+                .is_ok()
+        );
     }
 
     /// A shop that routes its products by a pager-shaped parameter gives each product its own

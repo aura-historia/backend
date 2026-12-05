@@ -180,24 +180,31 @@ async fn settle_captured_url(
 }
 
 /// Captures the scrape of a URL captured under `captured`, unless its page is the
-/// [declared copy](super::declared_copy) of a URL stored before it: then the URL's listing is
-/// withdrawn and the URL retired. A page that returns after its listing was withdrawn starts
-/// that listing again, as a first scrape starts one, so it claims `captured` in the batch the
-/// same way: of the language versions of one product put back together, only the first one the
-/// batch scrapes captures, and the others are retired as its declared copies.
+/// [declared copy](super::declared_copy) of another URL's listing. A page with a live listing
+/// gives way only to a URL stored before it: its listing is withdrawn and the URL retired. A page
+/// that returns after a removal has no listing to keep: it starts one again, as a first scrape
+/// does, so it is judged as one. It is retired as the copy of any URL its head names that carries
+/// the product now, such as a language version put back while it was gone, and otherwise claims
+/// `captured` in the batch, so of the language versions of one product that return together
+/// only the first one the batch scrapes captures.
 async fn capture_unless_declared_copy(
     candidate: &ScraperCandidate,
     ctx: &ScrapeBatchContext,
     captured: &str,
     scraped: &ScrapedProduct,
 ) -> CarriedIdentity {
+    if !returns_after_removal(candidate) {
+        return match withdraw_declared_copy(candidate, ctx, captured, &scraped.page_declarations)
+            .await
+        {
+            Some(outcome) => CarriedIdentity::Settled(Box::new(outcome)),
+            None => CarriedIdentity::Capture(None),
+        };
+    }
     if let Some(outcome) =
-        withdraw_declared_copy(candidate, ctx, captured, &scraped.page_declarations).await
+        retire_declared_first_scrape(candidate, ctx, &scraped.page_declarations).await
     {
         return CarriedIdentity::Settled(Box::new(outcome));
-    }
-    if !returns_after_removal(candidate) {
-        return CarriedIdentity::Capture(None);
     }
     match ctx.claimed_identities.claim(
         captured,

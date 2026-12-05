@@ -75,6 +75,7 @@ pub(super) async fn withdraw_declared_copy(
         declaration,
         DeclaredCopyOutcome::Withdrawing,
     );
+    ctx.claimed_identities.record_withdrawn_copy(&carrier.url);
     let removal = ListingRemoval::declared_copy(candidate.url.clone(), carrier.url, declaration);
     Some(handle_verified_removal(candidate, ctx, removal).await)
 }
@@ -118,7 +119,8 @@ pub(super) async fn retire_declared_copy(
 }
 
 /// The [declared carrier](DeclaredCarrier) of `page` and how its head names it, `None` when the
-/// head declares no other page or none of them carries a listing.
+/// head declares no other page, none of them carries a listing, or the carrier has the most
+/// declared copies it takes, counting the copies the batch is withdrawing.
 async fn declared_carrier(
     candidate: &ScraperCandidate,
     ctx: &ScrapeBatchContext,
@@ -137,13 +139,11 @@ async fn declared_carrier(
         )
         .await?
         .filter(|carrier| {
-            let saturated = carrier.declared_copies >= MAX_DECLARED_COPIES_PER_CARRIER;
+            let declared_copies =
+                carrier.declared_copies + ctx.claimed_identities.withdrawn_copies(&carrier.url);
+            let saturated = declared_copies >= MAX_DECLARED_COPIES_PER_CARRIER;
             if saturated {
-                warn_declared_carrier_saturated(
-                    &candidate.url,
-                    &carrier.url,
-                    carrier.declared_copies,
-                );
+                warn_declared_carrier_saturated(&candidate.url, &carrier.url, declared_copies);
             }
             !saturated
         });
@@ -558,6 +558,55 @@ mod tests {
             assert!(french.skipped && !french.errored);
         }
 
+        /// The German version carried the product, went, and the English one was put back and
+        /// carries it now. When the German page returns it has no listing left to keep: it is
+        /// judged as a first scrape and retired as the copy of the English URL, so the product
+        /// keeps one listing, though the English URL was stored after it.
+        #[tokio::test]
+        async fn should_retire_a_page_returning_after_its_removal_as_the_copy_of_its_successor() {
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            let german = withdrawn(GERMAN, "33817");
+            let removal = german.last_captured_raw_input_sha256.clone();
+            scraper_candidates
+                .expect_declared_carrier()
+                .once()
+                .withf(|_, page, declared| {
+                    *page == DeclaringPage::FirstScrape { url: &url(GERMAN) }
+                        && declared.contains(&url(ENGLISH))
+                })
+                .returning(|_, _, _| {
+                    Box::pin(async {
+                        Ok(Some(DeclaredCarrier {
+                            url: url(ENGLISH),
+                            source_listing_id: "33818".to_owned(),
+                            declared_copies: 0,
+                        }))
+                    })
+                });
+            let expected = DuplicateRetirement {
+                duplicate_of: url(ENGLISH),
+                evidence: DuplicateEvidence::DeclaredCopy(PageDeclaration::LanguageAlternate),
+            };
+            scraper_candidates
+                .expect_retire_as_duplicate()
+                .once()
+                .withf(move |_, retired, retirement, expected_capture| {
+                    retired.as_str() == GERMAN
+                        && *retirement == expected
+                        && *expected_capture == removal.as_deref()
+                })
+                .returning(|_, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            scraper_candidates
+                .expect_forget_capture_before_removal()
+                .never();
+            let ctx = scrape_candidate_context(scraper_candidates, scraping_catalogue());
+
+            let outcome = scrape_candidate(german, &ctx).await;
+
+            assert!(outcome.capture.is_none(), "no second listing starts");
+            assert!(outcome.skipped && !outcome.errored);
+        }
+
         /// A captured page that shows a product keeps capturing beside a translation the batch
         /// captured first: retiring it would strand its live listing, which only the stored
         /// order of the two decides.
@@ -593,6 +642,41 @@ mod tests {
             let outcome = scrape_candidate(captured_english(), &ctx).await;
 
             assert_eq!(captured_identity(&outcome), "33818");
+        }
+
+        /// A captured copy's retirement is stored only once the batch settles its removal, so
+        /// the limit counts the copies the batch is withdrawing: a broken head on a whole batch
+        /// of captured pages withdraws no more than the limit's worth of listings.
+        #[tokio::test]
+        async fn should_count_the_copies_the_batch_is_withdrawing_towards_the_limit() {
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            declaring(&mut scraper_candidates, Some(GERMAN));
+            scraper_candidates
+                .expect_forget_capture_before_removal()
+                .times(MAX_DECLARED_COPIES_PER_CARRIER as usize)
+                .returning(|_, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            let ctx = scrape_candidate_context(scraper_candidates, scraping_catalogue());
+            let page = |index: u64| {
+                let mut candidate = captured_english();
+                candidate.url = url(&format!("{FRENCH}?copy={index}"));
+                candidate.last_source_listing_id = Some("33816".to_owned());
+                candidate.last_extracted_source_listing_id = Some("33816".to_owned());
+                candidate
+            };
+
+            for index in 0..MAX_DECLARED_COPIES_PER_CARRIER {
+                let outcome = scrape_candidate(page(index), &ctx).await;
+                assert!(
+                    matches!(
+                        outcome.capture.map(|request| request.on_success),
+                        Some(RawCaptureSuccessAction::MarkRemoved(_))
+                    ),
+                    "copy {index} is withdrawn"
+                );
+            }
+            let outcome = scrape_candidate(page(MAX_DECLARED_COPIES_PER_CARRIER), &ctx).await;
+
+            assert_eq!(captured_identity(&outcome), "33816");
         }
 
         #[tokio::test]

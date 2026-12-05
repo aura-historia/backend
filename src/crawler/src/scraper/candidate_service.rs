@@ -22,6 +22,7 @@ use crate::scraper::scraper_service::DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE;
 use crate::spider::classification::url_metadata::{
     CrawlerDisposition, CrawlerUrlWriteOutcome, UrlClass,
 };
+use crate::spider::classification::url_metadata_repository::repoint_duplicates;
 use crate::spider::utils::url::CrawledUrl;
 
 // ---------------------------------------------------------------------------
@@ -541,33 +542,6 @@ where
             })
         })
         .collect()
-}
-
-/// Repoints the retirement records of the ListingSource's duplicates from each of `from` to the
-/// URL at the same place in `to`, after the URLs were renamed: a retirement keeps naming its
-/// carrier by its stored URL, which the [declared-copy sweep](rearm_declared_copies_of_gone_carriers)
-/// reads (`docs/crawler/scheduling-and-retries.md#declared-copies`).
-pub async fn repoint_duplicates<'e, E>(
-    executor: E,
-    listing_source_id: &ListingSourceId,
-    from: &[String],
-    to: &[String],
-) -> Result<(), sqlx::Error>
-where
-    E: sqlx::PgExecutor<'e>,
-{
-    sqlx::query(
-        "UPDATE listing_source_urls AS duplicate SET duplicate_of_url = renamed.to_url
-         FROM UNNEST($2::text[], $3::text[]) AS renamed(from_url, to_url)
-         WHERE duplicate.listing_source_id = $1
-           AND duplicate.duplicate_of_url = renamed.from_url",
-    )
-    .bind(uuid::Uuid::from(*listing_source_id))
-    .bind(from)
-    .bind(to)
-    .execute(executor)
-    .await?;
-    Ok(())
 }
 
 /// Durable completion state for one ordinary crawler scrape.

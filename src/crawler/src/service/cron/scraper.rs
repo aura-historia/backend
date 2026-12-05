@@ -2532,10 +2532,13 @@ async fn settle_new_removals(
         outcome.scraped_pages.record(ScrapedPageOutcome::Skipped);
     }
     // A URL that never captured a listing withdraws none, such as a declared copy put back after
-    // its carrier went and found gone too, so the guard neither counts nor holds its removal.
+    // its carrier went and found gone too, so the guard neither counts nor holds its removal: it
+    // leaves both the removals and the scraped URLs, so it cannot dilute a mass removal of the
+    // batch's captured listings either.
     let (removals, listingless): (Vec<_>, Vec<_>) = removals
         .into_iter()
         .partition(|removal| removal.candidate.last_source_listing_id.is_some());
+    let scraped_urls = scraped_urls.saturating_sub(listingless.len());
     capture_removals(listingless, ctx, outcome).await;
     if let Some(mass_removal) = MassRemoval::of(removals.len(), scraped_urls) {
         let confirmed_until = match ctx
@@ -7294,6 +7297,43 @@ mod tests {
 
             assert_eq!(queued_removals(&mut command_rx), 12);
             assert_eq!(outcome.skip_reasons.get("mass_removal_held"), None);
+        }
+
+        /// URLs that never captured a listing leave the share as well as the count, so a fault
+        /// that makes every page look removed is held for the captured listings however many
+        /// never-captured URLs the batch scraped beside them.
+        #[tokio::test]
+        async fn should_hold_the_captured_listings_of_a_mass_removal_beside_never_captured_urls() {
+            let (mut candidates, listing_source_id) = source_batch(HOST, 24);
+            for (index, candidate) in candidates.iter_mut().enumerate().skip(12) {
+                candidate.last_source_listing_id = Some(format!("listing-{index}"));
+            }
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates
+                .expect_forget_capture_before_removal()
+                .times(12)
+                .returning(|_, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            scraper_candidates
+                .expect_mark_scraped_without_capture()
+                .times(12)
+                .withf(|_, _, kind, message, _| {
+                    kind == MASS_REMOVAL_HELD_ERROR_KIND && message.contains("12 of the 12")
+                })
+                .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            let (ctx, mut command_rx) = batch_context(
+                confirmed_until(scraper_candidates, None),
+                shop_removing_the_first(24),
+                listing_source_id,
+            );
+
+            let outcome = scrape_batch_candidates(candidates, ctx).await;
+
+            assert_eq!(
+                queued_removals(&mut command_rx),
+                12,
+                "only the never-captured URLs' removals"
+            );
+            assert_eq!(outcome.skip_reasons.get("mass_removal_held"), Some(&12));
         }
 
         /// A fault that makes every page of a shop look removed must not withdraw its catalogue:
