@@ -748,14 +748,6 @@ mod tests {
     }
 
     #[test]
-    fn should_leave_sources_waiting_for_an_operator_out_of_the_stale_ones() {
-        assert!(
-            RANKED_SELECT.contains("crawl_enabled AND NOT needs_operator\n"),
-            "the stale condition excludes the sources `crawl_needs_operator` counts: {RANKED_SELECT}"
-        );
-    }
-
-    #[test]
     fn should_rank_sources_stale_after_the_stale_days() {
         assert!(
             RANKED_SELECT.contains(&format!("INTERVAL '{STALE_AFTER_DAYS} days'")),

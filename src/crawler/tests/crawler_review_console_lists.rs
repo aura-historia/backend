@@ -1459,6 +1459,7 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
         (fresh, "/fresh-3", None, None, "1 hour"),
         (fresh, "/fresh-4", Some("2 days"), None, "5 days"),
         (idle, "/idle-1", Some("4 days"), None, "20 days"),
+        (never, "/never-1", None, None, "20 days"),
         (disabled, "/disabled-1", Some("6 days"), None, "20 days"),
     ] {
         sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -1595,14 +1596,15 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
     assert_eq!(
         serde_json::to_value(overview.pages).unwrap(),
         json!({
-            "total": 5, "scraped_within_a_day": 2, "due": 1, "overdue": 1, "never_scraped": 1
+            "total": 6, "scraped_within_a_day": 2, "due": 1, "overdue": 1, "never_scraped": 2
         }),
         "the pages of the crawl-enabled sources by their last scrape"
     );
     assert_eq!(
         serde_json::to_value(overview.coverage).unwrap(),
-        json!({ "sources_scraped": 2, "product_urls": 6, "product_urls_scraped": 5 }),
-        "fresh and idle have a scraped page; the disabled source's page counts among all URLs"
+        json!({ "sources_scraped": 2, "product_urls": 7, "product_urls_scraped": 5 }),
+        "fresh and idle have a scraped page, never only an unscraped one; the disabled source's \
+         page counts among all URLs"
     );
     assert_eq!(
         (

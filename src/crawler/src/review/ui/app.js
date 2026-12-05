@@ -688,9 +688,9 @@ function coverageHtml(o) {
     const pagesScraped = o.pages.total - o.pages.never_scraped;
     const lowerBound = 'Product URLs are those the spider found, so the catalogue of a shop it never crawled completely is larger than counted.';
     return `<div class="metric-grid two">
-        ${metric(escapeHtml(shareText(coverage.sources_scraped, total)), 'Sources scraped', {sub: `${formatCount(coverage.sources_scraped)} of ${formatCount(total)}`, title: 'Crawl-enabled sources with at least one scraped product page, of all sources'})}
-        ${metric(escapeHtml(shareText(o.crawls.complete, total)), `Crawled completely, ${days} days`, {sub: `${formatCount(o.crawls.complete)} of ${formatCount(total)}`, title: `Crawl-enabled sources whose last complete crawl, a full crawl that followed every link, is at most ${days} days old, of all sources`})}
-        ${metric(escapeHtml(shareText(coverage.product_urls_scraped, coverage.product_urls)), 'Product URLs scraped', {sub: `${formatCount(coverage.product_urls_scraped)} of ${formatCount(coverage.product_urls)}, all sources`, title: `Product URLs scraped at least once, of those of all sources. ${lowerBound}`})}
+        ${metric(escapeHtml(shareText(coverage.sources_scraped, total)), 'Sources scraped, of all', {sub: `${formatCount(coverage.sources_scraped)} of ${formatCount(total)}`, title: 'Crawl-enabled sources with at least one scraped product page, of all sources'})}
+        ${metric(escapeHtml(shareText(o.crawls.complete, total)), `Crawled completely in ${days} days, of all`, {sub: `${formatCount(o.crawls.complete)} of ${formatCount(total)}`, title: `Crawl-enabled sources whose last complete crawl, a full crawl that followed every link, is at most ${days} days old, of all sources`})}
+        ${metric(escapeHtml(shareText(coverage.product_urls_scraped, coverage.product_urls)), 'Product URLs scraped, all sources', {sub: `${formatCount(coverage.product_urls_scraped)} of ${formatCount(coverage.product_urls)}`, title: `Product URLs scraped at least once, of those of all sources. ${lowerBound}`})}
         ${metric(escapeHtml(shareText(pagesScraped, o.pages.total)), 'Product URLs scraped, crawl-enabled', {sub: `${formatCount(pagesScraped)} of ${formatCount(o.pages.total)}`, title: `Product URLs scraped at least once, of those of crawl-enabled sources. ${lowerBound}`})}
       </div>`;
 }
