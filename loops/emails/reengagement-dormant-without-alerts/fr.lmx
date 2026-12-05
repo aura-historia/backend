@@ -2,14 +2,19 @@
 subject: Vous cherchez toujours ?
 previewText: Enregistrez une recherche en alerte, et les nouveaux résultats arrivent une fois par jour.
 ---
-<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
-<Paragraph fontSize="12"><Text textColor="#7A5C30">ALERTES RECHERCHE</Text></Paragraph>
-<H1>Toujours en quête ? <Em>Nous veillons pour vous.</Em></H1>
-<Paragraph>De nouvelles annonces de marchands, de maisons de ventes et de boutiques paraissent chaque jour, et les belles pièces partent vite. Enregistrez une recherche en alerte, et nous vérifions chaque nouvelle annonce pour vous.</Paragraph>
+<Style backgroundColor="#EDE5D7" backgroundXPadding="0" backgroundYPadding="32" bodyColor="#F4EEE3" bodyXPadding="36" bodyYPadding="36" borderColor="#E5DED4" borderWidth="1" borderRadius="14" bodyFontFamily="Geist" bodyFontCategory="sans-serif" textBaseColor="#4F4441" textBaseFontSize="16" textBaseLineHeight="160" textBaseLetterSpacing="0" textLinkColor="#170D0E" heading1Color="#170D0E" heading1FontSize="36" heading1LineHeight="112" heading1LetterSpacing="-0.5" buttonBodyColor="#170D0E" buttonBodyXPadding="24" buttonBodyYPadding="14" buttonBorderColor="#170D0E" buttonBorderWidth="0" buttonBorderRadius="999" buttonTextColor="#FBF8F2" buttonTextFontSize="15" buttonTextFormat="1" dividerColor="#D5CFC5" dividerBorderWidth="1" />
+<Section blockColor="#170D0E" blockBorderRadius="10" paddingTop="18" paddingBottom="18" paddingLeft="22" paddingRight="22">
+  <Columns stackOnMobile="false">
+    <ColumnItem verticalAlignment="middle"><Paragraph fontSize="14" lineHeight="140"><Strong textColor="#F4EEE3">AURA HISTORIA</Strong></Paragraph></ColumnItem>
+    <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">ALERTES RECHERCHE</Text></Paragraph></ColumnItem>
+  </Columns>
+</Section>
+<H1 paddingTop="36" paddingBottom="20">Toujours en quête ? <Em>Nous veillons pour vous.</Em></H1>
+<Paragraph paddingBottom="16">De nouvelles annonces de marchands, de maisons de ventes et de boutiques paraissent chaque jour, et les belles pièces partent vite. Enregistrez une recherche en alerte, et nous vérifions chaque nouvelle annonce pour vous.</Paragraph>
 <OrderedList>
-  <ListItem>Recherchez ce que vous collectionnez, de façon large ou précise.</ListItem>
-  <ListItem>Enregistrez la recherche avec les alertes e-mail activées.</ListItem>
-  <ListItem>Recevez un e-mail par jour avec les nouveaux résultats.</ListItem>
+  <ListItem paddingBottom="6">Recherchez ce que vous collectionnez, de façon large ou précise.</ListItem>
+  <ListItem paddingBottom="6">Enregistrez la recherche avec les alertes e-mail activées.</ListItem>
+  <ListItem paddingBottom="6">Recevez un e-mail par jour avec les nouveaux résultats.</ListItem>
 </OrderedList>
-<Button href="https://aura-historia.com/fr/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">Lancer une recherche</Button>
-<Paragraph fontSize="14"><Text textColor="#6B5E58">Vous pouvez modifier ou mettre en pause une alerte à tout moment dans vos </Text><Link href="https://aura-historia.com/fr/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">recherches enregistrées</Link><Text textColor="#6B5E58">.</Text></Paragraph>
+<Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/fr/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">Lancer une recherche</Button>
+<Paragraph fontSize="14" lineHeight="160"><Text textColor="#6B5E58">Vous pouvez modifier ou mettre en pause une alerte à tout moment dans vos </Text><Link href="https://aura-historia.com/fr/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">recherches enregistrées</Link><Text textColor="#6B5E58">.</Text></Paragraph>

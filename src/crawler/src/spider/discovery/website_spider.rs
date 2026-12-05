@@ -446,9 +446,8 @@ pub struct CrawlDiagnostics {
     /// those the crawl's sitemaps registered.
     pub known_skipped: usize,
     /// Links to known pages an incremental crawl answered itself instead of
-    /// requesting them, each link once: links Spider meets in a spelling
-    /// it had not marked visited, such as with session or tracking
-    /// parameters or under a Shopify collection
+    /// requesting them, each link once: links whose stored spelling Spider
+    /// had not marked visited, such as under a Shopify collection
     /// (`docs/crawler/scheduling-and-retries.md#discovery-coverage`).
     pub known_fetches_saved: usize,
     /// The move of the crawl root to its twin host the root page's links
@@ -1999,9 +1998,9 @@ fn duration_millis(duration: Duration) -> u64 {
 /// references in the query and path text, not references that encode URL structure. It then
 /// drops the query parameters that do not identify the page, such as `utm_*` or a session id.
 ///
-/// Spider admits a link (host whitelist, deny list, robots.txt) on that raw text before it calls
-/// the decoder, so the rewritten URL is only handed back when it passes the same rules.
-/// Otherwise Spider fetches the raw link it admitted, and the filter task drops it.
+/// Spider admits the link the decoder hands back (host whitelist, deny list, robots.txt, visited
+/// set), so the rewritten URL is only handed back when it passes the same rules. Otherwise Spider
+/// judges the raw link, and the filter task drops it if Spider fetches it.
 struct FoundLinkDecoder {
     host_whitelist: Regex,
     /// Spider's URL deny list: [`CrawledUrl::spider_deny_patterns`] and the robots.txt rules.
@@ -5461,7 +5460,9 @@ mod tests {
                 "http://example.com/products/elm-chair".to_string(),
             ])
         );
-        assert_eq!(diagnostics.known_fetches_saved, 3, "{diagnostics:?}");
+        // Spider drops the session parameter through the link decoder before its visited check,
+        // so only the two collection links need answering.
+        assert_eq!(diagnostics.known_fetches_saved, 2, "{diagnostics:?}");
         assert_eq!(diagnostics.known_skipped, 2, "{diagnostics:?}");
         assert_eq!(diagnostics.pages_received, 2, "{diagnostics:?}");
         assert_eq!(diagnostics.completion, CrawlCompletion::Completed);

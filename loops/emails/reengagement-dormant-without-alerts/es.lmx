@@ -2,14 +2,19 @@
 subject: ¿Sigue buscando algo?
 previewText: Guarde una búsqueda como alerta y reciba los nuevos resultados una vez al día.
 ---
-<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
-<Paragraph fontSize="12"><Text textColor="#7A5C30">ALERTAS DE BÚSQUEDA</Text></Paragraph>
-<H1>¿Sigue buscando? <Em>Nosotros vigilamos.</Em></H1>
-<Paragraph>Cada día aparecen nuevos anuncios de anticuarios, casas de subastas y tiendas, y las buenas piezas no suelen durar. Guarde una búsqueda como alerta y revisaremos cada nuevo anuncio por usted.</Paragraph>
+<Style backgroundColor="#EDE5D7" backgroundXPadding="0" backgroundYPadding="32" bodyColor="#F4EEE3" bodyXPadding="36" bodyYPadding="36" borderColor="#E5DED4" borderWidth="1" borderRadius="14" bodyFontFamily="Geist" bodyFontCategory="sans-serif" textBaseColor="#4F4441" textBaseFontSize="16" textBaseLineHeight="160" textBaseLetterSpacing="0" textLinkColor="#170D0E" heading1Color="#170D0E" heading1FontSize="36" heading1LineHeight="112" heading1LetterSpacing="-0.5" buttonBodyColor="#170D0E" buttonBodyXPadding="24" buttonBodyYPadding="14" buttonBorderColor="#170D0E" buttonBorderWidth="0" buttonBorderRadius="999" buttonTextColor="#FBF8F2" buttonTextFontSize="15" buttonTextFormat="1" dividerColor="#D5CFC5" dividerBorderWidth="1" />
+<Section blockColor="#170D0E" blockBorderRadius="10" paddingTop="18" paddingBottom="18" paddingLeft="22" paddingRight="22">
+  <Columns stackOnMobile="false">
+    <ColumnItem verticalAlignment="middle"><Paragraph fontSize="14" lineHeight="140"><Strong textColor="#F4EEE3">AURA HISTORIA</Strong></Paragraph></ColumnItem>
+    <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">ALERTAS DE BÚSQUEDA</Text></Paragraph></ColumnItem>
+  </Columns>
+</Section>
+<H1 paddingTop="36" paddingBottom="20">¿Sigue buscando? <Em>Nosotros vigilamos.</Em></H1>
+<Paragraph paddingBottom="16">Cada día aparecen nuevos anuncios de anticuarios, casas de subastas y tiendas, y las buenas piezas no suelen durar. Guarde una búsqueda como alerta y revisaremos cada nuevo anuncio por usted.</Paragraph>
 <OrderedList>
-  <ListItem>Busque lo que colecciona, de forma tan amplia o tan concreta como quiera.</ListItem>
-  <ListItem>Guarde la búsqueda con las alertas por correo activadas.</ListItem>
-  <ListItem>Reciba un correo al día con los nuevos resultados.</ListItem>
+  <ListItem paddingBottom="6">Busque lo que colecciona, de forma tan amplia o tan concreta como quiera.</ListItem>
+  <ListItem paddingBottom="6">Guarde la búsqueda con las alertas por correo activadas.</ListItem>
+  <ListItem paddingBottom="6">Reciba un correo al día con los nuevos resultados.</ListItem>
 </OrderedList>
-<Button href="https://aura-historia.com/es/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">Empezar una búsqueda</Button>
-<Paragraph fontSize="14"><Text textColor="#6B5E58">Puede editar o pausar una alerta en cualquier momento en sus </Text><Link href="https://aura-historia.com/es/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">búsquedas guardadas</Link><Text textColor="#6B5E58">.</Text></Paragraph>
+<Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/es/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">Empezar una búsqueda</Button>
+<Paragraph fontSize="14" lineHeight="160"><Text textColor="#6B5E58">Puede editar o pausar una alerta en cualquier momento en sus </Text><Link href="https://aura-historia.com/es/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">búsquedas guardadas</Link><Text textColor="#6B5E58">.</Text></Paragraph>

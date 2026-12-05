@@ -60,8 +60,13 @@ fallback.firstName: there
   (`https://aura-historia.com/<language>/…`) and carry `utm_source=loops`, `utm_medium=email`,
   `utm_campaign=<flow>` (for example `onboarding`) and `utm_content=<email key>`, each once and
   before any `#fragment`. Write `&` in an attribute as `&amp;`.
-- A body starts with the same `<Style>` line as every other email: it sets the Kit's colours
-  and the pill button, because Loops draws no header band or design-canvas frame of its own.
+- A body starts with the same `<Style>` line as every other email, then the masthead: a dark
+  `<Section>` with `AURA HISTORIA` and the email's kicker (`PLANS`, `WELCOME`, …) in two columns
+  that do not stack on mobile. The `<Style>` line sets every attribute the emails rely on (body
+  padding, radius, border, Geist, type sizes, the pill button, the divider), because Loops fills
+  any attribute it does not set with its own defaults: no padding, Inter at 14 px. LMX has one font
+  per email and no heading font, so the headline is Geist, not the Kit's Newsreader. Give every
+  block its spacing with `paddingTop`/`paddingBottom`; Loops adds none between blocks.
 - Footers can use only `{system.company_name}`, `{system.company_address}`,
   `{system.mailing_list_name}`, `{contact.email}` and must link to `{system.unsubscribe_link}`.
   Loops takes the company name and address from its domain settings.
@@ -218,7 +223,8 @@ an email is missing in a language, a variable or audience filter names an unknow
 value outside its declared `values`, a webapp link opens another language or lacks its UTM
 parameters, a link is not absolute, a footer lacks the required content, two `feature`
 workflows are less than two days apart, a trigger names a value its property does not have, a
-condition or audience names an unknown workflow or segment, or a complement cannot be derived.
+condition or audience names an unknown workflow or segment, a complement cannot be derived, or a
+`fontSize` is outside the 12–64 px that Loops compiles.
 For the repository's own content, it also fails when an email does not start with the shared
 `<Style>` line, a feature email does not require `auraUserId`, or a re-engagement email does not
 filter by the campaign segment.

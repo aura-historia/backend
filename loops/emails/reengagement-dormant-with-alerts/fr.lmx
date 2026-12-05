@@ -2,10 +2,15 @@
 subject: Vos alertes ont continué à chercher
 previewText: Pendant votre absence, vos alertes ont vérifié chaque nouvelle annonce. Notez les résultats pour les affiner.
 ---
-<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
-<Paragraph fontSize="12"><Text textColor="#7A5C30">VOS ALERTES RECHERCHE</Text></Paragraph>
-<H1>Pendant votre absence, <Em>vos alertes ont continué à chercher.</Em></H1>
-<Paragraph>Chaque jour, vos alertes vérifient les nouvelles annonces de marchands, de maisons de ventes et de boutiques, et les résultats s’accumulent dans vos recherches enregistrées.</Paragraph>
-<Paragraph>Prenez quelques minutes pour les parcourir et notez chaque résultat d’un « j’aime » ou d’un « je n’aime pas ». Chaque note nous montre ce que vous cherchez vraiment, et nous utilisons vos notes pour améliorer la correspondance.</Paragraph>
-<Button href="https://aura-historia.com/fr/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-with-alerts">Noter mes résultats</Button>
-<Paragraph fontSize="14"><Text textColor="#6B5E58">Trop de résultats, ou trop peu ? Vous pouvez modifier la recherche d’une alerte, ou la mettre en pause, à tout moment dans vos recherches enregistrées.</Text></Paragraph>
+<Style backgroundColor="#EDE5D7" backgroundXPadding="0" backgroundYPadding="32" bodyColor="#F4EEE3" bodyXPadding="36" bodyYPadding="36" borderColor="#E5DED4" borderWidth="1" borderRadius="14" bodyFontFamily="Geist" bodyFontCategory="sans-serif" textBaseColor="#4F4441" textBaseFontSize="16" textBaseLineHeight="160" textBaseLetterSpacing="0" textLinkColor="#170D0E" heading1Color="#170D0E" heading1FontSize="36" heading1LineHeight="112" heading1LetterSpacing="-0.5" buttonBodyColor="#170D0E" buttonBodyXPadding="24" buttonBodyYPadding="14" buttonBorderColor="#170D0E" buttonBorderWidth="0" buttonBorderRadius="999" buttonTextColor="#FBF8F2" buttonTextFontSize="15" buttonTextFormat="1" dividerColor="#D5CFC5" dividerBorderWidth="1" />
+<Section blockColor="#170D0E" blockBorderRadius="10" paddingTop="18" paddingBottom="18" paddingLeft="22" paddingRight="22">
+  <Columns stackOnMobile="false">
+    <ColumnItem verticalAlignment="middle"><Paragraph fontSize="14" lineHeight="140"><Strong textColor="#F4EEE3">AURA HISTORIA</Strong></Paragraph></ColumnItem>
+    <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">VOS ALERTES RECHERCHE</Text></Paragraph></ColumnItem>
+  </Columns>
+</Section>
+<H1 paddingTop="36" paddingBottom="20">Pendant votre absence, <Em>vos alertes ont continué à chercher.</Em></H1>
+<Paragraph paddingBottom="16">Chaque jour, vos alertes vérifient les nouvelles annonces de marchands, de maisons de ventes et de boutiques, et les résultats s’accumulent dans vos recherches enregistrées.</Paragraph>
+<Paragraph paddingBottom="16">Prenez quelques minutes pour les parcourir et notez chaque résultat d’un « j’aime » ou d’un « je n’aime pas ». Chaque note nous montre ce que vous cherchez vraiment, et nous utilisons vos notes pour améliorer la correspondance.</Paragraph>
+<Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/fr/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-with-alerts">Noter mes résultats</Button>
+<Paragraph fontSize="14" lineHeight="160"><Text textColor="#6B5E58">Trop de résultats, ou trop peu ? Vous pouvez modifier la recherche d’une alerte, ou la mettre en pause, à tout moment dans vos recherches enregistrées.</Text></Paragraph>
