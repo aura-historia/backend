@@ -1,6 +1,7 @@
 pub mod frontier;
 mod known_pages;
 mod page_base;
+mod page_frames;
 pub mod page_identity;
 pub mod page_status;
 mod redirects;

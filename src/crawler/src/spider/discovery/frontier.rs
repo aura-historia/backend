@@ -19,6 +19,7 @@ use url::Url;
 
 use super::known_pages::{KnownPage, KnownPages};
 use super::page_base::link_base;
+use super::page_frames::frame_sources;
 use super::robots::CrawlRobots;
 use super::website_spider::{CrawlBudgetScale, CrawlPace};
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
@@ -518,7 +519,8 @@ impl FoundLinks {
     /// Records the links of the page fetched as `page_url` with body `html`, written as the page
     /// writes them: Spider reports them unresolved. Each is resolved where Spider resolves it,
     /// against the page's [link base](link_base), so a relative link on a page whose `<base>`
-    /// names the shop's root is recorded as the page Spider requests.
+    /// names the shop's root is recorded as the page Spider requests. The page's
+    /// [frames](frame_sources), which Spider does not extract, are recorded as its links too.
     pub(super) fn record<'a>(
         &self,
         page_url: &str,
@@ -529,9 +531,12 @@ impl FoundLinks {
             return;
         };
         let base = link_base(&page_url, html);
+        let frames = frame_sources(html);
         let stored: Vec<String> = page_links
             .into_iter()
-            .filter_map(|link| self.stored_spelling(&base, link.inner()))
+            .map(|link| link.inner().as_str())
+            .chain(frames.iter().map(String::as_str))
+            .filter_map(|link| self.stored_spelling(&base, link))
             .collect();
         self.remember(stored);
     }
@@ -764,6 +769,29 @@ mod tests {
                 "/Tuergriffe?Sortierung=1&af=10",
                 "/kawasehasui?page=2&price=10000",
             ])
+        );
+    }
+
+    /// A frameset page has no anchor; its frames on the crawl's host are its links, under the
+    /// same rules, and those Spider would not follow are not.
+    #[test]
+    fn should_record_the_frames_of_a_page_as_its_links_by_the_same_rules() {
+        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
+        let html = br#"<html><head><base href="https://shop.example/frames/"></head>
+            <frameset cols="20%,*"><frame src="navigation.htm"><frame src="/denied/inhalt.htm">
+            <frame src="https://antiquariat.example/shop.jsp"></frameset></html>"#;
+        let framed =
+            br#"<html><body><iframe src="../katalog/inhalt_1.htm"></iframe></body></html>"#;
+
+        found.record("https://shop.example/", html, &[]);
+        found.record("https://shop.example/frames/navigation.htm", framed, &[]);
+
+        let mut recorded: Vec<String> = found.snapshot().into_keys().collect();
+        recorded.sort();
+        assert_eq!(
+            recorded,
+            spellings(&["/frames/navigation.htm", "/katalog/inhalt_1.htm"]),
+            "resolved against the base; neither the denied nor the other host's frame"
         );
     }
 

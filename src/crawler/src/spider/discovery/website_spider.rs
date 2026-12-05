@@ -2618,12 +2618,12 @@ async fn relay_library_pages(
         }
         if is_page {
             filter.found_links.record_delivered(page.get_url());
-            if !directives.forbids_following()
-                && let Some(page_links) = page.page_links.as_deref()
-            {
-                filter
-                    .found_links
-                    .record(page.get_url(), page.get_html_bytes_u8(), page_links);
+            if !directives.forbids_following() {
+                filter.found_links.record(
+                    page.get_url(),
+                    page.get_html_bytes_u8(),
+                    page.page_links.as_deref().into_iter().flatten(),
+                );
             }
         }
 
@@ -4615,6 +4615,47 @@ mod tests {
             ]
         );
         assert_eq!(crawl.diagnostics.completion, CrawlCompletion::Completed);
+    }
+
+    /// A frameset shop links nothing from its root: its frames hold the navigation, whose links
+    /// lead to the products, so the crawl reaches them through the frames.
+    #[tokio::test]
+    async fn should_crawl_a_frameset_shop_through_its_frames() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            "/" => SiteResponse::Html(
+                "200 OK",
+                r#"<html><head><title>Shop</title></head><frameset cols="200,*">
+                   <frame src="navigation.htm"><frame src="/inhalt.htm"></frameset></html>"#
+                    .to_string(),
+            ),
+            "/navigation.htm" => SiteResponse::Html(
+                "200 OK",
+                r#"<a href="/products/1" target="main">1</a><a href="/products/2">2</a>"#
+                    .to_string(),
+            ),
+            "/inhalt.htm" | "/products/1" | "/products/2" => {
+                SiteResponse::Html("200 OK", "<p>page</p>".to_string())
+            }
+            _ => SiteResponse::Html("404 Not Found", String::new()),
+        }))
+        .await;
+        let spider = SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
+
+        let crawl = run_sitemap_crawl(&spider, Some("/products/"), CrawlSeeds::default()).await;
+        site.finish().await;
+
+        assert_eq!(
+            crawl.delivered(PageOrigin::Fetched),
+            HashSet::from([
+                "http://example.com/",
+                "http://example.com/navigation.htm",
+                "http://example.com/inhalt.htm",
+                "http://example.com/products/1",
+                "http://example.com/products/2",
+            ])
+        );
+        assert_eq!(crawl.diagnostics.completion, CrawlCompletion::Completed);
+        assert_eq!(crawl.diagnostics.failure_kind, None);
     }
 
     #[tokio::test]
