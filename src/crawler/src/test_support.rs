@@ -174,7 +174,9 @@ pub(crate) mod logged_events {
 }
 
 /// A local TLS peer for crawler client tests: the untrusted `localhost` certificate under
-/// `network/testdata`, and a client configuration that accepts it.
+/// `network/testdata`, and a client configuration that accepts it. Uses the deprecated ring
+/// provider, the same one the crawler's production TLS fallback uses.
+#[allow(deprecated)]
 pub(crate) mod local_tls {
     use std::sync::Arc;
 
