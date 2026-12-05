@@ -362,6 +362,14 @@ pub struct RearmedDeclaredCopies {
 pub enum DeclaringPage<'a> {
     /// A page whose listing was never captured: any declared carrier counts.
     FirstScrape { url: &'a Url },
+    /// A page captured under `captured_identity` whose last capture is its removal, so it has
+    /// no listing left to keep: any carrier of another identity counts, even one stored after
+    /// it. A URL that carries `captured_identity` shows the page's own product, which the page
+    /// restores by its capture.
+    Returning {
+        url: &'a Url,
+        captured_identity: &'a str,
+    },
     /// A page whose listing was captured under `captured_identity`: only a carrier of another
     /// identity counts, and only one stored before every live URL that carries
     /// `captured_identity` (earlier `created`, then the lower URL), so of two captured pages that
@@ -377,17 +385,27 @@ pub enum DeclaringPage<'a> {
 impl DeclaringPage<'_> {
     fn url(&self) -> &Url {
         match self {
-            Self::FirstScrape { url } | Self::Captured { url, .. } => url,
+            Self::FirstScrape { url }
+            | Self::Returning { url, .. }
+            | Self::Captured { url, .. } => url,
         }
     }
 
     fn captured_identity(&self) -> Option<&str> {
         match self {
             Self::FirstScrape { .. } => None,
-            Self::Captured {
+            Self::Returning {
+                captured_identity, ..
+            }
+            | Self::Captured {
                 captured_identity, ..
             } => Some(captured_identity),
         }
+    }
+
+    /// Whether only a carrier stored before the page's identity's earliest live URL counts.
+    fn needs_earlier_carrier(&self) -> bool {
+        matches!(self, Self::Captured { .. })
     }
 }
 
@@ -436,7 +454,7 @@ where
            AND carrier.last_captured_title IS NOT NULL
            AND ($4::text IS NULL OR (
                carrier.last_source_listing_id <> $4
-               AND (carrier.created, carrier.url) < (
+               AND (NOT $8::boolean OR (carrier.created, carrier.url) < (
                    SELECT keeper.created, keeper.url
                    FROM listing_source_urls keeper
                    WHERE keeper.listing_source_id = $1
@@ -446,7 +464,7 @@ where
                           OR (keeper.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
                               AND keeper.last_captured_title IS NOT NULL))
                    ORDER BY keeper.created, keeper.url
-                   LIMIT 1)))
+                   LIMIT 1))))
          ) AS carriers
          ORDER BY declared_copies >= $7, created, url
          LIMIT 1",
@@ -458,6 +476,7 @@ where
     .bind(page.url().as_str())
     .bind(MASS_REMOVAL_HELD_ERROR_KIND)
     .bind(MAX_DECLARED_COPIES_PER_CARRIER as i64)
+    .bind(page.needs_earlier_carrier())
     .fetch_optional(executor)
     .await?;
     row.map(|(url, source_listing_id, declared_copies)| {

@@ -5,7 +5,8 @@
 //! own listing nor retires a different product that shares a reused identity.
 
 use super::declared_copy::{
-    retire_declared_copy, retire_declared_first_scrape, withdraw_declared_copy,
+    retire_declared_copy, retire_declared_first_scrape, retire_declared_returning_page,
+    withdraw_declared_copy,
 };
 use super::identity_claims::{ClaimRefusal, IdentityClaim};
 use super::{
@@ -183,8 +184,8 @@ async fn settle_captured_url(
 /// [declared copy](super::declared_copy) of another URL's listing. A page with a live listing
 /// gives way only to a URL stored before it: its listing is withdrawn and the URL retired. A page
 /// that returns after a removal has no listing to keep: it starts one again, as a first scrape
-/// does, so it is judged as one. It is retired as the copy of any URL its head names that carries
-/// the product now, such as a language version put back while it was gone, and otherwise claims
+/// does, so it is judged as one. It is retired as the copy of any URL of another identity its head
+/// names that carries the product now, such as a language version put back while it was gone, and otherwise claims
 /// `captured` in the batch, so of the language versions of one product that return together
 /// only the first one the batch scrapes captures.
 async fn capture_unless_declared_copy(
@@ -202,7 +203,7 @@ async fn capture_unless_declared_copy(
         };
     }
     if let Some(outcome) =
-        retire_declared_first_scrape(candidate, ctx, &scraped.page_declarations).await
+        retire_declared_returning_page(candidate, ctx, captured, &scraped.page_declarations).await
     {
         return CarriedIdentity::Settled(Box::new(outcome));
     }

@@ -34,6 +34,31 @@ pub(super) async fn retire_declared_first_scrape(
     let page = DeclaringPage::FirstScrape {
         url: &candidate.url,
     };
+    retire_declared_page(candidate, ctx, page, declarations).await
+}
+
+/// Retires `candidate`, captured under `captured_identity` and back after its removal, as the
+/// duplicate of a captured product URL of another identity its head declares; `None` when it
+/// declares none, so the scrape goes on to restore its listing.
+pub(super) async fn retire_declared_returning_page(
+    candidate: &ScraperCandidate,
+    ctx: &ScrapeBatchContext,
+    captured_identity: &str,
+    declarations: &PageDeclarations,
+) -> Option<ScrapeCandidateOutcome> {
+    let page = DeclaringPage::Returning {
+        url: &candidate.url,
+        captured_identity,
+    };
+    retire_declared_page(candidate, ctx, page, declarations).await
+}
+
+async fn retire_declared_page(
+    candidate: &ScraperCandidate,
+    ctx: &ScrapeBatchContext,
+    page: DeclaringPage<'_>,
+    declarations: &PageDeclarations,
+) -> Option<ScrapeCandidateOutcome> {
     let (carrier, declaration) = match declared_carrier(candidate, ctx, page, declarations).await {
         Ok(found) => found?,
         Err(error) => return Some(lookup_failed(candidate, &error)),
@@ -571,7 +596,11 @@ mod tests {
                 .expect_declared_carrier()
                 .once()
                 .withf(|_, page, declared| {
-                    *page == DeclaringPage::FirstScrape { url: &url(GERMAN) }
+                    *page
+                        == DeclaringPage::Returning {
+                            url: &url(GERMAN),
+                            captured_identity: "33817",
+                        }
                         && declared.contains(&url(ENGLISH))
                 })
                 .returning(|_, _, _| {

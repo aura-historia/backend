@@ -6884,6 +6884,56 @@ async fn scraper_should_judge_a_captured_page_by_the_earliest_url_of_its_identit
 }
 
 /// Retires `url` as the duplicate of `of` with `evidence`, as a scrape that judged it leaves it.
+/// A page back after its removal has no listing left to keep, so a carrier of another identity
+/// counts even when it was stored after the page; a URL of the page's own identity never does,
+/// since the page's capture restores the listing that URL shares.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_find_only_a_carrier_of_another_identity_for_a_returning_page() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "returning.example.com").await;
+    let [french, german, english] = catalogue_versions("returning.example.com");
+    insert_captured_translation(&pool, listing_source_id, &german, "33817", 3).await;
+    sqlx::query(
+        "UPDATE listing_source_urls SET last_captured_title = NULL, \
+         last_captured_raw_input_sha256 = decode(repeat('09', 32), 'hex') WHERE url = $1",
+    )
+    .bind(german.as_str())
+    .execute(&pool)
+    .await
+    .unwrap();
+    insert_captured_translation(&pool, listing_source_id, &french, "33817", 2).await;
+    insert_captured_translation(&pool, listing_source_id, &english, "33818", 1).await;
+    let declared_carrier = |declared: Vec<url::Url>| {
+        let (service, german) = (&service, german.clone());
+        async move {
+            service
+                .declared_carrier(
+                    &listing_source_id,
+                    DeclaringPage::Returning {
+                        url: &german,
+                        captured_identity: "33817",
+                    },
+                    &declared,
+                )
+                .await
+                .unwrap()
+                .map(|carrier| carrier.url)
+        }
+    };
+
+    assert_eq!(
+        declared_carrier(vec![french.clone()]).await,
+        None,
+        "a URL of the page's own identity"
+    );
+    assert_eq!(
+        declared_carrier(vec![french, english.clone()]).await,
+        Some(english)
+    );
+}
+
 async fn retire_as_duplicate_of(
     pool: &sqlx::PgPool,
     url: &url::Url,

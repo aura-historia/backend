@@ -7299,9 +7299,9 @@ mod tests {
             assert_eq!(outcome.skip_reasons.get("mass_removal_held"), None);
         }
 
-        /// URLs that never captured a listing leave the share as well as the count, so a fault
-        /// that makes every page look removed is held for the captured listings however many
-        /// never-captured URLs the batch scraped beside them.
+        /// The removals of URLs that never captured a listing leave the scraped URLs as well as
+        /// the removals, so a fault that makes every page look removed is held for the captured
+        /// listings however many never-captured URLs it finds removed beside them.
         #[tokio::test]
         async fn should_hold_the_captured_listings_of_a_mass_removal_beside_never_captured_urls() {
             let (mut candidates, listing_source_id) = source_batch(HOST, 24);
