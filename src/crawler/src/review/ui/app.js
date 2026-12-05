@@ -679,14 +679,19 @@ function headNote(text) {
     return `<span class="small muted">${escapeHtml(text)}</span>`;
 }
 
-// All sources, each in the furthest stage towards being scraped it reached, in the order the
-// stages run: the crawl-enabled ones, then why the others are not crawled.
+// The crawl-enabled sources that are not scraping, whichever step they stopped at.
+function crawlEnabledNotScraping(stages) {
+    return stages.not_scraping + stages.no_product_schema + stages.no_url_pattern;
+}
+
+// All sources, each once, in the order they get towards being scraped: those scraping, the
+// crawl-enabled ones that stopped at a step, then why the others are not crawled.
 function sourceStageParts(stages) {
     return [
-        {key: 'stage-scraped', stage: 'scraped', name: 'Scraped', value: stages.scraped,
-            title: 'Crawl-enabled, with at least one product page scraped'},
-        {key: 'stage-not-scraped', stage: 'not_scraped', name: 'Crawl-enabled, nothing scraped yet', value: stages.not_scraped,
-            title: 'Crawl-enabled, with no product page scraped: not crawled yet, no product URL found, or waiting for a schema'},
+        {key: 'stage-scraping', stage: 'scraping', name: 'Scraping', value: stages.scraping,
+            title: 'Crawl-enabled and healthy, with a URL pattern that found product pages and live product schemas that scraped products'},
+        {key: 'stage-not-scraping', name: 'Crawl-enabled, not scraping', value: crawlEnabledNotScraping(stages),
+            title: 'Crawl-enabled, stopped at a step: the steps below say which'},
         {key: 'stage-labelled', stage: 'labelled', name: 'Labelled, not crawled', value: stages.labelled,
             title: 'A human or an agent labelled the source, so it is not crawled'},
         {key: 'stage-needs-human', stage: 'qualification_needs_human', name: 'Qualification needs a human', value: stages.qualification_needs_human,
@@ -698,22 +703,54 @@ function sourceStageParts(stages) {
     ];
 }
 
-// Every source once, at the stage it reached: the share scraped, the split as a bar and each stage
-// with its figure, linking to the list of exactly what it counts; then the product URLs scraped.
+// The steps a crawl-enabled source passes to be scraping, each with how many of those that passed
+// the step before pass it, and a link to those that stop at it.
+function scrapingStepsHtml(stages) {
+    const crawlEnabled = stages.scraping + crawlEnabledNotScraping(stages);
+    const withPattern = crawlEnabled - stages.no_url_pattern;
+    const withSchema = withPattern - stages.no_product_schema;
+    const steps = [
+        ['URL pattern finds product pages', withPattern, crawlEnabled, 'crawl-enabled', 'no_url_pattern',
+            'A live URL pattern found product pages: not undecided, not NO_PATTERN, and it matched pages'],
+        ['Live product schema', withSchema, withPattern, 'with product pages', 'no_product_schema',
+            'Live product schemas the scraper captures the pages with'],
+        ['Scraping', stages.scraping, withSchema, 'with live schemas', 'not_scraping',
+            'Needs no attention (no failing crawl or scrape, blocked URLs, held removals or identity conflicts) and the scraper scraped its product pages']
+    ];
+    const rows = steps.map(([label, passed, of, ofName, stage, title]) => {
+        const stopped = of - passed;
+        const share = of ? passed / of * 100 : 0;
+        const stop = stopped
+            ? `<a href="#sources&stage=${stage}">${escapeHtml(pluralize(stopped, 'stops', 'stop'))} here</a>`
+            : 'none stops here';
+        return `<li class="step" title="${escapeHtmlAttr(title)}">
+            <div class="step-head"><span class="count-label">${escapeHtml(label)}</span><span class="count-value">${formatCount(passed)}</span><span class="count-share">${shareText(passed, of)}</span></div>
+            <span class="step-track" aria-hidden="true"><span class="step-bar" style="width:${share.toFixed(1)}%"></span></span>
+            <div class="step-detail">of ${formatCount(of)} ${escapeHtml(ofName)} · ${stop}</div></li>`;
+    }).join('');
+    return `<div><div class="failing-urls-title">Crawl-enabled, step by step</div><ul class="count-list step-list">${rows}</ul></div>`;
+}
+
+// Every source once, at the stage it reached: the share scraping, the split as a bar and each stage
+// with its figure, linking to the list of exactly what it counts; then the steps the crawl-enabled
+// sources pass, which show where the URL patterns and the product schemas lose sources, and the
+// product URLs scraped.
 function sourcesCardHtml(o) {
     const stages = o.stages;
     const aside = headNote(pluralize(stages.total, 'source', 'sources'));
     if (!stages.total) return overviewCard('Sources', aside, '<p class="small muted">No source yet.</p>');
     const rows = sourceStageParts(stages).map(part => {
         const body = `<span class="swatch seg-${part.key}"></span><span class="count-label">${escapeHtml(part.name)}</span><span class="count-value">${formatCount(part.value)}</span><span class="count-share">${shareText(part.value, stages.total)}</span>`;
-        return `<li title="${escapeHtmlAttr(part.title)}">${part.value
+        return `<li title="${escapeHtmlAttr(part.title)}">${part.value && part.stage
             ? `<a class="count-row" href="#sources&stage=${part.stage}">${body}</a>`
-            : `<div class="count-row zero">${body}</div>`}</li>`;
+            : `<div class="count-row${part.value ? '' : ' zero'}">${body}</div>`}</li>`;
     }).join('');
+    const crawlEnabled = stages.scraping + crawlEnabledNotScraping(stages);
     const coverage = o.coverage;
-    return overviewCard('Sources', aside, `<div class="share" title="Crawl-enabled sources with at least one scraped product page, of all sources"><span class="share-value">${shareText(stages.scraped, stages.total)}</span><span class="share-label">of all sources scraped</span></div>
+    return overviewCard('Sources', aside, `<div class="share" title="${escapeHtmlAttr(sourceStageParts(stages)[0].title)}"><span class="share-value">${shareText(stages.scraping, stages.total)}</span><span class="share-label">of all sources scraping</span><span class="share-sub">${formatCount(stages.scraping)} of ${formatCount(stages.total)} · ${shareText(stages.scraping, crawlEnabled)} of the ${formatCount(crawlEnabled)} crawl-enabled</span></div>
         <div class="chart" data-chart="source-stages"></div>
         <ul class="count-list stage-list">${rows}</ul>
+        ${crawlEnabled ? scrapingStepsHtml(stages) : ''}
         <p class="small muted" title="Product URLs are those the spider found, so the catalogue of a shop it never crawled completely is larger than counted.">${shareText(coverage.product_urls_scraped, coverage.product_urls)} of all product URLs scraped · ${formatCount(coverage.product_urls_scraped)} of ${formatCount(coverage.product_urls)}</p>`);
 }
 
@@ -1296,6 +1333,10 @@ const lists = {
     reviews: {items: undefined, total: 0, failure: '', sequence: 0, loading: false, unfilteredTotal: null}
 };
 
+// The stages the Overview links to, which the source list shows as a chip.
+const SOURCE_STAGE_NAMES = {scraping: 'Scraping', not_scraping: 'Live schemas, not scraping', no_product_schema: 'No live product schema',
+    no_url_pattern: 'No URL pattern finds product pages', labelled: 'Labelled, not crawled', qualification_needs_human: 'Qualification needs a human',
+    awaiting_qualification: 'Awaiting qualification', other: 'Out of scope or disqualified'};
 const SOURCE_STATUS_CHIPS = [['', 'All'], ['needs_attention', 'Needs attention'], ['healthy', 'Healthy'], ['disabled', 'Disabled'], ['labelled', 'Labelled'],
     ['unqualified', 'Unqualified'], ['qualified', 'Qualified'], ['disqualified', 'Disqualified'], ['qualification_needs_human', 'Qualification needs a human'], ['parked', 'Parked'], ['stale', 'Stale'], ['rate_limited', 'Rate-limited'], ['scrape_paused', 'Scrapes paused'], ['truncated', 'Crawl truncated']];
 const REVIEW_STATUS_CHIPS = [['', 'All'], ['PENDING_REVIEW', 'Pending'], ['APPROVED', 'Approved'], ['REJECTED', 'Rejected'], ['SUPERSEDED', 'Superseded']];
@@ -1469,9 +1510,9 @@ function renderListFilters(kind) {
     const reset = `<a class="reset btn-link small" href="#${route.name}"${active ? '' : ' hidden'}>Reset</a>`;
     if (kind === 'sources') {
         // A stage is chosen on the Overview, so it shows only as a chip that clears it.
-        const stage = sourceStageParts({}).find(part => part.stage === listParameter('stage'));
+        const stage = SOURCE_STAGE_NAMES[listParameter('stage')];
         const stageChip = stage
-            ? `<button class="chip badge-kind" onclick="setListParams({stage: ''})" title="Show the sources of every stage" type="button">Stage: ${escapeHtml(stage.name)} ${closeIcon()}</button>`
+            ? `<button class="chip badge-kind" onclick="setListParams({stage: ''})" title="Show the sources of every stage" type="button">Stage: ${escapeHtml(stage)} ${closeIcon()}</button>`
             : '';
         return `${stageChip}${search}
           ${renderChips('Status', SOURCE_STATUS_CHIPS, listParameter('status'), 'status')}

@@ -129,12 +129,14 @@ pub struct HourlyCrawlRuns {
 
 /// All ListingSources by how far they got towards being scraped, each in its one
 /// [`SourceStage`](super::SourceStage), as the `stage` list counts it, so the stages sum to
-/// `total`: why a source the crawler knows is not scraped.
+/// `total`: how many sources the crawler scrapes, and at which step the others stop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct SourceStages {
     pub total: i64,
-    pub scraped: i64,
-    pub not_scraped: i64,
+    pub scraping: i64,
+    pub not_scraping: i64,
+    pub no_product_schema: i64,
+    pub no_url_pattern: i64,
     pub labelled: i64,
     pub qualification_needs_human: i64,
     pub awaiting_qualification: i64,
@@ -143,7 +145,7 @@ pub struct SourceStages {
 
 /// How much of the product URLs the crawler knows it has scraped. They are those the spider
 /// found, so a shop it never crawled completely contributes a lower bound of its catalogue. The
-/// share of the sources scraped is [`SourceStages::scraped`], and that of the crawl-enabled
+/// share of the sources scraping is [`SourceStages::scraping`], and that of the crawl-enabled
 /// sources' product pages is read from [`PageFreshness`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Coverage {
@@ -404,8 +406,10 @@ mod tests {
             },
             stages: SourceStages {
                 total: 120,
-                scraped: 30,
-                not_scraped: 10,
+                scraping: 22,
+                not_scraping: 4,
+                no_product_schema: 3,
+                no_url_pattern: 11,
                 labelled: 15,
                 qualification_needs_human: 2,
                 awaiting_qualification: 12,
@@ -499,7 +503,8 @@ mod tests {
                     "crawls_finished_24h": 30, "crawl_runs_by_hour": null
                 },
                 "stages": {
-                    "total": 120, "scraped": 30, "not_scraped": 10, "labelled": 15,
+                    "total": 120, "scraping": 22, "not_scraping": 4, "no_product_schema": 3,
+                    "no_url_pattern": 11, "labelled": 15,
                     "qualification_needs_human": 2, "awaiting_qualification": 12, "other": 51
                 },
                 "coverage": { "product_urls": 3500, "product_urls_scraped": 3100 },

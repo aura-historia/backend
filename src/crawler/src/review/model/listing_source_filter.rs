@@ -78,14 +78,24 @@ pub enum SourceStatus {
     WithSchema,
 }
 
-/// How far a ListingSource got towards being scraped. Every source is in exactly one stage, the
-/// first in this order that holds, so the stages of all sources sum to their number.
+/// How far a ListingSource got towards being scraped. Every source is in exactly one stage, so the
+/// stages of all sources sum to their number. A crawl-enabled source is scraping once it passed
+/// every step, and otherwise stopped at the first step it misses, in the order of the first four
+/// stages from the last; one that is not crawl-enabled is in the first of the other stages that
+/// holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceStage {
-    /// Crawl-enabled, with at least one product page scraped.
-    Scraped,
-    /// Crawl-enabled, with no product page scraped yet.
-    NotScraped,
+    /// Crawl-enabled, and every step holds: its URL pattern found product pages, it has live
+    /// product schemas, it needs no attention, and the scraper evaluated a product page of it.
+    Scraping,
+    /// Crawl-enabled with live product schemas, but it needs attention or no product page of it
+    /// was scraped yet.
+    NotScraping,
+    /// Crawl-enabled, and its URL pattern found product pages, without live product schemas.
+    NoProductSchema,
+    /// Crawl-enabled, and no live URL pattern found product pages: undecided, `NO_PATTERN`, or a
+    /// pattern that matched none yet.
+    NoUrlPattern,
     /// A human or an agent labelled it, so it is not crawled.
     Labelled,
     /// Its qualification waits for a human.
@@ -98,8 +108,10 @@ pub enum SourceStage {
 
 impl QueryValue for SourceStage {
     const VALUES: &'static [(&'static str, Self)] = &[
-        ("scraped", Self::Scraped),
-        ("not_scraped", Self::NotScraped),
+        ("scraping", Self::Scraping),
+        ("not_scraping", Self::NotScraping),
+        ("no_product_schema", Self::NoProductSchema),
+        ("no_url_pattern", Self::NoUrlPattern),
         ("labelled", Self::Labelled),
         ("qualification_needs_human", Self::QualificationNeedsHuman),
         ("awaiting_qualification", Self::AwaitingQualification),

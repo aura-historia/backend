@@ -1153,8 +1153,9 @@ async fn should_count_the_sources_and_pending_reviews_of_the_first_page() {
                 "crawls_finished_1h": 1, "crawls_finished_24h": 1, "crawl_runs_by_hour": null
             },
             "stages": {
-                "total": 4, "scraped": 0, "not_scraped": 3, "labelled": 0,
-                "qualification_needs_human": 0, "awaiting_qualification": 0, "other": 1
+                "total": 4, "scraping": 0, "not_scraping": 0, "no_product_schema": 0,
+                "no_url_pattern": 3, "labelled": 0, "qualification_needs_human": 0,
+                "awaiting_qualification": 0, "other": 1
             },
             "coverage": { "product_urls": 0, "product_urls_scraped": 0 },
             "crawls": {
@@ -1600,13 +1601,9 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
         "the pages of the crawl-enabled sources by their last scrape"
     );
     assert_eq!(
-        (
-            overview.stages.scraped,
-            serde_json::to_value(overview.coverage).unwrap()
-        ),
-        (2, json!({ "product_urls": 7, "product_urls_scraped": 5 })),
-        "fresh and idle have a scraped page, never only an unscraped one; the disabled source's \
-         page counts among all URLs"
+        serde_json::to_value(overview.coverage).unwrap(),
+        json!({ "product_urls": 7, "product_urls_scraped": 5 }),
+        "the disabled source's page counts among all URLs"
     );
     assert_eq!(
         (
@@ -2115,31 +2112,44 @@ async fn should_list_the_held_removals_of_a_listing_source() {
     assert_eq!(second.items[0].url, "https://shop.example.com/older");
 }
 
-/// Every source is in one stage of the Overview's sources, the furthest it reached, and each stage
-/// counts what its list shows.
+/// Every source is in one stage of the Overview's sources: scraping once every step holds, a
+/// crawl-enabled one otherwise at the first step it misses; and each stage counts what its list
+/// shows.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_count_each_source_in_one_stage_as_its_list_shows_it() {
     let pool = get_postgres_client().await;
     let repository = agent_repository(&pool, 1);
-    let scraped = source(&pool, "Scraped", "scraped.example.com", true).await;
-    let not_scraped = source(&pool, "Not scraped", "not-scraped.example.com", true).await;
-    let unsure_crawled = source(&pool, "Unsure, crawled", "unsure-crawled.example.com", true).await;
+    let scraping = source(&pool, "Scraping", "scraping.example.com", true).await;
+    let unscraped = source(&pool, "Unscraped", "unscraped.example.com", true).await;
+    let failing = source(&pool, "Failing", "failing.example.com", true).await;
+    let no_schema = source(&pool, "No schema", "no-schema.example.com", true).await;
+    let no_pages = source(&pool, "No pages", "no-pages.example.com", true).await;
+    let undecided = source(&pool, "Undecided", "undecided.example.com", true).await;
     let waiting = source(&pool, "Waiting", "waiting.example.com", false).await;
     let unsure = source(&pool, "Unsure", "unsure.example.com", false).await;
     let labelled = source(&pool, "Labelled", "labelled.example.com", false).await;
     let disqualified = source(&pool, "Disqualified", "disqualified.example.com", false).await;
     source(&pool, "Outside", "outside.example.com", false).await;
+    let matched = "in_crawl_scope = TRUE, url_pattern = '/item/', url_pattern_state = 'MATCHED', \
+                   url_pattern_matching = 'FULL_URL_SEARCH'";
     for (id, set) in [
-        (scraped, "in_crawl_scope = TRUE"),
-        (not_scraped, "in_crawl_scope = TRUE"),
-        (unsure_crawled, "in_crawl_scope = TRUE"),
-        (waiting, "in_crawl_scope = TRUE"),
-        (unsure, "in_crawl_scope = TRUE"),
-        (disqualified, "in_crawl_scope = TRUE"),
+        (scraping, matched.to_owned()),
+        (unscraped, matched.to_owned()),
+        (
+            failing,
+            format!("{matched}, scrape_failure_streak = 2, last_scrape_error_kind = 'TIMEOUT'"),
+        ),
+        (no_schema, matched.to_owned()),
+        (no_pages, matched.to_owned()),
+        (undecided, "in_crawl_scope = TRUE".to_owned()),
+        (waiting, "in_crawl_scope = TRUE".to_owned()),
+        (unsure, "in_crawl_scope = TRUE".to_owned()),
+        (disqualified, "in_crawl_scope = TRUE".to_owned()),
         (
             labelled,
             "in_crawl_scope = TRUE, source_label = 'NOT_AN_ESHOP', \
-             source_labelled_at = NOW(), source_labelled_by = 'HUMAN'",
+             source_labelled_at = NOW(), source_labelled_by = 'HUMAN'"
+                .to_owned(),
         ),
     ] {
         sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -2151,10 +2161,7 @@ async fn should_count_each_source_in_one_stage_as_its_list_shows_it() {
         .unwrap();
     }
     for (id, qualification) in [
-        (scraped, "QUALIFIED"),
-        (not_scraped, "QUALIFIED"),
         (labelled, "QUALIFIED"),
-        (unsure_crawled, "NEEDS_HUMAN"),
         (unsure, "NEEDS_HUMAN"),
         (disqualified, "DISQUALIFIED"),
     ] {
@@ -2171,18 +2178,36 @@ async fn should_count_each_source_in_one_stage_as_its_list_shows_it() {
         .unwrap();
     }
     for (id, path, scraped) in [
-        (scraped, "/scraped", true),
-        (scraped, "/new", false),
-        (not_scraped, "/never", false),
+        (scraping, "/scraping", Some("20 days")),
+        (unscraped, "/unscraped", None),
+        (failing, "/failing", Some("1 hour")),
+        (no_schema, "/no-schema", None),
     ] {
-        sqlx::query(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO listing_source_urls
              (listing_source_id, url, url_class, raw_source_record_key, last_scraped)
-             VALUES ($1, $2, 'product', $2, CASE WHEN $3 THEN NOW() END)",
+             VALUES ($1, $2, 'product', $2, {scraped})",
+            scraped = scraped.map_or("NULL".to_owned(), |age| format!("NOW() - INTERVAL '{age}'")),
+        )))
+        .bind(id.as_uuid())
+        .bind(format!("https://shop.example.com/item{path}"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for (id, schemas) in [
+        (scraping, json!([{ "title": "h1" }])),
+        (unscraped, json!([{ "title": "h1" }])),
+        (failing, json!([{ "title": "h1" }])),
+        (no_schema, json!([])),
+    ] {
+        sqlx::query(
+            "INSERT INTO listing_source_product_schemas
+             (listing_source_id, product_schema, created, updated)
+             VALUES ($1, $2, NOW(), NOW())",
         )
         .bind(id.as_uuid())
-        .bind(format!("https://shop.example.com{path}"))
-        .bind(scraped)
+        .bind(schemas)
         .execute(&pool)
         .await
         .unwrap();
@@ -2211,16 +2236,20 @@ async fn should_count_each_source_in_one_stage_as_its_list_shows_it() {
     assert_eq!(
         serde_json::to_value(stages).unwrap(),
         json!({
-            "total": 8, "scraped": 1, "not_scraped": 2, "labelled": 1,
-            "qualification_needs_human": 1, "awaiting_qualification": 1, "other": 2
+            "total": 11, "scraping": 1, "not_scraping": 2, "no_product_schema": 1,
+            "no_url_pattern": 2, "labelled": 1, "qualification_needs_human": 1,
+            "awaiting_qualification": 1, "other": 2
         }),
-        "a crawl-enabled source counts as crawled whatever its qualification; the disqualified \
-         and the outside source are the others"
+        "scraping was scraped long ago, which still counts; unscraped has no scraped page and \
+         failing needs attention; an empty schema list is \
+         none; a pattern that matched no page and an undecided one found no product pages"
     );
     for (stage, counted) in [
         (None, stages.total),
-        (Some(SourceStage::Scraped), stages.scraped),
-        (Some(SourceStage::NotScraped), stages.not_scraped),
+        (Some(SourceStage::Scraping), stages.scraping),
+        (Some(SourceStage::NotScraping), stages.not_scraping),
+        (Some(SourceStage::NoProductSchema), stages.no_product_schema),
+        (Some(SourceStage::NoUrlPattern), stages.no_url_pattern),
         (Some(SourceStage::Labelled), stages.labelled),
         (
             Some(SourceStage::QualificationNeedsHuman),

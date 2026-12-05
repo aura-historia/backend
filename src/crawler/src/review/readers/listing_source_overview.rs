@@ -124,6 +124,7 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
         s.created AS source_created,
         s.updated,
         s.crawl_root_url,
+        s.url_pattern_state,
         s.last_crawled AS last_successful_crawl,
         s.last_complete_crawl_at AS last_complete_crawl,
         EXISTS (
@@ -464,8 +465,10 @@ fn status_name(status: SourceStatus) -> &'static str {
 /// The query value of `stage`, as [`RANKED_SELECT`] names a row's stage.
 fn stage_name(stage: SourceStage) -> &'static str {
     match stage {
-        SourceStage::Scraped => "scraped",
-        SourceStage::NotScraped => "not_scraped",
+        SourceStage::Scraping => "scraping",
+        SourceStage::NotScraping => "not_scraping",
+        SourceStage::NoProductSchema => "no_product_schema",
+        SourceStage::NoUrlPattern => "no_url_pattern",
         SourceStage::Labelled => "labelled",
         SourceStage::QualificationNeedsHuman => "qualification_needs_human",
         SourceStage::AwaitingQualification => "awaiting_qualification",
@@ -478,25 +481,37 @@ fn stage_name(stage: SourceStage) -> &'static str {
 /// removals, URLs in an identity conflict or a candidate domain move; and whether it is stale
 /// ([`SourceStatus::Stale`], after [`STALE_AFTER_DAYS`](crate::review::model::STALE_AFTER_DAYS)).
 /// A source whose crawl waits for an operator is idle by design and needs attention for it, so
-/// it is not stale. Each row carries its [`SourceStage`] too, as its query value: the first stage
-/// in the enum's order that holds.
-pub(super) const RANKED_SELECT: &str = "SELECT overview.*,
-                    crawl_enabled AND (crawl_failed OR needs_operator OR blocked_urls > 0
-                                       OR scrape_failure_streak > 0
-                                       OR held_removal_urls > 0
-                                       OR identity_conflict_urls > 0
-                                       OR domain_move_to_host IS NOT NULL) AS needs_attention,
-                    crawl_enabled AND NOT needs_operator
-                        AND COALESCE(idle_since, source_created) < NOW() - INTERVAL '3 days'
-                        AS stale,
-                    CASE WHEN crawl_enabled AND product_urls > never_scraped THEN 'scraped'
-                         WHEN crawl_enabled THEN 'not_scraped'
+/// it is not stale. Each row carries its [`SourceStage`] too, as its query value: a crawl-enabled
+/// source is `scraping` when its URL pattern found product pages, it has live product schemas,
+/// needs no attention and the scraper evaluated a product page of it, and otherwise
+/// stopped at the first of these steps it misses.
+pub(super) const RANKED_SELECT: &str = "SELECT judged.*,
+                    CASE WHEN crawl_enabled
+                              AND NOT (url_pattern_state = 'MATCHED' AND product_urls > 0)
+                             THEN 'no_url_pattern'
+                         WHEN crawl_enabled AND NOT has_product_schemas
+                             THEN 'no_product_schema'
+                         WHEN crawl_enabled
+                              AND (needs_attention OR last_successful_scrape IS NULL)
+                             THEN 'not_scraping'
+                         WHEN crawl_enabled THEN 'scraping'
                          WHEN source_label IS NOT NULL THEN 'labelled'
                          WHEN qualification = 'NEEDS_HUMAN' THEN 'qualification_needs_human'
                          WHEN in_crawl_scope AND qualification IS NULL
                              THEN 'awaiting_qualification'
                          ELSE 'other' END AS stage
-             FROM overview";
+             FROM (
+                 SELECT overview.*,
+                        crawl_enabled AND (crawl_failed OR needs_operator OR blocked_urls > 0
+                                           OR scrape_failure_streak > 0
+                                           OR held_removal_urls > 0
+                                           OR identity_conflict_urls > 0
+                                           OR domain_move_to_host IS NOT NULL) AS needs_attention,
+                        crawl_enabled AND NOT needs_operator
+                            AND COALESCE(idle_since, source_created) < NOW() - INTERVAL '3 days'
+                            AS stale
+                 FROM overview
+             ) judged";
 
 /// The ListingSources of `OVERVIEW_CTES` filtered, ranked by `sort` in `direction`, and one window
 /// of them. Binds `$1` to `$3` of [`OVERVIEW_CTES`], `$4` and `$5`, the ListingSources the spider
