@@ -16,7 +16,7 @@ use crate::CrawlerReviewId;
 use crate::network::policy::{DomainFailureKind, is_page_error_status};
 use crate::scraper::css_selector::removed_page_schema::RemovedPageSchema;
 use crate::scraper::css_selector::removed_page_schema_repository::share_stored_removed_page_schemas;
-use crate::scraper::duplicate_retirement::DuplicateRetirement;
+use crate::scraper::duplicate_retirement::{DuplicateRetirement, MAX_DECLARED_COPIES_PER_CARRIER};
 use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
 use crate::scraper::scraper_service::DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE;
 use crate::spider::classification::url_metadata::{
@@ -392,7 +392,9 @@ impl DeclaringPage<'_> {
 
 /// The earliest stored [`DeclaredCarrier`] of `page` among the product URLs of
 /// `listing_source_id` stored under one of `declared` (each in every
-/// [page spelling](CrawledUrl::page_spellings)), never the page itself in any spelling.
+/// [page spelling](CrawledUrl::page_spellings)), never the page itself in any spelling. A carrier
+/// with fewer than [`MAX_DECLARED_COPIES_PER_CARRIER`] declared copies comes first, so one that
+/// has the most it takes is answered only when every carrier the head names has.
 pub async fn declared_carrier<'e, E>(
     executor: E,
     listing_source_id: &ListingSourceId,
@@ -411,13 +413,16 @@ where
     let declared: Vec<String> = declared.iter().flat_map(spellings).collect();
     let page_spellings: Vec<String> = spellings(page.url()).collect();
     let row: Option<(String, String, i64)> = sqlx::query_as(
-        "SELECT carrier.url, carrier.last_source_listing_id,
+        "SELECT url, last_source_listing_id, declared_copies
+         FROM (
+         SELECT carrier.url, carrier.last_source_listing_id, carrier.created,
                 (SELECT count(*)
                  FROM listing_source_urls copy
                  WHERE copy.listing_source_id = $1
                    AND copy.duplicate_of_url = carrier.url
                    AND copy.duplicate_evidence IN ('CANONICAL_LINK_OTHER_IDENTITY',
                                                    'LANGUAGE_ALTERNATE_OTHER_IDENTITY'))
+                    AS declared_copies
          FROM listing_source_urls carrier
          WHERE carrier.listing_source_id = $1
            AND carrier.url = ANY($2)
@@ -441,7 +446,8 @@ where
                               AND keeper.last_captured_title IS NOT NULL))
                    ORDER BY keeper.created, keeper.url
                    LIMIT 1)))
-         ORDER BY carrier.created, carrier.url
+         ) AS carriers
+         ORDER BY declared_copies >= $7, created, url
          LIMIT 1",
     )
     .bind(uuid::Uuid::from(*listing_source_id))
@@ -450,6 +456,7 @@ where
     .bind(page.captured_identity())
     .bind(page.url().as_str())
     .bind(MASS_REMOVAL_HELD_ERROR_KIND)
+    .bind(MAX_DECLARED_COPIES_PER_CARRIER as i64)
     .fetch_optional(executor)
     .await?;
     row.map(|(url, source_listing_id, declared_copies)| {
@@ -464,12 +471,13 @@ where
 }
 
 /// Puts back into scraping every product URL retired as a [declared copy](DeclaredCarrier) whose
-/// carrier no longer carries a listing: its row is gone, retired or no product URL, or its last
-/// capture is a removal. A carrier whose removal is only being captured (its capture forgotten)
-/// or held, or that is in an identity conflict, still carries. The copy is set `ACTIVE` without
-/// its retirement record and due at once, with its page hash and scraper-context fingerprint
-/// cleared, so its next scrape judges it again: retired as the copy of another carrier, or
-/// captured (`docs/crawler/scheduling-and-retries.md#declared-copies`).
+/// carrier no longer carries a listing: its row is gone, retired or no product URL, its last
+/// capture is a removal, or it never captured (a batch claimant whose capture failed). A carrier
+/// whose removal is only being captured (a captured URL whose capture was forgotten) or held, or
+/// that is in an identity conflict, still carries. The copy is set `ACTIVE` without its
+/// retirement record, failure state and page hash and scraper-context fingerprint, due at once,
+/// so its next scrape judges it again: retired as the copy of another carrier, or captured
+/// (`docs/crawler/scheduling-and-retries.md#declared-copies`).
 pub async fn rearm_declared_copies_of_gone_carriers<'e, E>(
     executor: E,
 ) -> Result<Vec<RearmedDeclaredCopies>, sqlx::Error>
@@ -486,6 +494,17 @@ where
                  last_scraped = NULL,
                  last_scraped_hash = NULL,
                  last_scraped_schema_fingerprint = NULL,
+                 failure_count = 0,
+                 page_error_streak = 0,
+                 page_directive_refusal_streak = 0,
+                 page_directive_refused_since = NULL,
+                 identity_conflict_streak = 0,
+                 identity_conflict_since = NULL,
+                 identity_conflict_last = NULL,
+                 identity_conflict_carried_identity = NULL,
+                 last_error_kind = NULL,
+                 last_error_message = NULL,
+                 last_status_code = NULL,
                  next_retry_at = NULL,
                  updated = NOW()
              WHERE copy.crawler_disposition = 'DUPLICATE'
@@ -500,7 +519,8 @@ where
                      AND carrier.url_class = 'product'
                      AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
                      AND (carrier.last_captured_title IS NOT NULL
-                          OR carrier.last_captured_raw_input_sha256 IS NULL))
+                          OR (carrier.last_captured_raw_input_sha256 IS NULL
+                              AND carrier.last_source_listing_id IS NOT NULL)))
              RETURNING copy.listing_source_id)
          SELECT listing_source_id, count(*) FROM rearmed GROUP BY listing_source_id",
     )
@@ -521,6 +541,33 @@ where
             })
         })
         .collect()
+}
+
+/// Repoints the retirement records of the ListingSource's duplicates from each of `from` to the
+/// URL at the same place in `to`, after the URLs were renamed: a retirement keeps naming its
+/// carrier by its stored URL, which the [declared-copy sweep](rearm_declared_copies_of_gone_carriers)
+/// reads (`docs/crawler/scheduling-and-retries.md#declared-copies`).
+pub async fn repoint_duplicates<'e, E>(
+    executor: E,
+    listing_source_id: &ListingSourceId,
+    from: &[String],
+    to: &[String],
+) -> Result<(), sqlx::Error>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    sqlx::query(
+        "UPDATE listing_source_urls AS duplicate SET duplicate_of_url = renamed.to_url
+         FROM UNNEST($2::text[], $3::text[]) AS renamed(from_url, to_url)
+         WHERE duplicate.listing_source_id = $1
+           AND duplicate.duplicate_of_url = renamed.from_url",
+    )
+    .bind(uuid::Uuid::from(*listing_source_id))
+    .bind(from)
+    .bind(to)
+    .execute(executor)
+    .await?;
+    Ok(())
 }
 
 /// Durable completion state for one ordinary crawler scrape.
@@ -2023,6 +2070,13 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
         if moved.rows_affected() != 1 {
             return Ok(CrawlerUrlWriteOutcome::NoopStale);
         }
+        repoint_duplicates(
+            &mut *transaction,
+            &listing_source_id,
+            &[original_url.to_string()],
+            &[effective_url.to_string()],
+        )
+        .await?;
         transaction.commit().await?;
         Ok(CrawlerUrlWriteOutcome::Applied)
     }

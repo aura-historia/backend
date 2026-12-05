@@ -2531,6 +2531,12 @@ async fn settle_new_removals(
         outcome.record_skipped(SkipReason::DeclaredCarrierGone.as_str(), 1);
         outcome.scraped_pages.record(ScrapedPageOutcome::Skipped);
     }
+    // A URL that never captured a listing withdraws none, such as a declared copy put back after
+    // its carrier went and found gone too, so the guard neither counts nor holds its removal.
+    let (removals, listingless): (Vec<_>, Vec<_>) = removals
+        .into_iter()
+        .partition(|removal| removal.candidate.last_source_listing_id.is_some());
+    capture_removals(listingless, ctx, outcome).await;
     if let Some(mass_removal) = MassRemoval::of(removals.len(), scraped_urls) {
         let confirmed_until = match ctx
             .scraper_candidates
@@ -2564,6 +2570,15 @@ async fn settle_new_removals(
             "Capturing a mass removal an operator confirmed for the ListingSource"
         );
     }
+    capture_removals(removals, ctx, outcome).await;
+}
+
+/// Captures each of `removals`, recording one outcome per URL.
+async fn capture_removals(
+    removals: Vec<NewRemoval>,
+    ctx: &ScrapeBatchContext,
+    outcome: &mut ScrapeBatchOutcome,
+) {
     for removal in removals {
         let (candidate, telemetry) = (removal.candidate.clone(), removal.telemetry.clone());
         let capture = capture_new_removal(ctx, removal).await;
@@ -3203,8 +3218,6 @@ impl CrawlerCronJob {
         );
     }
 
-    /// How many URLs are due when the pass starts; a failed count is warned about and left out of
-    /// the pass's metrics.
     /// Puts back into scraping the declared copies whose carrier stopped carrying a listing since
     /// the last pass, so the pass judges them again
     /// (`docs/crawler/scheduling-and-retries.md#declared-copies`). A failure leaves them retired
@@ -3226,12 +3239,15 @@ impl CrawlerCronJob {
                 }
             }
             Err(error) => warn!(
+                event = "crawler.scraper.declared_copies_rearm_failed",
                 error = %error,
                 "Failed to put back the declared copies of product URLs that no longer carry a listing"
             ),
         }
     }
 
+    /// How many URLs are due when the pass starts; a failed count is warned about and left out of
+    /// the pass's metrics.
     async fn count_due_scraper_urls(&self) -> Option<u64> {
         match self.scraper_candidates.count_due_urls().await {
             Ok(due_urls) => Some(due_urls),
@@ -7064,6 +7080,16 @@ mod tests {
 
         const HOST: &str = "removals.example";
 
+        /// `count` product URLs of one ListingSource, each with a captured listing, which a
+        /// removal withdraws.
+        fn captured_batch(count: usize) -> (Vec<ScraperCandidate>, ListingSourceId) {
+            let (mut candidates, listing_source_id) = source_batch(HOST, count);
+            for (index, candidate) in candidates.iter_mut().enumerate() {
+                candidate.last_source_listing_id = Some(format!("listing-{index}"));
+            }
+            (candidates, listing_source_id)
+        }
+
         fn removal_sha256(url: &url::Url) -> Vec<u8> {
             crawler_verified_removal_input(url)
                 .and_then(|input| input.hash())
@@ -7179,7 +7205,7 @@ mod tests {
         /// waits for the next pass, which captures it once the carrier is gone (#3261).
         #[tokio::test]
         async fn should_set_aside_a_declared_copy_whose_carrier_stopped_carrying() {
-            let (candidates, listing_source_id) = source_batch(HOST, 5);
+            let (candidates, listing_source_id) = captured_batch(5);
             let [carrier, copy, removed, copy_of_live, copy_of_retired] = &candidates[..] else {
                 panic!("five candidates");
             };
@@ -7248,11 +7274,33 @@ mod tests {
             );
         }
 
+        /// A URL that never captured a listing withdraws none, such as the declared copies of a
+        /// product the shop deleted in every language, put back once their carrier went: the
+        /// guard neither counts nor holds their removals.
+        #[tokio::test]
+        async fn should_capture_the_removals_of_urls_that_never_captured_a_listing() {
+            let (candidates, listing_source_id) = source_batch(HOST, 12);
+            let mut scraper_candidates = forgetting(12);
+            scraper_candidates
+                .expect_mass_removal_confirmed_until()
+                .never();
+            let (ctx, mut command_rx) = batch_context(
+                scraper_candidates,
+                shop_removing_the_first(12),
+                listing_source_id,
+            );
+
+            let outcome = scrape_batch_candidates(candidates, ctx).await;
+
+            assert_eq!(queued_removals(&mut command_rx), 12);
+            assert_eq!(outcome.skip_reasons.get("mass_removal_held"), None);
+        }
+
         /// A fault that makes every page of a shop look removed must not withdraw its catalogue:
         /// the batch keeps every listing and records each URL as scraped without a capture.
         #[tokio::test]
         async fn should_hold_every_new_removal_when_a_batch_would_remove_most_of_its_urls() {
-            let (candidates, listing_source_id) = source_batch(HOST, 12);
+            let (candidates, listing_source_id) = captured_batch(12);
             let mut scraper_candidates = MockScraperCandidateService::new();
             scraper_candidates
                 .expect_forget_capture_before_removal()
@@ -7287,7 +7335,7 @@ mod tests {
 
         #[tokio::test]
         async fn should_capture_the_removals_of_a_batch_that_keeps_half_of_its_urls() {
-            let (candidates, listing_source_id) = source_batch(HOST, 20);
+            let (candidates, listing_source_id) = captured_batch(20);
             let mut scraper_candidates = forgetting(10);
             scraper_candidates
                 .expect_mass_removal_confirmed_until()
@@ -7314,7 +7362,7 @@ mod tests {
 
         #[tokio::test]
         async fn should_capture_a_mass_removal_an_operator_confirmed_for_the_listing_source() {
-            let (candidates, listing_source_id) = source_batch(HOST, 12);
+            let (candidates, listing_source_id) = captured_batch(12);
             let confirmation_end = time::OffsetDateTime::now_utc() + time::Duration::hours(1);
             let (ctx, mut command_rx) = batch_context(
                 confirmed_until(forgetting(12), Some(confirmation_end)),
@@ -7331,7 +7379,7 @@ mod tests {
         /// The guard fails closed: a confirmation it cannot read is no confirmation.
         #[tokio::test]
         async fn should_hold_a_mass_removal_when_the_confirmation_cannot_be_read() {
-            let (candidates, listing_source_id) = source_batch(HOST, 12);
+            let (candidates, listing_source_id) = captured_batch(12);
             let mut scraper_candidates = MockScraperCandidateService::new();
             scraper_candidates
                 .expect_forget_capture_before_removal()
@@ -7361,7 +7409,7 @@ mod tests {
         #[tokio::test]
         async fn should_keep_the_redirect_streak_of_a_held_shared_redirect_removal() {
             let error_page = url::Url::parse(&format!("https://{HOST}/error.aspx")).unwrap();
-            let (mut candidates, listing_source_id) = source_batch(HOST, 12);
+            let (mut candidates, listing_source_id) = captured_batch(12);
             for candidate in &mut candidates {
                 candidate.unsettled_redirect = Some(UnsettledRedirect {
                     destination: error_page.clone(),
@@ -7425,7 +7473,7 @@ mod tests {
         #[tokio::test]
         async fn should_log_one_url_outcome_per_removal_whether_it_was_held_or_captured() {
             let (events, _guard) = crate::test_support::logged_events::LoggedEvents::capture();
-            let (candidates, listing_source_id) = source_batch(HOST, 20);
+            let (candidates, listing_source_id) = captured_batch(20);
             let (ctx, _command_rx) = batch_context(
                 forgetting(10),
                 shop_removing_the_first(10),
@@ -7440,7 +7488,7 @@ mod tests {
             assert_eq!(captured.len(), 20, "{captured:?}");
             events.take();
 
-            let (candidates, listing_source_id) = source_batch(HOST, 12);
+            let (candidates, listing_source_id) = captured_batch(12);
             let mut held = MockScraperCandidateService::new();
             held.expect_mark_scraped_without_capture()
                 .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
@@ -7460,7 +7508,7 @@ mod tests {
         #[tokio::test]
         async fn should_log_one_outcome_when_a_removal_cannot_be_prepared_for_capture() {
             let (events, _guard) = crate::test_support::logged_events::LoggedEvents::capture();
-            let (candidates, listing_source_id) = source_batch(HOST, 20);
+            let (candidates, listing_source_id) = captured_batch(20);
             let mut failing = MockScraperCandidateService::new();
             failing
                 .expect_forget_capture_before_removal()
@@ -7490,7 +7538,7 @@ mod tests {
         #[tokio::test]
         async fn should_log_one_outcome_when_another_writer_changed_a_removed_url() {
             let (events, _guard) = crate::test_support::logged_events::LoggedEvents::capture();
-            let (candidates, listing_source_id) = source_batch(HOST, 20);
+            let (candidates, listing_source_id) = captured_batch(20);
             let mut stale = MockScraperCandidateService::new();
             stale
                 .expect_forget_capture_before_removal()
@@ -7525,7 +7573,7 @@ mod tests {
         /// pages, so they do not dilute a batch whose remaining pages would all be removed.
         #[tokio::test]
         async fn should_not_count_rechecked_removals_among_the_urls_a_batch_scraped() {
-            let (mut candidates, listing_source_id) = source_batch(HOST, 30);
+            let (mut candidates, listing_source_id) = captured_batch(30);
             for candidate in candidates.iter_mut().skip(10) {
                 candidate.last_captured_raw_input_sha256 = Some(removal_sha256(&candidate.url));
             }

@@ -6,6 +6,13 @@
 use crate::scraper::same_product::{PageDeclaration, SameProductEvidence};
 use url::Url;
 
+/// The most declared copies one carrier takes. A shop names a product's language versions, so a
+/// carrier has as many copies as the shop has other languages; a head that names one product on
+/// every page, such as a theme's broken canonical link, would retire every product it shows.
+/// Past the limit a page is captured as before the declared-copy rule, a duplicate listing at
+/// worst (`docs/crawler/scheduling-and-retries.md#declared-copies`).
+pub const MAX_DECLARED_COPIES_PER_CARRIER: u64 = 16;
+
 /// The evidence that a retired URL duplicates another product URL of its ListingSource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DuplicateEvidence {

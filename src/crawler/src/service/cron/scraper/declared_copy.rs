@@ -12,7 +12,9 @@ use super::{
     retire_as_duplicate, skipped_outcome,
 };
 use crate::scraper::candidate_service::{DeclaredCarrier, DeclaringPage, ScraperCandidate};
-use crate::scraper::duplicate_retirement::{DuplicateEvidence, DuplicateRetirement};
+use crate::scraper::duplicate_retirement::{
+    DuplicateEvidence, DuplicateRetirement, MAX_DECLARED_COPIES_PER_CARRIER,
+};
 use crate::scraper::same_product::{PageDeclaration, PageDeclarations};
 use crate::scraper::scraper_service::domain::errors::ListingRemoval;
 use crate::service::cron::scraper::url_outcome::SkipReason;
@@ -21,13 +23,6 @@ use tracing::{debug, warn};
 
 /// The event of a scrape whose page is a declared copy of another URL's captured listing.
 const DECLARED_COPY_EVENT: &str = "crawler.product_url_declares_captured_product";
-
-/// The most declared copies one carrier takes. A shop names a product's language versions, so a
-/// carrier has as many copies as the shop has other languages; a head that names one product on
-/// every page, such as a theme's broken canonical link, would retire every product it shows.
-/// Past the limit a page is captured as before the rule, a duplicate listing at worst, and the
-/// saturation is warned about.
-pub(super) const MAX_DECLARED_COPIES_PER_CARRIER: u64 = 16;
 
 /// Retires the first scrape of `candidate` as the duplicate of the captured product URL its head
 /// declares; `None` when it declares none, so the scrape goes on to capture.
@@ -511,6 +506,93 @@ mod tests {
                     evidence: DuplicateEvidence::DeclaredCopy(PageDeclaration::LanguageAlternate),
                 })
             );
+        }
+
+        /// A language version whose listing was withdrawn as a declared copy, put back after
+        /// its carrier went: its last capture is its verified removal.
+        fn withdrawn(page: &str, identity: &str) -> ScraperCandidate {
+            let mut candidate = scraper_candidate("ListingSource", url(page));
+            let removal = crawler_verified_removal_input(&candidate.url)
+                .and_then(|input| input.hash())
+                .unwrap_or_else(|error| panic!("test removal hash: {error}"));
+            candidate.last_source_listing_id = Some(identity.to_owned());
+            candidate.last_extracted_source_listing_id = Some(identity.to_owned());
+            candidate.last_captured_raw_input_sha256 = Some(removal.as_bytes().to_vec());
+            candidate
+        }
+
+        /// The shop deleted the German version, so the pass put back its English and French
+        /// copies, whose listings were withdrawn: one batch scrapes them side by side, and only
+        /// the first starts its listing again; the second is retired as its declared copy,
+        /// fenced on its removal, instead of restoring a duplicate listing.
+        #[tokio::test]
+        async fn should_capture_only_the_first_of_the_translations_returning_after_their_withdrawal()
+         {
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            declaring(&mut scraper_candidates, None);
+            let french = withdrawn(FRENCH, "33816");
+            let french_removal = french.last_captured_raw_input_sha256.clone();
+            let expected = DuplicateRetirement {
+                duplicate_of: url(ENGLISH),
+                evidence: DuplicateEvidence::DeclaredCopy(PageDeclaration::LanguageAlternate),
+            };
+            scraper_candidates
+                .expect_retire_as_duplicate()
+                .once()
+                .withf(move |_, retired, retirement, expected_capture| {
+                    retired.as_str() == FRENCH
+                        && *retirement == expected
+                        && *expected_capture == french_removal.as_deref()
+                })
+                .returning(|_, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            scraper_candidates
+                .expect_forget_capture_before_removal()
+                .never();
+            let ctx = scrape_candidate_context(scraper_candidates, scraping_catalogue());
+
+            let english = scrape_candidate(withdrawn(ENGLISH, "33818"), &ctx).await;
+            let french = scrape_candidate(french, &ctx).await;
+
+            assert_eq!(captured_identity(&english), "33818");
+            assert!(french.capture.is_none(), "no duplicate listing returns");
+            assert!(french.skipped && !french.errored);
+        }
+
+        /// A captured page that shows a product keeps capturing beside a translation the batch
+        /// captured first: retiring it would strand its live listing, which only the stored
+        /// order of the two decides.
+        #[tokio::test]
+        async fn should_keep_capturing_a_live_translation_beside_one_the_batch_captured_first() {
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            declaring(&mut scraper_candidates, None);
+            scraper_candidates.expect_retire_as_duplicate().never();
+            let ctx = scrape_candidate_context(scraper_candidates, scraping_catalogue());
+
+            let returning = scrape_candidate(withdrawn(FRENCH, "33816"), &ctx).await;
+            let live = scrape_candidate(captured_english(), &ctx).await;
+
+            assert_eq!(captured_identity(&returning), "33816");
+            assert_eq!(captured_identity(&live), "33818");
+        }
+
+        /// Past the limit a captured page keeps its listing too, so a broken head that names
+        /// one product everywhere withdraws no more than the limit's worth of listings.
+        #[tokio::test]
+        async fn should_keep_capturing_a_translation_whose_declared_carrier_is_saturated() {
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            declaring_with_copies(
+                &mut scraper_candidates,
+                Some(GERMAN),
+                MAX_DECLARED_COPIES_PER_CARRIER,
+            );
+            scraper_candidates
+                .expect_forget_capture_before_removal()
+                .never();
+            let ctx = scrape_candidate_context(scraper_candidates, scraping_catalogue());
+
+            let outcome = scrape_candidate(captured_english(), &ctx).await;
+
+            assert_eq!(captured_identity(&outcome), "33818");
         }
 
         #[tokio::test]

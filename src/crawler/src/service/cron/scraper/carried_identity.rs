@@ -10,7 +10,7 @@ use super::declared_copy::{
 use super::identity_claims::{ClaimRefusal, IdentityClaim};
 use super::{
     ScrapeBatchContext, ScrapeCandidateOutcome, errored_outcome, persist_identity_conflict,
-    retire_duplicate_of_known_identity,
+    retire_duplicate_of_known_identity, verified_removal_input,
 };
 use crate::scraper::candidate_service::ScraperCandidate;
 use crate::scraper::same_product::{
@@ -181,17 +181,49 @@ async fn settle_captured_url(
 
 /// Captures the scrape of a URL captured under `captured`, unless its page is the
 /// [declared copy](super::declared_copy) of a URL stored before it: then the URL's listing is
-/// withdrawn and the URL retired.
+/// withdrawn and the URL retired. A page that returns after its listing was withdrawn starts
+/// that listing again, as a first scrape starts one, so it claims `captured` in the batch the
+/// same way: of the language versions of one product put back together, only the first one the
+/// batch scrapes captures, and the others are retired as its declared copies.
 async fn capture_unless_declared_copy(
     candidate: &ScraperCandidate,
     ctx: &ScrapeBatchContext,
     captured: &str,
     scraped: &ScrapedProduct,
 ) -> CarriedIdentity {
-    match withdraw_declared_copy(candidate, ctx, captured, &scraped.page_declarations).await {
-        Some(outcome) => CarriedIdentity::Settled(Box::new(outcome)),
-        None => CarriedIdentity::Capture(None),
+    if let Some(outcome) =
+        withdraw_declared_copy(candidate, ctx, captured, &scraped.page_declarations).await
+    {
+        return CarriedIdentity::Settled(Box::new(outcome));
     }
+    if !returns_after_removal(candidate) {
+        return CarriedIdentity::Capture(None);
+    }
+    match ctx.claimed_identities.claim(
+        captured,
+        &candidate.url,
+        scraped.title.as_deref(),
+        &scraped.page_declarations,
+    ) {
+        Ok(claim) => CarriedIdentity::Capture(Some(claim)),
+        Err(ClaimRefusal::DeclaredCopy {
+            claimant_url,
+            declaration,
+        }) => CarriedIdentity::Settled(Box::new(
+            retire_declared_copy(candidate, ctx, &claimant_url, None, declaration).await,
+        )),
+        // Another URL that carries the same identity captures it too, as it did before.
+        Err(ClaimRefusal::Claimed(_)) => CarriedIdentity::Capture(None),
+    }
+}
+
+/// Whether the URL's last capture was its verified removal: its listing is withdrawn, so a
+/// capture now starts it again.
+fn returns_after_removal(candidate: &ScraperCandidate) -> bool {
+    candidate.last_captured_raw_input_sha256.is_some()
+        && verified_removal_input(candidate).is_some_and(|(_, removal_sha256)| {
+            candidate.last_captured_raw_input_sha256.as_deref() == Some(removal_sha256.as_slice())
+        })
 }
 
 /// Parks a captured URL whose page shows an identity a first scrape claimed earlier in the batch

@@ -1,7 +1,8 @@
 //! The identities a scraper batch's first scrapes claimed before their captures are durable
 //! (`docs/crawler/networking.md#duplicate-source-listing-ids`).
 
-use super::declared_copy::{MAX_DECLARED_COPIES_PER_CARRIER, warn_declared_carrier_saturated};
+use super::declared_copy::warn_declared_carrier_saturated;
+use crate::scraper::duplicate_retirement::MAX_DECLARED_COPIES_PER_CARRIER;
 use crate::scraper::same_product::{PageDeclaration, PageDeclarations};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
