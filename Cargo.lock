@@ -6956,7 +6956,7 @@ dependencies = [
  "quinn-udp",
  "rustc-hash",
  "rustls 0.23.46",
- "socket2 0.6.5",
+ "socket2 0.5.10",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -6995,7 +6995,7 @@ dependencies = [
  "cfg_aliases",
  "libc",
  "once_cell",
- "socket2 0.6.5",
+ "socket2 0.5.10",
  "tracing",
  "windows-sys 0.61.2",
 ]
@@ -8414,9 +8414,9 @@ dependencies = [
 
 [[package]]
 name = "spider"
-version = "2.54.2"
+version = "2.54.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "707a407a2cd808e14ff89c4e98334121c74dad55e77e5a51f308320ec8882fba"
+checksum = "53a2b2b5895e560f904834c9b4bea804519047452347d0afc9b076f68668610e"
 dependencies = [
  "ahash",
  "aho-corasick",
@@ -8456,9 +8456,9 @@ dependencies = [
 
 [[package]]
 name = "spider_agent_types"
-version = "2.54.2"
+version = "2.54.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "095688158561d41797d96de8548347a747123acf50853938939eaeac8848f853"
+checksum = "6f235325bdbb10aa7d3e4c9446aefb9b6d08a0a437b07b49c442495459ed072c"
 dependencies = [
  "aho-corasick",
  "llm_models_spider",
