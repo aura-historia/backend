@@ -2,14 +2,19 @@
 subject: Suchen Sie noch etwas?
 previewText: Speichern Sie eine Suche als Suchalarm, und neue Treffer kommen einmal täglich per E-Mail.
 ---
-<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
-<Paragraph fontSize="12"><Text textColor="#7A5C30">SUCHALARM</Text></Paragraph>
-<H1>Noch auf der Suche? <Em>Wir halten Ausschau.</Em></H1>
-<Paragraph>Jeden Tag kommen neue Angebote von Händlern, Auktionshäusern und Shops hinzu, und gute Stücke sind oft schnell vergeben. Speichern Sie eine Suche als Suchalarm, und wir prüfen jedes neue Angebot für Sie.</Paragraph>
+<Style backgroundColor="#EDE5D7" backgroundXPadding="0" backgroundYPadding="32" bodyColor="#F4EEE3" bodyXPadding="36" bodyYPadding="36" borderColor="#E5DED4" borderWidth="1" borderRadius="14" bodyFontFamily="Geist" bodyFontCategory="sans-serif" textBaseColor="#4F4441" textBaseFontSize="16" textBaseLineHeight="160" textBaseLetterSpacing="0" textLinkColor="#170D0E" heading1Color="#170D0E" heading1FontSize="36" heading1LineHeight="112" heading1LetterSpacing="-0.5" buttonBodyColor="#170D0E" buttonBodyXPadding="24" buttonBodyYPadding="14" buttonBorderColor="#170D0E" buttonBorderWidth="0" buttonBorderRadius="999" buttonTextColor="#FBF8F2" buttonTextFontSize="15" buttonTextFormat="1" dividerColor="#D5CFC5" dividerBorderWidth="1" />
+<Section blockColor="#170D0E" blockBorderRadius="10" paddingTop="18" paddingBottom="18" paddingLeft="22" paddingRight="22">
+  <Columns stackOnMobile="false">
+    <ColumnItem verticalAlignment="middle"><Paragraph fontSize="14" lineHeight="140"><Strong textColor="#F4EEE3">AURA HISTORIA</Strong></Paragraph></ColumnItem>
+    <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">SUCHALARM</Text></Paragraph></ColumnItem>
+  </Columns>
+</Section>
+<H1 paddingTop="36" paddingBottom="20">Noch auf der Suche? <Em>Wir halten Ausschau.</Em></H1>
+<Paragraph paddingBottom="16">Jeden Tag kommen neue Angebote von Händlern, Auktionshäusern und Shops hinzu, und gute Stücke sind oft schnell vergeben. Speichern Sie eine Suche als Suchalarm, und wir prüfen jedes neue Angebot für Sie.</Paragraph>
 <OrderedList>
-  <ListItem>Suchen Sie nach dem, was Sie sammeln, so breit oder so genau, wie Sie möchten.</ListItem>
-  <ListItem>Speichern Sie die Suche mit aktivierten E-Mail-Benachrichtigungen.</ListItem>
-  <ListItem>Erhalten Sie einmal täglich eine E-Mail mit den neuen Treffern.</ListItem>
+  <ListItem paddingBottom="6">Suchen Sie nach dem, was Sie sammeln, so breit oder so genau, wie Sie möchten.</ListItem>
+  <ListItem paddingBottom="6">Speichern Sie die Suche mit aktivierten E-Mail-Benachrichtigungen.</ListItem>
+  <ListItem paddingBottom="6">Erhalten Sie einmal täglich eine E-Mail mit den neuen Treffern.</ListItem>
 </OrderedList>
-<Button href="https://aura-historia.com/de/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">Suche starten</Button>
-<Paragraph fontSize="14"><Text textColor="#6B5E58">Sie können einen Suchalarm jederzeit in Ihren </Text><Link href="https://aura-historia.com/de/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">gespeicherten Suchen</Link><Text textColor="#6B5E58"> bearbeiten oder pausieren.</Text></Paragraph>
+<Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/de/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">Suche starten</Button>
+<Paragraph fontSize="14" lineHeight="160"><Text textColor="#6B5E58">Sie können einen Suchalarm jederzeit in Ihren </Text><Link href="https://aura-historia.com/de/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-without-alerts">gespeicherten Suchen</Link><Text textColor="#6B5E58"> bearbeiten oder pausieren.</Text></Paragraph>

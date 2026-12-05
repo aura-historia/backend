@@ -2,14 +2,19 @@
 subject: Ottieni di più dai tuoi avvisi di ricerca
 previewText: Più ricerche salvate, un confronto che guarda anche le foto e filtri più precisi.
 ---
-<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
-<Paragraph fontSize="12"><Text textColor="#7A5C30">PIANI</Text></Paragraph>
-<H1>Quando vuoi <Em>di più dai tuoi avvisi.</Em></H1>
-<Paragraph>Usi già gli avvisi di ricerca con il piano gratuito. Se collezioni in più ambiti o vuoi risultati più precisi, Pro e Ultimate vanno oltre:</Paragraph>
+<Style backgroundColor="#EDE5D7" backgroundXPadding="0" backgroundYPadding="32" bodyColor="#F4EEE3" bodyXPadding="36" bodyYPadding="36" borderColor="#E5DED4" borderWidth="1" borderRadius="14" bodyFontFamily="Geist" bodyFontCategory="sans-serif" textBaseColor="#4F4441" textBaseFontSize="16" textBaseLineHeight="160" textBaseLetterSpacing="0" textLinkColor="#170D0E" heading1Color="#170D0E" heading1FontSize="36" heading1LineHeight="112" heading1LetterSpacing="-0.5" buttonBodyColor="#170D0E" buttonBodyXPadding="24" buttonBodyYPadding="14" buttonBorderColor="#170D0E" buttonBorderWidth="0" buttonBorderRadius="999" buttonTextColor="#FBF8F2" buttonTextFontSize="15" buttonTextFormat="1" dividerColor="#D5CFC5" dividerBorderWidth="1" />
+<Section blockColor="#170D0E" blockBorderRadius="10" paddingTop="18" paddingBottom="18" paddingLeft="22" paddingRight="22">
+  <Columns stackOnMobile="false">
+    <ColumnItem verticalAlignment="middle"><Paragraph fontSize="14" lineHeight="140"><Strong textColor="#F4EEE3">AURA HISTORIA</Strong></Paragraph></ColumnItem>
+    <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">PIANI</Text></Paragraph></ColumnItem>
+  </Columns>
+</Section>
+<H1 paddingTop="36" paddingBottom="20">Quando vuoi <Em>di più dai tuoi avvisi.</Em></H1>
+<Paragraph paddingBottom="16">Usi già gli avvisi di ricerca con il piano gratuito. Se collezioni in più ambiti o vuoi risultati più precisi, Pro e Ultimate vanno oltre:</Paragraph>
 <UnorderedList>
-  <ListItem>Più ricerche salvate e una lista di osservazione più lunga.</ListItem>
-  <ListItem>Un confronto che guarda le foto oltre al testo, così ti arrivano meno risultati quasi giusti.</ListItem>
-  <ListItem>Filtri più precisi per gli avvisi, per esempio antiquari o aste specifici, o date di pubblicazione e d’asta.</ListItem>
+  <ListItem paddingBottom="6">Più ricerche salvate e una lista di osservazione più lunga.</ListItem>
+  <ListItem paddingBottom="6">Un confronto che guarda le foto oltre al testo, così ti arrivano meno risultati quasi giusti.</ListItem>
+  <ListItem paddingBottom="6">Filtri più precisi per gli avvisi, per esempio antiquari o aste specifici, o date di pubblicazione e d’asta.</ListItem>
 </UnorderedList>
-<Button href="https://aura-historia.com/it?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-plans#pricing">Confronta i piani</Button>
-<Paragraph fontSize="14"><Text textColor="#6B5E58">Il piano gratuito resta gratuito, e puoi modificare o annullare un piano a pagamento in qualsiasi momento dal tuo account.</Text></Paragraph>
+<Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/it?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-plans#pricing">Confronta i piani</Button>
+<Paragraph fontSize="14" lineHeight="160"><Text textColor="#6B5E58">Il piano gratuito resta gratuito, e puoi modificare o annullare un piano a pagamento in qualsiasi momento dal tuo account.</Text></Paragraph>

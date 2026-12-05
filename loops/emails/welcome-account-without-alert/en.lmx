@@ -2,10 +2,15 @@
 subject: Welcome to Aura Historia: what are you looking for?
 previewText: Save a search as an alert, and we check new listings for you every day.
 ---
-<Style backgroundColor="#EDE5D7" bodyColor="#F4EEE3" textBaseColor="#4F4441" textLinkColor="#170D0E" heading1Color="#170D0E" buttonBodyColor="#170D0E" buttonTextColor="#FBF8F2" buttonBorderRadius="999" />
-<Paragraph fontSize="12"><Text textColor="#7A5C30">WELCOME</Text></Paragraph>
-<H1>What are you <Em>looking for?</Em></H1>
-<Paragraph>Welcome to Aura Historia. We bring together the listings of dealers, auction houses and shops in one search, across countries and languages.</Paragraph>
-<Paragraph>The best way to start: type what you are looking for into the search, such as a maker, a period or a type of object, and save the search as an alert. From then on, we check new listings for you every day and email you the matches.</Paragraph>
-<Button href="https://aura-historia.com/en/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-without-alert">Start your search</Button>
-<Paragraph fontSize="14"><Text textColor="#6B5E58">You save a search right from the results page.</Text></Paragraph>
+<Style backgroundColor="#EDE5D7" backgroundXPadding="0" backgroundYPadding="32" bodyColor="#F4EEE3" bodyXPadding="36" bodyYPadding="36" borderColor="#E5DED4" borderWidth="1" borderRadius="14" bodyFontFamily="Geist" bodyFontCategory="sans-serif" textBaseColor="#4F4441" textBaseFontSize="16" textBaseLineHeight="160" textBaseLetterSpacing="0" textLinkColor="#170D0E" heading1Color="#170D0E" heading1FontSize="36" heading1LineHeight="112" heading1LetterSpacing="-0.5" buttonBodyColor="#170D0E" buttonBodyXPadding="24" buttonBodyYPadding="14" buttonBorderColor="#170D0E" buttonBorderWidth="0" buttonBorderRadius="999" buttonTextColor="#FBF8F2" buttonTextFontSize="15" buttonTextFormat="1" dividerColor="#D5CFC5" dividerBorderWidth="1" />
+<Section blockColor="#170D0E" blockBorderRadius="10" paddingTop="18" paddingBottom="18" paddingLeft="22" paddingRight="22">
+  <Columns stackOnMobile="false">
+    <ColumnItem verticalAlignment="middle"><Paragraph fontSize="14" lineHeight="140"><Strong textColor="#F4EEE3">AURA HISTORIA</Strong></Paragraph></ColumnItem>
+    <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">WELCOME</Text></Paragraph></ColumnItem>
+  </Columns>
+</Section>
+<H1 paddingTop="36" paddingBottom="20">What are you <Em>looking for?</Em></H1>
+<Paragraph paddingBottom="16">Welcome to Aura Historia. We bring together the listings of dealers, auction houses and shops in one search, across countries and languages.</Paragraph>
+<Paragraph paddingBottom="16">The best way to start: type what you are looking for into the search, such as a maker, a period or a type of object, and save the search as an alert. From then on, we check new listings for you every day and email you the matches.</Paragraph>
+<Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/en/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-without-alert">Start your search</Button>
+<Paragraph fontSize="14" lineHeight="160"><Text textColor="#6B5E58">You save a search right from the results page.</Text></Paragraph>
