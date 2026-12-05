@@ -2553,6 +2553,7 @@ async fn relay_library_pages(
         }
 
         let is_root = !first_page_seen;
+        let mut verdict = None;
         if is_root {
             // A block page refuses the crawl at its root only; below the root it
             // is the 403 it was answered with, like any other.
@@ -2582,10 +2583,10 @@ async fn relay_library_pages(
             // Only the shop's own page lets the sitemap products in: not an error, a redirect
             // the crawl did not follow, or a status Spider made up for a failed fetch.
             root_accepted = !refused && (200..300).contains(&status_code);
-            root_verdict.send_replace(Some(match refused {
+            verdict = Some(match refused {
                 true => RootVerdict::Refused,
                 false => RootVerdict::Accepted,
-            }));
+            });
             first_page_seen = true;
         }
 
@@ -2604,7 +2605,7 @@ async fn relay_library_pages(
         // frontier for the next crawl, and neither its links nor its head are
         // the shop's.
         let is_page = challenge.is_none() && rate_limit_answer.is_none();
-        let directives = filter.page_directives.take(&page);
+        let directives = filter.page_directives.judged(&page);
         if is_root && directives.forbids_following() {
             diagnostics.root_directives_forbid_crawl = true;
         }
@@ -2625,6 +2626,14 @@ async fn relay_library_pages(
                     page.page_links.as_deref().into_iter().flatten(),
                 );
             }
+        }
+        // Only now that its links are recorded is the page relayed, and the root judged: the
+        // crawl chooses its frontier once the relay took every page and the root was judged, and
+        // on a multi-threaded runtime it would otherwise choose it before these links, which for
+        // a root that only names frames are all the crawl can follow.
+        filter.page_directives.forget(&page);
+        if let Some(verdict) = verdict {
+            root_verdict.send_replace(Some(verdict));
         }
 
         match filter.redirects.answer(
@@ -2726,7 +2735,7 @@ impl JudgedDirectives {
         self.following_paused.store(false, Ordering::Relaxed);
     }
 
-    /// Drops the directives the hook judged on a page the relay skips.
+    /// Drops the directives the hook judged on a page the relay skips or has relayed.
     fn forget(&self, page: &Page) {
         self.remove(page.get_url());
     }
@@ -2741,9 +2750,14 @@ impl JudgedDirectives {
     }
 
     /// The directives the hook judged on the page, or judged now for a page Spider delivered
-    /// without asking the hook.
-    fn take(&self, page: &Page) -> PageDirectives {
-        self.remove(page.get_url())
+    /// without asking the hook. The page stays unrelayed until the relay [forgets](Self::forget)
+    /// it, once it recorded the page's links.
+    fn judged(&self, page: &Page) -> PageDirectives {
+        self.judged
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(page.get_url())
+            .cloned()
             .unwrap_or_else(|| answered_page_directives(page))
     }
 
@@ -4619,14 +4633,18 @@ mod tests {
 
     /// A frameset shop links nothing from its root: its frames hold the navigation, whose links
     /// lead to the products, so the crawl reaches them through the frames.
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn should_crawl_a_frameset_shop_through_its_frames() {
         let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            // A large page takes the relay a while to read, which a crawl that chose its frontier
+            // before the relay recorded the root's frames would overtake.
             "/" => SiteResponse::Html(
                 "200 OK",
-                r#"<html><head><title>Shop</title></head><frameset cols="200,*">
-                   <frame src="navigation.htm"><frame src="/inhalt.htm"></frameset></html>"#
-                    .to_string(),
+                format!(
+                    r#"<html><head><title>Shop</title></head><!-- {} --><frameset cols="200,*">
+                       <frame src="navigation.htm"><frame src="/inhalt.htm"></frameset></html>"#,
+                    "x".repeat(4 << 20)
+                ),
             ),
             "/navigation.htm" => SiteResponse::Html(
                 "200 OK",
