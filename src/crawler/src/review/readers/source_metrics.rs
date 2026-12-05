@@ -7,7 +7,7 @@ use super::listing_source_overview::{OVERVIEW_CTES, RANKED_SELECT, order_by};
 use crate::review::model::{
     AgeDistribution, CRAWL_RUN_HOURS, Coverage, CrawlFreshness, FailureKindCount, FailureKinds,
     Freshness, HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES, PageFreshness, STALE_AFTER_DAYS,
-    SortDirection, SourceFunnel, SourceSort, Throughput,
+    SortDirection, SourceSort, SourceStages, Throughput,
 };
 use crate::review::repository::listing_source_id_from_uuid;
 use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
@@ -48,7 +48,7 @@ pub struct SourceMetrics {
     pub health: HealthCounts,
     pub freshness: Freshness,
     pub throughput: Throughput,
-    pub funnel: SourceFunnel,
+    pub stages: SourceStages,
     pub coverage: Coverage,
     pub crawls: CrawlFreshness,
     pub pages: PageFreshness,
@@ -102,18 +102,16 @@ impl ListingSourceOverviewReader {
                 crawls_finished_24h: row.try_get("crawls_finished_24h")?,
                 crawl_runs_by_hour: crawl_runs_by_hour(&row)?,
             },
-            funnel: SourceFunnel {
-                total: row.try_get("funnel_total")?,
-                in_scope: row.try_get("funnel_in_scope")?,
-                awaiting_qualification: row.try_get("funnel_awaiting_qualification")?,
-                qualification_needs_human: row.try_get("funnel_qualification_needs_human")?,
-                qualified: row.try_get("funnel_qualified")?,
-                crawl_enabled: crawl_sources,
-                with_schema: row.try_get("funnel_with_schema")?,
-                labelled: row.try_get("labelled")?,
+            stages: SourceStages {
+                total: row.try_get("sources_total")?,
+                scraped: row.try_get("stage_scraped")?,
+                not_scraped: row.try_get("stage_not_scraped")?,
+                labelled: row.try_get("stage_labelled")?,
+                qualification_needs_human: row.try_get("stage_qualification_needs_human")?,
+                awaiting_qualification: row.try_get("stage_awaiting_qualification")?,
+                other: row.try_get("stage_other")?,
             },
             coverage: Coverage {
-                sources_scraped: row.try_get("coverage_sources_scraped")?,
                 product_urls: row.try_get("coverage_product_urls")?,
                 product_urls_scraped: row.try_get("coverage_product_urls_scraped")?,
             },
@@ -219,16 +217,15 @@ fn source_metrics_sql() -> String {
                 COALESCE(SUM(overdue_pages) FILTER (WHERE crawl_enabled), 0)::BIGINT
                     AS pages_overdue,
                 COUNT(*) FILTER (WHERE crawl_enabled) AS crawl_sources,
-                COUNT(*) AS funnel_total,
-                COUNT(*) FILTER (WHERE in_crawl_scope) AS funnel_in_scope,
-                COUNT(*) FILTER (WHERE in_crawl_scope AND qualification IS NULL)
-                    AS funnel_awaiting_qualification,
-                COUNT(*) FILTER (WHERE qualification = 'NEEDS_HUMAN')
-                    AS funnel_qualification_needs_human,
-                COUNT(*) FILTER (WHERE qualification = 'QUALIFIED') AS funnel_qualified,
-                COUNT(*) FILTER (WHERE crawl_enabled AND has_product_schemas) AS funnel_with_schema,
-                COUNT(*) FILTER (WHERE crawl_enabled AND product_urls > never_scraped)
-                    AS coverage_sources_scraped,
+                COUNT(*) AS sources_total,
+                COUNT(*) FILTER (WHERE stage = 'scraped') AS stage_scraped,
+                COUNT(*) FILTER (WHERE stage = 'not_scraped') AS stage_not_scraped,
+                COUNT(*) FILTER (WHERE stage = 'labelled') AS stage_labelled,
+                COUNT(*) FILTER (WHERE stage = 'qualification_needs_human')
+                    AS stage_qualification_needs_human,
+                COUNT(*) FILTER (WHERE stage = 'awaiting_qualification')
+                    AS stage_awaiting_qualification,
+                COUNT(*) FILTER (WHERE stage = 'other') AS stage_other,
                 COALESCE(SUM(product_urls), 0)::BIGINT AS coverage_product_urls,
                 COALESCE(SUM(product_urls - never_scraped), 0)::BIGINT
                     AS coverage_product_urls_scraped,

@@ -78,6 +78,35 @@ pub enum SourceStatus {
     WithSchema,
 }
 
+/// How far a ListingSource got towards being scraped. Every source is in exactly one stage, the
+/// first in this order that holds, so the stages of all sources sum to their number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceStage {
+    /// Crawl-enabled, with at least one product page scraped.
+    Scraped,
+    /// Crawl-enabled, with no product page scraped yet.
+    NotScraped,
+    /// A human or an agent labelled it, so it is not crawled.
+    Labelled,
+    /// Its qualification waits for a human.
+    QualificationNeedsHuman,
+    /// The scope admits it, and it waits for its qualification.
+    AwaitingQualification,
+    /// Out of the scope, disqualified, or qualified and not yet crawl-enabled.
+    Other,
+}
+
+impl QueryValue for SourceStage {
+    const VALUES: &'static [(&'static str, Self)] = &[
+        ("scraped", Self::Scraped),
+        ("not_scraped", Self::NotScraped),
+        ("labelled", Self::Labelled),
+        ("qualification_needs_human", Self::QualificationNeedsHuman),
+        ("awaiting_qualification", Self::AwaitingQualification),
+        ("other", Self::Other),
+    ];
+}
+
 /// How many days a crawl-enabled ListingSource may go without a scraped page or a spider run
 /// before it counts as stale: three missed daily crawl and scrape cycles.
 pub const STALE_AFTER_DAYS: i64 = 3;

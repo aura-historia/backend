@@ -40,14 +40,16 @@ pub use console_overview::{
     ACTIVITY_HOURS, ActivityHistory, AgeDistribution, CRAWL_RUN_HOURS, ConsoleOverview, Coverage,
     CrawlFreshness, DailyReviewFlow, FailureKindCount, FailureKinds, Freshness, HourlyActivity,
     HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES, PageFreshness, PendingByArtifact,
-    REVIEW_FLOW_DAYS, ReviewCounts, ReviewFlow, SourceCounts, SourceFunnel, Throughput,
+    REVIEW_FLOW_DAYS, ReviewCounts, ReviewFlow, SourceCounts, SourceStages, Throughput,
 };
 pub use list_window::{ListPage, ListWindow};
 pub use listing_source_detail::{
     FAILING_URL_EXAMPLES, FAILING_URL_MESSAGE_CHARS, FailingUrl, ListingSourceDetail,
     NonProductLoopHold, UrlPatternOverview,
 };
-pub use listing_source_filter::{STALE_AFTER_DAYS, SourceActivity, SourceSort, SourceStatus};
+pub use listing_source_filter::{
+    STALE_AFTER_DAYS, SourceActivity, SourceSort, SourceStage, SourceStatus,
+};
 pub use listing_source_overview::{
     CrawlStateOverview, HeldRemovalUrl, ListingSourceOverview, UrlErrorKindCount,
 };

@@ -13,7 +13,7 @@ pub struct ConsoleOverview {
     pub sources: SourceCounts,
     pub freshness: Freshness,
     pub throughput: Throughput,
-    pub funnel: SourceFunnel,
+    pub stages: SourceStages,
     pub coverage: Coverage,
     pub crawls: CrawlFreshness,
     pub pages: PageFreshness,
@@ -127,36 +127,26 @@ pub struct HourlyCrawlRuns {
     pub sources: i64,
 }
 
-/// How far the ListingSources got towards being scraped, each stage as its list counts it: why a
-/// source the crawler knows is not scraped. The stages narrow, but not strictly: a labelled or
-/// disqualified source leaves the way after the scope.
+/// All ListingSources by how far they got towards being scraped, each in its one
+/// [`SourceStage`](super::SourceStage), as the `stage` list counts it, so the stages sum to
+/// `total`: why a source the crawler knows is not scraped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct SourceFunnel {
+pub struct SourceStages {
     pub total: i64,
-    /// Admitted to crawling by the scope, with a crawl root (`in_scope`).
-    pub in_scope: i64,
-    /// In scope, waiting for their qualification (`unqualified`).
-    pub awaiting_qualification: i64,
-    /// Whose qualification waits for a human (`qualification_needs_human`).
-    pub qualification_needs_human: i64,
-    pub qualified: i64,
-    pub crawl_enabled: i64,
-    /// Crawl-enabled with live product schemas (`with_schema`).
-    pub with_schema: i64,
-    /// Labelled, so not crawled (`labelled`).
+    pub scraped: i64,
+    pub not_scraped: i64,
     pub labelled: i64,
+    pub qualification_needs_human: i64,
+    pub awaiting_qualification: i64,
+    pub other: i64,
 }
 
-/// How much of what the crawler knows it has scraped. The product URLs are those the spider
+/// How much of the product URLs the crawler knows it has scraped. They are those the spider
 /// found, so a shop it never crawled completely contributes a lower bound of its catalogue. The
-/// share of all sources crawled completely is [`CrawlFreshness::complete`] over
-/// [`SourceFunnel::total`], and that of the crawl-enabled sources' product pages scraped is read
-/// from [`PageFreshness`].
+/// share of the sources scraped is [`SourceStages::scraped`], and that of the crawl-enabled
+/// sources' product pages is read from [`PageFreshness`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Coverage {
-    /// Crawl-enabled sources with at least one scraped product page, a share of
-    /// [`SourceFunnel::total`].
-    pub sources_scraped: i64,
     /// The product URLs of all sources, crawl-enabled or not.
     pub product_urls: i64,
     /// Of `product_urls`, those scraped at least once.
@@ -412,18 +402,16 @@ mod tests {
                 crawls_finished_24h: 30,
                 crawl_runs_by_hour,
             },
-            funnel: SourceFunnel {
+            stages: SourceStages {
                 total: 120,
-                in_scope: 90,
-                awaiting_qualification: 12,
-                qualification_needs_human: 2,
-                qualified: 70,
-                crawl_enabled: 40,
-                with_schema: 33,
+                scraped: 30,
+                not_scraped: 10,
                 labelled: 15,
+                qualification_needs_human: 2,
+                awaiting_qualification: 12,
+                other: 51,
             },
             coverage: Coverage {
-                sources_scraped: 30,
                 product_urls: 3_500,
                 product_urls_scraped: 3_100,
             },
@@ -510,14 +498,11 @@ mod tests {
                     "product_urls_found_24h": 35, "crawls_finished_1h": 2,
                     "crawls_finished_24h": 30, "crawl_runs_by_hour": null
                 },
-                "funnel": {
-                    "total": 120, "in_scope": 90, "awaiting_qualification": 12,
-                    "qualification_needs_human": 2, "qualified": 70, "crawl_enabled": 40,
-                    "with_schema": 33, "labelled": 15
+                "stages": {
+                    "total": 120, "scraped": 30, "not_scraped": 10, "labelled": 15,
+                    "qualification_needs_human": 2, "awaiting_qualification": 12, "other": 51
                 },
-                "coverage": {
-                    "sources_scraped": 30, "product_urls": 3500, "product_urls_scraped": 3100
-                },
+                "coverage": { "product_urls": 3500, "product_urls_scraped": 3100 },
                 "crawls": {
                     "total": 40, "full_crawl_interval_days": 7, "complete": 30,
                     "complete_before": 6, "never_complete": 4, "last_run_truncated": 5
