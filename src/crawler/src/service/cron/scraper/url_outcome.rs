@@ -22,6 +22,9 @@ pub(super) enum SkipReason {
     UnsettledRedirect,
     /// The mass-removal guard held the URL's removal back.
     MassRemovalHeld,
+    /// The URL is a declared copy whose carrier stopped carrying in the batch, so its listing
+    /// is not withdrawn.
+    DeclaredCarrierGone,
 }
 
 impl SkipReason {
@@ -32,6 +35,7 @@ impl SkipReason {
             Self::DuplicateUrl => "duplicate_url",
             Self::UnsettledRedirect => "unsettled_redirect",
             Self::MassRemovalHeld => "mass_removal_held",
+            Self::DeclaredCarrierGone => "declared_carrier_gone",
         }
     }
 }

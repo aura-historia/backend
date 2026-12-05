@@ -49,6 +49,7 @@ pub(super) fn page_directive_withdrawal(
             final_url: None,
         },
         removed_by_templates: Vec::new(),
+        retired_as_duplicate: None,
     })
 }
 

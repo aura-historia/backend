@@ -17,8 +17,8 @@ use crawler::review::repository::{
     Approval, CrawlerReviewRepository, ReviewRepositoryError, SchemaReviewWithStatusInput,
 };
 use crawler::scraper::candidate_service::{
-    FetchFailureRequest, SchemaReviewWait, SchemaReviewWaitRequest, ScraperCandidateService,
-    ScraperCandidateServiceImpl,
+    FetchFailureRequest, RemovalCompletion, SchemaReviewWait, SchemaReviewWaitRequest,
+    ScraperCandidateService, ScraperCandidateServiceImpl,
 };
 use crawler::scraper::css_selector::product_schema::{
     ListingSourceProductSchema, ProductCssSelectorSchema,
@@ -928,14 +928,15 @@ async fn should_rearm_pages_of_retired_templates_when_approved() {
         (&retired_duplicate, vec![narrowed], [5; 32]),
     ] {
         candidates
-            .mark_removed(
-                &fixture.listing_source_id,
-                url,
-                &hash,
-                None,
-                &templates,
-                None,
-            )
+            .mark_removed(&RemovalCompletion {
+                listing_source_id: fixture.listing_source_id,
+                url: url.clone(),
+                raw_input_sha256: hash.to_vec(),
+                expected_last_captured_raw_input_sha256: None,
+                removed_by_templates: templates.to_vec(),
+                removed_by_redirect_target: None,
+                retired_as_duplicate: None,
+            })
             .await
             .unwrap();
     }
@@ -950,14 +951,15 @@ async fn should_rearm_pages_of_retired_templates_when_approved() {
         .await
         .unwrap();
     candidates
-        .mark_removed(
-            &fixture.listing_source_id,
-            &cooling_down,
-            &[4; 32],
-            None,
-            &[notice_schema("no longer available")],
-            None,
-        )
+        .mark_removed(&RemovalCompletion {
+            listing_source_id: fixture.listing_source_id,
+            url: cooling_down.clone(),
+            raw_input_sha256: vec![4; 32],
+            expected_last_captured_raw_input_sha256: None,
+            removed_by_templates: vec![notice_schema("no longer available")],
+            removed_by_redirect_target: None,
+            retired_as_duplicate: None,
+        })
         .await
         .unwrap();
     // A later fetch of the removed page met a bot challenge, whose cooldown still holds, and a
@@ -1072,7 +1074,15 @@ async fn should_leave_a_removal_by_a_template_narrowed_meanwhile_due_at_once() {
         let narrowed = narrowed.clone();
         async move {
             ScraperCandidateServiceImpl::new(pool)
-                .mark_removed(&listing_source_id, &url, &[1; 32], None, &[narrowed], None)
+                .mark_removed(&RemovalCompletion {
+                    listing_source_id,
+                    url: url.clone(),
+                    raw_input_sha256: vec![1; 32],
+                    expected_last_captured_raw_input_sha256: None,
+                    removed_by_templates: vec![narrowed.clone()],
+                    removed_by_redirect_target: None,
+                    retired_as_duplicate: None,
+                })
                 .await
         }
     });
@@ -1101,14 +1111,15 @@ async fn should_leave_a_removal_by_a_template_narrowed_meanwhile_due_at_once() {
     assert_eq!(
         fixture
             .candidates
-            .mark_removed(
-                &fixture.listing_source_id,
-                &removed_by_kept,
-                &[2; 32],
-                None,
-                &[kept],
-                None,
-            )
+            .mark_removed(&RemovalCompletion {
+                listing_source_id: fixture.listing_source_id,
+                url: removed_by_kept.clone(),
+                raw_input_sha256: vec![2; 32],
+                expected_last_captured_raw_input_sha256: None,
+                removed_by_templates: vec![kept.clone()],
+                removed_by_redirect_target: None,
+                retired_as_duplicate: None,
+            })
             .await
             .unwrap(),
         CrawlerUrlWriteOutcome::Applied
@@ -1146,14 +1157,15 @@ async fn should_rearm_pages_of_the_templates_a_restore_retires() {
         .await;
     let candidates = &fixture.candidates;
     candidates
-        .mark_removed(
-            &fixture.listing_source_id,
-            &fixture.url,
-            &[1; 32],
-            None,
-            &[added],
-            None,
-        )
+        .mark_removed(&RemovalCompletion {
+            listing_source_id: fixture.listing_source_id,
+            url: fixture.url.clone(),
+            raw_input_sha256: vec![1; 32],
+            expected_last_captured_raw_input_sha256: None,
+            removed_by_templates: vec![added.clone()],
+            removed_by_redirect_target: None,
+            retired_as_duplicate: None,
+        })
         .await
         .unwrap();
     candidates

@@ -391,20 +391,33 @@ impl UrlMetadataRepositoryImpl {
                 .iter()
                 .map(|rename| (rename.legacy.to_string(), rename.fetched.to_string()))
                 .unzip();
-            renamed += sqlx::query(
-                "UPDATE listing_source_urls AS stored SET url = input.fetched \
-                 FROM UNNEST($2::text[], $3::text[]) AS input(legacy, fetched) \
-                 WHERE stored.url = input.legacy \
-                   AND stored.listing_source_id = $1 \
-                   AND NOT EXISTS (SELECT 1 FROM listing_source_urls existing WHERE existing.url = input.fetched)",
+            let (moved_from, moved_to): (Vec<String>, Vec<String>) = sqlx::query_as::<_, (String, String)>(
+                "WITH moved AS ( \
+                     UPDATE listing_source_urls AS stored SET url = input.fetched \
+                     FROM UNNEST($2::text[], $3::text[]) AS input(legacy, fetched) \
+                     WHERE stored.url = input.legacy \
+                       AND stored.listing_source_id = $1 \
+                       AND NOT EXISTS (SELECT 1 FROM listing_source_urls existing WHERE existing.url = input.fetched) \
+                     RETURNING input.legacy, input.fetched) \
+                 SELECT legacy, fetched FROM moved",
             )
             .bind(uuid::Uuid::from(listing_source_id))
             .bind(&legacy)
             .bind(&fetched)
-            .execute(&mut **transaction)
+            .fetch_all(&mut **transaction)
             .await
             .map_err(database_error)?
-            .rows_affected();
+            .into_iter()
+            .unzip();
+            renamed += moved_from.len() as u64;
+            repoint_duplicates(
+                &mut **transaction,
+                &listing_source_id,
+                &moved_from,
+                &moved_to,
+            )
+            .await
+            .map_err(database_error)?;
         }
         if renamed > 0 {
             tracing::info!(
@@ -664,6 +677,9 @@ impl UrlMetadataRepositoryImpl {
         .await
         .map_err(database_error)?
         .rows_affected();
+        repoint_duplicates(&mut **transaction, &listing_source_id, &sources, &targets)
+            .await
+            .map_err(database_error)?;
         let retired = sqlx::query(
             "UPDATE listing_source_urls \
              SET crawler_disposition = $3, next_retry_at = NULL, updated = NOW() \
@@ -1028,6 +1044,36 @@ fn duplicate_rows_of(links: &[DiscoveredUrl], stored: &[url::Url]) -> Vec<Duplic
         .collect::<Vec<_>>();
     duplicates.sort_by(|left, right| left.spellings[0].as_str().cmp(right.spellings[0].as_str()));
     duplicates
+}
+
+/// Repoints the retirement records of the ListingSource's duplicates from each of `from` to the
+/// URL at the same place in `to`, after the URLs were renamed: a retirement keeps naming its
+/// carrier by its stored URL, which the scraper's declared-copy sweep reads
+/// (`docs/crawler/scheduling-and-retries.md#declared-copies`).
+pub(crate) async fn repoint_duplicates<'e, E>(
+    executor: E,
+    listing_source_id: &ListingSourceId,
+    from: &[String],
+    to: &[String],
+) -> Result<(), sqlx::Error>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    if from.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE listing_source_urls AS duplicate SET duplicate_of_url = renamed.to_url \
+         FROM UNNEST($2::text[], $3::text[]) AS renamed(from_url, to_url) \
+         WHERE duplicate.listing_source_id = $1 \
+           AND duplicate.duplicate_of_url = renamed.from_url",
+    )
+    .bind(uuid::Uuid::from(*listing_source_id))
+    .bind(from)
+    .bind(to)
+    .execute(executor)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]

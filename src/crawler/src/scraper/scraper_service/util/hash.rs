@@ -43,14 +43,17 @@ pub(crate) fn hash_extractions<'a>(
 }
 
 /// Version of the scrape behaviour that turns the schemas' raw extraction of a page into the
-/// captured values, such as image validation and the runtime checks that select a schema.
+/// captured values, such as image validation and the runtime checks that select a schema, or
+/// into what the scrape does with them.
 ///
 /// It is part of the scraper-context fingerprint, so raising it extracts every page once more at
 /// its next scrape although neither its page hash nor its schemas changed. Raise it with every
-/// change that alters the captured values of an unchanged raw extraction; a change to raw
-/// extraction itself changes the page hash of every page it affects and needs no raise
-/// (`docs/crawler/extraction-and-review.md#extraction-contract`).
-pub(crate) const EXTRACTOR_VERSION: u32 = 4;
+/// change that alters the captured values of an unchanged raw extraction, or what a scrape of an
+/// unchanged page decides, such as withdrawing a captured
+/// declared copy (`docs/crawler/scheduling-and-retries.md#declared-copies`); a
+/// change to raw extraction itself changes the page hash of every page it affects and needs no
+/// raise (`docs/crawler/extraction-and-review.md#extraction-contract`).
+pub(crate) const EXTRACTOR_VERSION: u32 = 5;
 
 /// Fingerprint the extractor version and the ordered effective schema set. Schema structures
 /// serialize deterministically (raw keys are a `BTreeMap`), so an extractor-version or selector

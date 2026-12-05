@@ -3,7 +3,9 @@ use crate::network::policy::NetworkErrorKind;
 use crate::scraper::css_selector::product_schema::ApplySchemaError;
 use crate::scraper::css_selector::product_schema_service::ProductListingSchemaServiceError;
 use crate::scraper::css_selector::removed_page_schema::RemovedPageSchema;
+use crate::scraper::duplicate_retirement::{DuplicateEvidence, DuplicateRetirement};
 use crate::scraper::plausibility::PlausibilityFindings;
+use crate::scraper::same_product::PageDeclaration;
 use listing_source_core::ListingSourceId;
 use product_listing_normalization::{NormalizationError, NormalizationInputError};
 use std::fmt;
@@ -183,9 +185,32 @@ pub struct ListingRemoval {
     /// The stored removed-page templates whose match withdrew the page; empty for a removal the
     /// shop's response showed. A template retired or narrowed later re-arms the page.
     pub removed_by_templates: Vec<RemovedPageSchema>,
+    /// The retirement the removal completes, for a [declared copy](RemovalEvidenceKind::DeclaredCopy)
+    /// only; the removal and the retirement are written together.
+    pub retired_as_duplicate: Option<DuplicateRetirement>,
 }
 
 impl ListingRemoval {
+    /// The removal of the listing captured at `url`, whose page names `carrier`, another product
+    /// URL that carries a listing of its own, by `declaration`: the URL's listing is withdrawn and
+    /// the URL retired as the carrier's duplicate
+    /// (`docs/crawler/scheduling-and-retries.md#declared-copies`).
+    pub fn declared_copy(url: Url, carrier: Url, declaration: PageDeclaration) -> Self {
+        Self {
+            details: format!(
+                "the page names {carrier} by {}, which carries a listing of its own",
+                declaration.phrase()
+            ),
+            evidence: RemovalEvidence::page(RemovalEvidenceKind::DeclaredCopy, url.clone(), None),
+            url,
+            removed_by_templates: Vec::new(),
+            retired_as_duplicate: Some(DuplicateRetirement {
+                duplicate_of: carrier,
+                evidence: DuplicateEvidence::DeclaredCopy(declaration),
+            }),
+        }
+    }
+
     /// The shared redirect target whose sharing showed the removal, which the URL records with
     /// it so the evidence outlives the removal write; `None` for any other evidence.
     pub fn removed_by_redirect_target(&self) -> Option<&Url> {
@@ -210,6 +235,7 @@ impl ScraperError {
             details: details.into(),
             evidence,
             removed_by_templates,
+            retired_as_duplicate: None,
         }))
     }
 }
@@ -281,6 +307,11 @@ pub enum RemovalEvidenceKind {
     /// (`docs/crawler/networking.md#page-robots-directives`): the shop no longer offers it to
     /// the crawler, which says nothing about whether it sold.
     PersistentPageDirectiveRefusal,
+    /// The page's head names another product URL of its ListingSource as its canonical page or
+    /// its translation, and that URL, stored first, carries a listing captured under another
+    /// identity: the page's listing duplicates it
+    /// (`docs/crawler/scheduling-and-retries.md#declared-copies`).
+    DeclaredCopy,
 }
 
 impl RemovalEvidenceKind {
@@ -298,6 +329,7 @@ impl RemovalEvidenceKind {
             Self::RemovedPageClassification => "REMOVED_PAGE_CLASSIFICATION",
             Self::PlaceholderPage => "PLACEHOLDER_PAGE",
             Self::PersistentPageDirectiveRefusal => "PERSISTENT_PAGE_DIRECTIVE_REFUSAL",
+            Self::DeclaredCopy => "DECLARED_COPY",
         }
     }
 }

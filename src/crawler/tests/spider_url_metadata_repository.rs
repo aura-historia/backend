@@ -1281,6 +1281,42 @@ async fn should_collapse_product_rows_stored_under_a_spelling_the_crawler_no_lon
     );
 }
 
+/// A moved row takes its duplicates along: a declared copy retired against the old spelling
+/// names the row under its new URL, so the scraper does not take its carrier for gone.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_repoint_the_duplicates_of_a_collapsed_product_row() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlFrontierRepositoryImpl::new(pool.clone());
+    let listing_source_id = canonical_shop(&pool).await;
+    let carrier = format!("{SHOP}/item/carrier-1?cur=EUR");
+    let copy = format!("{SHOP}/en/item/copy-2");
+    insert_scraped_url(&pool, listing_source_id, &carrier).await;
+    sqlx::query(
+        "INSERT INTO listing_source_urls (listing_source_id, url, raw_source_record_key, url_class, \
+             crawler_disposition, duplicate_of_url, duplicate_evidence, duplicate_retired_at) \
+         VALUES ($1, $2, $2, 'product', 'DUPLICATE', $3, 'LANGUAGE_ALTERNATE_OTHER_IDENTITY', NOW())",
+    )
+    .bind(listing_source_id.as_uuid())
+    .bind(&copy)
+    .bind(&carrier)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    repository
+        .collapse_unnormalized_product_urls(&listing_source_id)
+        .await
+        .unwrap();
+
+    let duplicate_of: Option<String> =
+        sqlx::query_scalar("SELECT duplicate_of_url FROM listing_source_urls WHERE url = $1")
+            .bind(&copy)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(duplicate_of, Some(format!("{SHOP}/item/carrier-1")));
+}
+
 /// Only active product rows whose last scrape captured a product page vouch for a stored URL
 /// pattern (#2953): not a removal, a never-scraped row, a retired duplicate or another class.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]

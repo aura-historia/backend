@@ -66,17 +66,79 @@ impl PageDeclarations {
         }
     }
 
-    /// The signal by which these declarations name `carrier` as the declaring page's product:
-    /// the canonical link, or a language alternate, is the carrier's [page spelling](page_spelling).
-    fn naming(&self, carrier: &Url) -> Option<SameProductEvidence> {
-        let carrier = page_spelling(carrier);
-        let names = |declared: &Url| page_spelling(declared) == carrier;
-        if self.canonical_link.as_ref().is_some_and(names) {
-            Some(SameProductEvidence::CanonicalLink)
+    /// Whether the head declares no other page: no canonical link and no language alternate.
+    pub fn is_empty(&self) -> bool {
+        self.canonical_link.is_none() && self.language_alternates.is_empty()
+    }
+
+    /// The pages the head declares: its canonical link, then its language alternates.
+    pub fn declared_pages(&self) -> Vec<Url> {
+        self.canonical_link
+            .iter()
+            .chain(&self.language_alternates)
+            .cloned()
+            .collect()
+    }
+
+    /// How these declarations name `page`: by the canonical link, or else by a language
+    /// alternate, that is its [page spelling](page_spelling). The spelling drops language and
+    /// pager parameters, so it judges only a page already known to carry the declaring page's
+    /// identity.
+    pub fn declaration_of(&self, page: &Url) -> Option<PageDeclaration> {
+        let page = page_spelling(page);
+        self.declaration_by(|declared| page_spelling(declared) == page)
+    }
+
+    /// How these declarations name the page stored as `page`, in either trailing-slash spelling
+    /// ([`CrawledUrl::is_same_page`]): by the canonical link, or else by a language alternate.
+    /// Unlike [`declaration_of`](Self::declaration_of) it keeps every query parameter, so a page
+    /// of another identity is named only by its own URL: `?pg=42` never names `?pg=41`, nor
+    /// `?lang=de` `?lang=en`.
+    pub fn declaration_naming(&self, page: &Url) -> Option<PageDeclaration> {
+        let page = CrawledUrl::new(page.clone());
+        self.declaration_by(|declared| CrawledUrl::new(declared.clone()).is_same_page(&page))
+    }
+
+    fn declaration_by(&self, names: impl Fn(&Url) -> bool) -> Option<PageDeclaration> {
+        if self.canonical_link.as_ref().is_some_and(&names) {
+            Some(PageDeclaration::CanonicalLink)
         } else if self.language_alternates.iter().any(names) {
-            Some(SameProductEvidence::LanguageAlternate)
+            Some(PageDeclaration::LanguageAlternate)
         } else {
             None
+        }
+    }
+
+    /// The signal by which these declarations name `carrier` as the declaring page's product.
+    fn naming(&self, carrier: &Url) -> Option<SameProductEvidence> {
+        self.declaration_of(carrier).map(PageDeclaration::evidence)
+    }
+}
+
+/// How a page's head names another page as itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageDeclaration {
+    /// The page's `<link rel="canonical">`: the page is a copy of the other page.
+    CanonicalLink,
+    /// One of the page's `hreflang` alternates: the page is a translation of the other page.
+    LanguageAlternate,
+}
+
+impl PageDeclaration {
+    /// How the declaration reads in a message: the declaring page's `canonical link` or one of
+    /// its `language alternates`.
+    pub fn phrase(self) -> &'static str {
+        match self {
+            Self::CanonicalLink => "its canonical link",
+            Self::LanguageAlternate => "a language alternate",
+        }
+    }
+
+    /// The same-product signal the declaration is.
+    pub fn evidence(self) -> SameProductEvidence {
+        match self {
+            Self::CanonicalLink => SameProductEvidence::CanonicalLink,
+            Self::LanguageAlternate => SameProductEvidence::LanguageAlternate,
         }
     }
 }
@@ -1044,6 +1106,37 @@ mod tests {
             #[case] carrier: (&str, &str),
         ) {
             assert_eq!(declared_evidence(page, "12", carrier), None);
+        }
+
+        /// A page of another identity is named only by its own URL: the canonical link of a page
+        /// that names its translations by `?lang=` names the page itself, not the translation one
+        /// parameter value away, which only the alternate names (#3261).
+        #[rstest::rstest]
+        #[case::translation_by_language_parameter(
+            "https://shop.example/p?id=5&lang=de",
+            Some(PageDeclaration::LanguageAlternate)
+        )]
+        #[case::trailing_slash_spelling(
+            "https://shop.example/de/vase/",
+            Some(PageDeclaration::LanguageAlternate)
+        )]
+        #[case::product_one_pager_value_away("https://shop.example/p?id=5&page=2", None)]
+        fn should_name_a_page_of_another_identity_only_by_its_own_url(
+            #[case] page: &str,
+            #[case] expected: Option<PageDeclaration>,
+        ) {
+            let declaring = Url::parse("https://shop.example/p?id=5&lang=en").unwrap();
+            let html = r#"<html><head>
+                <link rel="canonical" href="https://shop.example/p?id=5&amp;lang=en">
+                <link rel="alternate" hreflang="de" href="https://shop.example/p?id=5&amp;lang=de">
+                <link rel="alternate" hreflang="de-AT" href="https://shop.example/de/vase">
+            </head></html>"#;
+
+            assert_eq!(
+                PageDeclarations::of_page(&declaring, html)
+                    .declaration_naming(&Url::parse(page).unwrap()),
+                expected
+            );
         }
     }
 

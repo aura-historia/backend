@@ -3,8 +3,15 @@
 //! (`docs/crawler/scheduling-and-retries.md#captured-identity`), and any retirement can be found
 //! and undone with one UPDATE.
 
-use crate::scraper::same_product::SameProductEvidence;
+use crate::scraper::same_product::{PageDeclaration, SameProductEvidence};
 use url::Url;
+
+/// The most declared copies one carrier takes. A shop names a product's language versions, so a
+/// carrier has as many copies as the shop has other languages; a head that names one product on
+/// every page, such as a theme's broken canonical link, would retire every product it shows.
+/// Past the limit a page is captured as before the declared-copy rule, a duplicate listing at
+/// worst (`docs/crawler/scheduling-and-retries.md#declared-copies`).
+pub const MAX_DECLARED_COPIES_PER_CARRIER: u64 = 16;
 
 /// The evidence that a retired URL duplicates another product URL of its ListingSource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +21,11 @@ pub enum DuplicateEvidence {
     /// The URL's page shows the identity the other URL carries, and the same-product rule shows
     /// one product.
     SameProduct(SameProductEvidence),
+    /// The URL's page names the other URL, which carries a listing captured under another
+    /// identity, as its canonical page or as its translation: the shop numbers each language
+    /// version on its own, or the page derives no identity, so only its declaration shows one
+    /// product.
+    DeclaredCopy(PageDeclaration),
 }
 
 impl DuplicateEvidence {
@@ -27,6 +39,10 @@ impl DuplicateEvidence {
             Self::SameProduct(SameProductEvidence::IdentityToken) => "IDENTITY_TOKEN",
             Self::SameProduct(SameProductEvidence::LanguageDirectory) => "LANGUAGE_DIRECTORY",
             Self::SameProduct(SameProductEvidence::Title) => "TITLE",
+            Self::DeclaredCopy(PageDeclaration::CanonicalLink) => "CANONICAL_LINK_OTHER_IDENTITY",
+            Self::DeclaredCopy(PageDeclaration::LanguageAlternate) => {
+                "LANGUAGE_ALTERNATE_OTHER_IDENTITY"
+            }
         }
     }
 }
@@ -65,6 +81,14 @@ mod tests {
         "LANGUAGE_DIRECTORY"
     )]
     #[case(DuplicateEvidence::SameProduct(SameProductEvidence::Title), "TITLE")]
+    #[case(
+        DuplicateEvidence::DeclaredCopy(PageDeclaration::CanonicalLink),
+        "CANONICAL_LINK_OTHER_IDENTITY"
+    )]
+    #[case(
+        DuplicateEvidence::DeclaredCopy(PageDeclaration::LanguageAlternate),
+        "LANGUAGE_ALTERNATE_OTHER_IDENTITY"
+    )]
     fn should_persist_each_evidence_in_screaming_snake_case(
         #[case] evidence: DuplicateEvidence,
         #[case] persisted: &str,
