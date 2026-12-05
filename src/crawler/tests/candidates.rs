@@ -6680,6 +6680,11 @@ async fn scraper_should_find_the_captured_page_a_first_scrape_declares() {
             "a capture forgotten for a removal",
         ),
         (
+            "UPDATE listing_source_urls SET last_captured_title = NULL, \
+             last_captured_raw_input_sha256 = decode(repeat('09', 32), 'hex') WHERE url = $1",
+            "a captured removal",
+        ),
+        (
             "UPDATE listing_source_urls SET last_error_kind = 'SourceListingIdConflict' \
              WHERE url = $1",
             "an identity conflict",
@@ -6801,6 +6806,20 @@ async fn scraper_should_judge_a_captured_page_by_the_earliest_url_of_its_identit
         Some(french.clone())
     );
     assert_eq!(declared_carrier(&french, "33818").await, None);
+
+    sqlx::query(
+        "UPDATE listing_source_urls SET last_captured_title = NULL, \
+         last_captured_raw_input_sha256 = decode(repeat('09', 32), 'hex') WHERE url = $1",
+    )
+    .bind(french.as_str())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        declared_carrier(&english, "33818").await,
+        Some(german.clone()),
+        "a URL whose last capture is a removal keeps no listing"
+    );
 }
 
 /// A removal that completes a declared copy's retirement leaves the URL retired with its record,

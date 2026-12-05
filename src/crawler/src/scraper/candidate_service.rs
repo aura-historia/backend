@@ -357,7 +357,7 @@ pub enum DeclaringPage<'a> {
     /// `captured_identity` (earlier `created`, then the lower URL), so of two captured pages that
     /// name each other only the later one gives way. Withdrawing the page withdraws the listing
     /// of its identity, which every URL carrying that identity shares, so the earliest of them
-    /// decides, not the page alone.
+    /// whose last capture recorded a product decides, not the page alone.
     Captured {
         url: &'a Url,
         captured_identity: &'a str,
@@ -422,7 +422,8 @@ where
                      AND keeper.url_class = 'product'
                      AND keeper.last_source_listing_id = $4
                      AND (keeper.url = $5
-                          OR keeper.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD'))
+                          OR (keeper.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
+                              AND keeper.last_captured_title IS NOT NULL))
                    ORDER BY keeper.created, keeper.url
                    LIMIT 1)))
          ORDER BY carrier.created, carrier.url
