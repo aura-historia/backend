@@ -2,15 +2,19 @@
 
 Run `2026-11-28-us-par-*` (orchestrated, parallel sub-agents; nothing committed). Ledger: `countries/US/`. Policies: owner decisions B–G of the GB/FR/IT campaign applied to the US (majority pre-1970 stock, no new-goods mix > ~5% or dedicated section, living-artist works tolerated ≤ ~10%, auctions only when the business mainly is one, price on request fine if itemised, best-effort address/shipping/operator, web-form-only contact accepted, catalogues ≥ 300,000 are partner candidates). Paid-data spend: $0. Ingestion: every new source created empty.
 
+**Follow-up of 2026-12-05:** the owner ordered the open questions closed (remove the five crawl-enabled dealers entirely, decide the weaker verdicts, the overrule candidates and the second storefronts; discovery stays paused). The decisions and what was executed are in [Follow-up decisions](#follow-up-decisions-2026-12-05); the tables and counts below are updated to the final state.
+
+**Second pass of 2026-12-05 (human-remains scope and operator questions):** the owner ruled "skip ancientresource.com, lostnfoundrelics.com and radio-guy.com - we don't want them" and left the operator questions to the orchestrator. Result in [section 5](#5-human-remains-scope-and-operator-questions-second-pass); the tables and counts below include it.
+
 ## Result in one table
 
-| | Before | After |
-|---|---:|---:|
-| ADDED (live listing sources) | 367 | **489** |
-| DEFERRED | 202 | 288 |
-| EXCLUDED | 50 | 830 |
+| | Before the run | After the run (2026-11-29) | After the follow-up (2026-12-05) |
+|---|---:|---:|---:|
+| ADDED (live listing sources) | 367 | 489 | **460** |
+| DEFERRED | 202 | 288 | 284 |
+| EXCLUDED | 50 | 830 | 866 |
 
-Net of this run: **246 dealers added** (list: [us-added.tsv](us-added.tsv)), **124 existing dealers removed** after the policy audit. Full live read-back (`verify.py`, FULL) passed for all 489 sources; `api.py audit` rc 0.
+Net of the run and its follow-up: **252 dealers added** (list: [us-added.tsv](us-added.tsv); 245 new dealers plus 7 decided in the follow-up), **159 existing dealers removed** (124 after the policy audit, 35 in the follow-up; radio-guy.com, added by this run and removed on the owner's instruction, is not counted among them). Full live read-back (`verify.py`, FULL, run `2026-12-05-us-operator-followup-full`) passed for all 460 sources (456 Parties, 505 locations); `api.py audit` rc 0.
 
 ## Audit of the 367 dealers that were already live
 
@@ -18,10 +22,104 @@ The older US runs used a looser policy (art relevance, no majority-antique or ne
 
 **Removed (124):** only REMOVE verdicts with confidence ≥ 0.85 and no owner-enabled ingestion, through the guarded flow (allowlist → `remove.py` → `purge.py orphans --with-shipping` → geo → crawler check → archive shredded). Reasons: NEW_GOODS_MIX 73, CONTEMPORARY_ART 32, OUTSIDE_SPECIALIST_ANTIQUES_SCOPE 8, POST_WAR_MODERN_ART 7, MARKETPLACE_ONLY_STOCK 3, NO_INSPECTABLE_STOCK 1. Removed sources: 124 deleted, 121 orphaned Parties, 141 locations, 58 shipping profiles, 141 geo resolutions, 10 crawler source rows; none had ingested product data. Every removal is a top-level EXCLUDED row with the measured basis in the ledger.
 
-**Not removed (owner questions):**
-- Five REMOVE verdicts whose ingestion the owner had switched on (`WEB_CRAWL`): averygalleries.com, clockgallery.net, lopezbooks.com, michelebeiny.com, mirviss.com. Removing them needs deletion of ingested data (`purge.py` ingestion-off/delete phases), which this brief did not authorise.
-- 39 further REMOVE verdicts below 0.85 confidence stay live (`shards/audit/final.tsv` in the workspace). Typical: a dedicated reproduction/custom section of 1–9%, living-artist share 12–16%, dormant but still purchasable shops. Weakest, as flagged by the auditors: themodernvault.com (6 live items), warrenantiques.com (dormant since 2019), jewett-berdan.com, jdorientalrugs.com (1.5% reproduction section), goldentriangle.biz, trademarkantiques.com, morninggloryjewelry.com.
-- 3 UNSURE (site down or bot-challenged): antiquemystique.com, garveyrita.com, greenwaldantiques.com.
+**Not removed in the first pass:** five crawl-enabled REMOVE verdicts, 34 weaker REMOVE verdicts (confidence below 0.85) and 3 UNSURE (site down or bot-challenged). All of them were decided in the follow-up of 2026-12-05, see below.
+
+## Follow-up decisions (2026-12-05)
+
+Owner instruction: *remove the five crawl-enabled candidates entirely (listing source, product listings, crawler, …); revisit the weaker verdicts, the overrules and the second storefronts and decide; keep further discovery paused.*
+
+**The line I applied** (the owner had left it open): the owner's limits stay — majority pre-1970 (pre-1945 for modern art), living-artist works up to about 10%, newly made goods about 5% — and a clearly labelled merch/custom/apparel side section of at most about 4% of the items is tolerated in an otherwise strongly antique dealer when all newly made goods stay at about 5% or less. Anything above that, a retail line that makes up the only purchasable products, a stale catalogue (no item or edit for more than about 3 years) or a one-page brochure is out. The overrule candidates and second storefronts were re-measured on the live site on the day of the decision (fresh numbers turned two overrule candidates into "stays excluded"); the weaker verdicts rest on the audit measurements of 2026-11-28, except for the sites that were down, which were re-checked on 2026-12-05.
+
+### 1. Five crawl-enabled dealers removed entirely (as ordered)
+
+Guarded flow per source: ingestion switched off through the API → wait until the crawler server (running on the host) dropped the source from its scope → archive, then delete the product listings and raw streams in small chunks and replace the OpenSearch documents by the application's own tombstones → delete the listing source and Party through the API → orphan Party/locations/shipping history → geo resolutions → the crawler's own rows (sources, URLs, frontier, schemas, reviews) → shred of the backup archive.
+
+| Dealer | Reason | Measured basis | Listings deleted |
+|---|---|---|---:|
+| averygalleries.com | CONTEMPORARY_ART | 38% of 69 sampled works post-1945 or by living artists | 1,361 |
+| clockgallery.net | NEW_GOODS_MIX | 18 of 35 items are new quartz watches (51%) | 31 |
+| lopezbooks.com | OUTSIDE_SPECIALIST_ANTIQUES_SCOPE | 8% of 216 sampled books pre-1970 (modern first editions); the Party stays, it also operates eecummingsart.com | 761 |
+| michelebeiny.com | CONTEMPORARY_ART | living-artist ceramics 38–51% of the stock | 228 |
+| mirviss.com | CONTEMPORARY_ART | 33 of 36 dated works from 1970 or later | 174 |
+
+### 2. Weaker verdicts decided: 30 removed, 7 kept
+
+Because "remove" means the same for every dealer, five of the removed 30 also carried the owner's `WEB_CRAWL` and ingested listings; they went through the same full flow (**10,141 listings and 10,506 raw streams** in total for the ten crawl-enabled dealers; the crawler's own rows removed for all 35 sources were 13 source rows with 20,770 URLs; nothing else touched). The other 25 had no listings.
+
+Removed with ingested data:
+
+| Dealer | Reason | Measured basis | Listings deleted |
+|---|---|---|---:|
+| adobegallery.com | CONTEMPORARY_ART | at least 15% living artists, about 41% post-1970; dateable pre-1970 only about 47% | 5,155 |
+| salmonrarebooks.com | OUTSIDE_SPECIALIST_ANTIQUES_SCOPE | 45% of 1,805 items pre-1970 (modern fine-press and artists' books); about 99% of the catalogue is a sold archive | 1,928 |
+| theantiquehaus.com | NEW_GOODS_MIX | 5 of 29 items in stock are new (easels, staircase, incense) | 200 |
+| preservationco.com | NEW_GOODS_MIX | about 7% newly made furniture, mantels and hardware in dedicated sections | 186 |
+| robertmorrissey.com | CONTEMPORARY_ART | 14.9% works by living artists in dedicated art categories | 117 |
+
+Removed without ingested data (25):
+
+| Dealer | Reason | Measured basis |
+|---|---|---|
+| dwigmore.com | POST_WAR_MODERN_ART | 51% of dated works from 1946 on; a dedicated Post-War section |
+| kraushaargalleries.com | POST_WAR_MODERN_ART | 53% post-1945, living artists 17% |
+| richardnortongallery.com | POST_WAR_MODERN_ART | 53–59% post-1945 |
+| schoelkopfgallery.com | CONTEMPORARY_ART | 17% works by living artists (dedicated menu), 23% from 1970 |
+| tmurrayarts.com | CONTEMPORARY_ART | 21% of the itemised stock by one living artist (dedicated page) |
+| garveyrita.com | CONTEMPORARY_ART | site reachable again; its own About page says it specializes in contemporary American paintings |
+| galeriehalf.com | NEW_GOODS_MIX | the only products with a cart are 8 new candles/sprays/book in a dedicated brand category (4%) |
+| goldentriangle.biz | NEW_GOODS_MIX | about 10% newly made or custom items |
+| judyfrankelantiques.com | NEW_GOODS_MIX | 6.3% newly made |
+| landandseacollection.com | NEW_GOODS_MIX | at least 7.3% new or reproduction goods |
+| modernantiquarian.com | NEW_GOODS_MIX | 9.2% newly made |
+| morninggloryjewelry.com | NEW_GOODS_MIX | 6.1–6.5% contemporary-maker pieces in their own categories |
+| mysisterandmevintage.com | NEW_GOODS_MIX | 9.5% new; newest item added October 2023 |
+| rumbleseatmusic.com | NEW_GOODS_MIX | 45% pre-1970, merchandise category about 11% |
+| trademarkantiques.com | NEW_GOODS_MIX | 6–7% newly made "Bespoke" conversion pieces in a labelled collection |
+| turnofthecenturyantiques.com | NEW_GOODS_MIX | 28% new or non-stock listings; newest listing May 2023 |
+| retroinferno.com | OUTSIDE_SPECIALIST_ANTIQUES_SCOPE | 38–47% pre-1970, about 7% new or living-artist |
+| themodernvault.com | OUTSIDE_SPECIALIST_ANTIQUES_SCOPE | 6 items in stock, 5 of them from 1970 or later (re-add when it restocks) |
+| urbanredeux.com | OUTSIDE_SPECIALIST_ANTIQUES_SCOPE | general vintage housewares, 35–40% pre-1970 |
+| galleriesext.com | NO_RECENT_STOCK_ACTIVITY | newest post April 2022, last edit April 2025 |
+| jewett-berdan.com | NO_RECENT_STOCK_ACTIVITY | identical 31-item list for 54 months |
+| kangcollection.com | NO_RECENT_STOCK_ACTIVITY | nothing dated after March 2020 |
+| relewis.com | NO_RECENT_STOCK_ACTIVITY | nothing newer than 2017 |
+| warrenantiques.com | NO_RECENT_STOCK_ACTIVITY | nothing published since June 2019 (the shop still takes orders) |
+| kahlerpayne.net | NO_INSPECTABLE_STOCK | one-page brochure with six spotlight lines |
+
+Kept (live, unchanged) after review:
+
+- **cityfoundry.com** — labelled "CF Signature" line 2.9%, all custom or newly built pieces 4.3%: inside the line.
+- **jdorientalrugs.com** — labelled one-of-a-kind reproduction rug section 2.0% of 3,972 items.
+- **ogtstore.com** — handmade and altered-antique sections about 1–2% of roughly 10,000 items (measured from the 2026-10-26 web archive copy; the live site now answers with a bot challenge, never bypassed).
+- **oldprintshop.com** — living artists about 12% of a 611-item sample against a 10% tolerance, about 70% antique maps and prints, trading since 1898: within sampling error.
+- **thebestthings.com** — two departments of new tools and cutlery (about 7%) that the dealer states it is liquidating; recheck about 2027-03 (the banner could not be re-read, the site now shows a different home page).
+- **antiquemystique.com** (BigCommerce "Store Unavailable" HTTP 423, unchanged on 2026-12-05) and **greenwaldantiques.com** (Cloudflare challenge HTTP 403, not bypassed): not measurable, no closure notice; recheck about 2027-02-03.
+
+### 3. Overrule candidates
+
+Re-measured today. **Added:** thewarfront.com (the Sammie Marie merchandise section is about 0.3–0.4% of 3,145 products, all newly made goods 0.8%; 82% of the stock sample pre-1970; online auctions recorded as a side activity), rarity7.com (merch 0.9% of 226 items; all coins and notes dated 1794–1955) and rarebooksleuth.com (apparel 3.96%, all newly made goods 4.7%, 58.3% of 278 available items published before 1970; borderline, see the quality flags). **Stay excluded:** revivalantiques.com (the "Custom Lighting" section is 5.0% of 1,925 items, with other custom pieces 5.6%) and rockymountainquilts.com (33 newly made "Big Belly Bears" are 7.5% of 439 itemised items).
+
+### 4. Second storefronts and related domains
+
+- **hixenbaugh.net** — added as a second listing source under the existing Hixenbaugh Ancient Art Party (own WooCommerce catalogue, 115 products, 39 of them not on the .com shop, all antiquities).
+- **americanfashionmagazines.com** — added as a second storefront under the Old Florida Book Shop Party, reusing its Fort Lauderdale location (92.2% of 320 dated magazines before 1970, about 790 items).
+- **hellomanrong.com** — added as its own operator, Manrong Collectibles LLC (Bellevue NE): the site names a different LLC, founder and address than Cabbage Coins' operator, so it is not a second storefront (71% of its 31 in-stock banknote items before 1970).
+- **akinsamericana.com** — deferred, review 2027-02-03: the host resolves but every connection fails ("No route to host"), so the stock could not be measured (it would join the Rebel Relics Party).
+- **danishmodernsd.com** — excluded (NO_RECENT_STOCK_ACTIVITY): newest item image 2022-12-23; the sibling indiastreetantiques.com is already excluded. The Weebly publish stamps of 2026-05 show the site is still edited; the owner may overrule if the dealer confirms current stock.
+
+### 5. Human-remains scope and operator questions (second pass)
+
+**Human-remains scope (owner: "skip … we don't want them").** All three are now EXCLUDED with reason `OWNER_DECLINED_HUMAN_REMAINS_RISK`; none was shown to sell human body parts, the code records the owner's scope decision, not a finding:
+
+- **ancientresource.com** — deferred before; now excluded. Genuine ancient coins and artifacts, but also bottled and loose mummy wrappings from human sarcophagi, mummy masks and animal mummies.
+- **lostnfoundrelics.com** — deferred before; now excluded. Dug relics and tribal items; titles such as "HEADHUNTERS BONE MASK" and a monkey-skull hat could not be checked because the host stopped answering.
+- **radio-guy.com** — was live, **removed from the backend** (listing source, Party, one location and one geo resolution; it had no ingestion, listings, shipping profile or crawler rows; archive shredded). It was a genuine antiques dealer (about 409 for-sale items, mostly 1800s–1930s); the only flagged item was a medical teaching slice, "Real Bone Cross Section" (species not stated), plus animal skulls. I read "we don't want them" as covering the already-live dealer; if that was not meant, re-onboarding is cheap from the earlier ledger row (the ledger row keeps the removed ids).
+
+**Operator questions (decided by me, as delegated):**
+
+- **William Reese Company** — stays its own operator. Since 2022 it is co-owned by James Cummins Bookseller and Peter Harrington, but it keeps its own name, premises (14 East 60th Street), phone, staff and shop, and the operator is the seller named on the site, not its shareholders. No change.
+- **govirarebooks.com** — stays its own operator, Govi Rare Books LLC (Woodside NY). It names itself as operator and controller in its privacy policy and footer; the Italian Libreria Alberto Govi S.A.S. (libreriagovi.com) is a different legal entity with its own catalogue, recorded as a distinct Party at onboarding (`reconciledDistinctPartyIds`). No change.
+- **oldguns.net** — **added** as one operator under its trading name, **OldGuns.net**, with no legal name asserted. The site names two sellers (Marc Wade as Stormy Mountain Sports L.C., P.O. Box in South Jordan UT; John Spangler selling from his personal collection, P.O. Box in Salt Lake City UT) but is run as one shop with one phone, one order flow and one set of purchase terms, and no single legal seller exists for the catalogue. Both P.O. boxes are recorded as correspondence locations (no street address or showroom is published), the phone is kept, and the contact form is the only e-mail channel. The earlier "11% / 89% by `SM` item prefix" split turned out to be unsupported: ten `SM`-numbered entries say they come from John's collection, so the basis asserts no per-seller split. Fresh census 2026-12-05: 2,353 distinct current priced items (10 sold excluded), category pages last updated between 2026-01-03 (military manuals) and 2026-12-05, 58% pre-1970 in a 294-item spread sample (95% interval 53–63%, undatable items counted against), newly made goods and modern firearms about 2.3%, no auctions. Ingestion is empty.
 
 ## Rounds: frames, leads and yield
 
@@ -134,17 +232,15 @@ Per frame (frames with ≥ 25 dealer domains and ≥ 5 resolved dealers, baselin
 
 ## Open owner questions
 
-1. The five crawl-enabled REMOVE dealers above (data-bearing removal needs an explicit instruction).
-2. The weaker REMOVE verdicts and the UNSURE list: decide the line for tiny labelled reproduction/custom sections (< ~4%) and for dormant but purchasable shops.
-3. Strong dealers excluded over a tiny dedicated new-goods section (overrule candidates): thewarfront.com (about 3,100 WWII items, 0.7% merchandise/reproductions), rarity7.com (1.7%), rarebooksleuth.com (3.8%), revivalantiques.com (2.6%), rockymountainquilts.com.
-4. Human-remains scope: ancientresource.com (mummy wrappings and animal mummies) deferred; lostnfoundrelics.com deferred (bone-mask check unfinished); radio-guy.com added with one medical teaching slice ("Real Bone Cross Section", species unstated) flagged in its basis.
-5. Operator questions: William Reese Company was added as its own operator although James Cummins Bookseller (already live) co-owns it since 2022; govirarebooks.com is the separate US LLC of an Italian Party already live (libreriagovi.com); oldguns.net deferred (89% of items belong to a second seller).
-6. Second storefronts of live dealers still to onboard through the existing-operator flow: akinsamericana.com (reuse Rebel Relics Party), hixenbaugh.net, americanfashionmagazines.com (operator of oldfloridabookshop.com), danishmodernsd.com (sister of India Street Antiques), hellomanrong.com (sister of Cabbage Coins).
-7. Remaining discovery (not run): queue chunks 39–52 (about 400 leads), the 5 remaining re-check chunks (`rc-us-4` to `rc-us-8`, about 137 deferred dealers) and about 235 domains held because a shared Fastly service answers HTTP 429 to our IP (never bypassed; retry from another time or network).
+Closed on 2026-12-05 (see the follow-up decisions): the five crawl-enabled removals, the weaker verdicts and the UNSURE list, the overrule candidates, the second storefronts, the human-remains scope (the three dealers are out) and the operator questions (section 5).
+
+1. Decisions that rest on a judgement line and can be reversed cheaply: the tolerance for labelled side sections (about 4%, see the follow-up), danishmodernsd.com (excluded as stale although the site is still edited), the sold-archive and dormant-shop removals (warrenantiques.com, salmonrarebooks.com, themodernvault.com), the dealers kept although not measurable now (antiquemystique.com, greenwaldantiques.com, thebestthings.com, ogtstore.com, oldprintshop.com), radio-guy.com (removed because the owner said "we don't want them" about a dealer that was already live), and oldguns.net (one operator under the trading name although two sellers are named on the site).
+2. Remaining discovery (not run): queue chunks 39–52 (about 400 leads), the 5 remaining re-check chunks (`rc-us-4` to `rc-us-8`, about 137 deferred dealers) and about 235 domains held because a shared Fastly service answers HTTP 429 to our IP (never bypassed; retry from another time or network). akinsamericana.com (second storefront of Rebel Relics) is deferred until its host is reachable again (review 2027-02-03).
 
 ## Quality flags on added dealers (borderline calls, as reported by the qualifiers)
 
 - Near the 50% line, measured by census or dated sample: roseobscurities.com (56%), historyinink.com (≥ 55%), meyerbos.com (58%), thefirstedition.com (58%), bomsey-autographs.com (~60%), lawrencejeffrey.com (53%), currencyquest.com (53%), jptimepieces.com (62–65%).
+- Added in the follow-up and near a limit: rarebooksleuth.com (58.3% pre-1970; apparel 3.96%, all newly made goods 4.7%; its eight used 1990s "First Edition Library" facsimile volumes, 2.9%, were counted as non-vintage books, counted as reproductions the new-goods total would be 7.6%), hellomanrong.com (31 in-stock items only, 71% pre-1970, no phone published), oldguns.net (58% pre-1970, interval 53–63%, with undatable items counted against; used modern books are 34% of its 2,353 items and only 34 of 99 sampled books are pre-1970, so it passes on the whole catalogue but not on its books).
 - Near the new-goods or living-artist limit: davidcondon.com (~5% reproductions and new-in-box guns), lmfantiques.com (4.5% newly made iron), kentantiquegallery.com (6.8% living-artist cuffs, within the 10% tolerance).
 - Site-integrity notes: thebigchandelier.com carries one injected off-topic SEO link (business facts intact); several US sites show injected spam links, so qualifiers checked for tampering.
 - Country-only or state-only locations (policy E): midwestcivilwarrelics.com, shafrancollectibles.com, sorensengallery.com, ericsson-street-antiques.com. Logos are omitted where the only asset was a GIF, a white-on-transparent PNG or an inline SVG.
@@ -154,4 +250,5 @@ Per frame (frames with ≥ 25 dealer domains and ≥ 5 resolved dealers, baselin
 
 - US subdivisions (`US-CA` style) are accepted by the API; the API stores bare-host source URLs with a trailing slash, so ledger URLs must carry it (one dealer needed a corrected row).
 - Cloudflare/Fastly/GoDaddy edges rate-limit or challenge heavy sampling; ordinary-browser `curl` retry, WooCommerce Store API, Shopify `products.json`, Squarespace `?format=json`, sitemap `lastmod` and image `Last-Modified` headers were the cheap measurements; store APIs include sold archives, so only in-stock items were counted.
+- The crawler server runs on the host: for a crawl-enabled source the sequence is ingestion off through the API, wait until the crawler's next scope refresh has set `crawl_enabled=false` and `in_crawl_scope=false` (5–12 minutes), only then delete the listings and streams, the source, the Party and finally the crawler's own rows.
 - Workspace (outside the repo): `/tmp/aura-dealer-discovery/US-par/` (tools, briefs, shard ledgers, verdict files, `STATE.md`).
