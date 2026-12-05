@@ -22,6 +22,13 @@ use tracing::{debug, warn};
 /// The event of a scrape whose page is a declared copy of another URL's captured listing.
 const DECLARED_COPY_EVENT: &str = "crawler.product_url_declares_captured_product";
 
+/// The most declared copies one carrier takes. A shop names a product's language versions, so a
+/// carrier has as many copies as the shop has other languages; a head that names one product on
+/// every page, such as a theme's broken canonical link, would retire every product it shows.
+/// Past the limit a page is captured as before the rule, a duplicate listing at worst, and the
+/// saturation is warned about.
+pub(super) const MAX_DECLARED_COPIES_PER_CARRIER: u64 = 16;
+
 /// Retires the first scrape of `candidate` as the duplicate of the captured product URL its head
 /// declares; `None` when it declares none, so the scrape goes on to capture.
 pub(super) async fn retire_declared_first_scrape(
@@ -133,12 +140,40 @@ async fn declared_carrier(
             page,
             &declarations.declared_pages(),
         )
-        .await?;
+        .await?
+        .filter(|carrier| {
+            let saturated = carrier.declared_copies >= MAX_DECLARED_COPIES_PER_CARRIER;
+            if saturated {
+                warn_declared_carrier_saturated(
+                    &candidate.url,
+                    &carrier.url,
+                    carrier.declared_copies,
+                );
+            }
+            !saturated
+        });
     Ok(carrier.and_then(|carrier| {
         declarations
             .declaration_naming(&carrier.url)
             .map(|declaration| (carrier, declaration))
     }))
+}
+
+/// Warns that the page at `url` names `carrier`, which already has `declared_copies` declared
+/// copies, the [most it takes](MAX_DECLARED_COPIES_PER_CARRIER): the page is captured instead.
+pub(super) fn warn_declared_carrier_saturated(
+    url: &url::Url,
+    carrier: &url::Url,
+    declared_copies: u64,
+) {
+    warn!(
+        event = "crawler.product_url_declared_carrier_saturated",
+        url = %url,
+        carrier_url = %carrier,
+        declared_copies,
+        limit = MAX_DECLARED_COPIES_PER_CARRIER,
+        "A product page names a product URL that already has the most declared copies one carrier takes; capturing the page"
+    );
 }
 
 fn lookup_failed(candidate: &ScraperCandidate, error: &sqlx::Error) -> ScrapeCandidateOutcome {
@@ -269,9 +304,20 @@ mod tests {
 
     /// Answers `carrier` for every declared-carrier lookup of a page declaring `GERMAN`.
     fn declaring(scraper_candidates: &mut MockScraperCandidateService, carrier: Option<&str>) {
+        declaring_with_copies(scraper_candidates, carrier, 0);
+    }
+
+    /// Answers `carrier`, with `declared_copies` copies retired so far, for every
+    /// declared-carrier lookup of a page declaring `GERMAN`.
+    fn declaring_with_copies(
+        scraper_candidates: &mut MockScraperCandidateService,
+        carrier: Option<&str>,
+        declared_copies: u64,
+    ) {
         let carrier = carrier.map(|carrier| DeclaredCarrier {
             url: url(carrier),
             source_listing_id: "33817".to_owned(),
+            declared_copies,
         });
         scraper_candidates
             .expect_declared_carrier()
@@ -363,6 +409,27 @@ mod tests {
             assert!(english.skipped && !english.errored);
         }
 
+        /// A head that names one product on every page, such as a theme's broken canonical
+        /// link, must not retire every product the shop shows: past the limit the page is
+        /// captured as before the rule.
+        #[tokio::test]
+        async fn should_capture_a_page_whose_declared_carrier_has_the_most_copies_it_takes() {
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            without_identity_carrier(&mut scraper_candidates);
+            declaring_with_copies(
+                &mut scraper_candidates,
+                Some(GERMAN),
+                MAX_DECLARED_COPIES_PER_CARRIER,
+            );
+            scraper_candidates.expect_retire_as_duplicate().never();
+            let ctx = scrape_candidate_context(scraper_candidates, scraping_catalogue());
+
+            let outcome =
+                scrape_candidate(scraper_candidate("ListingSource", url(ENGLISH)), &ctx).await;
+
+            assert_eq!(captured_identity(&outcome), "33818");
+        }
+
         #[tokio::test]
         async fn should_capture_nothing_when_the_declared_carrier_lookup_fails() {
             let mut scraper_candidates = MockScraperCandidateService::new();
@@ -413,6 +480,7 @@ mod tests {
                         Ok(Some(DeclaredCarrier {
                             url: url(GERMAN),
                             source_listing_id: "33817".to_owned(),
+                            declared_copies: 0,
                         }))
                     })
                 });

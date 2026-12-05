@@ -2894,6 +2894,7 @@ impl CrawlerCronJob {
         }
 
         let pass_start = tokio::time::Instant::now();
+        self.rearm_declared_copies_of_gone_carriers().await;
         let due_urls = self.count_due_scraper_urls().await;
         debug!(
             concurrency = scraper_concurrency,
@@ -3204,6 +3205,33 @@ impl CrawlerCronJob {
 
     /// How many URLs are due when the pass starts; a failed count is warned about and left out of
     /// the pass's metrics.
+    /// Puts back into scraping the declared copies whose carrier stopped carrying a listing since
+    /// the last pass, so the pass judges them again
+    /// (`docs/crawler/scheduling-and-retries.md#declared-copies`). A failure leaves them retired
+    /// until a later pass.
+    async fn rearm_declared_copies_of_gone_carriers(&self) {
+        match self
+            .scraper_candidates
+            .rearm_declared_copies_of_gone_carriers()
+            .await
+        {
+            Ok(rearmed) => {
+                for source in rearmed {
+                    info!(
+                        event = "crawler.scraper.declared_copies_rearmed",
+                        listing_source_id = %source.listing_source_id,
+                        urls = source.urls,
+                        "Put back the declared copies of product URLs that no longer carry a listing"
+                    );
+                }
+            }
+            Err(error) => warn!(
+                error = %error,
+                "Failed to put back the declared copies of product URLs that no longer carry a listing"
+            ),
+        }
+    }
+
     async fn count_due_scraper_urls(&self) -> Option<u64> {
         match self.scraper_candidates.count_due_urls().await {
             Ok(due_urls) => Some(due_urls),
@@ -3838,6 +3866,13 @@ mod tests {
         scraper_candidates
             .expect_count_due_urls()
             .returning(move || Box::pin(async move { Ok(due_urls) }));
+        expect_no_declared_copies_to_rearm(scraper_candidates);
+    }
+
+    fn expect_no_declared_copies_to_rearm(scraper_candidates: &mut MockScraperCandidateService) {
+        scraper_candidates
+            .expect_rearm_declared_copies_of_gone_carriers()
+            .returning(|| Box::pin(async { Ok(Vec::new()) }));
     }
 
     fn scraper_job(
@@ -7162,6 +7197,7 @@ mod tests {
                             crate::scraper::candidate_service::DeclaredCarrier {
                                 url: carrier,
                                 source_listing_id: "7".to_owned(),
+                                declared_copies: 0,
                             }
                         }))
                     })
@@ -8971,6 +9007,7 @@ mod tests {
             scraper_candidates
                 .expect_count_due_urls()
                 .returning(|| Box::pin(async { Err(sqlx::Error::PoolTimedOut) }));
+            expect_no_declared_copies_to_rearm(&mut scraper_candidates);
             let (spider_candidates, spider_service) = empty_spider_dependencies();
             let job = CrawlerCronJob::new(
                 CrawlerCronConfig::default(),
@@ -8992,6 +9029,42 @@ mod tests {
                     .get(CrawlerMetric::ScraperDueUrls.name())
                     .is_none()
             );
+        }
+
+        /// Each pass first puts back the declared copies whose carrier stopped carrying, so it
+        /// judges them; a failure to do so leaves them for a later pass and stops nothing.
+        #[tokio::test]
+        async fn should_put_back_declared_copies_before_selecting_a_pass_and_go_on_when_it_fails() {
+            let mut sequence = mockall::Sequence::new();
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates
+                .expect_rearm_declared_copies_of_gone_carriers()
+                .once()
+                .in_sequence(&mut sequence)
+                .returning(|| Box::pin(async { Err(sqlx::Error::PoolTimedOut) }));
+            scraper_candidates
+                .expect_count_due_urls()
+                .once()
+                .in_sequence(&mut sequence)
+                .returning(|| Box::pin(async { Ok(0) }));
+            scraper_candidates
+                .expect_get_candidates()
+                .once()
+                .in_sequence(&mut sequence)
+                .returning(|_, _, _| Box::pin(async { Ok(vec![]) }));
+            let (spider_candidates, spider_service) = empty_spider_dependencies();
+            let job = CrawlerCronJob::new(
+                CrawlerCronConfig::default(),
+                Arc::new(LocalLockManager::new()),
+                Box::new(spider_candidates),
+                Box::new(spider_service),
+                Box::new(scraper_candidates),
+                Box::new(MockScraperService::new()),
+                noop_listing_source_registration(),
+                no_raw_capture_service(),
+            );
+
+            job.run_scraper_once().await;
         }
     }
 }

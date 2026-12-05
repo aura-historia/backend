@@ -345,6 +345,15 @@ pub struct DeclaredCarrier {
     pub url: Url,
     /// The identity the carrier's listing was captured under.
     pub source_listing_id: String,
+    /// The URLs retired as its declared copies so far.
+    pub declared_copies: u64,
+}
+
+/// The declared copies a sweep put back into scraping, for one ListingSource.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RearmedDeclaredCopies {
+    pub listing_source_id: ListingSourceId,
+    pub urls: u64,
 }
 
 /// The page whose head declares the pages a [`DeclaredCarrier`] is looked up among.
@@ -401,8 +410,14 @@ where
     };
     let declared: Vec<String> = declared.iter().flat_map(spellings).collect();
     let page_spellings: Vec<String> = spellings(page.url()).collect();
-    let row: Option<(String, String)> = sqlx::query_as(
-        "SELECT carrier.url, carrier.last_source_listing_id
+    let row: Option<(String, String, i64)> = sqlx::query_as(
+        "SELECT carrier.url, carrier.last_source_listing_id,
+                (SELECT count(*)
+                 FROM listing_source_urls copy
+                 WHERE copy.listing_source_id = $1
+                   AND copy.duplicate_of_url = carrier.url
+                   AND copy.duplicate_evidence IN ('CANONICAL_LINK_OTHER_IDENTITY',
+                                                   'LANGUAGE_ALTERNATE_OTHER_IDENTITY'))
          FROM listing_source_urls carrier
          WHERE carrier.listing_source_id = $1
            AND carrier.url = ANY($2)
@@ -437,15 +452,75 @@ where
     .bind(MASS_REMOVAL_HELD_ERROR_KIND)
     .fetch_optional(executor)
     .await?;
-    row.map(|(url, source_listing_id)| {
-        Url::parse(&url)
-            .map(|url| DeclaredCarrier {
-                url,
-                source_listing_id,
-            })
-            .map_err(|error| sqlx::Error::Decode(Box::new(error)))
+    row.map(|(url, source_listing_id, declared_copies)| {
+        Ok(DeclaredCarrier {
+            url: Url::parse(&url).map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            source_listing_id,
+            declared_copies: u64::try_from(declared_copies)
+                .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+        })
     })
     .transpose()
+}
+
+/// Puts back into scraping every product URL retired as a [declared copy](DeclaredCarrier) whose
+/// carrier no longer carries a listing: its row is gone, retired or no product URL, or its last
+/// capture is a removal. A carrier whose removal is only being captured (its capture forgotten)
+/// or held, or that is in an identity conflict, still carries. The copy is set `ACTIVE` without
+/// its retirement record and due at once, with its page hash and scraper-context fingerprint
+/// cleared, so its next scrape judges it again: retired as the copy of another carrier, or
+/// captured (`docs/crawler/scheduling-and-retries.md#declared-copies`).
+pub async fn rearm_declared_copies_of_gone_carriers<'e, E>(
+    executor: E,
+) -> Result<Vec<RearmedDeclaredCopies>, sqlx::Error>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    let rows: Vec<(uuid::Uuid, i64)> = sqlx::query_as(
+        "WITH rearmed AS (
+             UPDATE listing_source_urls copy
+             SET crawler_disposition = 'ACTIVE',
+                 duplicate_of_url = NULL,
+                 duplicate_evidence = NULL,
+                 duplicate_retired_at = NULL,
+                 last_scraped = NULL,
+                 last_scraped_hash = NULL,
+                 last_scraped_schema_fingerprint = NULL,
+                 next_retry_at = NULL,
+                 updated = NOW()
+             WHERE copy.crawler_disposition = 'DUPLICATE'
+               AND copy.url_class = 'product'
+               AND copy.duplicate_evidence IN ('CANONICAL_LINK_OTHER_IDENTITY',
+                                               'LANGUAGE_ALTERNATE_OTHER_IDENTITY')
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM listing_source_urls carrier
+                   WHERE carrier.listing_source_id = copy.listing_source_id
+                     AND carrier.url = copy.duplicate_of_url
+                     AND carrier.url_class = 'product'
+                     AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
+                     AND (carrier.last_captured_title IS NOT NULL
+                          OR carrier.last_captured_raw_input_sha256 IS NULL))
+             RETURNING copy.listing_source_id)
+         SELECT listing_source_id, count(*) FROM rearmed GROUP BY listing_source_id",
+    )
+    .fetch_all(executor)
+    .await?;
+    rows.into_iter()
+        .map(|(listing_source_id, urls)| {
+            Ok(RearmedDeclaredCopies {
+                listing_source_id: ListingSourceId::try_from(listing_source_id).map_err(
+                    |source| {
+                        sqlx::Error::Decode(Box::new(PersistedListingSourceIdError {
+                            value: listing_source_id,
+                            source,
+                        }))
+                    },
+                )?,
+                urls: u64::try_from(urls).map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            })
+        })
+        .collect()
 }
 
 /// Durable completion state for one ordinary crawler scrape.
@@ -651,6 +726,11 @@ pub trait ScraperCandidateService: Send + Sync {
         page: DeclaringPage<'a>,
         declared: &[Url],
     ) -> Result<Option<DeclaredCarrier>, sqlx::Error>;
+    /// Puts back into scraping the declared copies whose carrier no longer carries a listing
+    /// ([`rearm_declared_copies_of_gone_carriers`]).
+    async fn rearm_declared_copies_of_gone_carriers(
+        &self,
+    ) -> Result<Vec<RearmedDeclaredCopies>, sqlx::Error>;
     /// What the crawler stores at the page a scrape of a URL of `listing_source_id` was
     /// redirected to, read before any raw observation is queued.
     async fn redirect_destination(
@@ -1819,6 +1899,12 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
         declared: &[Url],
     ) -> Result<Option<DeclaredCarrier>, sqlx::Error> {
         declared_carrier(&self.pool, listing_source_id, page, declared).await
+    }
+
+    async fn rearm_declared_copies_of_gone_carriers(
+        &self,
+    ) -> Result<Vec<RearmedDeclaredCopies>, sqlx::Error> {
+        rearm_declared_copies_of_gone_carriers(&self.pool).await
     }
 
     async fn redirect_destination(

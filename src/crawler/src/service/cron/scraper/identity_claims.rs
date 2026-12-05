@@ -1,6 +1,7 @@
 //! The identities a scraper batch's first scrapes claimed before their captures are durable
 //! (`docs/crawler/networking.md#duplicate-source-listing-ids`).
 
+use super::declared_copy::{MAX_DECLARED_COPIES_PER_CARRIER, warn_declared_carrier_saturated};
 use crate::scraper::same_product::{PageDeclaration, PageDeclarations};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -35,14 +36,24 @@ pub(super) enum ClaimRefusal {
 /// retired as the duplicate of a URL that captured nothing. The pass waits for the collector
 /// before it ends, so later passes find the identity in the database.
 #[derive(Default)]
-pub(super) struct ClaimedIdentities(Mutex<HashMap<String, Claimant>>);
+pub(super) struct ClaimedIdentities(Mutex<Claims>);
+
+#[derive(Default)]
+struct Claims {
+    /// The URL that claimed each identity.
+    claimants: HashMap<String, Claimant>,
+    /// The first scrapes refused so far as the declared copies of each claimant URL.
+    declared_copies: HashMap<url::Url, u64>,
+}
 
 impl ClaimedIdentities {
     /// Claims `source_listing_id` for `url`, whose page's head declares `declarations`, or
     /// refuses: another URL claimed the identity first, or the head names a URL that claimed
     /// another identity first. One lock covers the check and the claim, so of two language
     /// versions with their own identities scraped side by side only the first captures. The URL
-    /// that holds the claim may claim it again.
+    /// that holds the claim may claim it again. A claimant that already has
+    /// [`MAX_DECLARED_COPIES_PER_CARRIER`] declared copies in the batch refuses none: the page
+    /// claims its own identity, and the saturation is warned about.
     pub(super) fn claim(
         self: &Arc<Self>,
         source_listing_id: &str,
@@ -50,18 +61,33 @@ impl ClaimedIdentities {
         title: Option<&str>,
         declarations: &PageDeclarations,
     ) -> Result<IdentityClaim, ClaimRefusal> {
-        let mut claimed = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        match claimed.get(source_listing_id) {
+        let mut claims = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match claims.claimants.get(source_listing_id) {
             Some(claimant) if claimant.url != *url => {
                 return Err(ClaimRefusal::Claimed(claimant.clone()));
             }
             Some(_) => return Ok(self.claim_of(source_listing_id, url)),
             None => {}
         }
-        if let Some(refusal) = declared_claimant(&claimed, url, declarations) {
-            return Err(refusal);
+        if let Some(ClaimRefusal::DeclaredCopy {
+            claimant_url,
+            declaration,
+        }) = declared_claimant(&claims.claimants, url, declarations)
+        {
+            let copies = claims
+                .declared_copies
+                .entry(claimant_url.clone())
+                .or_default();
+            if *copies < MAX_DECLARED_COPIES_PER_CARRIER {
+                *copies += 1;
+                return Err(ClaimRefusal::DeclaredCopy {
+                    claimant_url,
+                    declaration,
+                });
+            }
+            warn_declared_carrier_saturated(url, &claimant_url, *copies);
         }
-        claimed.insert(
+        claims.claimants.insert(
             source_listing_id.to_owned(),
             Claimant {
                 url: url.clone(),
@@ -71,25 +97,27 @@ impl ClaimedIdentities {
         Ok(self.claim_of(source_listing_id, url))
     }
 
-    /// Releases `url`'s claim of `source_listing_id`; a claim another URL holds stays.
     /// The URL other than `url` that claimed `source_listing_id` in this batch, without claiming
     /// it: a captured URL whose page shows the identity is judged against the claimant as
     /// against a carrier, since the claimant's capture is not stored yet.
     pub(super) fn claimant(&self, source_listing_id: &str, url: &url::Url) -> Option<Claimant> {
-        let claimed = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        claimed
+        let claims = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        claims
+            .claimants
             .get(source_listing_id)
             .filter(|claimant| claimant.url != *url)
             .cloned()
     }
 
+    /// Releases `url`'s claim of `source_listing_id`; a claim another URL holds stays.
     pub(super) fn release(&self, source_listing_id: &str, url: &url::Url) {
-        let mut claimed = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if claimed
+        let mut claims = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if claims
+            .claimants
             .get(source_listing_id)
             .is_some_and(|claimant| claimant.url == *url)
         {
-            claimed.remove(source_listing_id);
+            claims.claimants.remove(source_listing_id);
         }
     }
 
@@ -205,6 +233,38 @@ mod tests {
                 declaration: PageDeclaration::LanguageAlternate,
             })
         );
+    }
+
+    /// A head that names one product on every page must not retire every product of a batch:
+    /// past the limit a page claims its own identity.
+    #[test]
+    fn should_claim_a_page_whose_declared_claimant_has_the_most_copies_it_takes() {
+        let claims = Arc::new(ClaimedIdentities::default());
+        let featured = url("/product/featured");
+        let _claim = claims
+            .claim(
+                "1",
+                &featured,
+                Some("Featured"),
+                &head(&featured, &featured, &[]),
+            )
+            .unwrap();
+        let naming_featured = |index: u64| {
+            let page = url(&format!("/product/{index}"));
+            let declarations = head(&page, &featured, &[]);
+            claims.claim(&format!("p{index}"), &page, None, &declarations)
+        };
+
+        for index in 0..MAX_DECLARED_COPIES_PER_CARRIER {
+            assert!(
+                matches!(
+                    naming_featured(index).err(),
+                    Some(ClaimRefusal::DeclaredCopy { .. })
+                ),
+                "copy {index} is refused"
+            );
+        }
+        assert!(naming_featured(MAX_DECLARED_COPIES_PER_CARRIER).is_ok());
     }
 
     /// A shop that routes its products by a pager-shaped parameter gives each product its own
