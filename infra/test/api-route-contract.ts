@@ -5,6 +5,7 @@ const RUST_ROUTE_FILES = [
   "../../src/aura-historia-api/src/lib.rs",
   "../../src/aura-historia-api/src/content_notices/mod.rs",
   "../../src/aura-historia-api/src/search_filters/mod.rs",
+  "../../src/aura-historia-api/src/search_filters/admin.rs",
   "../../src/aura-historia-api/src/notifications/mod.rs",
   "../../src/aura-historia-api/src/partnership_applications/mod.rs",
   "../../src/aura-historia-api/src/partnerships/mod.rs",
