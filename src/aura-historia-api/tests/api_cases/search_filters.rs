@@ -1354,3 +1354,106 @@ fn search_filter_id(body: &serde_json::Value) -> String {
         .unwrap_or_else(|| panic!("search filter response is missing ID"))
         .to_owned()
 }
+
+#[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
+async fn should_let_administrators_page_and_read_every_users_search_filters() {
+    let client = reqwest::Client::new();
+    let [first_user, second_user] = [seed_user("USER").await, seed_user("USER").await];
+    let first_filter = create_search_filter(&client, &search_filters_token(first_user).await).await;
+    let second_filter =
+        create_search_filter(&client, &search_filters_token(second_user).await).await;
+    let admin_token = seed_access_token_for(
+        seed_user("ADMIN").await,
+        std::collections::HashSet::from([Scope::SearchFiltersRead]),
+    )
+    .await;
+    let admin_get = |path: String| {
+        client
+            .get(format!("{}{path}", AURA_API.base_url()))
+            .bearer_auth(String::from(admin_token.clone()))
+            .send()
+    };
+
+    let first_page = admin_get("/v1/admin/search-filters?size=1".to_owned())
+        .await
+        .unwrap();
+    let first_page_cache_control = cache_control(&first_page);
+    let (first_status, first_body) = json_response(first_page).await;
+    let search_after = first_body["searchAfter"]
+        .as_str()
+        .unwrap_or_else(|| panic!("first page must continue: {first_body}"))
+        .to_owned();
+    let (last_status, last_body) = json_response(
+        admin_get(format!(
+            "/v1/admin/search-filters?size=1&searchAfter={search_after}"
+        ))
+        .await
+        .unwrap(),
+    )
+    .await;
+    let (owner_status, owner_body) = json_response(
+        admin_get(format!("/v1/admin/search-filters?userId={first_user}"))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let detail = admin_get(format!("/v1/admin/search-filters/{second_filter}"))
+        .await
+        .unwrap();
+    let detail_language = detail
+        .headers()
+        .get(reqwest::header::CONTENT_LANGUAGE)
+        .and_then(|value| value.to_str().ok())
+        .map(ToOwned::to_owned);
+    let (detail_status, detail_body) = json_response(detail).await;
+    let missing = admin_get(format!(
+        "/v1/admin/search-filters/{}",
+        UserSearchFilterId::new()
+    ))
+    .await
+    .unwrap();
+    let missing_cache_control = cache_control(&missing);
+    let (missing_status, missing_body) = json_response(missing).await;
+
+    assert_eq!(reqwest::StatusCode::OK, first_status);
+    assert_eq!(Some("no-store"), first_page_cache_control.as_deref());
+    assert_eq!(serde_json::json!(1), first_body["size"]);
+    assert_saved_filter_response(&first_body["items"][0]);
+    assert_eq!(reqwest::StatusCode::OK, last_status);
+    assert!(last_body["searchAfter"].is_null(), "{last_body}");
+    let mut traversed = [&first_body, &last_body]
+        .map(|page| search_filter_id(&page["items"][0]))
+        .to_vec();
+    traversed.sort();
+    let mut expected = vec![first_filter.clone(), second_filter.clone()];
+    expected.sort();
+    assert_eq!(expected, traversed);
+    assert_eq!(reqwest::StatusCode::OK, owner_status);
+    assert_eq!(serde_json::json!(1), owner_body["size"]);
+    assert_eq!(
+        serde_json::json!(first_filter),
+        owner_body["items"][0]["userSearchFilterId"]
+    );
+    assert_eq!(reqwest::StatusCode::OK, detail_status);
+    assert_eq!(Some("en"), detail_language.as_deref());
+    assert_eq!(
+        serde_json::json!(second_user.to_string()),
+        detail_body["userId"]
+    );
+    assert_saved_filter_response(&detail_body);
+    assert_problem(
+        missing_status,
+        &missing_body,
+        reqwest::StatusCode::NOT_FOUND,
+        "SEARCH_FILTER_NOT_FOUND",
+    );
+    assert_eq!(Some("no-store"), missing_cache_control.as_deref());
+}
+
+fn cache_control(response: &reqwest::Response) -> Option<String> {
+    response
+        .headers()
+        .get(reqwest::header::CACHE_CONTROL)
+        .and_then(|value| value.to_str().ok())
+        .map(ToOwned::to_owned)
+}

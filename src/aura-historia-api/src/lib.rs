@@ -1384,6 +1384,10 @@ fn compose_app(
         routes = routes.merge(search_filters::router(search_filters));
     }
 
+    if let Some(admin_search_filters) = state.admin_search_filters {
+        routes = routes.merge(search_filters::admin_router(admin_search_filters));
+    }
+
     if let Some(notifications) = state.notifications {
         routes = routes.merge(notifications::router(notifications));
     }
@@ -1638,6 +1642,26 @@ async fn app_state_from_config_and_runtime(
         admin_product_listing_reader,
         CheckUserAdminHandler::new(unit_of_work.clone(), SqlxUserAdminReaderFactory::new()),
     );
+    let admin_search_filter_listing_sources: Arc<
+        dyn listing_source_service::use_cases::queries::get_public_listing_sources_by_ids::GetPublicListingSourcesByIdsUseCase,
+    > = Arc::new(
+        listing_source_service::use_cases::queries::get_public_listing_sources_by_ids::GetPublicListingSourcesByIdsHandler::new(
+            unit_of_work.clone(),
+            listing_source_postgres::SqlxPublicListingSourceDetailsReaderFactory::new(),
+        ),
+    );
+    let get_admin_search_filter =
+        search_filter_service::use_cases::GetAdminSearchFilterHandler::new(
+            search_filter_postgres::SqlxSearchFilterReader::new(pool.clone()),
+            CheckUserAdminHandler::new(unit_of_work.clone(), SqlxUserAdminReaderFactory::new()),
+            Arc::clone(&admin_search_filter_listing_sources),
+        );
+    let search_admin_search_filters =
+        search_filter_service::use_cases::SearchAdminSearchFiltersHandler::new(
+            search_filter_postgres::SqlxSearchFilterReader::new(pool.clone()),
+            CheckUserAdminHandler::new(unit_of_work.clone(), SqlxUserAdminReaderFactory::new()),
+            admin_search_filter_listing_sources,
+        );
     let admin_product_listing_mutations = Arc::new(AdminProductListingMutationHandler::new(
         unit_of_work.clone(),
         SqlxProductListingRepositoryFactory::new(),
@@ -2355,6 +2379,11 @@ async fn app_state_from_config_and_runtime(
         authenticator: Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
     };
     Ok(AppState::new()
+        .with_admin_search_filters(state::AdminSearchFiltersState::new(
+            Arc::new(get_admin_search_filter),
+            Arc::new(search_admin_search_filters),
+            Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
+        ))
         .with_admin_product_listings(state::AdminProductListingsState::new(
             Arc::new(get_admin_product_listing),
             Arc::new(search_admin_product_listings),

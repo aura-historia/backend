@@ -1827,6 +1827,29 @@ async fn test_state(
             listing_source_postgres::SqlxPublicListingSourceDetailsReaderFactory::new(),
         ),
     );
+    let admin_search_filters_state = state::AdminSearchFiltersState::new(
+        Arc::new(
+            search_filter_service::use_cases::GetAdminSearchFilterHandler::new(
+                search_filter_reader.clone(),
+                CheckUserAdminHandler::new(
+                    unit_of_work.clone(),
+                    user_postgres::SqlxUserAdminReaderFactory::new(),
+                ),
+                Arc::clone(&search_filter_listing_sources),
+            ),
+        ),
+        Arc::new(
+            search_filter_service::use_cases::SearchAdminSearchFiltersHandler::new(
+                search_filter_reader.clone(),
+                CheckUserAdminHandler::new(
+                    unit_of_work.clone(),
+                    user_postgres::SqlxUserAdminReaderFactory::new(),
+                ),
+                Arc::clone(&search_filter_listing_sources),
+            ),
+        ),
+        Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
+    );
     let search_filters_state = SearchFiltersState::new(
         Arc::new(ListOwnedSearchFiltersHandler::new(
             search_filter_reader.clone(),
@@ -2035,6 +2058,7 @@ async fn test_state(
     state::AppState::new()
         .with_auctions(auctions_state)
         .with_admin_product_listings(admin_product_listings_state)
+        .with_admin_search_filters(admin_search_filters_state)
         .with_public_auctions(public_auctions_state)
         .with_admin_overview(AdminOverviewState::new(
             AdminOverviewUseCases {

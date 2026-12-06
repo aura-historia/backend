@@ -1,6 +1,7 @@
 use embedding::{EmbeddingError, EmbeddingText};
 use product_listing_core::product_listing_search::ProductListingSearch;
 
+mod admin_search_filters;
 mod backfill_search_intent_translations;
 mod create_search_filter;
 mod delete_owned_search_filter;
@@ -14,6 +15,7 @@ mod run_periodic_search_filter_matching;
 mod update_owned_search_filter;
 mod update_search_filter_match_feedback;
 
+pub use admin_search_filters::*;
 pub use backfill_search_intent_translations::*;
 pub use create_search_filter::*;
 pub use delete_owned_search_filter::*;

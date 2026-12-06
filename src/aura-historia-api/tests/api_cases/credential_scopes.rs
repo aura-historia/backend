@@ -17,6 +17,12 @@ async fn should_require_resource_read_scopes_for_private_collections() {
             true,
         ),
         (
+            "/v1/admin/search-filters",
+            Scope::SearchFiltersRead,
+            Scope::SearchFiltersWrite,
+            true,
+        ),
+        (
             "/v1/admin/auctions",
             Scope::AuctionsRead,
             Scope::AuctionsWrite,

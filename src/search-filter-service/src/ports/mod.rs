@@ -1,3 +1,4 @@
+mod admin_search_filter_reader;
 mod existing_search_filter_match_reader;
 mod periodic_search_filter_candidate_reader;
 mod periodic_search_filter_matching_run_lock;
@@ -12,6 +13,7 @@ mod search_filter_repository;
 mod search_intent_translation_store;
 mod search_intent_translator;
 
+pub use admin_search_filter_reader::*;
 pub use existing_search_filter_match_reader::*;
 pub use periodic_search_filter_candidate_reader::*;
 pub use periodic_search_filter_matching_run_lock::*;
