@@ -10,8 +10,8 @@ use super::bounds::{keep_first, keep_last, truncated_text};
 use super::wire;
 use crate::review::model::{
     CrawlerReview, CrawlerReviewPage, CrawlerReviewUrl, PendingReviewPage, PendingReviewSummary,
-    RepairRequest, ReviewSchemaMatrix, SampleLabels, SampleUrlLabel, SourceProductUrl,
-    UrlPatternDecision, UrlPatternReviewCandidate,
+    RepairRequest, ReviewSchemaMatrix, SampleLabels, SampleUrlLabel, SitemapSection,
+    SourceProductUrl, UrlPatternDecision, UrlPatternReviewCandidate, sitemap_sections_of,
 };
 use crate::review::page_projection::PageView;
 use crate::review::product_markup::JsonLdProductIds;
@@ -175,6 +175,38 @@ pub struct ReviewBody {
     /// The latest events of the review's trail, oldest first.
     pub events: Vec<EventView>,
     pub events_total: usize,
+    /// On a URL-pattern review, what the shop's sitemaps listed, file by file, as the latest crawl
+    /// that waited on the review read them: evidence of how the shop groups its pages, such as a
+    /// product sitemap whose examples show the product URL shape. The approval guard reads none of
+    /// it. Absent when no crawl recorded any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub sitemap_sections: Vec<SitemapSectionView>,
+}
+
+/// One sitemap file and what it listed.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SitemapSectionView {
+    /// The sitemap file, as path and query when it is on the crawl host.
+    pub url: String,
+    /// Pages the file listed on the shop's host that no file read before it listed.
+    pub pages: usize,
+    /// The first of those pages, each as path and query when it is on the crawl host.
+    pub examples: Vec<String>,
+}
+
+impl SitemapSectionView {
+    fn of(section: SitemapSection, crawl_host: Option<&str>) -> Self {
+        Self {
+            url: relative_url(&section.url, crawl_host),
+            pages: section.pages,
+            examples: section
+                .examples
+                .iter()
+                .map(|example| relative_url(example, crawl_host))
+                .collect(),
+        }
+    }
 }
 
 /// A review's candidate.
@@ -709,6 +741,12 @@ impl ReviewBody {
             matrix,
             events: events.into_iter().map(EventView::of).collect(),
             events_total,
+            sitemap_sections: sitemap_sections_of(&review.validation_summary)
+                .into_iter()
+                .map(|section| {
+                    SitemapSectionView::of(section, review.listing_source_crawl_host.as_deref())
+                })
+                .collect(),
         }
     }
 }
@@ -1262,6 +1300,40 @@ mod tests {
         assert_eq!(view["events_total"], 50);
         assert_eq!(view["truncations"], json!(["events: the last 10 of 50"]));
         assert_eq!(view["matrix"], Value::Null);
+    }
+
+    #[test]
+    fn should_show_the_recorded_sitemap_sections_as_paths_on_the_crawl_host() {
+        let candidate = json!({ "decision": { "type": "UNDECIDED" }, "current_pattern": null });
+        let mut detail = url_pattern_detail(&candidate, 1, 0);
+        let without = json!(ReviewView::of(
+            url_pattern_detail(&candidate, 1, 0),
+            wire::Candidate::UrlPattern(decoded(candidate.clone())),
+            0,
+        ));
+        detail.review.validation_summary = json!({
+            "sitemap_sections": [{
+                "url": "https://www.antiques.example/product-sitemap.xml",
+                "pages": 412,
+                "examples": ["https://antiques.example/chair/", "https://elsewhere.example/table/"],
+            }],
+        });
+
+        let view = json!(ReviewView::of(
+            detail,
+            wire::Candidate::UrlPattern(decoded(candidate)),
+            0,
+        ));
+
+        assert_eq!(
+            view["sitemap_sections"],
+            json!([{
+                "url": "/product-sitemap.xml",
+                "pages": 412,
+                "examples": ["/chair/", "https://elsewhere.example/table/"],
+            }])
+        );
+        assert!(without.get("sitemap_sections").is_none(), "{without}");
     }
 
     #[test]

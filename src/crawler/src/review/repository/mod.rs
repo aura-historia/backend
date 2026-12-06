@@ -56,6 +56,7 @@ mod sample_labels;
 mod sample_redirects;
 mod schema_audit;
 mod schema_payload;
+mod sitemap_sections;
 mod source_label;
 mod source_park;
 mod source_qualification;

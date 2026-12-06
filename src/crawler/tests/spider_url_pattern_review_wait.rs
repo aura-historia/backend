@@ -19,6 +19,7 @@ use crawler::spider::classification::url_pattern_service::{
 use crawler::spider::crawl_frontier_repository::CrawlFrontierRepositoryImpl;
 use crawler::spider::crawled_root::CrawledRoot;
 use crawler::spider::discovery::frontier::{CrawlDiscovery, CrawlKind};
+use crawler::spider::discovery::sitemap::reader::{SitemapDiagnostics, SitemapSection};
 use crawler::spider::discovery::website_spider::{
     CrawlBudgetScale, CrawlCompletion, CrawlDiagnostics, CrawlPace, CrawledPage, MockSpider,
     SpiderCrawl,
@@ -29,7 +30,7 @@ use crawler::spider::service::{
 };
 use crawler::spider::utils::url::CrawledUrl;
 use listing_source_core::ListingSourceId;
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use std::future::Future;
 use std::sync::Arc;
@@ -49,11 +50,11 @@ const THRESHOLD: usize = REVIEW_SAMPLE_URLS;
 const PAGES_AFTER_DECISION: usize = 7;
 
 /// A crawl whose pages the test delivers through the returned sender; dropping it ends the
-/// crawl as completed.
-fn crawl_fed_by_the_test() -> (mpsc::Sender<CrawledPage>, MockSpider) {
+/// crawl as completed, with `diagnostics`.
+fn crawl_fed_by_the_test(diagnostics: CrawlDiagnostics) -> (mpsc::Sender<CrawledPage>, MockSpider) {
     let (pages_tx, pages_rx) = mpsc::channel(64);
     let (diagnostics_tx, diagnostics_rx) = oneshot::channel();
-    diagnostics_tx.send(CrawlDiagnostics::default()).unwrap();
+    diagnostics_tx.send(diagnostics).unwrap();
     let mut spider = MockSpider::new();
     let (discovery_tx, discovery_rx) = oneshot::channel();
     discovery_tx.send(CrawlDiscovery::default()).unwrap();
@@ -79,6 +80,24 @@ fn shop_page(index: usize) -> CrawledPage {
     CrawledPage::new(CrawledUrl::new(
         url::Url::parse(&format!("https://{CRAWL_HOST}{path}")).unwrap(),
     ))
+}
+
+/// The diagnostics of a crawl whose sitemaps listed the shop's item pages in a product sitemap.
+fn sitemap_diagnostics() -> CrawlDiagnostics {
+    CrawlDiagnostics {
+        sitemaps: SitemapDiagnostics {
+            sections: vec![SitemapSection {
+                url: format!("https://{CRAWL_HOST}/product-sitemap.xml"),
+                pages: 2,
+                examples: vec![
+                    format!("https://{CRAWL_HOST}/item/0"),
+                    format!("https://{CRAWL_HOST}/item/2"),
+                ],
+            }],
+            ..SitemapDiagnostics::default()
+        },
+        ..CrawlDiagnostics::default()
+    }
 }
 
 async fn send_pages(pages: &mpsc::Sender<CrawledPage>, indexes: std::ops::Range<usize>) {
@@ -137,14 +156,15 @@ impl ManualCrawlFixture {
     }
 
     /// Starts a crawl of the source whose pages the test delivers through the returned sender;
-    /// dropping the sender ends the crawl as completed.
+    /// dropping the sender ends the crawl as completed, with `diagnostics`.
     fn start_crawl(
         &self,
+        diagnostics: CrawlDiagnostics,
     ) -> (
         mpsc::Sender<CrawledPage>,
         JoinHandle<Result<SpiderRunResult, SpiderServiceError>>,
     ) {
-        let (pages, spider) = crawl_fed_by_the_test();
+        let (pages, spider) = crawl_fed_by_the_test(diagnostics);
         let service = SpiderServiceImpl::new(
             SpiderServiceConfig {
                 db_batch_size: 5,
@@ -245,6 +265,18 @@ impl ManualCrawlFixture {
         .unwrap()
     }
 
+    /// The sitemap sections the review's validation summary records, null when it records none.
+    async fn recorded_sitemap_sections(&self, review_id: CrawlerReviewId) -> Value {
+        sqlx::query_scalar(
+            "SELECT COALESCE(validation_summary -> 'sitemap_sections', 'null'::jsonb) \
+             FROM crawler_reviews WHERE review_id = $1",
+        )
+        .bind(review_id.as_uuid())
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
+    }
+
     async fn stored_url_classes(&self) -> Vec<(String, String)> {
         sqlx::query_as(
             "SELECT url, url_class FROM listing_source_urls WHERE listing_source_id = $1 ORDER BY url",
@@ -306,7 +338,7 @@ async fn approve_candidate(repository: &CrawlerReviewRepository, review_id: Craw
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_classify_urls_and_complete_when_url_pattern_review_is_approved_during_the_crawl() {
     let fixture = ManualCrawlFixture::new().await;
-    let (pages, crawl) = fixture.start_crawl();
+    let (pages, crawl) = fixture.start_crawl(CrawlDiagnostics::default());
 
     let review_id = fixture.crawl_until_the_review_waits(&pages).await;
     stage_pattern(&fixture.review_repository, review_id, "/item/").await;
@@ -347,7 +379,7 @@ async fn should_classify_urls_and_complete_when_url_pattern_review_is_approved_d
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_record_no_review_wait_when_url_pattern_review_is_rejected_during_the_crawl() {
     let fixture = ManualCrawlFixture::new().await;
-    let (pages, crawl) = fixture.start_crawl();
+    let (pages, crawl) = fixture.start_crawl(sitemap_diagnostics());
 
     let review_id = fixture.crawl_until_the_review_waits(&pages).await;
     fixture
@@ -377,6 +409,11 @@ async fn should_record_no_review_wait_when_url_pattern_review_is_rejected_during
         "a rejection classifies no URL: {stored:?}"
     );
     assert_eq!(wait_write, UrlPatternReviewWaitWrite::ReviewNotPending);
+    assert_eq!(
+        fixture.recorded_sitemap_sections(review_id).await,
+        Value::Null,
+        "a review decided during the crawl keeps its validation summary"
+    );
     let schedule = fixture.crawl_schedule().await;
     assert_eq!(
         schedule, schedule_after_rejection,
@@ -398,7 +435,7 @@ async fn should_record_no_review_wait_when_url_pattern_review_is_rejected_during
 async fn should_clear_an_earlier_review_wait_when_its_review_is_rejected_during_a_later_crawl() {
     let fixture = ManualCrawlFixture::new().await;
     let review_id = fixture.review_an_earlier_crawl_waits_on().await;
-    let (pages, crawl) = fixture.start_crawl();
+    let (pages, crawl) = fixture.start_crawl(CrawlDiagnostics::default());
 
     assert_eq!(
         fixture.crawl_until_the_review_waits(&pages).await,
@@ -538,4 +575,29 @@ async fn wait_for_source_lock_waiters(pool: &PgPool, count: i64) {
         },
     )
     .await;
+}
+
+/// A crawl that waits on its URL-pattern review records what its sitemaps listed, file by file,
+/// on the review, for the pattern's authors.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_record_the_sitemap_sections_on_the_url_pattern_review_the_crawl_waits_on() {
+    let fixture = ManualCrawlFixture::new().await;
+    let (pages, crawl) = fixture.start_crawl(sitemap_diagnostics());
+
+    let review_id = fixture.crawl_until_the_review_waits(&pages).await;
+    drop(pages);
+    let run = crawl
+        .await
+        .unwrap()
+        .unwrap_or_else(|error| panic!("crawl: {error}"));
+
+    assert_eq!(run.pending_url_pattern_review, Some(review_id));
+    assert_eq!(
+        fixture.recorded_sitemap_sections(review_id).await,
+        json!([{
+            "url": format!("https://{CRAWL_HOST}/product-sitemap.xml"),
+            "pages": 2,
+            "examples": [format!("https://{CRAWL_HOST}/item/0"), format!("https://{CRAWL_HOST}/item/2")],
+        }])
+    );
 }

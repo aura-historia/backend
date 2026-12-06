@@ -25,6 +25,9 @@ const MAX_SITEMAP_REDIRECTS: usize = 3;
 /// Failures the diagnostics name one by one; further ones are counted.
 const MAX_RECORDED_FAILURES: usize = 20;
 
+/// Pages a [`SitemapSection`] names as examples of what its file lists.
+pub const MAX_SECTION_EXAMPLES: usize = 10;
+
 /// The bounds of one crawl's sitemap reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SitemapLimits {
@@ -109,14 +112,28 @@ pub struct SitemapFailure {
     pub kind: SitemapFailureKind,
 }
 
+/// What one sitemap file (a `<urlset>`) listed: the evidence a URL-pattern review shows of how the
+/// shop groups its pages (`docs/crawler/networking.md#sitemaps`). The crawler draws no conclusion
+/// from the file's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SitemapSection {
+    /// The file, in the [stored spelling](CrawledUrl), as it was read after redirects.
+    pub url: String,
+    /// Pages the file listed on the shop's host that no file read before it listed.
+    pub pages: usize,
+    /// The first [`MAX_SECTION_EXAMPLES`] of those pages, in the stored spelling.
+    pub examples: Vec<String>,
+}
+
 impl std::fmt::Display for SitemapFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{} ({})", self.url, self.kind.label())
     }
 }
 
-/// What a crawl's sitemap reading did: counters and at most [`MAX_RECORDED_FAILURES`] failures,
-/// so its size does not grow with what a sitemap lists.
+/// What a crawl's sitemap reading did: counters, at most [`MAX_RECORDED_FAILURES`] failures and a
+/// [`SitemapSection`] of at most [`MAX_SECTION_EXAMPLES`] pages per file read, so its size does not
+/// grow with what a sitemap lists.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SitemapDiagnostics {
     /// Where the crawl looked; `None` when it did not read sitemaps.
@@ -154,6 +171,9 @@ pub struct SitemapDiagnostics {
     /// Further failures, counted only: an index may list thousands of children off the shop's
     /// host.
     pub failures_omitted: usize,
+    /// Each sitemap file read that listed a page no earlier file listed, in the order read; at
+    /// most one per request, so the request cap bounds them.
+    pub sections: Vec<SitemapSection>,
     /// Wall-clock time sitemap reading took from the crawl's budget.
     pub elapsed_ms: u64,
 }
@@ -367,7 +387,7 @@ impl Reader<'_, '_> {
                 children: self.index_children(&url, &parsed.locations),
             },
             SitemapKind::UrlSet => {
-                self.take_pages(&parsed.locations);
+                self.take_pages(&url, &parsed.locations);
                 ReadFile::Sitemap {
                     children: Vec::new(),
                 }
@@ -391,13 +411,19 @@ impl Reader<'_, '_> {
         children
     }
 
-    /// Takes the listed pages on the shop's host, moved to the root's host, each once, up to the
-    /// crawl's URL limit. A page must be listed by its absolute URL.
-    fn take_pages(&mut self, locations: &[String]) {
+    /// Takes the pages the sitemap `file` lists on the shop's host, moved to the root's host, each
+    /// once, up to the crawl's URL limit, and records the file's [`SitemapSection`] when it listed
+    /// a new page. A page must be listed by its absolute URL.
+    fn take_pages(&mut self, file: &Url, locations: &[String]) {
         let root = self.reading.root;
         let max_urls = self.reading.limits.max_urls;
         let diagnostics = &mut self.listing.diagnostics;
         diagnostics.urls_listed += locations.len();
+        let mut section = SitemapSection {
+            url: CrawledUrl::new(file.clone()).to_string(),
+            pages: 0,
+            examples: Vec::new(),
+        };
         for location in locations {
             let Some(page) = Url::parse(location)
                 .ok()
@@ -412,8 +438,17 @@ impl Reader<'_, '_> {
                 continue;
             }
             if self.pages_seen.insert(page.as_str().to_owned()) {
+                section.pages += 1;
+                if section.examples.len() < MAX_SECTION_EXAMPLES {
+                    section
+                        .examples
+                        .push(CrawledUrl::new(page.clone()).to_string());
+                }
                 self.listing.pages.push(page);
             }
+        }
+        if section.pages > 0 {
+            diagnostics.sections.push(section);
         }
     }
 
@@ -852,6 +887,61 @@ mod tests {
             failures(&listing),
             ["https://www.shop.example/nested.xml (nested_index)"]
         );
+    }
+
+    #[tokio::test]
+    async fn should_record_each_file_with_the_new_pages_it_listed_and_their_first_examples() {
+        let products: Vec<String> = (0..=MAX_SECTION_EXAMPLES)
+            .map(|index| format!("https://www.shop.example/chair-{index}/"))
+            .collect();
+        let products: Vec<&str> = products.iter().map(String::as_str).collect();
+        let shop = FakeShop::default()
+            .xml(
+                "https://www.shop.example/sitemap_index.xml",
+                &index(&[
+                    "https://www.shop.example/page-sitemap.xml",
+                    "https://www.shop.example/product-sitemap.xml",
+                    "https://www.shop.example/repeat-sitemap.xml",
+                ]),
+            )
+            .xml(
+                "https://www.shop.example/page-sitemap.xml",
+                &url_set(&[
+                    "https://www.shop.example/about/",
+                    "https://elsewhere.example/off-host/",
+                ]),
+            )
+            .xml(
+                "https://www.shop.example/product-sitemap.xml",
+                &url_set(&products),
+            )
+            .xml(
+                "https://www.shop.example/repeat-sitemap.xml",
+                &url_set(&["https://www.shop.example/about/"]),
+            );
+
+        let listing = read(
+            &shop,
+            "Sitemap: https://www.shop.example/sitemap_index.xml\n",
+        )
+        .await;
+
+        let sections = &listing.diagnostics.sections;
+        assert_eq!(
+            sections
+                .iter()
+                .map(|section| (section.url.as_str(), section.pages))
+                .collect::<Vec<_>>(),
+            [
+                (
+                    "https://www.shop.example/product-sitemap.xml",
+                    MAX_SECTION_EXAMPLES + 1
+                ),
+                ("https://www.shop.example/page-sitemap.xml", 1),
+            ]
+        );
+        assert_eq!(sections[0].examples, products[..MAX_SECTION_EXAMPLES]);
+        assert_eq!(sections[1].examples, ["https://www.shop.example/about/"]);
     }
 
     #[tokio::test]

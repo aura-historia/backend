@@ -17,7 +17,10 @@ use crate::spider::classification::url_pattern_repository::{
 };
 use crate::spider::crawled_root::{CrawlOutcomeWrite, CrawledRoot, FullCrawlCoverage};
 
-use crate::review::model::{ReviewActor, UrlPatternDecision};
+use crate::review::model::{
+    ReviewActor, SitemapSection as ReviewSitemapSection, UrlPatternDecision,
+};
+use crate::spider::discovery::sitemap::reader::SitemapSection;
 use thiserror::Error;
 use tracing::debug;
 
@@ -115,6 +118,16 @@ pub trait UrlPatternService: Send + Sync {
         root: &CrawledRoot,
         coverage: FullCrawlCoverage,
     ) -> Result<CrawlOutcomeWrite, UrlPatternServiceError>;
+
+    /// Records what the crawl's sitemaps listed, file by file, on the URL-pattern review
+    /// `review_id` the crawl waits on, as evidence for the pattern's authors, while the review is
+    /// pending (`docs/crawler/extraction-and-review.md#url-pattern-sample-evidence`). Without a review
+    /// rail there is no review to record on.
+    async fn record_sitemap_sections(
+        &self,
+        review_id: CrawlerReviewId,
+        sections: &[SitemapSection],
+    ) -> Result<(), UrlPatternServiceError>;
 }
 
 /// Where a ListingSource's product URL pattern comes from.
@@ -405,6 +418,33 @@ impl UrlPatternService for UrlPatternServiceImpl {
         coverage: FullCrawlCoverage,
     ) -> Result<CrawlOutcomeWrite, UrlPatternServiceError> {
         Ok(self.repository.mark_as_crawled(root, coverage).await?)
+    }
+
+    #[tracing::instrument(skip(self, sections), fields(review_id = %review_id, sections = sections.len()))]
+    async fn record_sitemap_sections(
+        &self,
+        review_id: CrawlerReviewId,
+        sections: &[SitemapSection],
+    ) -> Result<(), UrlPatternServiceError> {
+        let Some(review_repository) = self.authoring.review_repository() else {
+            return Ok(());
+        };
+        let sections: Vec<ReviewSitemapSection> = sections
+            .iter()
+            .map(|section| ReviewSitemapSection {
+                url: section.url.clone(),
+                pages: section.pages,
+                examples: section.examples.clone(),
+            })
+            .collect();
+        let recorded = review_repository
+            .record_sitemap_sections(review_id, &sections)
+            .await?;
+        debug!(
+            recorded,
+            "Recorded the crawl's sitemap sections on its URL-pattern review"
+        );
+        Ok(())
     }
 }
 
