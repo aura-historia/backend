@@ -43,6 +43,7 @@ class PsqlCommandTest(unittest.TestCase):
         self.assertEqual(["docker", "exec", "-i"], command[:3])
         self.assertEqual(["-f", "-"], command[-2:])
         self.assertIn("ON_ERROR_STOP=1", command)
+        self.assertIn("FETCH_COUNT=2000", command)
         self.assertIn("-t", command)
         self.assertNotIn("-t", psql_command(headers=True))
 

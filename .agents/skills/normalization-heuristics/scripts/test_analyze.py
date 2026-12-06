@@ -2,9 +2,13 @@
 
 import json
 from pathlib import Path
+import tempfile
 import unittest
 
-from analyze import capture_time, comparison_rows, fixture_line, is_decided, needs_review, regressions, synthetic_case
+from analyze import (
+    capture_time, comparison_rows, digest, fixture_line, is_decided, merge_shards, merged_summary, needs_review,
+    regressions, synthetic_case,
+)
 
 FIXTURES = Path(__file__).resolve().parents[4] / (
     "src/product-listing-normalization-replay/tests/fixtures/reviewed_cases.jsonl")
@@ -13,6 +17,10 @@ FIXTURES = Path(__file__).resolve().parents[4] / (
 def record(case_id, status, issues=(), **fields):
     return {"type": "case", "caseId": case_id, "status": status,
             "issues": [{"field": f, "reason": r} for f, r in issues], "fields": fields}
+
+
+def compare(before, after):
+    return regressions({case_id: digest(case) for case_id, case in before.items()}, after.values())
 
 
 AVAILABLE = {"action": "SET", "value": "AVAILABLE"}
@@ -38,7 +46,7 @@ class RegressionTest(unittest.TestCase):
             "a": record("a", "RESOLVED", availability=AVAILABLE),
             "b": record("b", "UNRESOLVED", [("SHIPPING", "SHIPPING_UNRECOGNIZED_DELIVERY_CLAUSE")]),
         }
-        report = regressions(before, after)
+        report = compare(before, after)
         self.assertFalse(needs_review(report))
         self.assertEqual({("SHIPPING", "SHIPPING_CONDITIONAL_CLAUSE", "SHIPPING_UNRECOGNIZED_DELIVERY_CLAUSE"): 1},
                          dict(report["reattributed"]))
@@ -55,7 +63,7 @@ class RegressionTest(unittest.TestCase):
             "new": record("new", "UNRESOLVED", [("TITLE", "TITLE_UNKNOWN_LANGUAGE")]),
             "changed": record("changed", "RESOLVED", availability={"action": "SET", "value": "SOLD_OUT"}),
         }
-        report = regressions(before, after)
+        report = compare(before, after)
         self.assertTrue(needs_review(report))
         self.assertEqual(["gone"], report["missing"])
         self.assertEqual(2, sum(report["worse"].values()))
@@ -89,6 +97,57 @@ class ReportingTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             fixture_line(spec, result)
         self.assertEqual({}, json.loads(fixture_line({**spec, "fields": []}, result))["expected"]["fields"])
+
+
+class MergeTest(unittest.TestCase):
+    def summary(self, cases, resolved, completed=True, version=7):
+        return {"type": "summary", "completed": completed, "error": None, "cases": cases,
+                "statuses": {"RESOLVED": resolved, "UNRESOLVED": cases - resolved},
+                "recordedIssues": {"PRICE/PRICE_PARSE_FAILED": {"RESOLVED": resolved}},
+                "diagnosticsVersion": 1, "rawValuesEvaluatorVersion": version, "gitSha": "abc"}
+
+    def test_should_add_up_the_counts_of_shard_replays(self):
+        merged = merged_summary([self.summary(3, 1), self.summary(5, 2)])
+        self.assertEqual(8, merged["cases"])
+        self.assertEqual({"RESOLVED": 3, "UNRESOLVED": 5}, merged["statuses"])
+        self.assertEqual({"PRICE/PRICE_PARSE_FAILED": {"RESOLVED": 3}}, merged["recordedIssues"])
+        self.assertTrue(merged["completed"])
+
+    def test_should_report_an_incomplete_shard_and_refuse_mixed_evaluators(self):
+        self.assertFalse(merged_summary([self.summary(3, 1), self.summary(5, 2, completed=False)])["completed"])
+        with self.assertRaises(SystemExit):
+            merged_summary([self.summary(3, 1), self.summary(5, 2, version=8)])
+
+
+class MergeShardsTest(unittest.TestCase):
+    def shard(self, directory, name, cases, summaries):
+        path = Path(directory) / name
+        lines = [json.dumps(record("c" + str(i), "RESOLVED"), separators=(",", ":")) for i in cases]
+        lines += [json.dumps(summary, separators=(",", ":")) for summary in summaries]
+        path.write_text("\n".join(lines) + "\n")
+        return path
+
+    def test_should_write_every_case_and_one_summary_readable_only_by_the_owner(self):
+        summary = MergeTest().summary(1, 1)
+        with tempfile.TemporaryDirectory() as directory:
+            shards = [self.shard(directory, "a", [1], [summary]), self.shard(directory, "b", [2], [summary])]
+            out = Path(directory) / "out.jsonl"
+            merge_shards(out, shards)
+            records = [json.loads(line) for line in out.read_text().splitlines()]
+            self.assertEqual(["c1", "c2"], [r["caseId"] for r in records if r.get("type") == "case"])
+            self.assertEqual([2], [r["cases"] for r in records if r.get("type") == "summary"])
+            self.assertEqual(0o600, out.stat().st_mode & 0o777)
+
+    def test_should_not_replace_the_output_when_a_shard_has_no_summary_or_did_not_complete(self):
+        incomplete = {**MergeTest().summary(1, 1), "completed": False, "error": "line 3: malformed"}
+        for shard_summaries in ([], [incomplete]):
+            with tempfile.TemporaryDirectory() as directory:
+                out = Path(directory) / "out.jsonl"
+                out.write_text("previous\n")
+                with self.assertRaises(SystemExit):
+                    merge_shards(out, [self.shard(directory, "a", [1], shard_summaries)])
+                self.assertEqual("previous\n", out.read_text())
+                self.assertEqual(["a", "out.jsonl"], sorted(p.name for p in Path(directory).iterdir()))
 
 
 class CaptureTimeTest(unittest.TestCase):

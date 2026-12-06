@@ -10,7 +10,7 @@ This runs one turn of the loop in [normalization diagnostics and replay](../../.
 **export the unresolved inputs → replay → extend the heuristics → replay the whole corpus → PR.**
 The outcome is one pull request against `develop` that resolves every recorded issue the evidence
 supports. It names everything else it leaves unresolved, and why. Every crawler error found
-along the way gets a GitHub issue. Previous turns: #2840, #2858, #2875.
+along the way gets a GitHub issue. Previous turns: #2840, #2858, #2875, #3269.
 
 Read [the decision policy](references/policy.md) before changing any rule. It holds what
 was learned about which labels, formats and vetoes are safe to resolve.
@@ -70,9 +70,14 @@ Step 4 can run evidence queries. Each query is a reviewed SQL file run with
 ### 3. Baseline replay
 
 ```sh
-"$W/baseline-replay" --input "$W/corpus.jsonl" --output "$W/baseline.jsonl"
-python3 -I $S/analyze.py summary "$W/baseline.jsonl"
+$S/replay.sh "$W/baseline-replay" "$W/corpus.jsonl" "$W/baseline.jsonl" &&
+  python3 -I $S/analyze.py summary "$W/baseline.jsonl"
 ```
+
+`replay.sh` streams the corpus through parallel replay processes and merges their outputs; one
+process replays 20,000 to 30,000 cases a minute, so a corpus of a million cases needs the shards. Pass
+a smaller shard count as the fourth argument when the host is busy. The scripts read their input
+line by line; only `diff` holds a digest per baseline case, about 1.9 GB for 1.4M cases.
 
 Exit status 0 means that the snapshot was fully covered. `RESOLVED` counts in the summary belong
 only to cases that an *earlier* evaluator version recorded; a case recorded by the current version
@@ -105,9 +110,9 @@ reject. Raise `PRODUCT_LISTING_RAW_VALUES_NORMALIZER_VERSION` once.
 
 ```sh
 cargo build --locked --release -p product-listing-normalization-replay
-"$R" --input "$W/corpus.jsonl" --output "$W/after.jsonl"
-python3 -I $S/analyze.py diff "$W/baseline.jsonl" "$W/after.jsonl"     # exit 1 = review required
-python3 -I $S/analyze.py compare "$W/baseline.jsonl" "$W/after.jsonl"  # table for the PR
+$S/replay.sh "$R" "$W/corpus.jsonl" "$W/after.jsonl" &&
+  python3 -I $S/analyze.py diff "$W/baseline.jsonl" "$W/after.jsonl"      # exit 1 = review required
+python3 -I $S/analyze.py compare "$W/baseline.jsonl" "$W/after.jsonl"     # table for the PR
 ```
 
 `diff` writes example case IDs to `after.review.json`. Explain every flagged item or fix it. Hand-check
