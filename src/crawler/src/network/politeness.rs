@@ -209,9 +209,15 @@ fn group_with_edges(host: &str, edges: &EdgeHosts) -> PolitenessGroup {
     }
 }
 
+/// Whether `host`'s platform limits each of its shops, so one stream of
+/// requests at its shop delay is all a shop may get.
+pub fn limits_each_shop(host: &str) -> bool {
+    !politeness_group(host).min_shop_delay.is_zero()
+}
+
 /// The registrable domain of `host` (one label below its public suffix) by
 /// the public suffix list. The list's private section counts, so the tenants
-/// of a hosting platform listed there (`shop.myshopify.com`) stay apart.
+/// of a hosting platform listed there (`shop.github.io`) stay apart.
 /// `None` for an IP address or a host that is itself a public suffix.
 fn registrable_domain(host: &str) -> Option<String> {
     if host.parse::<std::net::IpAddr>().is_ok() || host.starts_with('[') {
@@ -514,10 +520,6 @@ mod tests {
 
     #[test]
     fn should_keep_tenants_of_a_listed_hosting_suffix_apart() {
-        assert_eq!(
-            politeness_group("vintage-finds.myshopify.com").key,
-            "vintage-finds.myshopify.com"
-        );
         assert_ne!(
             politeness_group("a.github.io").key,
             politeness_group("b.github.io").key

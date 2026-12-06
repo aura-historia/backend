@@ -20,7 +20,7 @@ use crate::spider::discovery::website_spider::{
     CrawlBudgetScale, CrawlCompletion, CrawlCooldownProfile, CrawlFailureKind, CrawlPace,
     RobotsUnreachable, SpiderDiscoveryError,
 };
-use crate::spider::local_lock::{WorkLock, WorkLockScope};
+use crate::spider::local_lock::{ShopRequestTurn, WorkLock, WorkLockScope};
 use crate::spider::service::{SpiderRunResult, SpiderServiceError};
 use listing_source_core::ListingSourceId;
 use std::collections::HashSet;
@@ -1119,6 +1119,12 @@ impl CrawlerCronJob {
         let activity_history = self.activity_history.clone();
         let threshold = self.config.spider_classify_threshold;
         let crawl_root_url = candidate.crawl_root.url().to_string();
+        let crawl_host = candidate
+            .crawl_root
+            .url()
+            .host_str()
+            .unwrap_or_default()
+            .to_owned();
         let listing_source_id = candidate.listing_source_id;
         let pace = crawl_pace(&candidate);
         let span = tracing::info_span!(
@@ -1137,6 +1143,18 @@ impl CrawlerCronJob {
                     debug!(
                         listing_source_id = %listing_source_id,
                         "Deferring ListingSource - lock held by another spider worker"
+                    );
+                    return SpiderSlotOutcome {
+                        listing_source_id,
+                        status: SpiderSlotStatus::Deferred,
+                    };
+                };
+                let Some(_turn) =
+                    ShopRequestTurn::try_acquire(&lock_manager, listing_source_id, &crawl_host)
+                else {
+                    debug!(
+                        listing_source_id = %listing_source_id,
+                        "Deferring ListingSource - a scrape batch has the shop's request turn"
                     );
                     return SpiderSlotOutcome {
                         listing_source_id,
@@ -3739,6 +3757,51 @@ mod tests {
         );
 
         job.run_spider_once().await;
+    }
+
+    /// A Shopify shop limits each shop, so its crawl waits while a scrape batch has the shop's
+    /// request turn instead of adding its requests to the batch's.
+    #[tokio::test]
+    async fn should_defer_a_crawl_while_a_scrape_batch_has_the_shops_request_turn() {
+        crate::network::politeness::observe_resolution(
+            "turn-crawl-shop.example",
+            &[std::net::SocketAddr::from(([23, 227, 38, 65], 443))],
+        );
+        let listing_source_id = ListingSourceId::new();
+        let mut spider_candidates = MockSpiderCandidateService::new();
+        spider_candidates
+            .expect_get_candidates()
+            .returning(move |_, _| {
+                let mut candidate = spider_candidate(listing_source_id);
+                candidate.crawl_root = crawl_root("https://turn-crawl-shop.example/");
+                Box::pin(async move { Ok(vec![candidate]) })
+            });
+        let mut spider_service = MockSpiderService::new();
+        spider_service.expect_run().times(0);
+        let lock_manager = Arc::new(LocalLockManager::new());
+        let _batch_turn = ShopRequestTurn::try_acquire(
+            &lock_manager,
+            listing_source_id,
+            "turn-crawl-shop.example",
+        )
+        .unwrap();
+        let job = CrawlerCronJob::new(
+            CrawlerCronConfig::default(),
+            Arc::clone(&lock_manager),
+            Box::new(spider_candidates),
+            Box::new(spider_service),
+            Box::new(MockScraperCandidateService::new()),
+            Box::new(MockScraperService::new()),
+            noop_listing_source_registration(),
+            noop_raw_capture(),
+        );
+
+        job.run_spider_once().await;
+
+        assert!(
+            !lock_manager.is_work_locked(WorkLockScope::Spider, listing_source_id),
+            "the deferred crawl released its work lock"
+        );
     }
 
     #[tokio::test]
