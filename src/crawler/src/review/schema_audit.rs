@@ -412,6 +412,33 @@ mod tests {
             assert_eq!(findings.codes(), vec!["state PRICE_TEXT"]);
         }
 
+        /// One page for sale in a mostly sold sample is an odd page to the audit, which asks for
+        /// price text on two sampled pages, although an approval would refuse it.
+        #[test]
+        fn should_leave_price_text_on_the_only_unsold_page_of_a_sample_alone() {
+            let sampled: Vec<SampledCapturedPage> = [
+                ("131033", "Human Condition", "3 200 €"),
+                ("128871", "Blood Meridian", "Vendu"),
+                ("128872", "Outer Dark", "Vendu"),
+                ("128873", "Child of God", "Vendu"),
+            ]
+            .into_iter()
+            .map(|(id, name, state)| captured(id, name, state))
+            .collect();
+
+            let findings = audit_live_schemas(
+                "Bauman Rare Books",
+                &[schema_with_title(text("h4"))],
+                &sampled,
+            );
+
+            assert!(
+                !findings.codes().contains(&"state PRICE_TEXT".to_owned()),
+                "{:?}",
+                findings.codes()
+            );
+        }
+
         /// anticstore.com's `state` fallback reads the price block, snackersantiques.com's the
         /// list item that shows `195,-`: a `state` that reads price text on most pages leaves most
         /// listings without an availability, so the audit reopens the source and holds its new

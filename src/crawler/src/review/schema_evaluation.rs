@@ -394,6 +394,10 @@ pub(crate) fn schema_matrix_deterministic_approval_ok(matrix: &SchemaMatrix) -> 
             .is_none()
 }
 
+/// Fewest pages for sale whose `state` reads price text before an approval refuses it on a status
+/// slot: a review may hold only one page for sale.
+const MIN_APPROVAL_PRICE_TEXT_STATE_PAGES: usize = 1;
+
 /// Which price text in a candidate's `state` a decision accepts. It is resolved per candidate
 /// ([`for_candidate`](Self::for_candidate)) into the [`PriceTextOnState`] the candidate's pages
 /// are judged by. Price text on most of the pages the candidate applies to whose `state` shows no
@@ -419,7 +423,10 @@ impl PriceTextAcceptance {
     pub(crate) fn for_candidate(self, pages: &[SchemaPageEvaluation]) -> PriceTextOnState {
         let (accepted, min_pages) = match self {
             Self::Never => (false, MIN_PRICE_TEXT_STATE_PAGES),
-            Self::OnStatusSlot => (candidate_has_sold_state(pages), 1),
+            Self::OnStatusSlot => (
+                candidate_has_sold_state(pages),
+                MIN_APPROVAL_PRICE_TEXT_STATE_PAGES,
+            ),
             Self::ShortOfMostPages => (true, MIN_PRICE_TEXT_STATE_PAGES),
         };
         let unsold_applied_pages = pages

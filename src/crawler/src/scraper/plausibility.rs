@@ -618,24 +618,38 @@ fn link_or_path_check(value: &str) -> Option<PlausibilityCheck> {
     is_link_or_path(value, LinkReading::State).then_some(PlausibilityCheck::LinkOrPath)
 }
 
-/// The `state` finding of a whole class attribute, such as `product-slide mt-6 sold`: a lowercase
-/// list of names ([`is_word_list`]) with a name no label word reads like, one with a digit or a
-/// doubled `-` or `_` (`mt-6`, `node--promoted`), or with two hyphenated or underscored names
-/// (`record-layout-standard image_gallery_has_caption`). A label such as "Out of stock", "Make an
-/// offer" or "Pre-order this item" starts with a capital or holds at most one hyphenated word. A
-/// status the list holds as one of its classes is no label the normalization resolves; a
-/// `label_when_present` rule on the marker class reads it. A `state` caller exempts availability
-/// values.
+/// The `state` finding of a whole class attribute, such as `product-slide mt-6 sold`: a list of
+/// names ([`is_word_list`]) with a name no label word reads like, one with a doubled `-` or `_`
+/// (`node--promoted`, `ProductCard_sold__x9`); in a lowercase list also a hyphenated or
+/// underscored name with a digit (`mt-6`) or two such names (`record-layout-standard
+/// image_gallery_has_caption`); or a hyphenated or underscored name beside a word that names a
+/// sold or unavailable status (`badge bg-danger sold`). A label such as "Out of stock", "Make an
+/// offer" or "Pre-order this item" passes, while a rare lowercase label with two hyphenated words
+/// or a hyphenated number, such as "in-store pick-up only", reads as a list. A status the list
+/// holds as one of its classes is no label the normalization resolves; a `label_when_present`
+/// rule on the marker class reads it. A `state` caller exempts availability values.
 fn class_list_check(state: &str) -> Option<PlausibilityCheck> {
-    let joined = |word: &&str| word.contains(['-', '_']);
-    let class_only = |word: &&str| {
-        word.contains(|c: char| c.is_ascii_digit()) || word.contains("--") || word.contains("__")
-    };
     let words = || state.split_whitespace();
-    let reads_like_classes =
-        words().any(|word| class_only(&word)) || words().filter(joined).count() >= 2;
-    (is_word_list(state) && !state.contains(|c: char| c.is_ascii_uppercase()) && reads_like_classes)
-        .then_some(PlausibilityCheck::WordList)
+    let joined = |word: &&str| word.contains(['-', '_']);
+    let doubled = |word: &str| word.contains("--") || word.contains("__");
+    let with_digit = |word: &&str| word.contains(|c: char| c.is_ascii_digit());
+    let names_unsold_status = |word: &str| {
+        matches!(
+            resolved_availability(word),
+            Some(
+                ListingAvailability::SoldOut
+                    | ListingAvailability::OutOfStock
+                    | ListingAvailability::Unavailable
+            )
+        )
+    };
+    let lowercase = !state.contains(|c: char| c.is_ascii_uppercase());
+    let reads_like_classes = words().any(doubled)
+        || (lowercase
+            && (words().filter(joined).any(|word| with_digit(&word))
+                || words().filter(joined).count() >= 2))
+        || (words().any(|word| joined(&word)) && words().any(names_unsold_status));
+    (is_word_list(state) && reads_like_classes).then_some(PlausibilityCheck::WordList)
 }
 
 /// The file extensions of an image a link or path may name.
@@ -718,7 +732,7 @@ fn price_text_check(state: &str) -> Option<PlausibilityCheck> {
 /// "Enquire or Make an Offer": the `state` contract's stand-in for a label where a page shows none.
 pub(crate) fn is_cart_or_enquiry_action(state: &str) -> bool {
     regex!(
-        r"(?i)\b(?:add to (?:cart|basket|bag)|buy|[ei]nquir(?:e|y|ies)|make an offer|in (?:den )?warenkorb|in (?:de )?winkel(?:wagen|mand)|ajouter au panier|lägg i varukorgen|dodaj do koszyka|köp|læg i kurv)\b"
+        r"(?i)\b(?:add to (?:cart|basket|bag)|buy|[ei]nquire|make an (?:en|in)quiry|add to (?:en|in)quiry|make an offer|in (?:den )?warenkorb|in (?:de )?winkel(?:wagen|mand)|ajouter au panier|lägg i varukorgen|dodaj do koszyka|köp|læg i kurv)\b"
     )
     .is_match(state)
 }
@@ -1328,6 +1342,8 @@ mod tests {
                 "Enquire about this item (£450)",
                 "In winkelwagen € 95",
                 "Verkocht 195,-",
+                "Make an inquiry £450",
+                "Köp 450 kr",
             ] {
                 let mut raw = plausible();
                 raw.state = Some(state.to_owned());
@@ -1336,10 +1352,18 @@ mod tests {
             }
         }
 
-        #[test]
-        fn should_report_price_text_in_a_state_without_rejecting_the_candidate() {
+        /// The noun "enquiry" names an enquiry form, not an action the `state` contract accepts:
+        /// the amount beside it stays price text.
+        #[rstest::rstest]
+        #[case::price("Price: £795")]
+        #[case::enquiry_after_the_amount("£450 Enquiry")]
+        #[case::inquiry_before_the_amount("Inquiry £450")]
+        #[case::send_enquiry("Send enquiry £1,250")]
+        fn should_report_price_text_in_a_state_without_rejecting_the_candidate(
+            #[case] state: &str,
+        ) {
             let mut raw = plausible();
-            raw.state = Some("Price: £795".to_owned());
+            raw.state = Some(state.to_owned());
 
             let findings = findings_of(&raw);
 
@@ -1379,11 +1403,7 @@ mod tests {
                 "pre-order this item",
                 "in-store only item",
                 "available for pick-up only",
-                "Send enquiry",
-                "Make an inquiry",
-                "Add to enquiry basket",
-                "Lägg i varukorgen",
-                "Dodaj do koszyka",
+                "framed a4 print",
             ] {
                 let mut raw = plausible();
                 raw.state = Some(state.to_owned());
@@ -1400,6 +1420,10 @@ mod tests {
         #[case::gallery_flag(
             "clearwithin record-layout-standard artwork unavailable image_gallery_has_caption"
         )]
+        #[case::badge_beside_a_status("badge bg-danger sold")]
+        #[case::label_beside_a_status("label label-danger sold")]
+        #[case::css_modules("ProductCard_root__a1B2c ProductCard_sold__x9 sold")]
+        #[case::styled_components("sc-bdVaJa kVxKzY sold")]
         fn should_reject_a_state_that_reads_a_class_attribute(#[case] state: &str) {
             let mut raw = plausible();
             raw.state = Some(state.to_owned());

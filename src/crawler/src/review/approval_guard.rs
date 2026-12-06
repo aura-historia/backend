@@ -345,7 +345,7 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::StateNamesNoAvailability { schemas } => write!(
                 formatter,
-                "a schema's state names no availability on any review page: {}; such a rule gives no listing an availability, as a contact form's submit button or a class attribute does not: point it at the listing's status label or its cart or enquiry action, use label_when_present on a sold marker, or drop the rule; a status label the normalization does not resolve, such as 'Auf Anfrage', gives no availability either: drop the rule and name the label in your note",
+                "a schema's state names no availability on any review page: {}; such a rule gives no listing an availability, as a contact form's submit button or a class attribute does not: point it at the listing's status label or its cart or enquiry action, use label_when_present on a sold marker, or drop the rule; a status label the normalization does not resolve, such as 'Auf Anfrage', gives no availability either: drop the rule and name the label in the review",
                 schemas
                     .iter()
                     .map(|schema| format!(
@@ -2282,7 +2282,15 @@ mod tests {
             checks(&["Buy this piece", "Enquire or Make an Offer"]),
             Vec::new()
         );
-        assert_eq!(checks(&["Make an inquiry", "Send enquiry"]), Vec::new());
+        assert_eq!(
+            checks(&["Make an inquiry", "Add to enquiry basket"]),
+            Vec::new()
+        );
+        assert_eq!(
+            checks(&["Send enquiry", "Enquiry"]),
+            refusal(&["Send enquiry", "Enquiry"]),
+            "an enquiry form's submit button is no enquiry action"
+        );
     }
 
     /// A schema for the shop's sold-item template applies only to the sold pages and reads
