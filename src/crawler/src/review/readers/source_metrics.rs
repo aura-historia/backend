@@ -6,8 +6,8 @@ use super::ListingSourceOverviewReader;
 use super::listing_source_overview::{OVERVIEW_CTES, RANKED_SELECT, order_by};
 use crate::review::model::{
     AgeDistribution, CRAWL_RUN_HOURS, Coverage, CrawlFreshness, FailureKindCount, FailureKinds,
-    Freshness, HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES, PageFreshness, STALE_AFTER_DAYS,
-    SortDirection, SourceSort, SourceStages, Throughput,
+    Freshness, HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES, LabelCount, PageFreshness,
+    STALE_AFTER_DAYS, SortDirection, SourceLabel, SourceSort, SourceStages, Throughput,
 };
 use crate::review::repository::listing_source_id_from_uuid;
 use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
@@ -170,6 +170,34 @@ impl ListingSourceOverviewReader {
             }
         }
         Ok(kinds)
+    }
+
+    /// The sources of the labelled stage by label, the most frequent first: every labelled source,
+    /// since a label keeps its source from being crawl-enabled. An unknown label fails, as
+    /// everywhere the console reads one.
+    pub async fn label_counts(&self) -> Result<Vec<LabelCount>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT source_label, COUNT(*) AS sources
+             FROM listing_sources
+             WHERE source_label IS NOT NULL
+             GROUP BY source_label
+             ORDER BY sources DESC, source_label",
+        )
+        .fetch_all(self.pool())
+        .await?;
+        rows.iter()
+            .map(|row| {
+                let name: String = row.try_get("source_label")?;
+                let label = SourceLabel::from_persisted(&name).ok_or_else(|| {
+                    sqlx::Error::Decode(format!("invalid persisted source_label `{name}`").into())
+                })?;
+                Ok(LabelCount {
+                    label,
+                    cause: label.cause(),
+                    sources: row.try_get("sources")?,
+                })
+            })
+            .collect()
     }
 }
 

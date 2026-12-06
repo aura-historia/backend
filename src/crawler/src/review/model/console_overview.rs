@@ -1,6 +1,7 @@
 //! `GET /api/overview`: the counts of the console's first page. The contract is in
 //! `docs/crawler/operations.md` (review service).
 
+use super::{SourceLabel, SourceLabelCause};
 use listing_source_core::ListingSourceId;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -14,6 +15,8 @@ pub struct ConsoleOverview {
     pub freshness: Freshness,
     pub throughput: Throughput,
     pub stages: SourceStages,
+    /// The sources of the [`SourceStages::labelled`] stage by label, the most frequent first.
+    pub labels: Vec<LabelCount>,
     pub coverage: Coverage,
     pub crawls: CrawlFreshness,
     pub pages: PageFreshness,
@@ -141,6 +144,15 @@ pub struct SourceStages {
     pub qualification_needs_human: i64,
     pub awaiting_qualification: i64,
     pub other: i64,
+}
+
+/// How many sources of the labelled stage carry one label; they sum to
+/// [`SourceStages::labelled`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct LabelCount {
+    pub label: SourceLabel,
+    pub cause: SourceLabelCause,
+    pub sources: i64,
 }
 
 /// How much of the product URLs the crawler knows it has scraped. They are those the spider
@@ -415,6 +427,18 @@ mod tests {
                 awaiting_qualification: 12,
                 other: 51,
             },
+            labels: vec![
+                LabelCount {
+                    label: SourceLabel::UrlPatternApproachNotApplicable,
+                    cause: SourceLabelCause::Approach,
+                    sources: 9,
+                },
+                LabelCount {
+                    label: SourceLabel::NotAnEshop,
+                    cause: SourceLabelCause::NotAShop,
+                    sources: 6,
+                },
+            ],
             coverage: Coverage {
                 product_urls: 3_500,
                 product_urls_scraped: 3_100,
@@ -507,6 +531,13 @@ mod tests {
                     "no_url_pattern": 11, "labelled": 15,
                     "qualification_needs_human": 2, "awaiting_qualification": 12, "other": 51
                 },
+                "labels": [
+                    {
+                        "label": "URL_PATTERN_APPROACH_NOT_APPLICABLE", "cause": "APPROACH",
+                        "sources": 9
+                    },
+                    { "label": "NOT_AN_ESHOP", "cause": "NOT_A_SHOP", "sources": 6 }
+                ],
                 "coverage": { "product_urls": 3500, "product_urls_scraped": 3100 },
                 "crawls": {
                     "total": 40, "full_crawl_interval_days": 7, "complete": 30,

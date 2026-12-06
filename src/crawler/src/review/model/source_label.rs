@@ -120,6 +120,35 @@ impl SourceLabel {
     pub fn from_persisted(value: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|label| label.as_str() == value)
     }
+
+    /// Why the label keeps its source from being crawled, in the broad terms the console groups
+    /// the labelled sources by.
+    pub const fn cause(self) -> SourceLabelCause {
+        match self {
+            Self::UrlPatternApproachNotApplicable
+            | Self::ProductSchemaApproachNotApplicable
+            | Self::JavascriptRendered
+            | Self::ApproachNotApplicable => SourceLabelCause::Approach,
+            Self::NotAnEshop | Self::NotAnAntiqueShop => SourceLabelCause::NotAShop,
+            Self::RobotsDisallowed
+            | Self::ShopClosed
+            | Self::BotProtection
+            | Self::LoginRequired => SourceLabelCause::OutOfReach,
+            Self::AgentsUnresolved | Self::Other => SourceLabelCause::Unresolved,
+        }
+    }
+}
+
+/// The broad cause of a [`SourceLabel`]: the crawler's approach does not fit a shop it could
+/// otherwise scrape, the site is no antique e-shop, the shop keeps the crawler out or is gone, or
+/// the cause is not settled. The console colours a label by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SourceLabelCause {
+    Approach,
+    NotAShop,
+    OutOfReach,
+    Unresolved,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -305,6 +334,28 @@ mod tests {
         for name in ["", "not_an_eshop", "Other", " OTHER", "UNSCRAPABLE"] {
             assert_eq!(None, SourceLabel::from_persisted(name), "{name:?}");
         }
+    }
+
+    #[test]
+    fn should_group_the_approach_labels_together_and_a_closed_shop_out_of_reach() {
+        let approach: Vec<_> = SourceLabel::ALL
+            .into_iter()
+            .filter(|label| label.cause() == SourceLabelCause::Approach)
+            .collect();
+        assert_eq!(
+            vec![
+                SourceLabel::UrlPatternApproachNotApplicable,
+                SourceLabel::ProductSchemaApproachNotApplicable,
+                SourceLabel::JavascriptRendered,
+                SourceLabel::ApproachNotApplicable,
+            ],
+            approach
+        );
+        assert_eq!(
+            serde_json::json!("OUT_OF_REACH"),
+            serde_json::to_value(SourceLabel::ShopClosed.cause())
+                .unwrap_or_else(|error| panic!("{error}"))
+        );
     }
 
     #[test]

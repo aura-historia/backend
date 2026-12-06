@@ -40,8 +40,9 @@ pub use artifact::*;
 pub use console_overview::{
     ACTIVITY_HOURS, ActivityHistory, AgeDistribution, CRAWL_RUN_HOURS, ConsoleOverview, Coverage,
     CrawlFreshness, DailyReviewFlow, FailureKindCount, FailureKinds, Freshness, HourlyActivity,
-    HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES, PageFreshness, PendingByArtifact,
-    REVIEW_FLOW_DAYS, ReviewCounts, ReviewFlow, SourceCounts, SourceStages, Throughput,
+    HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES, LabelCount, PageFreshness,
+    PendingByArtifact, REVIEW_FLOW_DAYS, ReviewCounts, ReviewFlow, SourceCounts, SourceStages,
+    Throughput,
 };
 pub use list_window::{ListPage, ListWindow};
 pub use listing_source_detail::{
@@ -98,8 +99,8 @@ pub use sitemap_section::{SITEMAP_SECTIONS_KEY, SitemapSection, sitemap_sections
 pub use sort_direction::SortDirection;
 pub use source_event::{SourceEvent, SourceEventKind};
 pub use source_label::{
-    AppliedSourceLabel, MAX_SOURCE_LABEL_NOTE_CHARS, SourceLabel, SourceLabelError,
-    SourceLabelEvent, SourceLabelEventKind, SourceLabelNote, SourceLabelRequest,
+    AppliedSourceLabel, MAX_SOURCE_LABEL_NOTE_CHARS, SourceLabel, SourceLabelCause,
+    SourceLabelError, SourceLabelEvent, SourceLabelEventKind, SourceLabelNote, SourceLabelRequest,
 };
 pub use source_park::{
     AGENT_NEEDS_HUMAN_BEFORE_FINAL_ROUND, AGENT_NEEDS_HUMAN_RETRY_HOURS, MAX_PARK_INTERVAL_DAYS,

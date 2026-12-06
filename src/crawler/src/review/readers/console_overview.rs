@@ -36,11 +36,12 @@ impl ConsoleOverviewReader {
     }
 
     /// The numbers of all ListingSources and of all reviews: one pass over the ListingSources and
-    /// their URLs, one over their failures, one over the pending reviews, one over the recent
-    /// decisions and one over the last day's hours of the activity history.
+    /// their URLs, one over their failures, one over their labels, one over the pending reviews,
+    /// one over the recent decisions and one over the last day's hours of the activity history.
     pub async fn overview(&self) -> Result<ConsoleOverview, sqlx::Error> {
         let metrics = self.sources.source_metrics().await?;
         let failures = self.sources.failure_kinds().await?;
+        let labels = self.sources.label_counts().await?;
         let reviews = self.review_counts().await?;
         let review_flow = self.review_flow().await?;
         let activity = self.activity_history().await?;
@@ -65,6 +66,7 @@ impl ConsoleOverviewReader {
             freshness: metrics.freshness,
             throughput: metrics.throughput,
             stages: metrics.stages,
+            labels,
             coverage: metrics.coverage,
             crawls: metrics.crawls,
             pages: metrics.pages,

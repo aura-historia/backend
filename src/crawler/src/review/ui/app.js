@@ -731,10 +731,36 @@ function scrapingStepsHtml(stages) {
     return `<div><div class="failing-urls-title">Crawl-enabled, step by step</div><ul class="count-list step-list">${rows}</ul></div>`;
 }
 
+// The broad causes the server groups the labels by, in the order the console reads them: an
+// approach that does not fit first, since only that one the crawler could change. A cause the
+// console does not know yet shows with the last.
+const SOURCE_LABEL_CAUSES = [
+    ['APPROACH', 'Approach does not fit', 'The shop sells online, but a URL pattern, a product schema or the crawler without JavaScript cannot capture it'],
+    ['NOT_A_SHOP', 'Not an antique e-shop', 'The site offers no items for sale, or no art or antiques'],
+    ['OUT_OF_REACH', 'Out of reach', 'The shop keeps the crawler out (robots.txt, bot protection, a login) or is gone'],
+    ['UNRESOLVED', 'Unresolved or other', 'The agents could not settle the cause, or the label note names another one']
+];
+
+// The labelled stage by cause, in the tone of its labels, each with its labels linking to their
+// sources, so the overview tells how much of it the crawler's approach could win back.
+function labelCausesHtml(labels, labelled) {
+    const known = new Set(SOURCE_LABEL_CAUSES.map(([cause]) => cause));
+    const last = SOURCE_LABEL_CAUSES[SOURCE_LABEL_CAUSES.length - 1][0];
+    const rows = SOURCE_LABEL_CAUSES.map(([cause, name, title]) => {
+        const counts = labels.filter(count => count.cause === cause || (cause === last && !known.has(count.cause)));
+        const total = counts.reduce((sum, count) => sum + count.sources, 0);
+        if (!total) return '';
+        const tone = sourceLabelTone(counts[0].label);
+        const links = counts.map(count => `<a href="#sources&label=${encodeURIComponent(count.label)}">${escapeHtml(sourceLabelName(count.label))} ${formatCount(count.sources)}</a>`).join(' · ');
+        return `<li title="${escapeHtmlAttr(title)}"><div class="count-row"><span class="dot dot-${tone}"></span><span class="count-label">${escapeHtml(name)}</span><span class="count-value">${formatCount(total)}</span><span class="count-share">${shareText(total, labelled)}</span></div><div class="count-detail">${links}</div></li>`;
+    }).join('');
+    return rows ? `<div><div class="failing-urls-title">Labelled, by cause</div><ul class="count-list">${rows}</ul></div>` : '';
+}
+
 // Every source once, at the stage it reached: the share scraping, the split as a bar and each stage
 // with its figure, linking to the list of exactly what it counts; then the steps the crawl-enabled
-// sources pass, which show where the URL patterns and the product schemas lose sources, and the
-// product URLs scraped.
+// sources pass, which show where the URL patterns and the product schemas lose sources, the
+// labelled sources by cause, and the product URLs scraped.
 function sourcesCardHtml(o) {
     const stages = o.stages;
     const aside = headNote(pluralize(stages.total, 'source', 'sources'));
@@ -751,6 +777,7 @@ function sourcesCardHtml(o) {
         <div class="chart" data-chart="source-stages"></div>
         <ul class="count-list stage-list">${rows}</ul>
         ${crawlEnabled ? scrapingStepsHtml(stages) : ''}
+        ${labelCausesHtml(o.labels, stages.labelled)}
         <p class="small muted" title="Product URLs are those the spider found, so the catalogue of a shop it never crawled completely is larger than counted.">${shareText(coverage.product_urls_scraped, coverage.product_urls)} of all product URLs scraped · ${formatCount(coverage.product_urls_scraped)} of ${formatCount(coverage.product_urls)}</p>`);
 }
 

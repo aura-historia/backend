@@ -1157,6 +1157,7 @@ async fn should_count_the_sources_and_pending_reviews_of_the_first_page() {
                 "no_url_pattern": 3, "labelled": 0, "qualification_needs_human": 0,
                 "awaiting_qualification": 0, "other": 1
             },
+            "labels": [],
             "coverage": { "product_urls": 0, "product_urls_scraped": 0 },
             "crawls": {
                 "total": 3, "full_crawl_interval_days": 7, "complete": 0,
@@ -2263,4 +2264,55 @@ async fn should_count_each_source_in_one_stage_as_its_list_shows_it() {
     ] {
         assert_eq!(listed(stage).await, counted, "{stage:?}");
     }
+}
+
+/// The labelled stage splits by label, so the Overview tells an approach that does not fit a shop
+/// from a site that is no shop.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_count_the_labelled_stage_by_label_with_its_cause() {
+    let pool = get_postgres_client().await;
+    let repository = agent_repository(&pool, 1);
+    source(&pool, "Unlabelled", "unlabelled.example.com", false).await;
+    for (name, label) in [
+        ("Gallery one", "URL_PATTERN_APPROACH_NOT_APPLICABLE"),
+        ("Gallery two", "URL_PATTERN_APPROACH_NOT_APPLICABLE"),
+        ("Brochure", "NOT_AN_ESHOP"),
+    ] {
+        let host = format!("{}.example.com", name.to_lowercase().replace(' ', "-"));
+        let id = source(&pool, name, &host, false).await;
+        sqlx::query(
+            "UPDATE listing_sources
+             SET source_label = $2, source_labelled_at = NOW(), source_labelled_by = 'HUMAN'
+             WHERE listing_source_id = $1",
+        )
+        .bind(id.as_uuid())
+        .bind(label)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let overview = overview_reader(&pool, &repository)
+        .overview()
+        .await
+        .unwrap();
+
+    assert_eq!(
+        serde_json::to_value(&overview.labels).unwrap(),
+        json!([
+            {
+                "label": "URL_PATTERN_APPROACH_NOT_APPLICABLE", "cause": "APPROACH",
+                "sources": 2
+            },
+            { "label": "NOT_AN_ESHOP", "cause": "NOT_A_SHOP", "sources": 1 }
+        ])
+    );
+    assert_eq!(
+        overview
+            .labels
+            .iter()
+            .map(|count| count.sources)
+            .sum::<i64>(),
+        overview.stages.labelled
+    );
 }
