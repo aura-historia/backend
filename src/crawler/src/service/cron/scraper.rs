@@ -60,6 +60,7 @@ mod identity_claims;
 mod page_directive_withdrawal;
 mod page_identity_change;
 mod pass_summary;
+mod shared_group_batches;
 mod url_outcome;
 
 use carried_identity::{CarriedIdentity, settle_carried_identity};
@@ -70,6 +71,7 @@ use page_identity_change::{
     PageIdentity, PageIdentityChange, report_page_identity_change, settle_page_identity,
 };
 use pass_summary::{PASS_COMPLETED_EVENT, PassSummary};
+use shared_group_batches::SharedGroupBatches;
 
 use url_outcome::{SkipReason, UrlOutcome, log_url_outcome};
 
@@ -2924,6 +2926,7 @@ impl CrawlerCronJob {
         );
         let mut seen_sources: HashSet<ListingSourceId> = HashSet::new();
         let mut active_sources: HashSet<ListingSourceId> = HashSet::new();
+        let mut shared_group_batches = SharedGroupBatches::default();
         let mut pending_sources: VecDeque<(ListingSourceId, Vec<ScraperCandidate>)> =
             VecDeque::new();
         let mut join_set: JoinSet<ScheduledScrapeBatchOutcome> = JoinSet::new();
@@ -2956,22 +2959,30 @@ impl CrawlerCronJob {
 
         loop {
             while join_set.len() < scraper_concurrency && !self.stop.is_requested() {
-                let pending_index = pending_sources
-                    .iter()
-                    .position(|(source, _)| !active_sources.contains(source));
+                let pending_index = pending_sources.iter().position(|(source, candidates)| {
+                    !active_sources.contains(source)
+                        && candidates.first().is_none_or(|candidate| {
+                            shared_group_batches.admits(&candidate.crawl_host)
+                        })
+                });
                 if let Some(pending_index) = pending_index {
                     let (listing_source_id, candidates) = pending_sources
                         .remove(pending_index)
                         .expect("pending ListingSource index must remain valid");
                     active_sources.insert(listing_source_id);
                     total += candidates.len();
-                    self.spawn_scrape_batch(
+                    let crawl_host = candidates
+                        .first()
+                        .map(|candidate| candidate.crawl_host.clone())
+                        .unwrap_or_default();
+                    let task = self.spawn_scrape_batch(
                         &mut join_set,
                         listing_source_id,
                         candidates,
                         &command_tx,
                         &budget_exhausted_listing_sources,
                     );
+                    shared_group_batches.started(task, &crawl_host);
                     continue;
                 }
 
@@ -3054,8 +3065,9 @@ impl CrawlerCronJob {
                 break;
             }
 
-            match join_set.join_next().await {
-                Some(Ok(scheduled)) => {
+            match join_set.join_next_with_id().await {
+                Some(Ok((task, scheduled))) => {
+                    shared_group_batches.ended(task);
                     active_sources.remove(&scheduled.listing_source_id);
                     pass_summary.observe_batch(
                         &scheduled.domain,
@@ -3074,6 +3086,7 @@ impl CrawlerCronJob {
                     }
                 }
                 Some(Err(e)) => {
+                    shared_group_batches.ended(e.id());
                     error!(error = %e, "Scraper batch worker task failed to join");
                     failed += 1;
                 }
@@ -3167,7 +3180,7 @@ impl CrawlerCronJob {
     }
 
     /// Scrapes `candidates`, one ListingSource's batch, in a task of `join_set` that queues its
-    /// captures on `command_tx`.
+    /// captures on `command_tx`, and returns the task.
     fn spawn_scrape_batch(
         &self,
         join_set: &mut JoinSet<ScheduledScrapeBatchOutcome>,
@@ -3175,7 +3188,7 @@ impl CrawlerCronJob {
         candidates: Vec<ScraperCandidate>,
         command_tx: &mpsc::Sender<QueuedRawCapture>,
         budget_exhausted_listing_sources: &Arc<Mutex<HashSet<ListingSourceId>>>,
-    ) {
+    ) -> tokio::task::Id {
         let crawl_host = candidates
             .first()
             .map(|candidate| candidate.crawl_host.clone())
@@ -3199,26 +3212,28 @@ impl CrawlerCronJob {
         };
         let activity_history = self.activity_history.clone();
         let span = tracing::info_span!("scrape_batch", listing_source_id = %listing_source_id);
-        join_set.spawn(
-            async move {
-                let outcome = ctx
-                    .source_log_context()
-                    .scope(scrape_batch_candidates(candidates, ctx))
+        join_set
+            .spawn(
+                async move {
+                    let outcome = ctx
+                        .source_log_context()
+                        .scope(scrape_batch_candidates(candidates, ctx))
+                        .await;
+                    record_activity(
+                        activity_history.as_deref(),
+                        ActivityCounts::scrape_batch(outcome.scraped_pages, outcome.failed),
+                    )
                     .await;
-                record_activity(
-                    activity_history.as_deref(),
-                    ActivityCounts::scrape_batch(outcome.scraped_pages, outcome.failed),
-                )
-                .await;
-                ScheduledScrapeBatchOutcome {
-                    listing_source_id,
-                    listing_source_name,
-                    domain: crawl_host,
-                    outcome,
+                    ScheduledScrapeBatchOutcome {
+                        listing_source_id,
+                        listing_source_name,
+                        domain: crawl_host,
+                        outcome,
+                    }
                 }
-            }
-            .instrument(span),
-        );
+                .instrument(span),
+            )
+            .id()
     }
 
     /// Puts back into scraping the declared copies whose carrier stopped carrying a listing since

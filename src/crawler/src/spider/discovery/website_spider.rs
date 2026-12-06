@@ -810,7 +810,8 @@ pub trait SpiderTransport: Send + Sync {
     /// Resolves `url`'s host before the crawl waits for its politeness group, so a shop on a
     /// shared edge waits in the edge's group from its first crawl in the process on
     /// (`docs/crawler/networking.md#politeness-groups`). A failure is the preflight's to report,
-    /// which resolves again; transports that resolve nothing place nothing.
+    /// which resolves again; transports that resolve nothing place nothing, and a transport that
+    /// wraps a resolving one forwards this too, or its crawls start outside their edge's group.
     async fn locate(&self, _url: &Url, _timeout: Duration) {}
 }
 
@@ -2150,7 +2151,7 @@ impl SpiderImpl {
             robots.crawl_delay,
             root_url
                 .host_str()
-                .map_or(Duration::ZERO, |host| self.politeness.spacing(host)),
+                .map_or(Duration::ZERO, |host| self.politeness.shop_spacing(host)),
         );
         let refused_links = RefusedLinks::default();
         let decoder_refused_links = Arc::clone(&refused_links);
@@ -4305,6 +4306,42 @@ mod tests {
                 Some(&PageIdentityEvidence::default())
             );
         }
+    }
+
+    /// A crawl of a shop on a shared edge requests no faster than the edge's platform allows one
+    /// shop, whatever its own pace.
+    #[tokio::test]
+    async fn should_crawl_a_shop_on_a_shared_edge_at_its_platform_shop_delay() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            "/" => SiteResponse::Html("200 OK", r#"<a href="/a">a</a>"#.to_string()),
+            _ => SiteResponse::Html("200 OK", String::new()),
+        }))
+        .await;
+        crate::network::politeness::observe_resolution(
+            "shop-delay-on-edge.example",
+            &[std::net::SocketAddr::from(([23, 227, 38, 65], 443))],
+        );
+        let spider = SpiderImpl::with_transport(
+            test_config(),
+            site.transport(&["shop-delay-on-edge.example"]),
+        );
+
+        let SpiderCrawl {
+            mut pages,
+            diagnostics,
+            ..
+        } = spider
+            .crawl_with_body_limit(
+                CrawlRequest::from_root("http://shop-delay-on-edge.example/", CrawlPace::default()),
+                Some("8388608"),
+            )
+            .await
+            .unwrap();
+        while pages.recv().await.is_some() {}
+        let diagnostics = diagnostics.await.unwrap();
+        site.finish().await;
+
+        assert_eq!(diagnostics.request_delay_ms, 1_500, "{diagnostics:?}");
     }
 
     #[tokio::test]

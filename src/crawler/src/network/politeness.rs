@@ -9,9 +9,9 @@
 //! requests shop pages, so they all count against the same groups.
 //!
 //! A shop on its own domain shares a group with the other shops of a listed
-//! shared edge once the crawler resolved its host to the edge's addresses:
-//! the resolution every request makes before it connects records it
-//! ([`observe_resolution`]), so recognising the edge costs no lookup of its own.
+//! shared edge once the crawler resolved its host, or its `www.` twin, to the
+//! edge's addresses: the resolution every request makes before it connects
+//! records it ([`observe_resolution`]).
 
 use crate::network::policy::canonical_crawl_host;
 use dashmap::DashMap;
@@ -31,12 +31,18 @@ const SHARED_RATE_LIMIT_PLATFORMS: &[(&str, Duration)] =
 /// Shop platforms that serve their shops, on the shops' own domains, from one
 /// shared edge that rate-limits them together, by the IPv4 network the edge
 /// answers from, with the minimum spacing between request starts the whole
-/// edge gets.
+/// edge gets and the one each of its shops gets.
+///
+/// Shopify limits each shop like a leaky bucket of about 40 requests that
+/// drains a little under one request a second: one shop's requests 500 ms
+/// apart met a 429 after about 70 of them, a second apart after about 520.
+/// Its shops are therefore requested at most every 1.5 seconds.
 const SHARED_EDGE_PLATFORMS: &[SharedEdge] = &[SharedEdge {
     key: "shopify",
     network: Ipv4Addr::new(23, 227, 38, 0),
     prefix_len: 24,
     min_spacing: Duration::from_millis(250),
+    min_shop_delay: Duration::from_millis(1_500),
 }];
 
 /// A shared edge: the politeness group of every host that resolves into its
@@ -47,6 +53,7 @@ struct SharedEdge {
     network: Ipv4Addr,
     prefix_len: u32,
     min_spacing: Duration,
+    min_shop_delay: Duration,
 }
 
 impl SharedEdge {
@@ -60,8 +67,11 @@ impl SharedEdge {
 }
 
 /// The hosts whose latest resolution answered with a listed shared edge's
-/// addresses, by canonical host. Process-local, like the groups' state: a host
-/// is placed in its edge's group from its first resolution in the process on.
+/// addresses, by host as resolved. Process-local, like the groups' state: a
+/// host is placed in its edge's group from its first resolution in the process
+/// on. A shop's bare and `www.` hosts are kept apart, as they often resolve
+/// apart (a registrar's forwarding server for the bare host, the edge for
+/// `www.`), and the shop is on the edge when either of them is.
 #[derive(Default)]
 struct EdgeHosts {
     hosts: DashMap<String, EdgeHost>,
@@ -78,7 +88,7 @@ impl EdgeHosts {
     /// `addresses` is the edge's, off every edge otherwise, so a shop that left
     /// the platform leaves its group with its next resolution.
     fn observe(&self, host: &str, addresses: &[SocketAddr]) {
-        let host = canonical_crawl_host(host);
+        let host = resolved_host(host);
         let edge = SHARED_EDGE_PLATFORMS
             .iter()
             .find(|edge| addresses.iter().any(|address| edge.serves(address.ip())));
@@ -99,10 +109,21 @@ impl EdgeHosts {
         );
     }
 
-    /// The edge `host` (canonical) last resolved to.
+    /// The edge `host` or its `www.` twin last resolved to.
     fn edge_of(&self, host: &str) -> Option<&'static SharedEdge> {
-        self.hosts.get(host).map(|entry| entry.edge)
+        let host = resolved_host(host);
+        let twin = host
+            .strip_prefix("www.")
+            .map_or_else(|| format!("www.{host}"), str::to_owned);
+        [host, twin]
+            .iter()
+            .find_map(|host| self.hosts.get(host).map(|entry| entry.edge))
     }
+}
+
+/// `host` as a resolution names it: lowercase, without a trailing dot.
+fn resolved_host(host: &str) -> String {
+    host.trim_end_matches('.').to_ascii_lowercase()
 }
 
 /// Where the process last resolved each host on a listed shared edge.
@@ -141,6 +162,9 @@ pub struct PolitenessGroup {
     pub key: String,
     /// The spacing between request starts the group never drops below.
     pub min_spacing: Duration,
+    /// The spacing between one shop's request starts the group's platform
+    /// needs, which a crawl of the shop never drops below.
+    pub min_shop_delay: Duration,
     /// Whether the group is a listed shared platform or edge, whose shops are
     /// known to be rate-limited together.
     pub shared_platform: bool,
@@ -154,6 +178,7 @@ pub fn politeness_group(host: &str) -> PolitenessGroup {
 }
 
 fn group_with_edges(host: &str, edges: &EdgeHosts) -> PolitenessGroup {
+    let edge = edges.edge_of(host);
     let host = canonical_crawl_host(host);
     if let Some((platform, min_spacing)) =
         SHARED_RATE_LIMIT_PLATFORMS.iter().find(|(platform, _)| {
@@ -164,19 +189,22 @@ fn group_with_edges(host: &str, edges: &EdgeHosts) -> PolitenessGroup {
         return PolitenessGroup {
             key: (*platform).to_owned(),
             min_spacing: *min_spacing,
+            min_shop_delay: Duration::ZERO,
             shared_platform: true,
         };
     }
-    if let Some(edge) = edges.edge_of(&host) {
+    if let Some(edge) = edge {
         return PolitenessGroup {
             key: edge.key.to_owned(),
             min_spacing: edge.min_spacing,
+            min_shop_delay: edge.min_shop_delay,
             shared_platform: true,
         };
     }
     PolitenessGroup {
         key: registrable_domain(&host).unwrap_or(host),
         min_spacing: Duration::ZERO,
+        min_shop_delay: Duration::ZERO,
         shared_platform: false,
     }
 }
@@ -403,6 +431,13 @@ impl PolitenessGroups {
             .map_or(group.min_spacing, |gate| gate.spacing)
     }
 
+    /// The spacing between one crawl's request starts on `host`: its group's
+    /// current spacing, and at least the delay one shop of its platform needs.
+    pub fn shop_spacing(&self, host: &str) -> Duration {
+        self.spacing(host)
+            .max(politeness_group(host).min_shop_delay)
+    }
+
     /// Waits for `host`'s group to admit one request start and takes it.
     /// Returns the time waited.
     pub async fn wait_for_turn(&self, host: &str) -> Duration {
@@ -605,6 +640,7 @@ mod tests {
         assert_eq!(shop.key, "shopify");
         assert!(shop.shared_platform);
         assert_eq!(shop.min_spacing, Duration::from_millis(250));
+        assert_eq!(shop.min_shop_delay, Duration::from_millis(1_500));
         assert_eq!(other_shop, shop);
         assert_eq!(group_with_edges("dual.example", &edges), shop);
         assert_eq!(
@@ -634,6 +670,42 @@ mod tests {
         assert_eq!(
             group_with_edges("moved.example", &edges).key,
             "moved.example"
+        );
+    }
+
+    /// A registrar's forwarding server answers for the bare host while `www.` points at the edge:
+    /// resolving the bare host must not take the shop off the edge it reaches through `www.`.
+    #[test]
+    fn should_keep_a_shop_on_its_edge_when_only_its_www_twin_resolves_there() {
+        let edges = EdgeHosts::default();
+        edges.observe("www.forwarded.example", &[at([23, 227, 38, 74])]);
+
+        edges.observe("forwarded.example", &[at([198, 51, 100, 7])]);
+
+        assert_eq!(
+            group_with_edges("www.forwarded.example", &edges).key,
+            "shopify"
+        );
+        assert_eq!(group_with_edges("forwarded.example", &edges).key, "shopify");
+    }
+
+    #[test]
+    fn should_space_a_shop_on_an_edge_by_its_shop_delay_unless_the_group_is_slower() {
+        let groups = PolitenessGroups::default();
+        observe_resolution("shop-spacing-a.example", &[at([23, 227, 38, 65])]);
+        observe_resolution("shop-spacing-b.example", &[at([23, 227, 38, 74])]);
+
+        let on_edge = groups.shop_spacing("shop-spacing-a.example");
+        for _ in 0..2 {
+            groups.record_rate_limit("shop-spacing-a.example", Some(Duration::from_secs(1)));
+        }
+        let after_429 = groups.shop_spacing("shop-spacing-b.example");
+
+        assert_eq!(on_edge, Duration::from_millis(1_500));
+        assert!(after_429 > Duration::from_millis(1_500), "{after_429:?}");
+        assert_eq!(
+            groups.shop_spacing("own-domain-shop.example"),
+            Duration::ZERO
         );
     }
 
