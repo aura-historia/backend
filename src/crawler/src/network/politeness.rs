@@ -7,10 +7,17 @@
 //! each successful response eases the spacing back towards the minimum. One
 //! [`PolitenessGroups`] is shared by every component of the process that
 //! requests shop pages, so they all count against the same groups.
+//!
+//! A shop on its own domain shares a group with the other shops of a listed
+//! shared edge once the crawler resolved its host to the edge's addresses:
+//! the resolution every request makes before it connects records it
+//! ([`observe_resolution`]), so recognising the edge costs no lookup of its own.
 
 use crate::network::policy::canonical_crawl_host;
 use dashmap::DashMap;
 use dashmap::mapref::one::RefMut;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -20,6 +27,93 @@ use tokio::time::Instant;
 /// whole platform gets.
 const SHARED_RATE_LIMIT_PLATFORMS: &[(&str, Duration)] =
     &[("shopnetzwerk.com", Duration::from_millis(250))];
+
+/// Shop platforms that serve their shops, on the shops' own domains, from one
+/// shared edge that rate-limits them together, by the IPv4 network the edge
+/// answers from, with the minimum spacing between request starts the whole
+/// edge gets.
+const SHARED_EDGE_PLATFORMS: &[SharedEdge] = &[SharedEdge {
+    key: "shopify",
+    network: Ipv4Addr::new(23, 227, 38, 0),
+    prefix_len: 24,
+    min_spacing: Duration::from_millis(250),
+}];
+
+/// A shared edge: the politeness group of every host that resolves into its
+/// network.
+#[derive(Debug)]
+struct SharedEdge {
+    key: &'static str,
+    network: Ipv4Addr,
+    prefix_len: u32,
+    min_spacing: Duration,
+}
+
+impl SharedEdge {
+    fn serves(&self, address: IpAddr) -> bool {
+        let IpAddr::V4(address) = address.to_canonical() else {
+            return false;
+        };
+        let mask = u32::MAX.checked_shl(32 - self.prefix_len).unwrap_or(0);
+        u32::from(address) & mask == u32::from(self.network) & mask
+    }
+}
+
+/// The hosts whose latest resolution answered with a listed shared edge's
+/// addresses, by canonical host. Process-local, like the groups' state: a host
+/// is placed in its edge's group from its first resolution in the process on.
+#[derive(Default)]
+struct EdgeHosts {
+    hosts: DashMap<String, EdgeHost>,
+    access_counter: AtomicU64,
+}
+
+struct EdgeHost {
+    edge: &'static SharedEdge,
+    last_access: AtomicU64,
+}
+
+impl EdgeHosts {
+    /// Records where `host` resolved to: onto a listed edge when any of its
+    /// `addresses` is the edge's, off every edge otherwise, so a shop that left
+    /// the platform leaves its group with its next resolution.
+    fn observe(&self, host: &str, addresses: &[SocketAddr]) {
+        let host = canonical_crawl_host(host);
+        let edge = SHARED_EDGE_PLATFORMS
+            .iter()
+            .find(|edge| addresses.iter().any(|address| edge.serves(address.ip())));
+        let Some(edge) = edge else {
+            self.hosts.remove(&host);
+            return;
+        };
+        let access = self.access_counter.fetch_add(1, Ordering::Relaxed);
+        if !self.hosts.contains_key(&host) {
+            evict_oldest(&self.hosts, |entry| &entry.last_access);
+        }
+        self.hosts.insert(
+            host,
+            EdgeHost {
+                edge,
+                last_access: AtomicU64::new(access),
+            },
+        );
+    }
+
+    /// The edge `host` (canonical) last resolved to.
+    fn edge_of(&self, host: &str) -> Option<&'static SharedEdge> {
+        self.hosts.get(host).map(|entry| entry.edge)
+    }
+}
+
+/// Where the process last resolved each host on a listed shared edge.
+static EDGE_HOSTS: LazyLock<EdgeHosts> = LazyLock::new(EdgeHosts::default);
+
+/// Records that `host` resolved to `addresses`, which places it in a listed
+/// shared edge's politeness group, or takes it out of one, for every later
+/// request of the process.
+pub fn observe_resolution(host: &str, addresses: &[SocketAddr]) {
+    EDGE_HOSTS.observe(host, addresses);
+}
 
 const MAX_ENTRIES: usize = 10_000;
 /// The group pause after a 429 without a usable `Retry-After`.
@@ -41,19 +135,25 @@ const RATE_LIMIT_SPACING_SNAP: Duration = Duration::from_millis(10);
 /// backoff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolitenessGroup {
-    /// The platform domain for a shop on a listed shared platform, otherwise
-    /// the host's registrable domain, or the canonical host when it has none.
+    /// The platform domain for a shop on a listed shared platform, the edge's
+    /// name for a host on a listed shared edge, otherwise the host's
+    /// registrable domain, or the canonical host when it has none.
     pub key: String,
     /// The spacing between request starts the group never drops below.
     pub min_spacing: Duration,
-    /// Whether the group is a listed shared platform, whose shops are known to
-    /// be rate-limited together.
+    /// Whether the group is a listed shared platform or edge, whose shops are
+    /// known to be rate-limited together.
     pub shared_platform: bool,
 }
 
 /// The politeness group of `host`: its shared platform when it is one of a
-/// listed platform's subdomains, otherwise its registrable domain.
+/// listed platform's subdomains, its shared edge when the process last resolved
+/// it to a listed edge, otherwise its registrable domain.
 pub fn politeness_group(host: &str) -> PolitenessGroup {
+    group_with_edges(host, &EDGE_HOSTS)
+}
+
+fn group_with_edges(host: &str, edges: &EdgeHosts) -> PolitenessGroup {
     let host = canonical_crawl_host(host);
     if let Some((platform, min_spacing)) =
         SHARED_RATE_LIMIT_PLATFORMS.iter().find(|(platform, _)| {
@@ -64,6 +164,13 @@ pub fn politeness_group(host: &str) -> PolitenessGroup {
         return PolitenessGroup {
             key: (*platform).to_owned(),
             min_spacing: *min_spacing,
+            shared_platform: true,
+        };
+    }
+    if let Some(edge) = edges.edge_of(&host) {
+        return PolitenessGroup {
+            key: edge.key.to_owned(),
+            min_spacing: edge.min_spacing,
             shared_platform: true,
         };
     }
@@ -475,6 +582,99 @@ mod tests {
             RATE_LIMIT_SPACING_STEP
         );
         assert_eq!(groups.spacing("example.com"), Duration::ZERO);
+    }
+
+    fn at(address: [u8; 4]) -> SocketAddr {
+        SocketAddr::from((address, 443))
+    }
+
+    #[test]
+    fn should_group_the_hosts_that_resolve_to_a_shared_edge_whatever_their_domain() {
+        let edges = EdgeHosts::default();
+        edges.observe("www.antik-shop.example", &[at([23, 227, 38, 65])]);
+        edges.observe("Kunsthandel.example.", &[at([23, 227, 38, 74])]);
+        edges.observe(
+            "dual.example",
+            &[at([203, 0, 113, 9]), at([23, 227, 38, 1])],
+        );
+        edges.observe("next-door.example", &[at([23, 227, 39, 65])]);
+
+        let shop = group_with_edges("www.antik-shop.example", &edges);
+        let other_shop = group_with_edges("kunsthandel.example", &edges);
+
+        assert_eq!(shop.key, "shopify");
+        assert!(shop.shared_platform);
+        assert_eq!(shop.min_spacing, Duration::from_millis(250));
+        assert_eq!(other_shop, shop);
+        assert_eq!(group_with_edges("dual.example", &edges), shop);
+        assert_eq!(
+            group_with_edges("next-door.example", &edges).key,
+            "next-door.example"
+        );
+        assert_eq!(
+            group_with_edges("antik-shop.example", &edges),
+            shop,
+            "the bare host is the www host's twin"
+        );
+        assert_eq!(
+            group_with_edges("blog.antik-shop.example", &edges).key,
+            "antik-shop.example",
+            "only the host that resolved to the edge is placed on it"
+        );
+        assert!(!group_with_edges("unresolved.example", &edges).shared_platform);
+    }
+
+    #[test]
+    fn should_take_a_host_off_its_edge_when_it_resolves_elsewhere() {
+        let edges = EdgeHosts::default();
+        edges.observe("moved.example", &[at([23, 227, 38, 65])]);
+
+        edges.observe("moved.example", &[at([198, 51, 100, 7])]);
+
+        assert_eq!(
+            group_with_edges("moved.example", &edges).key,
+            "moved.example"
+        );
+    }
+
+    #[test]
+    fn should_keep_a_listed_platform_shop_in_its_platform_on_an_edge() {
+        let edges = EdgeHosts::default();
+        edges.observe("a.shopnetzwerk.com", &[at([23, 227, 38, 65])]);
+
+        assert_eq!(
+            group_with_edges("a.shopnetzwerk.com", &edges).key,
+            "shopnetzwerk.com"
+        );
+    }
+
+    #[test]
+    fn should_recognise_an_edge_address_only_in_its_network() {
+        let edge = &SHARED_EDGE_PLATFORMS[0];
+
+        assert!(edge.serves(IpAddr::from([23, 227, 38, 0])));
+        assert!(edge.serves(IpAddr::from([23, 227, 38, 255])));
+        assert!(edge.serves("::ffff:23.227.38.65".parse().unwrap()));
+        assert!(!edge.serves(IpAddr::from([23, 227, 37, 255])));
+        assert!(!edge.serves(IpAddr::from([23, 227, 39, 0])));
+        assert!(!edge.serves("2620:127:f00f:e::".parse().unwrap()));
+    }
+
+    /// The process's groups place a host by its last resolution, so two shops of one edge on
+    /// unrelated domains wait for each other's 429.
+    #[tokio::test(start_paused = true)]
+    async fn should_pause_every_shop_of_an_edge_when_one_answers_429() {
+        let groups = PolitenessGroups::default();
+        observe_resolution("pause-test-a.example", &[at([23, 227, 38, 65])]);
+        observe_resolution("pause-test-b.example", &[at([23, 227, 38, 74])]);
+
+        groups.record_rate_limit("pause-test-a.example", Some(Duration::from_secs(8)));
+
+        assert_eq!(
+            wait(&groups, "pause-test-b.example"),
+            Duration::from_secs(8)
+        );
+        assert_eq!(wait(&groups, "pause-test-c.example"), Duration::ZERO);
     }
 
     #[tokio::test(start_paused = true)]

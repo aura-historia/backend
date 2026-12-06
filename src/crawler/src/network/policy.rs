@@ -195,6 +195,7 @@ pub async fn resolve_public_http_target(
     {
         return Err(PublicTargetError::UnsafeResolution);
     }
+    crate::network::politeness::observe_resolution(&host, &addresses);
 
     Ok(PublicTarget { host, addresses })
 }

@@ -806,6 +806,12 @@ pub trait SpiderTransport: Send + Sync {
         url: &Url,
         timeout: Duration,
     ) -> Result<SpiderClients, SpiderTransportError>;
+
+    /// Resolves `url`'s host before the crawl waits for its politeness group, so a shop on a
+    /// shared edge waits in the edge's group from its first crawl in the process on
+    /// (`docs/crawler/networking.md#politeness-groups`). A failure is the preflight's to report,
+    /// which resolves again; transports that resolve nothing place nothing.
+    async fn locate(&self, _url: &Url, _timeout: Duration) {}
 }
 
 /// The two clients a crawl needs, pinned to the same addresses. Spider reads page bodies itself
@@ -865,6 +871,11 @@ impl SpiderTransport for PublicSpiderTransport {
         })
         .map_err(SpiderTransportError::Client)
     }
+
+    async fn locate(&self, url: &Url, timeout: Duration) {
+        // Resolving records the host's edge; the preflight reports a failure.
+        let _ = resolve_public_http_target(url, timeout).await;
+    }
 }
 
 /// Spider applies its configured user agent and headers only to a client it
@@ -919,12 +930,20 @@ impl SpiderImpl {
     }
 
     /// Waits until the crawl root's politeness group admits a request start, so a crawl does
-    /// not start into a group paused by a rate limit. The crawler's shutdown ends the wait.
+    /// not start into a group paused by a rate limit. The root is located first, so its group is
+    /// its shared edge's when it is on one. The crawler's shutdown ends the wait.
     async fn wait_for_politeness_turn(&self, root: &Url) {
         let Some(host) = root.host_str() else {
             return;
         };
         let mut shutdown = self.shutdown.clone();
+        tokio::select! {
+            () = self.transport.locate(
+                root,
+                Duration::from_secs(self.config.request_timeout_secs),
+            ) => {}
+            () = shutdown_requested(&mut shutdown) => return,
+        }
         tokio::select! {
             waited = self.politeness.wait_for_turn(host) => {
                 if !waited.is_zero() {
@@ -7324,7 +7343,8 @@ mod tests {
     async fn should_start_a_crawl_only_after_its_politeness_group_pause() {
         let groups = Arc::new(PolitenessGroups::default());
         groups.record_rate_limit("a.shopnetzwerk.com", Some(Duration::from_secs(8)));
-        let spider = SpiderImpl::default().with_politeness_groups(Arc::clone(&groups));
+        let spider = SpiderImpl::with_transport(CrawlerConfig::default(), Arc::new(Unresolved))
+            .with_politeness_groups(Arc::clone(&groups));
         let started = tokio::time::Instant::now();
 
         spider
@@ -7339,12 +7359,68 @@ mod tests {
         assert_eq!(started.elapsed(), shop_wait);
     }
 
+    /// A transport that resolves no host, so no crawl is placed on an edge.
+    struct Unresolved;
+
+    #[async_trait::async_trait]
+    impl SpiderTransport for Unresolved {
+        async fn client_for(
+            &self,
+            _url: &Url,
+            _timeout: Duration,
+        ) -> Result<SpiderClients, SpiderTransportError> {
+            unreachable!("the politeness wait only locates the root")
+        }
+    }
+
+    /// A transport that resolves every host onto Shopify's edge.
+    struct EdgeTransport;
+
+    #[async_trait::async_trait]
+    impl SpiderTransport for EdgeTransport {
+        async fn client_for(
+            &self,
+            _url: &Url,
+            _timeout: Duration,
+        ) -> Result<SpiderClients, SpiderTransportError> {
+            unreachable!("the politeness wait only locates the root")
+        }
+
+        async fn locate(&self, url: &Url, _timeout: Duration) {
+            crate::network::politeness::observe_resolution(
+                url.host_str().unwrap(),
+                &[std::net::SocketAddr::from(([23, 227, 38, 65], 443))],
+            );
+        }
+    }
+
+    /// A shop on its own domain waits for another shop of its edge from its first crawl on:
+    /// the root is located before the wait.
+    #[tokio::test(start_paused = true)]
+    async fn should_start_a_crawl_on_a_shared_edge_only_after_the_edge_pause() {
+        let groups = Arc::new(PolitenessGroups::default());
+        crate::network::politeness::observe_resolution(
+            "edge-pause-a.example",
+            &[std::net::SocketAddr::from(([23, 227, 38, 74], 443))],
+        );
+        groups.record_rate_limit("edge-pause-a.example", Some(Duration::from_secs(8)));
+        let spider = SpiderImpl::with_transport(CrawlerConfig::default(), Arc::new(EdgeTransport))
+            .with_politeness_groups(Arc::clone(&groups));
+        let started = tokio::time::Instant::now();
+
+        spider
+            .wait_for_politeness_turn(&Url::parse("https://edge-pause-b.example/").unwrap())
+            .await;
+
+        assert_eq!(started.elapsed(), Duration::from_secs(8));
+    }
+
     #[tokio::test(start_paused = true)]
     async fn should_end_the_politeness_wait_when_the_crawler_shuts_down() {
         let groups = Arc::new(PolitenessGroups::default());
         groups.record_rate_limit("a.shopnetzwerk.com", Some(Duration::from_secs(8)));
         let (_shutdown, shutdown_requested) = watch::channel(true);
-        let spider = SpiderImpl::default()
+        let spider = SpiderImpl::with_transport(CrawlerConfig::default(), Arc::new(Unresolved))
             .with_shutdown(shutdown_requested)
             .with_politeness_groups(groups);
         let started = tokio::time::Instant::now();
