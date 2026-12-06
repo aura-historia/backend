@@ -9,6 +9,7 @@
                                                     # when a dealer's raw values were captured
     analyze.py diff    BEFORE AFTER                 # regressions; exit 1 when something needs review
     analyze.py compare BEFORE AFTER                 # Markdown table for the pull request
+    analyze.py merge   OUT SHARD [SHARD ...]        # one replay file from parallel shard replays
     analyze.py fixtures SPEC.json --replay-bin BIN [--append FIXTURES.jsonl]
                                                     # minimized synthetic reviewed fixtures
 
@@ -19,6 +20,7 @@ DIR holds corpus.jsonl and sources.tsv from prod_corpus.py. REPLAY files are the
 import argparse
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -42,7 +44,11 @@ def read_jsonl(path):
 
 
 def replay_cases(path):
-    return {record["caseId"]: record for record in read_jsonl(path) if record.get("type") == "case"}
+    return {record["caseId"]: record for record in stream_cases(path)}
+
+
+def stream_cases(path):
+    return (record for record in read_jsonl(path) if record.get("type") == "case")
 
 
 def replay_summary(path):
@@ -74,19 +80,35 @@ def is_decided(value):
     return value.get("action") == "SET" and value.get("value") not in ("UNSUPPORTED", "NO_ASSERTION")
 
 
+def value_hash(value):
+    return hashlib.blake2b(json.dumps(value, sort_keys=True).encode(), digest_size=8).digest()
+
+
+def digest(record):
+    """What the regression check compares of one replayed case: its status, issue keys and a hash
+    of each decided field. It stays small, so the digests of a corpus of millions of cases fit in
+    memory where the full records would not."""
+    fields = record.get("fields") or {}
+    return (record["status"], frozenset(issue_keys(record)),
+            tuple((field, value_hash(fields[field])) for field in REVIEWED_FIELDS if is_decided(fields.get(field))))
+
+
 def regressions(before, after):
-    """Case-by-case differences that need a human explanation before a change is accepted."""
+    """Case-by-case differences that need a human explanation before a change is accepted.
+
+    `before` maps case IDs to `digest`s and is consumed; `after` is an iterable of replayed cases."""
     report = {"missing": [], "worse": Counter(), "new_issues": Counter(), "changed_decisions": Counter(),
               "reattributed": Counter(), "examples": defaultdict(list)}
-    for case_id, old in before.items():
-        new = after.get(case_id)
-        if new is None:
-            report["missing"].append(case_id)
+    for new in after:
+        case_id = new["caseId"]
+        old = before.pop(case_id, None)
+        if old is None:
             continue
-        if STATUS_RANK[new["status"]] > STATUS_RANK[old["status"]]:
-            report["worse"][(old["status"], new["status"])] += 1
+        old_status, old_issues, old_decided = old
+        if STATUS_RANK[new["status"]] > STATUS_RANK[old_status]:
+            report["worse"][(old_status, new["status"])] += 1
             report["examples"]["worse"].append(case_id)
-        old_issues, new_issues = issue_keys(old), issue_keys(new)
+        new_issues = issue_keys(new)
         for key in new_issues - old_issues:
             old_reasons = sorted(reason for field, reason in old_issues if field == key[0])
             if old_reasons:
@@ -94,11 +116,12 @@ def regressions(before, after):
             else:
                 report["new_issues"][key] += 1
                 report["examples"]["new:" + "/".join(key)].append(case_id)
-        old_fields, new_fields = old.get("fields") or {}, new.get("fields") or {}
-        for field in REVIEWED_FIELDS:
-            if is_decided(old_fields.get(field)) and old_fields.get(field) != new_fields.get(field):
+        new_fields = new.get("fields") or {}
+        for field, old_hash in old_decided:
+            if field not in new_fields or value_hash(new_fields[field]) != old_hash:
                 report["changed_decisions"][field] += 1
                 report["examples"]["changed:" + field].append(case_id)
+    report["missing"] = list(before)
     return report
 
 
@@ -140,7 +163,7 @@ def cmd_summary(args):
 
 
 def cmd_tally(args):
-    wanted = {case_id for case_id, record in replay_cases(args.replay).items()
+    wanted = {record["caseId"] for record in stream_cases(args.replay)
               if (args.field, args.reason) in issue_keys(record)}
     names = hosts(args.work)
     values, by_source = Counter(), defaultdict(Counter)
@@ -191,7 +214,8 @@ def cmd_captured(args):
 
 
 def cmd_diff(args):
-    report = regressions(replay_cases(args.before), replay_cases(args.after))
+    before = {record["caseId"]: digest(record) for record in stream_cases(args.before)}
+    report = regressions(before, stream_cases(args.after))
     print("missing cases:", len(report["missing"]))
     print("worse status:", dict(report["worse"]) or "none")
     print("new issues on cases that had none for the field:", dict(report["new_issues"]) or "none")
@@ -220,6 +244,51 @@ def cmd_compare(args):
     print("Case statuses: " + ", ".join(
         f"`{s}` {before['statuses'].get(s, 0):,} → {after['statuses'].get(s, 0):,}" for s in statuses) + ".")
     return 0
+
+
+def merged_summary(summaries):
+    """One summary for shard replays of one corpus: counts add up, and the run completed only if
+    every shard completed with the same evaluator."""
+    versions = {(s["rawValuesEvaluatorVersion"], s.get("diagnosticsVersion"), s.get("gitSha")) for s in summaries}
+    if len(versions) != 1:
+        raise SystemExit(f"shards were replayed by different evaluators: {sorted(map(str, versions))}")
+    merged = {**summaries[0], "cases": 0, "statuses": Counter(), "recordedIssues": defaultdict(Counter),
+              "completed": all(s["completed"] for s in summaries),
+              "error": "; ".join(s["error"] for s in summaries if s.get("error")) or None}
+    for summary in summaries:
+        merged["cases"] += summary["cases"]
+        merged["statuses"].update(summary["statuses"])
+        for reason, statuses in summary["recordedIssues"].items():
+            merged["recordedIssues"][reason].update(statuses)
+    merged["statuses"] = dict(sorted(merged["statuses"].items()))
+    merged["recordedIssues"] = {reason: dict(sorted(statuses.items()))
+                                for reason, statuses in sorted(merged["recordedIssues"].items())}
+    return merged
+
+
+def cmd_merge(args):
+    summaries = []
+    target = Path(args.out)
+    target.touch(mode=0o600, exist_ok=True)
+    target.chmod(0o600)
+    with target.open("w", encoding="utf-8") as out:
+        for shard in args.shards:
+            shard_summaries = []
+            for record_line in open(shard, encoding="utf-8"):
+                if not record_line.strip():
+                    continue
+                # Listing text inside a case record is escaped, so only a summary holds this key.
+                if '"type":"summary"' in record_line:
+                    shard_summaries.append(json.loads(record_line))
+                else:
+                    out.write(record_line if record_line.endswith("\n") else record_line + "\n")
+            if len(shard_summaries) != 1:
+                raise SystemExit(f"{shard}: expected one summary record, found {len(shard_summaries)}")
+            summaries.extend(shard_summaries)
+        summary = merged_summary(summaries)
+        out.write(json.dumps(summary, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(f"merged {len(args.shards)} shards, {summary['cases']} cases, completed {summary['completed']}")
+    return 0 if summary["completed"] else 1
 
 
 def synthetic_case(spec):
@@ -328,6 +397,9 @@ def main(argv=None):
         sub = commands.add_parser(name)
         sub.add_argument("before")
         sub.add_argument("after")
+    merge = commands.add_parser("merge")
+    merge.add_argument("out")
+    merge.add_argument("shards", nargs="+")
     fixtures = commands.add_parser("fixtures")
     fixtures.add_argument("spec")
     fixtures.add_argument("--replay-bin", required=True)
@@ -335,7 +407,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     handler = {"summary": cmd_summary, "tally": cmd_tally, "labels": cmd_labels, "captured": cmd_captured,
                "diff": cmd_diff,
-               "compare": cmd_compare, "fixtures": cmd_fixtures}[args.command]
+               "compare": cmd_compare, "merge": cmd_merge, "fixtures": cmd_fixtures}[args.command]
     return handler(args)
 
 

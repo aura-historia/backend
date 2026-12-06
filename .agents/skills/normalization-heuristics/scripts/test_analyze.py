@@ -4,7 +4,10 @@ import json
 from pathlib import Path
 import unittest
 
-from analyze import capture_time, comparison_rows, fixture_line, is_decided, needs_review, regressions, synthetic_case
+from analyze import (
+    capture_time, comparison_rows, digest, fixture_line, is_decided, merged_summary, needs_review, regressions,
+    synthetic_case,
+)
 
 FIXTURES = Path(__file__).resolve().parents[4] / (
     "src/product-listing-normalization-replay/tests/fixtures/reviewed_cases.jsonl")
@@ -13,6 +16,10 @@ FIXTURES = Path(__file__).resolve().parents[4] / (
 def record(case_id, status, issues=(), **fields):
     return {"type": "case", "caseId": case_id, "status": status,
             "issues": [{"field": f, "reason": r} for f, r in issues], "fields": fields}
+
+
+def compare(before, after):
+    return regressions({case_id: digest(case) for case_id, case in before.items()}, after.values())
 
 
 AVAILABLE = {"action": "SET", "value": "AVAILABLE"}
@@ -38,7 +45,7 @@ class RegressionTest(unittest.TestCase):
             "a": record("a", "RESOLVED", availability=AVAILABLE),
             "b": record("b", "UNRESOLVED", [("SHIPPING", "SHIPPING_UNRECOGNIZED_DELIVERY_CLAUSE")]),
         }
-        report = regressions(before, after)
+        report = compare(before, after)
         self.assertFalse(needs_review(report))
         self.assertEqual({("SHIPPING", "SHIPPING_CONDITIONAL_CLAUSE", "SHIPPING_UNRECOGNIZED_DELIVERY_CLAUSE"): 1},
                          dict(report["reattributed"]))
@@ -55,7 +62,7 @@ class RegressionTest(unittest.TestCase):
             "new": record("new", "UNRESOLVED", [("TITLE", "TITLE_UNKNOWN_LANGUAGE")]),
             "changed": record("changed", "RESOLVED", availability={"action": "SET", "value": "SOLD_OUT"}),
         }
-        report = regressions(before, after)
+        report = compare(before, after)
         self.assertTrue(needs_review(report))
         self.assertEqual(["gone"], report["missing"])
         self.assertEqual(2, sum(report["worse"].values()))
@@ -89,6 +96,26 @@ class ReportingTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             fixture_line(spec, result)
         self.assertEqual({}, json.loads(fixture_line({**spec, "fields": []}, result))["expected"]["fields"])
+
+
+class MergeTest(unittest.TestCase):
+    def summary(self, cases, resolved, completed=True, version=7):
+        return {"type": "summary", "completed": completed, "error": None, "cases": cases,
+                "statuses": {"RESOLVED": resolved, "UNRESOLVED": cases - resolved},
+                "recordedIssues": {"PRICE/PRICE_PARSE_FAILED": {"RESOLVED": resolved}},
+                "diagnosticsVersion": 1, "rawValuesEvaluatorVersion": version, "gitSha": "abc"}
+
+    def test_should_add_up_the_counts_of_shard_replays(self):
+        merged = merged_summary([self.summary(3, 1), self.summary(5, 2)])
+        self.assertEqual(8, merged["cases"])
+        self.assertEqual({"RESOLVED": 3, "UNRESOLVED": 5}, merged["statuses"])
+        self.assertEqual({"PRICE/PRICE_PARSE_FAILED": {"RESOLVED": 3}}, merged["recordedIssues"])
+        self.assertTrue(merged["completed"])
+
+    def test_should_report_an_incomplete_shard_and_refuse_mixed_evaluators(self):
+        self.assertFalse(merged_summary([self.summary(3, 1), self.summary(5, 2, completed=False)])["completed"])
+        with self.assertRaises(SystemExit):
+            merged_summary([self.summary(3, 1), self.summary(5, 2, version=8)])
 
 
 class CaptureTimeTest(unittest.TestCase):

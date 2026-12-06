@@ -70,9 +70,14 @@ Step 4 can run evidence queries. Each query is a reviewed SQL file run with
 ### 3. Baseline replay
 
 ```sh
-"$W/baseline-replay" --input "$W/corpus.jsonl" --output "$W/baseline.jsonl"
+$S/replay.sh "$W/baseline-replay" "$W/corpus.jsonl" "$W/baseline.jsonl"
 python3 -I $S/analyze.py summary "$W/baseline.jsonl"
 ```
+
+`replay.sh` streams the corpus through parallel replay processes and merges their outputs; one
+process replays 20,000 to 30,000 cases a minute, so a corpus of a million cases needs the shards. Pass
+a smaller shard count as the fourth argument when the host is busy. Every script reads its input
+line by line and `diff` keeps only a small digest per case, so memory stays flat at any corpus size.
 
 Exit status 0 means that the snapshot was fully covered. `RESOLVED` counts in the summary belong
 only to cases that an *earlier* evaluator version recorded; a case recorded by the current version
@@ -105,7 +110,7 @@ reject. Raise `PRODUCT_LISTING_RAW_VALUES_NORMALIZER_VERSION` once.
 
 ```sh
 cargo build --locked --release -p product-listing-normalization-replay
-"$R" --input "$W/corpus.jsonl" --output "$W/after.jsonl"
+$S/replay.sh "$R" "$W/corpus.jsonl" "$W/after.jsonl"
 python3 -I $S/analyze.py diff "$W/baseline.jsonl" "$W/after.jsonl"     # exit 1 = review required
 python3 -I $S/analyze.py compare "$W/baseline.jsonl" "$W/after.jsonl"  # table for the PR
 ```

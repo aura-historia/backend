@@ -23,6 +23,9 @@ CONTAINER = "aura-prod-postgres-1"
 DB_NAME = "aura"
 QUERY_ROLE = "aura_runtime"
 TIMEOUT_SECONDS = 1800
+# psql fetches rows through a cursor in batches of this size instead of buffering the whole result
+# in the database container's memory first; the corpus export runs to several GiB.
+FETCH_COUNT = 2000
 
 EXPORT_SQL = """
 SELECT jsonb_build_object(
@@ -112,9 +115,10 @@ def checked_sql(sql):
 
 def psql_command(headers):
     """`psql` in the database container: unaligned and tab-separated, quiet, stopping at the first
-    error. Without headers it prints only the rows."""
+    error and fetching rows in batches. Without headers it prints only the rows."""
     return ["docker", "exec", "-i", "-u", "postgres", CONTAINER, "psql", "-X", "-q", "-A",
-            "-F", "\t", *([] if headers else ["-t"]), "-v", "ON_ERROR_STOP=1", "-d", DB_NAME, "-f", "-"]
+            "-F", "\t", *([] if headers else ["-t"]), "-v", "ON_ERROR_STOP=1",
+            "-v", f"FETCH_COUNT={FETCH_COUNT}", "-d", DB_NAME, "-f", "-"]
 
 
 def run_sql(sql, headers=False, output=subprocess.PIPE):
