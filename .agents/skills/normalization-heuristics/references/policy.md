@@ -48,12 +48,17 @@ that other shops would mean differently stays unresolved.
   Evidence must cover every dealer whose label is the same *after normalization*: `Anfrage` had
   sold evidence on four dealers on 2026-12-06, but `→ Anfrage` normalizes to it on a dealer without
   any, so it stays unresolved.
-- **Sold sentences.** A label whose first sentence (ended by `.`, `!` or `;` and a space) is a
-  sold label resolves to `SOLD_OUT`, whatever the dealer adds after it. Only a sale is final: any
-  other state may be qualified by the next sentence (`Nicht auf Lager. Vorbestellung möglich` is
-  closer to a back order than out of stock), and a comma or a question never ends the first
-  sentence (`Verkauft, aber nachbestellbar`, `Sold? Ask us`). Quantity evidence anywhere in the
-  label is diagnosed first.
+- **Sold sentences.** A label whose first sentence (ended by `.`, `!` or `;` and a space)
+  reports a sale (`sold`, `verkauft`, `vendu`, `this item has been sold`…) resolves to
+  `SOLD_OUT`, whatever the dealer adds after it, unless a later sentence names an offer (a cart
+  action, `in stock`, an order or pre-order label). A depleted stock (`sold out`, `ausverkauft`,
+  `agotado`) is no sale and may be qualified by the next sentence (`Sold out. Pre-order now`), as
+  may any other state (`Nicht auf Lager. Vorbestellung möglich`). A comma or a question never ends
+  the first sentence (`Verkauft, aber nachbestellbar`, `Sold? Ask us`). Quantity evidence anywhere
+  in the label is diagnosed first.
+- **`Sold for …`** is a past sale only with the dealer's hidden-price phrase (`Sold in 2019 for
+  Please login to see price`); otherwise it is often a live offer's terms (`Sold for parts or
+  repair`, `Sold for display purposes only`).
 - **Price-on-request labels** in the availability field (`POA`, `Prijs op aanvraag`) follow the
   enquiry rule. On 2026-11-11 five dealers that use them also had `SOLD_OUT` listings.
 - The crawler reuses `quick_check_availability` for plausibility checks
@@ -73,8 +78,9 @@ that other shops would mean differently stays unresolved.
   (`Bank 850.-€, Stuhl 350.- €`). Hand-check what the existing rules then make of each rewritten
   string. A `from`/`ab` or `ca.` prefix still resolves to the stated amount, as it already does
   without the rewrite.
-- An amount after `/ ≈` in another currency is a conversion guide, not a second price
-  (`$1,250 / ≈ €1,080` is USD).
+- An amount after `/ ≈` in another currency is a conversion guide, never the price
+  (`$1,250 / ≈ €1,080` is USD). Without a marker of its own the price part reads like any bare
+  amount (`1,250 / ≈ €1,080` needs the fallback currency), so the conversion never decides.
 - Other dual-currency displays resolve only through a source fallback currency. They are configuration,
   not code.
 - Check whether web-crawl `fallbackCurrency` reaches the normalization context before you

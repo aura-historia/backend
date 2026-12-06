@@ -170,10 +170,16 @@ def sources(work):
 
 
 def export(work):
-    """Streams the corpus into the file, so its size never has to fit in memory."""
+    """Streams the corpus into the file, so its size never has to fit in memory. Rows arrive before
+    the query ends, so they go to a partial file that becomes the corpus only once psql succeeds."""
     corpus = private_dir(work) / "corpus.jsonl"
-    with private_file(corpus) as handle:
-        run_sql(EXPORT_SQL, output=handle)
+    partial = corpus.with_name("corpus.jsonl.partial")
+    try:
+        with private_file(partial) as handle:
+            run_sql(EXPORT_SQL, output=handle)
+        partial.replace(corpus)
+    finally:
+        partial.unlink(missing_ok=True)
     with corpus.open(encoding="utf-8") as handle:
         count = sum(1 for line in handle if line.strip())
     print(f"{count} cases written to {corpus}")

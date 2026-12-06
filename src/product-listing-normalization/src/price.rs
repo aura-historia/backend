@@ -302,8 +302,10 @@ fn drop_zero_cents_dash(raw: &str) -> Cow<'_, str> {
 
 /// A display that follows its price with an approximate conversion into another currency
 /// (`$1,250 / ≈ €1,080`) states the price before the slash; the converted amount is only a
-/// guide. Both parts must carry their own, different currency marker; any other layout is left
-/// to the dual-currency rules.
+/// guide, never the price. The conversion is dropped whenever it names one currency that the
+/// price part does not: a price part without a marker of its own (`1,250 / ≈ €1,080`,
+/// `¥120,000 / ≈ $800`) is then read like any unmarked amount, from the source's fallback
+/// currency or not at all. Any other layout is left to the dual-currency rules.
 fn drop_approximate_conversion(raw: &str) -> Cow<'_, str> {
     let Some((price, conversion)) = raw.split_once('/') else {
         return Cow::Borrowed(raw);
@@ -319,7 +321,7 @@ fn drop_approximate_conversion(raw: &str) -> Cow<'_, str> {
     };
     let (price_currencies, conversion_currencies) = (currencies(price), currencies(conversion));
     if conversion.contains(['/', '≈'])
-        || price_currencies.len() != 1
+        || price_currencies.len() > 1
         || conversion_currencies.len() != 1
         || price_currencies == conversion_currencies
     {
@@ -1133,14 +1135,37 @@ mod tests {
     // The conversion needs its own, different currency, and only one may follow the slash.
     #[case("$1,250 / ≈ $1,080")]
     #[case("$1,250 / ≈ 1,080")]
-    #[case("1,250 / ≈ €1,080")]
     #[case("$1,250 / ≈ €1,080 / ≈ £900")]
+    #[case("$1,250 € / ≈ £900")]
     #[case("$1,250 ≈ €1,080")]
     #[case("$1,250 / €1,080")]
     fn should_not_drop_anything_but_one_approximate_conversion(#[case] raw: &str) {
         assert_eq!(
             Cow::Borrowed(raw),
             drop_approximate_conversion(raw),
+            "{raw}"
+        );
+    }
+
+    /// The conversion is never the price: a price part without a currency of its own is read from
+    /// the fallback currency, or stays unresolved.
+    #[rstest]
+    #[case("1,250 / ≈ €1,080", None, Err(PriceError::UnknownCurrency))]
+    #[case("¥120,000 / ≈ $800", None, Err(PriceError::UnknownCurrency))]
+    #[case("Fr. 1250.- / ≈ €1,300", None, Err(PriceError::UnknownCurrency))]
+    #[case(
+        "1,250 / ≈ €1,080",
+        Some(Currency::Usd),
+        Ok(Some(Price::new(125_000_u64.into(), Currency::Usd)))
+    )]
+    fn should_never_read_an_approximate_conversion_as_the_price(
+        #[case] raw: &str,
+        #[case] fallback: Option<Currency>,
+        #[case] expected: Result<Option<Price>, PriceError>,
+    ) {
+        assert_eq!(
+            expected,
+            normalize_price(Some(raw), fallback, RangeBound::Lower),
             "{raw}"
         );
     }

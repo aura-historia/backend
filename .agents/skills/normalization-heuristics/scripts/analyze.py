@@ -266,27 +266,41 @@ def merged_summary(summaries):
     return merged
 
 
-def cmd_merge(args):
+def merge_shards(out, shards):
+    """Writes the case records of every shard and one merged summary to `out`, through a private
+    temporary file that replaces `out` only when the merge succeeds. Returns the summary."""
+    target = Path(out)
+    partial = target.with_name(target.name + ".partial")
+    partial.touch(mode=0o600, exist_ok=True)
+    partial.chmod(0o600)
     summaries = []
-    target = Path(args.out)
-    target.touch(mode=0o600, exist_ok=True)
-    target.chmod(0o600)
-    with target.open("w", encoding="utf-8") as out:
-        for shard in args.shards:
-            shard_summaries = []
-            for record_line in open(shard, encoding="utf-8"):
-                if not record_line.strip():
-                    continue
-                # Listing text inside a case record is escaped, so only a summary holds this key.
-                if '"type":"summary"' in record_line:
-                    shard_summaries.append(json.loads(record_line))
-                else:
-                    out.write(record_line if record_line.endswith("\n") else record_line + "\n")
-            if len(shard_summaries) != 1:
-                raise SystemExit(f"{shard}: expected one summary record, found {len(shard_summaries)}")
-            summaries.extend(shard_summaries)
-        summary = merged_summary(summaries)
-        out.write(json.dumps(summary, ensure_ascii=False, separators=(",", ":")) + "\n")
+    try:
+        with partial.open("w", encoding="utf-8") as handle:
+            for shard in shards:
+                shard_summaries = []
+                with open(shard, encoding="utf-8") as records:
+                    for record_line in records:
+                        if not record_line.strip():
+                            continue
+                        # Listing text inside a case record is escaped, so only a summary holds
+                        # this key.
+                        if '"type":"summary"' in record_line:
+                            shard_summaries.append(json.loads(record_line))
+                        else:
+                            handle.write(record_line if record_line.endswith("\n") else record_line + "\n")
+                if len(shard_summaries) != 1:
+                    raise SystemExit(f"{shard}: expected one summary record, found {len(shard_summaries)}")
+                summaries.extend(shard_summaries)
+            summary = merged_summary(summaries)
+            handle.write(json.dumps(summary, ensure_ascii=False, separators=(",", ":")) + "\n")
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
+    return summary
+
+
+def cmd_merge(args):
+    summary = merge_shards(args.out, args.shards)
     print(f"merged {len(args.shards)} shards, {summary['cases']} cases, completed {summary['completed']}")
     return 0 if summary["completed"] else 1
 

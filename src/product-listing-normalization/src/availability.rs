@@ -250,11 +250,11 @@ fn strip_terminal_punctuation(value: &str) -> &str {
     if stripped.is_empty() { value } else { stripped }
 }
 
-/// A label whose first sentence is a sold label states that the item is sold, whatever the dealer
-/// adds after it (`Leider verkauft! Kontaktieren Sie uns…`, `SOLD; Now located in Milano`). Only
-/// a sale is final: any other state may be qualified by the next sentence (`Available. Ships from
-/// March`, `Nicht auf Lager. Vorbestellung möglich`). A question (`Sold? Ask us`) or a comma never
-/// ends the first sentence.
+/// A label whose first sentence reports a sale states that the item is sold, whatever the dealer
+/// adds after it (`Leider verkauft! Kontaktieren Sie uns…`, `SOLD; Now located in Milano`). Only a
+/// sale is final: a depleted stock (`Sold out. Pre-order now`) or any other state may be qualified
+/// by the next sentence, and a later sentence that offers the item (`Verkauft. Bestellen`) makes
+/// the label contradictory. A question (`Sold? Ask us`) or a comma never ends the first sentence.
 fn sold_first_sentence(value: &str) -> Option<ListingAvailabilityQuickCheck> {
     let end = value
         .match_indices(['.', '!', ';'])
@@ -265,17 +265,64 @@ fn sold_first_sentence(value: &str) -> Option<ListingAvailabilityQuickCheck> {
                 .next()
                 .is_some_and(char::is_whitespace)
         })?;
-    let first_sentence = value[..end].trim();
-    match exact_availability(first_sentence)? {
-        result @ ListingAvailabilityQuickCheck::Resolved(ListingAvailability::SoldOut) => {
-            Some(result)
-        }
-        _ => None,
-    }
+    let (first_sentence, rest) = (value[..end].trim(), &value[end + 1..]);
+    (contains(SALE_SENTENCES, first_sentence) && !mentions_an_offer(rest)).then_some(
+        ListingAvailabilityQuickCheck::Resolved(ListingAvailability::SoldOut),
+    )
 }
 
-/// `Sold for £1,200`, `Sold in 2019 for …` and `SOLD, Now located in Milano` report a past sale,
-/// whatever follows `for` or the place.
+/// The sold labels that report a sale rather than a depleted stock (`sold out`, `ausverkauft`).
+const SALE_SENTENCES: &[&str] = &[
+    "sold",
+    "verkauft",
+    "leider verkauft",
+    "vendu",
+    "vendue",
+    "vendido",
+    "vendida",
+    "venduto",
+    "venduta",
+    "verkocht",
+    "this item has been sold",
+    "this item is sold",
+    "this item is now sold",
+    "this item is already sold",
+    "this work has been sold",
+    "artikel ist verkauft",
+    "dieser artikel ist bereits verkauft",
+    "dieser artikel wurde leider schon verkauft",
+    "objekt bereits verkauft",
+    "cet article est déjà vendu",
+    "cet objet est vendu",
+    "déjà vendu",
+];
+
+/// Whether `text` names, as whole words, a label that offers the item in some form: available, in
+/// stock, limited, orderable, made to order, pre-order or pre-sale.
+fn mentions_an_offer(text: &str) -> bool {
+    [
+        AVAILABLE,
+        IN_STOCK,
+        LIMITED_AVAILABILITY,
+        BACK_ORDER,
+        MADE_TO_ORDER,
+        PRE_ORDER,
+        PRE_SALE,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|label| {
+        text.match_indices(label).any(|(start, _)| {
+            let before = text[..start].chars().next_back();
+            let after = text[start + label.len()..].chars().next();
+            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+        })
+    })
+}
+
+/// `SOLD, Now located in Milano` and a sale whose price the dealer hides (`Sold in 2019 for Please
+/// login to see price`) report a past sale. Other `Sold for …` notes describe a live offer
+/// (`Sold for parts or repair`, `Sold for display purposes only`).
 fn is_sold_with_details_label(value: &str) -> bool {
     let Some(rest) = value.strip_prefix("sold") else {
         return false;
@@ -301,7 +348,7 @@ fn is_sold_with_details_label(value: &str) -> bool {
                 .flatten()
         })
         .unwrap_or(rest);
-    rest.starts_with("for ")
+    rest == "for please login to see price"
 }
 
 fn schema_org_availability(value: &str) -> Option<ListingAvailabilityQuickCheck> {
@@ -462,20 +509,12 @@ const AVAILABLE: &[&str] = &[
     "objekt anfragen",
     "anfrage über dieses werk",
     "details zu diesem werk anfragen",
-    "make an inquiry",
-    "meer informatie aanvragen",
-    "aanvraag voor meer informatie",
-    "vraag meer informatie over dit object",
-    "request more information about this item",
     // Price-on-request dealers show these on offered items and a sold label otherwise.
     "poa",
     "price on request",
     "prijs op aanvraag",
     "ask for price",
     "demander le prix",
-    "prix sur demande",
-    "preis auf anfrage",
-    "prijsaanvraag",
     "op aanvraag",
     "make enquiry",
     "make an enquiry",
@@ -1310,13 +1349,7 @@ mod tests {
             ("Order now!", ListingAvailability::Available),
             (" В корзину", ListingAvailability::Available),
             ("加入购物车", ListingAvailability::Available),
-            ("Make an inquiry", ListingAvailability::Available),
             ("Inquire", ListingAvailability::Available),
-            (
-                "Vraag meer informatie over dit object",
-                ListingAvailability::Available,
-            ),
-            ("Prix sur demande", ListingAvailability::Available),
             ("✓ Verfügbar", ListingAvailability::Available),
             ("instock", ListingAvailability::InStock),
             (
@@ -1378,7 +1411,6 @@ mod tests {
                 "Sold in 2020 for Please login to see price!.",
                 ListingAvailability::SoldOut,
             ),
-            ("Sold for £1,200", ListingAvailability::SoldOut),
             (
                 "SOLD Now located in Lugano, Switzerland",
                 ListingAvailability::SoldOut,
@@ -1499,6 +1531,58 @@ mod tests {
                 AvailabilityUnsupportedReason::UnrecognizedLabel,
             ),
             ("Sold for", AvailabilityUnsupportedReason::UnrecognizedLabel),
+            (
+                "Sold for parts or repair",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Sold for display purposes only",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Sold for £1,200",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            // A depleted stock may be qualified by the next sentence, and a later offer
+            // contradicts a sale.
+            (
+                "Sold out! Pre-order now",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Ausverkauft. Vorbestellung möglich",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Sold. Add to cart",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Verkauft! Jetzt kaufen",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Vendu. Disponible sur commande",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            // Enquiry labels whose dealers do not all mark sold items apart, and generic
+            // requests for information.
+            (
+                "Make an inquiry",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Meer informatie aanvragen",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Request more information about this item",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Prijsaanvraag",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
             (
                 "Soldier now located in Milano",
                 AvailabilityUnsupportedReason::UnrecognizedLabel,

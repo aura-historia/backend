@@ -2,11 +2,12 @@
 
 import json
 from pathlib import Path
+import tempfile
 import unittest
 
 from analyze import (
-    capture_time, comparison_rows, digest, fixture_line, is_decided, merged_summary, needs_review, regressions,
-    synthetic_case,
+    capture_time, comparison_rows, digest, fixture_line, is_decided, merge_shards, merged_summary, needs_review,
+    regressions, synthetic_case,
 )
 
 FIXTURES = Path(__file__).resolve().parents[4] / (
@@ -116,6 +117,35 @@ class MergeTest(unittest.TestCase):
         self.assertFalse(merged_summary([self.summary(3, 1), self.summary(5, 2, completed=False)])["completed"])
         with self.assertRaises(SystemExit):
             merged_summary([self.summary(3, 1), self.summary(5, 2, version=8)])
+
+
+class MergeShardsTest(unittest.TestCase):
+    def shard(self, directory, name, cases, summaries):
+        path = Path(directory) / name
+        lines = [json.dumps(record("c" + str(i), "RESOLVED"), separators=(",", ":")) for i in cases]
+        lines += [json.dumps(summary, separators=(",", ":")) for summary in summaries]
+        path.write_text("\n".join(lines) + "\n")
+        return path
+
+    def test_should_write_every_case_and_one_summary_readable_only_by_the_owner(self):
+        summary = MergeTest().summary(1, 1)
+        with tempfile.TemporaryDirectory() as directory:
+            shards = [self.shard(directory, "a", [1], [summary]), self.shard(directory, "b", [2], [summary])]
+            out = Path(directory) / "out.jsonl"
+            merge_shards(out, shards)
+            records = [json.loads(line) for line in out.read_text().splitlines()]
+            self.assertEqual(["c1", "c2"], [r["caseId"] for r in records if r.get("type") == "case"])
+            self.assertEqual([2], [r["cases"] for r in records if r.get("type") == "summary"])
+            self.assertEqual(0o600, out.stat().st_mode & 0o777)
+
+    def test_should_leave_no_output_when_a_shard_has_no_summary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "out.jsonl"
+            out.write_text("stale\n")
+            with self.assertRaises(SystemExit):
+                merge_shards(out, [self.shard(directory, "a", [1], [])])
+            self.assertEqual("stale\n", out.read_text())
+            self.assertEqual(["a", "out.jsonl"], sorted(p.name for p in Path(directory).iterdir()))
 
 
 class CaptureTimeTest(unittest.TestCase):
