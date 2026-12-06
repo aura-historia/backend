@@ -83,17 +83,22 @@ pub(super) fn currency_markers(raw: &str) -> Vec<CurrencyMarker> {
     }
 
     // Currency names are words, so they need the same token boundaries as ISO codes: `30 euro`
-    // and `30 Euros` are EUR, `Europe` is not.
-    markers.extend(
-        regex!(r"(?i)euros?")
-            .find_iter(raw)
-            .filter(|word| is_currency_code_token(raw, word.start(), word.len()))
-            .map(|word| CurrencyMarker {
-                currency: Currency::Eur,
-                start: word.start(),
-                end: word.end(),
-            }),
-    );
+    // and `30 Euros` are EUR, `Europe` is not. `SFr.` is the Swiss franc; a bare `Fr.` is not.
+    for (currency, words) in [
+        (Currency::Eur, regex!(r"(?i)euros?")),
+        (Currency::Chf, regex!(r"(?i)sfr\.?")),
+    ] {
+        markers.extend(
+            words
+                .find_iter(raw)
+                .filter(|word| is_currency_code_token(raw, word.start(), word.len()))
+                .map(|word| CurrencyMarker {
+                    currency,
+                    start: word.start(),
+                    end: word.end(),
+                }),
+        );
+    }
 
     markers.sort_by(|left, right| {
         left.start
@@ -234,11 +239,27 @@ mod tests {
     #[case("CHF866,67", Currency::Chf, "CHF")]
     #[case("639SEK", Currency::Sek, "SEK")]
     #[case("30euro", Currency::Eur, "euro")]
-    fn should_read_a_code_written_straight_onto_its_amount(
+    #[case("SFr. 120.00", Currency::Chf, "SFr.")]
+    #[case("sFr. 1'250.00", Currency::Chf, "sFr.")]
+    #[case("120.00\u{a0}SFR", Currency::Chf, "SFR")]
+    fn should_read_a_code_or_currency_word_written_onto_its_amount(
         #[case] raw: &str,
         #[case] currency: Currency,
         #[case] marker: &str,
     ) {
         assert_eq!(vec![(currency, marker)], marker_currencies(raw), "{raw}");
+    }
+
+    #[rstest]
+    #[case("Fr. 120.-")]
+    #[case("Sfrisato 120")]
+    #[case("120 SFRS")]
+    fn should_not_read_a_bare_franc_or_a_word_containing_sfr_as_the_swiss_franc(#[case] raw: &str) {
+        assert!(
+            !currency_markers(raw)
+                .iter()
+                .any(|marker| marker.currency == Currency::Chf),
+            "{raw}"
+        );
     }
 }

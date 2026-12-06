@@ -19,6 +19,12 @@ const AVAILABLE_REGEX_PATTERNS: &[&str] = &[
     r"在庫数?\s*[:：]?\s*[1-9][0-9]*\s*(個|点)",
     // A German piece count, optionally after `Unikat` (`Unikat 1 Stück verfügbar`).
     r"\b(unikat\s+)?[1-9][0-9]*\s+stück\s+(verfügbar|vorrätig|auf lager)\b",
+    // German and French "only N left" (`Nur noch 1 vorrätig`, `Plus que 1 en stock`).
+    r"\bnur noch\s+[1-9][0-9]*\s+(verfügbar|vorrätig|auf lager)\b",
+    r"\bplus que\s+[1-9][0-9]*\s+en stock\b",
+    // A count of items (`1 item in stock`, `2 Artikel vorhanden`).
+    r"\b[1-9][0-9]*\s+items?\s+(available|in stock)\b",
+    r"\b[1-9][0-9]*\s+artikel\s+(vorhanden|verfügbar|vorrätig|auf lager)\b",
 ];
 
 const OUT_OF_STOCK_REGEX_PATTERNS: &[&str] = &[
@@ -136,6 +142,14 @@ fn quick_check_availability_with_regex_sets(
     if let Some(result) = regex_availability(value, available_regex_set, out_of_stock_regex_set) {
         return Ok(result);
     }
+    if let Some(result) = sold_first_sentence(value) {
+        return Ok(result);
+    }
+    if is_sold_with_details_label(value) {
+        return Ok(ListingAvailabilityQuickCheck::Resolved(
+            ListingAvailability::SoldOut,
+        ));
+    }
 
     Ok(ListingAvailabilityQuickCheck::Unsupported(
         AvailabilityUnsupportedReason::UnrecognizedLabel,
@@ -167,6 +181,7 @@ fn normalize_availability_text(raw: &str) -> String {
                     | '»'
                     | '>'
                     | '✉'
+                    | '✓'
                     | '\u{e000}'..='\u{f8ff}'
             )
         {
@@ -209,6 +224,9 @@ const STATUS_LABEL_CAPTIONS: &[&str] = &[
     "disponibilidad",
     "disponibilità",
     "beschikbaarheid",
+    "status",
+    "statut",
+    "preis",
 ];
 
 fn strip_status_label(value: &str) -> &str {
@@ -230,6 +248,60 @@ fn strip_status_label(value: &str) -> &str {
 fn strip_terminal_punctuation(value: &str) -> &str {
     let stripped = value.trim_end_matches(['.', '…', '!']).trim_end();
     if stripped.is_empty() { value } else { stripped }
+}
+
+/// A label whose first sentence is a sold label states that the item is sold, whatever the dealer
+/// adds after it (`Leider verkauft! Kontaktieren Sie uns…`, `SOLD; Now located in Milano`). Only
+/// a sale is final: any other state may be qualified by the next sentence (`Available. Ships from
+/// March`, `Nicht auf Lager. Vorbestellung möglich`). A question (`Sold? Ask us`) or a comma never
+/// ends the first sentence.
+fn sold_first_sentence(value: &str) -> Option<ListingAvailabilityQuickCheck> {
+    let end = value
+        .match_indices(['.', '!', ';'])
+        .map(|(index, _)| index)
+        .find(|&index| {
+            value[index + 1..]
+                .chars()
+                .next()
+                .is_some_and(char::is_whitespace)
+        })?;
+    let first_sentence = value[..end].trim();
+    match exact_availability(first_sentence)? {
+        result @ ListingAvailabilityQuickCheck::Resolved(ListingAvailability::SoldOut) => {
+            Some(result)
+        }
+        _ => None,
+    }
+}
+
+/// `Sold for £1,200`, `Sold in 2019 for …` and `SOLD, Now located in Milano` report a past sale,
+/// whatever follows `for` or the place.
+fn is_sold_with_details_label(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix("sold") else {
+        return false;
+    };
+    if rest
+        .strip_prefix(',')
+        .unwrap_or(rest)
+        .starts_with(" now located in ")
+    {
+        return true;
+    }
+    let Some(rest) = rest.strip_prefix(' ') else {
+        return false;
+    };
+    let rest = rest
+        .strip_prefix("in ")
+        .and_then(|year| {
+            let (digits, rest) = year.split_at_checked(4)?;
+            digits
+                .bytes()
+                .all(|byte| byte.is_ascii_digit())
+                .then(|| rest.strip_prefix(' '))
+                .flatten()
+        })
+        .unwrap_or(rest);
+    rest.starts_with("for ")
 }
 
 fn schema_org_availability(value: &str) -> Option<ListingAvailabilityQuickCheck> {
@@ -347,15 +419,64 @@ const AVAILABLE: &[&str] = &[
     "bestel deze kuyperkaart",
     "bestel deze plattegrond",
     "bestel deze vogelvlucht",
+    "bestel",
+    "buch bestellen",
+    "dieses buch bestellen",
+    "commander",
+    "commander maintenant",
+    "ajout au panier",
+    "ajouter au panier panier",
+    "acheter ce meuble",
+    "acheter cet objet",
+    "añadir",
+    "añadir al carro",
+    "añadir al pedido",
+    "comprar o hacer una oferta",
+    "put into shopcart",
+    "into the cart",
+    "buy now at the sale price",
+    "buy now with credit card or paypal",
+    "purchase now",
+    "order now",
+    "jetzt kaufen",
+    "zum warenkorb hinzufügen",
+    "hinzufügen zum warenkorb",
+    "cart in den warenkorb",
+    "in den einkaufswagen legen",
+    "toevoegen aan mandje",
+    "aan winkelmandje toevoegen",
+    "в корзину",
+    "купить",
+    "加入购物车",
+    "立即购买",
+    "お買い物かごに入れる",
+    "カートへ",
+    "أضف إلى السلة",
+    "افزودن به سبد",
+    // A purchase action beside an enquiry action; sold items carry a `Sold for` label.
+    "inquire or buynow",
     // Enquiry-only dealers show these actions on offered items and a sold label otherwise.
     "enquire",
     "enquire by email",
+    "inquire",
+    "objekt anfragen",
+    "anfrage über dieses werk",
+    "details zu diesem werk anfragen",
+    "make an inquiry",
+    "meer informatie aanvragen",
+    "aanvraag voor meer informatie",
+    "vraag meer informatie over dit object",
+    "request more information about this item",
     // Price-on-request dealers show these on offered items and a sold label otherwise.
     "poa",
     "price on request",
     "prijs op aanvraag",
     "ask for price",
     "demander le prix",
+    "prix sur demande",
+    "preis auf anfrage",
+    "prijsaanvraag",
+    "op aanvraag",
     "make enquiry",
     "make an enquiry",
     "make an enquiry about this piece",
@@ -364,6 +485,8 @@ const AVAILABLE: &[&str] = &[
     "cet objet vous intéresse ?",
     "verfügbar",
     "lieferbar",
+    "sofort lieferbar",
+    "en vente",
     "disponible",
     "disponível",
     "disponibile",
@@ -407,6 +530,9 @@ const AVAILABLE: &[&str] = &[
 
 const IN_STOCK: &[&str] = &[
     "in stock",
+    "instock",
+    "produit en stock",
+    "disponible en stock",
     "in inventory",
     "in store",
     "on hand",
@@ -467,6 +593,9 @@ const LIMITED_AVAILABILITY: &[&str] = &[
     "limited quantity",
     "low stock",
     "few left",
+    "last items in stock",
+    "derniers articles en stock",
+    "nur noch wenige teile verfügbar",
     "limited",
     "begrenzt verfügbar",
     "begrenzte verfügbarkeit",
@@ -715,6 +844,14 @@ const UNAVAILABLE: &[&str] = &[
     "not purchasable",
     "nicht verfügbar",
     "derzeit nicht verfügbar",
+    "nicht mehr verfügbar",
+    "this item is no longer available",
+    "artikel nicht verfügbar",
+    "dieses produkt ist momentan nicht verfügbar",
+    "currently not available",
+    "product unavailable",
+    "produit indisponible",
+    "oeuvre indisponible à la vente",
     "non disponible",
     "indisponible",
     "no disponible",
@@ -815,6 +952,11 @@ const OUT_OF_STOCK: &[&str] = &[
     "nicht vorrätig",
     "aus dem lager",
     "rupture de stock",
+    "en rupture de stock",
+    "this product is no longer in stock",
+    "ce produit n'est plus en stock",
+    "dieser titel ist derzeit nicht vorrätig",
+    "inventory out of stock",
     "hors stock",
     "sin existencias",
     "sin stock",
@@ -850,6 +992,8 @@ const OUT_OF_STOCK: &[&str] = &[
     "няма наличност",
     "在庫切れ",
     "在庫なし",
+    "在庫 在庫切れ",
+    "在庫数 在庫なし",
     "无库存",
     "無庫存",
     "缺货",
@@ -874,6 +1018,10 @@ const SOLD_OUT: &[&str] = &[
     "this item is sold",
     "this item is now sold",
     "this work has been sold",
+    "this item is already sold",
+    "sorry item sold",
+    "product sold out",
+    "poster sold",
     "we're sorry, this item has been sold",
     "gone",
     "verkauft",
@@ -883,14 +1031,31 @@ const SOLD_OUT: &[&str] = &[
     "leider ausverkauft",
     "leider vergriffen",
     "objekt bereits verkauft",
+    "artikel ist verkauft",
+    "verkauft nicht mehr verfügbar",
+    "dieser artikel ist bereits verkauft",
+    "dieser artikel wurde leider schon verkauft",
+    "leider zu spät! dieser artikel ist bereits verkauft",
     "épuisé",
     "epuise",
     "vendu",
+    "vendue",
+    "vendu sold",
+    "vendue sold",
+    "déjà vendu",
+    "objet vendu",
+    "produit vendu",
+    "article vendu",
+    "cet objet est vendu",
+    "cet article est déjà vendu",
+    "trop tard, cet objet a été vendu récemment",
     "cet ouvrage a été vendu",
     "agotado",
     "agotada",
     "vendido",
     "vendida",
+    "articulo vendido",
+    "producto agotado",
     "esgotado",
     "esgotada",
     "venduto",
@@ -899,6 +1064,9 @@ const SOLD_OUT: &[&str] = &[
     "esaurita",
     "uitverkocht",
     "verkocht",
+    "deze kaart is verkocht",
+    "deze prent is verkocht",
+    "deze plattegrond is verkocht",
     "slutsåld",
     "udsolgt",
     "utsolgt",
@@ -1130,6 +1298,99 @@ mod tests {
             ("Unikat 1 Stück verfügbar", ListingAvailability::Available),
             ("3 Stück auf Lager", ListingAvailability::Available),
             ("Unikat 0 Stück verfügbar", ListingAvailability::OutOfStock),
+            ("Añadir al carro", ListingAvailability::Available),
+            ("Añadir", ListingAvailability::Available),
+            ("PUT INTO SHOPCART", ListingAvailability::Available),
+            ("Buch bestellen", ListingAvailability::Available),
+            ("Buy now at the sale price", ListingAvailability::Available),
+            ("Inquire or BuyNow", ListingAvailability::Available),
+            ("Comprar o hacer una oferta", ListingAvailability::Available),
+            ("Commander", ListingAvailability::Available),
+            ("cart In den Warenkorb", ListingAvailability::Available),
+            ("Order now!", ListingAvailability::Available),
+            (" В корзину", ListingAvailability::Available),
+            ("加入购物车", ListingAvailability::Available),
+            ("Make an inquiry", ListingAvailability::Available),
+            ("Inquire", ListingAvailability::Available),
+            (
+                "Vraag meer informatie over dit object",
+                ListingAvailability::Available,
+            ),
+            ("Prix sur demande", ListingAvailability::Available),
+            ("✓ Verfügbar", ListingAvailability::Available),
+            ("instock", ListingAvailability::InStock),
+            (
+                "Disponibilité :  Disponible en stock",
+                ListingAvailability::InStock,
+            ),
+            (
+                " Last items in stock",
+                ListingAvailability::LimitedAvailability,
+            ),
+            ("Artikel nicht verfügbar!", ListingAvailability::Unavailable),
+            ("Nicht mehr verfügbar", ListingAvailability::Unavailable),
+            (
+                "This item is no longer available.",
+                ListingAvailability::Unavailable,
+            ),
+            ("En rupture de stock", ListingAvailability::OutOfStock),
+            ("Inventory\nOut of Stock", ListingAvailability::OutOfStock),
+            ("在庫\n在庫切れ", ListingAvailability::OutOfStock),
+            ("[在庫数 在庫なし]", ListingAvailability::OutOfStock),
+            (
+                "Leider zu spät! Dieser Artikel ist bereits verkauft!",
+                ListingAvailability::SoldOut,
+            ),
+            (
+                "Verkauft - nicht mehr verfügbar",
+                ListingAvailability::SoldOut,
+            ),
+            ("VENDUE / SOLD", ListingAvailability::SoldOut),
+            ("vendu-sold", ListingAvailability::SoldOut),
+            ("STATUT : vendu", ListingAvailability::SoldOut),
+            ("Preis: Verkauft", ListingAvailability::SoldOut),
+            ("Deze kaart is verkocht.", ListingAvailability::SoldOut),
+            (
+                "Trop tard, cet objet a été vendu récemment.",
+                ListingAvailability::SoldOut,
+            ),
+            (
+                "Leider verkauft! Kontaktieren Sie uns, um diesen Artikel zu finden",
+                ListingAvailability::SoldOut,
+            ),
+            (
+                "VERKAUFT. Verbindlicher Suchauftrag möglich.",
+                ListingAvailability::SoldOut,
+            ),
+            (
+                "This item is already sold! However, you can send us a free search request.",
+                ListingAvailability::SoldOut,
+            ),
+            (
+                "SOLD; Now located in Milano, Italy",
+                ListingAvailability::SoldOut,
+            ),
+            (
+                "Sold for Please login to see price!.",
+                ListingAvailability::SoldOut,
+            ),
+            (
+                "Sold in 2020 for Please login to see price!.",
+                ListingAvailability::SoldOut,
+            ),
+            ("Sold for £1,200", ListingAvailability::SoldOut),
+            (
+                "SOLD Now located in Lugano, Switzerland",
+                ListingAvailability::SoldOut,
+            ),
+            (
+                "SOLD, Now located in Milano, Italy",
+                ListingAvailability::SoldOut,
+            ),
+            ("Nur noch 1 vorrätig", ListingAvailability::Available),
+            ("Plus que 1 en stock", ListingAvailability::Available),
+            ("1 item in stock", ListingAvailability::Available),
+            ("2 Artikel vorhanden", ListingAvailability::Available),
         ] {
             assert_eq!(quick_check_availability(raw), resolved(expected), "{raw}");
         }
@@ -1202,11 +1463,81 @@ mod tests {
                 "HOLD\u{3000}>",
                 AvailabilityUnsupportedReason::UnrecognizedLabel,
             ),
-            // A sold label followed by a contact sentence is prose.
+            // Only a sold first sentence decides; a comma or a question never ends it, and any
+            // other state may be qualified by the next sentence.
             (
-                "Leider verkauft! Kontaktieren Sie uns, um diesen Artikel zu finden",
+                "Verkauft, aber nachbestellbar",
                 AvailabilityUnsupportedReason::UnrecognizedLabel,
             ),
+            (
+                "Sold? Ask us about similar pieces",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Available. Ships from March",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Reserved. Contact us for details",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "NICHT AUF LAGER. Vorbestellung möglich.",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Out of stock! Contact us to find this book / article for you.",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Sold.Contact us",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            // `Sold for` needs what it sold for; a year alone is history, not a status.
+            (
+                "Sold in 1970",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            ("Sold for", AvailabilityUnsupportedReason::UnrecognizedLabel),
+            (
+                "Soldier now located in Milano",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Sold now located",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Sold in 19x0 for £20",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Not sold for less than £20",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            // `Anfrage` is also the label of a dealer without sold evidence (`→ Anfrage`).
+            ("Anfrage", AvailabilityUnsupportedReason::UnrecognizedLabel),
+            (
+                "Anfrage senden",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Contact Seller",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Information request",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Nur noch 1 vorrätig ab März",
+                AvailabilityUnsupportedReason::QualifiedQuantity,
+            ),
+            (
+                "1 available for pre-ordering",
+                AvailabilityUnsupportedReason::QualifiedQuantity,
+            ),
+            ("orden", AvailabilityUnsupportedReason::UnrecognizedLabel),
             (
                 "Unikat 1 Stück verfügbar ab März",
                 AvailabilityUnsupportedReason::QualifiedQuantity,

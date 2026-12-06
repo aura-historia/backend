@@ -236,6 +236,7 @@ pub fn normalize_price(
     check_display_price_length(trimmed)?;
 
     let trimmed = &*drop_zero_cents_dash(trimmed);
+    let trimmed = &*drop_approximate_conversion(trimmed);
     let request_evidence = price_on_request_evidence(trimmed);
     match parse_display_price(trimmed, fallback_currency) {
         Ok(_) if request_evidence == PriceOnRequestEvidence::Explicit => Ok(None),
@@ -262,6 +263,7 @@ pub fn normalize_product_listing_price(
     check_display_price_length(trimmed)?;
 
     let trimmed = &*drop_zero_cents_dash(trimmed);
+    let trimmed = &*drop_approximate_conversion(trimmed);
     let request_evidence = price_on_request_evidence(trimmed);
     let has_explicit_monetary_evidence = !price_currency_pairs(trimmed).is_empty();
     match parse_display_price(trimmed, fallback_currency) {
@@ -296,6 +298,34 @@ fn drop_zero_cents_dash(raw: &str) -> Cow<'_, str> {
     } else {
         Cow::Borrowed(raw)
     }
+}
+
+/// A display that follows its price with an approximate conversion into another currency
+/// (`$1,250 / ≈ €1,080`) states the price before the slash; the converted amount is only a
+/// guide. Both parts must carry their own, different currency marker; any other layout is left
+/// to the dual-currency rules.
+fn drop_approximate_conversion(raw: &str) -> Cow<'_, str> {
+    let Some((price, conversion)) = raw.split_once('/') else {
+        return Cow::Borrowed(raw);
+    };
+    let Some(conversion) = conversion.trim_start().strip_prefix('≈') else {
+        return Cow::Borrowed(raw);
+    };
+    let currencies = |text: &str| {
+        currency_markers(text)
+            .into_iter()
+            .map(|marker| marker.currency)
+            .collect::<HashSet<_>>()
+    };
+    let (price_currencies, conversion_currencies) = (currencies(price), currencies(conversion));
+    if conversion.contains(['/', '≈'])
+        || price_currencies.len() != 1
+        || conversion_currencies.len() != 1
+        || price_currencies == conversion_currencies
+    {
+        return Cow::Borrowed(raw);
+    }
+    Cow::Owned(price.trim_end().to_owned())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -708,6 +738,7 @@ fn price_on_request_evidence(raw: &str) -> PriceOnRequestEvidence {
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
+    use std::borrow::Cow;
 
     use money::{Currency, MonetaryAmount, Price};
     use strum::IntoEnumIterator;
@@ -715,8 +746,9 @@ mod tests {
     use super::currency_marker::{CURRENCY_SYMBOLS, currency_marker_spans};
     use super::{
         PriceError, PriceOnRequestEvidence, RangeBound, detect_currency,
-        extract_price_number_candidate, normalize_machine_decimal_price, normalize_price,
-        normalize_product_listing_price, parse_price, price_on_request_evidence,
+        drop_approximate_conversion, extract_price_number_candidate,
+        normalize_machine_decimal_price, normalize_price, normalize_product_listing_price,
+        parse_price, price_on_request_evidence,
     };
 
     // -----------------------------------------------------------------------
@@ -975,6 +1007,13 @@ mod tests {
     #[case("€ 1.250 k.A.", 125_000, Currency::Eur)]
     #[case("€ 1.250 mille fleurs", 125_000, Currency::Eur)]
     #[case("Price...1,250 €", 125_000, Currency::Eur)]
+    // A price followed by an approximate conversion into another currency.
+    #[case("$1,250 / ≈\u{a0}€1,080", 125_000, Currency::Usd)]
+    #[case("£950 / ≈ $1,200", 95_000, Currency::Gbp)]
+    // The Swiss franc abbreviation.
+    #[case("SFr. 1250.00", 125_000, Currency::Chf)]
+    #[case("sFr. 1'250.00", 125_000, Currency::Chf)]
+    #[case("1250.00\u{a0}SFR", 125_000, Currency::Chf)]
     fn should_read_the_currency_the_text_states(
         #[case] raw: &str,
         #[case] expected_minor: u64,
@@ -1087,6 +1126,22 @@ mod tests {
         assert_eq!(
             Err(PriceError::ParseFailure),
             parse_price(raw, Some(fallback))
+        );
+    }
+
+    #[rstest]
+    // The conversion needs its own, different currency, and only one may follow the slash.
+    #[case("$1,250 / ≈ $1,080")]
+    #[case("$1,250 / ≈ 1,080")]
+    #[case("1,250 / ≈ €1,080")]
+    #[case("$1,250 / ≈ €1,080 / ≈ £900")]
+    #[case("$1,250 ≈ €1,080")]
+    #[case("$1,250 / €1,080")]
+    fn should_not_drop_anything_but_one_approximate_conversion(#[case] raw: &str) {
+        assert_eq!(
+            Cow::Borrowed(raw),
+            drop_approximate_conversion(raw),
+            "{raw}"
         );
     }
 
