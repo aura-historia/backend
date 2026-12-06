@@ -3796,6 +3796,7 @@ function renderUrlPatternReview(review, urls) {
     if (urlFilter.reviewId !== review.review_id) urlFilter = {reviewId: review.review_id, kind: 'all', text: '', page: 0};
     const view = urlPatternView(review, urls, urlPatternInputValue(review).trim());
     return `${renderUrlPatternDecisionSection(review, view)}
+      ${renderSitemapSections(review, sampleOrigin(urls))}
       ${urls.length ? `<div class="section">
         <div class="section-head"><h3>Sample URLs</h3><span class="small muted" id="urlPatternStats">${escapeHtml(urlPatternStatsText(view.counts))}</span></div>
         <div class="url-filter-bar">
@@ -3804,6 +3805,22 @@ function renderUrlPatternReview(review, urls) {
         </div>
         <div id="urlPatternTable">${renderUrls(review, view)}</div>
       </div>` : ''}`;
+}
+
+// What the shop's sitemaps listed, file by file, as the latest crawl that waited on the review
+// read them: evidence of how the shop groups its pages. No check reads it.
+function renderSitemapSections(review, origin) {
+    const sections = review.validation_summary?.sitemap_sections;
+    if (!Array.isArray(sections) || !sections.length) return '';
+    const rows = sections.map(section => `<tr>
+        <td class="mono">${escapeHtml(relativeToOrigin(String(section.url ?? ''), origin))}</td>
+        <td class="num">${formatCount(Number(section.pages) || 0)}</td>
+        <td class="mono small">${(Array.isArray(section.examples) ? section.examples : []).map(example => escapeHtml(relativeToOrigin(String(example), origin))).join('<br>')}</td>
+      </tr>`).join('');
+    return `<div class="section">
+        <div class="section-head"><h3>Sitemap sections</h3><span class="small muted">${formatCount(sections.length)} files · evidence only, no check reads it</span></div>
+        <div class="table-wrap"><table class="data-table compact"><thead><tr><th>File</th><th class="num">Pages</th><th>First pages</th></tr></thead><tbody>${rows}</tbody></table></div>
+      </div>`;
 }
 
 // How each sample URL classifies under the ListingSource's current pattern and under the candidate: the

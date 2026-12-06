@@ -26,6 +26,7 @@ pub mod schema_page_evaluation;
 pub mod schema_review_page_input;
 pub mod search_term;
 pub mod selector_field_evaluation;
+pub mod sitemap_section;
 pub mod sort_direction;
 pub mod source_event;
 pub mod source_label;
@@ -93,6 +94,7 @@ pub use schema_page_evaluation::{
 pub use schema_review_page_input::SchemaReviewPageInput;
 pub use search_term::{MAX_SEARCH_TERM_CHARS, SearchTerm};
 pub use selector_field_evaluation::SelectorFieldEvaluation;
+pub use sitemap_section::{SITEMAP_SECTIONS_KEY, SitemapSection, sitemap_sections_of};
 pub use sort_direction::SortDirection;
 pub use source_event::{SourceEvent, SourceEventKind};
 pub use source_label::{

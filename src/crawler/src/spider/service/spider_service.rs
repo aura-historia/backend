@@ -24,6 +24,7 @@ use crate::spider::discovery::frontier::{
 };
 use crate::spider::discovery::page_status::RateLimitSignal;
 use crate::spider::discovery::sitemap::locations::SitemapSource;
+use crate::spider::discovery::sitemap::reader::SitemapDiagnostics;
 use crate::spider::discovery::website_spider::{
     CrawlBudgetScale, CrawlCompletion, CrawlDiagnostics, CrawlFailureKind, CrawlPace,
     CrawlStopReason, CrawledPage, PageOrigin, Spider, SpiderDiscoveryError,
@@ -426,6 +427,34 @@ impl SpiderServiceImpl {
                 "The ListingSource moved to another crawl root during the crawl; its frontier is not kept"
             ),
             Err(error) => warn_in_source!(error = ?error, "Failed to persist the crawl frontier"),
+        }
+    }
+
+    /// Records what the crawl's sitemaps listed on the URL-pattern review the crawl waits on, so
+    /// the pattern's authors see how the shop's sitemaps group its pages
+    /// (`docs/crawler/extraction-and-review.md#url-pattern-sample-evidence`). A crawl whose sitemaps listed
+    /// nothing keeps what an earlier crawl recorded; a failure loses only evidence.
+    async fn record_sitemap_sections_best_effort(
+        &self,
+        review_id: Option<CrawlerReviewId>,
+        sitemaps: &SitemapDiagnostics,
+    ) {
+        let Some(review_id) = review_id else {
+            return;
+        };
+        if sitemaps.sections.is_empty() {
+            return;
+        }
+        if let Err(error) = self
+            .pattern_service
+            .record_sitemap_sections(review_id, &sitemaps.sections)
+            .await
+        {
+            warn_in_source!(
+                error = ?error,
+                review_id = %review_id,
+                "Failed to record the crawl's sitemap sections on its URL-pattern review"
+            );
         }
     }
 
@@ -1214,6 +1243,11 @@ impl SpiderServiceImpl {
             log_failed_run_frontier(error, diagnostics, discovery);
         }
         let state = judged.map_err(|failure| blame_bot_challenges(failure, diagnostics))?;
+        self.record_sitemap_sections_best_effort(
+            state.pending_url_pattern_review(),
+            &diagnostics.sitemaps,
+        )
+        .await;
         let completion = diagnostics.completion;
 
         let product_pattern = state
