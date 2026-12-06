@@ -34,6 +34,9 @@ pub struct CrawlerCronConfig {
     /// to the ingestion queue in parallel.
     pub push_max_concurrency: usize,
     pub spider_concurrency: usize,
+    /// Wall-clock budget of one spider crawl, before an extended crawl's factor or a robots.txt
+    /// `Crawl-delay` raises it (`docs/crawler/scheduling-and-retries.md#discovery-coverage`).
+    pub spider_crawl_budget: Duration,
     /// Per-site in-flight crawl limit for spider::Website.
     pub spider_site_concurrency_limit: usize,
     pub scraper_concurrency: usize,
@@ -71,6 +74,7 @@ impl Default for CrawlerCronConfig {
             push_max_batch_age: Duration::from_secs(5),
             push_max_concurrency: 4,
             spider_concurrency: 3,
+            spider_crawl_budget: SpiderCrawlerConfig::default().max_crawl_duration,
             spider_site_concurrency_limit: 8,
             scraper_concurrency: 10,
             spider_classify_threshold: 200,
@@ -117,6 +121,7 @@ impl CrawlerCronConfig {
     pub fn spider_website_config(&self) -> SpiderCrawlerConfig {
         SpiderCrawlerConfig {
             concurrency_limit: self.spider_site_concurrency_limit,
+            max_crawl_duration: self.spider_crawl_budget,
             ..SpiderCrawlerConfig::default()
         }
     }
