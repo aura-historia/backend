@@ -27,6 +27,9 @@ const MAX_RECORDED_FAILURES: usize = 20;
 
 /// Pages a [`SitemapSection`] names as examples of what its file lists.
 pub const MAX_SECTION_EXAMPLES: usize = 10;
+/// The longest page, in characters of its stored spelling, a [`SitemapSection`] names as an
+/// example; a longer one still counts among its pages. It bounds what a review stores.
+pub const MAX_SECTION_EXAMPLE_CHARS: usize = 300;
 
 /// The bounds of one crawl's sitemap reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,7 +124,8 @@ pub struct SitemapSection {
     pub url: String,
     /// Pages the file listed on the shop's host that no file read before it listed.
     pub pages: usize,
-    /// The first [`MAX_SECTION_EXAMPLES`] of those pages, in the stored spelling.
+    /// The first [`MAX_SECTION_EXAMPLES`] of those pages no longer than
+    /// [`MAX_SECTION_EXAMPLE_CHARS`], in the stored spelling.
     pub examples: Vec<String>,
 }
 
@@ -440,9 +444,10 @@ impl Reader<'_, '_> {
             if self.pages_seen.insert(page.as_str().to_owned()) {
                 section.pages += 1;
                 if section.examples.len() < MAX_SECTION_EXAMPLES {
-                    section
-                        .examples
-                        .push(CrawledUrl::new(page.clone()).to_string());
+                    let example = CrawledUrl::new(page.clone()).to_string();
+                    if example.chars().count() <= MAX_SECTION_EXAMPLE_CHARS {
+                        section.examples.push(example);
+                    }
                 }
                 self.listing.pages.push(page);
             }

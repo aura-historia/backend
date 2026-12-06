@@ -3813,14 +3813,28 @@ function renderSitemapSections(review, origin) {
     const sections = review.validation_summary?.sitemap_sections;
     if (!Array.isArray(sections) || !sections.length) return '';
     const rows = sections.map(section => `<tr>
-        <td class="mono">${escapeHtml(relativeToOrigin(String(section.url ?? ''), origin))}</td>
+        <td class="mono">${escapeHtml(pathOnSampleHost(String(section.url ?? ''), origin))}</td>
         <td class="num">${formatCount(Number(section.pages) || 0)}</td>
-        <td class="mono small">${(Array.isArray(section.examples) ? section.examples : []).map(example => escapeHtml(relativeToOrigin(String(example), origin))).join('<br>')}</td>
+        <td class="mono small">${(Array.isArray(section.examples) ? section.examples : []).map(example => escapeHtml(pathOnSampleHost(String(example), origin))).join('<br>')}</td>
       </tr>`).join('');
     return `<div class="section">
         <div class="section-head"><h3>Sitemap sections</h3><span class="small muted">${formatCount(sections.length)} files · evidence only, no check reads it</span></div>
         <div class="table-wrap"><table class="data-table compact"><thead><tr><th>File</th><th class="num">Pages</th><th>First pages</th></tr></thead><tbody>${rows}</tbody></table></div>
       </div>`;
+}
+
+// `url` as its path and query when it lies on the sample's host or its `www` twin, as a crawl reads
+// a sitemap on either; any other URL as `relativeToOrigin` shows it.
+function pathOnSampleHost(url, origin) {
+    try {
+        const target = new URL(url);
+        const sample = new URL(origin);
+        const bare = host => host.replace(/^www\./, '');
+        if (target.protocol === sample.protocol && bare(target.host) === bare(sample.host)) return `${target.pathname}${target.search}`;
+    } catch (_) {
+        // not a URL, or no sample origin: shown as it is below
+    }
+    return relativeToOrigin(url, origin);
 }
 
 // How each sample URL classifies under the ListingSource's current pattern and under the candidate: the

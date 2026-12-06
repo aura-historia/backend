@@ -2,8 +2,8 @@ use crawler::CrawlerReviewId;
 use crawler::authoring::CrawlerAuthoringMode;
 use crawler::review::agent_decisions::{AgentDecisionPolicy, AgentLimits};
 use crawler::review::model::{
-    AutoSchemaEvaluationOutcome, ListWindow, ReviewActor, SourceActivity, SourceStatus,
-    UrlPatternDecision, UrlPatternReviewCandidate,
+    AutoSchemaEvaluationOutcome, ListWindow, ReviewActor, SitemapSection, SourceActivity,
+    SourceStatus, UrlPatternDecision, UrlPatternReviewCandidate, sitemap_sections_of,
 };
 use crawler::review::model::{
     PAGE_ROLE_PRIMARY, PAGE_ROLE_TRIGGERING_GENERATION_PAGE, STATUS_APPROVED,
@@ -5679,4 +5679,75 @@ async fn should_report_and_filter_the_sources_the_crawler_works_on_right_now() {
         .find(|source| source.listing_source_id == sources[2])
         .expect("the idle source is listed");
     assert!(idle.scraping_since.is_none() && idle.crawling_since.is_none());
+}
+
+/// A crawl's sitemap sections replace those an earlier crawl recorded on a pending URL-pattern
+/// review and keep the rest of its validation summary; a decided review keeps its summary.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_record_sitemap_sections_only_on_a_pending_url_pattern_review() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id).await;
+    set_crawl_root(&pool, listing_source_id, "sitemap-sections.example.com").await;
+    let review_id = repository
+        .create_url_pattern_review(
+            &listing_source_id,
+            "url_pattern_generation",
+            UrlPatternDecision::inferred(Some(&Regex::new("/product/").unwrap())),
+            &["https://sitemap-sections.example.com/product/1".to_owned()],
+            None,
+        )
+        .await
+        .unwrap();
+    let section = |file: &str| SitemapSection {
+        url: format!("https://sitemap-sections.example.com/{file}"),
+        pages: 1,
+        examples: vec!["https://sitemap-sections.example.com/product/1".to_owned()],
+    };
+    let summary = || async {
+        repository
+            .get_review(review_id)
+            .await
+            .unwrap()
+            .review
+            .validation_summary
+    };
+
+    assert!(
+        repository
+            .record_sitemap_sections(review_id, &[section("page-sitemap.xml")])
+            .await
+            .unwrap()
+    );
+    assert!(
+        repository
+            .record_sitemap_sections(review_id, &[section("product-sitemap.xml")])
+            .await
+            .unwrap()
+    );
+    let recorded = summary().await;
+    assert_eq!(
+        sitemap_sections_of(&recorded),
+        [section("product-sitemap.xml")]
+    );
+    assert_eq!(recorded["sample_count"], 1);
+    assert_eq!(recorded["candidate_product_count"], 1);
+
+    repository
+        .reject_review(
+            review_id,
+            ReviewActor::Human,
+            Some("not the catalogue"),
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(
+        !repository
+            .record_sitemap_sections(review_id, &[section("post-sitemap.xml")])
+            .await
+            .unwrap()
+    );
+    assert_eq!(summary().await, recorded);
 }

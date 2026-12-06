@@ -576,13 +576,21 @@ async fn should_carry_a_pending_url_pattern_review_over_or_supersede_it_when_unm
             sqlx::query(
                 "INSERT INTO crawler_reviews \
                      (review_id, listing_source_id, artifact_type, status, reason, \
-                      candidate_payload) \
+                      candidate_payload, validation_summary) \
                  VALUES ($1, $2, 'URL_PATTERN', 'PENDING_REVIEW', 'manual_url_pattern_required', \
-                         $3)",
+                         $3, $4)",
             )
             .bind(review_id)
             .bind(listing_source_id.as_uuid())
             .bind(payload)
+            .bind(serde_json::json!({
+                "sample_count": 1,
+                "sitemap_sections": [{
+                    "url": "https://old-home.example/product-sitemap.xml",
+                    "pages": 1,
+                    "examples": ["https://old-home.example/item/1"],
+                }],
+            }))
             .execute(&pool)
             .await
             .unwrap();
@@ -654,8 +662,9 @@ async fn should_carry_a_pending_url_pattern_review_over_or_supersede_it_when_unm
     let review = |review_id: uuid::Uuid| {
         let pool = pool.clone();
         async move {
-            sqlx::query_as::<_, (String, serde_json::Value)>(
-                "SELECT status, candidate_payload FROM crawler_reviews WHERE review_id = $1",
+            sqlx::query_as::<_, (String, serde_json::Value, serde_json::Value)>(
+                "SELECT status, candidate_payload, validation_summary FROM crawler_reviews \
+                 WHERE review_id = $1",
             )
             .bind(review_id)
             .fetch_one(&pool)
@@ -663,8 +672,13 @@ async fn should_carry_a_pending_url_pattern_review_over_or_supersede_it_when_unm
             .unwrap()
         }
     };
-    let (status, payload) = review(movable_review).await;
+    let (status, payload, validation_summary) = review(movable_review).await;
     assert_eq!(status, "PENDING_REVIEW");
+    assert_eq!(
+        validation_summary,
+        serde_json::json!({ "sample_count": 1 }),
+        "the former host's sitemap sections are dropped, the rest of the summary kept"
+    );
     assert_eq!(payload["decision"]["value"], r"new\-home\.example/item/");
     assert_eq!(
         payload["sample_labels"]["labels"][0]["url"],
