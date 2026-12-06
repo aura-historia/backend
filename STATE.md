@@ -1,0 +1,1 @@
+- ROUND 29: all 12 s29 harvesters done (budget hit: 8 stopped early; ~190 searches). Pool 29 = 248 NEW usable (GB 93 / FR 90 / IT 65) from 583 seen (297 NEW, 286 KNOWN); frontier-29 empty. Triage launched in background (leads/triage-gfi-29.done).
