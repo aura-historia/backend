@@ -1650,15 +1650,17 @@ async fn app_state_from_config_and_runtime(
             listing_source_postgres::SqlxPublicListingSourceDetailsReaderFactory::new(),
         ),
     );
+    let admin_search_filter_reader =
+        search_filter_postgres::SqlxSearchFilterReader::new(pool.clone());
     let get_admin_search_filter =
         search_filter_service::use_cases::GetAdminSearchFilterHandler::new(
-            search_filter_postgres::SqlxSearchFilterReader::new(pool.clone()),
+            admin_search_filter_reader.clone(),
             CheckUserAdminHandler::new(unit_of_work.clone(), SqlxUserAdminReaderFactory::new()),
             Arc::clone(&admin_search_filter_listing_sources),
         );
     let search_admin_search_filters =
         search_filter_service::use_cases::SearchAdminSearchFiltersHandler::new(
-            search_filter_postgres::SqlxSearchFilterReader::new(pool.clone()),
+            admin_search_filter_reader,
             CheckUserAdminHandler::new(unit_of_work.clone(), SqlxUserAdminReaderFactory::new()),
             admin_search_filter_listing_sources,
         );

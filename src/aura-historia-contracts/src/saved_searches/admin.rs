@@ -169,6 +169,7 @@ pub struct AdminSearchFilterPageData {
     #[schemars(range(max = u64::MAX))]
     size: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
     search_after: Option<String>,
 }
 
