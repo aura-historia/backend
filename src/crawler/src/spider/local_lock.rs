@@ -57,7 +57,8 @@ impl LocalLockManager {
     }
 
     /// The work locks held at this moment, in no particular order: a point-in-time observation
-    /// for the console, not a synchronization primitive. URL locks are not listed.
+    /// for the console, not a synchronization primitive. URL locks and shop request turns are not
+    /// listed.
     pub fn running_work(&self) -> Vec<RunningWork> {
         self.locks
             .iter()
@@ -86,7 +87,8 @@ pub struct RunningWork {
 ///
 /// Spider and scraper hold independent work locks: each component excludes
 /// only itself, so both may work on the same ListingSource concurrently while
-/// their own per-host throttles bound request pressure.
+/// their own per-host throttles bound request pressure, unless the shop's
+/// platform limits each shop ([`ShopRequestTurn`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkLockScope {
     Spider,
@@ -126,6 +128,29 @@ impl WorkLock {
         lock_manager
             .try_acquire(scope.key(listing_source_id))
             .map(Self)
+    }
+}
+
+/// RAII turn of one ListingSource's requests, which a crawl and a scrape batch of a shop whose
+/// platform limits each shop both take, so they take turns instead of adding their requests up
+/// (`docs/crawler/networking.md#politeness-groups`). A shop whose platform sets no such limit
+/// needs no turn and always gets one.
+pub struct ShopRequestTurn(#[allow(dead_code)] Option<LocalLock>);
+
+impl ShopRequestTurn {
+    /// The turn of the ListingSource crawled on `crawl_host`, `None` while the other component
+    /// holds it.
+    pub fn try_acquire(
+        lock_manager: &LocalLockManager,
+        listing_source_id: ListingSourceId,
+        crawl_host: &str,
+    ) -> Option<Self> {
+        if !crate::network::politeness::limits_each_shop(crawl_host) {
+            return Some(Self(None));
+        }
+        lock_manager
+            .try_acquire(format!("shop-requests:{listing_source_id}"))
+            .map(|lock| Self(Some(lock)))
     }
 }
 
@@ -174,6 +199,42 @@ mod tests {
                 "{scope:?}"
             );
         }
+    }
+
+    #[test]
+    fn should_give_a_shop_on_a_per_shop_limited_edge_one_request_turn_at_a_time() {
+        let manager = LocalLockManager::new();
+        let listing_source_id = ListingSourceId::new();
+        crate::network::politeness::observe_resolution(
+            "turn-shop.example",
+            &[std::net::SocketAddr::from(([23, 227, 38, 65], 443))],
+        );
+
+        let crawl = ShopRequestTurn::try_acquire(&manager, listing_source_id, "turn-shop.example");
+        let scrape = ShopRequestTurn::try_acquire(&manager, listing_source_id, "turn-shop.example");
+        let other_shop =
+            ShopRequestTurn::try_acquire(&manager, ListingSourceId::new(), "turn-shop.example");
+
+        assert!(crawl.is_some());
+        assert!(scrape.is_none(), "the scrape waits for the crawl's turn");
+        assert!(other_shop.is_some(), "each ListingSource has its own turn");
+        assert!(manager.running_work().is_empty(), "a turn is no work lock");
+        drop(crawl);
+        assert!(
+            ShopRequestTurn::try_acquire(&manager, listing_source_id, "turn-shop.example")
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn should_give_a_shop_without_a_per_shop_limit_a_turn_whenever_asked() {
+        let manager = LocalLockManager::new();
+        let listing_source_id = ListingSourceId::new();
+
+        let crawl = ShopRequestTurn::try_acquire(&manager, listing_source_id, "own-shop.example");
+        let scrape = ShopRequestTurn::try_acquire(&manager, listing_source_id, "own-shop.example");
+
+        assert!(crawl.is_some() && scrape.is_some());
     }
 
     #[test]

@@ -41,7 +41,9 @@ use crate::service::raw_capture::{
     ProductListingRawCaptureItem, ProductListingRawCaptureOutcome, ProductListingRawCaptureService,
 };
 use crate::spider::classification::url_metadata::{CrawlerDisposition, CrawlerUrlWriteOutcome};
-use crate::spider::local_lock::{LocalLockManager, UrlLock, WorkLock, WorkLockScope};
+use crate::spider::local_lock::{
+    LocalLockManager, ShopRequestTurn, UrlLock, WorkLock, WorkLockScope,
+};
 use listing_source_core::ListingSourceId;
 use product_listing_normalization::{
     ProductListingNormalizationInput, RawProductListingProvenance,
@@ -60,6 +62,7 @@ mod identity_claims;
 mod page_directive_withdrawal;
 mod page_identity_change;
 mod pass_summary;
+mod shared_group_batches;
 mod url_outcome;
 
 use carried_identity::{CarriedIdentity, settle_carried_identity};
@@ -70,6 +73,7 @@ use page_identity_change::{
     PageIdentity, PageIdentityChange, report_page_identity_change, settle_page_identity,
 };
 use pass_summary::{PASS_COMPLETED_EVENT, PassSummary};
+use shared_group_batches::SharedGroupBatches;
 
 use url_outcome::{SkipReason, UrlOutcome, log_url_outcome};
 
@@ -299,6 +303,9 @@ enum DeferralReason {
     UrlLock,
     /// The ListingSource's scraper lock was held.
     SourceLock,
+    /// A crawl of the ListingSource had the request turn of a shop whose platform limits each
+    /// shop.
+    ShopRequestTurn,
 }
 
 impl DeferralReason {
@@ -312,6 +319,7 @@ impl DeferralReason {
             Self::RobotsCrawlDelayTooLong => "robots_crawl_delay_too_long",
             Self::UrlLock => "url_lock",
             Self::SourceLock => "source_lock",
+            Self::ShopRequestTurn => "shop_request_turn",
         }
     }
 
@@ -2298,6 +2306,14 @@ async fn scrape_batch_candidates(
         outcome.record_deferred(DeferralReason::SourceLock, candidates.len());
         return outcome;
     };
+    let Some(_turn) =
+        ShopRequestTurn::try_acquire(&ctx.lock_manager, ctx.listing_source_id, &ctx.crawl_host)
+    else {
+        debug!("Deferring scraper batch - a crawl has the shop's request turn");
+        outcome.deferred = true;
+        outcome.record_deferred(DeferralReason::ShopRequestTurn, candidates.len());
+        return outcome;
+    };
 
     if candidates.is_empty() {
         return outcome;
@@ -2924,6 +2940,7 @@ impl CrawlerCronJob {
         );
         let mut seen_sources: HashSet<ListingSourceId> = HashSet::new();
         let mut active_sources: HashSet<ListingSourceId> = HashSet::new();
+        let mut shared_group_batches = SharedGroupBatches::default();
         let mut pending_sources: VecDeque<(ListingSourceId, Vec<ScraperCandidate>)> =
             VecDeque::new();
         let mut join_set: JoinSet<ScheduledScrapeBatchOutcome> = JoinSet::new();
@@ -2956,22 +2973,31 @@ impl CrawlerCronJob {
 
         loop {
             while join_set.len() < scraper_concurrency && !self.stop.is_requested() {
-                let pending_index = pending_sources
-                    .iter()
-                    .position(|(source, _)| !active_sources.contains(source));
+                let pending_index = pending_sources.iter().position(|(source, candidates)| {
+                    !active_sources.contains(source)
+                        && candidates.first().is_none_or(|candidate| {
+                            shared_group_batches.admits(&candidate.crawl_host)
+                        })
+                });
                 if let Some(pending_index) = pending_index {
                     let (listing_source_id, candidates) = pending_sources
                         .remove(pending_index)
                         .expect("pending ListingSource index must remain valid");
                     active_sources.insert(listing_source_id);
                     total += candidates.len();
-                    self.spawn_scrape_batch(
+                    let crawl_host = candidates
+                        .first()
+                        .map(|candidate| candidate.crawl_host.clone())
+                        .unwrap_or_default();
+                    let task = self.spawn_scrape_batch(
                         &mut join_set,
                         listing_source_id,
+                        crawl_host.clone(),
                         candidates,
                         &command_tx,
                         &budget_exhausted_listing_sources,
                     );
+                    shared_group_batches.started(task, &crawl_host);
                     continue;
                 }
 
@@ -3054,8 +3080,9 @@ impl CrawlerCronJob {
                 break;
             }
 
-            match join_set.join_next().await {
-                Some(Ok(scheduled)) => {
+            match join_set.join_next_with_id().await {
+                Some(Ok((task, scheduled))) => {
+                    shared_group_batches.ended(task);
                     active_sources.remove(&scheduled.listing_source_id);
                     pass_summary.observe_batch(
                         &scheduled.domain,
@@ -3074,6 +3101,7 @@ impl CrawlerCronJob {
                     }
                 }
                 Some(Err(e)) => {
+                    shared_group_batches.ended(e.id());
                     error!(error = %e, "Scraper batch worker task failed to join");
                     failed += 1;
                 }
@@ -3166,20 +3194,17 @@ impl CrawlerCronJob {
         self.scraper_perf.record(succeeded as u64, duration_ms);
     }
 
-    /// Scrapes `candidates`, one ListingSource's batch, in a task of `join_set` that queues its
-    /// captures on `command_tx`.
+    /// Scrapes `candidates`, one ListingSource's batch crawled on `crawl_host`, in a task of
+    /// `join_set` that queues its captures on `command_tx`, and returns the task.
     fn spawn_scrape_batch(
         &self,
         join_set: &mut JoinSet<ScheduledScrapeBatchOutcome>,
         listing_source_id: ListingSourceId,
+        crawl_host: String,
         candidates: Vec<ScraperCandidate>,
         command_tx: &mpsc::Sender<QueuedRawCapture>,
         budget_exhausted_listing_sources: &Arc<Mutex<HashSet<ListingSourceId>>>,
-    ) {
-        let crawl_host = candidates
-            .first()
-            .map(|candidate| candidate.crawl_host.clone())
-            .unwrap_or_default();
+    ) -> tokio::task::Id {
         let listing_source_name = candidates
             .first()
             .map(|candidate| candidate.listing_source_name.clone())
@@ -3199,26 +3224,28 @@ impl CrawlerCronJob {
         };
         let activity_history = self.activity_history.clone();
         let span = tracing::info_span!("scrape_batch", listing_source_id = %listing_source_id);
-        join_set.spawn(
-            async move {
-                let outcome = ctx
-                    .source_log_context()
-                    .scope(scrape_batch_candidates(candidates, ctx))
+        join_set
+            .spawn(
+                async move {
+                    let outcome = ctx
+                        .source_log_context()
+                        .scope(scrape_batch_candidates(candidates, ctx))
+                        .await;
+                    record_activity(
+                        activity_history.as_deref(),
+                        ActivityCounts::scrape_batch(outcome.scraped_pages, outcome.failed),
+                    )
                     .await;
-                record_activity(
-                    activity_history.as_deref(),
-                    ActivityCounts::scrape_batch(outcome.scraped_pages, outcome.failed),
-                )
-                .await;
-                ScheduledScrapeBatchOutcome {
-                    listing_source_id,
-                    listing_source_name,
-                    domain: crawl_host,
-                    outcome,
+                    ScheduledScrapeBatchOutcome {
+                        listing_source_id,
+                        listing_source_name,
+                        domain: crawl_host,
+                        outcome,
+                    }
                 }
-            }
-            .instrument(span),
-        );
+                .instrument(span),
+            )
+            .id()
     }
 
     /// Puts back into scraping the declared copies whose carrier stopped carrying a listing since
@@ -4046,6 +4073,49 @@ mod tests {
         let retried = scrape_batch_candidates(vec![retry_candidate], retry_context).await;
         assert!(!retried.deferred);
         assert_eq!(retried.skipped, 1);
+    }
+
+    /// A Shopify shop limits each shop, so its scrape batch waits while its crawl has the shop's
+    /// request turn instead of adding its requests to the crawl's.
+    #[tokio::test]
+    async fn should_defer_a_scrape_batch_while_a_crawl_has_the_shops_request_turn() {
+        crate::network::politeness::observe_resolution(
+            "turn-batch-shop.example",
+            &[std::net::SocketAddr::from(([23, 227, 38, 65], 443))],
+        );
+        let candidate = scraper_candidate(
+            "ListingSource",
+            url::Url::parse("https://turn-batch-shop.example/product/1").unwrap(),
+        );
+        let listing_source_id = candidate.listing_source_id;
+        let lock_manager = Arc::new(LocalLockManager::new());
+        let _crawl_turn = ShopRequestTurn::try_acquire(
+            &lock_manager,
+            listing_source_id,
+            "turn-batch-shop.example",
+        )
+        .expect("test must hold the shop's request turn before scheduling");
+        let (command_tx, _command_rx) = tokio::sync::mpsc::channel(1);
+        let context = ScrapeBatchContext {
+            scraper: Arc::new(MockScraperService::new()),
+            scraper_candidates: Arc::new(MockScraperCandidateService::new()),
+            lock_manager,
+            command_tx,
+            budget_exhausted_listing_sources: Arc::new(Mutex::new(HashSet::new())),
+            listing_source_id,
+            crawl_host: "turn-batch-shop.example".to_owned(),
+            listing_source_name: "Example Shop".to_owned(),
+            batch_time_budget: CrawlerCronConfig::default().scraper_batch_time_budget,
+            stop: CronStop::default(),
+            claimed_identities: Arc::default(),
+        };
+
+        let deferred = scrape_batch_candidates(vec![candidate], context).await;
+
+        assert!(deferred.deferred);
+        assert_eq!(deferred.deferred_urls, 1);
+        assert_eq!(deferred.deferred_reasons.get("shop_request_turn"), Some(&1));
+        assert_eq!(deferred.succeeded + deferred.failed + deferred.skipped, 0);
     }
 
     #[tokio::test]

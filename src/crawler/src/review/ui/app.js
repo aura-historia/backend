@@ -623,7 +623,7 @@ function overviewTilesHtml() {
       ${overviewTile('info', sources?.scraping_now, 'Scraping now', {href: '#sources&activity=scraping', live: true})}
       ${pagesScrapedTile(overviewCounts?.activity)}
       ${overviewTile('bad', sources?.needs_attention, 'Sources need attention', {href: '#sources&status=needs_attention', delta: 'needs_attention'})}
-      ${overviewTile('warn', sources?.stale, 'Stale sources', {href: STALE_SOURCES_HASH, delta: 'stale', sub: `no scrape or crawl for ${overviewCounts?.freshness.stale_after_days ?? 3} days`})}
+      ${overviewTile('warn', sources?.stale, 'Stale sources', {href: STALE_SOURCES_HASH, delta: 'stale', sub: `no scrape or crawl for ${overviewCounts?.freshness.stale_after_days ?? 3} days`, title: 'Crawl-enabled sources the crawler has not worked; those whose crawl waits for an operator count under Needs attention instead'})}
       ${overviewTile('warn', reviews ? pendingReviewCount() : undefined, 'Pending reviews', {href: CRAWLED_PENDING_REVIEWS_HASH, delta: 'pending', sub: 'of crawl-enabled sources'})}
     </div>`;
 }
@@ -679,26 +679,79 @@ function headNote(text) {
     return `<span class="small muted">${escapeHtml(text)}</span>`;
 }
 
-// How far the sources got towards being scraped, one row per stage with its share of all sources
-// as a thin bar; each row links to the list of exactly what it counts.
-function funnelCardHtml(funnel) {
-    const stages = [
-        ['All sources', funnel.total, '#sources', 0],
-        ['In crawl scope', funnel.in_scope, '#sources&status=in_scope', 0],
-        ['Awaiting qualification', funnel.awaiting_qualification, '#sources&status=unqualified', 1],
-        ['Qualification: needs a human', funnel.qualification_needs_human, '#sources&status=qualification_needs_human', 1],
-        ['Qualified', funnel.qualified, '#sources&status=qualified', 0],
-        ['Crawl-enabled', funnel.crawl_enabled, '#sources&status=crawl_enabled', 0],
-        ['With live schemas', funnel.with_schema, '#sources&status=with_schema', 0],
-        ['Labelled, not crawled', funnel.labelled, '#sources&status=labelled', 1]
+// The crawl-enabled sources that are not scraping, whichever step they stopped at.
+function crawlEnabledNotScraping(stages) {
+    return stages.not_scraping + stages.no_product_schema + stages.no_url_pattern;
+}
+
+// All sources, each once, in the order they get towards being scraped: those scraping, the
+// crawl-enabled ones that stopped at a step, then why the others are not crawled.
+function sourceStageParts(stages) {
+    return [
+        {key: 'stage-scraping', stage: 'scraping', name: 'Scraping', value: stages.scraping,
+            title: 'Crawl-enabled and healthy, with a URL pattern that found product pages and live product schemas that scraped products'},
+        {key: 'stage-not-scraping', name: 'Crawl-enabled, not scraping', value: crawlEnabledNotScraping(stages),
+            title: 'Crawl-enabled, stopped at a step: the steps below say which'},
+        {key: 'stage-labelled', stage: 'labelled', name: 'Labelled, not crawled', value: stages.labelled,
+            title: 'A human or an agent labelled the source, so it is not crawled'},
+        {key: 'stage-needs-human', stage: 'qualification_needs_human', name: 'Qualification needs a human', value: stages.qualification_needs_human,
+            title: 'Not crawled: its qualification waits for a human'},
+        {key: 'stage-awaiting', stage: 'awaiting_qualification', name: 'Awaiting qualification', value: stages.awaiting_qualification,
+            title: 'Not crawled: the scope admits it, and it waits for its qualification'},
+        {key: 'stage-other', stage: 'other', name: 'Out of scope or disqualified', value: stages.other,
+            title: 'Not crawled: out of the crawl scope, disqualified, or qualified and not yet crawl-enabled'}
     ];
-    const rows = stages.map(([label, count, href, aside]) => {
-        const width = funnel.total ? Math.max(count ? 1 : 0, Math.round(count / funnel.total * 100)) : 0;
-        const body = `<span class="count-label">${escapeHtml(label)}</span><span class="funnel-track" aria-hidden="true"><span class="funnel-bar" style="width:${width}%"></span></span><span class="count-value">${formatCount(count)}</span>`;
-        const row = count ? `<a class="count-row" href="${escapeHtmlAttr(href)}">${body}</a>` : `<div class="count-row zero">${body}</div>`;
-        return `<li${aside ? ' class="funnel-aside"' : ''}>${row}</li>`;
+}
+
+// The steps a crawl-enabled source passes to be scraping, each with how many of those that passed
+// the step before pass it, and a link to those that stop at it.
+function scrapingStepsHtml(stages) {
+    const crawlEnabled = stages.scraping + crawlEnabledNotScraping(stages);
+    const withPattern = crawlEnabled - stages.no_url_pattern;
+    const withSchema = withPattern - stages.no_product_schema;
+    const steps = [
+        ['URL pattern finds product pages', withPattern, crawlEnabled, 'crawl-enabled', 'no_url_pattern',
+            'A live URL pattern found product pages: not undecided, not NO_PATTERN, and it matched pages'],
+        ['Live product schema', withSchema, withPattern, 'with product pages', 'no_product_schema',
+            'Live product schemas the scraper captures the pages with'],
+        ['Scraping', stages.scraping, withSchema, 'with live schemas', 'not_scraping',
+            'Needs no attention (no failing crawl or scrape, blocked URLs, held removals or identity conflicts) and the scraper scraped its product pages']
+    ];
+    const rows = steps.map(([label, passed, of, ofName, stage, title]) => {
+        const stopped = of - passed;
+        const share = of ? passed / of * 100 : 0;
+        const stop = stopped
+            ? `<a href="#sources&stage=${stage}">${escapeHtml(pluralize(stopped, 'stops', 'stop'))} here</a>`
+            : 'none stops here';
+        return `<li class="step" title="${escapeHtmlAttr(title)}">
+            <div class="step-head"><span class="count-label">${escapeHtml(label)}</span><span class="count-value">${formatCount(passed)}</span><span class="count-share">${shareText(passed, of)}</span></div>
+            <span class="step-track" aria-hidden="true"><span class="step-bar" style="width:${share.toFixed(1)}%"></span></span>
+            <div class="step-detail">of ${formatCount(of)} ${escapeHtml(ofName)} · ${stop}</div></li>`;
     }).join('');
-    return overviewCard('Sources', headNote('from known to scraped'), `<ul class="count-list funnel-list">${rows}</ul>`);
+    return `<div><div class="failing-urls-title">Crawl-enabled, step by step</div><ul class="count-list step-list">${rows}</ul></div>`;
+}
+
+// Every source once, at the stage it reached: the share scraping, the split as a bar and each stage
+// with its figure, linking to the list of exactly what it counts; then the steps the crawl-enabled
+// sources pass, which show where the URL patterns and the product schemas lose sources, and the
+// product URLs scraped.
+function sourcesCardHtml(o) {
+    const stages = o.stages;
+    const aside = headNote(pluralize(stages.total, 'source', 'sources'));
+    if (!stages.total) return overviewCard('Sources', aside, '<p class="small muted">No source yet.</p>');
+    const rows = sourceStageParts(stages).map(part => {
+        const body = `<span class="swatch seg-${part.key}"></span><span class="count-label">${escapeHtml(part.name)}</span><span class="count-value">${formatCount(part.value)}</span><span class="count-share">${shareText(part.value, stages.total)}</span>`;
+        return `<li title="${escapeHtmlAttr(part.title)}">${part.value && part.stage
+            ? `<a class="count-row" href="#sources&stage=${part.stage}">${body}</a>`
+            : `<div class="count-row${part.value ? '' : ' zero'}">${body}</div>`}</li>`;
+    }).join('');
+    const crawlEnabled = stages.scraping + crawlEnabledNotScraping(stages);
+    const coverage = o.coverage;
+    return overviewCard('Sources', aside, `<div class="share" title="${escapeHtmlAttr(sourceStageParts(stages)[0].title)}"><span class="share-value">${shareText(stages.scraping, stages.total)}</span><span class="share-label">of all sources scraping</span><span class="share-sub">${formatCount(stages.scraping)} of ${formatCount(stages.total)} · ${shareText(stages.scraping, crawlEnabled)} of the ${formatCount(crawlEnabled)} crawl-enabled</span></div>
+        <div class="chart" data-chart="source-stages"></div>
+        <ul class="count-list stage-list">${rows}</ul>
+        ${crawlEnabled ? scrapingStepsHtml(stages) : ''}
+        <p class="small muted" title="Product URLs are those the spider found, so the catalogue of a shop it never crawled completely is larger than counted.">${shareText(coverage.product_urls_scraped, coverage.product_urls)} of all product URLs scraped · ${formatCount(coverage.product_urls_scraped)} of ${formatCount(coverage.product_urls)}</p>`);
 }
 
 function overviewCardsHtml() {
@@ -706,8 +759,8 @@ function overviewCardsHtml() {
     if (overviewCounts === null) return '';
     const o = overviewCounts;
     return `<div class="overview-cols">
-        <div class="overview-col">${crawlFreshnessCardHtml(o.crawls)}${attentionCardHtml(o)}${funnelCardHtml(o.funnel)}${reviewQueueCardHtml(o)}</div>
-        <div class="overview-col">${pageFreshnessCardHtml(o.pages, o.freshness)}${activityCardHtml(o)}${idleSourcesCardHtml(o.freshness, o.sources)}</div>
+        <div class="overview-col">${crawlFreshnessCardHtml(o.crawls)}${sourcesCardHtml(o)}${attentionCardHtml(o)}</div>
+        <div class="overview-col">${pageFreshnessCardHtml(o.pages, o.freshness)}${activityCardHtml(o)}${reviewQueueCardHtml(o)}</div>
       </div>`;
 }
 
@@ -878,36 +931,6 @@ function activityCardHtml(o) {
         </div>`);
 }
 
-function ageRow(label, ages) {
-    if (!ages) return `<tr><th scope="row">${escapeHtml(label)}</th><td colspan="3" class="muted">no source yet</td></tr>`;
-    return `<tr><th scope="row">${escapeHtml(label)}<span class="metric-sub">${pluralize(ages.sources, 'source', 'sources')}</span></th>
-        <td>${durationText(ages.median_secs)}</td><td>${durationText(ages.mean_secs)}</td><td title="Nine in ten sources are fresher; the longest is ${escapeHtmlAttr(durationText(ages.max_secs))}">${durationText(ages.p90_secs)}</td></tr>`;
-}
-
-function longestIdleHtml(freshness, staleTotal) {
-    if (!freshness.longest_idle.length) return `<p class="small muted">No crawl-enabled source has been idle for ${freshness.stale_after_days} days.</p>`;
-    const rows = freshness.longest_idle.map(source => {
-        const age = source.idle_since
-            ? timeSpan(source.idle_since, 'bare', `Last scrape or crawl ${formatDate(source.idle_since)}`)
-            : '<span class="time">never worked</span>';
-        return `<li><a href="${escapeHtmlAttr(sourceHash(source.listing_source_id))}">${escapeHtml(listingSourceName(source))}</a>${age}</li>`;
-    }).join('');
-    const more = staleTotal > freshness.longest_idle.length ? `<a class="small" href="${STALE_SOURCES_HASH}">All ${formatCount(staleTotal)} stale sources →</a>` : '';
-    return `<div class="idle-list"><div class="failing-urls-title">Longest idle</div><ul>${rows}</ul>${more}</div>`;
-}
-
-function idleSourcesCardHtml(freshness, sources) {
-    const held = [
-        sources.rate_limited ? `<a href="#sources&status=rate_limited">${escapeHtml(pluralize(sources.rate_limited, 'source', 'sources'))}</a> rate-limited by the shop` : '',
-        sources.scrape_paused ? `<a href="#sources&status=scrape_paused">${escapeHtml(pluralize(sources.scrape_paused, 'source', 'sources'))}</a> with scrapes paused by the circuit` : ''
-    ].filter(Boolean).join(' · ');
-    return overviewCard('Source idle time', headNote('crawl-enabled sources'), `
-        <table class="metric-table"><thead><tr><th scope="col">Time since the last…</th><th scope="col">Median</th><th scope="col">Mean</th><th scope="col">p90</th></tr></thead>
-          <tbody>${ageRow('Scraped page', freshness.since_last_scrape)}${ageRow('Crawl run', freshness.since_last_crawl)}</tbody></table>
-        ${longestIdleHtml(freshness, sources.stale)}
-        ${held ? `<p class="small muted">Held back right now: ${held}.</p>` : ''}`);
-}
-
 function signedCount(value) {
     return `${value > 0 ? '+' : value < 0 ? '−' : '±'}${formatCount(Math.abs(value))}`;
 }
@@ -969,8 +992,9 @@ const CHARTS = {
             ]
         };
     })),
-    pages: (o, width) => segmentBarSvg(width, pageFreshnessParts(o.pages, o.freshness.stale_after_days), o.pages.total),
-    'crawl-freshness': (o, width) => segmentBarSvg(width, crawlFreshnessParts(o.crawls), o.crawls.total)
+    pages: (o, width) => segmentBarSvg(width, pageFreshnessParts(o.pages, o.freshness.stale_after_days), o.pages.total, 'pages'),
+    'crawl-freshness': (o, width) => segmentBarSvg(width, crawlFreshnessParts(o.crawls), o.crawls.total, 'sources'),
+    'source-stages': (o, width) => segmentBarSvg(width, sourceStageParts(o.stages), o.stages.total, 'sources', 16)
 };
 
 // Columns of the clock hours `hours`, the running one last and drawn as partial: `marks` gives an
@@ -1107,10 +1131,12 @@ function columnPath(x, width, base, height) {
     return `M${x},${base}V${top + radius}Q${x},${top} ${x + radius},${top}H${x + width - radius}Q${x + width},${top} ${x + width},${top + radius}V${base}Z`;
 }
 
-// One whole split into `parts` ({key, name, value}): a thin bar with rounded ends and a gap
-// between its segments; the list under it names each part with its figure.
-function segmentBarSvg(width, parts, total) {
-    const height = 8;
+// One whole of `unit` split into `parts` ({key, name, value}): a bar of `height` with rounded ends
+// and a gap between its segments; the list under it names each part with its figure.
+function segmentBarSvg(width, parts, total, unit, height = 8) {
+    // The clip is named by its size: a page holds several bars, and a reference names the first
+    // element with its id.
+    const clip = `segment-bar-ends-${width}-${height}`;
     const shown = parts.filter(part => part.value > 0);
     const room = width - (shown.length - 1) * 2;
     const widths = shown.map(part => Math.max(3, part.value / total * room));
@@ -1118,12 +1144,12 @@ function segmentBarSvg(width, parts, total) {
     widths[widest] -= widths.reduce((sum, value) => sum + value, 0) - room;
     let x = 0;
     const segments = shown.map((part, index) => {
-        const tip = {title: part.name, rows: [[formatCount(part.value), `pages · ${shareText(part.value, total)}`, part.key]]};
+        const tip = {title: part.name, rows: [[formatCount(part.value), `${unit} · ${shareText(part.value, total)}`, part.key]]};
         const segment = `<rect class="chart-mark seg-${part.key}" x="${x}" y="0" width="${widths[index]}" height="${height}" data-tip="${escapeHtmlAttr(JSON.stringify(tip))}"/>`;
         x += widths[index] + 2;
         return segment;
     }).join('');
-    return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false"><defs><clipPath id="segmentBarEnds"><rect width="${width}" height="${height}" rx="${height / 2}"/></clipPath></defs><g clip-path="url(#segmentBarEnds)">${segments}</g></svg>`;
+    return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false"><defs><clipPath id="${clip}"><rect width="${width}" height="${height}" rx="${Math.min(height / 2, 4)}"/></clipPath></defs><g clip-path="url(#${clip})">${segments}</g></svg>`;
 }
 
 // The one tooltip of the charts: the figures of the mark under the pointer, or of the mark the
@@ -1307,6 +1333,10 @@ const lists = {
     reviews: {items: undefined, total: 0, failure: '', sequence: 0, loading: false, unfilteredTotal: null}
 };
 
+// The stages the Overview links to, which the source list shows as a chip.
+const SOURCE_STAGE_NAMES = {scraping: 'Scraping', not_scraping: 'Live schemas, not scraping', no_product_schema: 'No live product schema',
+    no_url_pattern: 'No URL pattern finds product pages', labelled: 'Labelled, not crawled', qualification_needs_human: 'Qualification needs a human',
+    awaiting_qualification: 'Awaiting qualification', other: 'Out of scope or disqualified'};
 const SOURCE_STATUS_CHIPS = [['', 'All'], ['needs_attention', 'Needs attention'], ['healthy', 'Healthy'], ['disabled', 'Disabled'], ['labelled', 'Labelled'],
     ['unqualified', 'Unqualified'], ['qualified', 'Qualified'], ['disqualified', 'Disqualified'], ['qualification_needs_human', 'Qualification needs a human'], ['parked', 'Parked'], ['stale', 'Stale'], ['rate_limited', 'Rate-limited'], ['scrape_paused', 'Scrapes paused'], ['truncated', 'Crawl truncated']];
 const REVIEW_STATUS_CHIPS = [['', 'All'], ['PENDING_REVIEW', 'Pending'], ['APPROVED', 'Approved'], ['REJECTED', 'Rejected'], ['SUPERSEDED', 'Superseded']];
@@ -1329,6 +1359,7 @@ function listApiQuery(kind, params) {
     if (kind === 'sources') {
         copy('activity');
         copy('label');
+        copy('stage');
     } else {
         copy('artifact');
         copy('waiting');
@@ -1350,7 +1381,7 @@ function listApiPath(kind) {
 }
 
 function listFiltersActive(kind) {
-    const names = kind === 'sources' ? ['q', 'status', 'label', 'activity'] : ['q', 'status', 'artifact', 'waiting', 'label', 'source_crawl', 'listing_source'];
+    const names = kind === 'sources' ? ['q', 'status', 'label', 'stage', 'activity'] : ['q', 'status', 'artifact', 'waiting', 'label', 'source_crawl', 'listing_source'];
     return names.some(name => listParameter(name));
 }
 
@@ -1478,7 +1509,12 @@ function renderListFilters(kind) {
     const search = `<label class="search"><span class="visually-hidden">${kind === 'sources' ? 'Search sources' : 'Search reviews'}</span>${searchIcon()}<input type="search" value="${escapeHtmlAttr(listParameter('q'))}" placeholder="${kind === 'sources' ? 'Search sources' : 'Search by source'}" oninput="searchList(this.value)"></label>`;
     const reset = `<a class="reset btn-link small" href="#${route.name}"${active ? '' : ' hidden'}>Reset</a>`;
     if (kind === 'sources') {
-        return `${search}
+        // A stage is chosen on the Overview, so it shows only as a chip that clears it.
+        const stage = SOURCE_STAGE_NAMES[listParameter('stage')];
+        const stageChip = stage
+            ? `<button class="chip badge-kind" onclick="setListParams({stage: ''})" title="Show the sources of every stage" type="button">Stage: ${escapeHtml(stage)} ${closeIcon()}</button>`
+            : '';
+        return `${stageChip}${search}
           ${renderChips('Status', SOURCE_STATUS_CHIPS, listParameter('status'), 'status')}
           ${renderSelect('Label', 'label', [['', 'Any label'], ...Object.entries({...SOURCE_LABELS, ...RETIRED_SOURCE_LABELS})], listParameter('label'))}
           ${renderSelect('Activity', 'activity', [['', 'Any activity'], ['crawling', 'Crawling now'], ['scraping', 'Scraping now'], ['idle', 'Idle']], listParameter('activity'))}

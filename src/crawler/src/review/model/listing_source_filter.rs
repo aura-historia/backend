@@ -59,7 +59,8 @@ pub enum SourceStatus {
     IdentityConflict,
     /// Crawl-enabled, and neither its scraper nor its spider has worked it for
     /// [`STALE_AFTER_DAYS`]: its `idle_since`, or its creation when it was never worked, is older.
-    /// Informational, not one of the conditions that need attention.
+    /// Informational, not one of the conditions that need attention; a source whose crawl waits
+    /// for an operator is in [`Self::CrawlNeedsOperator`] instead.
     Stale,
     /// Crawl-enabled, and its shop's rate limit holds its next crawl back right now.
     RateLimited,
@@ -75,6 +76,47 @@ pub enum SourceStatus {
     CrawlEnabled,
     /// Crawl-enabled, with live product schemas the scraper captures its pages with.
     WithSchema,
+}
+
+/// How far a ListingSource got towards being scraped. Every source is in exactly one stage, so the
+/// stages of all sources sum to their number. A crawl-enabled source is scraping once it passed
+/// every step, and otherwise stopped at the first step it misses, in the order of the first four
+/// stages from the last; one that is not crawl-enabled is in the first of the other stages that
+/// holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceStage {
+    /// Crawl-enabled, and every step holds: its URL pattern found product pages, it has live
+    /// product schemas, it needs no attention, and the scraper evaluated a product page of it.
+    Scraping,
+    /// Crawl-enabled with live product schemas, but it needs attention or no product page of it
+    /// was scraped yet.
+    NotScraping,
+    /// Crawl-enabled, and its URL pattern found product pages, without live product schemas.
+    NoProductSchema,
+    /// Crawl-enabled, and no live URL pattern found product pages: undecided, `NO_PATTERN`, or a
+    /// pattern that matched none yet.
+    NoUrlPattern,
+    /// A human or an agent labelled it, so it is not crawled.
+    Labelled,
+    /// Its qualification waits for a human.
+    QualificationNeedsHuman,
+    /// The scope admits it, and it waits for its qualification.
+    AwaitingQualification,
+    /// Out of the scope, disqualified, or qualified and not yet crawl-enabled.
+    Other,
+}
+
+impl QueryValue for SourceStage {
+    const VALUES: &'static [(&'static str, Self)] = &[
+        ("scraping", Self::Scraping),
+        ("not_scraping", Self::NotScraping),
+        ("no_product_schema", Self::NoProductSchema),
+        ("no_url_pattern", Self::NoUrlPattern),
+        ("labelled", Self::Labelled),
+        ("qualification_needs_human", Self::QualificationNeedsHuman),
+        ("awaiting_qualification", Self::AwaitingQualification),
+        ("other", Self::Other),
+    ];
 }
 
 /// How many days a crawl-enabled ListingSource may go without a scraped page or a spider run

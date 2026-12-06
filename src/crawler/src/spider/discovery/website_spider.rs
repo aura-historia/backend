@@ -806,6 +806,13 @@ pub trait SpiderTransport: Send + Sync {
         url: &Url,
         timeout: Duration,
     ) -> Result<SpiderClients, SpiderTransportError>;
+
+    /// Resolves `url`'s host before the crawl waits for its politeness group, so a shop on a
+    /// shared edge waits in the edge's group from its first crawl in the process on
+    /// (`docs/crawler/networking.md#politeness-groups`). A failure is the preflight's to report,
+    /// which resolves again; transports that resolve nothing place nothing, and a transport that
+    /// wraps a resolving one forwards this too, or its crawls start outside their edge's group.
+    async fn locate(&self, _url: &Url, _timeout: Duration) {}
 }
 
 /// The two clients a crawl needs, pinned to the same addresses. Spider reads page bodies itself
@@ -865,6 +872,11 @@ impl SpiderTransport for PublicSpiderTransport {
         })
         .map_err(SpiderTransportError::Client)
     }
+
+    async fn locate(&self, url: &Url, timeout: Duration) {
+        // Resolving records the host's edge; the preflight reports a failure.
+        let _ = resolve_public_http_target(url, timeout).await;
+    }
 }
 
 /// Spider applies its configured user agent and headers only to a client it
@@ -919,12 +931,20 @@ impl SpiderImpl {
     }
 
     /// Waits until the crawl root's politeness group admits a request start, so a crawl does
-    /// not start into a group paused by a rate limit. The crawler's shutdown ends the wait.
+    /// not start into a group paused by a rate limit. The root is located first, so its group is
+    /// its shared edge's when it is on one. The crawler's shutdown ends the wait.
     async fn wait_for_politeness_turn(&self, root: &Url) {
         let Some(host) = root.host_str() else {
             return;
         };
         let mut shutdown = self.shutdown.clone();
+        tokio::select! {
+            () = self.transport.locate(
+                root,
+                Duration::from_secs(self.config.request_timeout_secs),
+            ) => {}
+            () = shutdown_requested(&mut shutdown) => return,
+        }
         tokio::select! {
             waited = self.politeness.wait_for_turn(host) => {
                 if !waited.is_zero() {
@@ -2131,7 +2151,7 @@ impl SpiderImpl {
             robots.crawl_delay,
             root_url
                 .host_str()
-                .map_or(Duration::ZERO, |host| self.politeness.spacing(host)),
+                .map_or(Duration::ZERO, |host| self.politeness.shop_spacing(host)),
         );
         let refused_links = RefusedLinks::default();
         let decoder_refused_links = Arc::clone(&refused_links);
@@ -2553,6 +2573,7 @@ async fn relay_library_pages(
         }
 
         let is_root = !first_page_seen;
+        let mut verdict = None;
         if is_root {
             // A block page refuses the crawl at its root only; below the root it
             // is the 403 it was answered with, like any other.
@@ -2582,10 +2603,10 @@ async fn relay_library_pages(
             // Only the shop's own page lets the sitemap products in: not an error, a redirect
             // the crawl did not follow, or a status Spider made up for a failed fetch.
             root_accepted = !refused && (200..300).contains(&status_code);
-            root_verdict.send_replace(Some(match refused {
+            verdict = Some(match refused {
                 true => RootVerdict::Refused,
                 false => RootVerdict::Accepted,
-            }));
+            });
             first_page_seen = true;
         }
 
@@ -2604,7 +2625,7 @@ async fn relay_library_pages(
         // frontier for the next crawl, and neither its links nor its head are
         // the shop's.
         let is_page = challenge.is_none() && rate_limit_answer.is_none();
-        let directives = filter.page_directives.take(&page);
+        let directives = filter.page_directives.judged(&page);
         if is_root && directives.forbids_following() {
             diagnostics.root_directives_forbid_crawl = true;
         }
@@ -2618,21 +2639,31 @@ async fn relay_library_pages(
         }
         if is_page {
             filter.found_links.record_delivered(page.get_url());
-            if !directives.forbids_following()
-                && let Some(page_links) = page.page_links.as_deref()
-            {
-                filter
-                    .found_links
-                    .record(page.get_url(), page.get_html_bytes_u8(), page_links);
+            if !directives.forbids_following() {
+                filter.found_links.record(
+                    page.get_url(),
+                    page.get_html_bytes_u8(),
+                    page.page_links.as_deref().into_iter().flatten(),
+                );
             }
         }
-
-        match filter.redirects.answer(
+        // A redirect's target is its one link: it waits in the found links like the others.
+        let redirect = filter.redirects.answer(
             status_code,
             page.get_url(),
             page.headers.as_ref(),
             &filter.found_links,
-        ) {
+        );
+        // Only now that its links are recorded is the page relayed, and the root judged: the
+        // crawl chooses its frontier once the relay relayed every page and the root was judged,
+        // and on a multi-threaded runtime it would otherwise choose it before these links, which
+        // for a root that only names frames, or a frame that redirects, are all it can follow.
+        filter.page_directives.forget(&page);
+        if let Some(verdict) = verdict {
+            root_verdict.send_replace(Some(verdict));
+        }
+
+        match redirect {
             RedirectAnswer::Followed => {
                 diagnostics.redirects_followed += 1;
                 continue;
@@ -2694,8 +2725,8 @@ impl Spider for SpiderImpl {
 #[derive(Clone, Default)]
 struct JudgedDirectives {
     judged: Arc<Mutex<HashMap<String, PageDirectives>>>,
-    /// Notified whenever the last entry is taken or forgotten.
-    all_taken: Arc<Notify>,
+    /// Notified whenever the last entry is forgotten.
+    all_relayed: Arc<Notify>,
     /// Set while the crawl visits its frontier: Spider follows no link, so every page it fetches
     /// is one the crawl chose by [priority](super::frontier::FrontierPriority).
     following_paused: Arc<AtomicBool>,
@@ -2726,7 +2757,7 @@ impl JudgedDirectives {
         self.following_paused.store(false, Ordering::Relaxed);
     }
 
-    /// Drops the directives the hook judged on a page the relay skips.
+    /// Drops the directives the hook judged on a page the relay skips or has relayed.
     fn forget(&self, page: &Page) {
         self.remove(page.get_url());
     }
@@ -2737,13 +2768,18 @@ impl JudgedDirectives {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
-        self.all_taken.notify_waiters();
+        self.all_relayed.notify_waiters();
     }
 
     /// The directives the hook judged on the page, or judged now for a page Spider delivered
-    /// without asking the hook.
-    fn take(&self, page: &Page) -> PageDirectives {
-        self.remove(page.get_url())
+    /// without asking the hook. The page stays unrelayed until the relay [forgets](Self::forget)
+    /// it, once it recorded the page's links.
+    fn judged(&self, page: &Page) -> PageDirectives {
+        self.judged
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(page.get_url())
+            .cloned()
             .unwrap_or_else(|| answered_page_directives(page))
     }
 
@@ -2751,12 +2787,12 @@ impl JudgedDirectives {
         let mut judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
         let removed = judged.remove(url);
         if judged.is_empty() {
-            self.all_taken.notify_waiters();
+            self.all_relayed.notify_waiters();
         }
         removed
     }
 
-    /// How many judged pages the relay has not taken yet.
+    /// How many judged pages the relay has not relayed yet.
     fn unrelayed(&self) -> usize {
         self.judged
             .lock()
@@ -2764,12 +2800,12 @@ impl JudgedDirectives {
             .len()
     }
 
-    /// Returns once the relay took every page the hook judged.
+    /// Returns once the relay relayed every page the hook judged.
     async fn relayed(&self) {
         loop {
-            let all_taken = self.all_taken.notified();
-            tokio::pin!(all_taken);
-            all_taken.as_mut().enable();
+            let all_relayed = self.all_relayed.notified();
+            tokio::pin!(all_relayed);
+            all_relayed.as_mut().enable();
             let empty = self
                 .judged
                 .lock()
@@ -2778,7 +2814,7 @@ impl JudgedDirectives {
             if empty {
                 return;
             }
-            all_taken.await;
+            all_relayed.await;
         }
     }
 }
@@ -4272,6 +4308,42 @@ mod tests {
         }
     }
 
+    /// A crawl of a shop on a shared edge requests no faster than the edge's platform allows one
+    /// shop, whatever its own pace.
+    #[tokio::test]
+    async fn should_crawl_a_shop_on_a_shared_edge_at_its_platform_shop_delay() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            "/" => SiteResponse::Html("200 OK", r#"<a href="/a">a</a>"#.to_string()),
+            _ => SiteResponse::Html("200 OK", String::new()),
+        }))
+        .await;
+        crate::network::politeness::observe_resolution(
+            "shop-delay-on-edge.example",
+            &[std::net::SocketAddr::from(([23, 227, 38, 65], 443))],
+        );
+        let spider = SpiderImpl::with_transport(
+            test_config(),
+            site.transport(&["shop-delay-on-edge.example"]),
+        );
+
+        let SpiderCrawl {
+            mut pages,
+            diagnostics,
+            ..
+        } = spider
+            .crawl_with_body_limit(
+                CrawlRequest::from_root("http://shop-delay-on-edge.example/", CrawlPace::default()),
+                Some("8388608"),
+            )
+            .await
+            .unwrap();
+        while pages.recv().await.is_some() {}
+        let diagnostics = diagnostics.await.unwrap();
+        site.finish().await;
+
+        assert_eq!(diagnostics.request_delay_ms, 1_500, "{diagnostics:?}");
+    }
+
     #[tokio::test]
     async fn should_crawl_at_the_slowed_pace_after_rate_limited_crawls() {
         let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
@@ -4615,6 +4687,91 @@ mod tests {
             ]
         );
         assert_eq!(crawl.diagnostics.completion, CrawlCompletion::Completed);
+    }
+
+    /// A frameset shop links nothing from its root: its frames hold the navigation, whose links
+    /// lead to the products, so the crawl reaches them through the frames.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn should_crawl_a_frameset_shop_through_its_frames() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            // A large page takes the relay a while to read, which a crawl that chose its frontier
+            // before the relay recorded the root's frames would overtake.
+            "/" => SiteResponse::Html(
+                "200 OK",
+                format!(
+                    r#"<html><head><title>Shop</title></head><!-- {} --><frameset cols="200,*">
+                       <frame src="navigation.htm"><frame src="/inhalt.htm"></frameset></html>"#,
+                    "x".repeat(4 << 20)
+                ),
+            ),
+            "/navigation.htm" => SiteResponse::Html(
+                "200 OK",
+                r#"<a href="/products/1" target="main">1</a><a href="/products/2">2</a>"#
+                    .to_string(),
+            ),
+            "/inhalt.htm" | "/products/1" | "/products/2" => {
+                SiteResponse::Html("200 OK", "<p>page</p>".to_string())
+            }
+            _ => SiteResponse::Html("404 Not Found", String::new()),
+        }))
+        .await;
+        let spider = SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
+
+        let crawl = run_sitemap_crawl(&spider, Some("/products/"), CrawlSeeds::default()).await;
+        site.finish().await;
+
+        assert_eq!(
+            crawl.delivered(PageOrigin::Fetched),
+            HashSet::from([
+                "http://example.com/",
+                "http://example.com/navigation.htm",
+                "http://example.com/inhalt.htm",
+                "http://example.com/products/1",
+                "http://example.com/products/2",
+            ])
+        );
+        assert_eq!(crawl.diagnostics.completion, CrawlCompletion::Completed);
+        assert_eq!(crawl.diagnostics.failure_kind, None);
+    }
+
+    /// A frontier page that redirects contributes only its target, which the relay records
+    /// before it releases the page; the crawl that chose its next batch at the release would
+    /// otherwise end with the target left behind. The race is narrow, so the crawl runs often.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn should_follow_the_redirect_of_a_frame_before_the_crawl_ends() {
+        for _ in 0..20 {
+            let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+                "/" => SiteResponse::Html(
+                    "200 OK",
+                    r#"<html><head><title>Shop</title></head><frameset cols="200,*">
+                       <frame src="/category"></frameset></html>"#
+                        .to_string(),
+                ),
+                "/category" => SiteResponse::Redirect("/category/"),
+                "/category/" => {
+                    SiteResponse::Html("200 OK", r#"<a href="/products/1">1</a>"#.to_string())
+                }
+                "/products/1" => SiteResponse::Html("200 OK", "<p>page</p>".to_string()),
+                _ => SiteResponse::Html("404 Not Found", String::new()),
+            }))
+            .await;
+            let spider =
+                SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
+
+            let crawl = run_sitemap_crawl(&spider, Some("/products/"), CrawlSeeds::default()).await;
+            site.finish().await;
+
+            assert_eq!(
+                crawl.delivered(PageOrigin::Fetched),
+                HashSet::from([
+                    "http://example.com/",
+                    "http://example.com/category/",
+                    "http://example.com/products/1",
+                ]),
+                "{:?}",
+                crawl.diagnostics
+            );
+        }
     }
 
     #[tokio::test]
@@ -7223,7 +7380,8 @@ mod tests {
     async fn should_start_a_crawl_only_after_its_politeness_group_pause() {
         let groups = Arc::new(PolitenessGroups::default());
         groups.record_rate_limit("a.shopnetzwerk.com", Some(Duration::from_secs(8)));
-        let spider = SpiderImpl::default().with_politeness_groups(Arc::clone(&groups));
+        let spider = SpiderImpl::with_transport(CrawlerConfig::default(), Arc::new(Unresolved))
+            .with_politeness_groups(Arc::clone(&groups));
         let started = tokio::time::Instant::now();
 
         spider
@@ -7238,12 +7396,68 @@ mod tests {
         assert_eq!(started.elapsed(), shop_wait);
     }
 
+    /// A transport that resolves no host, so no crawl is placed on an edge.
+    struct Unresolved;
+
+    #[async_trait::async_trait]
+    impl SpiderTransport for Unresolved {
+        async fn client_for(
+            &self,
+            _url: &Url,
+            _timeout: Duration,
+        ) -> Result<SpiderClients, SpiderTransportError> {
+            unreachable!("the politeness wait only locates the root")
+        }
+    }
+
+    /// A transport that resolves every host onto Shopify's edge.
+    struct EdgeTransport;
+
+    #[async_trait::async_trait]
+    impl SpiderTransport for EdgeTransport {
+        async fn client_for(
+            &self,
+            _url: &Url,
+            _timeout: Duration,
+        ) -> Result<SpiderClients, SpiderTransportError> {
+            unreachable!("the politeness wait only locates the root")
+        }
+
+        async fn locate(&self, url: &Url, _timeout: Duration) {
+            crate::network::politeness::observe_resolution(
+                url.host_str().unwrap(),
+                &[std::net::SocketAddr::from(([23, 227, 38, 65], 443))],
+            );
+        }
+    }
+
+    /// A shop on its own domain waits for another shop of its edge from its first crawl on:
+    /// the root is located before the wait.
+    #[tokio::test(start_paused = true)]
+    async fn should_start_a_crawl_on_a_shared_edge_only_after_the_edge_pause() {
+        let groups = Arc::new(PolitenessGroups::default());
+        crate::network::politeness::observe_resolution(
+            "edge-pause-a.example",
+            &[std::net::SocketAddr::from(([23, 227, 38, 74], 443))],
+        );
+        groups.record_rate_limit("edge-pause-a.example", Some(Duration::from_secs(8)));
+        let spider = SpiderImpl::with_transport(CrawlerConfig::default(), Arc::new(EdgeTransport))
+            .with_politeness_groups(Arc::clone(&groups));
+        let started = tokio::time::Instant::now();
+
+        spider
+            .wait_for_politeness_turn(&Url::parse("https://edge-pause-b.example/").unwrap())
+            .await;
+
+        assert_eq!(started.elapsed(), Duration::from_secs(8));
+    }
+
     #[tokio::test(start_paused = true)]
     async fn should_end_the_politeness_wait_when_the_crawler_shuts_down() {
         let groups = Arc::new(PolitenessGroups::default());
         groups.record_rate_limit("a.shopnetzwerk.com", Some(Duration::from_secs(8)));
         let (_shutdown, shutdown_requested) = watch::channel(true);
-        let spider = SpiderImpl::default()
+        let spider = SpiderImpl::with_transport(CrawlerConfig::default(), Arc::new(Unresolved))
             .with_shutdown(shutdown_requested)
             .with_politeness_groups(groups);
         let started = tokio::time::Instant::now();

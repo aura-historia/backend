@@ -13,7 +13,8 @@ pub struct ConsoleOverview {
     pub sources: SourceCounts,
     pub freshness: Freshness,
     pub throughput: Throughput,
-    pub funnel: SourceFunnel,
+    pub stages: SourceStages,
+    pub coverage: Coverage,
     pub crawls: CrawlFreshness,
     pub pages: PageFreshness,
     pub failures: FailureKinds,
@@ -47,7 +48,8 @@ pub struct SourceCounts {
     /// Sources the review agents parked until they try them again; informational.
     pub parked: i64,
     /// Crawl-enabled sources neither the scraper nor the spider worked for
-    /// [`Freshness::stale_after_days`]; informational, as the `stale` list counts them.
+    /// [`Freshness::stale_after_days`], except those whose crawl waits for an operator, which
+    /// `crawl_needs_operator` counts; informational, as the `stale` list counts them.
     pub stale: i64,
     /// Crawl-enabled sources whose shop's rate limit holds their next crawl back right now.
     pub rate_limited: i64,
@@ -66,7 +68,7 @@ pub struct Freshness {
     /// one.
     pub since_last_crawl: Option<AgeDistribution>,
     /// The first [`LONGEST_IDLE_SOURCES`] stale sources, the longest idle first, as the `stale`
-    /// list orders them by `idle_since`.
+    /// list orders them by `idle_since`; a source whose crawl waits for an operator is not stale.
     pub longest_idle: Vec<IdleSource>,
 }
 
@@ -125,24 +127,32 @@ pub struct HourlyCrawlRuns {
     pub sources: i64,
 }
 
-/// How far the ListingSources got towards being scraped, each stage as its list counts it: why a
-/// source the crawler knows is not scraped. The stages narrow, but not strictly: a labelled or
-/// disqualified source leaves the way after the scope.
+/// All ListingSources by how far they got towards being scraped, each in its one
+/// [`SourceStage`](super::SourceStage), as the `stage` list counts it, so the stages sum to
+/// `total`: how many sources the crawler scrapes, and at which step the others stop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct SourceFunnel {
+pub struct SourceStages {
     pub total: i64,
-    /// Admitted to crawling by the scope, with a crawl root (`in_scope`).
-    pub in_scope: i64,
-    /// In scope, waiting for their qualification (`unqualified`).
-    pub awaiting_qualification: i64,
-    /// Whose qualification waits for a human (`qualification_needs_human`).
-    pub qualification_needs_human: i64,
-    pub qualified: i64,
-    pub crawl_enabled: i64,
-    /// Crawl-enabled with live product schemas (`with_schema`).
-    pub with_schema: i64,
-    /// Labelled, so not crawled (`labelled`).
+    pub scraping: i64,
+    pub not_scraping: i64,
+    pub no_product_schema: i64,
+    pub no_url_pattern: i64,
     pub labelled: i64,
+    pub qualification_needs_human: i64,
+    pub awaiting_qualification: i64,
+    pub other: i64,
+}
+
+/// How much of the product URLs the crawler knows it has scraped. They are those the spider
+/// found, so a shop it never crawled completely contributes a lower bound of its catalogue. The
+/// share of the sources scraping is [`SourceStages::scraping`], and that of the crawl-enabled
+/// sources' product pages is read from [`PageFreshness`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Coverage {
+    /// The product URLs of all sources, crawl-enabled or not.
+    pub product_urls: i64,
+    /// Of `product_urls`, those scraped at least once.
+    pub product_urls_scraped: i64,
 }
 
 /// The crawl-enabled ListingSources by their last complete crawl: a full crawl that ran out of
@@ -394,15 +404,20 @@ mod tests {
                 crawls_finished_24h: 30,
                 crawl_runs_by_hour,
             },
-            funnel: SourceFunnel {
+            stages: SourceStages {
                 total: 120,
-                in_scope: 90,
-                awaiting_qualification: 12,
-                qualification_needs_human: 2,
-                qualified: 70,
-                crawl_enabled: 40,
-                with_schema: 33,
+                scraping: 22,
+                not_scraping: 4,
+                no_product_schema: 3,
+                no_url_pattern: 11,
                 labelled: 15,
+                qualification_needs_human: 2,
+                awaiting_qualification: 12,
+                other: 51,
+            },
+            coverage: Coverage {
+                product_urls: 3_500,
+                product_urls_scraped: 3_100,
             },
             crawls: CrawlFreshness {
                 total: 40,
@@ -487,11 +502,12 @@ mod tests {
                     "product_urls_found_24h": 35, "crawls_finished_1h": 2,
                     "crawls_finished_24h": 30, "crawl_runs_by_hour": null
                 },
-                "funnel": {
-                    "total": 120, "in_scope": 90, "awaiting_qualification": 12,
-                    "qualification_needs_human": 2, "qualified": 70, "crawl_enabled": 40,
-                    "with_schema": 33, "labelled": 15
+                "stages": {
+                    "total": 120, "scraping": 22, "not_scraping": 4, "no_product_schema": 3,
+                    "no_url_pattern": 11, "labelled": 15,
+                    "qualification_needs_human": 2, "awaiting_qualification": 12, "other": 51
                 },
+                "coverage": { "product_urls": 3500, "product_urls_scraped": 3100 },
                 "crawls": {
                     "total": 40, "full_crawl_interval_days": 7, "complete": 30,
                     "complete_before": 6, "never_complete": 4, "last_run_truncated": 5

@@ -26,7 +26,7 @@
 //! | `CRAWLER_VERTEX_AI_URL_CLASSIFICATION_MODEL` | Optional URL classification model override       |
 //! | `CRAWLER_LLM_MAX_CONCURRENT_REQUESTS` | Max in-flight crawler LLM calls (default: `1`)          |
 //! | `CRAWLER_LLM_MIN_REQUEST_INTERVAL_MS` | Minimum delay between crawler LLM request starts (default: `2000`) |
-//! | `CRAWLER_SCRAPER_URLS_PER_SOURCE`, `CRAWLER_SPIDER_CONCURRENCY`, `CRAWLER_SCRAPER_CONCURRENCY`, `CRAWLER_PUSH_BATCH_SIZE`, `CRAWLER_PUSH_MAX_CONCURRENCY` | Throughput and, through it, the database pools: `docs/crawler/operations.md#throughput` |
+//! | `CRAWLER_SCRAPER_URLS_PER_SOURCE`, `CRAWLER_SPIDER_CONCURRENCY`, `CRAWLER_SPIDER_CRAWL_BUDGET_SECS`, `CRAWLER_SCRAPER_CONCURRENCY`, `CRAWLER_PUSH_BATCH_SIZE`, `CRAWLER_PUSH_MAX_CONCURRENCY` | Throughput and, through it, the database pools: `docs/crawler/operations.md#throughput` |
 //! | `CRAWLER_START_REVIEW_AGENT_RUNNER` | `true` starts `review-agent-runner` from next to this binary as its child in `agent` mode, as `dev` does; unset or `false` leaves it to its own service. Never set it next to a runner service: two runners would work the same reviews. Any other value fails startup |
 //!
 //! With `CRAWLER_AUTHORING_MODE` `manual` or `agent` no Vertex AI or LLM setting is read
@@ -141,6 +141,9 @@ fn start_review_agent_runner_child(console_port: u16) -> Option<RunnerChild> {
 
 const SCRAPER_URLS_PER_SOURCE_ENV: &str = "CRAWLER_SCRAPER_URLS_PER_SOURCE";
 const SPIDER_CONCURRENCY_ENV: &str = "CRAWLER_SPIDER_CONCURRENCY";
+const SPIDER_CRAWL_BUDGET_SECS_ENV: &str = "CRAWLER_SPIDER_CRAWL_BUDGET_SECS";
+/// The spider crawl budget unless `CRAWLER_SPIDER_CRAWL_BUDGET_SECS` sets one: ten minutes.
+const DEFAULT_SPIDER_CRAWL_BUDGET_SECS: u32 = 10 * 60;
 const SCRAPER_CONCURRENCY_ENV: &str = "CRAWLER_SCRAPER_CONCURRENCY";
 const PUSH_BATCH_SIZE_ENV: &str = "CRAWLER_PUSH_BATCH_SIZE";
 const PUSH_MAX_CONCURRENCY_ENV: &str = "CRAWLER_PUSH_MAX_CONCURRENCY";
@@ -176,6 +179,10 @@ fn cron_config(setting: impl Fn(&str) -> Option<String>) -> Result<CrawlerCronCo
         scraper_interval: Duration::from_mins(1),
         scraper_urls_per_source: i64::from(positive(SCRAPER_URLS_PER_SOURCE_ENV, 100)?),
         spider_concurrency: positive(SPIDER_CONCURRENCY_ENV, 70)? as usize,
+        spider_crawl_budget: Duration::from_secs(u64::from(positive(
+            SPIDER_CRAWL_BUDGET_SECS_ENV,
+            DEFAULT_SPIDER_CRAWL_BUDGET_SECS,
+        )?)),
         spider_site_concurrency_limit: 8,
         scraper_concurrency: positive(SCRAPER_CONCURRENCY_ENV, 70)? as usize,
         spider_classify_threshold: 400,
@@ -206,6 +213,7 @@ async fn main() {
             scraper_interval_s = config.scraper_interval.as_secs(),
             scraper_urls_per_source = config.scraper_urls_per_source,
             spider_concurrency = config.spider_concurrency,
+            spider_crawl_budget_s = config.spider_crawl_budget.as_secs(),
             spider_site_concurrency_limit = config.spider_site_concurrency_limit,
             scraper_concurrency = config.scraper_concurrency,
             scraper_schema_seed_pages = config.scraper_schema_seed_pages,
@@ -312,8 +320,8 @@ async fn main() {
 mod tests {
     use super::{
         PUSH_BATCH_SIZE_ENV, PUSH_MAX_CONCURRENCY_ENV, SCRAPER_CONCURRENCY_ENV,
-        SCRAPER_URLS_PER_SOURCE_ENV, SPIDER_CONCURRENCY_ENV, cron_config,
-        ingestion_database_options, positive_setting, starts_review_agent_runner,
+        SCRAPER_URLS_PER_SOURCE_ENV, SPIDER_CONCURRENCY_ENV, SPIDER_CRAWL_BUDGET_SECS_ENV,
+        cron_config, ingestion_database_options, positive_setting, starts_review_agent_runner,
     };
 
     #[test]
@@ -322,6 +330,14 @@ mod tests {
 
         assert_eq!(100, config.scraper_urls_per_source);
         assert_eq!(70, config.spider_concurrency);
+        assert_eq!(
+            std::time::Duration::from_mins(10),
+            config.spider_crawl_budget
+        );
+        assert_eq!(
+            config.spider_crawl_budget,
+            config.spider_website_config().max_crawl_duration
+        );
         assert_eq!(70, config.scraper_concurrency);
         assert_eq!(500, config.push_batch_size);
         assert_eq!(1, config.push_max_concurrency);
@@ -334,6 +350,7 @@ mod tests {
             match name {
                 SCRAPER_URLS_PER_SOURCE_ENV => Some("250"),
                 SPIDER_CONCURRENCY_ENV => Some("120"),
+                SPIDER_CRAWL_BUDGET_SECS_ENV => Some("900"),
                 SCRAPER_CONCURRENCY_ENV => Some(" 90 "),
                 PUSH_BATCH_SIZE_ENV => Some("1000"),
                 PUSH_MAX_CONCURRENCY_ENV => Some("4"),
@@ -345,6 +362,10 @@ mod tests {
 
         assert_eq!(250, config.scraper_urls_per_source);
         assert_eq!(120, config.spider_concurrency);
+        assert_eq!(
+            std::time::Duration::from_secs(900),
+            config.spider_website_config().max_crawl_duration
+        );
         assert_eq!(90, config.scraper_concurrency);
         assert_eq!(1000, config.push_batch_size);
         assert_eq!(4, config.push_max_concurrency);

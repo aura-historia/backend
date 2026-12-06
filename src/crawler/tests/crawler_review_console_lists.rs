@@ -12,8 +12,8 @@ use crawler::review::model::{
     ArtifactType, HandoverCategory, HandoverCause, HandoverReason, ListPage, ListWindow,
     ListingSourceOverview, PAGE_ROLE_PRIMARY, ReviewActor, ReviewQueueEntry, ReviewSort,
     ReviewStatus, ReviewWaiting, SchemaReviewPageInput, SearchTerm, SortDirection, SourceActivity,
-    SourceCrawl, SourceEventKind, SourceLabel, SourceLabelRequest, SourceSort, SourceStatus,
-    UrlPatternDecision,
+    SourceCrawl, SourceEventKind, SourceLabel, SourceLabelRequest, SourceSort, SourceStage,
+    SourceStatus, UrlPatternDecision,
 };
 use crawler::review::readers::{
     ConsoleOverviewReader, HeldRemovalReader, ListingSourceDetailReader,
@@ -1152,11 +1152,12 @@ async fn should_count_the_sources_and_pending_reviews_of_the_first_page() {
                 "pages_scraped_1h": 0, "pages_scraped_24h": 0, "product_urls_found_24h": 0,
                 "crawls_finished_1h": 1, "crawls_finished_24h": 1, "crawl_runs_by_hour": null
             },
-            "funnel": {
-                "total": 4, "in_scope": 0, "awaiting_qualification": 0,
-                "qualification_needs_human": 0, "qualified": 0, "crawl_enabled": 3,
-                "with_schema": 0, "labelled": 0
+            "stages": {
+                "total": 4, "scraping": 0, "not_scraping": 0, "no_product_schema": 0,
+                "no_url_pattern": 3, "labelled": 0, "qualification_needs_human": 0,
+                "awaiting_qualification": 0, "other": 1
             },
+            "coverage": { "product_urls": 0, "product_urls_scraped": 0 },
             "crawls": {
                 "total": 3, "full_crawl_interval_days": 7, "complete": 0,
                 "complete_before": 0, "never_complete": 3, "last_run_truncated": 0
@@ -1389,8 +1390,9 @@ async fn should_sum_the_activity_added_in_each_clock_hour_and_forget_expired_hou
     );
 }
 
-/// The Overview's freshness, throughput and page freshness over the crawl-enabled sources, and
-/// its stale count, which the `stale` list shows longest idle first as `longest_idle` names them.
+/// The Overview's freshness, throughput, page freshness and coverage, and its stale count, which
+/// the `stale` list shows longest idle first as `longest_idle` names them. A source whose crawl
+/// waits for an operator is not stale, however long it has been idle.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources() {
     let pool = get_postgres_client().await;
@@ -1400,6 +1402,15 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
     let never = source(&pool, "Never", "never.example.com", true).await;
     let new = source(&pool, "New", "new.example.com", true).await;
     let disabled = source(&pool, "Disabled", "disabled.example.com", false).await;
+    let stopped = source(&pool, "Stopped", "stopped.example.com", true).await;
+    SpiderCandidateServiceImpl::new(pool.clone())
+        .mark_crawl_needs_operator(
+            &CrawledRoot::new(stopped, "https://stopped.example.com/".to_owned()),
+            "RateLimited",
+            5,
+        )
+        .await
+        .unwrap();
     for (id, set) in [
         (
             fresh,
@@ -1413,6 +1424,10 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
              next_scrape_at = NOW() + INTERVAL '1 hour'",
         ),
         (never, "created = NOW() - INTERVAL '10 days'"),
+        (
+            stopped,
+            "last_crawl_run_at = NOW() - INTERVAL '20 days', created = NOW() - INTERVAL '30 days'",
+        ),
         (
             new,
             "last_crawl_run_at = date_trunc('hour', NOW(), 'UTC') - INTERVAL '290 minutes'",
@@ -1444,6 +1459,7 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
         (fresh, "/fresh-3", None, None, "1 hour"),
         (fresh, "/fresh-4", Some("2 days"), None, "5 days"),
         (idle, "/idle-1", Some("4 days"), None, "20 days"),
+        (never, "/never-1", None, None, "20 days"),
         (disabled, "/disabled-1", Some("6 days"), None, "20 days"),
     ] {
         sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -1499,7 +1515,16 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
 
     assert_eq!(
         overview.sources.stale, 2,
-        "idle and never; not new or disabled"
+        "idle and never; not new, disabled or the one waiting for an operator"
+    );
+    assert_eq!(
+        (
+            overview.sources.crawl_needs_operator,
+            overview.sources.needs_attention
+        ),
+        (1, 3),
+        "the source waiting for an operator needs attention instead, beside the failed crawl \
+         and the held removal"
     );
     assert_eq!(stale.total, overview.sources.stale);
     assert_eq!(
@@ -1536,7 +1561,8 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
     );
     assert_eq!(
         overview.freshness.since_last_crawl.map(|ages| ages.sources),
-        Some(3)
+        Some(4),
+        "the one waiting for an operator keeps its age"
     );
     assert_eq!(overview.throughput.pages_scraped_1h, 1);
     assert_eq!(
@@ -1570,9 +1596,14 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
     assert_eq!(
         serde_json::to_value(overview.pages).unwrap(),
         json!({
-            "total": 5, "scraped_within_a_day": 2, "due": 1, "overdue": 1, "never_scraped": 1
+            "total": 6, "scraped_within_a_day": 2, "due": 1, "overdue": 1, "never_scraped": 2
         }),
         "the pages of the crawl-enabled sources by their last scrape"
+    );
+    assert_eq!(
+        serde_json::to_value(overview.coverage).unwrap(),
+        json!({ "product_urls": 7, "product_urls_scraped": 5 }),
+        "the disabled source's page counts among all URLs"
     );
     assert_eq!(
         (
@@ -1608,8 +1639,8 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
     assert_eq!(
         serde_json::to_value(overview.crawls).unwrap(),
         json!({
-            "total": 4, "full_crawl_interval_days": 7, "complete": 1, "complete_before": 1,
-            "never_complete": 2, "last_run_truncated": 2
+            "total": 5, "full_crawl_interval_days": 7, "complete": 1, "complete_before": 1,
+            "never_complete": 3, "last_run_truncated": 2
         }),
         "the crawl-enabled sources by their last complete crawl"
     );
@@ -2081,26 +2112,44 @@ async fn should_list_the_held_removals_of_a_listing_source() {
     assert_eq!(second.items[0].url, "https://shop.example.com/older");
 }
 
-/// Every stage of the Overview's source funnel counts what its list shows.
+/// Every source is in one stage of the Overview's sources: scraping once every step holds, a
+/// crawl-enabled one otherwise at the first step it misses; and each stage counts what its list
+/// shows.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
-async fn should_count_each_funnel_stage_as_its_list_shows_it() {
+async fn should_count_each_source_in_one_stage_as_its_list_shows_it() {
     let pool = get_postgres_client().await;
     let repository = agent_repository(&pool, 1);
     let scraping = source(&pool, "Scraping", "scraping.example.com", true).await;
+    let unscraped = source(&pool, "Unscraped", "unscraped.example.com", true).await;
+    let failing = source(&pool, "Failing", "failing.example.com", true).await;
     let no_schema = source(&pool, "No schema", "no-schema.example.com", true).await;
+    let no_pages = source(&pool, "No pages", "no-pages.example.com", true).await;
+    let undecided = source(&pool, "Undecided", "undecided.example.com", true).await;
     let waiting = source(&pool, "Waiting", "waiting.example.com", false).await;
     let unsure = source(&pool, "Unsure", "unsure.example.com", false).await;
     let labelled = source(&pool, "Labelled", "labelled.example.com", false).await;
+    let disqualified = source(&pool, "Disqualified", "disqualified.example.com", false).await;
     source(&pool, "Outside", "outside.example.com", false).await;
+    let matched = "in_crawl_scope = TRUE, url_pattern = '/item/', url_pattern_state = 'MATCHED', \
+                   url_pattern_matching = 'FULL_URL_SEARCH'";
     for (id, set) in [
-        (scraping, "in_crawl_scope = TRUE"),
-        (no_schema, "in_crawl_scope = TRUE"),
-        (waiting, "in_crawl_scope = TRUE"),
-        (unsure, "in_crawl_scope = TRUE"),
+        (scraping, matched.to_owned()),
+        (unscraped, matched.to_owned()),
+        (
+            failing,
+            format!("{matched}, scrape_failure_streak = 2, last_scrape_error_kind = 'TIMEOUT'"),
+        ),
+        (no_schema, matched.to_owned()),
+        (no_pages, matched.to_owned()),
+        (undecided, "in_crawl_scope = TRUE".to_owned()),
+        (waiting, "in_crawl_scope = TRUE".to_owned()),
+        (unsure, "in_crawl_scope = TRUE".to_owned()),
+        (disqualified, "in_crawl_scope = TRUE".to_owned()),
         (
             labelled,
             "in_crawl_scope = TRUE, source_label = 'NOT_AN_ESHOP', \
-             source_labelled_at = NOW(), source_labelled_by = 'HUMAN'",
+             source_labelled_at = NOW(), source_labelled_by = 'HUMAN'"
+                .to_owned(),
         ),
     ] {
         sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -2112,10 +2161,9 @@ async fn should_count_each_funnel_stage_as_its_list_shows_it() {
         .unwrap();
     }
     for (id, qualification) in [
-        (scraping, "QUALIFIED"),
-        (no_schema, "QUALIFIED"),
         (labelled, "QUALIFIED"),
         (unsure, "NEEDS_HUMAN"),
+        (disqualified, "DISQUALIFIED"),
     ] {
         sqlx::query(
             "UPDATE listing_sources
@@ -2129,8 +2177,28 @@ async fn should_count_each_funnel_stage_as_its_list_shows_it() {
         .await
         .unwrap();
     }
+    for (id, path, scraped) in [
+        (scraping, "/scraping", Some("20 days")),
+        (unscraped, "/unscraped", None),
+        (failing, "/failing", Some("1 hour")),
+        (no_schema, "/no-schema", None),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO listing_source_urls
+             (listing_source_id, url, url_class, raw_source_record_key, last_scraped)
+             VALUES ($1, $2, 'product', $2, {scraped})",
+            scraped = scraped.map_or("NULL".to_owned(), |age| format!("NOW() - INTERVAL '{age}'")),
+        )))
+        .bind(id.as_uuid())
+        .bind(format!("https://shop.example.com/item{path}"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
     for (id, schemas) in [
         (scraping, json!([{ "title": "h1" }])),
+        (unscraped, json!([{ "title": "h1" }])),
+        (failing, json!([{ "title": "h1" }])),
         (no_schema, json!([])),
     ] {
         sqlx::query(
@@ -2145,19 +2213,19 @@ async fn should_count_each_funnel_stage_as_its_list_shows_it() {
         .unwrap();
     }
 
-    let funnel = overview_reader(&pool, &repository)
+    let stages = overview_reader(&pool, &repository)
         .overview()
         .await
         .unwrap()
-        .funnel;
+        .stages;
 
-    let listed = |status| {
+    let listed = |stage| {
         let pool = pool.clone();
         async move {
             list_sources(
                 &pool,
                 ListingSourceQuery {
-                    status,
+                    stage,
                     ..ListingSourceQuery::default()
                 },
             )
@@ -2166,29 +2234,33 @@ async fn should_count_each_funnel_stage_as_its_list_shows_it() {
         }
     };
     assert_eq!(
-        serde_json::to_value(funnel).unwrap(),
+        serde_json::to_value(stages).unwrap(),
         json!({
-            "total": 6, "in_scope": 5, "awaiting_qualification": 1,
-            "qualification_needs_human": 1, "qualified": 3, "crawl_enabled": 2,
-            "with_schema": 1, "labelled": 1
-        })
+            "total": 11, "scraping": 1, "not_scraping": 2, "no_product_schema": 1,
+            "no_url_pattern": 2, "labelled": 1, "qualification_needs_human": 1,
+            "awaiting_qualification": 1, "other": 2
+        }),
+        "scraping was scraped long ago, which still counts; unscraped has no scraped page and \
+         failing needs attention; an empty schema list is \
+         none; a pattern that matched no page and an undecided one found no product pages"
     );
-    for (status, counted) in [
-        (None, funnel.total),
-        (Some(SourceStatus::InScope), funnel.in_scope),
+    for (stage, counted) in [
+        (None, stages.total),
+        (Some(SourceStage::Scraping), stages.scraping),
+        (Some(SourceStage::NotScraping), stages.not_scraping),
+        (Some(SourceStage::NoProductSchema), stages.no_product_schema),
+        (Some(SourceStage::NoUrlPattern), stages.no_url_pattern),
+        (Some(SourceStage::Labelled), stages.labelled),
         (
-            Some(SourceStatus::Unqualified),
-            funnel.awaiting_qualification,
+            Some(SourceStage::QualificationNeedsHuman),
+            stages.qualification_needs_human,
         ),
         (
-            Some(SourceStatus::QualificationNeedsHuman),
-            funnel.qualification_needs_human,
+            Some(SourceStage::AwaitingQualification),
+            stages.awaiting_qualification,
         ),
-        (Some(SourceStatus::Qualified), funnel.qualified),
-        (Some(SourceStatus::CrawlEnabled), funnel.crawl_enabled),
-        (Some(SourceStatus::WithSchema), funnel.with_schema),
-        (Some(SourceStatus::Labelled), funnel.labelled),
+        (Some(SourceStage::Other), stages.other),
     ] {
-        assert_eq!(listed(status).await, counted, "{status:?}");
+        assert_eq!(listed(stage).await, counted, "{stage:?}");
     }
 }

@@ -664,11 +664,7 @@ a.count-row:hover .count-label { color: var(--accent); text-decoration: underlin
 .share { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
 .share-value { font-size: var(--fs-stat); font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; }
 .share-label { color: var(--ink-2); font-size: var(--fs-sm); }
-.idle-list { display: grid; gap: var(--s-2); }
-.idle-list ul { display: grid; margin: 0; padding: 0; list-style: none; }
-.idle-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: 5px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
-.idle-list li:first-child { border-top: 0; }
-.idle-list li a { min-width: 0; overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.share-sub { flex-basis: 100%; color: var(--muted); font-size: var(--fs-xs); }
 /* Charts: inline SVG drawn by app.js. One hue per series, thin columns with a rounded data end
    on one axis, hairline grid, the figures in ink; the palette is checked for colour-vision
    deficiency against both surfaces. */
@@ -718,13 +714,15 @@ rect.chart-mark:hover { opacity: 0.8; }
     .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* ───────────────────────────── 20. Source funnel ───────────────────────────── */
-/* One row per stage: label, a thin bar of its share of all sources, the count. Side stages, which
-   leave the way, are indented. */
-.funnel-list .count-label { flex: 0 0 15em; }
-.funnel-track { flex: 1; height: 6px; min-width: 40px; border-radius: 0 3px 3px 0; background: var(--surface-2); }
-.funnel-bar { display: block; height: 100%; border-radius: 0 3px 3px 0; background: var(--chart-1, var(--accent)); }
-.funnel-list .count-value { min-width: 3.5em; text-align: right; }
-.funnel-aside .count-label { padding-left: var(--s-3); color: var(--ink-2); }
-.funnel-aside .funnel-bar { background: var(--line-strong); }
-@media (max-width: 719px) { .funnel-list .count-label { flex-basis: 10em; } }
+/* ───────────────────────────── 20. Source stages ───────────────────────────── */
+.seg-stage-scraping { background: var(--chart-1); fill: var(--chart-1); }
+.seg-stage-not-scraping { background: var(--chart-changed); fill: var(--chart-changed); }
+.seg-stage-labelled { background: var(--chart-2); fill: var(--chart-2); }
+.seg-stage-needs-human { background: var(--chart-skipped); fill: var(--chart-skipped); }
+.seg-stage-awaiting { background: var(--chart-due); fill: var(--chart-due); }
+.seg-stage-other { background: var(--line-strong); fill: var(--line-strong); }
+.step-list .step { padding: 6px 0; }
+.step-head { display: flex; align-items: center; gap: var(--s-2); }
+.step-track { display: block; height: 6px; margin: 4px 0 2px; border-radius: 3px; background: var(--surface-2); }
+.step-bar { display: block; height: 100%; border-radius: 3px; background: var(--chart-1); }
+.step-detail { color: var(--muted); font-size: var(--fs-xs); }
