@@ -184,7 +184,7 @@ async fn record_fetches_without_redirect(
 ) {
     for url in repository.redirect_probes_due(review_id).await.unwrap() {
         repository
-            .record_sample_redirect(review_id, &url, &url)
+            .record_sample_redirect(review_id, &url, &url, false)
             .await
             .unwrap();
     }

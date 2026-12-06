@@ -19,6 +19,9 @@ pub struct UrlPatternReviewCandidate {
         skip_serializing_if = "UrlPatternMatching::is_full_url_search"
     )]
     pub current_matching: UrlPatternMatching,
+    /// Whether the live pattern requires product markup; left out when it does not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub current_requires_product_markup: bool,
     /// Which URLs on the crawl host of the review's ListingSource, its sample's among them, are
     /// product pages, as the author agent or a human labelled them; set only through the review's
     /// sample labels.
@@ -43,6 +46,11 @@ pub enum UrlPatternDecision {
             skip_serializing_if = "UrlPatternMatching::is_full_url_search"
         )]
         matching: UrlPatternMatching,
+        /// Whether only the pages the pattern takes whose own structured data describes one
+        /// product are product pages ([`ProductUrlPattern::requires_product_markup`]); left out
+        /// when they need not, as every decision stored before the requirement existed.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        requires_product_markup: bool,
     },
     NoPattern,
     /// No pattern proposed yet: an operator must enter one before the review can be approved.
@@ -57,19 +65,22 @@ impl UrlPatternDecision {
                 value,
                 exclude,
                 matching,
+                requires_product_markup,
             } => ProductUrlPattern::parse_matching(value, *matching)
                 .and_then(|pattern| pattern.with_exclude(exclude.as_deref()))
-                .map(Some),
+                .map(|pattern| Some(pattern.requiring_product_markup(*requires_product_markup))),
             Self::NoPattern | Self::Undecided => Ok(None),
         }
     }
 
-    /// The `PATTERN` decision that holds `pattern` as it is: its regex, exclusion and matching.
+    /// The `PATTERN` decision that holds `pattern` as it is: its regex, exclusion, matching and
+    /// markup requirement.
     pub fn of_pattern(pattern: &ProductUrlPattern) -> Self {
         Self::Pattern {
             value: pattern.include_source().to_owned(),
             exclude: pattern.exclude_source().map(str::to_owned),
             matching: pattern.matching(),
+            requires_product_markup: pattern.requires_product_markup(),
         }
     }
 
@@ -80,6 +91,7 @@ impl UrlPatternDecision {
             value: pattern.as_str().to_owned(),
             exclude: None,
             matching: UrlPatternMatching::FullUrlSearch,
+            requires_product_markup: false,
         })
     }
 }
@@ -103,6 +115,8 @@ impl UrlPatternReviewCandidate {
             current_matching: current_pattern
                 .map(ProductUrlPattern::matching)
                 .unwrap_or_default(),
+            current_requires_product_markup: current_pattern
+                .is_some_and(ProductUrlPattern::requires_product_markup),
             sample_labels: None,
         }
     }
@@ -113,6 +127,7 @@ impl UrlPatternReviewCandidate {
             self.current_pattern.as_deref(),
             self.current_exclude.as_deref(),
             Some(self.current_matching),
+            self.current_requires_product_markup,
         )
     }
 
@@ -163,6 +178,8 @@ struct PostedUrlPatternReviewCandidate {
     #[serde(default)]
     current_matching: UrlPatternMatching,
     #[serde(default)]
+    current_requires_product_markup: bool,
+    #[serde(default)]
     sample_labels: Option<SampleLabels>,
 }
 
@@ -173,6 +190,7 @@ impl From<PostedUrlPatternReviewCandidate> for UrlPatternReviewCandidate {
             current_pattern,
             current_exclude,
             current_matching,
+            current_requires_product_markup,
             sample_labels,
         } = posted;
         Self {
@@ -180,6 +198,7 @@ impl From<PostedUrlPatternReviewCandidate> for UrlPatternReviewCandidate {
             current_pattern,
             current_exclude,
             current_matching,
+            current_requires_product_markup,
             sample_labels,
         }
     }
@@ -188,7 +207,8 @@ impl From<PostedUrlPatternReviewCandidate> for UrlPatternReviewCandidate {
 /// A [`UrlPatternDecision`] as an edit posts it, with exactly the decision's keys. Its variants
 /// are struct variants because serde ignores extra keys of an internally tagged unit variant
 /// despite `deny_unknown_fields`. A posted pattern without a `matching` is matched anywhere in
-/// the URL, as before the matching existed.
+/// the URL, as before the matching existed, and one without `requires_product_markup` requires
+/// none.
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
 enum PostedUrlPatternDecision {
@@ -198,6 +218,8 @@ enum PostedUrlPatternDecision {
         exclude: Option<String>,
         #[serde(default)]
         matching: UrlPatternMatching,
+        #[serde(default)]
+        requires_product_markup: bool,
     },
     NoPattern {},
     Undecided {},
@@ -210,10 +232,12 @@ impl From<PostedUrlPatternDecision> for UrlPatternDecision {
                 value,
                 exclude,
                 matching,
+                requires_product_markup,
             } => Self::Pattern {
                 value,
                 exclude,
                 matching,
+                requires_product_markup,
             },
             PostedUrlPatternDecision::NoPattern {} => Self::NoPattern,
             PostedUrlPatternDecision::Undecided {} => Self::Undecided,
@@ -265,6 +289,7 @@ mod tests {
                 value: "/item/[0-9]+".to_owned(),
                 exclude: Some("gift-card".to_owned()),
                 matching: UrlPatternMatching::PathAndQueryFullMatch,
+                requires_product_markup: false,
             }
         );
         assert!(
@@ -283,6 +308,7 @@ mod tests {
                 value: "/product/".to_owned(),
                 exclude: None,
                 matching: UrlPatternMatching::FullUrlSearch,
+                requires_product_markup: false,
             },
             None,
         );
@@ -332,6 +358,7 @@ mod tests {
                     value: "/products/".to_owned(),
                     exclude: Some(exclude.to_owned()),
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
                 },
                 None,
             )

@@ -275,7 +275,7 @@ impl UrlMetadataRepositoryImpl {
     ) -> Result<(String, Option<ProductUrlPattern>), UrlMetadataRepositoryError> {
         let row = sqlx::query(
             "SELECT crawl_host, url_pattern_state, url_pattern, url_pattern_exclude, \
-                    url_pattern_matching \
+                    url_pattern_matching, url_pattern_requires_product_markup \
              FROM listing_sources \
              WHERE listing_source_id = $1 \
              FOR KEY SHARE",
@@ -866,6 +866,8 @@ fn live_pattern_of(
         row.try_get::<Option<&str>, _>("url_pattern_exclude")
             .map_err(database_error)?,
         matching,
+        row.try_get("url_pattern_requires_product_markup")
+            .map_err(database_error)?,
     )
     .map_err(invalid)
 }

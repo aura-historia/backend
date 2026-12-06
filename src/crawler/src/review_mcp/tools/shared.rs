@@ -192,6 +192,10 @@ pub(super) struct CheckUrlPatternArguments {
     /// The proposed exclusion, searched anywhere in the path and ?query; left out, none.
     #[serde(default)]
     exclude: Option<String>,
+    /// Whether the proposal requires product markup, as update_candidate's pattern says it;
+    /// left out, it does not.
+    #[serde(default)]
+    requires_product_markup: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -433,6 +437,7 @@ async fn check_url_pattern(
         "type": "PATTERN",
         "value": arguments.value,
         "matching": UrlPatternMatching::PathAndQueryFullMatch,
+        "requires_product_markup": arguments.requires_product_markup,
     });
     if let Some(exclude) = arguments.exclude {
         decision["exclude"] = json!(exclude);

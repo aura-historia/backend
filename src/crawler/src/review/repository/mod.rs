@@ -2102,19 +2102,21 @@ async fn review_source_url_pattern<'e>(
     listing_source_id: uuid::Uuid,
     url: &Url,
 ) -> Result<Option<ProductUrlPattern>, ReviewRepositoryError> {
-    let (crawl_host, include, exclude, matching) = sqlx::query_as::<
+    let (crawl_host, include, exclude, matching, requires_product_markup) = sqlx::query_as::<
         _,
         (
             Option<String>,
             Option<String>,
             Option<String>,
             Option<String>,
+            bool,
         ),
     >(
         "SELECT crawl_host, \
                 CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern END, \
                 CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_exclude END, \
-                CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_matching END \
+                CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_matching END, \
+                url_pattern_requires_product_markup \
          FROM listing_sources WHERE listing_source_id = $1",
     )
     .bind(listing_source_id)
@@ -2129,7 +2131,12 @@ async fn review_source_url_pattern<'e>(
     Ok(
         UrlPatternMatching::from_persisted_column(matching.as_deref())
             .and_then(|matching| {
-                ProductUrlPattern::from_stored(include.as_deref(), exclude.as_deref(), matching)
+                ProductUrlPattern::from_stored(
+                    include.as_deref(),
+                    exclude.as_deref(),
+                    matching,
+                    requires_product_markup,
+                )
             })
             .ok()
             .flatten(),

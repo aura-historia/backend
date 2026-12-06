@@ -1356,6 +1356,7 @@ struct ScraperCandidateRow {
     url_pattern: Option<String>,
     url_pattern_exclude: Option<String>,
     url_pattern_matching: Option<String>,
+    url_pattern_requires_product_markup: bool,
     url: String,
     source_record_key: String,
     last_scraped_hash: Option<String>,
@@ -1525,6 +1526,7 @@ macro_rules! scrapable_sources_cte {
         SELECT
             s.listing_source_id, s.crawl_host,
             s.listing_source_name, s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching,
+            s.url_pattern_requires_product_markup,
             s.scrape_failure_streak,
             s.last_scrape_error_kind,
             s.next_scrape_at,
@@ -1628,7 +1630,8 @@ const SCRAPER_CANDIDATE_QUERY: &str = concat!(
     )
     SELECT
         s.listing_source_id, s.crawl_host, s.listing_source_name,
-        s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching, u.url,
+        s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching,
+        s.url_pattern_requires_product_markup, u.url,
         u.source_record_key,
         u.last_scraped_hash,
         u.last_scraped_schema_fingerprint,
@@ -1761,6 +1764,7 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
                         row.url_pattern.as_deref(),
                         row.url_pattern_exclude.as_deref(),
                         matching,
+                        row.url_pattern_requires_product_markup,
                     )
                 })
                 .ok()

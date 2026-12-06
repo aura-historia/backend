@@ -257,6 +257,10 @@ pub enum CandidateView {
         /// had one.
         #[serde(skip_serializing_if = "Option::is_none")]
         current_matching: Option<UrlPatternMatching>,
+        /// Whether the ListingSource's pattern required product markup when the review opened;
+        /// left out when it did not.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        current_requires_product_markup: bool,
         sample_labels: Vec<SampleLabelView>,
         labelled_at: Option<String>,
     },
@@ -267,12 +271,16 @@ pub enum CandidateView {
 pub enum UrlPatternDecisionView {
     /// A regex; a URL it matches is a product URL unless the exclusion, a regex matched anywhere
     /// in what `matching` names, takes it. Under PATH_AND_QUERY_FULL_MATCH the regex matches the
-    /// whole path and query; under FULL_URL_SEARCH anywhere in the whole URL.
+    /// whole path and query; under FULL_URL_SEARCH anywhere in the whole URL. With
+    /// `requires_product_markup`, only the pages it takes whose own structured data describes one
+    /// schema.org Product are product pages.
     Pattern {
         value: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         exclude: Option<String>,
         matching: UrlPatternMatching,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        requires_product_markup: bool,
     },
     /// The ListingSource has no product URLs.
     NoPattern,
@@ -804,6 +812,7 @@ impl CandidateView {
             current_pattern,
             current_exclude,
             current_matching,
+            current_requires_product_markup,
             sample_labels,
         } = candidate;
         let (sample_labels, labelled_at) = match sample_labels {
@@ -832,10 +841,12 @@ impl CandidateView {
                     value,
                     exclude,
                     matching,
+                    requires_product_markup,
                 } => UrlPatternDecisionView::Pattern {
                     value,
                     exclude,
                     matching,
+                    requires_product_markup,
                 },
                 UrlPatternDecision::NoPattern => UrlPatternDecisionView::NoPattern,
                 UrlPatternDecision::Undecided => UrlPatternDecisionView::Undecided,
@@ -843,6 +854,7 @@ impl CandidateView {
             current_matching: current_pattern.as_ref().map(|_| current_matching),
             current_pattern,
             current_exclude,
+            current_requires_product_markup,
             sample_labels,
             labelled_at,
         }

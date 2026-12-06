@@ -10,6 +10,7 @@ mod image_evidence;
 mod manual_schema_authoring;
 mod numeric_price;
 mod placeholder_page;
+mod product_markup_requirement;
 mod redirect_guard;
 mod removed_page;
 mod richest_schema_selection;

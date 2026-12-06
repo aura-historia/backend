@@ -304,10 +304,12 @@ async fn stage_pattern(
                     value: pattern.to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
                 sample_labels: None,
             }),
         )

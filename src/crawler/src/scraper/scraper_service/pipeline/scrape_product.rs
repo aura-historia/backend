@@ -745,6 +745,7 @@ impl ScraperServiceImpl {
             ),
             product_url_pattern: request.product_url_pattern.as_ref(),
         };
+        self.require_product_markup(fetched_page).await?;
         // Obtain the effective schema set before the fast path: the page hash is what that set
         // extracts from the page, and the fingerprint forces extraction whenever the set changes.
         // Obtained schemas are known only after awaits, so they are extracted from a second parse.

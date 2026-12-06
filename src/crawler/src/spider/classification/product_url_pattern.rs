@@ -81,7 +81,10 @@ pub fn path_and_query(url: &url::Url) -> String {
 /// share the product URL shape (gift cards, vouchers, services). Under
 /// [`UrlPatternMatching::FullUrlSearch`] both match anywhere in the URL; under
 /// [`UrlPatternMatching::PathAndQueryFullMatch`] `include` matches the whole path and query and
-/// `exclude` anywhere in it. The contract is in `docs/crawler/extraction-and-review.md`.
+/// `exclude` anywhere in it. A pattern that [requires product
+/// markup](Self::requires_product_markup) takes a page's URL the same way, and the scraper then
+/// keeps only the pages whose own structured data describes one product. The contract is in
+/// `docs/crawler/extraction-and-review.md`.
 #[derive(Debug, Clone)]
 pub struct ProductUrlPattern {
     include: Regex,
@@ -89,6 +92,7 @@ pub struct ProductUrlPattern {
     /// `include` anchored to the whole text it is matched against, under a full-match scope.
     anchored: Option<Regex>,
     exclude: Option<Regex>,
+    requires_product_markup: bool,
 }
 
 #[derive(Debug, Error)]
@@ -116,6 +120,7 @@ impl ProductUrlPattern {
             matching: UrlPatternMatching::FullUrlSearch,
             anchored: None,
             exclude: None,
+            requires_product_markup: false,
         }
     }
 
@@ -145,20 +150,40 @@ impl ProductUrlPattern {
         }
     }
 
-    /// The pattern a ListingSource row stores: `None` without a pattern. An exclusion or a
-    /// matching without a pattern is no row the schema allows and takes nothing; a pattern
-    /// without its matching is refused.
+    /// The pattern a ListingSource row stores: `None` without a pattern. An exclusion, a
+    /// matching or a markup requirement without a pattern is no row the schema allows and takes
+    /// nothing; a pattern without its matching is refused.
     pub fn from_stored(
         include: Option<&str>,
         exclude: Option<&str>,
         matching: Option<UrlPatternMatching>,
+        requires_product_markup: bool,
     ) -> Result<Option<Self>, ProductUrlPatternError> {
         include
             .map(|include| {
                 let matching = matching.ok_or(ProductUrlPatternError::MissingMatching)?;
-                Self::parse_matching(include, matching)?.with_exclude(exclude)
+                Ok(Self::parse_matching(include, matching)?
+                    .with_exclude(exclude)?
+                    .requiring_product_markup(requires_product_markup))
             })
             .transpose()
+    }
+
+    /// This pattern, requiring product markup of the pages it takes or not.
+    pub fn requiring_product_markup(self, requires_product_markup: bool) -> Self {
+        Self {
+            requires_product_markup,
+            ..self
+        }
+    }
+
+    /// Whether only the pages the pattern takes whose own structured data describes one product,
+    /// as [`describes_one_product`](crate::review::product_markup::describes_one_product) reads
+    /// it, are product pages: for a shop whose product, category and information pages share one
+    /// URL shape. It changes no URL's classification, only which fetched pages the scraper keeps
+    /// (`docs/crawler/extraction-and-review.md#product-markup-requirement`).
+    pub fn requires_product_markup(&self) -> bool {
+        self.requires_product_markup
     }
 
     /// This pattern with the exclusion `exclude`, or without one for `None`.
@@ -192,8 +217,9 @@ impl ProductUrlPattern {
         self.matching
     }
 
-    /// Whether `other` is the same pattern: the same regex sources for the pattern and the
-    /// exclusion, matched the same way.
+    /// Whether `other` takes the same URLs: the same regex sources for the pattern and the
+    /// exclusion, matched the same way, whatever either requires of the pages' markup, which
+    /// classifies no URL.
     pub fn same_regexes(&self, other: &Self) -> bool {
         self.include_source() == other.include_source()
             && self.exclude_source() == other.exclude_source()
@@ -224,10 +250,11 @@ impl ProductUrlPattern {
     }
 }
 
-/// Two patterns are equal when they are [the same regexes](ProductUrlPattern::same_regexes).
+/// Two patterns are equal when they are [the same regexes](ProductUrlPattern::same_regexes) with
+/// the same markup requirement.
 impl PartialEq for ProductUrlPattern {
     fn eq(&self, other: &Self) -> bool {
-        self.same_regexes(other)
+        self.same_regexes(other) && self.requires_product_markup == other.requires_product_markup
     }
 }
 
@@ -371,11 +398,12 @@ mod tests {
         }
         assert!(UrlPatternMatching::from_persisted("full_url_search").is_err());
         assert!(matches!(
-            ProductUrlPattern::from_stored(Some("/p/"), None, None),
+            ProductUrlPattern::from_stored(Some("/p/"), None, None, false),
             Err(ProductUrlPatternError::MissingMatching)
         ));
         assert!(
-            ProductUrlPattern::from_stored(None, None, None).is_ok_and(|pattern| pattern.is_none())
+            ProductUrlPattern::from_stored(None, None, None, false)
+                .is_ok_and(|pattern| pattern.is_none())
         );
     }
 }
