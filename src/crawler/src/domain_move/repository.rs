@@ -5,6 +5,7 @@ use super::{
     moved_url_pattern_candidate,
 };
 use crate::crawl_root::CrawlRoot;
+use crate::review::model::SITEMAP_SECTIONS_KEY;
 use crate::review::model::url_pattern_candidate::UrlPatternReviewCandidate;
 use crate::spider::classification::product_url_pattern::UrlPatternMatching;
 use crate::spider::utils::url::CrawledUrl;
@@ -531,6 +532,17 @@ async fn carry_over_url_pattern_reviews(
         .execute(&mut **transaction)
         .await?;
     }
+    // The sitemap sections name the former host's sitemaps; the next crawl of the new host records
+    // its own (`docs/crawler/extraction-and-review.md#url-pattern-sample-evidence`).
+    sqlx::query(
+        "UPDATE crawler_reviews SET validation_summary = validation_summary - $2
+         WHERE listing_source_id = $1 AND artifact_type = 'URL_PATTERN'
+           AND status = 'PENDING_REVIEW' AND jsonb_typeof(validation_summary) = 'object'",
+    )
+    .bind(listing_source_id)
+    .bind(SITEMAP_SECTIONS_KEY)
+    .execute(&mut **transaction)
+    .await?;
     sqlx::query(
         "UPDATE crawler_reviews
          SET status = 'SUPERSEDED', reviewer_notes = $2, reviewed = NOW(), updated = NOW()

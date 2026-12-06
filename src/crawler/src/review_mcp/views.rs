@@ -33,6 +33,9 @@ const MAX_SAMPLE_URLS: usize = 200;
 /// The most bytes the URLs of one sample page take as JSON, so a page of long URLs ends early,
 /// with its `sample_urls_next_offset`, instead of being cut by the answer bound.
 const MAX_SAMPLE_PAGE_BYTES: usize = 30 * 1024;
+/// The most bytes the sitemap sections of one `get_review` answer take as JSON, so a shop with many
+/// sitemap files never pushes the answer past its bound, which would cut the sample's seed.
+const MAX_SITEMAP_SECTION_BYTES: usize = 8 * 1024;
 /// The most events, the latest ones, `get_review` answers. The latest needs-repair request comes
 /// whole as `repair_request`, so the trail is for orientation, not for the repair.
 const MAX_EVENTS: usize = 10;
@@ -196,6 +199,30 @@ pub struct SitemapSectionView {
 }
 
 impl SitemapSectionView {
+    /// The sections the review records, in the order the crawl read their files (a product file of
+    /// an index first), up to [`MAX_SITEMAP_SECTION_BYTES`]; the cut is named in `truncations`.
+    fn of_review(review: &CrawlerReview, truncations: &mut Vec<String>) -> Vec<Self> {
+        let sections = sitemap_sections_of(&review.validation_summary);
+        let total = sections.len();
+        let mut bytes = 0;
+        let mut kept = Vec::new();
+        for section in sections {
+            let view = Self::of(section, review.listing_source_crawl_host.as_deref());
+            bytes += serde_json::to_vec(&view).map_or(usize::MAX, |json| json.len());
+            if bytes > MAX_SITEMAP_SECTION_BYTES {
+                break;
+            }
+            kept.push(view);
+        }
+        if kept.len() < total {
+            truncations.push(format!(
+                "sitemap_sections: the first {} of {total}",
+                kept.len()
+            ));
+        }
+        kept
+    }
+
     fn of(section: SitemapSection, crawl_host: Option<&str>) -> Self {
         Self {
             url: relative_url(&section.url, crawl_host),
@@ -741,12 +768,7 @@ impl ReviewBody {
             matrix,
             events: events.into_iter().map(EventView::of).collect(),
             events_total,
-            sitemap_sections: sitemap_sections_of(&review.validation_summary)
-                .into_iter()
-                .map(|section| {
-                    SitemapSectionView::of(section, review.listing_source_crawl_host.as_deref())
-                })
-                .collect(),
+            sitemap_sections: SitemapSectionView::of_review(review, truncations),
         }
     }
 }
@@ -1334,6 +1356,55 @@ mod tests {
             }])
         );
         assert!(without.get("sitemap_sections").is_none(), "{without}");
+    }
+
+    /// Sections of a shop with many sitemap files stay within their own bound, so the answer bound
+    /// never has to cut the sample's seed for them.
+    #[test]
+    fn should_keep_the_first_sitemap_sections_within_their_byte_bound_and_name_the_cut() {
+        let candidate = json!({ "decision": { "type": "UNDECIDED" }, "current_pattern": null });
+        let mut detail = url_pattern_detail(&candidate, MAX_SAMPLE_URLS, MAX_EVENTS);
+        let long = "x".repeat(150);
+        detail.review.validation_summary = json!({
+            "sitemap_sections": (0..60).map(|file| json!({
+                "url": format!("https://antiques.example/product-sitemap{file}.xml"),
+                "pages": 1000,
+                "examples": (0..10)
+                    .map(|page| format!("https://antiques.example/shop/{long}-{file}-{page}/"))
+                    .collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+        });
+
+        let view = json!(ReviewView::of(
+            detail,
+            wire::Candidate::UrlPattern(decoded(candidate)),
+            0,
+        ));
+
+        let sections = view["sitemap_sections"].as_array().unwrap();
+        assert!(!sections.is_empty());
+        assert!(serde_json::to_vec(sections).unwrap().len() <= MAX_SITEMAP_SECTION_BYTES);
+        assert_eq!(sections[0]["url"], "/product-sitemap0.xml");
+        assert!(
+            view["truncations"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(format!(
+                    "sitemap_sections: the first {} of 60",
+                    sections.len()
+                ))),
+            "{}",
+            view["truncations"]
+        );
+        let bounded = crate::review_mcp::bounds::bound_answer(
+            view.clone(),
+            crate::review_mcp::bounds::MAX_TOOL_OUTPUT_BYTES,
+        )
+        .unwrap();
+        assert_eq!(
+            bounded["sample_urls"], view["sample_urls"],
+            "the seed is not cut"
+        );
     }
 
     #[test]
