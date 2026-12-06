@@ -1,3 +1,4 @@
+mod admin;
 mod create;
 mod delete;
 mod get;
@@ -12,6 +13,8 @@ mod util;
 use crate::state::SearchFiltersState;
 use axum::Router;
 use axum::routing::{get, patch, post};
+
+pub use admin::router as admin_router;
 
 pub fn router(state: SearchFiltersState) -> Router {
     Router::new()

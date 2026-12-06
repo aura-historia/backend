@@ -1575,8 +1575,7 @@ Carraramarmor</p></div>"#,
         "VERKAUFT",
         Some(ListingAvailability::SoldOut)
     )]
-    // antiquitaeten-koenig-soest.de: the page title ends with the marker, which the normalization
-    // does not know yet (backend#3223).
+    // antiquitaeten-koenig-soest.de: the page title ends with the marker.
     #[case(
         r#"<h1 class="zak-page-title">
 				Art-Déco Anrichte, Makassar, Schwarzlack, Frankreich um 1930 &#8211; Nicht mehr verfügbar &#8211;
@@ -1585,7 +1584,7 @@ Carraramarmor</p></div>"#,
         SanitizeKey::StateKeepSuffix,
         "Nicht mehr verfügbar",
         "Nicht mehr verfügbar",
-        None
+        Some(ListingAvailability::Unavailable)
     )]
     fn should_extract_only_the_sold_marker_as_state_when_the_schema_keeps_it(
         #[case] body: &str,

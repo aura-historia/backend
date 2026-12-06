@@ -45,6 +45,18 @@ that other shops would mean differently stays unresolved.
   label in the corpus (`analyze.py labels`). Generic phrases (`contact us`, `E-Mail us`) stay
   unresolved even with evidence, because other shops use them on sold items too. A dealer whose
   listings are all `<null>` has no evidence. The query cannot tell its sold items apart.
+  Evidence must cover every dealer whose label is the same *after normalization*: `Anfrage` had
+  sold evidence on four dealers on 2026-12-06, but `→ Anfrage` normalizes to it on a dealer without
+  any, so it stays unresolved.
+- **Sold sentences.** A sold label followed by more prose stays prose; only a dealer's whole
+  sentence, as the corpus shows it, becomes an exact label (`Leider verkauft! Kontaktieren Sie
+  uns, um dieses Buch / diesen Artikel zu finden`). A general "first sentence decides" rule was
+  tried on 2026-12-06 and dropped: the next sentence qualifies even a sale in ways no word list
+  anticipates (`Verkauft. Kann nachbestellt werden`, `Sold. Reserved`), and a depleted stock
+  (`Sold out. Pre-order now`) is no sale at all.
+- **`Sold for …`** is a past sale only with the dealer's hidden-price phrase (`Sold in 2019 for
+  Please login to see price`); otherwise it is often a live offer's terms (`Sold for parts or
+  repair`, `Sold for display purposes only`).
 - **Price-on-request labels** in the availability field (`POA`, `Prijs op aanvraag`) follow the
   enquiry rule. On 2026-11-11 five dealers that use them also had `SOLD_OUT` listings.
 - The crawler reuses `quick_check_availability` for plausibility checks
@@ -64,7 +76,12 @@ that other shops would mean differently stays unresolved.
   (`Bank 850.-€, Stuhl 350.- €`). Hand-check what the existing rules then make of each rewritten
   string. A `from`/`ab` or `ca.` prefix still resolves to the stated amount, as it already does
   without the rewrite.
-- Dual-currency displays resolve only through a source fallback currency. They are configuration,
+- An amount after `/ ≈` in another currency is a conversion guide, never the price
+  (`$1,250 / ≈ €1,080` is USD). Only a price part with one amount and one currency of its own is
+  read. Without a marker its currency is unknown even with a fallback currency: the number may be
+  no price at all (`Lot 12 / ≈ € 680`), and the conversion's currency is often the source's own.
+  Any other layout fails closed, so a fallback never picks an amount out of the conversion.
+- Other dual-currency displays resolve only through a source fallback currency. They are configuration,
   not code.
 - Check whether web-crawl `fallbackCurrency` reaches the normalization context before you
   recommend setting one:
@@ -85,7 +102,8 @@ that other shops would mean differently stays unresolved.
   an `eprintln!` of the vetoing clause) in `check_shipping`, replay locally to a local file, then
   restore the file with `git checkout` and confirm `git diff` shows no instrumentation. On
   2026-11-10, with every veto disabled, 19,430 of 19,431 shipping-issue cases still produced no
-  assertion.
+  assertion; on 2026-12-06, 277 of a 100,039-case sample did. The vetoing clauses are shop-wide
+  boilerplate: payment notes, regional postage tables, closing notices.
 - A veto must keep blocking every statement it qualifies. Never trade safety for fewer diagnostics.
 - A phrase that is already in the lexicon but fails because of decoration or a neighbouring
   clause is worth a closer look. Accept the change only if the replay actually resolves cases;

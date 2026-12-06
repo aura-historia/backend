@@ -237,7 +237,9 @@ pub fn normalize_price(
 
     let trimmed = &*drop_zero_cents_dash(trimmed);
     let request_evidence = price_on_request_evidence(trimmed);
-    match parse_display_price(trimmed, fallback_currency) {
+    let parsed = drop_approximate_conversion(trimmed)
+        .and_then(|price| parse_display_price(price, fallback_currency));
+    match parsed {
         Ok(_) if request_evidence == PriceOnRequestEvidence::Explicit => Ok(None),
         Ok(parsed) => Ok(Some(parsed.amount.bound(range_bound))),
         Err(_) if request_evidence == PriceOnRequestEvidence::Explicit => Ok(None),
@@ -264,7 +266,9 @@ pub fn normalize_product_listing_price(
     let trimmed = &*drop_zero_cents_dash(trimmed);
     let request_evidence = price_on_request_evidence(trimmed);
     let has_explicit_monetary_evidence = !price_currency_pairs(trimmed).is_empty();
-    match parse_display_price(trimmed, fallback_currency) {
+    let parsed = drop_approximate_conversion(trimmed)
+        .and_then(|price| parse_display_price(price, fallback_currency));
+    match parsed {
         Ok(parsed)
             if request_evidence == PriceOnRequestEvidence::Explicit
                 && parsed.currency_evidence == PriceCurrencyEvidence::Fallback =>
@@ -296,6 +300,41 @@ fn drop_zero_cents_dash(raw: &str) -> Cow<'_, str> {
     } else {
         Cow::Borrowed(raw)
     }
+}
+
+/// A display that follows its price with an approximate conversion into another currency
+/// (`$1,250 / ≈ €1,080`) states the price before the slash; the converted amount is only a
+/// guide, never the price. Only a price part with one amount and one currency of its own is
+/// read. When it names no currency (`1,250 / ≈ €1,080`, `Lot 12 / ≈ € 680`), neither the
+/// conversion nor a fallback currency can tell what it is, so the currency is unknown; any other
+/// layout (several amounts or currencies, several conversions) fails closed.
+fn drop_approximate_conversion(raw: &str) -> Result<&str, PriceError> {
+    let Some((price, conversion)) = raw.split_once('/') else {
+        return Ok(raw);
+    };
+    let Some(conversion) = conversion.trim_start().strip_prefix('≈') else {
+        return Ok(raw);
+    };
+    let price = price.trim_end();
+    let currencies = |text: &str| {
+        currency_markers(text)
+            .into_iter()
+            .map(|marker| marker.currency)
+            .collect::<HashSet<_>>()
+    };
+    let (price_currencies, conversion_currencies) = (currencies(price), currencies(conversion));
+    if price_currencies.is_empty() {
+        return Err(PriceError::UnknownCurrency);
+    }
+    if price_currencies.len() != 1
+        || conversion_currencies.len() > 1
+        || price_currencies == conversion_currencies
+        || conversion.contains(['/', '≈'])
+        || extract_price_number_candidates(price).len() != 1
+    {
+        return Err(PriceError::ParseFailure);
+    }
+    Ok(price)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -715,8 +754,9 @@ mod tests {
     use super::currency_marker::{CURRENCY_SYMBOLS, currency_marker_spans};
     use super::{
         PriceError, PriceOnRequestEvidence, RangeBound, detect_currency,
-        extract_price_number_candidate, normalize_machine_decimal_price, normalize_price,
-        normalize_product_listing_price, parse_price, price_on_request_evidence,
+        drop_approximate_conversion, extract_price_number_candidate,
+        normalize_machine_decimal_price, normalize_price, normalize_product_listing_price,
+        parse_price, price_on_request_evidence,
     };
 
     // -----------------------------------------------------------------------
@@ -975,6 +1015,13 @@ mod tests {
     #[case("€ 1.250 k.A.", 125_000, Currency::Eur)]
     #[case("€ 1.250 mille fleurs", 125_000, Currency::Eur)]
     #[case("Price...1,250 €", 125_000, Currency::Eur)]
+    // A price followed by an approximate conversion into another currency.
+    #[case("$1,250 / ≈\u{a0}€1,080", 125_000, Currency::Usd)]
+    #[case("£950 / ≈ $1,200", 95_000, Currency::Gbp)]
+    // The Swiss franc abbreviation.
+    #[case("SFr. 1250.00", 125_000, Currency::Chf)]
+    #[case("sFr. 1'250.00", 125_000, Currency::Chf)]
+    #[case("1250.00\u{a0}SFR", 125_000, Currency::Chf)]
     fn should_read_the_currency_the_text_states(
         #[case] raw: &str,
         #[case] expected_minor: u64,
@@ -1087,6 +1134,70 @@ mod tests {
         assert_eq!(
             Err(PriceError::ParseFailure),
             parse_price(raw, Some(fallback))
+        );
+    }
+
+    #[rstest]
+    // The conversion needs its own, different currency, and only one may follow the slash.
+    #[case("$1,250 / 1,080 €")]
+    #[case("$1,250 ≈ €1,080")]
+    #[case("€ 1.000 – 1.500")]
+    #[case("$1,250 ≈ €1,080")]
+    #[case("$1,250 / €1,080")]
+    fn should_not_drop_anything_but_one_approximate_conversion(#[case] raw: &str) {
+        assert_eq!(Ok(raw), drop_approximate_conversion(raw), "{raw}");
+    }
+
+    /// The conversion is never the price, and a price part without a currency of its own is no
+    /// bare amount either: whatever the fallback currency, its currency is unknown.
+    #[rstest]
+    #[case("1,250 / ≈ €1,080", None)]
+    #[case("1,250 / ≈ €1,080", Some(Currency::Eur))]
+    #[case("Lot 12 / ≈ € 680", Some(Currency::Eur))]
+    #[case("¥120,000 / ≈ $800", Some(Currency::Usd))]
+    #[case("Fr. 1250.- / ≈ €1,300", Some(Currency::Chf))]
+    #[case("1,250 / ≈ €1,080 ($1,170)", Some(Currency::Usd))]
+    fn should_leave_the_currency_unknown_when_only_the_conversion_names_one(
+        #[case] raw: &str,
+        #[case] fallback: Option<Currency>,
+    ) {
+        assert_eq!(
+            Err(PriceError::UnknownCurrency),
+            normalize_price(Some(raw), fallback, RangeBound::Lower),
+            "{raw}"
+        );
+        assert_eq!(
+            Err(PriceError::UnknownCurrency),
+            normalize_product_listing_price(Some(raw), fallback),
+            "{raw}"
+        );
+    }
+
+    /// A display that is not one price followed by one conversion fails closed, so a fallback
+    /// currency never picks an amount out of the conversion.
+    #[rstest]
+    #[case("$1,250 / ≈ €1,080 ($1,170)")]
+    #[case("$1,250 / ≈ €1,080 / ≈ £900")]
+    #[case("$1,250 / ≈ $1,080")]
+    #[case("$1,250 € / ≈ £900")]
+    #[case("Was $1,500 now $1,250 / ≈ €1,080")]
+    fn should_fail_closed_when_a_conversion_display_is_not_one_price_and_one_conversion(
+        #[case] raw: &str,
+    ) {
+        for fallback in [None, Some(Currency::Eur), Some(Currency::Usd)] {
+            assert_eq!(
+                Err(PriceError::ParseFailure),
+                normalize_price(Some(raw), fallback, RangeBound::Lower),
+                "{raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_keep_price_on_request_before_a_conversion_unasserted() {
+        assert_eq!(
+            Ok(None),
+            normalize_price(Some("Price on request / ≈ €1,000"), None, RangeBound::Lower)
         );
     }
 

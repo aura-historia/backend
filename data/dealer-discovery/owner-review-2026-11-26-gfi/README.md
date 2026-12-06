@@ -365,3 +365,364 @@ Italy is nearly saturated; the UK and France are not. A further round with fetch
 - **Ingestion observation:** since the previous verification, ingestion (`WEB_CRAWL`) was configured at 2026-11-29 09:00 UTC on 707 French listing sources; this campaign never enables ingestion (all its sources are created with an empty list), so someone else did it. The campaign's removal guard (live ingestion must match the ledger) will refuse to remove those sources until that is cleared.
 - Deferred pools: UK 827, France 397, Italy 139, mostly unreachable hosts (bot walls are not bypassed; re-checks from 2027-01-11).
 - Nothing is committed by this campaign.
+
+## Seventh wave: round 19, handoffs and the post-round audit (2026-12-05)
+After the weekly quota reset the owner ruled: "third reich is entirely allowed. dont touch ingestion - ignore. you decide all borderline cases. Continue UK, france and italy, dont stop unless i stop you. when quota is reached auto-continue on reset." This closes two of the open items of the sixth wave: original Third Reich / WWII German militaria stays onboarded and is no longer a content-policy question, and the ingestion changes made by someone else are left alone (this campaign still creates every source with an empty ingestion list; the removal guard skips sources that have ingestion configured). All borderline calls are made by the orchestrator and recorded with their measured numbers in the ledger basis.
+
+### What was done
+- **Round 19** (fetched frames only, the WebSearch budget stays exhausted): 24 chunks of about 590 leads, qualified by 24 agents; the weekly limit had killed the first 20 agents of the round on 2026-11-29 before they wrote anything, so they were relaunched with the same chunks. **64 dealers added** (UK 36, France 20, Italy 8). Fresh leads from the new frames yielded about 16% (61 of about 370); the old frontier leads re-queued into chunks GB-141..148 and FR-80 yielded about 1% (3 of about 220) because they were nearly all cross-links to businesses outside the UK (mostly US, then Ireland, France, Belgium); those leads were routed to their own countries' frontier files instead.
+- **Second storefronts onboarded under their existing Parties:** retrospectiveinteriors.com (Marylebone Antiques), vintagegoldwatches.com (Vintage Gold Watches London Ltd; 7% watch accessories kept, flagged in the basis), thevintageteacup.co.uk (Coscombe Fine Porcelain, identity 0.96) and monetedacollezione.com (Numismatica Luciani S.R.L., same P.IVA, valid in VIES). pendleantiques.co.uk, garretandhurst.com and three Italian merchants' native sites (antichitabarberia.com, antichitagulino.it, antichitaperla.com) turned out to be live already through their hosted ledgers.
+- **Audit of all 64 additions** (read-only re-measurement against the live sites): **1 removed**, 3-fil.com (Italian stamp dealer, about 30% of its rows pre-1970; Italia Repubblica alone is 13.6% pre-1970 over 2,225 rows). The other 63 stay. Borderline keeps with their measured numbers: classic-modern.co.uk (50% pre-1970), robertaebasta.co.uk (about 51%, living-artist works about 10%), coscombefineporcelain.com (about 50-65%, current-range Herend about 12.5% not counted as new), patrimoinejoaillerie.com (43%), hubertduchemin.com (12.5% living artist), latapisserie20e.com (61%), galerie-mermoz.com (newest item 16.6 months), jacquelinesimcox.com (newest catalogue item October 2023, a 2026 catalogue and exhibition page), lovethatjewellery.co.uk (3 items in stock), feeandme.com (undated listings), pascassio-manfredi.com (4 items).
+- Verified live after the wave: full read-back of every managed dealer for the three countries (rc 0; UK 1,306 / France 834 / Italy 491 listing sources equal the ledgers), the inventory assertions (nothing pending), indexes and known-domain snapshot regenerated.
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-12-05)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the sixth wave | 1,267 | 814 | 483 |
+| **Now** | **1,306** | **834** | **491** |
+| Change since the start | +1,020 (4.6 times) | +374 (+81%) | +159 (+48%) |
+| Added by the whole campaign / removed as out of policy | 1,056 / 36 | 465 / 91 | 187 / 28 |
+| Excluded in the ledger / still deferred | 2,189 / 854 | 1,951 / 404 | 711 / 147 |
+
+The 67 dealers of this wave that are live now (63 qualifier adds and the 4 second storefronts) are listed in `gfi-added-7.tsv` (UK 39, France 20, Italy 8).
+
+### Distance to the ceiling
+Capture-recapture on round 19's frames (share of the qualifying dealers found that were already in the ledger at harvest time): **UK 72% (84 of 116, 95% interval 64-80%), France 76% (54 of 71, 65-84%), Italy 71% (10 of 14, 45-88%)**, up from 45%, 49% and 69% on round 18's frames. Round 19's frames were mostly directory-type pages that earlier rounds had already covered, so the higher coverage reflects exhausted frames, not a proven end; the intervals are wide and the independence assumption is false. The ceiling ranges of the sixth wave stay the working estimate (UK about 1,700-2,600, France about 1,200-1,700, Italy about 520-700). Round 20 therefore moves to data-driven frames (OpenStreetMap shop types other than antiques with website tags, certificate-transparency host names with trade keywords, collector-society trade lists, Wayback copies of fair exhibitor lists, regional trees); the crt.sh web interface proved unusable (persistent 502 errors and no mid-pattern wildcards), so that frame was dropped.
+
+### Open items
+- Deferred pools: UK 854, France 404, Italy 147, mostly unreachable hosts (bot walls are not bypassed; re-checks from 2027-01-11).
+- Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); the removal guard refuses to remove those sources, so any audit removal among them must be handled by the owner of the ingestion configuration.
+- Nothing is committed by this campaign.
+
+## Eighth wave: rounds 20 and 21, handoff and the post-round audit (2026-12-05)
+The standing owner orders of 2026-12-05 apply unchanged (run until stopped, Third Reich militaria allowed, ingestion untouched, borderline calls by the orchestrator).
+
+### What was done
+- **Round 20** used data-driven frames instead of directory pages: OpenStreetMap shop types other than antiques that carry a website tag, certificate-transparency host names with trade keywords (the crt.sh web interface only answers trailing-wildcard prefix patterns such as `antichita%`), Wayback copies of fair exhibitor lists and regional directory trees. **Round 21** worked the leftovers (the remaining France harvest, the UK certificate-transparency harvest and leads that other shards had routed to the three countries). Together 708 leads were qualified in 27 chunks (UK 155, France 349, Italy 204). **45 dealers added** (UK 7, France 17, Italy 21), about 6% of the leads: Italy 10%, France 5%, UK 5%. The rest of the decided domains: 559 excluded (most often no inspectable stock 173, outside the antiques scope 89, parked domain 62, contemporary art 46, alias of an existing source 37, not a dealer website 35, new-goods mix 34) and 89 deferred (unreachable hosts, Cloudflare challenges, one compromised pair).
+- **Certificate-transparency name leads are poor**: the domains are mostly parked, event, clearance or SEO pages. Three France chunks of that kind (84 leads) were deliberately not run after the two chunks of that kind that were run produced 1 dealer from 54 leads; they stay undecided and are not in any ledger.
+- **Re-qualification:** colnaghi.com (Colnaghi, London) was re-read and stays excluded as `HUMAN_REMAINS_FOR_SALE` (1 of 225 items, a Dayak half-trophy skull; everything else qualifies), the same call as the earlier single-item cases; colnaghi.co.uk is an alias.
+- **Second storefront:** antichitamarcelli.com (A.M. Marcelli, Gubbio) is the operator's own mirror of its live AnticoAntico catalogue (155 of 156 works are the same items), so it is excluded as an alias; the live source stays as it is.
+- **Compromised sites:** aeqvitascoins.it and numismaticadibenedetto.it carry an injected card-skimmer payload and are deferred, not onboarded.
+- **Audit of all 45 additions** (read-only re-measurement): **2 removed** later the same day, after the next round showed equal cases being decided the other way: thirdreich-militaria.com (new goods 7.6%, 12 of 158 reproductions; the line is about 5%, merchantandfound.com went at 8.1%) and artfrancais.com (one living artist is 16% of 50 current works, above the 10% line and the same share as anthonywooddgallery.com, which was excluded in the same round; 80% of its stock is pre-1970). The other 43 stay. Borderline keeps with their measured numbers: antiquariatovalligiano.it (47% pre-1970 on explicit wording, 59% with period-described pieces), vittorialibri.it (50.1% of 3,128 dated listings), antiquiteequestre.fr (new goods 5.0%), antiquariatocajola.com (about 59% pre-1970, new 5.2%), antiquitesfrederic.fr (58% pre-1970, new 5.3%), brocanteduchandonnet.fr (28% by stated date, 59% with "ancien" wording), brocantespirit.fr (38% explicit, 57% undated), brocantemajolie.com (46% explicit, 2% post-1970), brocante-antik.com (48% explicit, 61-75% with "ancien" wording), numismaticaestense.it (newest product 2025-06-25, so it crosses the 18-month line around 2026-12-25: re-check after that date). antichitaripetta.it could only be partly re-measured because its site answered with a bot challenge, which was not bypassed.
+- **Lines applied:** new goods about 5% (a measured 6-8% is removed or excluded: thirdreich-militaria.com 7.6%, militariahub.com 12% own books, militariafrance.fr; peterbunting.com, a re-add under a new domain of a dealer the owner had removed at 6.1% own prints, was removed again); living artists 10% (16% is out).
+- Verified live after the waves (before the two removals above): full read-back of every managed dealer for the three countries (rc 0; UK 1,313 / France 851 / Italy 512 listing sources equal the ledgers), the inventory assertions (6,464 sources scanned, nothing pending), indexes and known-domain snapshot regenerated.
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-12-05)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the seventh wave | 1,306 | 834 | 491 |
+| **Now** | **1,313** | **851** | **512** |
+| Change since the start | +1,027 (4.6 times) | +391 (+85%) | +180 (+54%) |
+| Added by the whole campaign / removed as out of policy | 1,063 / 36 | 482 / 91 | 208 / 28 |
+| Excluded in the ledger / still deferred | 2,301 / 885 | 2,237 / 431 | 874 / 175 |
+
+The 43 dealers of this wave that are still live are listed in `gfi-added-8.tsv` (UK 6, France 17, Italy 20); the table above is the verified state before the two removals (UK 1,312, Italy 511 after them).
+
+### Distance to the ceiling
+Capture-recapture on the round-20 frames (share of the qualifying dealers found that were already in the ledger at harvest time): **UK 89% (75 of 84, 95% interval 81-94%), France 86% (115 of 134, 79-91%), Italy 81% (59 of 73, 70-88%)**, against 72%, 76% and 71% on round 19. These frames are more independent of the earlier directory frames, so the figures weigh more than round 19's; they point to the lower part of the earlier ceiling ranges (implied totals about UK 1,470, France 990, Italy 630), but the intervals are wide, the independence assumption is false, and dealers that no web frame reaches are outside every estimate. The 84 unrun France leads are not counted, so France coverage is slightly overstated. The yield per chunk is now low (UK 5%, France 5%), so further rounds need new frame types; the UK harvest `hn-gb-16` was still writing when this section was written.
+
+### Open items
+- Deferred pools: UK 885, France 431, Italy 175, mostly unreachable hosts (bot walls are not bypassed; re-checks from 2027-01-11).
+- Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); the removal guard refuses to remove those sources, so any future audit removal among them must be handled by the owner of the ingestion configuration (none was needed this wave).
+- Re-check numismaticaestense.it after 2026-12-25 (stock activity) and colnaghi.com if the skull item disappears.
+- Nothing is committed by this campaign.
+
+## Ninth wave: round 22 and the consistency pass (2026-12-05)
+
+### What was done
+- **Round 22** (new frame types: OpenStreetMap by name, Wayback copies of fair and association member lists, certificate-transparency leftovers): 289 new leads, 17 dropped as dead hosts, the other 271 qualified in 10 chunks (UK 8, France 1, Italy 1). 270 domains decided: **16 added** (UK 6, France 4, Italy 6), 208 excluded, 46 deferred. Yield by frame: Wayback fair/association lists 10 of 56 leads (18%: Italian stamp and antiques-fair lists 5 of 24, UK LAPADA A-Z of 2013 3 of 23, French societies and fairs 2 of 9), certificate-transparency names 1 of 59, OpenStreetMap by name 2 of 152 (UK 0 of 121), so the OpenStreetMap pass was stopped; Italian OSM with websites is exhausted.
+- **Audit of the 16:** 2 removed (peterbunting.com: the same dealer as countryoak.co.uk, which the owner had removed on 2026-11-28 at 6.1% own prints, re-added under another domain at 6.0%, so it was removed again; numiscollection.com: 21% new goods in the sampled in-stock pages, about 52% pre-1970). The other 14 stay. Borderline keeps: books.simsreed.com (68.6% of 757 dated items pre-1970; the operator's gallery of contemporary prints is not onboarded and the splash domain simsreed.com stays excluded; living-artist works about 12%), iocollezionista.com (49% of dated in-stock items pre-1970), adrian-cohen.co.uk (12 current items, newest product 18.8 months old, site active in 2026: re-check from January), filosathelia.com (newest edit 15 months old).
+- **Consistency pass:** equal cases were decided differently across rounds, so the audit brief now states the lines (new goods about 5%, living artists 10% with a keep up to about 12.5%, pre-1970 counted with period-described pieces down to about 47% when the rest is undated). That removed thirdreich-militaria.com and artfrancais.com from the eighth wave's adds (see above).
+- **Reconciliation:** filagenzia.it (onboarded) and filateliadesimoni.com (excluded earlier as a 37% pre-1970 stamp shop) are the same business and stock; counting along the shop's chronological listing to the 1970 boundary gives about 62% pre-1970 (Area Italiana 62.6%, Oltremare 73.8%) and about 4.6% new goods, so the earlier sample was wrong. The live source is filagenzia.it; the ledger row of filateliadesimoni.com stays EXCLUDED (it is an alias).
+- Real dealers kept out by the rules: philatelic.co.uk (Mark Bloxham Stamps, about 42,000 stamps, about 85% pre-1970) is deferred because the site publishes no email, phone, form or imprint; antiquesoflondon.co.uk is deferred because its operator is dissolved; Yoxall Antiques, Jan Afford Ltd and antiquesandinteriorinnovations.com have not changed their catalogues for over 18 months.
+- Verified live after the round: full read-back of every managed dealer for the three countries (rc 0; UK 1,317 / France 854 / Italy 517 listing sources equal the ledgers), the inventory assertions (6,596 sources scanned, nothing pending), indexes and known-domain snapshot regenerated.
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-12-05)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the seventh wave | 1,306 | 834 | 491 |
+| **Now** | **1,317** | **854** | **517** |
+| Change since the start | +1,031 (4.6 times) | +394 (+86%) | +185 (+56%) |
+| Added by the whole campaign / removed as out of policy | 1,069 / 38 | 486 / 92 | 214 / 29 |
+| Excluded in the ledger / still deferred | 2,464 / 925 | 2,263 / 435 | 897 / 177 |
+
+The 14 dealers of round 22 that are live now are listed in `gfi-added-9.tsv` (UK 5, France 3, Italy 6); `gfi-added-8.tsv` lists the 43 of the eighth wave that are still live.
+
+### Open items
+- Deferred pools: UK 925, France 435, Italy 177, mostly unreachable hosts (bot walls are not bypassed; re-checks from 2027-01-11).
+- Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); the removal guard refuses to remove those sources, so a future audit removal among them must be handled by the owner of the ingestion configuration (none was needed in these rounds).
+- Re-check numismaticaestense.it (after 2026-12-25), adrian-cohen.co.uk and filosathelia.com (January), colnaghi.com if its skull item disappears.
+- Nothing is committed by this campaign.
+
+## Tenth wave: round 23 and the post-round audit (2026-12-05/06)
+
+### What was done
+- **Round 23** (Wayback copies of fair, association and member lists only; no OpenStreetMap or certificate-transparency frames): four harvesters wrote 190 new leads, 150 of them usable after the dedupe and foreign-country filter, and 7 qualifiers decided them (UK 3 chunks, France 2, Italy 2). **22 added** (UK 12, France 2, Italy 7, plus 1 UK second storefront by handoff), 104 excluded, 24 deferred, 4 leads routed to other countries (Switzerland, USA, France, UK). 22 of the 150 usable leads (15%) were added and 19 (13%) remain after the audit, in line with the 18% measured for these frames in round 22. Best frames: the PBFA member list (35 new leads), LAPADA profiles 2008-15 (21), the French SNA member index in Wayback 2013/2018 (21 kept), BRAFA exhibitor pages (20), the ANPF member list (16), Cinoa France (16), Mercanteinfiera archive pages (12). Zero yield: TEFAF, Biennale, Salon du Dessin, Parcours des Mondes, Fine Arts Paris, other fairs, IAPN, society pages, Yahoo county directories; BADA stays behind Cloudflare. The Wayback frames of the three countries are now spent apart from about 85 LAPADA profiles, about 150 retired-PBFA pages, the remaining Olympia and TEFAF 2016 pages (Wayback throttles them to about one page a minute).
+- **Audit of the 21 qualifier adds:** 3 removed (all in Italy), 18 stay (UK 12, France 2, Italy 4): luigimosconi.it (6.2% of 649 available items are newly issued coins and stamps, over the 5.5% line), massimocaiafadesign.com (design shop at 49.0% pre-1970 by title; the rest is dated 1970 or later, so the 47% tolerance for undated remainders does not apply) and antichitaceciquinto.it (23 product pages, newest upload 2023-12-14, 23.7 months). The remaining 18 plus the handoff are live (19).
+- **Borderline keeps (measured):** foxedandfound.com (full census of 158 available items: 53.8% pre-1970, 22.2% known modern, 24.1% undated, new goods 1.3%; the contact page shows only a newsletter form and the shop's Instagram account, which counts as a published social channel), collingeandclark.co.uk (60.7% pre-1970 of 260 sampled books, new goods 2.4% for imprints from 2010 on and 7.1% as an upper bound if every pre-owned imprint from 2000 on is counted; items created as recently as 2026-12-03), reelposter.com (63.2% pre-1970, re-releases 0.1%, 14.8% conservation-framed originals not counted as new goods), rarefilmposters.com (74.0% pre-1970, re-releases 3.1%), argyll-etkin.com (5,382 itemised shop products, 94.9% pre-1970; two own auction sales a year, so dealer-led), antikbarbooks.co.uk (79% of available items dated pre-1970; the auction site has no live catalogues), numistoria.com (about 15,700 itemised scripophily titles, 95% pre-1970; the former company ceased on 2025-12-31 and the site names Adam Jorand as successor, activity continues to November 2026).
+- **Handoff:** antikbar.co.uk (4,681 vintage posters, 84% of the dated ones pre-1970, new goods about 0.3%, newest listing 2026-11-30) was excluded earlier under the old rule that rejected any dealer with an auction side activity; it is the second storefront of the Antikbar Books Party (same founder, address, phone and e-mail) and was onboarded under that Party, with its announced Mayfair gallery added as a second location. The ledger row is the last row for the domain; the earlier EXCLUDED row stays in the file as history.
+- **Real dealers kept out by the rules:** manningfineart.co.uk (strong stock, but the named seller has been in liquidation since December 2022: deferred), sommacal.com (57% newly made "in stile" furniture), gammacollection.it and numifil.it (coin shops with about 10% and 19% Euro coins, new goods), Stanley Gibbons (catalogue far above the size limit).
+- Verified live after the round: full read-back of every managed dealer for the three countries (rc 0; UK 1,330 / France 856 / Italy 521 listing sources equal the ledgers), the inventory assertions (6,675 sources scanned; one books-shop assertion cleared after the second location was added, then nothing pending), indexes and known-domain snapshot regenerated.
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-12-06)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the ninth wave | 1,317 | 854 | 517 |
+| **Now** | **1,330** | **856** | **521** |
+| Change since the start | +1,044 (4.6 times) | +396 (+86%) | +189 (+57%) |
+| Added by the whole campaign / removed as out of policy | 1,082 / 38 | 488 / 92 | 221 / 32 |
+| Excluded in the ledger / still deferred | 2,516 / 946 | 2,286 / 436 | 928 / 179 |
+
+The 19 dealers of round 23 that are live now are listed in `gfi-added-10.tsv` (UK 13, France 2, Italy 4).
+
+### Open items
+- Deferred pools: UK 946, France 436, Italy 179, mostly unreachable hosts (bot walls are not bypassed; re-checks from 2027-01-11); barnescuriosities.com (France lead, host does not resolve) is deferred to 2027-01-19.
+- Leads for a later pool: caiafaarte.it (fine-arts storefront of the operator whose design shop was removed; to be judged on its own stock), stampsofgermany.com and stampsofaustria.com (sister sites of the excluded J Barefoot Ltd), scripofrance.com (queued in the US ledger by the other agent; the French operator of numistoria.com).
+- Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); none was touched.
+- Re-check numismaticaestense.it (after 2026-12-25), adrian-cohen.co.uk and filosathelia.com (January), colnaghi.com if its skull item disappears.
+- Nothing is committed by this campaign.
+
+## Eleventh wave: round 24 and the post-round audit (2026-12-06)
+
+### What was done
+- **Round 24** (the leftovers of the Wayback member and exhibitor frames plus the Cinoa UK list): two harvesters wrote 117 new leads, 88 of them usable after the dedupe and foreign-country filter (UK 58, France 29, Italy 1), and 4 qualifiers decided them (UK 2 chunks, France 1, Italy 1). **9 added** (UK 7, France 1, plus 1 UK second storefront by handoff), 65 excluded, 14 deferred, 2 leads routed to out-of-scope countries (Isle of Man, Belgium). 10% of the usable leads became a dealer (round 23: 15%, round 22: 6% overall); best frames by new leads were the retired PBFA pages (19), TEFAF 2016 (24), the old French Yahoo directory (26), LAPADA profiles (15) and Cinoa UK (14, with 147 more domains already known). Wayback started answering the UK harvester with "suspected abusive bot traffic" blocks (HTTP 429), so no further Wayback fetching was done; about 315 Olympia 1999-2002 pages, about 60 TEFAF 2011-15 pages and about 20 blocked pages remain unfetched.
+- **Audit of the 8 qualifier adds plus the handoff:** 1 removed, 8 stay. i-m-l.com (French military insignia shop, borderline at the qualifier's estimate) was removed after 3,435 in-stock items were read and 653 hand-classified across all categories: only 16.4% are provably pre-1970 (17.9% weighted), 22.5% are known 1970 or later and 56.8% are undated generic badges, so the 47% tolerance for undated remainders does not apply; new goods were 4.3%, so the shop fails on the pre-1970 line rather than on new goods.
+- **Borderline keeps (measured):** roberthall.pictures (792 works listed, 475 in stock: 88.6% pre-1970, living artists at most 4.6%; the qualifier's 11% counted the painter Christopher Hall, who died in 2016), turnerdonovan.com (a military-book dealer with about 3,374 listings: at least 82.5% pre-1970 in a 160-item random sample, web-form-only contact), stephenongpin.com (433 works, at least 85% pre-1970, living artists 4.8%), stampsofgermany.com (589 items, 99.5% of the dated ones pre-1970, no literature or albums, unlike the excluded jbarefoot.co.uk).
+- **Handoff:** stampsofaustria.com (254 itemised stamps, all 233 dated ones between the 1830s and 1950s, no new goods) is a second own storefront of J Barefoot Ltd (company 1172758, the same company as the added stampsofgermany.com); it was onboarded under that Party and its York location. Its company page lists a different registered address from Companies House, which was not asserted.
+- **Real dealers kept out by the rules:** caiafaarte.it (190 of 191 items newly painted "in the manner of" works from 1997-2021, so 99% new goods), maisonartefact.com (about 17% new goods), several shops with good antique stock but no edits since 2022-24.
+- Verified live after the round: full read-back of every managed dealer for the three countries (rc 0; UK 1,338 / France 856 / Italy 521 listing sources equal the ledgers), the inventory assertions (6,740 sources scanned, nothing pending), indexes and known-domain snapshot regenerated.
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-12-06)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the tenth wave | 1,330 | 856 | 521 |
+| **Now** | **1,338** | **856** | **521** |
+| Change since the start | +1,052 (4.7 times) | +396 (+86%) | +189 (+57%) |
+| Added by the whole campaign / removed as out of policy | 1,090 / 38 | 489 / 93 | 221 / 32 |
+| Excluded in the ledger / still deferred | 2,554 / 958 | 2,313 / 437 | 929 / 179 |
+
+The 8 dealers of round 24 that are live now are listed in `gfi-added-11.tsv` (all UK); `gfi-added-10.tsv` lists the 19 of the tenth wave.
+
+### Open items
+- Yield is falling (round 22: 6%, round 23: 15% but from a fresh frame family, round 24: 10% from leftovers), and the remaining Wayback frames are rate-blocked. Next rounds need frames independent of fair/association member lists.
+- Deferred pools: UK 958, France 437, Italy 179, mostly unreachable hosts (bot walls are not bypassed; re-checks from 2027-01-11).
+- Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); none was touched.
+- Re-check numismaticaestense.it (after 2026-12-25), adrian-cohen.co.uk and filosathelia.com (January), colnaghi.com if its skull item disappears.
+- Nothing is committed by this campaign.
+
+## Twelfth wave: rounds 25 and 26, two frames independent of fair lists (2026-12-06)
+
+### What was done
+- **Round 25: outbound-link co-citation of the live dealers.** A polite crawler (one request at a time per host, no bot-challenge bypass) read the homepage and link pages of all 2,715 live dealers (UK 1,338, France 856, Italy 521; 4,338 pages) and extracted about 2,000 outbound domains after dropping social networks, marketplaces, platform vendors and public bodies; 1,628 were not known anywhere and 84 were cited by two or more live dealers (nearly all web designers, associations or museums). Homepage checks of 919 unknown domains produced 24 leads, 12 of them usable (UK 8, France 3, Italy 1). Co-citation among dealers is sparse: dealers rarely link to each other.
+- **Round 26: client lists of the web vendors that build antiques-dealer sites** (footer credits found on live dealers: Seek Unique, creative.uk.net, Vistalid, Itseeze, Webstall, Futurestore, Antikium, Pagine Sì and others; about 40 vendors probed, 1,869 client domains extracted). Only 9 new leads (UK 8, France 1); about 175 dealer-like clients were already live, i.e. the vendor-built dealer sites are almost all covered. Blocked or unreachable vendors: Seek Unique, Sellingantiques Studio, Antiques Atlas websites, LoveAntiques websites, iNet iSITE, Bookcloud.
+- **Qualification:** the 21 usable leads of both rounds were cut into 3 chunks (UK 12, France 3, Italy 1; 5 leads were already queued or known) and decided: **1 added** (huguesdebourbon.com, a rare-book, autograph and art dealer in Fondettes: 83.3% of 36 available pieces pre-1970, 86.1% counting an undated drawing, no new goods, no living-artist works, newest sitemap edit 2026-12-01; audit KEEP), 12 excluded, 3 deferred (bot walls or unreachable hosts), 1 foreign lead. Excluded: libreriabocca.com (Milan art-book shop, about 16% pre-1970, 62% of the other sampled items published since 2000), ianknightzulugallery.com (20.5% new goods), williamsandson.com (genuinely antique paintings, but every image upload dates from 2006-2010), cadre-tableau.com and culture-livre.fr (last posts 2020 and 2014; both belong to a network that already has a live Party), and brochure, repairer and new-goods sites.
+- **Coverage reading:** the two frames that do not depend on fair, association or directory lists found 21 leads for 4,600 extracted domains and one dealer; together with the vendor-client overlap (about 175 already live against 9 new) this is the strongest sign so far that the UK, French and Italian ledgers are close to saturation for dealers that publish an online stock reachable without a bot wall. What remains are the deferred pools behind bot challenges and dealers with no online stock.
+- Verified live after the rounds: full read-back of every managed dealer for the three countries (rc 0; UK 1,338 / France 857 / Italy 521 listing sources equal the ledgers), the inventory assertions (6,741 sources scanned, nothing pending), indexes and known-domain snapshot regenerated.
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-12-06)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the eleventh wave | 1,338 | 856 | 521 |
+| **Now** | **1,338** | **857** | **521** |
+| Change since the start | +1,052 (4.7 times) | +397 (+86%) | +189 (+57%) |
+| Added by the whole campaign / removed as out of policy | 1,090 / 38 | 490 / 93 | 221 / 32 |
+| Excluded in the ledger / still deferred | 2,563 / 961 | 2,315 / 437 | 930 / 179 |
+
+The dealer of round 26 that is live now is listed in `gfi-added-12.tsv`; `gfi-added-11.tsv` lists the 8 of the eleventh wave.
+
+### Open items
+- Further rounds need new frames; the leads from the two rounds above are spent. Candidates: re-checks of the deferred pools (UK 961, France 437, Italy 179, mostly bot walls that are not bypassed; from 2027-01-11), dealer links pages and association member pages found by the crawl (`frames-new` list), and the blocked web vendors if their portfolios become reachable.
+- Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); none was touched.
+- Re-check numismaticaestense.it (after 2026-12-25), adrian-cohen.co.uk and filosathelia.com (January), colnaghi.com if its skull item disappears.
+- Nothing is committed by this campaign.
+
+## Thirteenth wave: round 27 and the post-round audit (2026-12-06)
+
+### What was done
+- **Round 27** (frames surfaced by the round-25 crawl, live pages only: UK trade associations and fair directories, French brocante and expert directories): two harvesters wrote 42 new leads, 41 usable (France 29, UK 11 including one of unknown country, Italy 1), decided by 3 qualifiers. **11 added** (UK 3, France 8), 29 excluded, 1 deferred, 2 leads routed to other countries (aerophilately.net is AEROPHIL in Connecticut, USA; aergallery.com is a UK lead). 27% of the usable leads were added (round 26: 6%), the best yield since round 23: the French brocante directory brocante-vide-grenier.com (antiquaire filter, pages 1-139: 151 new domains, 20 leads kept; about one lead per 25 profiles and falling, pages 140-303 still unread), the Guild of Master Craftsmen's repairer search (36 domains, 24 new, 6 kept), map-fair.com exhibitor lists (2 kept), the Philatelic Traders' Society (2), CNE/UFE expert lists (5), brocante-debarras.fr (2). Zero yield: Italy (exhausted for these frames), BHI and BAFRA (connection closed / 403: not bypassed), IFSDA/NAJ/IPDA member lists that load by script.
+- **Audit of the 11:** 1 removed, 10 stay. galerienataf.com (Paris art dealer, 100% pre-1970, no living artists) was removed as NO_RECENT_STOCK_ACTIVITY: its newest evidence is an image dated 2025-06-18 (17.6 months old, 18 months on 2026-12-18), the site has no sitemap, news page or feed, and 52 artwork pages showed nothing newer.
+- **Borderline keeps (measured over all current items):** auphildestemps.com (465 items: 54.6% pre-1970 or period-described, 59.8% with undated period-style furniture, explicitly 1970 or later 9.9%, new goods about 0), galerie-plaisance.com (249 pieces: 65.1% by executed date, not the 88% the qualifier took from the artists' lifespans; living artists 8.8%; new goods at most 0.8%), jgmilitaria.com (319 items, about 90% pre-1970, new goods about 1%), galeriedelabourse.com (10 current items, all pre-1970; all created in 2020 but edited to 2026-11-23), flamantique.com (43 restored antique stoves; its imprint names conflicting operators, so only the trading name is recorded; its Cloudflare wall was not bypassed and activity was dated from public image files: 27 of 104 images are from October-November 2026), generalstoreparis.com (vintage second-hand furniture, 33 priced items, added 2026-12-03), timerestorations.com (12 available antique clocks and barometers; newest stock images from August 2025, 15.5 months: re-check in February 2027).
+- Verified live after the round: full read-back of every managed dealer for the three countries (rc 0; UK 1,341 / France 864 / Italy 521 listing sources equal the ledgers), the inventory assertions (6,751 sources scanned, nothing pending), indexes and known-domain snapshot regenerated.
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-12-06)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the twelfth wave | 1,338 | 857 | 521 |
+| **Now** | **1,341** | **864** | **521** |
+| Change since the start | +1,055 (4.7 times) | +404 (+88%) | +189 (+57%) |
+| Added by the whole campaign / removed as out of policy | 1,093 / 38 | 498 / 94 | 221 / 32 |
+| Excluded in the ledger / still deferred | 2,570 / 961 | 2,337 / 438 | 931 / 179 |
+
+The 10 dealers of round 27 that are live now are listed in `gfi-added-13.tsv` (UK 3, France 7).
+
+### Open items
+- brocante-vide-grenier.com pages 140-303 (French brocanteurs and antiquaires; low but non-zero yield) and the other French regional directories of that family.
+- Deferred pools: UK 961, France 438, Italy 179, mostly unreachable hosts (bot walls are not bypassed; re-checks from 2027-01-11).
+- Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); none was touched.
+- Re-check numismaticaestense.it (after 2026-12-25), adrian-cohen.co.uk and filosathelia.com (January), timerestorations.com (February), colnaghi.com if its skull item disappears.
+- Nothing is committed by this campaign.
+
+## Fourteenth wave: round 28, partial (2026-12-06)
+
+### What was done
+- **Round 28** (the two families that paid in round 27, live pages only): two harvesters wrote 18 new leads (France 14, UK 4: clock, furniture and door restorers from the Guild of Master Craftsmen searches); the French brocante directory brocante-vide-grenier.com was read through its sitemap profile pages (1,315 profiles, 159 new domains, 8 kept) because its robots.txt disallows the search listing, and hotfrog.fr, a new frame, gave 3 more. With the UK lead aergallery.com (routed from a French shard) the pool held 19 domains.
+- **UK chunk (5 domains): 2 added, 3 excluded.** Added: arkirkclocks.com (a Brighton clockmaker; its sale page itemises 2 Victorian clocks, small catalogue, page edited 2026-11-27) and aergallery.com (AeR Gallery, London: about 8 current Islamic and Indian pieces, all before 1900; phone and web form published; operator AER Gallery Ltd, company 09022236, from Companies House). Excluded: englishperioddoors.co.uk (13.5% bespoke new doors), revivalfurniture.co.uk (antique furniture converted into new bathroom vanities), surreyberkshireclockrepairs.co.uk (newest upload 2018). Both adds were spot-checked by the orchestrator instead of a full audit (tiny catalogues): the clocks are genuine period pieces and both dealers publish contact details.
+- **French chunk (14 domains): stopped part-way.** The qualifier agent was stopped by the harness ("stopped by user") after 8 domains were decided (all excluded); 6 domains remain undecided and the 8 decisions were not merged. It will be finished when the campaign is told to continue that chunk.
+- Verified live: full read-back of the UK ledger (rc 0; 1,343 listing sources equal the ledger), inventory assertions (nothing pending; one transient API 404 on the first run, clean on retry), UK index and the known-domain snapshot regenerated.
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-12-06)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the thirteenth wave | 1,341 | 864 | 521 |
+| **Now** | **1,343** | **864** | **521** |
+| Change since the start | +1,057 (4.7 times) | +404 (+88%) | +189 (+57%) |
+| Added by the whole campaign / removed as out of policy | 1,095 / 38 | 498 / 94 | 221 / 32 |
+| Excluded in the ledger / still deferred | 2,573 / 961 | 2,337 / 438 | 931 / 179 |
+
+The 2 dealers of round 28 that are live now are listed in `gfi-added-14.tsv`.
+
+### Open items
+- Finish the French chunk of round 28 (6 undecided domains, 8 held decisions).
+- Deferred pools: UK 961, France 438, Italy 179, mostly unreachable hosts (bot walls are not bypassed; re-checks from 2027-01-11).
+- Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); none was touched.
+- Re-check numismaticaestense.it (after 2026-12-25), adrian-cohen.co.uk and filosathelia.com (January), timerestorations.com (February), colnaghi.com if its skull item disappears.
+- Nothing is committed by this campaign.
+
+## Fifteenth wave: round 29, niche-query search (2026-12-06)
+
+### What was done
+- **A new frame, and a quota that came back.** The built-in web search answered again on 2026-12-06, so the search tool was used again, but only for product niches that no earlier query had touched (about 40 of them: model railways, taxidermy, quilts and samplers, early photography, golf, medical instruments, banknotes, enamel signs, sheet music, ethnographic art, arms and uniforms, wine antiques, typewriters, scales and others). Twelve query files of about 21 queries each were written (UK 4, France 4, Italy 4). The search quota (200 calls shared by all agents) ran out after about 200 queries, so 8 of the 12 files ended early (12 to 19 of their 20 or 21 queries) and the roughly 45 unrun queries stay unrun until the quota returns.
+- **Harvest yield:** 583 domains seen, 297 new, 248 usable for the three countries (UK 93, France 90, Italy 65). Most of the new domains were hobby shops, fossil and mineral shops, new-goods retailers or post-1970 media shops, which is what the niche queries were expected to turn up, but they also reached antique dealers that the earlier directory and fair frames had not.
+- **Qualification:** 11 chunks (UK 4, France 4, Italy 3). Added 31 dealers (UK 14, France 8, Italy 9). The other domains were excluded (mostly as outside the specialist scope or new-goods mix) or deferred because their hosts sit behind bot challenges or are down (nothing was bypassed).
+- **Second storefront:** antique-japan.com (60 items in stock, antique Japanese swords fittings, pottery and lacquer) went live as a second listing source under the existing Sakura Matsuri Antiquariato Party. The site names no legal entity, so the link rests on the Sakura home page banner, the shared store manager and Italian law; confidence recorded as 0.96.
+- **Audit of the 31 additions** (nine read-only audit agents re-measured stock on the live sites): 29 kept, 2 removed through the guarded removal flow: cigarettecards.com (UK; 8,108 of 8,120 listings read: reproductions 3.2% plus modern-publisher sets 3.6%, about 6.8% new goods against the 5.5% line) and christian-malbon.com (France; full census of 4,460 in-stock film posters: 45.0% pre-1970, the rest dated 1970-89 and therefore known-modern, the same case as the dealer removed earlier at 49.0%). Three borderline keeps were decided on the measured numbers: lepalaisdesbricoles.com (41% explicit pre-1970 in the item titles, 55% undated, about 4% modern), collezionesansoni.com (42.6% explicit, 20.6% known-modern, 37% undated) and viaggitribalistore.com (new or contemporary goods 5.4%). They should be re-checked if their stock changes.
+- Verified live: full read-back of all three ledgers (rc 0; 1,356 UK, 871 French and 531 Italian listing sources equal the ledgers), known-domain snapshot and country indexes regenerated.
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-12-06)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the thirteenth wave | 1,341 | 864 | 521 |
+| **Now** | **1,356** | **871** | **531** |
+| Change since the start | +1,070 (4.7 times) | +411 (+89%) | +199 (+60%) |
+| Added by the whole campaign / removed as out of policy | 1,109 / 39 | 506 / 95 | 231 / 32 |
+| Excluded in the ledger / still deferred | 2,638 / 968 | 2,398 / 455 | 979 / 186 |
+
+The 30 dealers of round 29 that are live now are listed in `gfi-added-15.tsv`.
+
+### Coverage reading (capture-recapture on the round-29 sample)
+The niche-query results are an independent sample (the queries were chosen by product niche, not from any directory or fair list used before). Among the genuine dealers they surfaced, the share that was already live in the ledgers before the round was:
+
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Already live (known ADDED) | 39 | 35 | 37 |
+| New and live after qualification and audit | 13 | 7 | 9 |
+| Share already covered (95% interval) | 75% (62-85%) | 83% (69-92%) | 80% (67-89%) |
+
+The sample is biased towards niches that no earlier query had touched, so the real coverage of the mainstream trade is probably higher than these shares. It also cannot see dealers that have no searchable online stock or that sit behind bot walls (those stay in the deferred pools). The reading supports the earlier finding that the ledgers are close to saturated for dealers with a reachable online stock, with niche trades being the main remaining gap.
+
+### Open items
+- French chunk of round 28: 6 undecided domains and 8 held exclusion decisions; its qualifier agent was stopped by the harness ("stopped by user") and it stays held until the owner says to continue.
+- The unrun query tails of round 29 (about 45 queries) and a second search pass with further niche families are the next harvest frame once the search quota returns.
+- Deferred pools: UK 968, France 455, Italy 186, mostly unreachable hosts (bot walls are not bypassed; re-checks from 2027-01-11).
+- Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); none was touched.
+- Re-check numismaticaestense.it (after 2026-12-25), adrian-cohen.co.uk and filosathelia.com (January), timerestorations.com (February).
+- Nothing is committed by this campaign.
+
+## Sixteenth wave: rounds 30 and 31, more niche-query search and the held French chunk (2026-12-06)
+
+### What was done
+- **Held French chunk of round 28 finished** after the owner said to continue: 14 domains decided, 4 added, 10 excluded (8 decided earlier, 2 now).
+- **More niche-query search.** The search quota behaves as a rolling allowance of about 100 calls per hour (agents are refused once it is spent), so the work was paced in waves. About 190 further queries ran: the 42 unrun queries of round 29, then a new set of niche families (Islamic art, tobacco and pipes, church antiques, rugs, manuscripts and autographs, stoves, tapestries, barometers, games, globes, ship models, watches, cutlery, folk art, ivory, African art, mirrors, lighting, glass, fireplaces). Two pools came out of it: round 30 with 113 usable leads (UK 41, France 42, Italy 28 after hand-added leftovers) and round 31 with 59 (UK 31, France 15, Italy 13).
+- **Qualification:** round 30 added 10 dealers (UK 5, France 4, Italy 1), round 31 added 6 (UK 5, France 1, Italy 0). The rest were excluded (new goods retailers, rug shops, post-1970 stock, contemporary art, mirrors of listed dealers, marketplaces) or deferred because their hosts sit behind bot challenges or are down (nothing was bypassed).
+- **Audit of the 20 additions of these rounds** (read-only agents re-measured the live sites): 19 kept, 1 removed through the guarded removal flow: lagalerievintage.com (France; census of all 420 product titles: 31% carry pre-1970 markers, 2% are marked 1970s or 1980s, 67% are undated mass tableware and unmarked furniture; the qualifier's "72% of 165 period-marked" is about 28% of all items, so the explicit share is 11 to 16 points under the 47% floor). Borderline keeps decided on the measured numbers: collectoravenue.it (45.6% pre-1970, 25.5% dated 1970 or later, 28.9% undated; the newest additions skew 1970s, so it should be re-checked), jsccollectables.com (52% pre-1970 on 63 orderable items), vintagerusticfurniture.co.uk (56% of 16 current items; the audit agent proposed removal, kept because it clears the 50% line, re-check in about two months), philatelie-pilatte-stamps.com (62% in a 75-item sample, interval 51 to 73%), effetretro.com (country not re-verified because the shop pages challenged the audit) and objetmarcant.com (nine of its 17 items are genuine 1947 to 1968 vehicles).
+- Verified live: full read-back of all three ledgers (rc 0; 1,366 UK, 879 French and 532 Italian listing sources equal the ledgers), inventory assertions (nothing pending, no failures), known-domain snapshot and country indexes regenerated.
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-12-06)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the fifteenth wave | 1,356 | 871 | 531 |
+| **Now** | **1,366** | **879** | **532** |
+| Change since the start | +1,080 (4.8 times) | +419 (+91%) | +200 (+60%) |
+| Added by the whole campaign / removed as out of policy | 1,119 / 39 | 515 / 96 | 232 / 32 |
+| Excluded in the ledger / still deferred | 2,678 / 982 | 2,445 / 466 | 1,013 / 190 |
+
+The 19 dealers of these rounds that are live now are listed in `gfi-added-16.tsv`.
+
+### How close to the ceiling (orchestrator's reading)
+The two pools turned about 10% of the usable leads into live dealers, the same rate as round 29, but the pools themselves are shrinking (248, 113, 59 usable leads) because each niche family finds mostly dealers that are already listed: of the genuine dealers that the niche queries surfaced in round 29, 75% (UK), 83% (France) and 80% (Italy) were already live. Rounds 30 and 31 together added 19 net dealers across the three countries against 30 in round 29 alone. The remaining unlisted dealers are mostly in trades that few antique dealers share (cheap online shops, new-goods hybrids), behind bot walls, or without searchable online stock.
+
+### Open items
+- Further search frames need new niche families or another independent source; the search allowance (about 100 calls per hour) is the pacing limit.
+- Re-checks: tapisancienbuter.com (France, genuine rug dealer, newest upload March 2025, check for fresh stock), vintagerusticfurniture.co.uk and collectoravenue.it (about two months), numismaticaestense.it (after 2026-12-25), adrian-cohen.co.uk and filosathelia.com (January), timerestorations.com (February), colnaghi.com if its skull item disappears.
+- Deferred pools: UK 982, France 466, Italy 190, mostly unreachable hosts (bot walls are not bypassed; re-checks from 2027-01-11).
+- Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); none was touched.
+- Nothing is committed by this campaign.
+
+## Seventeenth wave: rounds 33 to 35, a geographic search frame (2026-12-06)
+
+### What was done
+- **Geographic search frame.** Every earlier frame was by trade or niche, so this one asked by place: 151 queries ("antiques dealer <town> online shop about us contact company number VAT" for 30 UK towns, "antiquaire brocanteur <préfecture> boutique en ligne mentions légales SIRET" for 58 French préfectures, "antiquario <provincia> negozio online note legali P.IVA" for 63 Italian provinces), all towns and provinces that no earlier query had used. All 151 ran; four calls were refused by the hourly search allowance and rerun later, nothing was worked around. Three pools came out of it: 44, 27 and 37 usable leads (108 in total), of which 106 were qualified (one UK lead was already queued as a Jersey business, one failed DNS).
+- **Qualification of the 106 leads:** 9 added (UK 4, France 2, Italy 3), 83 excluded, 13 deferred, 1 passed on as a US business (bradfordsantiques.com, Naples, Florida). The yield differs by country: UK 4 of 27 leads and Italy 3 of 18, but France only 2 of 61, because the French town searches mostly return buyer, clearance (débarras) and estimation brochures on site-builder or SEO template domains, with no itemised stock (19 of the 27 domains of the last French chunk).
+- **Audit of the 9 additions** (three read-only agents re-measured the live sites): all 9 kept, none removed. Borderline keeps decided on the measured numbers: selwoodsantiques.wixsite.com (7 of 13 items explicitly Victorian or Georgian, one reproduction bookcase of unstated age would be 7.7% if counted as new), vintagevictoriaantiques.com (8 of 16 items dated pre-1970 = 50.0%, 56% with a Midwinter Riviera dish of a known 1950s design, 12.5% dated 1980s or 1990s), labottegadeiricordi.store (47.5% period-described of 99 items, about 10% known-modern, 1% new, the rest undated), antiquedealer.co.uk (only 4 items, 2 of them dated pre-1970), ebeniste-tapissier-arras.fr (a restorer first, but with a 150 m2 antiques shop and an itemised shop of 10 items, 80% period) and angegardiendupasse.com (76 of 178 product pages hit a bot challenge that was not bypassed, so the 55.6% period-described share is a floor from the URL slugs).
+- Verified live: full read-back of all three ledgers (rc 0; 1,370 UK, 881 French and 535 Italian listing sources equal the ledgers), inventory assertions (nothing pending, no failures), known-domain snapshot and country indexes regenerated.
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-12-06)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the sixteenth wave | 1,366 | 879 | 532 |
+| **Now** | **1,370** | **881** | **535** |
+| Change since the start | +1,084 (4.8 times) | +421 (+92%) | +203 (+61%) |
+| Added by the whole campaign / removed as out of policy | 1,123 / 39 | 517 / 96 | 235 / 32 |
+| Excluded in the ledger / still deferred | 2,696 / 986 | 2,496 / 474 | 1,027 / 191 |
+
+The 9 dealers of these rounds that are live now are listed in `gfi-added-17.tsv`.
+
+### How close to the ceiling (orchestrator's reading)
+The three rounds netted 9 dealers against 19 in rounds 30 and 31 and 30 in round 29, and the 106 leads are fewer than the 248, 113 and 59 of the earlier pools. About two thirds of the domains the geographic queries returned (239 of 362 sightings, including excluded and deferred ones) were already in the ledgers. The UK part still pays (4 adds from 30 queries, about the rate of the niche rounds), the French and Italian parts do not (2 and 3 adds from 88 and 63 queries). The French frame in particular is spent: its leads are SEO and clearance sites, not dealers.
+
+### Open items
+- One further UK town wave is planned; the French and Italian frames are not repeated. The stop rule: stop when that wave nets fewer than 5 dealers and no new frame remains, then do the time-gated re-checks and report.
+- Re-checks: selwoodsantiques.wixsite.com, labottegadeiricordi.store, antiquedealer.co.uk, vintagevictoriaantiques.com, vintagerusticfurniture.co.uk and collectoravenue.it (about two months), anntiquity.com (excluded on the 8 products visible on its home page, since every shop URL answered 429 or 503), tapisancienbuter.com (France, newest upload March 2025), numismaticaestense.it (after 2026-12-25), adrian-cohen.co.uk and filosathelia.com (January), timerestorations.com (February), colnaghi.com if its skull item disappears.
+- Deferred pools: UK 986, France 474, Italy 191, mostly unreachable hosts (bot walls are not bypassed; re-checks from 2027-01-11).
+- Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); none was touched.
+- Nothing is committed by this campaign.
+
+## Eighteenth wave: round 36, a UK town frame, and the stop decision (2026-12-06)
+
+### What was done
+- **UK town frame.** The geographic frame of the seventeenth wave paid for the UK but not for France and Italy, so one more UK wave used 60 English and Welsh towns that no earlier query had used ("antiques dealer <town> England UK online shop about us contact company number VAT", with "England UK" to keep US and Australian namesake towns out). All 60 queries ran (three files were cut short by the hourly search allowance and finished later; nothing was worked around). They returned 106 result lines, 34 of them new domains; two pools of 19 and 14 usable leads came out of it, 32 of which were qualified (one more failed DNS).
+- **Qualification of the 32 leads:** 4 added (hepplewhites.co.uk, pooleandsons.co.uk, robinwheatleyantiques.co.uk, mollydogantiques.co.uk), 21 excluded, 6 deferred (bot challenges or unreachable hosts, nothing bypassed), 1 passed on as a US business (retrowarehouse.net, Massachusetts). The excluded include tryonantiques.com, a real dealer with about 56% pre-1970 stock whose new goods run 6.0% to 11.2% of 116 current items depending on counting, over the 5.5% line, and angelareed.co.uk (3,000 new retail products). About half of the leads were antiques centres, auction houses, brochure sites or new-goods retailers.
+- **Audit of the 4 additions** (a read-only agent re-measured the live sites): 3 kept (hepplewhites.co.uk 79.3% pre-1970 of 227 items, newest product 2025-11-14; pooleandsons.co.uk about 97% of 573 priced items; robinwheatleyantiques.co.uk 97 items all 15th to 19th century), 1 removed through the guarded removal flow: mollydogantiques.co.uk (the newest 250 of 316 items: 45 explicit reproductions = 18.0%, 47 with two "style" copies, 5.6% known-modern, firm pre-1970 only 48.8%; reproductions count as new goods even when sold used, so both the 5.5% new-goods line and the 50% line fail).
+- Verified live: full read-back of the UK ledger (rc 0; 1,373 UK listing sources equal the ledger; France 881 and Italy 535 unchanged since the previous full read-back), inventory assertions (nothing pending, no failures), known-domain snapshot and UK index regenerated.
+
+### Progress (listing sources in the country ledgers, live and verified on 2026-12-06)
+| | UK | France | Italy |
+| --- | --- | --- | --- |
+| Start of the campaign (2026-11-26) | 286 | 460 | 332 |
+| After the seventeenth wave | 1,370 | 881 | 535 |
+| **Now** | **1,373** | **881** | **535** |
+| Change since the start | +1,087 (4.8 times) | +421 (+92%) | +203 (+61%) |
+| Added by the whole campaign / removed as out of policy | 1,127 / 40 | 517 / 96 | 235 / 32 |
+| Excluded in the ledger / still deferred | 2,718 / 992 | 2,496 / 474 | 1,027 / 191 |
+
+The 3 dealers of this round that are live now are listed in `gfi-added-18.tsv`.
+
+### Stop decision (orchestrator, under the owner's order of 2026-12-06 to keep running until I judge the countries done)
+Net additions per frame fell from 30 (round 29, niche queries) to 19 (rounds 30 and 31) to 9 (rounds 33 to 35, towns, préfectures and provinces) to 3 (round 36, UK towns: 4 added, 1 removed after audit). About two thirds of the domains each recent frame returned were already in the ledgers, and the new ones were mostly brochures, centres, auction houses or new-goods shops. The UK town frame is not used up by name (about 85 candidate towns were left), but at about 3 dealers per 60 queries after audit it no longer justifies the cost, the French and Italian frames are spent, and every earlier frame (directories, fair and association lists, co-citation, vendor client lists, certificate transparency, OpenStreetMap, niche queries) was exhausted or measured below the same threshold. Active discovery therefore stops here. What remains is time-gated:
+- Re-checks: numismaticaestense.it (after 2026-12-25), adrian-cohen.co.uk and filosathelia.com (January), timerestorations.com (February), selwoodsantiques.wixsite.com, labottegadeiricordi.store, antiquedealer.co.uk, vintagevictoriaantiques.com, vintagerusticfurniture.co.uk and collectoravenue.it (about two months), anntiquity.com (excluded on 8 visible products because its shop answered 429 or 503), tapisancienbuter.com (France, newest upload March 2025), colnaghi.com if its skull item disappears.
+- Deferred pools: UK 992, France 474, Italy 191, mostly unreachable hosts and bot walls (not bypassed): re-check from 2027-01-11, the one remaining source of new dealers.
+
+### Open items
+- Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); none was touched.
+- Nothing is committed by this campaign.
