@@ -42,8 +42,8 @@ pub struct SchemaPageEvaluation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PriceTextOnState {
     Blocks,
-    /// The price text is on fewer than most of the pages the candidate applies to, and the
-    /// decision accepts it there: the agents' approval on a status slot, whose rule resolves to
+    /// The price text is on fewer than most of the pages the candidate applies to whose `state`
+    /// does not show the item sold, and the decision accepts it there: the agents' approval on a status slot, whose rule resolves to
     /// sold or unavailable on another review page, so the amount it shows while the item is for
     /// sale is no defect; the live schema audit on any candidate, so an odd page does not reopen
     /// a source.

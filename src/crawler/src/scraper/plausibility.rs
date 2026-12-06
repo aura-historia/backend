@@ -37,10 +37,11 @@ const MAX_LABEL_CHARS: usize = 100;
 /// product; a label and its code, such as "Ref A12", stay below it.
 const MIN_WORD_LIST_WORDS: usize = 3;
 
-/// Fewest pages whose `state` reads price text before that is how a schema reads its `state`
-/// rather than an odd page, as long as they are also more than half of the pages it applied to
-/// ([`price_text_on_most_states`]). One page is never enough, however few pages were checked.
-const MIN_PRICE_TEXT_STATE_PAGES: usize = 2;
+/// Fewest pages whose `state` reads price text before the live schema audit takes that for how a
+/// schema reads its `state` rather than an odd page, as long as they are also more than half of
+/// the pages it applied to ([`price_text_on_most_states`]): one odd page in a small sample reopens
+/// no source. An approval judges the review's pages with a floor of one page instead.
+pub(crate) const MIN_PRICE_TEXT_STATE_PAGES: usize = 2;
 
 /// A raw extracted field, named as in the product schema.
 ///
@@ -420,12 +421,13 @@ impl fmt::Display for PlausibilityFindings {
 /// Whether price text in `state` is how a schema reads its `state` rather than an odd page: of
 /// the `applied_pages`, the findings of each page the schema applied to (the review's callers
 /// leave out the pages whose `state` shows the item sold), more than half and at least
-/// [`MIN_PRICE_TEXT_STATE_PAGES`] report it. Such a schema leaves most listings for sale without
-/// an availability, so neither an approval nor the live schema audit accepts it, not even on a
-/// status slot; a smaller share is a page variant, such as an enquiry-only page whose fallback
-/// reads the price block.
+/// `min_pages` report it. Such a schema leaves most listings for sale without an availability,
+/// so neither an approval nor the live schema audit accepts it, not even on a status slot; a
+/// smaller share is a page variant, such as an enquiry-only page whose fallback reads the price
+/// block.
 pub fn price_text_on_most_states<'a>(
     applied_pages: impl IntoIterator<Item = &'a PlausibilityFindings>,
+    min_pages: usize,
 ) -> bool {
     let (pages, price_text_pages) = applied_pages.into_iter().fold(
         (0_usize, 0_usize),
@@ -437,7 +439,7 @@ pub fn price_text_on_most_states<'a>(
             (pages + 1, price_text_pages + usize::from(price_text))
         },
     );
-    price_text_pages >= MIN_PRICE_TEXT_STATE_PAGES && price_text_pages * 2 > pages
+    price_text_pages >= min_pages && price_text_pages * 2 > pages
 }
 
 /// Runs on the extracted identity, before the URL-hash fallback replaces a blank one.
@@ -616,15 +618,23 @@ fn link_or_path_check(value: &str) -> Option<PlausibilityCheck> {
     is_link_or_path(value, LinkReading::State).then_some(PlausibilityCheck::LinkOrPath)
 }
 
-/// The `state` finding of a whole class attribute, such as `product-slide mt-6 sold`: a list of
-/// names ([`is_word_list`]) one of which carries a hyphen, an underscore or a digit, as class names
-/// do and the words of a label such as "Out of stock" or "Make an offer" do not. A status the list
-/// holds as one of its classes is no label the normalization resolves; a `label_when_present` rule
-/// on the marker class reads it. A `state` caller exempts availability values.
+/// The `state` finding of a whole class attribute, such as `product-slide mt-6 sold`: a lowercase
+/// list of names ([`is_word_list`]) with a name no label word reads like, one with a digit or a
+/// doubled `-` or `_` (`mt-6`, `node--promoted`), or with two hyphenated or underscored names
+/// (`record-layout-standard image_gallery_has_caption`). A label such as "Out of stock", "Make an
+/// offer" or "Pre-order this item" starts with a capital or holds at most one hyphenated word. A
+/// status the list holds as one of its classes is no label the normalization resolves; a
+/// `label_when_present` rule on the marker class reads it. A `state` caller exempts availability
+/// values.
 fn class_list_check(state: &str) -> Option<PlausibilityCheck> {
-    let class_only_word =
-        |word: &str| word.contains(|c: char| c == '-' || c == '_' || c.is_ascii_digit());
-    (is_word_list(state) && state.split_whitespace().any(class_only_word))
+    let joined = |word: &&str| word.contains(['-', '_']);
+    let class_only = |word: &&str| {
+        word.contains(|c: char| c.is_ascii_digit()) || word.contains("--") || word.contains("__")
+    };
+    let words = || state.split_whitespace();
+    let reads_like_classes =
+        words().any(|word| class_only(&word)) || words().filter(joined).count() >= 2;
+    (is_word_list(state) && !state.contains(|c: char| c.is_ascii_uppercase()) && reads_like_classes)
         .then_some(PlausibilityCheck::WordList)
 }
 
@@ -708,7 +718,7 @@ fn price_text_check(state: &str) -> Option<PlausibilityCheck> {
 /// "Enquire or Make an Offer": the `state` contract's stand-in for a label where a page shows none.
 pub(crate) fn is_cart_or_enquiry_action(state: &str) -> bool {
     regex!(
-        r"(?i)\b(?:add to (?:cart|basket|bag)|buy|enquire|inquire|make an offer|in (?:den )?warenkorb|in (?:de )?winkel(?:wagen|mand)|ajouter au panier)\b"
+        r"(?i)\b(?:add to (?:cart|basket|bag)|buy|[ei]nquir(?:e|y|ies)|make an offer|in (?:den )?warenkorb|in (?:de )?winkel(?:wagen|mand)|ajouter au panier|lägg i varukorgen|dodaj do koszyka|köp|læg i kurv)\b"
     )
     .is_match(state)
 }
@@ -1360,6 +1370,20 @@ mod tests {
                 "In den Warenkorb",
                 "Make an offer",
                 "In stock now",
+                "Pre-order this item",
+                "Available for pick-up only",
+                "Ex-display model available",
+                "E-mail for price",
+                "Kontakt per E-Mail",
+                "COVID-19 delivery delays apply",
+                "pre-order this item",
+                "in-store only item",
+                "available for pick-up only",
+                "Send enquiry",
+                "Make an inquiry",
+                "Add to enquiry basket",
+                "Lägg i varukorgen",
+                "Dodaj do koszyka",
             ] {
                 let mut raw = plausible();
                 raw.state = Some(state.to_owned());
@@ -1738,7 +1762,10 @@ mod tests {
         #[case::most_pages(&["2 800 €", "Sold", "195,-"])]
         #[case::three_of_five(&["€100.00", "Sold", "€85.00", "In stock", "€40.00"])]
         fn should_find_price_text_on_most_states(#[case] states: &[&str]) {
-            assert!(price_text_on_most_states(&pages(states)), "{states:?}");
+            assert!(
+                price_text_on_most_states(&pages(states), MIN_PRICE_TEXT_STATE_PAGES),
+                "{states:?}"
+            );
         }
 
         /// One odd page, or price text on no more than half the pages, such as a status slot whose
@@ -1750,7 +1777,27 @@ mod tests {
         #[case::none(&["Sold", "In stock"])]
         #[case::no_page(&[])]
         fn should_not_find_price_text_on_most_states(#[case] states: &[&str]) {
-            assert!(!price_text_on_most_states(&pages(states)), "{states:?}");
+            assert!(
+                !price_text_on_most_states(&pages(states), MIN_PRICE_TEXT_STATE_PAGES),
+                "{states:?}"
+            );
+        }
+
+        /// An approval's floor of one page counts the only page, but still asks for more than
+        /// half of the pages.
+        #[rstest::rstest]
+        #[case::the_only_page(&["2 800 €"], true)]
+        #[case::one_of_two(&["2 800 €", "In stock"], false)]
+        #[case::none(&["In stock"], false)]
+        fn should_count_the_only_page_with_a_floor_of_one(
+            #[case] states: &[&str],
+            #[case] expected: bool,
+        ) {
+            assert_eq!(
+                price_text_on_most_states(&pages(states), 1),
+                expected,
+                "{states:?}"
+            );
         }
     }
 

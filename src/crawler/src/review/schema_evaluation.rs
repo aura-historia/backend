@@ -18,8 +18,8 @@ use crate::scraper::css_selector::removed_page_schema::{
 };
 use crate::scraper::css_selector::rule::ExtractionRule;
 use crate::scraper::plausibility::{
-    CrossPageFindings, IdentityAgreementFindings, PageExtraction, PageTitleSlots,
-    PlausibilityFindings, price_text_on_most_states,
+    CrossPageFindings, IdentityAgreementFindings, MIN_PRICE_TEXT_STATE_PAGES, PageExtraction,
+    PageTitleSlots, PlausibilityFindings, price_text_on_most_states,
 };
 use crate::scraper::scraper_service::image_validation::filter_image_urls_offline;
 use scraper::{Html, Selector};
@@ -400,7 +400,8 @@ pub(crate) fn schema_matrix_deterministic_approval_ok(matrix: &SchemaMatrix) -> 
 /// sold or unavailable item ([`price_text_on_most_states`]) is never accepted: such a rule leaves
 /// most listings for sale without an availability. A sold page that shows its status in the price
 /// slot proves the slot a status slot but says nothing about the pages for sale, so adding sold
-/// review pages does not dilute the share.
+/// review pages does not dilute the share. An approval counts even one page for sale, as a review
+/// may hold only one; the audit asks for [`MIN_PRICE_TEXT_STATE_PAGES`] of its sample.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PriceTextAcceptance {
     /// None: deterministic approval refuses every page's price text.
@@ -416,10 +417,10 @@ pub(crate) enum PriceTextAcceptance {
 impl PriceTextAcceptance {
     /// Whether the price text in the `state` of the candidate evaluated on `pages` is accepted.
     pub(crate) fn for_candidate(self, pages: &[SchemaPageEvaluation]) -> PriceTextOnState {
-        let accepted = match self {
-            Self::Never => false,
-            Self::OnStatusSlot => candidate_has_sold_state(pages),
-            Self::ShortOfMostPages => true,
+        let (accepted, min_pages) = match self {
+            Self::Never => (false, MIN_PRICE_TEXT_STATE_PAGES),
+            Self::OnStatusSlot => (candidate_has_sold_state(pages), 1),
+            Self::ShortOfMostPages => (true, MIN_PRICE_TEXT_STATE_PAGES),
         };
         let unsold_applied_pages = pages
             .iter()
@@ -430,7 +431,7 @@ impl PriceTextAcceptance {
                     .is_some_and(|state| StateReading::of(state).shows_sold_or_unavailable())
             })
             .map(|page| &page.plausibility_findings);
-        if accepted && !price_text_on_most_states(unsold_applied_pages) {
+        if accepted && !price_text_on_most_states(unsold_applied_pages, min_pages) {
             PriceTextOnState::Accepted
         } else {
             PriceTextOnState::Blocks

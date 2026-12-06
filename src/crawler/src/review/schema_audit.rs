@@ -122,7 +122,8 @@ impl SchemaAuditFindings {
 
 /// Audits the ListingSource's `live_schemas` on its `sampled` captured product pages: every
 /// finding the approval guard refuses an agent's approval for, except price text in a `state` on
-/// fewer than most of the pages a schema applies to, which runtime capture accepts and an approval
+/// fewer than most of the pages a schema applies to whose `state` does not show the item sold, or
+/// on fewer than two of them, which runtime capture accepts and an approval
 /// may have accepted on a status slot (price text on most of them leaves most listings without an
 /// availability, on a status slot too), and an identity that is the page URL the listings were
 /// captured under; the title source of every schema; and the [title hints](title_hints) the agents

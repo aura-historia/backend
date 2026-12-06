@@ -345,7 +345,7 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::StateNamesNoAvailability { schemas } => write!(
                 formatter,
-                "a schema's state names no availability on any review page: {}; such a rule gives no listing an availability, as a contact form's submit button or a class attribute does not: point it at the listing's status label or its cart or enquiry action, use label_when_present on a sold marker, or drop the rule",
+                "a schema's state names no availability on any review page: {}; such a rule gives no listing an availability, as a contact form's submit button or a class attribute does not: point it at the listing's status label or its cart or enquiry action, use label_when_present on a sold marker, or drop the rule; a status label the normalization does not resolve, such as 'Auf Anfrage', gives no availability either: drop the rule and name the label in your note",
                 schemas
                     .iter()
                     .map(|schema| format!(
@@ -1378,13 +1378,14 @@ mod tests {
         }
     }
 
-    /// A status slot shows "Sold" on sold pages and the amount on live ones: price text in `state`
-    /// is accepted once the same rule resolves to sold on a review page, and then also tests a
-    /// sold page; `auto` approval still refuses it.
+    /// A status slot shows "Sold" on sold pages and the amount on an odd live one: price text in
+    /// `state` short of most pages for sale is accepted once the same rule resolves to sold on a
+    /// review page, and then also tests a sold page; `auto` approval still refuses it.
     #[test]
     fn should_accept_price_text_in_a_state_that_resolves_to_sold_on_another_page() {
         let pages = [
             page_in_state("chair", "£ 3,800 plus VAT"),
+            page_in_state("desk", "In stock"),
             page_in_state("table", "Sold"),
         ];
         let matrix = live_matrix(&[schema("h1")], &[], &pages, Duration::ZERO);
@@ -1470,6 +1471,45 @@ mod tests {
         );
     }
 
+    /// A review may hold only one page for sale: a status slot that shows the price there is
+    /// refused however many sold pages show the label, while a second page for sale with a label
+    /// makes the price an odd page the guard accepts on a status slot.
+    #[rstest::rstest]
+    #[case::the_only_page_for_sale(&[("chair", "£ 3,800 plus VAT")], true)]
+    #[case::one_of_two_pages_for_sale(&[("chair", "£ 3,800 plus VAT"), ("desk", "In stock")], false)]
+    fn should_refuse_a_status_slot_that_shows_the_price_on_the_only_page_for_sale(
+        #[case] for_sale: &[(&str, &str)],
+        #[case] refused_expected: bool,
+    ) {
+        let pages: Vec<_> = for_sale
+            .iter()
+            .map(|(slug, state)| page_in_state(slug, state))
+            .chain([
+                page_in_state("table", "Sold"),
+                page_in_state("lamp", "Sold"),
+            ])
+            .collect();
+        let matrix = live_matrix(&[schema("h1")], &[], &pages, Duration::ZERO);
+
+        let refused = checks_recorded(
+            Some(&matrix),
+            &review_pages(&pages),
+            3,
+            CONFIGURATION,
+            false,
+        );
+
+        assert_eq!(
+            matches!(
+                refused.as_slice(),
+                [FailedApprovalCheck::ImplausibleExtraction { pages }] if pages.len() == 1
+            ),
+            refused_expected,
+            "{refused:?}"
+        );
+        assert_eq!(refused.is_empty(), !refused_expected, "{refused:?}");
+    }
+
     /// Without a page on which the slot resolves to sold, price text in `state` stays refused.
     #[test]
     fn should_refuse_price_text_in_a_state_that_resolves_on_no_page() {
@@ -1531,23 +1571,26 @@ mod tests {
     #[test]
     fn should_list_only_the_blocking_checks_of_an_implausible_page() {
         let (chair, chair_html) = product_page("chair", "h1", "Antique Shop");
+        let (desk, desk_html) = product_page("desk", "h1", "Antique Shop");
         let (table, table_html) = product_page("table", "h1", "Antique Shop");
         let pages = [
             (chair, chair_html.replace("Available", "£ 3,800 plus VAT")),
+            (desk, desk_html.replace("Available", "In stock")),
             (table, table_html.replace("Available", "Sold")),
         ];
         let matrix = live_matrix(&[schema("h1")], &[], &pages, Duration::ZERO);
 
         let implausible = implausible_only(&matrix, &review_pages(&pages));
 
-        assert_eq!(implausible.len(), 2, "{implausible:?}");
+        assert_eq!(implausible.len(), 3, "{implausible:?}");
         for page in &implausible {
             assert!(page.plausibility_findings.is_empty(), "{page:?}");
         }
         assert_eq!(
             FailedApprovalCheck::ImplausibleExtraction { pages: implausible }.to_string(),
-            "2 extraction(s) fail a plausibility check deterministic approval refuses: \
+            "3 extraction(s) fail a plausibility check deterministic approval refuses: \
              title REPEATED_ACROSS_PAGES on https://shop.example/products/chair; \
+             title REPEATED_ACROSS_PAGES on https://shop.example/products/desk; \
              title REPEATED_ACROSS_PAGES on https://shop.example/products/table"
         );
     }
@@ -2208,9 +2251,11 @@ mod tests {
     /// normalization does not resolve yet, passes.
     #[test]
     fn should_refuse_a_state_that_names_no_availability_on_any_page_even_with_a_record() {
-        let checks = |states: [&str; 2]| {
-            let pages =
-                states.map(|state| page_in_state(&state.to_lowercase().replace(' ', "-"), state));
+        let checks = |states: &[&str]| {
+            let pages: Vec<_> = states
+                .iter()
+                .map(|state| page_in_state(&state.to_lowercase().replace(' ', "-"), state))
+                .collect();
             let matrix = live_matrix(&[schema("h1")], &[], &pages, Duration::ZERO);
             checks_recorded(Some(&matrix), &review_pages(&pages), 3, CONFIGURATION, true)
         };
@@ -2224,14 +2269,20 @@ mod tests {
         };
 
         assert_eq!(
-            checks(["Nachricht senden", "Send request"]),
+            checks(&["Nachricht senden", "Send request"]),
             refusal(&["Nachricht senden", "Send request"])
         );
-        assert_eq!(checks(["Nachricht senden", "Add to cart"]), Vec::new());
         assert_eq!(
-            checks(["Buy this piece", "Enquire or Make an Offer"]),
+            checks(&["Senden", "Envoyer", "Absenden", "Submit"]),
+            refusal(&["Senden", "Envoyer", "Absenden"]),
+            "the refusal names at most three states"
+        );
+        assert_eq!(checks(&["Nachricht senden", "Add to cart"]), Vec::new());
+        assert_eq!(
+            checks(&["Buy this piece", "Enquire or Make an Offer"]),
             Vec::new()
         );
+        assert_eq!(checks(&["Make an inquiry", "Send enquiry"]), Vec::new());
     }
 
     /// A schema for the shop's sold-item template applies only to the sold pages and reads
