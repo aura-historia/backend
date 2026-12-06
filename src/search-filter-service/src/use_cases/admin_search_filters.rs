@@ -443,7 +443,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_authorize_capability_and_admin_role_before_reading() {
+    async fn should_authorize_capability_and_admin_role_before_validating_or_reading() {
         let user_id = UserId::new();
         let cases = [
             (Principal::Anonymous, true, Some("unauthenticated"), 0),
@@ -476,6 +476,29 @@ mod tests {
                 ..Fixture::admin(vec![view(&[])])
             };
             let id = fixture.views[0].search_filter_id;
+            // An invalid page proves the search authorizes before it validates the request.
+            let search_result = fixture
+                .search()
+                .execute(&context(principal.clone()), request(0, None))
+                .await;
+            match expected_error {
+                None => assert!(
+                    matches!(search_result, Err(AdminSearchFilterError::InvalidPageSize)),
+                    "{principal:?}"
+                ),
+                Some("unauthenticated") => assert!(
+                    matches!(
+                        search_result,
+                        Err(AdminSearchFilterError::AuthenticatedActorRequired)
+                    ),
+                    "{principal:?}"
+                ),
+                Some(_) => assert!(
+                    matches!(search_result, Err(AdminSearchFilterError::Forbidden)),
+                    "{principal:?}"
+                ),
+            }
+            assert_eq!(0, fixture.calls().reads, "{principal:?}");
 
             let result = fixture.get().execute(&context(principal.clone()), id).await;
 
@@ -494,7 +517,11 @@ mod tests {
                 ),
             }
             let calls = fixture.calls();
-            assert_eq!(expected_admin_checks, calls.admin_checks, "{principal:?}");
+            assert_eq!(
+                2 * expected_admin_checks,
+                calls.admin_checks,
+                "{principal:?}"
+            );
             assert_eq!(
                 usize::from(expected_error.is_none()),
                 calls.reads,

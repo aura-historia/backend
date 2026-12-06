@@ -75,41 +75,45 @@ async fn should_page_every_users_filters_by_sort_key_with_id_tie_breaks() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_filter_by_owner_and_state_and_sort_by_creation_ascending() {
+async fn should_filter_by_owner_and_state_and_page_by_creation_ascending() {
     let pool = get_postgres_client().await;
     let reader = SqlxSearchFilterReader::new(pool.clone());
     let [owner, other] = [seed_user(&pool).await, seed_user(&pool).await];
     let base = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
-    let (_, older) = seed_filter(&pool, owner, "ACTIVE", base, base).await;
+    // Creation and update order disagree, so sorting by the wrong column reverses the result.
+    let (_, older) = seed_filter(&pool, owner, "ACTIVE", base, base + Duration::hours(2)).await;
     let (_, newer) = seed_filter(&pool, owner, "ACTIVE", base + Duration::hours(1), base).await;
     seed_filter(&pool, owner, "INACTIVE_BY_RESTRICTED_PLAN", base, base).await;
     seed_filter(&pool, other, "ACTIVE", base, base).await;
-
-    let page = reader
-        .search(&AdminSearchFilterSearchRequest {
-            scope: scope(
-                Some(owner),
-                Some(SearchFilterState::Active),
-                AdminSearchFilterSort::Created,
-                SortOrder::Asc,
-            ),
-            cursor: Cursor {
-                size: 10,
-                search_after: None,
-            },
-        })
-        .await
-        .unwrap();
-
-    assert_eq!(
-        vec![older, newer],
-        page.items
-            .iter()
-            .map(|view| view.search_filter_id)
-            .collect::<Vec<_>>()
+    let scope = scope(
+        Some(owner),
+        Some(SearchFilterState::Active),
+        AdminSearchFilterSort::Created,
+        SortOrder::Asc,
     );
-    assert!(page.items.iter().all(|view| view.user_id == owner));
-    assert_eq!(None, page.cursor.search_after);
+
+    let mut traversed = Vec::new();
+    let mut search_after = None;
+    loop {
+        let page = reader
+            .search(&AdminSearchFilterSearchRequest {
+                scope: scope.clone(),
+                cursor: Cursor {
+                    size: 1,
+                    search_after,
+                },
+            })
+            .await
+            .unwrap();
+        assert!(page.items.iter().all(|view| view.user_id == owner));
+        traversed.extend(page.items.iter().map(|view| view.search_filter_id));
+        search_after = page.cursor.search_after;
+        if search_after.is_none() {
+            break;
+        }
+    }
+
+    assert_eq!(vec![older, newer], traversed);
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
