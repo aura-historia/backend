@@ -142,9 +142,6 @@ fn quick_check_availability_with_regex_sets(
     if let Some(result) = regex_availability(value, available_regex_set, out_of_stock_regex_set) {
         return Ok(result);
     }
-    if let Some(result) = sold_first_sentence(value) {
-        return Ok(result);
-    }
     if is_sold_with_details_label(value) {
         return Ok(ListingAvailabilityQuickCheck::Resolved(
             ListingAvailability::SoldOut,
@@ -250,56 +247,12 @@ fn strip_terminal_punctuation(value: &str) -> &str {
     if stripped.is_empty() { value } else { stripped }
 }
 
-/// A label whose first sentence reports a sale states that the item is sold, whatever the dealer
-/// adds after it (`Leider verkauft! Kontaktieren Sie uns…`, `SOLD; Now located in Milano`). Only a
-/// sale is final: a depleted stock (`Sold out. Pre-order now`) or any other state may be qualified
-/// by the next sentence, and a later sentence that offers the item (`Verkauft. Bestellen`) makes
-/// the label contradictory. A question (`Sold? Ask us`) or a comma never ends the first sentence.
-fn sold_first_sentence(value: &str) -> Option<ListingAvailabilityQuickCheck> {
-    let end = value
-        .match_indices(['.', '!', ';'])
-        .map(|(index, _)| index)
-        .find(|&index| {
-            value[index + 1..]
-                .chars()
-                .next()
-                .is_some_and(char::is_whitespace)
-        })?;
-    let (first_sentence, rest) = (value[..end].trim(), &value[end + 1..]);
-    (contains(SALE_SENTENCES, first_sentence) && !mentions_an_offer(rest)).then_some(
-        ListingAvailabilityQuickCheck::Resolved(ListingAvailability::SoldOut),
-    )
-}
-
-/// The sold labels that report a sale rather than a depleted stock (`sold out`, `ausverkauft`).
-const SALE_SENTENCES: &[&str] = &[
-    "sold",
-    "verkauft",
-    "leider verkauft",
-    "vendu",
-    "vendue",
-    "vendido",
-    "vendida",
-    "venduto",
-    "venduta",
-    "verkocht",
-    "this item has been sold",
-    "this item is sold",
-    "this item is now sold",
-    "this item is already sold",
-    "this work has been sold",
-    "artikel ist verkauft",
-    "dieser artikel ist bereits verkauft",
-    "dieser artikel wurde leider schon verkauft",
-    "objekt bereits verkauft",
-    "cet article est déjà vendu",
-    "cet objet est vendu",
-    "déjà vendu",
-];
-
 /// Whether `text` names, as whole words, a label that offers the item in some form: available, in
-/// stock, limited, orderable, made to order, pre-order or pre-sale.
+/// stock, limited, orderable, made to order, pre-order or pre-sale. Scripts written without spaces
+/// have no word boundary, so their labels match anywhere.
 fn mentions_an_offer(text: &str) -> bool {
+    let is_word_character =
+        |character: char| character.is_alphanumeric() && !is_written_without_spaces(character);
     [
         AVAILABLE,
         IN_STOCK,
@@ -315,24 +268,33 @@ fn mentions_an_offer(text: &str) -> bool {
         text.match_indices(label).any(|(start, _)| {
             let before = text[..start].chars().next_back();
             let after = text[start + label.len()..].chars().next();
-            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+            !before.is_some_and(is_word_character) && !after.is_some_and(is_word_character)
         })
     })
 }
 
+/// Han, kana and Thai, which write words without spaces between them.
+fn is_written_without_spaces(character: char) -> bool {
+    matches!(
+        character,
+        '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{0e00}'..='\u{0e7f}'
+    )
+}
+
 /// `SOLD, Now located in Milano` and a sale whose price the dealer hides (`Sold in 2019 for Please
 /// login to see price`) report a past sale. Other `Sold for …` notes describe a live offer
-/// (`Sold for parts or repair`, `Sold for display purposes only`).
+/// (`Sold for parts or repair`, `Sold for display purposes only`), and a place followed by an
+/// offer (`… now located in our showroom, available to order`) is no sale note.
 fn is_sold_with_details_label(value: &str) -> bool {
     let Some(rest) = value.strip_prefix("sold") else {
         return false;
     };
-    if rest
-        .strip_prefix(',')
+    if let Some(place) = rest
+        .strip_prefix([',', ';'])
         .unwrap_or(rest)
-        .starts_with(" now located in ")
+        .strip_prefix(" now located in ")
     {
-        return true;
+        return !mentions_an_offer(place);
     }
     let Some(rest) = rest.strip_prefix(' ') else {
         return false;
@@ -1058,6 +1020,7 @@ const SOLD_OUT: &[&str] = &[
     "this item is now sold",
     "this work has been sold",
     "this item is already sold",
+    "this item is already sold! however, you can send us a free search request",
     "sorry item sold",
     "product sold out",
     "poster sold",
@@ -1075,6 +1038,9 @@ const SOLD_OUT: &[&str] = &[
     "dieser artikel ist bereits verkauft",
     "dieser artikel wurde leider schon verkauft",
     "leider zu spät! dieser artikel ist bereits verkauft",
+    "leider verkauft! kontaktieren sie uns, um dieses buch diesen artikel zu finden",
+    "verkauft. verbindlicher suchauftrag möglich",
+    "dieser artikel ist bereits verkauft! sie können uns jedoch eine kostenlose suchanfrage stellen",
     "épuisé",
     "epuise",
     "vendu",
@@ -1087,6 +1053,7 @@ const SOLD_OUT: &[&str] = &[
     "article vendu",
     "cet objet est vendu",
     "cet article est déjà vendu",
+    "cet article est déjà vendu ! vous pouvez toutefois nous envoyer une demande de recherche gratuite",
     "trop tard, cet objet a été vendu récemment",
     "cet ouvrage a été vendu",
     "agotado",
@@ -1388,7 +1355,7 @@ mod tests {
                 ListingAvailability::SoldOut,
             ),
             (
-                "Leider verkauft! Kontaktieren Sie uns, um diesen Artikel zu finden",
+                "Leider verkauft! Kontaktieren Sie uns, um dieses Buch / diesen Artikel zu finden",
                 ListingAvailability::SoldOut,
             ),
             (
@@ -1495,8 +1462,28 @@ mod tests {
                 "HOLD\u{3000}>",
                 AvailabilityUnsupportedReason::UnrecognizedLabel,
             ),
-            // Only a sold first sentence decides; a comma or a question never ends it, and any
-            // other state may be qualified by the next sentence.
+            // A sold label followed by more prose is prose: only a dealer's whole sentence, as
+            // the corpus shows it, is a label. The next sentence may qualify any state.
+            (
+                "Leider verkauft! Kontaktieren Sie uns, um diesen Artikel zu finden",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Verkauft. Kann nachbestellt werden",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "Sold. Reserved",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "SOLD, now located in our showroom, available to order",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "SOLD, now located in 東京在庫あり",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
             (
                 "Verkauft, aber nachbestellbar",
                 AvailabilityUnsupportedReason::UnrecognizedLabel,
@@ -1543,8 +1530,6 @@ mod tests {
                 "Sold for £1,200",
                 AvailabilityUnsupportedReason::UnrecognizedLabel,
             ),
-            // A depleted stock may be qualified by the next sentence, and a later offer
-            // contradicts a sale.
             (
                 "Sold out! Pre-order now",
                 AvailabilityUnsupportedReason::UnrecognizedLabel,

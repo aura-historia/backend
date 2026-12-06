@@ -268,7 +268,7 @@ def merged_summary(summaries):
 
 def merge_shards(out, shards):
     """Writes the case records of every shard and one merged summary to `out`, through a private
-    temporary file that replaces `out` only when the merge succeeds. Returns the summary."""
+    temporary file that replaces `out` only when every shard completed. Returns the summary."""
     target = Path(out)
     partial = target.with_name(target.name + ".partial")
     partial.touch(mode=0o600, exist_ok=True)
@@ -292,6 +292,8 @@ def merge_shards(out, shards):
                     raise SystemExit(f"{shard}: expected one summary record, found {len(shard_summaries)}")
                 summaries.extend(shard_summaries)
             summary = merged_summary(summaries)
+            if not summary["completed"]:
+                raise SystemExit(f"a shard did not complete: {summary.get('error')}")
             handle.write(json.dumps(summary, ensure_ascii=False, separators=(",", ":")) + "\n")
         partial.replace(target)
     finally:
@@ -301,8 +303,8 @@ def merge_shards(out, shards):
 
 def cmd_merge(args):
     summary = merge_shards(args.out, args.shards)
-    print(f"merged {len(args.shards)} shards, {summary['cases']} cases, completed {summary['completed']}")
-    return 0 if summary["completed"] else 1
+    print(f"merged {len(args.shards)} shards, {summary['cases']} cases")
+    return 0
 
 
 def synthetic_case(spec):

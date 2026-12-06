@@ -14,6 +14,10 @@ if [[ $# -lt 3 ]]; then
 fi
 bin=$(realpath "$1") corpus=$2 out=$3 shards=${4:-$(( ($(nproc) + 1) / 2 ))}
 here=$(dirname "$(realpath "$0")")
+if [[ -e "$out" && "$(realpath "$out")" == "$(realpath "$corpus")" ]]; then
+  echo "replay.sh: OUT must not be the corpus" >&2
+  exit 2
+fi
 umask 077
 rm -f "$out" "$out".shard.*
 trap 'rm -f "$out".shard.*' EXIT

@@ -48,14 +48,12 @@ that other shops would mean differently stays unresolved.
   Evidence must cover every dealer whose label is the same *after normalization*: `Anfrage` had
   sold evidence on four dealers on 2026-12-06, but `→ Anfrage` normalizes to it on a dealer without
   any, so it stays unresolved.
-- **Sold sentences.** A label whose first sentence (ended by `.`, `!` or `;` and a space)
-  reports a sale (`sold`, `verkauft`, `vendu`, `this item has been sold`…) resolves to
-  `SOLD_OUT`, whatever the dealer adds after it, unless a later sentence names an offer (a cart
-  action, `in stock`, an order or pre-order label). A depleted stock (`sold out`, `ausverkauft`,
-  `agotado`) is no sale and may be qualified by the next sentence (`Sold out. Pre-order now`), as
-  may any other state (`Nicht auf Lager. Vorbestellung möglich`). A comma or a question never ends
-  the first sentence (`Verkauft, aber nachbestellbar`, `Sold? Ask us`). Quantity evidence anywhere
-  in the label is diagnosed first.
+- **Sold sentences.** A sold label followed by more prose stays prose; only a dealer's whole
+  sentence, as the corpus shows it, becomes an exact label (`Leider verkauft! Kontaktieren Sie
+  uns, um dieses Buch / diesen Artikel zu finden`). A general "first sentence decides" rule was
+  tried on 2026-12-06 and dropped: the next sentence qualifies even a sale in ways no word list
+  anticipates (`Verkauft. Kann nachbestellt werden`, `Sold. Reserved`), and a depleted stock
+  (`Sold out. Pre-order now`) is no sale at all.
 - **`Sold for …`** is a past sale only with the dealer's hidden-price phrase (`Sold in 2019 for
   Please login to see price`); otherwise it is often a live offer's terms (`Sold for parts or
   repair`, `Sold for display purposes only`).
@@ -79,8 +77,9 @@ that other shops would mean differently stays unresolved.
   string. A `from`/`ab` or `ca.` prefix still resolves to the stated amount, as it already does
   without the rewrite.
 - An amount after `/ ≈` in another currency is a conversion guide, never the price
-  (`$1,250 / ≈ €1,080` is USD). Without a marker of its own the price part reads like any bare
-  amount (`1,250 / ≈ €1,080` needs the fallback currency), so the conversion never decides.
+  (`$1,250 / ≈ €1,080` is USD). When the part before the slash has no currency marker of its own,
+  the display fails closed even with a fallback currency: the number may be no price at all
+  (`Lot 12 / ≈ € 680`), and the conversion's currency is often the source's own.
 - Other dual-currency displays resolve only through a source fallback currency. They are configuration,
   not code.
 - Check whether web-crawl `fallbackCurrency` reaches the normalization context before you

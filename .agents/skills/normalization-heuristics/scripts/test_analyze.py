@@ -138,14 +138,16 @@ class MergeShardsTest(unittest.TestCase):
             self.assertEqual([2], [r["cases"] for r in records if r.get("type") == "summary"])
             self.assertEqual(0o600, out.stat().st_mode & 0o777)
 
-    def test_should_leave_no_output_when_a_shard_has_no_summary(self):
-        with tempfile.TemporaryDirectory() as directory:
-            out = Path(directory) / "out.jsonl"
-            out.write_text("stale\n")
-            with self.assertRaises(SystemExit):
-                merge_shards(out, [self.shard(directory, "a", [1], [])])
-            self.assertEqual("stale\n", out.read_text())
-            self.assertEqual(["a", "out.jsonl"], sorted(p.name for p in Path(directory).iterdir()))
+    def test_should_not_replace_the_output_when_a_shard_has_no_summary_or_did_not_complete(self):
+        incomplete = {**MergeTest().summary(1, 1), "completed": False, "error": "line 3: malformed"}
+        for shard_summaries in ([], [incomplete]):
+            with tempfile.TemporaryDirectory() as directory:
+                out = Path(directory) / "out.jsonl"
+                out.write_text("previous\n")
+                with self.assertRaises(SystemExit):
+                    merge_shards(out, [self.shard(directory, "a", [1], shard_summaries)])
+                self.assertEqual("previous\n", out.read_text())
+                self.assertEqual(["a", "out.jsonl"], sorted(p.name for p in Path(directory).iterdir()))
 
 
 class CaptureTimeTest(unittest.TestCase):
