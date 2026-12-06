@@ -77,9 +77,10 @@ that other shops would mean differently stays unresolved.
   string. A `from`/`ab` or `ca.` prefix still resolves to the stated amount, as it already does
   without the rewrite.
 - An amount after `/ ≈` in another currency is a conversion guide, never the price
-  (`$1,250 / ≈ €1,080` is USD). When the part before the slash has no currency marker of its own,
-  the display fails closed even with a fallback currency: the number may be no price at all
-  (`Lot 12 / ≈ € 680`), and the conversion's currency is often the source's own.
+  (`$1,250 / ≈ €1,080` is USD). Only a price part with one amount and one currency of its own is
+  read. Without a marker its currency is unknown even with a fallback currency: the number may be
+  no price at all (`Lot 12 / ≈ € 680`), and the conversion's currency is often the source's own.
+  Any other layout fails closed, so a fallback never picks an amount out of the conversion.
 - Other dual-currency displays resolve only through a source fallback currency. They are configuration,
   not code.
 - Check whether web-crawl `fallbackCurrency` reaches the normalization context before you

@@ -273,18 +273,30 @@ fn mentions_an_offer(text: &str) -> bool {
     })
 }
 
-/// Han, kana and Thai, which write words without spaces between them.
+/// Scripts whose words follow each other without spaces (the same ranges the content policy's
+/// keyword matching treats so, in `product_listing_core::content_policy`).
 fn is_written_without_spaces(character: char) -> bool {
     matches!(
         character,
-        '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{0e00}'..='\u{0e7f}'
+        '\u{0E00}'..='\u{0EFF}' // Thai, Lao
+            | '\u{1100}'..='\u{11FF}' // Hangul Jamo
+            | '\u{3040}'..='\u{30FF}' // Hiragana, Katakana
+            | '\u{3130}'..='\u{318F}' // Hangul compatibility Jamo
+            | '\u{31F0}'..='\u{31FF}' // Katakana phonetic extensions
+            | '\u{3400}'..='\u{4DBF}' // CJK extension A
+            | '\u{4E00}'..='\u{9FFF}' // CJK unified ideographs
+            | '\u{AC00}'..='\u{D7AF}' // Hangul syllables
+            | '\u{F900}'..='\u{FAFF}' // CJK compatibility ideographs
+            | '\u{FF66}'..='\u{FF9F}' // Halfwidth Katakana
+            | '\u{20000}'..='\u{3134F}' // CJK extensions B to G
     )
 }
 
 /// `SOLD, Now located in Milano` and a sale whose price the dealer hides (`Sold in 2019 for Please
 /// login to see price`) report a past sale. Other `Sold for …` notes describe a live offer
 /// (`Sold for parts or repair`, `Sold for display purposes only`), and a place followed by an
-/// offer (`… now located in our showroom, available to order`) is no sale note.
+/// offer or another sentence (`… now located in our showroom, available to order`, `… in our
+/// showroom. Reserved`) is no sale note.
 fn is_sold_with_details_label(value: &str) -> bool {
     let Some(rest) = value.strip_prefix("sold") else {
         return false;
@@ -294,7 +306,8 @@ fn is_sold_with_details_label(value: &str) -> bool {
         .unwrap_or(rest)
         .strip_prefix(" now located in ")
     {
-        return !mentions_an_offer(place);
+        let one_sentence = !place.contains([';', '!', '?']) && !place.contains(". ");
+        return one_sentence && !mentions_an_offer(place);
     }
     let Some(rest) = rest.strip_prefix(' ') else {
         return false;
@@ -1482,6 +1495,14 @@ mod tests {
             ),
             (
                 "SOLD, now located in 東京在庫あり",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "SOLD, now located in our showroom. Reserved",
+                AvailabilityUnsupportedReason::UnrecognizedLabel,
+            ),
+            (
+                "SOLD, now located in our showroom; for sale again soon",
                 AvailabilityUnsupportedReason::UnrecognizedLabel,
             ),
             (
