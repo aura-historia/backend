@@ -2,6 +2,12 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-06 — Administrator read access to every user's search filters (#3263)
+
+- **New endpoint:** `GET /v1/admin/search-filters` (`adminSearchSearchFilters`) lists the search filters of all users in the representation of `GET /v1/me/search-filters/{userSearchFilterId}`, with `userId` naming each owner. Optional `userId` and `state` filters narrow the list; `sort` is `created` or `updated` (default) and `order` `asc` or `desc` (default). Pages use keyset pagination: `size` is clamped to 1–100 (default 21), and the opaque `searchAfter` cursor is omitted on the final page and bound to the filters, sort and order that returned it. No total is returned.
+- **New endpoint:** `GET /v1/admin/search-filters/{userSearchFilterId}` (`adminGetSearchFilter`) returns any user's search filter with its `Content-Language` and `Last-Modified` headers, or `404 SEARCH_FILTER_NOT_FOUND`.
+- **Access:** both are read-only. They need the administrator role and, for delegated credentials, `search-filters:read`. Responses and errors are `Cache-Control: no-store` and reuse the search-filter problems.
+
 ## 2026-12-04 — Daily history in the admin overviews (#3257)
 
 - **Additive:** `GET /v1/admin/users/overview`, `/v1/admin/search-filters/overview`, `/v1/admin/watchlist/overview`, `/v1/admin/listing-sources/overview` and `/v1/admin/product-listings/overview` gain a required `history`: `from` and `to`, the closed UTC days covered, and `days`, the figures recorded for each of them, oldest first, each with its `day` and `asOf`. `to` is the day before the read's UTC day. Each day is recorded once, shortly after it ended, and never recalculated. Levels such as totals, states and active users are counted at `asOf`; flows such as signups, created saved searches, entries and listings, matches and alerts count what was created within the day and still existed at `asOf`. The figures are:

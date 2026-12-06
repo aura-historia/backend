@@ -1,10 +1,12 @@
 //! Shared saved-search contracts and pure use-case conversions.
+mod admin;
 mod code_sets;
 mod input;
 mod matches;
 mod presentation;
 use self::input::{non_nullable_patch, parse_body_object_id};
 use crate::patch_value::{PatchValue, clearable};
+pub use admin::{AdminSearchFilterPageData, AdminSearchFiltersQuery};
 pub use input::{SavedSearchInputError, SavedSearchInputErrorKind};
 pub use matches::{
     MatchCursorOutputError, SearchFilterMatchesData, SearchFilterMatchesQuery, match_cursor_schema,

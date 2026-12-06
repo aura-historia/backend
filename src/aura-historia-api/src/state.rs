@@ -97,10 +97,10 @@ use product_listing_service::use_cases::{
     },
 };
 use search_filter_service::use_cases::{
-    CreateSearchFilterUseCase, DeleteOwnedSearchFilterUseCase, GetOwnedSearchFilterUseCase,
-    ListOwnedSearchFiltersUseCase, ListSearchFilterMatchesUseCase,
-    PreviewSearchFilterMatchesUseCase, UpdateOwnedSearchFilterUseCase,
-    UpdateSearchFilterMatchFeedbackUseCase,
+    CreateSearchFilterUseCase, DeleteOwnedSearchFilterUseCase, GetAdminSearchFilterUseCase,
+    GetOwnedSearchFilterUseCase, ListOwnedSearchFiltersUseCase, ListSearchFilterMatchesUseCase,
+    PreviewSearchFilterMatchesUseCase, SearchAdminSearchFiltersUseCase,
+    UpdateOwnedSearchFilterUseCase, UpdateSearchFilterMatchFeedbackUseCase,
 };
 use woocommerce_service::WoocommerceWebhookIntakeUseCase;
 
@@ -175,6 +175,7 @@ pub struct AppState {
     pub(crate) partnerships: Option<PartnershipsState>,
     pub(crate) oauth: Option<OAuthState>,
     pub(crate) search_filters: Option<SearchFiltersState>,
+    pub(crate) admin_search_filters: Option<AdminSearchFiltersState>,
     pub(crate) billing: Option<BillingState>,
     pub(crate) newsletter: Option<NewsletterState>,
     pub(crate) notifications: Option<NotificationsState>,
@@ -235,6 +236,7 @@ impl AppState {
             partnerships: None,
             oauth: None,
             search_filters: None,
+            admin_search_filters: None,
             billing: None,
             newsletter: None,
             notifications: None,
@@ -378,6 +380,11 @@ impl AppState {
         agent_discovery: crate::agent_discovery::AgentDiscoveryState,
     ) -> Self {
         self.agent_discovery = Some(agent_discovery);
+        self
+    }
+
+    pub fn with_admin_search_filters(mut self, state: AdminSearchFiltersState) -> Self {
+        self.admin_search_filters = Some(state);
         self
     }
 
@@ -770,6 +777,28 @@ impl SearchFiltersState {
             list_search_filter_matches,
             update_search_filter_match_feedback,
             preview_search_filter_matches,
+            authenticator,
+        }
+    }
+}
+
+/// Read-only administrative access to every user's search filters.
+#[derive(Clone)]
+pub struct AdminSearchFiltersState {
+    pub(crate) get: Arc<dyn GetAdminSearchFilterUseCase>,
+    pub(crate) search: Arc<dyn SearchAdminSearchFiltersUseCase>,
+    pub(crate) authenticator: Arc<dyn TokenAuthenticator>,
+}
+
+impl AdminSearchFiltersState {
+    pub fn new(
+        get: Arc<dyn GetAdminSearchFilterUseCase>,
+        search: Arc<dyn SearchAdminSearchFiltersUseCase>,
+        authenticator: Arc<dyn TokenAuthenticator>,
+    ) -> Self {
+        Self {
+            get,
+            search,
             authenticator,
         }
     }
