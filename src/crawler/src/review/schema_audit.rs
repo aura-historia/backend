@@ -386,6 +386,31 @@ mod tests {
             assert!(findings.is_empty(), "{findings:?}");
         }
 
+        /// anticstore.com's sample was mostly sold pages, whose price slot shows "Vendu": price text
+        /// on two of five pages was short of most, so the audit reopened nothing while every item
+        /// for sale captured its price. The share counts only the pages that are not sold.
+        #[test]
+        fn should_report_price_text_on_most_unsold_pages_of_a_mostly_sold_sample() {
+            let sampled: Vec<SampledCapturedPage> = [
+                ("131033", "Human Condition", "3 200 €"),
+                ("130034", "Suttree", "2 500 €"),
+                ("128871", "Blood Meridian", "Vendu"),
+                ("128872", "Outer Dark", "Vendu"),
+                ("128873", "Child of God", "Vendu"),
+            ]
+            .into_iter()
+            .map(|(id, name, state)| captured(id, name, state))
+            .collect();
+
+            let findings = audit_live_schemas(
+                "Bauman Rare Books",
+                &[schema_with_title(text("h4"))],
+                &sampled,
+            );
+
+            assert_eq!(findings.codes(), vec!["state PRICE_TEXT"]);
+        }
+
         /// anticstore.com's `state` fallback reads the price block, snackersantiques.com's the
         /// list item that shows `195,-`: a `state` that reads price text on most pages leaves most
         /// listings without an availability, so the audit reopens the source and holds its new

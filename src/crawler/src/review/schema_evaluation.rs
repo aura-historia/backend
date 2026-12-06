@@ -5,7 +5,7 @@ use crate::review::model::{
     SchemaCandidateEvaluation, SchemaMatrix, SchemaPageEvaluation, SchemaPageReference,
     SchemaReviewPageInput, SelectorFieldEvaluation,
 };
-use crate::review::page_content_checks::candidate_has_sold_state;
+use crate::review::page_content_checks::{StateReading, candidate_has_sold_state};
 use crate::review::page_signals::{
     image_references as page_image_references, mark_own_images, page_signals as signals_of_page,
 };
@@ -396,9 +396,11 @@ pub(crate) fn schema_matrix_deterministic_approval_ok(matrix: &SchemaMatrix) -> 
 
 /// Which price text in a candidate's `state` a decision accepts. It is resolved per candidate
 /// ([`for_candidate`](Self::for_candidate)) into the [`PriceTextOnState`] the candidate's pages
-/// are judged by. Price text on most of the pages the candidate applies to
-/// ([`price_text_on_most_states`]) is never accepted: such a rule leaves most listings without an
-/// availability.
+/// are judged by. Price text on most of the pages the candidate applies to whose `state` shows no
+/// sold or unavailable item ([`price_text_on_most_states`]) is never accepted: such a rule leaves
+/// most listings for sale without an availability. A sold page that shows its status in the price
+/// slot proves the slot a status slot but says nothing about the pages for sale, so adding sold
+/// review pages does not dilute the share.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PriceTextAcceptance {
     /// None: deterministic approval refuses every page's price text.
@@ -419,11 +421,16 @@ impl PriceTextAcceptance {
             Self::OnStatusSlot => candidate_has_sold_state(pages),
             Self::ShortOfMostPages => true,
         };
-        let applied_pages = pages
+        let unsold_applied_pages = pages
             .iter()
             .filter(|page| page.apply_ok && page.extracted.is_some())
+            .filter(|page| {
+                !page
+                    .applied_state()
+                    .is_some_and(|state| StateReading::of(state).shows_sold_or_unavailable())
+            })
             .map(|page| &page.plausibility_findings);
-        if accepted && !price_text_on_most_states(applied_pages) {
+        if accepted && !price_text_on_most_states(unsold_applied_pages) {
             PriceTextOnState::Accepted
         } else {
             PriceTextOnState::Blocks

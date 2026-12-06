@@ -10,6 +10,7 @@ use crate::review::model::{
 };
 use crate::review::page_coverage::PageCoverage;
 use crate::scraper::availability_text::resolved_availability;
+use crate::scraper::plausibility::is_cart_or_enquiry_action;
 use product_listing_core::listing_availability::ListingAvailability;
 use serde::Serialize;
 
@@ -269,6 +270,60 @@ pub(crate) fn sold_states_on_every_page(
                 })
         })
         .collect()
+}
+
+/// A candidate schema whose `state` names no availability on any review page it applies to,
+/// with the states it reads there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StateWithoutAvailability {
+    pub schema_index: usize,
+    /// The distinct states, shortened, at most [`MAX_NAMED_STATES`] of them.
+    pub states: Vec<String>,
+}
+
+/// The most states a `STATE_NAMES_NO_AVAILABILITY` refusal names per schema.
+const MAX_NAMED_STATES: usize = 3;
+
+/// The candidate schemas whose `state` names no availability ([`names_an_availability`]) on any
+/// review page it is extracted from, such as a contact form's submit button ("Senden", "Send
+/// request") or a class attribute that is no label. Such a rule gives no listing an availability,
+/// so the approval guard refuses it whether or not the review records that the shop shows no sold
+/// page; a schema that extracts no `state` on any page is left alone.
+pub(crate) fn states_without_availability(matrix: &SchemaMatrix) -> Vec<StateWithoutAvailability> {
+    matrix
+        .candidates
+        .iter()
+        .filter_map(|candidate| {
+            let states: Vec<&str> = candidate
+                .pages
+                .iter()
+                .filter_map(SchemaPageEvaluation::applied_state)
+                .collect();
+            if states.is_empty() || states.iter().any(|state| names_an_availability(state)) {
+                return None;
+            }
+            let mut named: Vec<String> = Vec::new();
+            for state in states.into_iter().map(shortened) {
+                if !named.contains(&state) {
+                    named.push(state);
+                }
+            }
+            named.truncate(MAX_NAMED_STATES);
+            Some(StateWithoutAvailability {
+                schema_index: candidate.schema_index,
+                states: named,
+            })
+        })
+        .collect()
+}
+
+/// Whether a `state` says something about the listing's availability: the normalization resolves
+/// it or finds a sold or unavailable status in it ([`StateReading`]), or it is a cart or enquiry
+/// action, which the `state` contract accepts where a page shows no label even when the
+/// normalization does not resolve its wording yet, such as "Buy this piece".
+fn names_an_availability(state: &str) -> bool {
+    let reading = StateReading::of(state);
+    reading.resolved.is_some() || reading.mentioned.is_some() || is_cart_or_enquiry_action(state)
 }
 
 /// Whether a review page shows a sold or unavailable product: a template captures it as removed,

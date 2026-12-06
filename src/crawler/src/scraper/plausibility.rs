@@ -132,7 +132,8 @@ pub enum PlausibilityCheck {
     DuplicateValues,
     /// Cannot be captured as a source listing id.
     InvalidIdentifier,
-    /// A list of names, such as a class attribute or a phrase, rather than one identifier.
+    /// A list of names, such as a class attribute or a phrase, rather than one identifier; or,
+    /// for a `state`, a whole class attribute rather than a label ([`class_list_check`]).
     WordList,
     /// An amount with a currency, where a label of availability or a cart or enquiry action is
     /// expected: a `state` rule that reads a price element.
@@ -178,7 +179,7 @@ impl PlausibilityCheck {
             Self::MarkupTokens => "contains CSS or script tokens",
             Self::DuplicateValues => "repeats a value",
             Self::InvalidIdentifier => "is not a valid source listing id",
-            Self::WordList => "is a list of words, not an identifier",
+            Self::WordList => "is a list of words or class names, not one value",
             Self::PriceText => "is a price, not an availability label",
             Self::AvailabilityText => "is an availability label, not a price",
             Self::NoLetter => "has no letter",
@@ -417,11 +418,12 @@ impl fmt::Display for PlausibilityFindings {
 }
 
 /// Whether price text in `state` is how a schema reads its `state` rather than an odd page: of
-/// the `applied_pages`, the findings of each page the schema applied to, more than half and at
-/// least [`MIN_PRICE_TEXT_STATE_PAGES`] report it. Such a schema leaves most listings without an
-/// availability, so neither an approval nor the live schema audit accepts it, not even on a
-/// status slot; a smaller share is a page variant, such as a sold page whose label the price
-/// element shows.
+/// the `applied_pages`, the findings of each page the schema applied to (the review's callers
+/// leave out the pages whose `state` shows the item sold), more than half and at least
+/// [`MIN_PRICE_TEXT_STATE_PAGES`] report it. Such a schema leaves most listings for sale without
+/// an availability, so neither an approval nor the live schema audit accepts it, not even on a
+/// status slot; a smaller share is a page variant, such as an enquiry-only page whose fallback
+/// reads the price block.
 pub fn price_text_on_most_states<'a>(
     applied_pages: impl IntoIterator<Item = &'a PlausibilityFindings>,
 ) -> bool {
@@ -573,9 +575,13 @@ fn state_checks(state: &str) -> Vec<PlausibilityCheck> {
     // availability value whatever its shape.
     if !is_availability_value(state) {
         checks.extend(
-            [symbols_only_state_check(state), link_or_path_check(state)]
-                .into_iter()
-                .flatten(),
+            [
+                symbols_only_state_check(state),
+                link_or_path_check(state),
+                class_list_check(state),
+            ]
+            .into_iter()
+            .flatten(),
         );
     }
     checks
@@ -608,6 +614,18 @@ fn is_availability_value(state: &str) -> bool {
 /// `https://schema.org/InStock`.
 fn link_or_path_check(value: &str) -> Option<PlausibilityCheck> {
     is_link_or_path(value, LinkReading::State).then_some(PlausibilityCheck::LinkOrPath)
+}
+
+/// The `state` finding of a whole class attribute, such as `product-slide mt-6 sold`: a list of
+/// names ([`is_word_list`]) one of which carries a hyphen, an underscore or a digit, as class names
+/// do and the words of a label such as "Out of stock" or "Make an offer" do not. A status the list
+/// holds as one of its classes is no label the normalization resolves; a `label_when_present` rule
+/// on the marker class reads it. A `state` caller exempts availability values.
+fn class_list_check(state: &str) -> Option<PlausibilityCheck> {
+    let class_only_word =
+        |word: &str| word.contains(|c: char| c == '-' || c == '_' || c.is_ascii_digit());
+    (is_word_list(state) && state.split_whitespace().any(class_only_word))
+        .then_some(PlausibilityCheck::WordList)
 }
 
 /// The file extensions of an image a link or path may name.
@@ -1337,12 +1355,36 @@ mod tests {
                 "Enquire by Email",
                 "I'd like to buy this",
                 "Enquire or Make an Offer",
+                "Out of stock",
+                "Add to basket",
+                "In den Warenkorb",
+                "Make an offer",
+                "In stock now",
             ] {
                 let mut raw = plausible();
                 raw.state = Some(state.to_owned());
 
                 assert!(findings_of(&raw).is_empty(), "{state}");
             }
+        }
+
+        #[rstest::rstest]
+        #[case::drupal_node(
+            "node node--type-product node--promoted node--view-mode-full product sold"
+        )]
+        #[case::utility_classes("product-slide mt-6 sold")]
+        #[case::gallery_flag(
+            "clearwithin record-layout-standard artwork unavailable image_gallery_has_caption"
+        )]
+        fn should_reject_a_state_that_reads_a_class_attribute(#[case] state: &str) {
+            let mut raw = plausible();
+            raw.state = Some(state.to_owned());
+
+            let findings = findings_of(&raw);
+
+            assert_eq!(findings.as_slice(), [finding(State, WordList)]);
+            assert!(findings.rejects_candidate());
+            assert!(findings.blocks_approval());
         }
 
         #[test]

@@ -14,8 +14,9 @@ use crate::review::model::{
     UrlPatternReviewCandidate,
 };
 use crate::review::page_content_checks::{
-    MissingContentRule, SeenState, SoldStateOnEveryPage, missing_content_rules,
-    pages_without_signals, shows_sold_or_unavailable_page, sold_states_on_every_page, states_seen,
+    MissingContentRule, SeenState, SoldStateOnEveryPage, StateWithoutAvailability,
+    missing_content_rules, pages_without_signals, shows_sold_or_unavailable_page,
+    sold_states_on_every_page, states_seen, states_without_availability,
 };
 use crate::review::page_coverage::{PageCoverage, page_coverages};
 use crate::review::schema_evaluation::{
@@ -92,6 +93,14 @@ pub enum FailedApprovalCheck {
     /// not lift it.
     SoldStateOnEveryPage {
         schemas: Vec<SoldStateOnEveryPage>,
+    },
+    /// A candidate schema's `state` names no availability on any review page it is extracted
+    /// from: neither the normalization resolves it or finds a sold status in it, nor is it a cart
+    /// or enquiry action, as a contact form's submit button or a class attribute is not. Such a
+    /// rule gives no listing an availability. A record that the shop shows no sold page does not
+    /// lift it.
+    StateNamesNoAvailability {
+        schemas: Vec<StateWithoutAvailability>,
     },
     /// Captured product URLs of the ListingSource outside the review pages, sampled by the live
     /// matrix, from which a candidate schema derives another identity than the one their listing
@@ -334,6 +343,24 @@ impl fmt::Display for FailedApprovalCheck {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
+            Self::StateNamesNoAvailability { schemas } => write!(
+                formatter,
+                "a schema's state names no availability on any review page: {}; such a rule gives no listing an availability, as a contact form's submit button or a class attribute does not: point it at the listing's status label or its cart or enquiry action, use label_when_present on a sold marker, or drop the rule",
+                schemas
+                    .iter()
+                    .map(|schema| format!(
+                        "schema {} reads {}",
+                        schema.schema_index,
+                        schema
+                            .states
+                            .iter()
+                            .map(|state| format!("'{state}'"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
             Self::CapturedIdentityDiffers {
                 sample_total,
                 pages,
@@ -448,8 +475,9 @@ pub(crate) struct CurrentReview<'a> {
 /// covered by a schema or captured as removed; no schema leaves a required field empty on a
 /// product page; no rule matches nothing on every page its schema applies to; no extraction fails
 /// a plausibility check that deterministic approval refuses, so the guard is never less strict
-/// than the `auto` gate; a review page shows a sold or unavailable product, or the review records
-/// that its author found none; no page shows a price or a description no rule captures; no
+/// than the `auto` gate; no schema's `state` names no availability on every page it is read
+/// from; a review page shows a sold or unavailable product, or the review records that its author
+/// found none; no page shows a price or a description no rule captures; no
 /// schema reads a year as every page's identity beside another number in the page URL; and no
 /// schema derives another identity than the captured one from the matrix's sample of the
 /// ListingSource's captured product URLs, of which it fetched at least one when it sampled any.
@@ -508,6 +536,12 @@ pub(crate) fn product_schema_approval_checks(
     if !sold_everywhere.is_empty() {
         failed.push(FailedApprovalCheck::SoldStateOnEveryPage {
             schemas: sold_everywhere,
+        });
+    }
+    let without_availability = states_without_availability(matrix);
+    if !without_availability.is_empty() {
+        failed.push(FailedApprovalCheck::StateNamesNoAvailability {
+            schemas: without_availability,
         });
     }
     if !review.no_sold_page_recorded && !shows_sold_or_unavailable_page(matrix, &coverages) {
@@ -1406,6 +1440,36 @@ mod tests {
         }
     }
 
+    /// Sold review pages prove the slot a status slot but say nothing about the pages for sale:
+    /// adding them does not bring price text on every page for sale below the share.
+    #[test]
+    fn should_refuse_a_status_slot_that_shows_the_price_on_every_page_for_sale() {
+        let pages = [
+            page_in_state("chair", "£ 3,800 plus VAT"),
+            page_in_state("desk", "195,-"),
+            page_in_state("table", "Sold"),
+            page_in_state("lamp", "Sold"),
+            page_in_state("clock", "Sold"),
+        ];
+        let matrix = live_matrix(&[schema("h1")], &[], &pages, Duration::ZERO);
+
+        let refused = checks_recorded(
+            Some(&matrix),
+            &review_pages(&pages),
+            3,
+            CONFIGURATION,
+            false,
+        );
+
+        assert!(
+            matches!(
+                refused.as_slice(),
+                [FailedApprovalCheck::ImplausibleExtraction { pages }] if pages.len() == 2
+            ),
+            "{refused:?}"
+        );
+    }
+
     /// Without a page on which the slot resolves to sold, price text in `state` stays refused.
     #[test]
     fn should_refuse_price_text_in_a_state_that_resolves_on_no_page() {
@@ -2136,6 +2200,38 @@ mod tests {
         );
         assert_eq!(checks(&everywhere, true), vec![sold_everywhere]);
         assert_eq!(checks(&one_of_two, false), Vec::new());
+    }
+
+    /// A `state` that names no availability on any review page, such as a contact form's submit
+    /// button, gives no listing an availability: it is refused even with the author's record that
+    /// the shop shows no sold page. One page whose `state` names one, or an enquiry action the
+    /// normalization does not resolve yet, passes.
+    #[test]
+    fn should_refuse_a_state_that_names_no_availability_on_any_page_even_with_a_record() {
+        let checks = |states: [&str; 2]| {
+            let pages =
+                states.map(|state| page_in_state(&state.to_lowercase().replace(' ', "-"), state));
+            let matrix = live_matrix(&[schema("h1")], &[], &pages, Duration::ZERO);
+            checks_recorded(Some(&matrix), &review_pages(&pages), 3, CONFIGURATION, true)
+        };
+        let refusal = |states: &[&str]| {
+            vec![FailedApprovalCheck::StateNamesNoAvailability {
+                schemas: vec![StateWithoutAvailability {
+                    schema_index: 0,
+                    states: states.iter().map(|state| (*state).to_owned()).collect(),
+                }],
+            }]
+        };
+
+        assert_eq!(
+            checks(["Nachricht senden", "Send request"]),
+            refusal(&["Nachricht senden", "Send request"])
+        );
+        assert_eq!(checks(["Nachricht senden", "Add to cart"]), Vec::new());
+        assert_eq!(
+            checks(["Buy this piece", "Enquire or Make an Offer"]),
+            Vec::new()
+        );
     }
 
     /// A schema for the shop's sold-item template applies only to the sold pages and reads
