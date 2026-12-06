@@ -10,7 +10,6 @@ use crate::review::model::{
 };
 use crate::review::page_coverage::PageCoverage;
 use crate::scraper::availability_text::resolved_availability;
-use crate::scraper::css_selector::product_schema::RawExtractedProduct;
 use product_listing_core::listing_availability::ListingAvailability;
 use serde::Serialize;
 
@@ -177,9 +176,7 @@ fn is_sold_or_unavailable(availability: Option<ListingAvailability>) -> bool {
 pub(crate) fn candidate_has_sold_state(pages: &[SchemaPageEvaluation]) -> bool {
     pages
         .iter()
-        .filter(|page| page.apply_ok)
-        .filter_map(|page| page.extracted.as_ref())
-        .filter_map(RawExtractedProduct::state)
+        .filter_map(SchemaPageEvaluation::applied_state)
         .any(|state| StateReading::of(state).shows_sold_or_unavailable())
 }
 
@@ -198,9 +195,8 @@ fn applied_states<'a>(
         candidate
             .pages
             .iter()
-            .filter(move |evaluation| evaluation.page_reference == reference && evaluation.apply_ok)
-            .filter_map(|evaluation| evaluation.extracted.as_ref())
-            .filter_map(RawExtractedProduct::state)
+            .filter(move |evaluation| evaluation.page_reference == reference)
+            .filter_map(SchemaPageEvaluation::applied_state)
             .map(move |state| (state, constant.is_some_and(|constant| constant == state)))
     })
 }
@@ -239,8 +235,7 @@ fn state_on_every_covered_page<'a>(
             .pages
             .iter()
             .find(|evaluation| evaluation.page_reference == *reference && evaluation.apply_ok)
-            .and_then(|evaluation| evaluation.extracted.as_ref())
-            .and_then(RawExtractedProduct::state)
+            .and_then(SchemaPageEvaluation::applied_state)
     });
     let first = states.next().flatten()?;
     states.all(|state| state == Some(first)).then_some(first)

@@ -77,6 +77,15 @@ impl SchemaPageEvaluation {
             || !self.identity_agreement_findings.is_empty()
     }
 
+    /// The non-blank `state` this page's extraction holds, when the schema applies to the page:
+    /// what runtime capture would send as the listing's state.
+    pub fn applied_state(&self) -> Option<&str> {
+        self.extracted
+            .as_ref()
+            .filter(|_| self.apply_ok)
+            .and_then(RawExtractedProduct::state)
+    }
+
     /// The per-page findings that block approval under `exemptions`: every finding
     /// [`blocks_approval`](crate::scraper::plausibility::PlausibilityFinding::blocks_approval)
     /// keeps, except price text in `state` and an identity that links to a page of the shop
