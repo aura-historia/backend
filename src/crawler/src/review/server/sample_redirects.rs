@@ -4,6 +4,7 @@
 
 use super::ReviewServer;
 use crate::CrawlerReviewId;
+use crate::review::product_markup::describes_one_product;
 use std::time::Duration;
 use tracing::{debug, warn};
 
@@ -51,7 +52,12 @@ impl ReviewServer {
                 };
                 if let Err(error) = server
                     .repository
-                    .record_sample_redirect(review_id, &url, &fetched.final_url)
+                    .record_sample_redirect(
+                        review_id,
+                        &url,
+                        &fetched.final_url,
+                        describes_one_product(&fetched.html),
+                    )
                     .await
                 {
                     warn!(review_id = %review_id, error = %error, "could not record where a sample URL redirected");

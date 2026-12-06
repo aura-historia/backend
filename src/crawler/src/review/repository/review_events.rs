@@ -179,6 +179,11 @@ pub(super) struct LiveUrlPattern {
     /// in the URL; [`Self::normalized`] says so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) url_pattern_matching: Option<UrlPatternMatching>,
+    /// Whether the pattern [requires product
+    /// markup](ProductUrlPattern::requires_product_markup), kept out of the event when it does
+    /// not, as no event recorded before the requirement existed did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) url_pattern_requires_product_markup: bool,
     pub(super) url_pattern_state: String,
 }
 
@@ -191,6 +196,8 @@ impl LiveUrlPattern {
                 .and_then(ProductUrlPattern::exclude_source)
                 .map(str::to_owned),
             url_pattern_matching: pattern.map(ProductUrlPattern::matching),
+            url_pattern_requires_product_markup: pattern
+                .is_some_and(ProductUrlPattern::requires_product_markup),
             url_pattern_state: if pattern.is_some() {
                 "MATCHED"
             } else {
@@ -201,13 +208,16 @@ impl LiveUrlPattern {
     }
 
     /// This decision with the matching a pattern recorded without one has: `FULL_URL_SEARCH`,
-    /// the only matching before it was recorded, and none without a pattern.
+    /// the only matching before it was recorded, and none without a pattern; and without a
+    /// markup requirement unless it is `MATCHED`.
     pub(super) fn normalized(self) -> Self {
         Self {
             url_pattern_matching: self.url_pattern.as_ref().map(|_| {
                 self.url_pattern_matching
                     .unwrap_or(UrlPatternMatching::FullUrlSearch)
             }),
+            url_pattern_requires_product_markup: self.url_pattern_requires_product_markup
+                && self.url_pattern_state == "MATCHED",
             ..self
         }
     }
@@ -221,6 +231,7 @@ impl LiveUrlPattern {
             decision.url_pattern.as_deref().filter(|_| matched),
             decision.url_pattern_exclude.as_deref(),
             decision.url_pattern_matching,
+            decision.url_pattern_requires_product_markup,
         )
     }
 }
@@ -538,12 +549,14 @@ mod tests {
                 url_pattern: None,
                 url_pattern_exclude: None,
                 url_pattern_matching: None,
+                url_pattern_requires_product_markup: false,
                 url_pattern_state: "UNKNOWN".to_owned(),
             },
             approved_url_pattern: LiveUrlPattern {
                 url_pattern: Some("/item/".to_owned()),
                 url_pattern_exclude: None,
                 url_pattern_matching: Some(UrlPatternMatching::PathAndQueryFullMatch),
+                url_pattern_requires_product_markup: false,
                 url_pattern_state: "MATCHED".to_owned(),
             },
         }
@@ -757,6 +770,7 @@ mod tests {
                         url_pattern: Some("/item/".to_owned()),
                         url_pattern_exclude: None,
                         url_pattern_matching: None,
+                        url_pattern_requires_product_markup: false,
                         url_pattern_state: "MATCHED".to_owned(),
                     },
                 },

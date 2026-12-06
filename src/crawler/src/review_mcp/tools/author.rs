@@ -133,6 +133,12 @@ pub(super) enum UrlPatternDecisionArgument {
         /// What `value` and `exclude` are matched against; left out, the whole path and query.
         #[serde(default = "agent_url_pattern_matching")]
         matching: UrlPatternMatching,
+        /// Only for a shop whose product pages share their URL shape with its category and
+        /// information pages, so no regex tells them apart: with true, `value` may take them all,
+        /// and the scraper keeps only the pages whose own structured data (JSON-LD or microdata)
+        /// describes exactly one schema.org Product. Left out, false.
+        #[serde(default)]
+        requires_product_markup: bool,
     },
     /// The ListingSource has no product pages. A struct variant, so a stray key such as an
     /// `exclude` is refused instead of ignored.
@@ -449,20 +455,15 @@ async fn update_candidate(
         }
         CandidateArgument::UrlPattern { decision } => {
             // The ListingSource's pattern when the review opened stays as the review stores it.
-            let (current_pattern, current_exclude, current_matching) =
-                match candidate_of(&review_detail(&context, review_id).await?)? {
-                    wire::Candidate::UrlPattern(candidate) => (
-                        candidate.current_pattern,
-                        candidate.current_exclude,
-                        candidate.current_matching,
-                    ),
-                    wire::Candidate::ProductSchema(_) => {
-                        return Err(ToolError::NotApplicable(
-                            "the review is a product-schema review; give kind PRODUCT_SCHEMA"
-                                .to_owned(),
-                        ));
-                    }
-                };
+            let current = match candidate_of(&review_detail(&context, review_id).await?)? {
+                wire::Candidate::UrlPattern(candidate) => candidate,
+                wire::Candidate::ProductSchema(_) => {
+                    return Err(ToolError::NotApplicable(
+                        "the review is a product-schema review; give kind PRODUCT_SCHEMA"
+                            .to_owned(),
+                    ));
+                }
+            };
             edit.insert(
                 "decision".to_owned(),
                 match decision {
@@ -470,9 +471,14 @@ async fn update_candidate(
                         value,
                         exclude,
                         matching,
+                        requires_product_markup,
                     } => {
-                        let mut decision =
-                            json!({ "type": "PATTERN", "value": value, "matching": matching });
+                        let mut decision = json!({
+                            "type": "PATTERN",
+                            "value": value,
+                            "matching": matching,
+                            "requires_product_markup": requires_product_markup,
+                        });
                         if let Some(exclude) = exclude {
                             decision["exclude"] = json!(exclude);
                         }
@@ -481,9 +487,16 @@ async fn update_candidate(
                     UrlPatternDecisionArgument::NoPattern {} => json!({ "type": "NO_PATTERN" }),
                 },
             );
-            edit.insert("current_pattern".to_owned(), json!(current_pattern));
-            edit.insert("current_exclude".to_owned(), json!(current_exclude));
-            edit.insert("current_matching".to_owned(), json!(current_matching));
+            edit.insert("current_pattern".to_owned(), json!(current.current_pattern));
+            edit.insert("current_exclude".to_owned(), json!(current.current_exclude));
+            edit.insert(
+                "current_matching".to_owned(),
+                json!(current.current_matching),
+            );
+            edit.insert(
+                "current_requires_product_markup".to_owned(),
+                json!(current.current_requires_product_markup),
+            );
         }
     }
     candidate_changed(

@@ -356,6 +356,7 @@ fn narrowed_decision(
         value: pattern.include_source().to_owned(),
         exclude: Some(exclude),
         matching: pattern.matching(),
+        requires_product_markup: pattern.requires_product_markup(),
     };
     let narrowed = decision
         .candidate_pattern()

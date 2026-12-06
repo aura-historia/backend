@@ -45,6 +45,8 @@ pub struct ListingSourceUrlPatternRecord {
     pub url_pattern_exclude: Option<String>,
     /// What the pattern is matched against; `None` without a pattern.
     pub url_pattern_matching: Option<UrlPatternMatching>,
+    /// Whether the pattern requires product markup; `false` without a pattern.
+    pub url_pattern_requires_product_markup: bool,
     pub url_pattern_state: UrlPatternState,
     pub last_crawled: Option<OffsetDateTime>,
 }
@@ -61,6 +63,8 @@ impl FromRow<'_, sqlx::postgres::PgRow> for ListingSourceUrlPatternRecord {
                 row.try_get::<Option<&str>, _>("url_pattern_matching")?,
             )
             .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            url_pattern_requires_product_markup: row
+                .try_get("url_pattern_requires_product_markup")?,
             url_pattern_state: UrlPatternState::from_persisted(
                 row.try_get::<String, _>("url_pattern_state")?,
             )
@@ -120,7 +124,7 @@ impl ListingSourceUrlPatternRepository for ListingSourceUrlPatternRepositoryImpl
     ) -> Result<Option<ListingSourceUrlPatternRecord>, sqlx::Error> {
         sqlx::query_as::<_, ListingSourceUrlPatternRecord>(
             "SELECT listing_source_id, url_pattern, url_pattern_exclude, url_pattern_matching, \
-                    url_pattern_state, last_crawled \
+                    url_pattern_requires_product_markup, url_pattern_state, last_crawled \
              FROM listing_sources \
              WHERE listing_source_id = $1",
         )
@@ -139,6 +143,7 @@ impl ListingSourceUrlPatternRepository for ListingSourceUrlPatternRepositoryImpl
              SET url_pattern = $2, \
                  url_pattern_exclude = $3, \
                  url_pattern_matching = $4, \
+                 url_pattern_requires_product_markup = COALESCE($5, FALSE), \
                  url_pattern_state = CASE WHEN $2 IS NULL THEN 'UNKNOWN' ELSE 'MATCHED' END \
              WHERE listing_source_id = $1",
         )
@@ -146,6 +151,7 @@ impl ListingSourceUrlPatternRepository for ListingSourceUrlPatternRepositoryImpl
         .bind(pattern.map(ProductUrlPattern::include_source))
         .bind(pattern.and_then(ProductUrlPattern::exclude_source))
         .bind(pattern.map(|pattern| pattern.matching().as_str()))
+        .bind(pattern.map(ProductUrlPattern::requires_product_markup))
         .execute(&self.pool)
         .await?;
         if result.rows_affected() == 0 {
@@ -161,7 +167,7 @@ impl ListingSourceUrlPatternRepository for ListingSourceUrlPatternRepositoryImpl
         let result = sqlx::query(
             "UPDATE listing_sources \
              SET url_pattern = NULL, url_pattern_exclude = NULL, url_pattern_matching = NULL, \
-                 url_pattern_state = 'NO_PATTERN' \
+                 url_pattern_requires_product_markup = FALSE, url_pattern_state = 'NO_PATTERN' \
              WHERE listing_source_id = $1",
         )
         .bind(uuid::Uuid::from(*listing_source_id))

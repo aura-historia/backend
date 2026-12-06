@@ -213,11 +213,14 @@ pub fn moved_pattern_and_exclude(
         Some(exclude) => Some(moved(exclude)?),
         None => None,
     };
-    let former = ProductUrlPattern::from_stored(Some(pattern), exclude, Some(matching)).ok()??;
+    // Only which URLs the patterns take is compared, which the markup requirement does not change.
+    let former =
+        ProductUrlPattern::from_stored(Some(pattern), exclude, Some(matching), false).ok()??;
     let carried = ProductUrlPattern::from_stored(
         Some(&moved_pattern),
         moved_exclude.as_deref(),
         Some(matching),
+        false,
     )
     .ok()??;
     let takes = |pattern: &ProductUrlPattern, url: &Url| {
@@ -260,6 +263,7 @@ pub fn moved_url_pattern_candidate(
         value,
         exclude,
         matching,
+        ..
     } = &mut moved.decision
     {
         let (moved_value, moved_exclude) =
@@ -556,10 +560,12 @@ mod tests {
                 value: value.to_owned(),
                 exclude: Some(r"old-home\.example/cart".to_owned()),
                 matching: UrlPatternMatching::FullUrlSearch,
+                requires_product_markup: false,
             },
             current_pattern: current.map(str::to_owned),
             current_exclude: None,
             current_matching: UrlPatternMatching::FullUrlSearch,
+            current_requires_product_markup: false,
             sample_labels: Some(crate::review::model::SampleLabels {
                 labelled_at: time::OffsetDateTime::UNIX_EPOCH,
                 labels: vec![
@@ -594,6 +600,7 @@ mod tests {
                 value: r"new\-home\.example/item/".to_owned(),
                 exclude: Some(r"new\-home\.example/cart".to_owned()),
                 matching: UrlPatternMatching::FullUrlSearch,
+                requires_product_markup: false,
             }
         );
         assert_eq!(

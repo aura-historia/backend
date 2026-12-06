@@ -1979,7 +1979,7 @@ async fn record_fetches_without_redirect(
         .unwrap_or_else(|error| panic!("read the redirect probe URLs: {error}"));
     for url in due {
         repository
-            .record_sample_redirect(review_id, &url, &url)
+            .record_sample_redirect(review_id, &url, &url, false)
             .await
             .unwrap_or_else(|error| panic!("record a sample URL's fetch: {error}"));
     }

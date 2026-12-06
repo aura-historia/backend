@@ -148,6 +148,12 @@ pub enum FailedApprovalCheck {
     SampleRedirectsNotFetched {
         probe_urls: usize,
     },
+    /// The pattern requires product markup, and none of the sample URLs it takes that the console
+    /// fetched led to a page whose structured data describes one product: nothing shows that the
+    /// shop marks its product pages up, so the scraper might keep none of its pages.
+    ProductMarkupNotShown {
+        fetched: usize,
+    },
     /// A `NO_PATTERN` decision, which an agent never approves: nothing in a review shows that a
     /// shop has no product URLs, so a human decides it.
     NoPatternNeedsHuman,
@@ -409,6 +415,10 @@ impl fmt::Display for FailedApprovalCheck {
                 formatter,
                 "the console has not yet fetched any of the {probe_urls} sample URL(s) the pattern takes to see where they redirect; it fetches them at the shop's crawl delay, so check again in a few minutes"
             ),
+            Self::ProductMarkupNotShown { fetched } => write!(
+                formatter,
+                "the pattern requires product markup, and none of the {fetched} sample URL(s) it takes that the console fetched describes one schema.org Product in its structured data, so the scraper might keep none of the shop's pages; write the pattern for the product URLs alone without requires_product_markup, or label the source URL_PATTERN_APPROACH_NOT_APPLICABLE when its product pages share their URL shape with other pages and carry no product markup"
+            ),
             Self::NoPatternNeedsHuman => write!(
                 formatter,
                 "an agent does not approve NO_PATTERN; a human decides it"
@@ -623,16 +633,23 @@ fn outdated_reason(
 }
 
 /// The checks an agent approval of the URL-pattern `candidate` fails, none when it may go ahead.
-/// Induction is label-blind, so the checks read no label and no page markup: the candidate is
-/// decided, its pattern compiles (decoding the candidate guarantees it), and it takes at least one
-/// URL of the review's `sample` of crawled URLs and, on a sample of at least two, not every one.
+/// Induction is label-blind, so the checks read no label: the candidate is decided, its pattern
+/// compiles (decoding the candidate guarantees it), and it takes at least one URL of the review's
+/// `sample` of crawled URLs and, on a sample of at least two, not every one.
 /// Only sample URLs on `domain`, the crawl host of the review's ListingSource and the one host the
 /// decision applies to, count. The one fetched evidence is where the [redirect probe
 /// URLs](redirect_probe_urls) led, as `redirects` records them: most of those the console fetched
 /// must not redirect to a page that is no product page under the pattern, and at least one must
-/// have been fetched. A probe URL without a recorded fetch is no evidence either way. The checks show the pattern is a usable rule, not
-/// that it is right: no URL is classified by keywords here, Claude decides what a product page is.
-/// A `NO_PATTERN` decision is a human's to approve.
+/// have been fetched. A probe URL without a recorded fetch is no evidence either way.
+///
+/// A pattern that [requires product markup](ProductUrlPattern::requires_product_markup) may take
+/// every sample URL and the [probe paths](PROBE_PATHS): the scraper keeps only the pages whose
+/// structured data describes one product, so the URL's shape need not tell them apart. In their
+/// stead, at least one fetched probe page must describe one product by its own markup.
+///
+/// The checks show the pattern is a usable rule, not that it is right: no URL is classified by
+/// keywords here, Claude decides what a product page is. A `NO_PATTERN` decision is a human's to
+/// approve.
 pub(crate) fn url_pattern_approval_checks(
     candidate: &UrlPatternReviewCandidate,
     domain: &str,
@@ -649,15 +666,44 @@ pub(crate) fn url_pattern_approval_checks(
         },
     };
     let takes = |url: &Url| CrawledUrl::new(url.clone()).matches_pattern(&pattern);
-    sample_share_check(&takes, domain, sample)
+    let probe_urls = probe_urls_taken(&takes, domain, sample);
+    let shape_checks = if pattern.requires_product_markup() {
+        vec![
+            sample_share_check(&takes, domain, sample).filter(|check| {
+                matches!(check, FailedApprovalCheck::PatternMatchesNoSampleUrl { .. })
+            }),
+            product_markup_check(&probe_urls, redirects),
+        ]
+    } else {
+        vec![
+            sample_share_check(&takes, domain, sample),
+            probe_path_check(&takes, domain),
+        ]
+    };
+    shape_checks
         .into_iter()
-        .chain(probe_path_check(&takes, domain))
-        .chain(sample_redirect_check(
-            &pattern,
-            &probe_urls_taken(&takes, domain, sample),
-            redirects,
-        ))
+        .flatten()
+        .chain(sample_redirect_check(&pattern, &probe_urls, redirects))
         .collect()
+}
+
+/// The refusal of a pattern requiring product markup none of whose fetched `probe_urls` led to a
+/// page that describes one product. While none was fetched, [`sample_redirect_check`] refuses.
+fn product_markup_check(
+    probe_urls: &[Url],
+    redirects: &[SampleRedirect],
+) -> Option<FailedApprovalCheck> {
+    let fetched: Vec<&SampleRedirect> = probe_urls
+        .iter()
+        .filter_map(|url| redirects.iter().find(|redirect| redirect.url == *url))
+        .collect();
+    (!fetched.is_empty()
+        && !fetched
+            .iter()
+            .any(|redirect| redirect.describes_one_product))
+    .then_some(FailedApprovalCheck::ProductMarkupNotShown {
+        fetched: fetched.len(),
+    })
 }
 
 /// The most dropped captured product URLs a [`FailedApprovalCheck::CapturedProductUrlsDropped`]
@@ -697,12 +743,15 @@ const MAX_REDIRECT_PROBES: usize = 5;
 /// Where the console found a sample URL to lead when it fetched it: `final_url` is the URL itself
 /// when it did not redirect. `final_url_stored_as_non_product` says whether the crawler stores the
 /// redirect target as no product URL of the review's ListingSource, as the scraper's redirect
-/// settlement reads it (`docs/crawler/networking.md#duplicate-targets`).
+/// settlement reads it (`docs/crawler/networking.md#duplicate-targets`), and
+/// `describes_one_product` whether the page it led to [describes one
+/// product](crate::review::product_markup::describes_one_product) by its structured data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SampleRedirect {
     pub url: Url,
     pub final_url: Url,
     pub final_url_stored_as_non_product: bool,
+    pub describes_one_product: bool,
 }
 
 /// The sample URLs whose redirects the guard reads for the URL-pattern `candidate`: the first
@@ -2314,6 +2363,7 @@ mod tests {
             value: value.to_owned(),
             exclude: None,
             matching: UrlPatternMatching::FullUrlSearch,
+            requires_product_markup: false,
         }
     }
 
@@ -2322,6 +2372,7 @@ mod tests {
             value: value.to_owned(),
             exclude: Some(exclude.to_owned()),
             matching: UrlPatternMatching::FullUrlSearch,
+            requires_product_markup: false,
         }
     }
 
@@ -2404,6 +2455,7 @@ mod tests {
             value: "/{1,2}app/module/webproduct/goto/m/[^/?#]+/?".to_owned(),
             exclude: None,
             matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: false,
         }
     }
 
@@ -2412,7 +2464,96 @@ mod tests {
             url: Url::parse(url).expect("sample URL"),
             final_url: Url::parse(final_url).expect("final URL"),
             final_url_stored_as_non_product: false,
+            describes_one_product: false,
         }
+    }
+
+    /// A sample of a WooCommerce shop such as labrocanteamienoise.fr, whose products, categories
+    /// and pages all live at one root-level slug.
+    const ROOT_SLUG_SAMPLE: [&str; 4] = [
+        "https://antique-shop.example/huile-sur-toile-signee/",
+        "https://antique-shop.example/boite-sac-a-main/",
+        "https://antique-shop.example/decoration/",
+        "https://antique-shop.example/boutique/",
+    ];
+
+    fn root_slug_pattern(requires_product_markup: bool) -> UrlPatternDecision {
+        UrlPatternDecision::Pattern {
+            value: "/[^/?#]+/?".to_owned(),
+            exclude: None,
+            matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup,
+        }
+    }
+
+    /// Each [`ROOT_SLUG_SAMPLE`] URL fetched without a redirect, the first `products` of them
+    /// product pages by their markup.
+    fn root_slug_fetches(products: usize) -> Vec<SampleRedirect> {
+        ROOT_SLUG_SAMPLE
+            .iter()
+            .enumerate()
+            .map(|(index, url)| SampleRedirect {
+                describes_one_product: index < products,
+                ..fetched(url, url)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn should_pass_a_shape_only_pattern_that_requires_product_markup_the_fetched_pages_show() {
+        assert_eq!(
+            redirect_checks(
+                root_slug_pattern(true),
+                &ROOT_SLUG_SAMPLE,
+                &root_slug_fetches(2)
+            ),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn should_refuse_the_shape_only_pattern_without_the_requirement() {
+        let checks = redirect_checks(
+            root_slug_pattern(false),
+            &ROOT_SLUG_SAMPLE,
+            &root_slug_fetches(2),
+        );
+
+        assert!(
+            checks.contains(&FailedApprovalCheck::PatternMatchesEverySampleUrl { sample_total: 4 })
+                && checks.iter().any(|check| matches!(
+                    check,
+                    FailedApprovalCheck::PatternTakesProbePaths { .. }
+                )),
+            "{checks:?}"
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_markup_requirement_no_fetched_page_shows() {
+        assert_eq!(
+            redirect_checks(
+                root_slug_pattern(true),
+                &ROOT_SLUG_SAMPLE,
+                &root_slug_fetches(0)
+            ),
+            vec![FailedApprovalCheck::ProductMarkupNotShown { fetched: 4 }]
+        );
+    }
+
+    #[test]
+    fn should_still_refuse_a_markup_pattern_that_takes_no_sample_url() {
+        let decision = UrlPatternDecision::Pattern {
+            value: "/produit/[^/?#]+/?".to_owned(),
+            exclude: None,
+            matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: true,
+        };
+
+        assert_eq!(
+            redirect_checks(decision, &ROOT_SLUG_SAMPLE, &root_slug_fetches(2)),
+            vec![FailedApprovalCheck::PatternMatchesNoSampleUrl { sample_total: 4 }]
+        );
     }
 
     fn redirect_checks(
@@ -2477,6 +2618,7 @@ mod tests {
     fn should_refuse_a_pattern_whose_urls_redirect_to_a_page_stored_as_no_product_url() {
         let stored_non_product = SampleRedirect {
             final_url_stored_as_non_product: true,
+            describes_one_product: false,
             ..fetched(
                 "https://antique-shop.example/item/oak-chair",
                 "https://antique-shop.example/item/sold-out",
@@ -2661,6 +2803,7 @@ mod tests {
             value: value.to_owned(),
             exclude: exclude.map(str::to_owned),
             matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: false,
         };
         let probes = |decision| {
             sample_checks(decision, &SAMPLE)
@@ -2723,6 +2866,7 @@ mod tests {
                 value: value.to_owned(),
                 exclude: exclude.map(str::to_owned),
                 matching: UrlPatternMatching::PathAndQueryFullMatch,
+                requires_product_markup: false,
             };
             assert!(
                 sample_checks(decision, &SAMPLE)
@@ -2754,6 +2898,7 @@ mod tests {
             value: r"(?:/en)?/[^/?#]+/[^/?#]*-[^/?#]*/".to_owned(),
             exclude: Some(r"^/(?:en/)?category/|^/en/[^/?#]+/$".to_owned()),
             matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: false,
         };
 
         assert_eq!(sample_checks(decision, &ZEITFLAIR), Vec::new());

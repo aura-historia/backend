@@ -62,23 +62,27 @@ impl CrawlerReviewRepository {
         Ok(due)
     }
 
-    /// Records that the console fetched the sample URL `url` of the review `review_id` now and
-    /// that it led to `final_url`, on its sample row under any spelling the crawler stores it
-    /// under. A URL outside the review's sample records nothing.
+    /// Records that the console fetched the sample URL `url` of the review `review_id` now, that
+    /// it led to `final_url` and whether that page `describes_one_product`, on its sample row
+    /// under any spelling the crawler stores it under. A URL outside the review's sample records
+    /// nothing.
     pub async fn record_sample_redirect(
         &self,
         review_id: CrawlerReviewId,
         url: &Url,
         final_url: &Url,
+        describes_one_product: bool,
     ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE crawler_review_urls \
-             SET redirect_target = $3, redirect_checked = clock_timestamp() \
+             SET redirect_target = $3, redirect_checked = clock_timestamp(), \
+                 redirect_target_describes_one_product = $4 \
              WHERE review_id = $1 AND url = ANY($2)",
         )
         .bind(review_id.as_uuid())
         .bind(ReviewPageIdentity::spellings(url))
         .bind(final_url.as_str())
+        .bind(describes_one_product)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -96,7 +100,11 @@ pub(super) async fn fetch_sample_redirects(
 ) -> Result<Vec<SampleRedirect>, sqlx::Error> {
     let mut redirects = Vec::with_capacity(probe_urls.len());
     for url in probe_urls {
-        let Some(final_url) = recorded_redirect_target(transaction, review_id, url).await? else {
+        let Some(RecordedFetch {
+            final_url,
+            describes_one_product,
+        }) = recorded_redirect_target(transaction, review_id, url).await?
+        else {
             continue;
         };
         let final_url_stored_as_non_product = final_url != *url
@@ -107,9 +115,17 @@ pub(super) async fn fetch_sample_redirects(
             url: url.clone(),
             final_url,
             final_url_stored_as_non_product,
+            describes_one_product,
         });
     }
     Ok(redirects)
+}
+
+/// What the console found when it fetched a sample URL.
+struct RecordedFetch {
+    final_url: Url,
+    /// A fetch recorded before the console read the page's markup shows none.
+    describes_one_product: bool,
 }
 
 /// Where the sample URL `url` led when the console fetched it within
@@ -118,9 +134,9 @@ async fn recorded_redirect_target(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
     url: &Url,
-) -> Result<Option<Url>, sqlx::Error> {
-    let target: Option<String> = sqlx::query_scalar(
-        "SELECT redirect_target FROM crawler_review_urls \
+) -> Result<Option<RecordedFetch>, sqlx::Error> {
+    let recorded: Option<(String, Option<bool>)> = sqlx::query_as(
+        "SELECT redirect_target, redirect_target_describes_one_product FROM crawler_review_urls \
          WHERE review_id = $1 AND url = ANY($2) AND redirect_target IS NOT NULL \
            AND redirect_checked > NOW() - make_interval(secs => $3) \
          ORDER BY redirect_checked DESC LIMIT 1",
@@ -130,13 +146,17 @@ async fn recorded_redirect_target(
     .bind(REDIRECT_EVIDENCE_MAX_AGE_SECS)
     .fetch_optional(&mut **transaction)
     .await?;
-    target
-        .map(|target| {
-            Url::parse(&target).map_err(|error| {
+    recorded
+        .map(|(target, describes_one_product)| {
+            let final_url = Url::parse(&target).map_err(|error| {
                 sqlx::Error::Decode(
                     format!("invalid persisted crawler_review_urls.redirect_target: {error}")
                         .into(),
                 )
+            })?;
+            Ok(RecordedFetch {
+                final_url,
+                describes_one_product: describes_one_product.unwrap_or(false),
             })
         })
         .transpose()

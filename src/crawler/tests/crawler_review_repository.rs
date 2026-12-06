@@ -2331,10 +2331,12 @@ async fn invalid_edited_url_pattern_is_rejected_without_changing_live_pattern() 
                     value: "[".to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
                 sample_labels: None,
             }),
         )
@@ -2537,6 +2539,7 @@ async fn should_keep_the_sample_classification_when_a_url_pattern_edit_is_refuse
                 value: "/product/".to_owned(),
                 exclude: None,
                 matching: UrlPatternMatching::FullUrlSearch,
+                requires_product_markup: false,
             },
             &["https://refused.example.com/product/chair".to_owned()],
             None,
@@ -2860,10 +2863,12 @@ async fn should_approve_manual_url_pattern_review_only_after_operator_decides() 
                     value: "/item/".to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
                 sample_labels: None,
             }),
         )
@@ -3998,10 +4003,12 @@ async fn should_keep_a_rejected_page_other_when_url_pattern_is_approved() {
                     value: "/item/".to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
                 sample_labels: None,
             }),
         )
@@ -4066,10 +4073,12 @@ async fn should_collapse_old_spellings_that_become_products_when_url_pattern_is_
                     value: "/item/".to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
                 sample_labels: None,
             }),
         )
@@ -4172,10 +4181,12 @@ async fn should_classify_stored_urls_and_release_waiting_crawl_when_url_pattern_
                     value: "/item/".to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
                 sample_labels: None,
             }),
         )
@@ -4272,10 +4283,12 @@ async fn should_store_the_exclusion_and_reclassify_the_urls_it_takes_when_a_url_
                     value: "/item/".to_owned(),
                     exclude: Some("gift-card".to_owned()),
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
                 },
                 current_pattern: Some("/item/".to_owned()),
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
                 sample_labels: None,
             }),
         )
@@ -4311,6 +4324,94 @@ async fn should_store_the_exclusion_and_reclassify_the_urls_it_takes_when_a_url_
         ],
         "the exclusion takes the gift card out of the product class"
     );
+}
+
+/// A pattern that requires product markup goes live with the requirement, and a later approval of
+/// a plain pattern clears it; the requirement classifies no URL, so the shared shape makes every
+/// stored URL a product URL for the scraper to judge.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_store_and_clear_the_product_markup_requirement_with_the_approved_pattern() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id).await;
+    set_crawl_root(&pool, listing_source_id, "root-slugs.example.com").await;
+    let urls = [
+        "https://root-slugs.example.com/boite-sac-a-main/",
+        "https://root-slugs.example.com/decoration/",
+    ]
+    .map(|url| url::Url::parse(url).unwrap());
+    UrlMetadataRepositoryImpl::new(pool.clone())
+        .upsert_links_batch(
+            &listing_source_id,
+            &discovered(&urls, &[UrlClass::Other; 2]),
+            None,
+        )
+        .await
+        .unwrap();
+    let approve_decision = |requires_product_markup: bool| {
+        let repository = repository.clone();
+        let urls = urls.clone();
+        async move {
+            let review_id = undecided_url_pattern_review(
+                &repository,
+                listing_source_id,
+                &urls.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            )
+            .await;
+            repository
+                .update_candidate_payload(
+                    review_id,
+                    ReviewActor::Human,
+                    candidate_version(&repository, review_id).await,
+                    json!({
+                        "decision": {
+                            "type": "PATTERN",
+                            "value": "/[^/?#]+/?",
+                            "matching": "PATH_AND_QUERY_FULL_MATCH",
+                            "requires_product_markup": requires_product_markup,
+                        },
+                        "current_pattern": null,
+                    }),
+                )
+                .await
+                .unwrap();
+            approve(
+                &repository,
+                review_id,
+                ReviewActor::Human,
+                None,
+                IncompleteCoverage::Refuse,
+            )
+            .await
+            .unwrap();
+        }
+    };
+    let requirement = || async {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT url_pattern_requires_product_markup FROM listing_sources \
+             WHERE listing_source_id = $1",
+        )
+        .bind(listing_source_id.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+
+    approve_decision(true).await;
+
+    assert!(requirement().await);
+    assert_eq!(
+        stored_url_classes(&pool, listing_source_id).await,
+        urls.iter()
+            .map(|url| (url.to_string(), "product".to_owned()))
+            .collect::<Vec<_>>(),
+        "the requirement classifies no URL"
+    );
+
+    approve_decision(false).await;
+
+    assert!(!requirement().await);
 }
 
 /// In `agent` mode the review rail classifies as the spider does there, by the pattern alone: the
@@ -4472,10 +4573,12 @@ async fn crawl_schedule_after_url_pattern_restore(wait: WaitAtRestore) -> CrawlS
                     value: "/item/".to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
                 sample_labels: None,
             }),
         )

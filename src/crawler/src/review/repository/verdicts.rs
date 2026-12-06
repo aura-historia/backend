@@ -721,7 +721,8 @@ async fn make_reviewed_url_pattern_live(
 /// The columns of a ListingSource's live URL-pattern decision, of the ListingSource bound as `$1`.
 macro_rules! live_url_pattern_select {
     () => {
-        "SELECT url_pattern, url_pattern_exclude, url_pattern_matching, url_pattern_state \
+        "SELECT url_pattern, url_pattern_exclude, url_pattern_matching, \
+                url_pattern_requires_product_markup, url_pattern_state \
          FROM listing_sources WHERE listing_source_id = $1"
     };
 }
@@ -741,7 +742,7 @@ pub(super) async fn lock_live_url_pattern(
 }
 
 /// A row of [`live_url_pattern_select`].
-type LiveUrlPatternRow = (Option<String>, Option<String>, Option<String>, String);
+type LiveUrlPatternRow = (Option<String>, Option<String>, Option<String>, bool, String);
 
 /// Reads the ListingSource's live URL-pattern decision without locking it; `None` when no such
 /// ListingSource exists.
@@ -759,7 +760,13 @@ pub(super) async fn read_live_url_pattern<'e>(
 
 /// The decision a [`live_url_pattern_select`] row holds; a stored matching it cannot read fails.
 fn live_url_pattern_of_row(
-    (url_pattern, url_pattern_exclude, url_pattern_matching, url_pattern_state): LiveUrlPatternRow,
+    (
+        url_pattern,
+        url_pattern_exclude,
+        url_pattern_matching,
+        url_pattern_requires_product_markup,
+        url_pattern_state,
+    ): LiveUrlPatternRow,
 ) -> Result<LiveUrlPattern, ReviewRepositoryError> {
     Ok(LiveUrlPattern {
         url_pattern,
@@ -768,6 +775,7 @@ fn live_url_pattern_of_row(
             url_pattern_matching.as_deref(),
         )
         .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+        url_pattern_requires_product_markup,
         url_pattern_state,
     })
 }
@@ -785,7 +793,7 @@ pub(super) async fn make_url_pattern_live(
     sqlx::query(
         "UPDATE listing_sources \
          SET url_pattern = $2, url_pattern_exclude = $3, url_pattern_matching = $4, \
-             url_pattern_state = $5 \
+             url_pattern_state = $5, url_pattern_requires_product_markup = $6 \
          WHERE listing_source_id = $1",
     )
     .bind(uuid::Uuid::from(*listing_source_id))
@@ -797,6 +805,7 @@ pub(super) async fn make_url_pattern_live(
             .map(UrlPatternMatching::as_str),
     )
     .bind(&decision.url_pattern_state)
+    .bind(decision.url_pattern_requires_product_markup)
     .execute(&mut **transaction)
     .await?;
     let live_pattern = decision

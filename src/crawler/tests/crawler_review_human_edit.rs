@@ -377,6 +377,7 @@ async fn should_open_a_url_pattern_review_of_the_live_decision_that_approves_unc
             value: "/item/[a-z-]+".to_owned(),
             exclude: Some("gift-card".to_owned()),
             matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: false,
         }
     );
     assert_eq!(
