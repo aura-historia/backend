@@ -10,7 +10,7 @@ This runs one turn of the loop in [normalization diagnostics and replay](../../.
 **export the unresolved inputs → replay → extend the heuristics → replay the whole corpus → PR.**
 The outcome is one pull request against `develop` that resolves every recorded issue the evidence
 supports. It names everything else it leaves unresolved, and why. Every crawler error found
-along the way gets a GitHub issue. Previous turns: #2840, #2858, #2875.
+along the way gets a GitHub issue. Previous turns: #2840, #2858, #2875, #3269.
 
 Read [the decision policy](references/policy.md) before changing any rule. It holds what
 was learned about which labels, formats and vetoes are safe to resolve.
