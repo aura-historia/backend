@@ -661,6 +661,7 @@ impl FoundLinks {
         for page in judged.iter().flatten() {
             yields.record(page.shape.clone(), page.productive);
         }
+        yields.keep_busiest();
         yields
     }
 
@@ -1647,6 +1648,46 @@ mod tests {
         found.record_redirect_target("https://shop.example/p/7", &target);
 
         assert_eq!(judged_shapes(&found), [("/list/{x}/".to_owned(), 1, 1)]);
+    }
+
+    /// Spelled with letters only, `index` names a listing page of a shape of its own.
+    fn letters(mut index: usize) -> String {
+        let mut name = String::new();
+        loop {
+            name.push(char::from(b'a' + u8::try_from(index % 26).unwrap()));
+            index /= 26;
+            if index == 0 {
+                return name;
+            }
+        }
+    }
+
+    #[test]
+    fn should_record_the_shapes_the_crawl_judged_most_pages_of_when_it_judged_too_many() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        for index in 0..2_000 {
+            found.record(
+                &format!("https://shop.example/artist-{}/", letters(index)),
+                200,
+                b"",
+                &page_links(&["/product/stored-1/"]),
+            );
+        }
+        for page in 0..60 {
+            found.record(
+                &format!("https://shop.example/map/africa-20/1472/page-{page}/"),
+                200,
+                b"",
+                &page_links(&["/product/stored-1/"]),
+            );
+        }
+
+        let judged = judged_shapes(&found);
+        assert_eq!(judged.len(), 2_000);
+        assert!(
+            judged.contains(&("/map/{x}/{n}/{x}/".to_owned(), 60, 0)),
+            "the trap judged last is kept"
+        );
     }
 
     #[test]

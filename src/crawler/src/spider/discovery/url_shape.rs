@@ -18,8 +18,9 @@ const MIN_JUDGED_PAGES: u32 = 50;
 /// product page. A trap page that now and then reaches a new product first stays below it.
 const PRODUCTIVE_PAGE_SHARE: u32 = 100;
 
-/// Most distinct shapes one crawl records yields for; a shop whose listing URLs carry slugs
-/// without digits has a shape per listing, each with too few pages to be judged.
+/// Most distinct shapes one crawl records yields for, those it judged most pages of; a shop whose
+/// listing URLs carry slugs without digits has a shape per listing, each with too few pages to be
+/// judged.
 const MAX_RECORDED_SHAPES: usize = 2_000;
 
 /// Longest shape, in bytes, a crawl records yields for. The table keys its rows by the shape, and a
@@ -126,17 +127,27 @@ impl ShapeYields {
     }
 
     /// Records one visited page of `shape` and whether it led to a new product page; a shape
-    /// beyond the [most a crawl records](MAX_RECORDED_SHAPES), or [too long](MAX_SHAPE_BYTES),
-    /// is not counted.
+    /// [too long](MAX_SHAPE_BYTES) is not counted.
     pub(crate) fn record(&mut self, shape: String, productive: bool) {
-        if shape.len() > MAX_SHAPE_BYTES {
-            return;
-        }
-        if let Some(yields) = self.shapes.get_mut(&shape) {
-            yields.record(productive);
-        } else if self.shapes.len() < MAX_RECORDED_SHAPES {
+        if shape.len() <= MAX_SHAPE_BYTES {
             self.shapes.entry(shape).or_default().record(productive);
         }
+    }
+
+    /// Keeps the [most shapes a crawl records](MAX_RECORDED_SHAPES), those with the most pages.
+    pub(crate) fn keep_busiest(&mut self) {
+        if self.shapes.len() <= MAX_RECORDED_SHAPES {
+            return;
+        }
+        let mut by_pages: Vec<(String, ShapeYield)> = self.shapes.drain().collect();
+        by_pages.sort_by(|(left_shape, left), (right_shape, right)| {
+            right
+                .pages
+                .cmp(&left.pages)
+                .then_with(|| left_shape.cmp(right_shape))
+        });
+        by_pages.truncate(MAX_RECORDED_SHAPES);
+        self.shapes = by_pages.into_iter().collect();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -276,20 +287,31 @@ mod tests {
         assert_eq!(recorded.len(), 1);
     }
 
+    /// A shop whose listing pages carry slugs without digits has a shape per listing page, which
+    /// its walk from the root judges before the crawl reaches a trap in its frontier.
     #[test]
-    fn should_not_count_shapes_beyond_the_most_a_crawl_records() {
+    fn should_keep_the_shapes_a_crawl_judged_most_pages_of() {
         let mut recorded = ShapeYields::default();
         for index in 0..MAX_RECORDED_SHAPES {
-            recorded.record(format!("/shape-{index}"), false);
+            recorded.record(format!("/artist-{index}/"), false);
         }
-        recorded.record("/one-more".to_owned(), true);
-        recorded.record("/shape-0".to_owned(), false);
+        recorded.record("/artist-0/".to_owned(), false);
+        for _ in 0..60 {
+            recorded.record("/map/{x}/{n}/{x}/".to_owned(), false);
+        }
+
+        recorded.keep_busiest();
 
         assert_eq!(recorded.len(), MAX_RECORDED_SHAPES);
-        assert!(!recorded.iter().any(|(shape, _)| shape == "/one-more"));
         assert_eq!(
-            recorded.iter().find(|(shape, _)| *shape == "/shape-0"),
-            Some(("/shape-0", yields(2, 0)))
+            recorded
+                .iter()
+                .find(|(shape, _)| *shape == "/map/{x}/{n}/{x}/"),
+            Some(("/map/{x}/{n}/{x}/", yields(60, 0)))
+        );
+        assert_eq!(
+            recorded.iter().find(|(shape, _)| *shape == "/artist-0/"),
+            Some(("/artist-0/", yields(2, 0)))
         );
     }
 }
