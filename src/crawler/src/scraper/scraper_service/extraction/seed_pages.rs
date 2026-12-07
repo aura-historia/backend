@@ -1,5 +1,6 @@
 use crate::logging::warn_in_source;
 use crate::network::policy::{NetworkErrorKind, domain_failure_kind};
+use crate::review::product_markup::describes_one_product;
 use crate::scraper::candidate_service::SchemaSeedCandidate;
 use crate::scraper::scraper_service::domain::errors::{HttpErrorMetadata, ScraperError};
 use crate::scraper::scraper_service::domain::product::{
@@ -22,8 +23,9 @@ pub(crate) struct SchemaSeedPage {
 impl ScraperServiceImpl {
     /// Fetches up to `schema_seed_pages` HTML pages to use as context when
     /// generating a schema for the first time.  Always includes `primary_html`
-    /// as the first entry. A sampled page that redirects to a non-product page or is an
-    /// [empty document](empty_document) is skipped. URL-scoped failures are best effort, but
+    /// as the first entry. A sampled page that redirects to a non-product page, is an
+    /// [empty document](empty_document), or lacks the product markup the pattern requires is
+    /// skipped. URL-scoped failures are best effort, but
     /// circuit-opening transport failures are returned immediately.
     #[tracing::instrument(
         skip(self, primary_html),
@@ -86,6 +88,17 @@ impl ScraperServiceImpl {
                         debug!(
                             sample_url = %sample_url,
                             "Skipping a sampled schema-seed page that is an empty document"
+                        );
+                        continue;
+                    }
+                    // Under a pattern that requires product markup, a page without it is no
+                    // product page however its URL looks (`docs/crawler/extraction-and-review.md#product-markup-requirement`).
+                    if product_url_pattern.is_some_and(ProductUrlPattern::requires_product_markup)
+                        && !describes_one_product(&sample.html)
+                    {
+                        debug!(
+                            sample_url = %sample_url,
+                            "Skipping a sampled schema-seed page without product markup"
                         );
                         continue;
                     }

@@ -1,7 +1,9 @@
 //! Whether a fetched page is the page of one product by its own structured data: a schema.org
 //! `Product` in JSON-LD or microdata, parsed deterministically. It is information for whoever
-//! inspects a page, such as the review agents labelling a URL sample, and decides no approval
-//! (`docs/crawler/extraction-and-review.md`, approval guard).
+//! inspects a page, such as the review agents labelling a URL sample, and the one product signal
+//! of a URL pattern that [requires product
+//! markup](crate::spider::classification::product_url_pattern::ProductUrlPattern::requires_product_markup)
+//! (`docs/crawler/extraction-and-review.md#product-markup-requirement`).
 
 use crate::scraper::css_selector::rule::{
     JsonLdProductProperty, is_schema_org_product_iri, json_ld_product_value, top_level_products,

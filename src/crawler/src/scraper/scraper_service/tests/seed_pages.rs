@@ -227,10 +227,22 @@ async fn should_propagate_circuit_failure_from_extra_schema_seed_fetch() {
 /// Asserts that a sampled seed page the shop answers with `seed_html` at `seed_final_url` is left
 /// out of schema generation, which then sees the primary page alone.
 async fn assert_seed_page_is_skipped(seed_html: String, seed_final_url: Url) {
+    assert_seed_page_is_skipped_under(seed_html, seed_final_url, sample_html(), false).await;
+}
+
+/// [`assert_seed_page_is_skipped`] for a primary page `primary_html` under a `/products/` pattern
+/// that requires product markup or does not.
+async fn assert_seed_page_is_skipped_under(
+    seed_html: String,
+    seed_final_url: Url,
+    primary_html: String,
+    requires_product_markup: bool,
+) {
     let id = listing_source_id();
     let url = product_url();
     let sample_seed_url = Url::parse("https://example.com/products/seed").unwrap();
     let expected_primary_url = url.clone();
+    let served_primary_html = primary_html.clone();
 
     let mut fetcher = MockHtmlFetcher::new();
     fetcher
@@ -241,9 +253,10 @@ async fn assert_seed_page_is_skipped(seed_html: String, seed_final_url: Url) {
             let expected_primary_url = expected_primary_url.clone();
             let seed_final_url = seed_final_url.clone();
             let seed_html = seed_html.clone();
+            let primary_html = served_primary_html.clone();
             Box::pin(async move {
                 if requested_url == expected_primary_url {
-                    Ok(fetch_result(sample_html()))
+                    Ok(fetch_result(primary_html))
                 } else {
                     Ok(fetch_result_for(seed_html, seed_final_url))
                 }
@@ -258,10 +271,11 @@ async fn assert_seed_page_is_skipped(seed_html: String, seed_final_url: Url) {
         .expect_find_product_schema()
         .once()
         .returning(|_| Box::pin(async { Ok(None) }));
+    let expected_primary_html = primary_html.clone();
     schema_svc
         .expect_create_product_schemas()
         .once()
-        .withf(|html_pages| html_pages.len() == 1 && html_pages[0] == sample_html())
+        .withf(move |html_pages| html_pages.len() == 1 && html_pages[0] == expected_primary_html)
         .returning(move |_| {
             let s = vec![schema_for_create.clone()];
             Box::pin(async move { Ok(generated_schemas(s, SchemaLlmEvaluationConfidence::High)) })
@@ -297,15 +311,35 @@ async fn assert_seed_page_is_skipped(seed_html: String, seed_final_url: Url) {
         DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE,
     );
 
-    let result = with_test_scrape_observation(service.scrape(normal_request_with_pattern(
-        &id,
-        &url,
-        r"/products/",
-    )))
-    .await
-    .unwrap()
-    .unwrap();
+    let request = normal_request_with_pattern(&id, &url, r"/products/");
+    let request = ScrapeRequest {
+        product_url_pattern: request
+            .product_url_pattern
+            .map(|pattern| pattern.requiring_product_markup(requires_product_markup)),
+        ..request
+    };
+    let result = with_test_scrape_observation(service.scrape(request))
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(result.source_listing_id, "SKU-42");
+}
+
+/// Under a pattern whose shared shape takes category pages too, a seed that describes no single
+/// product would teach the first schema a category page.
+#[tokio::test]
+async fn should_skip_a_schema_seed_page_without_product_markup_under_a_markup_pattern() {
+    let product_page = sample_html().replace(
+        "<body>",
+        r#"<body><script type="application/ld+json">{"@type":"Product","name":"Biedermeier Chair"}</script>"#,
+    );
+    assert_seed_page_is_skipped_under(
+        sample_html(),
+        Url::parse("https://example.com/products/seed").unwrap(),
+        product_page,
+        true,
+    )
+    .await;
 }
 
 #[tokio::test]

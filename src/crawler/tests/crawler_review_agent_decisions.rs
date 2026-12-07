@@ -1967,6 +1967,54 @@ async fn should_keep_the_sample_labels_when_the_decision_changes() {
     );
 }
 
+/// A probe fetch recorded before the console read the page's product markup is no evidence
+/// either way, so it is due again rather than read as a page without markup.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_fetch_a_probe_again_whose_recorded_fetch_predates_the_markup_reading() {
+    let pool = get_postgres_client().await;
+    let repository = guarded(&pool, 20);
+    let (_, review_id) = shop_url_pattern_review(&pool, &repository).await;
+    let version = repository
+        .get_review(review_id)
+        .await
+        .unwrap()
+        .review
+        .candidate_version;
+    decide(
+        &repository,
+        review_id,
+        ReviewActor::AgentAuthor,
+        version,
+        "/item/",
+    )
+    .await;
+    record_fetches_without_redirect(&repository, review_id).await;
+    assert!(
+        repository
+            .redirect_probes_due(review_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    sqlx::query(
+        "UPDATE crawler_review_urls SET redirect_target_describes_one_product = NULL \
+         WHERE review_id = $1",
+    )
+    .bind(review_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert!(
+        !repository
+            .redirect_probes_due(review_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
 /// Records, as the console's fetch before an agent approval does, that each sample URL whose
 /// redirect the guard reads for the review's current candidate led to itself.
 async fn record_fetches_without_redirect(

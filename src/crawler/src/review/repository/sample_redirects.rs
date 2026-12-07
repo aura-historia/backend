@@ -124,20 +124,22 @@ pub(super) async fn fetch_sample_redirects(
 /// What the console found when it fetched a sample URL.
 struct RecordedFetch {
     final_url: Url,
-    /// A fetch recorded before the console read the page's markup shows none.
     describes_one_product: bool,
 }
 
 /// Where the sample URL `url` led when the console fetched it within
-/// [`REDIRECT_EVIDENCE_MAX_AGE_SECS`]; a stored target that is no URL fails closed.
+/// [`REDIRECT_EVIDENCE_MAX_AGE_SECS`]; a stored target that is no URL fails closed. A fetch
+/// recorded before the console read the page's markup is none, so it is fetched again rather than
+/// read as a page without product markup.
 async fn recorded_redirect_target(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
     url: &Url,
 ) -> Result<Option<RecordedFetch>, sqlx::Error> {
-    let recorded: Option<(String, Option<bool>)> = sqlx::query_as(
+    let recorded: Option<(String, bool)> = sqlx::query_as(
         "SELECT redirect_target, redirect_target_describes_one_product FROM crawler_review_urls \
          WHERE review_id = $1 AND url = ANY($2) AND redirect_target IS NOT NULL \
+           AND redirect_target_describes_one_product IS NOT NULL \
            AND redirect_checked > NOW() - make_interval(secs => $3) \
          ORDER BY redirect_checked DESC LIMIT 1",
     )
@@ -156,7 +158,7 @@ async fn recorded_redirect_target(
             })?;
             Ok(RecordedFetch {
                 final_url,
-                describes_one_product: describes_one_product.unwrap_or(false),
+                describes_one_product,
             })
         })
         .transpose()
