@@ -1459,6 +1459,7 @@ fn log_crawl_outcome(
         found_links_unrecorded = frontier.unrecorded,
         frontier_unproductive = frontier.unproductive,
         frontier_set_aside = frontier.set_aside,
+        demoted_pages_judged = frontier.demoted_pages_judged,
         unproductive_shapes = diagnostics.unproductive_shapes,
         url_shapes_judged = discovery.map(|discovery| discovery.shape_yields.len()),
         db_wait_ms = u64::try_from(db_wait.as_millis()).unwrap_or(u64::MAX),

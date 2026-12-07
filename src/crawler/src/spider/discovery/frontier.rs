@@ -34,6 +34,11 @@ pub const MAX_SEED_URLS: usize = 20_000;
 /// crawl seeds them in batches of at most [`MAX_SEED_URLS`] by [priority](FrontierPriority).
 pub const MAX_FRONTIER_URLS: usize = 100_000;
 
+/// The fewest pages a crawl visits from the URLs of [unproductive](FrontierPriority::Unproductive)
+/// shapes and judges itself before it may leave only such URLs: earlier crawls may have judged a
+/// shape by the pages its root walks reach, which need not be the ones it carries over.
+pub const MIN_DEMOTED_PAGES_JUDGED: usize = 10;
+
 /// Most distinct links one crawl remembers having found, which bounds the frontier it can
 /// compute, and most distinct links beyond them it counts as unrecorded.
 const MAX_FOUND_LINKS: usize = 200_000;
@@ -138,6 +143,10 @@ pub struct CrawlDiscovery {
     /// URLs of unproductive shapes a complete crawl left unvisited and did not carry over
     /// ([`Self::set_aside_unproductive`]).
     pub set_aside: usize,
+    /// The pages the crawl judged that it visited from the URLs of unproductive shapes, after
+    /// every other URL: none of them led to a new product page often enough to keep its shape's
+    /// URLs ahead.
+    pub demoted_pages_judged: usize,
     /// What the pages this crawl delivered led to, by URL shape, when it could tell a new product
     /// page ([`CrawlSeeds::knows_stored_products`]); added to the ListingSource's yields.
     pub shape_yields: ShapeYields,
@@ -150,9 +159,13 @@ impl CrawlDiscovery {
     }
 
     /// Whether everything the crawl left unvisited is of unproductive shapes, and it knows so:
-    /// it remembered every link it found of another shape.
+    /// it remembered every link it found of another shape, and judged at least
+    /// [`MIN_DEMOTED_PAGES_JUDGED`] of the pages it visited from those URLs itself.
     pub fn left_only_unproductive_urls(&self) -> bool {
-        self.unproductive > 0 && !self.has_productive_urls_left() && self.unrecorded_productive == 0
+        self.unproductive > 0
+            && !self.has_productive_urls_left()
+            && self.unrecorded_productive == 0
+            && self.demoted_pages_judged >= MIN_DEMOTED_PAGES_JUDGED
     }
 
     /// Drops the URLs of unproductive shapes from the frontier of a crawl that completed: like the
@@ -188,6 +201,9 @@ pub struct FrontierProgress {
     pub unproductive: usize,
     /// URLs of unproductive URL shapes the crawl completed without and did not carry over.
     pub set_aside: usize,
+    /// The pages the crawl judged that it visited from URLs of unproductive URL shapes
+    /// ([`CrawlDiscovery::demoted_pages_judged`]).
+    pub demoted_pages_judged: usize,
 }
 
 impl FrontierProgress {
@@ -202,6 +218,7 @@ impl FrontierProgress {
             unrecorded: discovery.map_or(0, |discovery| discovery.unrecorded),
             unproductive: discovery.map_or(0, |discovery| discovery.unproductive),
             set_aside: discovery.map_or(0, |discovery| discovery.set_aside),
+            demoted_pages_judged: discovery.map_or(0, |discovery| discovery.demoted_pages_judged),
         }
     }
 
@@ -357,13 +374,14 @@ impl JudgedLink {
 }
 
 /// Ranks the URLs of an unproductive shape as pages again when this crawl's own pages of the
-/// shape, by its `shape_yields`, [led to new product pages](ShapeYields::leads_to_new_products):
-/// what the shape led earlier crawls to no longer holds, and its URLs are no reason to complete
-/// the crawl without them.
-fn promote_shapes_leading_to_new_products(urls: &mut [RankedUrl], shape_yields: &ShapeYields) {
+/// shape [led to new product pages](ShapeYields::leads_to_new_products), either all of them or
+/// those it visited from the shape's URLs after every other URL, which its root walk does not
+/// dilute: what the shape led earlier crawls to no longer holds, and its URLs are no reason to
+/// complete the crawl without them.
+fn promote_shapes_leading_to_new_products(urls: &mut [RankedUrl], judged: &JudgedYields) {
     for (priority, url) in urls {
         if *priority == FrontierPriority::Unproductive
-            && Url::parse(url).is_ok_and(|url| shape_yields.leads_to_new_products(&url_shape(&url)))
+            && Url::parse(url).is_ok_and(|url| judged.lead_to_new_products(&url_shape(&url)))
         {
             *priority = FrontierPriority::Page;
         }
@@ -375,20 +393,19 @@ fn sort_by_priority(urls: &mut [RankedUrl]) {
     urls.sort_by_key(|(priority, _)| *priority);
 }
 
-/// The next batch of seeds: at most `limit` of the `candidates` of the highest priority among
-/// them, in their order. Spider visits a batch in no order of its own, so a batch that mixed
-/// priorities would spend the crawl on query variants as much as on pages; one priority per batch
-/// visits each before the next.
-fn next_batch(candidates: Vec<RankedUrl>, limit: usize) -> Vec<String> {
-    let Some(highest) = candidates.iter().map(|(priority, _)| *priority).min() else {
-        return Vec::new();
-    };
-    candidates
+/// The next batch of seeds with its priority: at most `limit` of the `candidates` of the highest
+/// priority among them, in their order. Spider visits a batch in no order of its own, so a batch
+/// that mixed priorities would spend the crawl on query variants as much as on pages; one
+/// priority per batch visits each before the next.
+fn next_batch(candidates: Vec<RankedUrl>, limit: usize) -> Option<(FrontierPriority, Vec<String>)> {
+    let highest = candidates.iter().map(|(priority, _)| *priority).min()?;
+    let batch = candidates
         .into_iter()
         .filter(|(priority, _)| *priority == highest)
         .take(limit)
         .map(|(_, url)| url)
-        .collect()
+        .collect();
+    Some((highest, batch))
 }
 
 /// The stored frontier a crawl continues, in the spelling Spider requests it, by
@@ -500,13 +517,35 @@ pub(super) struct FoundLinks {
     /// The judged pages, by the order the crawl judged them in: each one's shape and whether it
     /// led to a new product page, or `None` once it linked more than the crawl could record.
     judged: Arc<Mutex<Vec<Option<JudgedPage>>>>,
+    /// The seeds of the batches of [unproductive](FrontierPriority::Unproductive) URLs, which the
+    /// crawl visits after every other URL.
+    demoted_seeds: Arc<Mutex<HashSet<CaseInsensitiveString>>>,
 }
 
-/// A delivered page the crawl judged: its URL shape and whether it led to a new product page.
+/// A delivered page the crawl judged: its URL shape, whether it led to a new product page, and
+/// whether the crawl visited it from the URLs of unproductive shapes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct JudgedPage {
     shape: String,
     productive: bool,
+    demoted: bool,
+}
+
+/// What the pages a crawl judged led to, by URL shape, uncut: all of them, and those it visited
+/// from the URLs of unproductive shapes.
+#[derive(Debug, Default)]
+struct JudgedYields {
+    all: ShapeYields,
+    demoted: ShapeYields,
+    demoted_pages: usize,
+}
+
+impl JudgedYields {
+    /// Whether the judged pages of `shape`, all of them or those visited from the URLs of
+    /// unproductive shapes, [led to new product pages](ShapeYields::leads_to_new_products).
+    fn lead_to_new_products(&self, shape: &str) -> bool {
+        self.all.leads_to_new_products(shape) || self.demoted.leads_to_new_products(shape)
+    }
 }
 
 /// What [`FoundLinks::remember`] made of a page's links.
@@ -547,6 +586,7 @@ impl FoundLinks {
             stored_products,
             carried_products: Arc::default(),
             judged: Arc::default(),
+            demoted_seeds: Arc::default(),
         }
     }
 
@@ -580,14 +620,32 @@ impl FoundLinks {
     /// neither delivered nor `visited` counts, each once, at most `limit` of the highest
     /// [priority](FrontierPriority), the carried frontier first. A page arrives in the spelling
     /// the crawler stores, which differs from the link Spider counts visited when the link
-    /// carried parameters that do not identify the page.
+    /// carried parameters that do not identify the page. A batch of unproductive URLs is
+    /// remembered, so the crawl tells the pages it visits from them.
     pub(super) fn next_batch(
         &self,
         carried: &FrontierSeeds,
         visited: impl Fn(&CaseInsensitiveString) -> bool,
         limit: usize,
     ) -> Vec<String> {
-        next_batch(self.unvisited_ranked(carried, visited), limit)
+        let Some((priority, batch)) = next_batch(self.unvisited_ranked(carried, visited), limit)
+        else {
+            return Vec::new();
+        };
+        if priority == FrontierPriority::Unproductive {
+            let mut demoted = self
+                .demoted_seeds
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let room = MAX_FOUND_LINKS.saturating_sub(demoted.len());
+            demoted.extend(
+                batch
+                    .iter()
+                    .take(room)
+                    .map(|seed| CaseInsensitiveString::from(seed.as_str())),
+            );
+        }
+        batch
     }
 
     /// The `candidates` whose page the crawl neither delivered nor `visited` counts, each once,
@@ -666,8 +724,8 @@ impl FoundLinks {
         let mut left = self.unvisited_ranked(carried, |link| {
             Url::parse(link.inner()).is_ok_and(|url| known.page_of(&url).is_some())
         });
-        let shape_yields = self.shape_yields();
-        promote_shapes_leading_to_new_products(&mut left, &shape_yields);
+        let judged = self.judged_yields();
+        promote_shapes_leading_to_new_products(&mut left, &judged);
         sort_by_priority(&mut left);
         let dropped = left.len().saturating_sub(limit);
         left.truncate(limit);
@@ -685,28 +743,34 @@ impl FoundLinks {
             unrecorded: self.unrecorded(),
             unrecorded_productive: self.unrecorded_productive(),
             set_aside: 0,
-            shape_yields,
+            demoted_pages_judged: judged.demoted_pages,
+            shape_yields: judged.all,
         }
     }
 
-    /// What the judged pages led to, by URL shape. A crawl whose product pattern took no link it
-    /// found judged nothing by it: the pattern no longer describes the shop's product pages, and
-    /// every page would look unproductive.
-    fn shape_yields(&self) -> ShapeYields {
+    /// What the judged pages led to, by URL shape, all of them [cut](ShapeYields::keep_busiest)
+    /// to the shapes the crawl records. A crawl whose product pattern took no link it found
+    /// judged nothing by it: the pattern no longer describes the shop's product pages, and every
+    /// page would look unproductive.
+    fn judged_yields(&self) -> JudgedYields {
         let took_product = self
             .links
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .took_product;
         if !took_product {
-            return ShapeYields::default();
+            return JudgedYields::default();
         }
         let judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut yields = ShapeYields::default();
+        let mut yields = JudgedYields::default();
         for page in judged.iter().flatten() {
-            yields.record(page.shape.clone(), page.productive);
+            yields.all.record(page.shape.clone(), page.productive);
+            if page.demoted {
+                yields.demoted.record(page.shape.clone(), page.productive);
+                yields.demoted_pages += 1;
+            }
         }
-        yields.keep_busiest();
+        yields.all.keep_busiest();
         yields
     }
 
@@ -775,10 +839,16 @@ impl FoundLinks {
     /// Starts judging the page fetched as `page_url`, as unproductive until a new product page it
     /// leads to credits it, and returns its place among the judged pages.
     fn open_judgement(&self, page_url: &Url) -> usize {
+        let demoted = self
+            .demoted_seeds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&CaseInsensitiveString::from(page_url.as_str()));
         let mut judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
         judged.push(Some(JudgedPage {
             shape: url_shape(page_url),
             productive: false,
+            demoted,
         }));
         judged.len() - 1
     }
@@ -1826,6 +1896,75 @@ mod tests {
         );
     }
 
+    /// A shop's deep pagination, demoted by root walks that reach only its shallow pages, whose
+    /// products are stored: the continuation judges hundreds of shallow pages again, then visits
+    /// two deep pages from the unproductive tier, which lead to new products, so it keeps the rest
+    /// of the shape however many shallow pages it judged.
+    #[test]
+    fn should_keep_a_demoted_shape_whose_pages_visited_from_its_tier_led_to_new_products() {
+        let order = || order_demoting(&["/shop/page/{n}/"]);
+        let carried = FrontierSeeds::split(
+            spellings(&["/shop/page/501/", "/shop/page/502/", "/shop/page/503/"]),
+            &order(),
+            MAX_SEED_URLS,
+        );
+        let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
+        for page in 1..=300 {
+            let shallow = format!("https://shop.example/shop/page/{page}/");
+            found.record_delivered(&shallow);
+            found.record(&shallow, 200, b"", &page_links(&["/product/stored-1/"]));
+        }
+        let products = |link: &CaseInsensitiveString| link.inner().contains("/product/");
+        let tier = found.next_batch(&carried, products, 2);
+        assert_eq!(tier, spellings(&["/shop/page/501/", "/shop/page/502/"]));
+        for (page, product) in tier.iter().zip(["/product/new-501/", "/product/new-502/"]) {
+            found.record_delivered(page);
+            found.record(page, 200, b"", &page_links(&[product]));
+            found.record_delivered(url(product).as_str());
+        }
+
+        let discovery = found.frontier(&carried, &stored_product_pages());
+
+        assert_eq!(discovery.frontier, [url("/shop/page/503/")]);
+        assert_eq!(discovery.unproductive, 0, "{discovery:?}");
+        assert!(!discovery.left_only_unproductive_urls());
+    }
+
+    /// A continuation that ran out of time before it reached its unproductive tier knows of the
+    /// tier only the pages earlier crawls sampled: it leaves only unproductive URLs once it judged
+    /// enough pages of the tier itself.
+    #[test]
+    fn should_leave_only_unproductive_urls_once_the_crawl_judged_enough_pages_of_their_tier() {
+        let order = || order_demoting(&["/map/{x}/{n}/{x}/"]);
+        let trap: Vec<String> = (1..=20)
+            .map(|item| url(&format!("/map/a-1/{item}/page-2/")).to_string())
+            .collect();
+        let carried = FrontierSeeds::split(trap, &order(), MAX_SEED_URLS);
+        let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
+        found.record(
+            "https://shop.example/",
+            200,
+            b"",
+            &page_links(&["/product/stored-1/"]),
+        );
+
+        let not_reached = found.frontier(&carried, &stored_product_pages());
+        assert_eq!(not_reached.unproductive, 20, "{not_reached:?}");
+        assert!(
+            !not_reached.left_only_unproductive_urls(),
+            "{not_reached:?}"
+        );
+
+        let products = |link: &CaseInsensitiveString| link.inner().contains("/product/");
+        for page in found.next_batch(&carried, products, 10) {
+            found.record_delivered(&page);
+            found.record(&page, 200, b"", &page_links(&["/product/stored-1/"]));
+        }
+        let reached = found.frontier(&carried, &stored_product_pages());
+        assert_eq!(reached.unproductive, 10, "{reached:?}");
+        assert!(reached.left_only_unproductive_urls(), "{reached:?}");
+    }
+
     /// A trap larger than the crawl's memory: links of its shape beyond that memory would only be
     /// set aside, so they do not keep the crawl from completing; any other link does.
     #[test]
@@ -1844,7 +1983,10 @@ mod tests {
             &page_links(&["/map/africa-20/1472/page-3/"]),
         );
 
-        let trap_only = found.frontier(&FrontierSeeds::default(), &stored_product_pages());
+        let trap_only = CrawlDiscovery {
+            demoted_pages_judged: MIN_DEMOTED_PAGES_JUDGED,
+            ..found.frontier(&FrontierSeeds::default(), &stored_product_pages())
+        };
         assert_eq!(
             (trap_only.unrecorded, trap_only.unrecorded_productive),
             (1, 0)
@@ -1976,6 +2118,7 @@ mod tests {
         discovery
             .frontier
             .retain(|url| url.path() != "/map/africa-20/page-2/");
+        discovery.demoted_pages_judged = MIN_DEMOTED_PAGES_JUDGED;
         assert!(!discovery.has_productive_urls_left());
         assert!(discovery.left_only_unproductive_urls());
 
