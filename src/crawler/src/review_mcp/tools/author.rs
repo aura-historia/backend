@@ -484,6 +484,11 @@ async fn update_candidate(
                         if let Some(exclude) = exclude {
                             decision["exclude"] = json!(exclude);
                         }
+                        // A listing-row rule is a human's; an agent's pattern keeps the live one,
+                        // which leaves the approval to a human.
+                        if let Some(listing_rows) = &current.current_listing_rows {
+                            decision["listing_rows"] = json!(listing_rows);
+                        }
                         decision
                     }
                     UrlPatternDecisionArgument::NoPattern {} => json!({ "type": "NO_PATTERN" }),
@@ -499,6 +504,9 @@ async fn update_candidate(
                 "current_requires_product_markup".to_owned(),
                 json!(current.current_requires_product_markup),
             );
+            if let Some(listing_rows) = &current.current_listing_rows {
+                edit.insert("current_listing_rows".to_owned(), json!(listing_rows));
+            }
         }
     }
     candidate_changed(

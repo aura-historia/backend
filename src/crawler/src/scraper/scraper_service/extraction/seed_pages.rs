@@ -10,6 +10,7 @@ use crate::scraper::scraper_service::html_fetcher::{DomainFetchStats, FetchError
 use crate::scraper::scraper_service::pipeline::empty_document::empty_document;
 use crate::scraper::scraper_service::pipeline::scrape_product::is_redirect_to_non_product_page;
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
+use crate::spider::classification::listing_rows::row_key;
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use listing_source_core::ListingSourceId;
 use tracing::debug;
@@ -68,6 +69,13 @@ impl ScraperServiceImpl {
                 break;
             }
             let sample_url = seed_candidate.url;
+            // Under a listing-row rule the pattern takes the listing pages too, which are no
+            // product page; only an item URL is one (`docs/crawler/extraction-and-review.md#listing-rows`).
+            if product_url_pattern.is_some_and(|pattern| pattern.listing_rows().is_some())
+                && row_key(&sample_url).is_none()
+            {
+                continue;
+            }
             match self.html_fetcher.fetch(&sample_url).await {
                 Ok(sample) => {
                     if is_redirect_to_non_product_page(

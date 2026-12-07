@@ -157,8 +157,9 @@ pub enum FailedApprovalCheck {
     /// A `NO_PATTERN` decision, which an agent never approves: nothing in a review shows that a
     /// shop has no product URLs, so a human decides it.
     NoPatternNeedsHuman,
-    /// A decision with a listing-row rule, which an agent never approves: the rule reads the
-    /// listing pages' markup, which no agent reads on a URL-pattern review, so a human decides it.
+    /// A decision with a listing-row rule, or one for a ListingSource whose live pattern has one,
+    /// which an agent never approves: the rule reads the listing pages' markup, which no agent
+    /// reads on a URL-pattern review, so a human decides it.
     ListingRowsNeedHuman,
     /// Product URLs of the ListingSource whose listings were captured that approval would
     /// classify as no product URL: the decision drops listings the live pattern keeps, which
@@ -672,7 +673,8 @@ pub(crate) fn url_pattern_approval_checks(
             Err(_) => return Vec::new(),
         },
     };
-    if pattern.listing_rows().is_some() {
+    // Adding, changing or dropping a rule is a human's, as is any pattern of a source read by one.
+    if pattern.listing_rows().is_some() || candidate.current_listing_rows.is_some() {
         return vec![FailedApprovalCheck::ListingRowsNeedHuman];
     }
     let takes = |url: &Url| CrawledUrl::new(url.clone()).matches_pattern(&pattern);
@@ -2656,6 +2658,36 @@ mod tests {
 
         assert_eq!(
             redirect_checks(decision, &ROOT_SLUG_SAMPLE, &root_slug_fetches(2)),
+            vec![FailedApprovalCheck::ListingRowsNeedHuman]
+        );
+    }
+
+    /// An agent's plain pattern would drop the rule, and with it every item URL.
+    #[test]
+    fn should_leave_the_pattern_of_a_source_read_by_a_listing_row_rule_to_a_human() {
+        let candidate = UrlPatternReviewCandidate {
+            current_listing_rows: Some(Box::new(
+                crate::spider::classification::listing_rows::ListingRows {
+                    row: "div[id^=cc-m-product-]".to_owned(),
+                    key: crate::spider::classification::listing_rows::RowKey::Attribute {
+                        name: "id".to_owned(),
+                    },
+                },
+            )),
+            ..UrlPatternReviewCandidate::new(root_slug_pattern(false), None)
+        };
+        let sample: Vec<String> = ROOT_SLUG_SAMPLE
+            .iter()
+            .map(|url| (*url).to_owned())
+            .collect();
+
+        assert_eq!(
+            url_pattern_approval_checks(
+                &candidate,
+                "antique-shop.example",
+                &sample,
+                &root_slug_fetches(2)
+            ),
             vec![FailedApprovalCheck::ListingRowsNeedHuman]
         );
     }

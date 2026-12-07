@@ -1284,33 +1284,41 @@ pub(crate) async fn stored_redirect_destination<'e>(
     })
 }
 
-/// The URLs a redirect destination may already be stored under: its page with or without the
-/// trailing slash names one page (`docs/crawler/networking.md#stored-urls`), so a row under either
-/// spelling makes the destination known instead of gaining a second row for the page.
+/// A ListingSource's stored listing-row rule does not decode or apply.
+#[derive(Debug)]
+struct InvalidStoredListingRows;
+
 /// The live URL pattern a scraper candidate carries from its ListingSource's columns, `None`
-/// without one or when a stored part does not decode.
+/// without one or when a stored regex does not decode. A stored listing-row rule that does not
+/// decode or apply fails instead: without it a listing page would be captured as a product.
 fn scraper_candidate_pattern(
     include: Option<&str>,
     exclude: Option<&str>,
     matching: Option<&str>,
     requires_product_markup: bool,
     listing_rows: Option<serde_json::Value>,
-) -> Option<ProductUrlPattern> {
-    let listing_rows = listing_rows_from_persisted(listing_rows).ok()?;
-    UrlPatternMatching::from_persisted_column(matching)
-        .and_then(|matching| {
-            ProductUrlPattern::from_stored(
-                include,
-                exclude,
-                matching,
-                requires_product_markup,
-                listing_rows,
-            )
-        })
-        .ok()
-        .flatten()
+) -> Result<Option<ProductUrlPattern>, InvalidStoredListingRows> {
+    let listing_rows =
+        listing_rows_from_persisted(listing_rows).map_err(|_| InvalidStoredListingRows)?;
+    let has_rule = listing_rows.is_some();
+    match UrlPatternMatching::from_persisted_column(matching).and_then(|matching| {
+        ProductUrlPattern::from_stored(
+            include,
+            exclude,
+            matching,
+            requires_product_markup,
+            listing_rows,
+        )
+    }) {
+        Ok(pattern) => Ok(pattern),
+        Err(_) if has_rule => Err(InvalidStoredListingRows),
+        Err(_) => Ok(None),
+    }
 }
 
+/// The URLs a redirect destination may already be stored under: its page with or without the
+/// trailing slash names one page (`docs/crawler/networking.md#stored-urls`), so a row under either
+/// spelling makes the destination known instead of gaining a second row for the page.
 fn destination_spellings(effective_url: &Url) -> Vec<String> {
     CrawledUrl::new(effective_url.clone())
         .page_spellings()
@@ -1777,18 +1785,25 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
             )?;
             let identity_conflict_streak = u32::try_from(row.identity_conflict_streak)
                 .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+            let Ok(url_pattern) = scraper_candidate_pattern(
+                row.url_pattern.as_deref(),
+                row.url_pattern_exclude.as_deref(),
+                row.url_pattern_matching.as_deref(),
+                row.url_pattern_requires_product_markup,
+                row.url_pattern_listing_rows.clone(),
+            ) else {
+                crate::logging::warn_in_source!(
+                    listing_source_id = %row.listing_source_id,
+                    "Not scraping a ListingSource whose stored listing-row rule is invalid"
+                );
+                continue;
+            };
             candidates.push(ScraperCandidate {
                 listing_source_id: ListingSourceId::try_from(row.listing_source_id)
                     .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
                 crawl_host: row.crawl_host,
                 listing_source_name: row.listing_source_name,
-                url_pattern: scraper_candidate_pattern(
-                    row.url_pattern.as_deref(),
-                    row.url_pattern_exclude.as_deref(),
-                    row.url_pattern_matching.as_deref(),
-                    row.url_pattern_requires_product_markup,
-                    row.url_pattern_listing_rows.clone(),
-                ),
+                url_pattern,
                 url,
                 source_record_key: row.source_record_key,
                 last_scraped_hash: row.last_scraped_hash,
@@ -3231,6 +3246,36 @@ mod tests {
             assert!(page_directive_refusal_run_from_row(0, Some(since)).is_err());
             assert!(page_directive_refusal_run_from_row(2, None).is_err());
             assert!(page_directive_refusal_run_from_row(-1, Some(since)).is_err());
+        }
+    }
+
+    mod stored_listing_rows {
+        use super::super::*;
+
+        /// Without its rule the source's listing pages would be captured as products.
+        #[test]
+        fn should_refuse_a_candidate_whose_stored_listing_row_rule_is_invalid() {
+            let pattern = |rows: serde_json::Value| {
+                scraper_candidate_pattern(
+                    Some("/shop/"),
+                    None,
+                    Some("PATH_AND_QUERY_FULL_MATCH"),
+                    false,
+                    Some(rows),
+                )
+            };
+
+            assert!(pattern(serde_json::json!({"row": "div["})).is_err());
+            assert!(
+                pattern(
+                    serde_json::json!({"row": "div[", "key": {"type": "ATTRIBUTE", "name": "id"}})
+                )
+                .is_err()
+            );
+            assert!(
+                pattern(serde_json::json!({"row": "div.item", "key": {"type": "ATTRIBUTE", "name": "id"}}))
+                    .is_ok_and(|pattern| pattern.is_some_and(|pattern| pattern.listing_rows().is_some()))
+            );
         }
     }
 }

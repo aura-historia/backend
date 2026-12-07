@@ -4,6 +4,7 @@
 //! without rows shows nothing about its items (`docs/crawler/extraction-and-review.md#listing-rows`).
 
 use super::*;
+use crate::scraper::candidate_service::RedirectDestination;
 use crate::scraper::scraper_service::domain::errors::RemovalEvidenceKind;
 use crate::scraper::scraper_service::html_fetcher::listing_rows::ListingRowFinding;
 use crate::scraper::scraper_service::{FetchError, ScraperError};
@@ -46,7 +47,9 @@ fn scraper(
     });
     fetcher.expect_domain_fetch_stats().returning(|_| None);
     let mut schemas = MockProductListingSchemaService::new();
-    schemas.expect_find_product_schema().never();
+    schemas
+        .expect_find_product_schema()
+        .returning(|_| Box::pin(async { Ok(None) }));
     ScraperServiceImpl::new_with_schema_seed_pages(
         Box::new(fetcher),
         Box::new(schemas),
@@ -96,6 +99,36 @@ async fn should_store_the_item_urls_of_a_listing_page_instead_of_capturing_it() 
     .result;
 
     assert!(matches!(result, Ok(None)), "{result:?}");
+}
+
+/// A deleted category the shop sends to its homepage lists the homepage's rows, which are no items
+/// of that page.
+#[tokio::test]
+async fn should_store_no_item_url_of_a_listing_page_that_redirected_off_the_pattern() {
+    let mut candidates = MockScraperCandidateService::new();
+    candidates
+        .expect_register_listing_row_urls()
+        .withf(|_, _, urls| urls.is_empty())
+        .returning(|_, _, _| Box::pin(async { Ok(()) }));
+    candidates
+        .expect_touch_scraped()
+        .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+    candidates
+        .expect_redirect_destination()
+        .returning(|_, _| Box::pin(async { Ok(RedirectDestination::Unknown) }));
+
+    let result = scraper(
+        Ok(fetch_result_for(
+            STORE.to_owned(),
+            Url::parse("https://example.com/").unwrap_or_else(|error| panic!("{error}")),
+        )),
+        candidates,
+    )
+    .scrape(request(store_url(), false))
+    .await
+    .result;
+
+    assert!(!matches!(result, Ok(Some(_))), "{result:?}");
 }
 
 #[tokio::test]
