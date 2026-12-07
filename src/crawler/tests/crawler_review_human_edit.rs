@@ -232,6 +232,7 @@ async fn store_live_matrix(repository: &CrawlerReviewRepository, review_id: Craw
             review_id,
             pages,
             Vec::new(),
+            Vec::new(),
             OffsetDateTime::now_utc(),
         )
         .await

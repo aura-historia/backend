@@ -16,6 +16,7 @@ use crawler::review::readers::{
 use crawler::review::repository::{
     Approval, CrawlerReviewRepository, ReviewRepositoryError, SchemaReviewWithStatusInput,
 };
+use crawler::review::row_identity_sweep::SweptListingPage;
 use crawler::scraper::candidate_service::{
     FetchFailureRequest, RemovalCompletion, SchemaReviewWait, SchemaReviewWaitRequest,
     ScraperCandidateService, ScraperCandidateServiceImpl,
@@ -1606,6 +1607,107 @@ async fn approved_schema_field_edit_rejects_invalid_rule_without_mutating_live_o
     );
 }
 
+/// A listing page of rows keyed by `data-id`, each `(key, identity, title)`.
+fn listing_page(path: &str, rows: &[(&str, &str, &str)]) -> SweptListingPage {
+    let rows: String = rows
+        .iter()
+        .map(|(key, identity, title)| {
+            format!(
+                "<div class=\"row\" data-id=\"{key}\"><span class=\"id\">{identity}</span><h1>{title}</h1><span class=\"state\">In stock</span></div>"
+            )
+        })
+        .collect();
+    SweptListingPage {
+        url: url::Url::parse(&format!("https://example.com{path}")).unwrap(),
+        html: format!("<html><body>{rows}</body></html>"),
+    }
+}
+
+/// The live matrix applies the candidate's identity rule to every row of the swept listing pages
+/// under the ListingSource's stored listing-row rule, and records an identity rows of different
+/// items share, which the approval guard refuses.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_record_an_identity_the_rows_of_different_items_share() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id).await;
+    sqlx::query(
+        "UPDATE listing_sources SET url_pattern_state = 'MATCHED', url_pattern = '^/[a-z]+/$', \
+         url_pattern_matching = 'PATH_AND_QUERY_FULL_MATCH', url_pattern_listing_rows = $2 \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .bind(json!({ "row": "div.row", "key": { "type": "ATTRIBUTE", "name": "data-id" } }))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let review_id = repository
+        .create_schema_review(
+            &listing_source_id,
+            "initial_schema_generation",
+            &[schema("h1")],
+            review_pages(),
+            json!({ "manual_schema_edits": [] }),
+        )
+        .await
+        .unwrap();
+    let pages = repository.get_review_pages(review_id).await.unwrap();
+    let swept = vec![
+        listing_page(
+            "/silber/",
+            &[("99b73cf", "TPL", "Teedose"), ("04a1e9f", "S-1", "Schale")],
+        ),
+        listing_page(
+            "/uhren/",
+            &[
+                ("99b73cf", "TPL", "Stockuhr"),
+                ("0736902", "U-1", "Taschenuhr"),
+            ],
+        ),
+    ];
+
+    let evaluated = repository
+        .evaluate_schema_matrix_for_live_pages(
+            review_id,
+            pages
+                .into_iter()
+                .map(|page| (page, review_pages()[0].raw_html.clone()))
+                .collect(),
+            Vec::new(),
+            swept,
+            time::OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
+
+    let shared = &evaluated
+        .matrix
+        .live_evaluation
+        .expect("live evaluation")
+        .shared_row_identities;
+    assert_eq!(
+        shared
+            .iter()
+            .map(|shared| (
+                shared.identity.as_str(),
+                shared
+                    .rows
+                    .iter()
+                    .map(|row| row.url.as_str())
+                    .collect::<Vec<_>>()
+            ))
+            .collect::<Vec<_>>(),
+        vec![(
+            "TPL",
+            vec![
+                "https://example.com/silber/?aura-row=99b73cf",
+                "https://example.com/uhren/?aura-row=99b73cf"
+            ]
+        )]
+    );
+}
+
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn schema_matrix_write_skips_stale_candidate_snapshot() {
     let pool = get_postgres_client().await;
@@ -1629,8 +1731,7 @@ async fn schema_matrix_write_skips_stale_candidate_snapshot() {
     let pages = repository.get_review_pages(review_id).await.unwrap();
     let review_page_id = pages[0].review_page_id;
     let matrix = repository
-        .evaluate_schema_matrix_for_live_pages(
-            review_id,
+        .evaluate_schema_matrix_for_live_pages(review_id,
             pages
                 .into_iter()
                 .map(|page| {
@@ -1640,9 +1741,8 @@ async fn schema_matrix_write_skips_stale_candidate_snapshot() {
                     )
                 })
                 .collect(),
-            Vec::new(),
-            time::OffsetDateTime::now_utc(),
-        )
+            Vec::new(), Vec::new(),
+            time::OffsetDateTime::now_utc())
         .await
         .unwrap();
     assert_eq!(matrix.matrix.review_id, Some(review_id));
@@ -1693,8 +1793,7 @@ async fn schema_matrix_write_skips_stale_candidate_snapshot() {
 
     let pages = repository.get_review_pages(review_id).await.unwrap();
     let fresh_matrix = repository
-        .evaluate_schema_matrix_for_live_pages(
-            review_id,
+        .evaluate_schema_matrix_for_live_pages(review_id,
             pages
                 .into_iter()
                 .map(|page| {
@@ -1704,9 +1803,8 @@ async fn schema_matrix_write_skips_stale_candidate_snapshot() {
                     )
                 })
                 .collect(),
-            Vec::new(),
-            time::OffsetDateTime::now_utc(),
-        )
+            Vec::new(), Vec::new(),
+            time::OffsetDateTime::now_utc())
         .await
         .unwrap();
     repository
@@ -1782,8 +1880,7 @@ async fn schema_matrix_write_drops_the_generated_matrix_summary() {
     let review_id = generated_schema_review(&pool, &repository).await;
     let pages = repository.get_review_pages(review_id).await.unwrap();
     let evaluated = repository
-        .evaluate_schema_matrix_for_live_pages(
-            review_id,
+        .evaluate_schema_matrix_for_live_pages(review_id,
             pages
                 .into_iter()
                 .map(|page| {
@@ -1793,9 +1890,8 @@ async fn schema_matrix_write_drops_the_generated_matrix_summary() {
                     )
                 })
                 .collect(),
-            Vec::new(),
-            time::OffsetDateTime::now_utc(),
-        )
+            Vec::new(), Vec::new(),
+            time::OffsetDateTime::now_utc())
         .await
         .unwrap();
 
@@ -1922,6 +2018,7 @@ async fn store_schema_matrix(
         .evaluate_schema_matrix_for_live_pages(
             review_id,
             live_pages,
+            Vec::new(),
             Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
@@ -2155,6 +2252,7 @@ async fn live_schema_matrix_should_report_an_identity_that_differs_from_the_capt
                 .into_iter()
                 .map(|page| (page, html.to_owned()))
                 .collect(),
+            Vec::new(),
             Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
@@ -5449,6 +5547,7 @@ async fn should_show_a_stored_template_that_matches_a_product_page_in_the_schema
                 .map(|page| (page, html.to_owned()))
                 .collect(),
             Vec::new(),
+            Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
         .await
@@ -5548,6 +5647,7 @@ async fn should_keep_a_stored_template_that_validation_now_rejects_editable_unti
                 .cloned()
                 .zip(review_pages().into_iter().map(|page| page.raw_html))
                 .collect(),
+            Vec::new(),
             Vec::new(),
             time::OffsetDateTime::now_utc(),
         )

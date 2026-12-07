@@ -19,6 +19,7 @@ use crate::review::page_content_checks::{
     sold_states_on_every_page, states_seen, states_without_availability,
 };
 use crate::review::page_coverage::{PageCoverage, page_coverages};
+use crate::review::row_identity_sweep::{MAX_NAMED, SharedRowIdentity};
 use crate::review::schema_evaluation::{
     ImplausiblePage, OptionalRuleTotalMiss, PriceTextAcceptance, implausible_pages,
     optional_rules_missing_on_every_page,
@@ -113,6 +114,12 @@ pub enum FailedApprovalCheck {
     CapturedIdentityDiffers {
         sample_total: usize,
         pages: Vec<CapturedIdentityPage>,
+    },
+    /// Identities the candidate derives from rows of the review pages' listing pages that show
+    /// different items, such as a page builder's element id the first row of every category page
+    /// carries: every listing sharing one would be parked in `SourceListingIdConflict`.
+    RowIdentityShared {
+        identities: Vec<SharedRowIdentity>,
     },
     /// Candidate schemas that derive a year as the identity of every review page they extract
     /// one from while each page's URL names another number: many products share a year, so all
@@ -444,6 +451,27 @@ impl fmt::Display for FailedApprovalCheck {
                     .collect::<Vec<_>>()
                     .join("; ")
             ),
+            Self::RowIdentityShared { identities } => write!(
+                formatter,
+                "the candidate derives one identity from rows of the listing pages that show different items: {}; every such listing would be parked in SourceListingIdConflict, so read the identity from an item number the row prints, or leave source_listing_id out so each row is captured under its own URL",
+                identities
+                    .iter()
+                    .map(|shared| format!(
+                        "{} on {}",
+                        shared.identity,
+                        shared
+                            .rows
+                            .iter()
+                            .map(|row| match &row.title {
+                                Some(title) => format!("{} ({title})", row.url),
+                                None => row.url.clone(),
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
             Self::CapturedIdentityDiffers {
                 sample_total,
                 pages,
@@ -711,6 +739,16 @@ pub(crate) fn product_schema_approval_checks(
     let year_rules = year_identity_rules(matrix);
     if !year_rules.is_empty() {
         failed.push(FailedApprovalCheck::IdentityReadsAYear { rules: year_rules });
+    }
+    if !evaluation.shared_row_identities.is_empty() {
+        failed.push(FailedApprovalCheck::RowIdentityShared {
+            identities: evaluation
+                .shared_row_identities
+                .iter()
+                .take(MAX_NAMED)
+                .cloned()
+                .collect(),
+        });
     }
     if let Some(sample) = &evaluation.captured_identity_sample {
         failed.extend(captured_identity_check(sample));
@@ -1186,6 +1224,7 @@ mod tests {
         CapturedFields, CapturedProductUrl, SampledCapturedPage,
     };
     use crate::review::model::PAGE_ROLE_PRIMARY;
+    use crate::review::row_identity_sweep::SweptRow;
     use crate::review::schema_evaluation::{
         evaluate_schema_matrix_for_live_review_pages, schema_matrix_deterministic_approval_ok,
     };
@@ -1294,6 +1333,7 @@ mod tests {
             fetched_at: OffsetDateTime::now_utc() - fetched_ago,
             captured_identity_sample: Some(CapturedIdentitySample::default()),
             url_hash_review_pages: Vec::new(),
+            shared_row_identities: Vec::new(),
         });
         matrix
     }
@@ -2361,6 +2401,40 @@ mod tests {
         assert_eq!(
             checks(Some(&matrix), &review_pages(&pages)),
             vec![FailedApprovalCheck::CapturedIdentitySampleNotFetched { sample_total: 2 }]
+        );
+    }
+
+    /// The live matrix swept the listing pages of the review's rows and found one identity on
+    /// rows that show different items.
+    #[test]
+    fn should_refuse_an_identity_rows_of_different_items_share() {
+        let pages = [product_page("chair", "h1", "Chair")];
+        let schemas = [schema("h1")];
+        let mut matrix = live_matrix(&schemas, &[], &pages, Duration::ZERO);
+        let shared = SharedRowIdentity {
+            identity: "99b73cf".to_owned(),
+            rows: vec![
+                SweptRow {
+                    url: "https://shop.example/silber/?aura-row=99b73cf".to_owned(),
+                    title: Some("Teedose".to_owned()),
+                },
+                SweptRow {
+                    url: "https://shop.example/uhren/?aura-row=99b73cf".to_owned(),
+                    title: Some("Stockuhr".to_owned()),
+                },
+            ],
+        };
+        matrix
+            .live_evaluation
+            .as_mut()
+            .expect("live evaluation")
+            .shared_row_identities = vec![shared.clone()];
+
+        assert_eq!(
+            checks(Some(&matrix), &review_pages(&pages)),
+            vec![FailedApprovalCheck::RowIdentityShared {
+                identities: vec![shared]
+            }]
         );
     }
 

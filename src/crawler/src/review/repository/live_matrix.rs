@@ -19,6 +19,7 @@ use crate::review::model::{
     ARTIFACT_PRODUCT_SCHEMA, CrawlerReviewPage, LiveMatrixEvaluation, ReviewActor,
     ReviewSchemaMatrix, SchemaMatrix, SchemaReviewPageInput, UrlHashReviewPage,
 };
+use crate::review::row_identity_sweep::{SweptListingPage, shared_row_identities};
 use crate::review::schema_evaluation::evaluate_schema_matrix_for_live_review_pages;
 use crate::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crate::scraper::css_selector::product_schema_repository::{
@@ -29,6 +30,7 @@ use crate::scraper::css_selector::removed_page_schema_repository::{
     RemovedPageSchemaRepository, RemovedPageSchemaRepositoryImpl,
 };
 use crate::scraper::raw_input::is_captured_under_url_hash;
+use crate::spider::classification::listing_rows::{ListingRows, listing_rows_from_persisted};
 use sqlx::Row;
 use std::collections::HashMap;
 use time::OffsetDateTime;
@@ -105,6 +107,7 @@ impl CrawlerReviewRepository {
         review_id: CrawlerReviewId,
         pages: Vec<(CrawlerReviewPage, String)>,
         captured_sample: Vec<SampledCapturedPage>,
+        swept_listing_pages: Vec<SweptListingPage>,
         fetched_at: OffsetDateTime,
     ) -> Result<EvaluatedSchemaMatrix, ReviewRepositoryError> {
         let review = self.review_under_evaluation(review_id).await?;
@@ -124,31 +127,48 @@ impl CrawlerReviewRepository {
             .collect();
         let configuration_sha256 = going_live.fingerprint()?;
         let live_schemas = self.live_schemas(review.listing_source_id).await?;
-        let (mut matrix, captured_identity_sample) = evaluate_on_blocking_thread(move || {
-            let matrix = evaluate_schema_matrix_for_live_review_pages(
-                review_id,
-                &review.listing_source_name,
-                &going_live.schemas,
-                &going_live.removed_page_schemas,
-                &pages,
-                &[],
-                &captured_identities,
-            );
-            let sample = CapturedIdentitySample::evaluate(
-                &going_live.schemas,
-                &going_live.removed_page_schemas,
-                &live_schemas,
-                &captured_sample,
-            );
-            (matrix, sample)
-        })
-        .await?;
+        let listing_rows = if swept_listing_pages.is_empty() {
+            None
+        } else {
+            self.live_listing_rows(review.listing_source_id).await?
+        };
+        let (mut matrix, captured_identity_sample, shared_row_identities) =
+            evaluate_on_blocking_thread(move || {
+                let matrix = evaluate_schema_matrix_for_live_review_pages(
+                    review_id,
+                    &review.listing_source_name,
+                    &going_live.schemas,
+                    &going_live.removed_page_schemas,
+                    &pages,
+                    &[],
+                    &captured_identities,
+                );
+                let sample = CapturedIdentitySample::evaluate(
+                    &going_live.schemas,
+                    &going_live.removed_page_schemas,
+                    &live_schemas,
+                    &captured_sample,
+                );
+                let shared = listing_rows
+                    .map(|rule| {
+                        shared_row_identities(&rule, &going_live.schemas, &swept_listing_pages)
+                    })
+                    .transpose();
+                (matrix, sample, shared)
+            })
+            .await?;
+        // The rule decoded and validated when it was stored: one whose selectors no longer parse
+        // is invalid persisted state, never read as no finding.
+        let shared_row_identities = shared_row_identities
+            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?
+            .unwrap_or_default();
         matrix.live_evaluation = Some(LiveMatrixEvaluation {
             candidate_version: review.candidate_version,
             configuration_sha256,
             fetched_at,
             captured_identity_sample: Some(captured_identity_sample),
             url_hash_review_pages: url_hash_pages,
+            shared_row_identities,
         });
         matrix.record_url_hash_reads();
         Ok(EvaluatedSchemaMatrix {
@@ -295,6 +315,24 @@ impl CrawlerReviewRepository {
             .await?
             .map(|live| live.product_schemas)
             .unwrap_or_default())
+    }
+
+    /// The listing-row rule of the ListingSource's approved URL pattern, `None` without one; a
+    /// stored rule that does not decode fails, so invalid persisted state is never read as none.
+    async fn live_listing_rows(
+        &self,
+        listing_source_id: uuid::Uuid,
+    ) -> Result<Option<ListingRows>, ReviewRepositoryError> {
+        let stored: Option<serde_json::Value> = sqlx::query_scalar(
+            "SELECT CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_listing_rows END \
+             FROM listing_sources WHERE listing_source_id = $1",
+        )
+        .bind(listing_source_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .flatten();
+        Ok(listing_rows_from_persisted(stored)
+            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?)
     }
 
     /// A random sample of at most [`CAPTURED_IDENTITY_SAMPLE_SIZE`] product URLs of the review's

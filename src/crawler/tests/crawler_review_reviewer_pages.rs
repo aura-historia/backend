@@ -145,6 +145,7 @@ async fn should_evaluate_reviewer_added_page_in_schema_matrix_when_url_is_on_lis
             review_id,
             pages,
             Vec::new(),
+            Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
         .await
@@ -439,6 +440,7 @@ async fn should_store_the_matrix_of_the_evaluated_pages_when_a_page_was_added_du
             review_id,
             with_html(pages),
             Vec::new(),
+            Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
         .await
@@ -495,6 +497,7 @@ async fn should_refuse_to_store_schema_matrix_when_an_evaluated_page_was_removed
             review_id,
             with_html(pages),
             Vec::new(),
+            Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
         .await
@@ -545,6 +548,7 @@ async fn should_remove_reviewer_page_and_cached_matrix_when_reviewer_removes_it(
         .evaluate_schema_matrix_for_live_pages(
             review_id,
             with_html(pages),
+            Vec::new(),
             Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
