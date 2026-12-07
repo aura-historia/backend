@@ -333,10 +333,7 @@ impl FrontierOrder {
         {
             return JudgedLink::other(FrontierPriority::Unproductive);
         }
-        if !has_query {
-            return JudgedLink::other(FrontierPriority::Page);
-        }
-        JudgedLink::other(FrontierPriority::QueryVariant(url.query_pairs().count()))
+        JudgedLink::other(query_priority(&url))
     }
 
     /// Whether the ListingSource's product pattern takes `url`.
@@ -357,6 +354,15 @@ impl FrontierOrder {
     }
 }
 
+/// The priority of `url`, which the product pattern does not take, by its query alone: a page
+/// without one, otherwise a variant by its number of parameters.
+fn query_priority(url: &Url) -> FrontierPriority {
+    match url.query().filter(|query| !query.is_empty()) {
+        None => FrontierPriority::Page,
+        Some(_) => FrontierPriority::QueryVariant(url.query_pairs().count()),
+    }
+}
+
 /// A found link's priority and whether the product pattern takes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct JudgedLink {
@@ -373,17 +379,18 @@ impl JudgedLink {
     }
 }
 
-/// Ranks the URLs of an unproductive shape as pages again when this crawl's own pages of the
-/// shape [led to new product pages](ShapeYields::leads_to_new_products), either all of them or
+/// Ranks the URLs of an unproductive shape [by their query](query_priority) again when this
+/// crawl's own pages of the shape [led to new product pages](ShapeYields::leads_to_new_products), either all of them or
 /// those it visited from the shape's URLs after every other URL, which its root walk does not
 /// dilute: what the shape led earlier crawls to no longer holds, and its URLs are no reason to
 /// complete the crawl without them.
 fn promote_shapes_leading_to_new_products(urls: &mut [RankedUrl], judged: &JudgedYields) {
     for (priority, url) in urls {
         if *priority == FrontierPriority::Unproductive
-            && Url::parse(url).is_ok_and(|url| judged.lead_to_new_products(&url_shape(&url)))
+            && let Ok(url) = Url::parse(url)
+            && judged.lead_to_new_products(&url_shape(&url))
         {
-            *priority = FrontierPriority::Page;
+            *priority = query_priority(&url);
         }
     }
 }
@@ -1994,6 +2001,35 @@ mod tests {
         assert_eq!(discovery.frontier, [url("/c/deep/page/9")]);
         assert_eq!(discovery.unproductive, 0, "{discovery:?}");
         assert_eq!(discovery.shape_yields.len(), 2_000);
+    }
+
+    /// A sort order demoted by earlier crawls whose pages lead this crawl to new products again:
+    /// its URLs are ranked as the query variants they are, not ahead of them.
+    #[test]
+    fn should_rank_the_query_urls_of_a_shape_this_crawl_found_new_products_through_as_variants() {
+        let order = || order_demoting(&["/c/list?sort"]);
+        let carried = FrontierSeeds::split(
+            spellings(&["/c/b", "/c/c?page=2", "/c/list?sort=price"]),
+            &order(),
+            MAX_SEED_URLS,
+        );
+        let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
+        found.record_delivered("https://shop.example/c/list?sort=name");
+        found.record(
+            "https://shop.example/c/list?sort=name",
+            200,
+            b"",
+            &page_links(&["/product/new-1/"]),
+        );
+        found.record_delivered(url("/product/new-1/").as_str());
+
+        let discovery = found.frontier(&carried, &stored_product_pages());
+
+        assert_eq!(discovery.unproductive, 0, "{discovery:?}");
+        assert_eq!(
+            discovery.frontier,
+            [url("/c/b"), url("/c/c?page=2"), url("/c/list?sort=price")]
+        );
     }
 
     /// A trap larger than the crawl's memory: links of its shape beyond that memory would only be
