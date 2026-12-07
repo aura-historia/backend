@@ -3984,6 +3984,7 @@ mod tests {
                 .collect(),
             unproductive,
             unrecorded,
+            unrecorded_productive: unrecorded,
             ..CrawlDiscovery::default()
         };
         let truncated = CrawlCompletion::HardTimeoutTruncated;
@@ -4020,6 +4021,18 @@ mod tests {
             completion_with_frontier(CrawlCompletion::Completed, false, &left(3, 3, 1)),
             truncated,
             "a crawl that does not know every link it found left more than its frontier"
+        );
+        assert_eq!(
+            completion_with_frontier(
+                truncated,
+                true,
+                &CrawlDiscovery {
+                    unrecorded_productive: 0,
+                    ..left(3, 3, 5)
+                }
+            ),
+            CrawlCompletion::Completed,
+            "the links it could not record are all of unproductive shapes"
         );
     }
 
