@@ -676,18 +676,21 @@ pub(crate) fn url_pattern_approval_checks(
         return vec![FailedApprovalCheck::ListingRowsNeedHuman];
     }
     let takes = |url: &Url| CrawledUrl::new(url.clone()).matches_pattern(&pattern);
-    let probe_urls = probe_urls_taken(&takes, domain, sample);
+    let probe_urls = probe_urls_taken(&pattern, domain, sample);
     let shape_checks = if pattern.requires_product_markup() {
         vec![
             sample_share_check(&takes, domain, sample).filter(|check| {
                 matches!(check, FailedApprovalCheck::PatternMatchesNoSampleUrl { .. })
             }),
+            // The shared shape may take an invented route; the homepage and a query variant of a
+            // product page describe one product too, so the shape must still leave them out.
+            probe_path_check(&takes, domain, &MARKUP_PROBE_PATHS),
             product_markup_check(&probe_urls, redirects),
         ]
     } else {
         vec![
             sample_share_check(&takes, domain, sample),
-            probe_path_check(&takes, domain),
+            probe_path_check(&takes, domain, &PROBE_PATHS),
         ]
     };
     shape_checks
@@ -749,6 +752,10 @@ pub(crate) fn captured_product_url_check(
 
 /// The most sample URLs the console fetches to see where a URL-pattern candidate's URLs redirect.
 const MAX_REDIRECT_PROBES: usize = 5;
+/// The most sample URLs the console fetches under a pattern that [requires product
+/// markup](ProductUrlPattern::requires_product_markup): a shared shape takes a shop's routes and
+/// categories too, so more pages give its products a chance to show.
+const MAX_MARKUP_PROBES: usize = 8;
 
 /// Where the console found a sample URL to lead when it fetched it: `final_url` is the URL itself
 /// when it did not redirect. `final_url_stored_as_non_product` says whether the crawler stores the
@@ -765,8 +772,9 @@ pub(crate) struct SampleRedirect {
 }
 
 /// The sample URLs whose redirects the guard reads for the URL-pattern `candidate`: the first
-/// [`MAX_REDIRECT_PROBES`] on the crawl host `domain` that its pattern takes, in sample order.
-/// None for a candidate without a usable pattern.
+/// [`MAX_REDIRECT_PROBES`] on the crawl host `domain` that its pattern takes, in sample order, or,
+/// under a pattern that requires product markup, [`MAX_MARKUP_PROBES`] of them spread over the
+/// sample by a hash of the URL. None for a candidate without a usable pattern.
 pub(crate) fn redirect_probe_urls(
     candidate: &UrlPatternReviewCandidate,
     domain: &str,
@@ -775,20 +783,28 @@ pub(crate) fn redirect_probe_urls(
     let Ok(Some(pattern)) = candidate.decision.candidate_pattern() else {
         return Vec::new();
     };
-    probe_urls_taken(
-        &|url: &Url| CrawledUrl::new(url.clone()).matches_pattern(&pattern),
-        domain,
-        sample,
-    )
+    probe_urls_taken(&pattern, domain, sample)
 }
 
-fn probe_urls_taken(takes: &impl Fn(&Url) -> bool, domain: &str, sample: &[String]) -> Vec<Url> {
-    sample
+fn probe_urls_taken(pattern: &ProductUrlPattern, domain: &str, sample: &[String]) -> Vec<Url> {
+    let taken = sample
         .iter()
         .filter_map(|url| Url::parse(url).ok())
-        .filter(|url| url_on_crawl_host(url, domain) && takes(url))
-        .take(MAX_REDIRECT_PROBES)
-        .collect()
+        .filter(|url| {
+            url_on_crawl_host(url, domain) && CrawledUrl::new(url.clone()).matches_pattern(pattern)
+        });
+    if !pattern.requires_product_markup() {
+        return taken.take(MAX_REDIRECT_PROBES).collect();
+    }
+    // The sample stores the URLs of one crawl in URL order, which puts a shop's routes and
+    // categories, such as `/a-propos/` and `/boutique/`, before most products.
+    let mut taken: Vec<Url> = taken.collect();
+    taken.sort_by_cached_key(|url| {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(url.as_str().as_bytes())
+    });
+    taken.truncate(MAX_MARKUP_PROBES);
+    taken
 }
 
 /// The refusal of a pattern most of whose fetched `probe_urls` redirect to no product page under
@@ -884,10 +900,19 @@ const PROBE_PATHS: [&str; 7] = [
     "/aura-historia-probe?aura-historia=probe",
 ];
 
-/// The refusal of a decision that takes any of the [`PROBE_PATHS`] on the crawl host `domain`.
-fn probe_path_check(takes: &impl Fn(&Url) -> bool, domain: &str) -> Option<FailedApprovalCheck> {
-    let paths: Vec<&'static str> = PROBE_PATHS
-        .into_iter()
+/// The [`PROBE_PATHS`] a pattern that requires product markup must leave out: the homepage and a
+/// query variant, which describe one product as often as the page they vary does.
+const MARKUP_PROBE_PATHS: [&str; 2] = [PROBE_PATHS[0], PROBE_PATHS[6]];
+
+/// The refusal of a decision that takes any of `probe_paths` on the crawl host `domain`.
+fn probe_path_check(
+    takes: &impl Fn(&Url) -> bool,
+    domain: &str,
+    probe_paths: &[&'static str],
+) -> Option<FailedApprovalCheck> {
+    let paths: Vec<&'static str> = probe_paths
+        .iter()
+        .copied()
         .filter(|path| Url::parse(&format!("https://{domain}{path}")).is_ok_and(|url| takes(&url)))
         .collect();
     (!paths.is_empty()).then_some(FailedApprovalCheck::PatternTakesProbePaths { paths })
@@ -2555,6 +2580,63 @@ mod tests {
         );
     }
 
+    /// A root-slug shop's sample in URL order: its routes and categories sort before its products.
+    #[test]
+    fn should_spread_the_markup_probes_over_the_sample_rather_than_take_its_first_urls() {
+        let sample: Vec<String> = [
+            "a-propos",
+            "actualites",
+            "blog",
+            "boutique",
+            "categorie-art",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .chain((1..=20).map(|n| format!("commode-louis-{n}")))
+        .map(|slug| format!("https://antique-shop.example/{slug}/"))
+        .collect();
+        let probes = |requires_product_markup| {
+            redirect_probe_urls(
+                &UrlPatternReviewCandidate::new(root_slug_pattern(requires_product_markup), None),
+                "antique-shop.example",
+                &sample,
+            )
+        };
+
+        let routes = |probes: &[Url]| {
+            probes
+                .iter()
+                .filter(|url| !url.path().starts_with("/commode-louis-"))
+                .count()
+        };
+        assert_eq!(routes(&probes(false)), 5, "in sample order");
+        let markup_probes = probes(true);
+        assert_eq!(markup_probes.len(), MAX_MARKUP_PROBES);
+        assert!(
+            routes(&markup_probes) < markup_probes.len(),
+            "{markup_probes:?}"
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_markup_pattern_that_takes_the_homepage_or_a_query_variant() {
+        let decision = UrlPatternDecision::Pattern {
+            value: ".".to_owned(),
+            exclude: None,
+            matching: UrlPatternMatching::FullUrlSearch,
+            requires_product_markup: true,
+            listing_rows: None,
+        };
+
+        assert!(
+            redirect_checks(decision, &ROOT_SLUG_SAMPLE, &root_slug_fetches(2)).contains(
+                &FailedApprovalCheck::PatternTakesProbePaths {
+                    paths: MARKUP_PROBE_PATHS.to_vec()
+                }
+            )
+        );
+    }
+
     #[test]
     fn should_leave_a_listing_row_rule_to_a_human() {
         let decision = UrlPatternDecision::Pattern {
@@ -2562,12 +2644,14 @@ mod tests {
             exclude: None,
             matching: UrlPatternMatching::PathAndQueryFullMatch,
             requires_product_markup: false,
-            listing_rows: Some(Box::new(crate::spider::classification::listing_rows::ListingRows {
-                row: "div[id^=cc-m-product-]".to_owned(),
-                key: crate::spider::classification::listing_rows::RowKey::Attribute {
-                    name: "id".to_owned(),
+            listing_rows: Some(Box::new(
+                crate::spider::classification::listing_rows::ListingRows {
+                    row: "div[id^=cc-m-product-]".to_owned(),
+                    key: crate::spider::classification::listing_rows::RowKey::Attribute {
+                        name: "id".to_owned(),
+                    },
                 },
-            })),
+            )),
         };
 
         assert_eq!(

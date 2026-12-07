@@ -119,7 +119,14 @@ pub fn proposal_checks(
     UrlPatternProposalChecks {
         failed_checks: failed_checks
             .into_iter()
-            .filter(|check| !matches!(check, FailedApprovalCheck::SampleRedirectsNotFetched { .. }))
+            // The dry run reads no fetched page's markup: only a staged candidate's pages are fetched.
+            .filter(|check| {
+                !matches!(
+                    check,
+                    FailedApprovalCheck::SampleRedirectsNotFetched { .. }
+                        | FailedApprovalCheck::ProductMarkupNotShown { .. }
+                )
+            })
             .collect(),
         sample_total,
         taken_total,
