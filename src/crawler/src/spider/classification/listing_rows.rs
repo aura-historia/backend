@@ -5,7 +5,7 @@
 //! crawler fetches as the row alone (`docs/crawler/extraction-and-review.md#listing-rows`).
 
 use schemars::JsonSchema;
-use scraper::{ElementRef, Html, Selector};
+use scraper::{ElementRef, Html, Node, Selector};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
@@ -68,15 +68,16 @@ pub struct RowSurvey {
     /// The largest share of the page body's text one row holds, in percent, as a row that is the
     /// page's main column does.
     pub largest_row_text_percent: u8,
-    /// The selected rows with at least [`MIN_ROW_TEXT_CHARS`] characters of text: an item's row
-    /// shows its title or price, while a row that is only a picture, such as a gallery's lightbox
-    /// link, shows nothing a product schema could read.
+    /// The selected rows with a key that show at least [`MIN_ROW_TEXT_CHARS`] characters of
+    /// visible text: an item's row shows its title or price, while a row that is only a picture,
+    /// such as a gallery's lightbox link, shows none.
     pub rows_with_text: usize,
 }
 
 /// The most row keys a [`RowSurvey`] keeps.
 pub const MAX_SURVEYED_KEYS: usize = 1_000;
-/// The fewest characters of text, whitespace aside, a row must show to count as showing text.
+/// The fewest characters of visible text, whitespace aside, a row must show to count as showing
+/// text.
 pub const MIN_ROW_TEXT_CHARS: usize = 3;
 
 /// What a listing page shows of the row an item URL names.
@@ -153,13 +154,18 @@ impl ListingRows {
             .map(|element| text_chars(*element))
             .collect();
         let largest_row_chars = row_chars.iter().copied().max().unwrap_or(0);
+        let keys: Vec<Option<String>> = selected
+            .iter()
+            .map(|element| self.key_of(*element, key.as_ref()))
+            .collect();
         Ok(RowSurvey {
             rows: selected.len(),
-            keys: selected
+            rows_with_text: keys
                 .iter()
-                .filter_map(|element| self.key_of(*element, key.as_ref()))
-                .take(MAX_SURVEYED_KEYS)
-                .collect(),
+                .zip(&row_chars)
+                .filter(|(key, chars)| key.is_some() && **chars >= MIN_ROW_TEXT_CHARS)
+                .count(),
+            keys: keys.into_iter().flatten().take(MAX_SURVEYED_KEYS).collect(),
             nested,
             largest_row_text_percent: u8::try_from(
                 (largest_row_chars * 100)
@@ -168,10 +174,6 @@ impl ListingRows {
                     .min(100),
             )
             .unwrap_or(100),
-            rows_with_text: row_chars
-                .iter()
-                .filter(|chars| **chars >= MIN_ROW_TEXT_CHARS)
-                .count(),
         })
     }
 
@@ -216,13 +218,41 @@ impl ListingRows {
     }
 }
 
-/// The characters of `element`'s text other than whitespace.
+/// Elements whose subtree a browser never renders as text, such as a lazy-loading gallery's
+/// `<noscript>` image fallback.
+const NON_TEXT_ELEMENTS: [&str; 4] = ["style", "script", "template", "noscript"];
+/// Classes the common themes and CSS frameworks give text only screen readers announce, such as
+/// a gallery link's `Open image` label.
+const VISUALLY_HIDDEN_CLASSES: [&str; 4] = [
+    "screen-reader-text",
+    "sr-only",
+    "visually-hidden",
+    "visuallyhidden",
+];
+
+/// The characters of `element`'s visible text other than whitespace: the text of its
+/// descendants outside [`NON_TEXT_ELEMENTS`] and [`VISUALLY_HIDDEN_CLASSES`], as the product
+/// schemas' text rules read it (`scraper::css_selector::rule`).
 fn text_chars(element: ElementRef<'_>) -> usize {
     element
-        .text()
-        .flat_map(str::chars)
-        .filter(|character| !character.is_whitespace())
-        .count()
+        .children()
+        .map(|child| match child.value() {
+            Node::Text(text) => text
+                .chars()
+                .filter(|character| !character.is_whitespace())
+                .count(),
+            Node::Element(descendant)
+                if NON_TEXT_ELEMENTS.contains(&descendant.name())
+                    || descendant
+                        .classes()
+                        .any(|class| VISUALLY_HIDDEN_CLASSES.contains(&class)) =>
+            {
+                0
+            }
+            Node::Element(_) => ElementRef::wrap(child).map_or(0, text_chars),
+            _ => 0,
+        })
+        .sum()
 }
 
 fn parse(selector: &str) -> Result<Selector, ListingRowsError> {
@@ -381,7 +411,7 @@ mod tests {
                 keys: vec!["Chair".to_owned(), "Chair".to_owned()],
                 nested: false,
                 largest_row_text_percent: 34,
-                rows_with_text: 3,
+                rows_with_text: 2,
             }
         );
     }
@@ -401,6 +431,55 @@ mod tests {
         .unwrap_or_else(|error| panic!("the rule is valid: {error}"));
 
         assert_eq!((survey.rows, survey.rows_with_text), (3, 1));
+    }
+
+    /// Only text a visitor sees counts: a lazy-loading gallery's `<noscript>` fallback, inline
+    /// scripts and styles and screen-reader-only labels are no text of the row, and a row's text
+    /// counts from [`MIN_ROW_TEXT_CHARS`] characters on, whitespace aside.
+    #[test]
+    fn should_count_only_visible_text_of_at_least_three_characters_as_row_text() {
+        let survey = ListingRows {
+            row: "a.tile".to_owned(),
+            key: RowKey::Attribute {
+                name: "href".to_owned(),
+            },
+        }
+        .survey(
+            r#"<body>
+            <a class="tile" href="/a"><img data-src="/a.jpg"><noscript><img src="/a.jpg"></noscript></a>
+            <a class="tile" href="/b"><img src="/b.jpg"><script>var x=1;</script><style>.x{}</style></a>
+            <a class="tile" href="/c"><img src="/c.jpg"><span class="screen-reader-text">Open image</span></a>
+            <a class="tile" href="/d"><img src="/d.jpg"><template><p>Hidden</p></template></a>
+            <a class="tile" href="/e">5 €</a>
+            <a class="tile" href="/f">5 0 €</a>
+            <a class="tile" href="/g"><span><b>Tisch</b></span></a>
+            </body>"#,
+        )
+        .unwrap_or_else(|error| panic!("the rule is valid: {error}"));
+
+        assert_eq!((survey.rows, survey.rows_with_text), (7, 2));
+    }
+
+    /// The rows the guard weighs are the items: a row without a key shows text for none.
+    #[test]
+    fn should_count_text_only_of_rows_with_a_key() {
+        let survey = ListingRows {
+            row: "div.tile".to_owned(),
+            key: RowKey::Attribute {
+                name: "data-id".to_owned(),
+            },
+        }
+        .survey(
+            r#"<body><div class="tile" data-id="a"><img src="/a.jpg"></div>
+            <div class="tile" data-id="b"><img src="/b.jpg"></div>
+            <div class="tile"><h2>Teppiche</h2></div><div class="tile"><h2>Leuchten</h2></div></body>"#,
+        )
+        .unwrap_or_else(|error| panic!("the rule is valid: {error}"));
+
+        assert_eq!(
+            (survey.rows, survey.keys.len(), survey.rows_with_text),
+            (4, 2, 0)
+        );
     }
 
     #[test]
