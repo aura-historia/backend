@@ -31,9 +31,9 @@ const MAX_SHAPE_BYTES: usize = 512;
 /// The shape of `url`, the same for the URLs a shop builds from one template: its path with each
 /// segment that holds a digit, not counting the hex digits of a percent-escape, replaced by `{n}`
 /// when it is a number and `{x}` otherwise, and the names of its query parameters, sorted and
-/// generalized the same way. Literal segments are
-/// lower-cased, as Spider compares links ignoring case. The URL encodes a brace in a path, so a
-/// placeholder never stands for itself.
+/// generalized the same way. Literal segments are lower-cased, as Spider compares links ignoring
+/// case, and kept as the URL escapes them, so a placeholder or a separator never stands for
+/// itself.
 ///
 /// `/map/africa-20/1472/page-2/` has the shape `/map/{x}/{n}/{x}/`; the listing page
 /// `/map/africa-20/page-2/` has another one, `/map/{x}/{x}/`.
@@ -45,8 +45,10 @@ pub(crate) fn url_shape(url: &Url) -> String {
         .collect::<Vec<_>>()
         .join("/");
     if let Some(query) = url.query().filter(|query| !query.is_empty()) {
-        let mut names: Vec<String> = url::form_urlencoded::parse(query.as_bytes())
-            .map(|(name, _)| generalized_segment(&name))
+        let mut names: Vec<String> = query
+            .split('&')
+            .filter(|pair| !pair.is_empty())
+            .map(|pair| generalized_segment(pair.split_once('=').map_or(pair, |(name, _)| name)))
             .collect();
         names.sort();
         names.dedup();
@@ -241,6 +243,21 @@ mod tests {
             shape("https://shop.example/list?sort=price&page=2")
         );
         assert_eq!(shape("https://shop.example/list?"), "/list");
+    }
+
+    /// A query name a shop escapes stays escaped, like a path segment: decoded, `%00` would put a
+    /// NUL the database refuses into the shape, and `a%26b` would take the shape of `a&b`.
+    #[test]
+    fn should_shape_the_query_by_its_names_as_the_url_escapes_them() {
+        assert_eq!(shape("https://shop.example/list?%00=1"), "/list?%00");
+        assert_ne!(
+            shape("https://shop.example/list?a%26b=1"),
+            shape("https://shop.example/list?a=1&b=2")
+        );
+        assert_eq!(
+            shape("https://shop.example/list?Sort=a&page"),
+            "/list?page&sort"
+        );
     }
 
     #[test]
