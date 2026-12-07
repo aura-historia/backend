@@ -40,16 +40,24 @@ fn scraper(
     fetched: Result<FetchedHtml, FetchError>,
     candidates: MockScraperCandidateService,
 ) -> ScraperServiceImpl {
+    let mut schemas = MockProductListingSchemaService::new();
+    schemas
+        .expect_find_product_schema()
+        .returning(|_| Box::pin(async { Ok(None) }));
+    scraper_with_schemas(fetched, candidates, schemas)
+}
+
+fn scraper_with_schemas(
+    fetched: Result<FetchedHtml, FetchError>,
+    candidates: MockScraperCandidateService,
+    schemas: MockProductListingSchemaService,
+) -> ScraperServiceImpl {
     let mut fetcher = MockHtmlFetcher::new();
     fetcher.expect_fetch().once().returning(move |_| {
         let fetched = fetched.clone();
         Box::pin(async move { fetched })
     });
     fetcher.expect_domain_fetch_stats().returning(|_| None);
-    let mut schemas = MockProductListingSchemaService::new();
-    schemas
-        .expect_find_product_schema()
-        .returning(|_| Box::pin(async { Ok(None) }));
     ScraperServiceImpl::new_with_schema_seed_pages(
         Box::new(fetcher),
         Box::new(schemas),
@@ -73,6 +81,7 @@ fn missing_row(finding: ListingRowFinding) -> Result<FetchedHtml, FetchError> {
     Err(FetchError::ListingRow {
         item_url: item("cc-m-product-9"),
         finding,
+        source: None,
     })
 }
 
@@ -101,15 +110,40 @@ async fn should_store_the_item_urls_of_a_listing_page_instead_of_capturing_it() 
     assert!(matches!(result, Ok(None)), "{result:?}");
 }
 
+/// A listing page is no product page: neither its removed-page templates nor its product schemas
+/// are read on it, so a sold notice written for its rows cannot fail its scrape.
+#[tokio::test]
+async fn should_expand_a_listing_page_before_any_check_of_a_product_page() {
+    let mut candidates = MockScraperCandidateService::new();
+    candidates
+        .expect_register_listing_row_urls()
+        .once()
+        .returning(|_, _, _| Box::pin(async { Ok(()) }));
+    candidates
+        .expect_touch_scraped()
+        .once()
+        .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+    let mut schemas = MockProductListingSchemaService::new();
+    schemas.expect_find_product_schema().never();
+
+    let result = scraper_with_schemas(
+        Ok(fetch_result_for(STORE.to_owned(), store_url())),
+        candidates,
+        schemas,
+    )
+    .scrape(request(store_url(), false))
+    .await
+    .result;
+
+    assert!(matches!(result, Ok(None)), "{result:?}");
+}
+
 /// A deleted category the shop sends to its homepage lists the homepage's rows, which are no items
 /// of that page.
 #[tokio::test]
 async fn should_store_no_item_url_of_a_listing_page_that_redirected_off_the_pattern() {
     let mut candidates = MockScraperCandidateService::new();
-    candidates
-        .expect_register_listing_row_urls()
-        .withf(|_, _, urls| urls.is_empty())
-        .returning(|_, _, _| Box::pin(async { Ok(()) }));
+    candidates.expect_register_listing_row_urls().never();
     candidates
         .expect_touch_scraped()
         .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
@@ -171,6 +205,8 @@ async fn should_rule_a_never_captured_item_its_listing_page_no_longer_shows_no_p
 #[rstest::rstest]
 #[case::a_listing_page_without_rows(ListingRowFinding::NoRows)]
 #[case::a_host_without_a_rule(ListingRowFinding::NoRule)]
+#[case::a_key_on_several_rows(ListingRowFinding::Ambiguous)]
+#[case::a_rule_that_cannot_be_read(ListingRowFinding::RuleUnavailable)]
 #[tokio::test]
 async fn should_fail_a_captured_item_without_removing_it_when_its_page_shows_nothing_of_it(
     #[case] finding: ListingRowFinding,

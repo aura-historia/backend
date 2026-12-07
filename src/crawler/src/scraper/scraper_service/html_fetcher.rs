@@ -169,6 +169,11 @@ pub enum FetchError {
     ListingRow {
         item_url: Url,
         finding: listing_rows::ListingRowFinding,
+        /// Why the rule could not be read or applied, for [`RuleUnavailable`].
+        ///
+        /// [`RuleUnavailable`]: listing_rows::ListingRowFinding::RuleUnavailable
+        #[source]
+        source: Option<Arc<dyn std::error::Error + Send + Sync>>,
     },
 }
 

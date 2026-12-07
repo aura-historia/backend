@@ -29,6 +29,7 @@ use crate::scraper::scraper_service::pipeline::cached_schema_selection::{
     ExistingSchemaSelection, ExtractedSchemaSet, SelectedSchemaCandidate,
 };
 use crate::scraper::scraper_service::pipeline::fresh_schema_generation::FreshSchemaGenerationContext;
+use crate::scraper::scraper_service::pipeline::listing_page_expansion::listing_page_rule;
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
 use crate::scraper::scraper_service::util::hash::{
     EXTRACTOR_VERSION, fingerprint_scraper_context, hash_extractions,
@@ -682,6 +683,26 @@ impl ScraperServiceImpl {
         // Where the redirect led is known from the fetch, so a page the crawler stores settles
         // the URL before anything is extracted from it.
         self.settle_redirect_destination(request, &page).await?;
+        // A listing page is no product page: its rows are the items, so none of the checks of a
+        // product page applies to it. A page rejected as no product page stores no item.
+        if let Some(rule) = listing_page_rule(request) {
+            self.skip_rejected_page(
+                listing_source_id,
+                url,
+                &page.effective_url,
+                expected_last_captured_raw_input_sha256,
+            )
+            .await?;
+            self.expand_listing_page(
+                request,
+                rule,
+                &page.html,
+                &page.effective_url,
+                page.redirect,
+            )
+            .await?;
+            return Ok(None);
+        }
 
         let removed_page_schemas = self.removed_page_schemas_for(listing_source_id).await?;
         // One schema-cache read and one parse serve the removal guard, the page hash and cached
@@ -715,12 +736,6 @@ impl ScraperServiceImpl {
             expected_last_captured_raw_input_sha256,
         )
         .await?;
-        if self
-            .expand_listing_page(request, &page.html, &page.effective_url, page.redirect)
-            .await?
-        {
-            return Ok(None);
-        }
 
         // A redirect outside the pattern that no cached schema can judge is no page to capture or
         // to open a schema review on.

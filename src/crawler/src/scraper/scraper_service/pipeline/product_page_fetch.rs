@@ -160,9 +160,13 @@ impl ScraperServiceImpl {
         request: &ScrapeRequest,
         item_url: Url,
         finding: ListingRowFinding,
+        source: Option<&(dyn std::error::Error + Send + Sync)>,
     ) -> ScraperError {
         let url = request.url.clone();
-        let details = format!("listing row {finding}: item_url={item_url}");
+        let mut details = format!("listing row {finding}: item_url={item_url}");
+        if let Some(source) = source {
+            details.push_str(&format!(": {source}"));
+        }
         if finding != ListingRowFinding::Gone {
             return ScraperError::HttpError {
                 url,
@@ -344,9 +348,15 @@ impl ScraperServiceImpl {
                 Err(self.non_html_answer(request, final_url, media_type).await)
             }
             // The listing page answered, without the item's row.
-            Err(FetchError::ListingRow { item_url, finding }) => {
+            Err(FetchError::ListingRow {
+                item_url,
+                finding,
+                source,
+            }) => {
                 record_transport_success();
-                Err(self.missing_listing_row(request, item_url, finding).await)
+                Err(self
+                    .missing_listing_row(request, item_url, finding, source.as_deref())
+                    .await)
             }
             // The shop answered with a redirect off its host and off the crawl host, which is not
             // followed: the URL fails, and the target tells the scrape circuit where the shop's
