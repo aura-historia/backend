@@ -29,7 +29,7 @@ use crate::spider::classification::listing_rows::row_key;
 use crate::spider::utils::url::CrawledUrl;
 use serde_json::json;
 use std::time::Duration;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 /// The pages a matrix refresh fetched live: the review pages with their HTML, the sampled
 /// captured product URLs and the listing pages of the review's listing rows.
@@ -317,14 +317,14 @@ async fn fetch_swept_listing_pages(
                     html: fetched.html,
                 });
             }
-            Ok(fetched) => debug!(
+            Ok(fetched) => info!(
                 url = %url,
                 final_url = %fetched.final_url,
                 "A listing page of the row-identity sweep redirects to another page; passed over"
             ),
-            Err(error) => debug!(
+            Err(error) => info!(
                 url = %url,
-                error = %error,
+                error = ?error,
                 "A listing page of the row-identity sweep could not be fetched; passed over"
             ),
         }

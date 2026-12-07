@@ -238,10 +238,12 @@ fn keys_showing_price_or_availability(surveyed: &[(&SampleRedirect, &RowSurvey)]
     named
 }
 
-/// Whether `key` names an amount with its currency. A coin's or weight's one- or two-digit number
-/// of a unit written out, such as `2 Euro 2002` or `4 Pounds`, is no price; `690 Euro` is one.
+/// Whether `key` names an amount with its currency. A coin's denomination, a one- or two-digit
+/// number of a unit written out and followed by its year, such as `2 Euro 2002`, is no price;
+/// `45 Euro` and `690 Euro` are.
 fn shows_price(key: &str) -> bool {
-    let denomination = regex!(r"(?i)(?:^|[^\d.,])\d{1,2}\s*(?:pounds?|dollars?|euros?)\b");
+    let denomination =
+        regex!(r"(?i)(?:^|[^\d.,])\d{1,2}\s*(?:pounds?|dollars?|euros?)\s+(?:1[5-9]|20)\d{2}\b");
     is_price_text(&denomination.replace_all(key, " "))
 }
 
@@ -489,7 +491,7 @@ mod tests {
     ])]
     #[case::amount_in_euros(&[
         "Kommode Jugendstil 690 Euro",
-        "Taschenuhr 1200 Euro",
+        "Ansichtskarte Rostock 45 Euro",
         "Spiegel Gründerzeit",
     ])]
     fn should_refuse_keys_that_show_a_price_or_an_availability(#[case] keys: &[&str]) {
@@ -505,8 +507,8 @@ mod tests {
         );
     }
 
-    /// A coin's denomination, a weight, a limited edition, a word that a status label spells and a
-    /// single key among many that reads like a price leave the keys as stable as any title.
+    /// Coins' denominations, a limited edition, a word that a status label spells and a single key
+    /// among many that reads like a price leave the keys as stable as any title.
     #[test]
     fn should_pass_keys_whose_numbers_and_words_are_no_price_or_sale_status() {
         assert_eq!(
@@ -514,7 +516,7 @@ mod tests {
                 "/sammlung/",
                 survey(&[
                     "Gedenkmünze 2 Euro 2002",
-                    "Brass Weight 4 Pounds",
+                    "Gedenkmünze 10 Euro 2005",
                     "Uniform – Commander",
                     "Lithograph, Limited",
                     "Schild (Buy/Sell)",

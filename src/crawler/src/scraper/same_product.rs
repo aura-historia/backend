@@ -6,6 +6,7 @@
 //! one of the signals below, and otherwise parks it in an identity conflict.
 //! `tests/fixtures/same_product.json` holds shop-shaped cases the rule must answer as recorded.
 
+use crate::spider::classification::listing_rows::row_key;
 use crate::spider::discovery::page_identity::page_identity_evidence;
 use crate::spider::utils::url::CrawledUrl;
 use regex::regex;
@@ -269,9 +270,18 @@ fn product_spelling(url: &Url) -> Url {
 
 /// `url` in the spelling of the page it names: the [stored spelling](CrawledUrl) without a
 /// trailing slash, doubled slashes in its path collapsed and without language and pager
-/// parameters ([`is_noise_parameter`]).
+/// parameters ([`is_language_parameter`], [`is_pager_parameter`]). A listing row's item URL keeps
+/// its pager parameters: they name the listing page the row is taken from, so the rows one key
+/// names on two pages of a listing are two items.
 fn page_spelling(url: &Url) -> Url {
-    without_noise_parameters(collapsed(url).page_spelling())
+    let spelling = collapsed(url).page_spelling();
+    if row_key(url).is_some() {
+        without_parameters(spelling, is_language_parameter)
+    } else {
+        without_parameters(spelling, |pair| {
+            is_language_parameter(pair) || is_pager_parameter(pair)
+        })
+    }
 }
 
 /// The [stored spelling](CrawledUrl) of `url` with doubled slashes in its path collapsed.
@@ -282,11 +292,12 @@ fn collapsed(url: &Url) -> CrawledUrl {
     CrawledUrl::new(collapsed)
 }
 
-fn without_noise_parameters(mut spelling: Url) -> Url {
+/// `spelling` without the query parameters `noise` takes.
+fn without_parameters(mut spelling: Url, noise: impl Fn(&str) -> bool) -> Url {
     let kept = spelling.query().map(|query| {
         query
             .split('&')
-            .filter(|pair| !is_noise_parameter(pair))
+            .filter(|pair| !noise(pair))
             .collect::<Vec<_>>()
             .join("&")
     });
@@ -304,16 +315,27 @@ fn collapse_slashes(path: &str) -> String {
     collapsed
 }
 
-fn is_noise_parameter(pair: &str) -> bool {
-    let Some((name, value)) = pair.split_once('=') else {
-        return false;
-    };
-    let named = |names: &[&str]| names.iter().any(|noise| name.eq_ignore_ascii_case(noise));
-    (named(LANGUAGE_PARAMETERS)
-        && regex!(r"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,4})?$").is_match(value))
-        || (named(PAGER_PARAMETERS)
+/// Whether the query `pair` names a language, such as `lang=en`, which a page's other language
+/// versions vary.
+fn is_language_parameter(pair: &str) -> bool {
+    pair.split_once('=').is_some_and(|(name, value)| {
+        is_named(name, LANGUAGE_PARAMETERS)
+            && regex!(r"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,4})?$").is_match(value)
+    })
+}
+
+/// Whether the query `pair` numbers a list page, such as `page=2`, which a product page linked
+/// from several list pages varies.
+fn is_pager_parameter(pair: &str) -> bool {
+    pair.split_once('=').is_some_and(|(name, value)| {
+        is_named(name, PAGER_PARAMETERS)
             && !value.is_empty()
-            && value.bytes().all(|byte| byte.is_ascii_digit()))
+            && value.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
+fn is_named(name: &str, names: &[&str]) -> bool {
+    names.iter().any(|noise| name.eq_ignore_ascii_case(noise))
 }
 
 /// Whether `identity` is a whole path segment or a whole query value of `captured`, a captured
@@ -524,6 +546,10 @@ mod tests {
     #[case::language_name_with_a_lot_number(
         "https://auction.example/lot.php?l=55",
         "https://auction.example/lot.php?l=56"
+    )]
+    #[case::rows_of_two_pager_pages(
+        "https://shop.example/silber/?page=2&aura-row=99b73cf",
+        "https://shop.example/silber/?aura-row=99b73cf"
     )]
     fn should_not_take_other_pages_for_one_spelling(#[case] url: &str, #[case] carrier: &str) {
         assert_eq!(
