@@ -1819,6 +1819,7 @@ mod tests {
             assert_eq!(truncated[0].field("frontier_left"), Some("24000"));
             assert_eq!(truncated[0].field("frontier_dropped"), Some("7"));
             assert_eq!(truncated[0].field("found_links_unrecorded"), Some("3"));
+            assert_eq!(truncated[0].field("frontier_unproductive"), Some("9000"));
             assert_eq!(truncated[0].field("demoted_pages_judged"), Some("4"));
             assert_eq!(truncated[0].field("truncation_count"), Some("1"));
             assert_eq!(truncated[0].field("truncated_repeatedly"), Some("false"));

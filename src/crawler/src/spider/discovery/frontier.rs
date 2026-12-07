@@ -2230,6 +2230,27 @@ mod tests {
         assert_eq!(judged_shapes(&found), [("/".to_owned(), 1, 0)]);
     }
 
+    /// A sitemap seed the crawl visits after it stopped recording redirects: the page that linked
+    /// the seed was judged by its own links, which a redirect it does not record cannot change.
+    #[test]
+    fn should_keep_the_judgement_of_a_page_whose_link_redirected_after_the_crawl_stopped_recording()
+    {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        found.record(
+            "https://shop.example/",
+            200,
+            b"",
+            &page_links(&["/product/stored-1/", "/old-1/"]),
+        );
+        found.stop_recording();
+        let target = found
+            .redirect_target(url("/product/new-1/"))
+            .expect("Spider follows the target");
+        found.record_redirect_target("https://shop.example/old-1/", &target);
+
+        assert_eq!(judged_shapes(&found), [("/".to_owned(), 1, 0)]);
+    }
+
     /// A trap larger than the crawl's memory: a page linking siblings beyond it is still judged,
     /// since a link the product pattern does not take is no new product page, and a new product
     /// page the crawl counted beyond its memory credits the page that linked it first.
