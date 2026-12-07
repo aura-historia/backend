@@ -322,21 +322,22 @@ fn crawl_completion(
 /// [unproductive](super::frontier::FrontierPriority::Unproductive) URL shapes
 /// do not count: a crawl that left only them, remembering every link it
 /// found, reached everything else, so it is complete when it ended on its own
-/// or `ran_out_of_time` among them.
+/// or `ran_out_of_time` among them, unless it `lagged` pages, whose links it
+/// never saw.
 fn completion_with_frontier(
     completion: CrawlCompletion,
     ran_out_of_time: bool,
+    lagged: u64,
     discovery: &CrawlDiscovery,
 ) -> CrawlCompletion {
+    let left_only_unproductive_urls = lagged == 0 && discovery.left_only_unproductive_urls();
     match completion {
         CrawlCompletion::Completed
-            if !discovery.frontier.is_empty() && !discovery.left_only_unproductive_urls() =>
+            if !discovery.frontier.is_empty() && !left_only_unproductive_urls =>
         {
             CrawlCompletion::HardTimeoutTruncated
         }
-        CrawlCompletion::HardTimeoutTruncated
-            if ran_out_of_time && discovery.left_only_unproductive_urls() =>
-        {
+        CrawlCompletion::HardTimeoutTruncated if ran_out_of_time && left_only_unproductive_urls => {
             CrawlCompletion::Completed
         }
         completion => completion,
@@ -2442,6 +2443,7 @@ impl SpiderImpl {
                     diagnostics.completion = completion_with_frontier(
                         diagnostics.completion,
                         diagnostics.ran_out_of_time,
+                        diagnostics.lagged,
                         &discovery,
                     );
                     if diagnostics.completion == CrawlCompletion::Completed {
@@ -3963,15 +3965,15 @@ mod tests {
             ..CrawlDiscovery::default()
         };
         assert_eq!(
-            completion_with_frontier(CrawlCompletion::Completed, false, &left(1, 0)),
+            completion_with_frontier(CrawlCompletion::Completed, false, 0, &left(1, 0)),
             CrawlCompletion::HardTimeoutTruncated
         );
         assert_eq!(
-            completion_with_frontier(CrawlCompletion::PageBudgetReached, false, &left(1, 0)),
+            completion_with_frontier(CrawlCompletion::PageBudgetReached, false, 0, &left(1, 0)),
             CrawlCompletion::PageBudgetReached
         );
         assert_eq!(
-            completion_with_frontier(CrawlCompletion::Completed, false, &left(0, 0)),
+            completion_with_frontier(CrawlCompletion::Completed, false, 0, &left(0, 0)),
             CrawlCompletion::Completed
         );
     }
@@ -3993,25 +3995,35 @@ mod tests {
         let truncated = CrawlCompletion::HardTimeoutTruncated;
 
         assert_eq!(
-            completion_with_frontier(truncated, true, &left(3, 3, 0)),
+            completion_with_frontier(truncated, true, 0, &left(3, 3, 0)),
             CrawlCompletion::Completed
         );
         assert_eq!(
-            completion_with_frontier(CrawlCompletion::Completed, false, &left(3, 3, 0)),
+            completion_with_frontier(CrawlCompletion::Completed, false, 0, &left(3, 3, 0)),
             CrawlCompletion::Completed
         );
         assert_eq!(
-            completion_with_frontier(truncated, true, &left(3, 2, 0)),
+            completion_with_frontier(truncated, true, 1, &left(3, 3, 0)),
+            truncated,
+            "the crawl lost a page, whose links it never saw, to its relay falling behind"
+        );
+        assert_eq!(
+            completion_with_frontier(CrawlCompletion::Completed, false, 1, &left(3, 3, 0)),
+            truncated,
+            "a crawl that lost a page left more than its frontier"
+        );
+        assert_eq!(
+            completion_with_frontier(truncated, true, 0, &left(3, 2, 0)),
             truncated,
             "a URL of a productive shape is left"
         );
         assert_eq!(
-            completion_with_frontier(truncated, false, &left(3, 3, 0)),
+            completion_with_frontier(truncated, false, 0, &left(3, 3, 0)),
             truncated,
             "the crawl was stopped, not out of time"
         );
         assert_eq!(
-            completion_with_frontier(truncated, true, &left(3, 3, 1)),
+            completion_with_frontier(truncated, true, 0, &left(3, 3, 1)),
             truncated,
             "the crawl does not know every link it found"
         );
@@ -4019,6 +4031,7 @@ mod tests {
             completion_with_frontier(
                 truncated,
                 true,
+                0,
                 &CrawlDiscovery {
                     confirmed_unproductive: 2,
                     ..left(3, 3, 0)
@@ -4028,12 +4041,12 @@ mod tests {
             "the crawl did not find every one of those shapes unproductive itself"
         );
         assert_eq!(
-            completion_with_frontier(truncated, true, &left(0, 0, 0)),
+            completion_with_frontier(truncated, true, 0, &left(0, 0, 0)),
             truncated,
             "nothing was left, yet the crawl ran out of time"
         );
         assert_eq!(
-            completion_with_frontier(CrawlCompletion::Completed, false, &left(3, 3, 1)),
+            completion_with_frontier(CrawlCompletion::Completed, false, 0, &left(3, 3, 1)),
             truncated,
             "a crawl that does not know every link it found left more than its frontier"
         );
@@ -4041,6 +4054,7 @@ mod tests {
             completion_with_frontier(
                 truncated,
                 true,
+                0,
                 &CrawlDiscovery {
                     unrecorded_productive: 0,
                     ..left(3, 3, 5)
