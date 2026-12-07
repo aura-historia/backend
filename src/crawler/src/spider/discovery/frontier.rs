@@ -145,10 +145,11 @@ pub struct CrawlDiscovery {
     pub demoted_pages_judged: usize,
     /// Of `unproductive`, the URLs of shapes the crawl found [unproductive](ShapeYields::is_unproductive)
     /// itself, by the pages it visited from such URLs: earlier crawls may have judged a shape by
-    /// the pages their walks from the root reach, which need not be the ones the crawl carries.
+    /// other pages than the ones this crawl carries.
     pub confirmed_unproductive: usize,
-    /// What the pages this crawl delivered led to, by URL shape, when it could tell a new product
-    /// page ([`CrawlSeeds::knows_stored_products`]); added to the ListingSource's yields.
+    /// What the pages this crawl visited from its frontier led to, by URL shape, when it could
+    /// tell a new product page ([`CrawlSeeds::knows_stored_products`]); added to the
+    /// ListingSource's yields.
     pub shape_yields: ShapeYields,
 }
 
