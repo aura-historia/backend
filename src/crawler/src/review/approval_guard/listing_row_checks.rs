@@ -7,6 +7,8 @@ use super::{FailedApprovalCheck, RepeatedRowKeys, SampleRedirect};
 use crate::scraper::availability_text::resolved_availability;
 use crate::scraper::plausibility::is_price_text;
 use crate::spider::classification::listing_rows::{ListingRows, RowSurvey, listing_page_url};
+use product_listing_core::listing_availability::ListingAvailability;
+use regex::regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use url::Url;
@@ -26,6 +28,8 @@ const MIN_KEYED_ROWS: usize = 2;
 const MAX_ROW_TEXT_PERCENT: u8 = 50;
 /// The fewest keys for which a run 0, 1, 2 … or 1, 2, 3 … reads as positions, not item names.
 const MIN_POSITIONAL_KEYS: usize = 3;
+/// The fewest keys showing a price or a status that refuse a rule, unless most keys do.
+const MIN_CHANGING_KEYS: usize = 2;
 /// The most repeated or shared keys a refusal names.
 const MAX_KEYS_NAMED: usize = 5;
 
@@ -205,33 +209,58 @@ fn shared_text_around_numbers(keys: &[String]) -> (usize, usize) {
     )
 }
 
-/// The first [`MAX_KEYS_NAMED`] keys of the surveyed pages that show a price or an availability,
-/// such as `Rosebowl, Sheffield 1901; 430,00 € (verkauft)`: the key changes when the shop
-/// reprices or sells the item, and with it the item's URL, so the item would be withdrawn and
-/// captured again as another.
+/// The first [`MAX_KEYS_NAMED`] keys of the surveyed pages that show a price or a sold, reserved
+/// or unavailable status, such as `Rosebowl, Sheffield 1901; 430,00 € (verkauft)`, when at least
+/// two keys or most of them do: the key changes when the shop reprices or sells the item, and with
+/// it the item's URL, so the item would be withdrawn and captured again as another. One odd title
+/// among many, which a stray word can make look like one, refuses no rule.
 fn keys_showing_price_or_availability(surveyed: &[(&SampleRedirect, &RowSurvey)]) -> Vec<String> {
+    let keys: Vec<&String> = surveyed
+        .iter()
+        .flat_map(|(_, survey)| &survey.keys)
+        .collect();
+    let showing: Vec<&String> = keys
+        .iter()
+        .copied()
+        .filter(|key| shows_price_or_availability(key))
+        .collect();
+    if showing.len() < MIN_CHANGING_KEYS && showing.len() * 2 <= keys.len() {
+        return Vec::new();
+    }
     let mut named: Vec<String> = Vec::new();
-    for key in surveyed.iter().flat_map(|(_, survey)| &survey.keys) {
+    for key in showing {
         if named.len() == MAX_KEYS_NAMED {
             break;
         }
-        if shows_price_or_availability(key) && !named.contains(key) {
+        if !named.contains(key) {
             named.push(key.clone());
         }
     }
     named
 }
 
-/// Whether `key` names an amount with its currency, or holds a status label, such as `verkauft`
-/// or `Sold`, between punctuation of its own: a title that merely contains such a word, such as
-/// `Sold Out Poster` or `Soldatenfigur`, names no status.
+/// Whether `key` names an amount with its currency, or holds a sold, reserved or unavailable
+/// status, such as `verkauft` or `Sold`, between punctuation of its own. A title that merely
+/// contains such a word, such as `Sold Out Poster` or `Soldatenfigur`, names no status, and a
+/// coin's or weight's whole number of a unit, such as `2 Euro 2002` or `4 Pounds`, is no price.
 fn shows_price_or_availability(key: &str) -> bool {
-    is_price_text(key)
+    let denomination = regex!(r"(?i)(?:^|[^\d.,])\d{1,4}\s*(?:pounds?|dollars?|euros?)\b");
+    is_price_text(&denomination.replace_all(key, " "))
         || key
             .split(|char: char| !(char.is_alphanumeric() || char.is_whitespace()))
             .map(str::trim)
             .filter(|segment| !segment.is_empty())
-            .any(|segment| resolved_availability(segment).is_some())
+            .any(|segment| {
+                matches!(
+                    resolved_availability(segment),
+                    Some(
+                        ListingAvailability::SoldOut
+                            | ListingAvailability::Reserved
+                            | ListingAvailability::OutOfStock
+                            | ListingAvailability::Unavailable
+                    )
+                )
+            })
 }
 
 /// The first [`MAX_KEYS_NAMED`] keys of the surveyed pages that share most of their keys with
@@ -443,8 +472,16 @@ mod tests {
         "Rosebowl, Sheffield 1901; 430,00 € (verkauft)# 105068",
         "Glaskaraffe mit Silbermontur, ca. 1920; 680,00 €# 105080",
     ])]
-    #[case::dash_amount(&["Kommode Jugendstil HxBxT 86x106x51 Euro 690,-", "Truhe Eiche"])]
-    #[case::status_between_punctuation(&["Nähtisch Biedermeier -verkauft-", "Truhe Eiche"])]
+    #[case::dash_amount(&[
+        "Kommode Jugendstil HxBxT 86x106x51 Euro 690,-",
+        "Truhe Eiche HxBxT 76x120x58 Euro 480,-",
+        "Spiegel Gründerzeit",
+    ])]
+    #[case::status_between_punctuation(&[
+        "Nähtisch Biedermeier -verkauft-",
+        "Wand-Tisch Barock (reserviert)",
+        "Truhe Eiche",
+    ])]
     fn should_refuse_keys_that_show_a_price_or_an_availability(#[case] keys: &[&str]) {
         let refused = checks(&[page("/moebel/", survey(keys))]);
 
@@ -455,6 +492,26 @@ mod tests {
                     if named.first().map(String::as_str) == Some(keys[0])
             ),
             "{refused:?}"
+        );
+    }
+
+    /// A coin's denomination, a weight, a word that a status label spells and a single odd key
+    /// among many leave the keys as stable as any title.
+    #[test]
+    fn should_pass_keys_whose_numbers_and_words_are_no_price_or_sale_status() {
+        assert_eq!(
+            checks(&[page(
+                "/sammlung/",
+                survey(&[
+                    "Gedenkmünze 2 Euro 2002",
+                    "Brass Weight 4 Pounds",
+                    "Uniform – Commander",
+                    "Lithograph, Limited",
+                    "Schild (Buy/Sell)",
+                    "Teekanne (verkauft)",
+                ])
+            )]),
+            Vec::new()
         );
     }
 

@@ -1708,6 +1708,76 @@ async fn should_record_an_identity_the_rows_of_different_items_share() {
     );
 }
 
+/// The row-identity sweep finds further listing pages through the ListingSource's own row items,
+/// never another source's or a URL the spider classified as something else.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_read_only_the_listing_row_item_urls_of_the_reviews_listing_source() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    let other_listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id).await;
+    sqlx::query(
+        "INSERT INTO listing_sources \
+         (listing_source_id, listing_source_name, listing_source_slug, crawl_enabled, created, updated) \
+         VALUES ($1, 'Other source', 'other-source', TRUE, NOW(), NOW())",
+    )
+    .bind(other_listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (source, url, url_class) in [
+        (
+            listing_source_id,
+            "https://example.com/silber/?aura-row=a1",
+            "product",
+        ),
+        (
+            listing_source_id,
+            "https://example.com/products/1",
+            "product",
+        ),
+        (
+            listing_source_id,
+            "https://example.com/uhren/?aura-row=b2",
+            "category",
+        ),
+        (
+            other_listing_source_id,
+            "https://other.example/silber/?aura-row=c3",
+            "product",
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO listing_source_urls (listing_source_id, url, url_class, raw_source_record_key) \
+             VALUES ($1, $2, $3, $2)",
+        )
+        .bind(source.as_uuid())
+        .bind(url)
+        .bind(url_class)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let review_id = repository
+        .create_schema_review(
+            &listing_source_id,
+            "initial_schema_generation",
+            &[schema("h1")],
+            review_pages(),
+            json!({ "manual_schema_edits": [] }),
+        )
+        .await
+        .unwrap();
+
+    let urls = repository.listing_row_item_urls(review_id).await.unwrap();
+
+    assert_eq!(
+        urls.iter().map(url::Url::as_str).collect::<Vec<_>>(),
+        vec!["https://example.com/silber/?aura-row=a1"]
+    );
+}
+
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn schema_matrix_write_skips_stale_candidate_snapshot() {
     let pool = get_postgres_client().await;
@@ -1731,7 +1801,8 @@ async fn schema_matrix_write_skips_stale_candidate_snapshot() {
     let pages = repository.get_review_pages(review_id).await.unwrap();
     let review_page_id = pages[0].review_page_id;
     let matrix = repository
-        .evaluate_schema_matrix_for_live_pages(review_id,
+        .evaluate_schema_matrix_for_live_pages(
+            review_id,
             pages
                 .into_iter()
                 .map(|page| {
@@ -1741,8 +1812,10 @@ async fn schema_matrix_write_skips_stale_candidate_snapshot() {
                     )
                 })
                 .collect(),
-            Vec::new(), Vec::new(),
-            time::OffsetDateTime::now_utc())
+            Vec::new(),
+            Vec::new(),
+            time::OffsetDateTime::now_utc(),
+        )
         .await
         .unwrap();
     assert_eq!(matrix.matrix.review_id, Some(review_id));
@@ -1793,7 +1866,8 @@ async fn schema_matrix_write_skips_stale_candidate_snapshot() {
 
     let pages = repository.get_review_pages(review_id).await.unwrap();
     let fresh_matrix = repository
-        .evaluate_schema_matrix_for_live_pages(review_id,
+        .evaluate_schema_matrix_for_live_pages(
+            review_id,
             pages
                 .into_iter()
                 .map(|page| {
@@ -1803,8 +1877,10 @@ async fn schema_matrix_write_skips_stale_candidate_snapshot() {
                     )
                 })
                 .collect(),
-            Vec::new(), Vec::new(),
-            time::OffsetDateTime::now_utc())
+            Vec::new(),
+            Vec::new(),
+            time::OffsetDateTime::now_utc(),
+        )
         .await
         .unwrap();
     repository
@@ -1880,7 +1956,8 @@ async fn schema_matrix_write_drops_the_generated_matrix_summary() {
     let review_id = generated_schema_review(&pool, &repository).await;
     let pages = repository.get_review_pages(review_id).await.unwrap();
     let evaluated = repository
-        .evaluate_schema_matrix_for_live_pages(review_id,
+        .evaluate_schema_matrix_for_live_pages(
+            review_id,
             pages
                 .into_iter()
                 .map(|page| {
@@ -1890,8 +1967,10 @@ async fn schema_matrix_write_drops_the_generated_matrix_summary() {
                     )
                 })
                 .collect(),
-            Vec::new(), Vec::new(),
-            time::OffsetDateTime::now_utc())
+            Vec::new(),
+            Vec::new(),
+            time::OffsetDateTime::now_utc(),
+        )
         .await
         .unwrap();
 

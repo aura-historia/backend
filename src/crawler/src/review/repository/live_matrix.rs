@@ -36,6 +36,10 @@ use std::collections::HashMap;
 use time::OffsetDateTime;
 use url::Url;
 
+/// How many of the ListingSource's item URLs a refresh reads to find listing pages for the
+/// row-identity sweep besides those of the review's own rows.
+const SOURCE_ITEM_URLS: i64 = 50;
+
 pub struct EvaluatedSchemaMatrix {
     pub matrix: SchemaMatrix,
     candidate_hash: String,
@@ -333,6 +337,29 @@ impl CrawlerReviewRepository {
         .flatten();
         Ok(listing_rows_from_persisted(stored)
             .map_err(|error| sqlx::Error::Decode(Box::new(error)))?)
+    }
+
+    /// Up to [`SOURCE_ITEM_URLS`] item URLs of the review's ListingSource, in random order, whose
+    /// listing pages the row-identity sweep may judge besides those of the review's own rows. A
+    /// stored URL that no longer parses is left out.
+    pub async fn listing_row_item_urls(
+        &self,
+        review_id: CrawlerReviewId,
+    ) -> Result<Vec<Url>, ReviewRepositoryError> {
+        let review = self.review_under_evaluation(review_id).await?;
+        let stored: Vec<String> = sqlx::query_scalar(
+            "SELECT url FROM listing_source_urls \
+             WHERE listing_source_id = $1 AND url_class = 'product' AND url LIKE '%aura-row=%' \
+             ORDER BY random() LIMIT $2",
+        )
+        .bind(review.listing_source_id)
+        .bind(SOURCE_ITEM_URLS)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(stored
+            .iter()
+            .filter_map(|url| Url::parse(url).ok())
+            .collect())
     }
 
     /// A random sample of at most [`CAPTURED_IDENTITY_SAMPLE_SIZE`] product URLs of the review's
