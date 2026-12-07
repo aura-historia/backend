@@ -1478,8 +1478,9 @@ mod tests {
         );
     }
 
-    /// A ListingSource storing `/product/stored-1/` whose crawl finds `/product/new-1/` on its
-    /// listing page first, and then on a trap page that opens an item on that listing.
+    /// A ListingSource storing `/product/stored-1/` whose crawl finds it first on a page linking
+    /// no other product page, then `/product/new-1/` on its listing page first, and then on a
+    /// trap page that opens an item on that listing.
     fn record_listing_then_trap_page(stored_products: bool) -> CrawlDiscovery {
         let known = || {
             KnownPages::new(
@@ -1501,6 +1502,12 @@ mod tests {
                 .map(|path| CaseInsensitiveString::from(*path))
                 .collect()
         };
+        found.record(
+            "https://shop.example/maps/",
+            200,
+            b"",
+            &links(&["/product/stored-1/"]),
+        );
         found.record(
             "https://shop.example/map/africa-20/page-2/",
             200,
@@ -1545,9 +1552,11 @@ mod tests {
             judged,
             [
                 ("/map/{x}/{n}/{x}/", yields(1, 0)),
-                ("/map/{x}/{x}/", yields(1, 1))
+                ("/map/{x}/{x}/", yields(1, 1)),
+                ("/maps/", yields(1, 0))
             ],
-            "the product page is judged by the pattern, not by what it links"
+            "a stored product page is no new one, and the product page is judged by the pattern, \
+             not by what it links"
         );
     }
 
