@@ -88,7 +88,8 @@ pub trait CrawlFrontierRepository: Send + Sync {
 
     /// What the pages of each URL shape led the source's crawls under `product_pattern` to, at
     /// most [`MAX_LOADED_SHAPES`] shapes, those with the most judged pages first. A yield judged
-    /// under another pattern says nothing about this one's product pages and is not loaded.
+    /// under another pattern says nothing about this one's product pages, and one no crawl
+    /// judged for [`SHAPE_YIELD_RETENTION_DAYS`] is stale; neither is loaded.
     async fn load_shape_yields(
         &self,
         listing_source_id: &ListingSourceId,
@@ -309,12 +310,14 @@ impl CrawlFrontierRepository for CrawlFrontierRepositoryImpl {
             "SELECT shape, pages_visited, productive_pages
              FROM listing_source_crawl_url_shapes
              WHERE listing_source_id = $1 AND product_pattern = $3
+               AND updated >= now() - make_interval(days => $4)
              ORDER BY pages_visited DESC, shape
              LIMIT $2",
         )
         .bind(listing_source_id.as_uuid())
         .bind(MAX_LOADED_SHAPES)
         .bind(judged_under(product_pattern))
+        .bind(SHAPE_YIELD_RETENTION_DAYS)
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()

@@ -483,6 +483,15 @@ async fn spider_shape_yields_should_add_each_crawl_within_a_window_and_forget_st
     .execute(&pool)
     .await
     .unwrap();
+    assert_eq!(
+        shape_yields(&repository, &listing_source_id)
+            .await
+            .into_iter()
+            .map(|(shape, ..)| shape)
+            .collect::<Vec<_>>(),
+        ["/huge/{x}", "/trap/{n}"],
+        "a shape no crawl judged for 60 days is not read, though no crawl deleted it yet"
+    );
     repository
         .record_shape_yields(&root, &shape_pattern(), &judged(&[("/trap/{n}", 1, 0)]))
         .await
