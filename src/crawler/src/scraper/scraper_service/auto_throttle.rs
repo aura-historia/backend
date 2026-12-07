@@ -16,7 +16,7 @@
 
 use crate::network::policy::canonical_crawl_host;
 use crate::network::politeness::{
-    GroupStart, PolitenessGroups, RateLimitBackoff, StartSlot, evict_oldest,
+    GroupStart, PolitenessGroups, PolitenessSettings, RateLimitBackoff, StartSlot, evict_oldest,
 };
 use dashmap::DashMap;
 use dashmap::mapref::one::RefMut;
@@ -43,6 +43,8 @@ pub struct ScraperAutoThrottleConfig {
     pub max_delay: Duration,
     pub alpha: f64,
     pub enabled: bool,
+    /// The tuned spacing of the politeness groups the throttle books its starts in.
+    pub politeness: PolitenessSettings,
 }
 
 impl Default for ScraperAutoThrottleConfig {
@@ -53,6 +55,7 @@ impl Default for ScraperAutoThrottleConfig {
             max_delay: DEFAULT_MAX_DELAY,
             alpha: DEFAULT_ALPHA,
             enabled: true,
+            politeness: PolitenessSettings::default(),
         }
     }
 }
@@ -183,7 +186,7 @@ impl ScraperAutoThrottle {
     pub fn new(config: ScraperAutoThrottleConfig) -> Self {
         Self {
             domains: DashMap::with_capacity(64),
-            groups: Arc::default(),
+            groups: Arc::new(PolitenessGroups::new(config.politeness)),
             config,
             access_counter: AtomicU64::new(0),
         }
@@ -324,6 +327,28 @@ impl ScraperAutoThrottle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_book_shopify_starts_at_the_tuned_spacing_when_the_throttle_is_configured() {
+        let tuned = Duration::from_millis(125);
+        let throttle = ScraperAutoThrottle::new(ScraperAutoThrottleConfig {
+            politeness: PolitenessSettings {
+                shopify_min_spacing: tuned,
+            },
+            ..Default::default()
+        });
+        crate::network::politeness::observe_resolution(
+            "throttle-tuned.example",
+            &[std::net::SocketAddr::from(([23, 227, 38, 65], 443))],
+        );
+
+        assert_eq!(
+            throttle
+                .politeness_groups()
+                .spacing("throttle-tuned.example"),
+            tuned
+        );
+    }
 
     #[test]
     fn cold_start_returns_min_delay() {

@@ -72,7 +72,7 @@ use page_directive_withdrawal::page_directive_withdrawal;
 use page_identity_change::{
     PageIdentity, PageIdentityChange, report_page_identity_change, settle_page_identity,
 };
-use pass_summary::{PASS_COMPLETED_EVENT, PassSummary};
+use pass_summary::{PASS_COMPLETED_EVENT, PassSummary, PassTotals};
 use shared_group_batches::SharedGroupBatches;
 
 use url_outcome::{SkipReason, UrlOutcome, log_url_outcome};
@@ -306,6 +306,9 @@ enum DeferralReason {
     /// A crawl of the ListingSource had the request turn of a shop whose platform limits each
     /// shop.
     ShopRequestTurn,
+    /// The pass ran the most batches of the ListingSource's shared platform or edge when it had
+    /// no other candidate left.
+    SharedGroupFull,
 }
 
 impl DeferralReason {
@@ -320,6 +323,7 @@ impl DeferralReason {
             Self::UrlLock => "url_lock",
             Self::SourceLock => "source_lock",
             Self::ShopRequestTurn => "shop_request_turn",
+            Self::SharedGroupFull => "shared_group_full",
         }
     }
 
@@ -351,13 +355,13 @@ struct ScrapeBatchOutcome {
     skipped: usize,
     /// `skipped` by reason, which the pass summary reports.
     skip_reasons: BTreeMap<&'static str, usize>,
-    /// URLs deferred by lock contention: every candidate of a deferred scraper batch plus
-    /// URLs that lost a URL or ListingSource lock race inside a running batch. Counted in
-    /// the same unit as `succeeded`, `failed`, `awaiting_schema_review` and `skipped`.
+    /// URLs left for a later pass: every candidate of a batch deferred as a whole plus URLs a
+    /// running batch deferred, such as one that lost a URL lock race. Counted in the same unit
+    /// as `succeeded`, `failed`, `awaiting_schema_review` and `skipped`.
     deferred_urls: usize,
     /// `deferred_urls` by reason, which the pass summary reports.
     deferred_reasons: BTreeMap<&'static str, usize>,
-    /// The whole scraper batch was deferred by scraper ListingSource lock contention.
+    /// The whole scraper batch was deferred before it scraped.
     deferred: bool,
     /// URLs whose failure recorded a failure kind, by kind such as `HTTP_503`: the pass publishes
     /// their sum as `UrlFailures` and logs the kinds in its summary, so no kind is a metric
@@ -366,6 +370,16 @@ struct ScrapeBatchOutcome {
 }
 
 impl ScrapeBatchOutcome {
+    /// A batch of `urls` candidates deferred as a whole, before it scraped any, for `reason`.
+    fn deferred_batch(reason: DeferralReason, urls: usize) -> Self {
+        let mut outcome = Self {
+            deferred: true,
+            ..Self::default()
+        };
+        outcome.record_deferred(reason, urls);
+        outcome
+    }
+
     fn url_failures(&self) -> u64 {
         self.failure_kinds.values().sum::<usize>() as u64
     }
@@ -2295,26 +2309,25 @@ async fn scrape_batch_candidates(
     candidates: Vec<ScraperCandidate>,
     ctx: ScrapeBatchContext,
 ) -> ScrapeBatchOutcome {
-    let mut outcome = ScrapeBatchOutcome::default();
-
     let Some(_source_lock) = WorkLock::try_acquire(
         &ctx.lock_manager,
         WorkLockScope::Scraper,
         ctx.listing_source_id,
     ) else {
         debug!("Deferring scraper batch - scraper ListingSource lock is currently held");
-        outcome.deferred = true;
-        outcome.record_deferred(DeferralReason::SourceLock, candidates.len());
-        return outcome;
+        return ScrapeBatchOutcome::deferred_batch(DeferralReason::SourceLock, candidates.len());
     };
     let Some(_turn) =
         ShopRequestTurn::try_acquire(&ctx.lock_manager, ctx.listing_source_id, &ctx.crawl_host)
     else {
         debug!("Deferring scraper batch - a crawl has the shop's request turn");
-        outcome.deferred = true;
-        outcome.record_deferred(DeferralReason::ShopRequestTurn, candidates.len());
-        return outcome;
+        return ScrapeBatchOutcome::deferred_batch(
+            DeferralReason::ShopRequestTurn,
+            candidates.len(),
+        );
     };
+
+    let mut outcome = ScrapeBatchOutcome::default();
 
     if candidates.is_empty() {
         return outcome;
@@ -3057,7 +3070,7 @@ impl CrawlerCronJob {
         );
         let mut seen_sources: HashSet<ListingSourceId> = HashSet::new();
         let mut active_sources: HashSet<ListingSourceId> = HashSet::new();
-        let mut shared_group_batches = SharedGroupBatches::default();
+        let mut shared_group_batches = SharedGroupBatches::new(self.config.shopify_scraper_batches);
         let mut pending_sources: VecDeque<(ListingSourceId, Vec<ScraperCandidate>)> =
             VecDeque::new();
         let mut join_set: JoinSet<ScheduledScrapeBatchOutcome> = JoinSet::new();
@@ -3067,18 +3080,9 @@ impl CrawlerCronJob {
         let budget_exhausted_listing_sources = Arc::new(Mutex::new(HashSet::new()));
 
         let mut unique_listing_source_ids = HashSet::new();
-        let mut total = 0usize;
-        let mut succeeded = 0usize;
-        let mut failed = 0usize;
-        let mut awaiting_schema_review = 0usize;
-        let mut skipped = 0usize;
-        let mut unchanged = 0usize;
-        let mut url_failures = 0u64;
-        let mut pass_summary = PassSummary::default();
+        let mut totals = PassTotals::default();
         let mut started = false;
         let mut no_more_candidates = false;
-        let mut deferred_batches = 0usize;
-        let mut deferred_urls = 0usize;
 
         let raw_capture_collector = tokio::spawn(run_raw_capture_collector(
             command_rx,
@@ -3101,7 +3105,7 @@ impl CrawlerCronJob {
                         .remove(pending_index)
                         .expect("pending ListingSource index must remain valid");
                     active_sources.insert(listing_source_id);
-                    total += candidates.len();
+                    totals.total += candidates.len();
                     let crawl_host = candidates
                         .first()
                         .map(|candidate| candidate.crawl_host.clone())
@@ -3193,6 +3197,12 @@ impl CrawlerCronJob {
                 pending_sources.extend(by_source.into_iter());
             }
 
+            if no_more_candidates {
+                for (_, candidates) in shared_group_batches.take_held_back(&mut pending_sources) {
+                    totals.defer_batch(&candidates, DeferralReason::SharedGroupFull);
+                }
+            }
+
             if join_set.is_empty() {
                 break;
             }
@@ -3201,26 +3211,16 @@ impl CrawlerCronJob {
                 Some(Ok((task, scheduled))) => {
                     shared_group_batches.ended(task);
                     active_sources.remove(&scheduled.listing_source_id);
-                    pass_summary.observe_batch(
+                    totals.observe_batch(
                         &scheduled.domain,
                         &scheduled.listing_source_name,
                         &scheduled.outcome,
                     );
-                    succeeded += scheduled.outcome.succeeded;
-                    failed += scheduled.outcome.failed;
-                    awaiting_schema_review += scheduled.outcome.awaiting_schema_review;
-                    skipped += scheduled.outcome.skipped;
-                    unchanged += scheduled.outcome.scraped_pages.unchanged;
-                    url_failures += scheduled.outcome.url_failures();
-                    deferred_urls += scheduled.outcome.deferred_urls;
-                    if scheduled.outcome.deferred {
-                        deferred_batches += 1;
-                    }
                 }
                 Some(Err(e)) => {
                     shared_group_batches.ended(e.id());
                     error!(error = %e, "Scraper batch worker task failed to join");
-                    failed += 1;
+                    totals.failed += 1;
                 }
                 None => break,
             }
@@ -3232,10 +3232,22 @@ impl CrawlerCronJob {
             Ok(products_captured) => products_captured,
             Err(e) => {
                 error!(error = %e, "Scraper push collector task failed to join");
-                failed += 1;
+                totals.failed += 1;
                 0
             }
         };
+        let PassTotals {
+            total,
+            succeeded,
+            failed,
+            awaiting_schema_review,
+            skipped,
+            unchanged,
+            url_failures,
+            deferred_urls,
+            deferred_batches,
+            summary: pass_summary,
+        } = totals;
 
         let duration_ms = emit_pass_record(
             ScraperPassMetrics {
@@ -3252,8 +3264,8 @@ impl CrawlerCronJob {
         // `total`, `succeeded`, `failed`, `awaiting_schema_review`, `skipped`, `unchanged` and `deferred_urls`
         // are all counted in candidate URLs; a page that waits on a pending product-schema review
         // is no failure, so it is counted apart from `failed`. `deferred_batches` counts whole
-        // scraper batches that lost the scraper ListingSource lock and is reported separately so
-        // expected lock contention is not mistaken for failures or meaningful skips.
+        // scraper batches deferred before they scraped and is reported separately so expected
+        // contention is not mistaken for failures or meaningful skips.
         macro_rules! log_pass {
             ($level:expr) => {
                 tracing::event!(
@@ -4355,6 +4367,94 @@ mod tests {
         job.run_scraper_once().await;
 
         assert_eq!(job.scraper_perf.snapshot(), (0, 0));
+    }
+
+    /// A shared platform's batches beyond its maximum are deferred to the next pass once the
+    /// pass has no other candidate, so the platform never keeps the pass open.
+    #[tokio::test]
+    async fn should_defer_the_batches_a_full_shared_group_holds_back_when_no_candidate_is_left() {
+        let hosts = (0..5)
+            .map(|index| format!("pass-shop-{index}.shopnetzwerk.com"))
+            .collect();
+
+        assert_pass_defers_shared_group_batches(CrawlerCronConfig::default(), hosts, 4).await;
+    }
+
+    #[tokio::test]
+    async fn should_defer_the_shopify_batches_beyond_the_configured_maximum() {
+        let hosts: Vec<String> = (0..5)
+            .map(|index| format!("pass-shopify-{index}.example"))
+            .collect();
+        for (index, host) in hosts.iter().enumerate() {
+            crate::network::politeness::observe_resolution(
+                host,
+                &[std::net::SocketAddr::from((
+                    [23, 227, 38, 80 + index as u8],
+                    443,
+                ))],
+            );
+        }
+        let config = CrawlerCronConfig {
+            shopify_scraper_batches: std::num::NonZeroUsize::new(2).unwrap(),
+            ..CrawlerCronConfig::default()
+        };
+
+        assert_pass_defers_shared_group_batches(config, hosts, 2).await;
+    }
+
+    /// Runs one pass over a one-URL batch per host, all of one shared group, and asserts that
+    /// only `scraped` of them run and the pass defers the rest as `shared_group_full`.
+    async fn assert_pass_defers_shared_group_batches(
+        config: CrawlerCronConfig,
+        hosts: Vec<String>,
+        scraped: usize,
+    ) {
+        let (events, _guard) = crate::test_support::logged_events::LoggedEvents::capture();
+        let total = hosts.len();
+        let deferred = total - scraped;
+        let mut scraper_candidates = MockScraperCandidateService::new();
+        scraper_candidates
+            .expect_get_candidates()
+            .returning(get_candidates_once_by_source(move || {
+                hosts
+                    .iter()
+                    .map(|host| {
+                        scraper_candidate(
+                            "Shared platform shop",
+                            url::Url::parse(&format!("https://{host}/product/1")).unwrap(),
+                        )
+                    })
+                    .collect()
+            }));
+        let mut scraper_service = MockScraperService::new();
+        scraper_service
+            .expect_scrape()
+            .times(scraped)
+            .returning(|_| Box::pin(async { successful_scrape_outcome() }));
+        let job = scraper_job(
+            CrawlerCronConfig {
+                scraper_domain_delay: Duration::ZERO,
+                ..config
+            },
+            scraper_candidates,
+            scraper_service,
+        );
+
+        job.run_scraper_once().await;
+
+        let passes = events.named(PASS_COMPLETED_EVENT);
+        assert_eq!(passes.len(), 1);
+        for (field, expected) in [
+            ("total", total.to_string()),
+            ("deferred_urls", deferred.to_string()),
+            ("deferred_batches", deferred.to_string()),
+            (
+                "deferred_reasons",
+                format!(r#"{{"shared_group_full":{deferred}}}"#),
+            ),
+        ] {
+            assert_eq!(passes[0].field(field), Some(expected.as_str()), "{field}");
+        }
     }
 
     #[tokio::test]

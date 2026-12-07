@@ -42,11 +42,11 @@ pub struct SchemaPageEvaluation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PriceTextOnState {
     Blocks,
-    /// The price text is on fewer than most of the pages the candidate applies to, and the
-    /// decision accepts it there: the agents' approval on a status slot, whose rule resolves to
-    /// sold or unavailable on another review page, so the amount it shows while the item is for
-    /// sale is no defect; the live schema audit on any candidate, so an odd page does not reopen
-    /// a source.
+    /// The price text is on fewer than most of the pages the candidate applies to whose `state`
+    /// does not show the item sold, and the decision accepts it there: the agents' approval on a
+    /// status slot, whose rule resolves to sold or unavailable on another review page, so the
+    /// amount it shows while the item is for sale is no defect; the live schema audit on any
+    /// candidate, so an odd page does not reopen a source.
     Accepted,
 }
 
@@ -75,6 +75,15 @@ impl SchemaPageEvaluation {
         !self.blocking_plausibility_findings(exemptions).is_empty()
             || !self.cross_page_findings.is_empty()
             || !self.identity_agreement_findings.is_empty()
+    }
+
+    /// The non-blank `state` this page's extraction holds, when the schema applies to the page:
+    /// what runtime capture would send as the listing's state.
+    pub fn applied_state(&self) -> Option<&str> {
+        self.extracted
+            .as_ref()
+            .filter(|_| self.apply_ok)
+            .and_then(RawExtractedProduct::state)
     }
 
     /// The per-page findings that block approval under `exemptions`: every finding

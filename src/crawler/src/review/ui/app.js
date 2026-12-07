@@ -5071,7 +5071,7 @@ const plausibilityCheckDescriptions = {
     MARKUP_TOKENS: 'contains CSS or script tokens',
     DUPLICATE_VALUES: 'repeats a value',
     INVALID_IDENTIFIER: 'is not a valid source listing id',
-    WORD_LIST: 'is a list of words, not an identifier',
+    WORD_LIST: 'is a list of words or class names, not one value',
     PRICE_TEXT: 'is a price, not an availability label',
     AVAILABILITY_TEXT: 'is an availability label, not a price',
     NO_LETTER: 'has no letter',

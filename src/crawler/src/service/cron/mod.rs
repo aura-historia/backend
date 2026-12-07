@@ -5,7 +5,7 @@ mod scraper;
 mod spider;
 mod stop;
 
-pub use config::CrawlerCronConfig;
+pub use config::{CrawlerCronConfig, DEFAULT_SHARED_GROUP_BATCHES};
 pub use job::CrawlerCronJob;
 pub use stop::CronStop;
 
