@@ -1708,9 +1708,9 @@ async fn should_record_an_identity_the_rows_of_different_items_share() {
     );
 }
 
-/// The row-identity sweep finds further listing pages through the ListingSource's own row items
-/// still listed whose last scrape did not fail, never another source's or a URL the spider
-/// classified as something else.
+/// The row-identity sweep finds further listing pages through one of the ListingSource's own row
+/// items per page still listed whose last scrape did not fail, never another source's or a URL
+/// the spider classified as something else.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_read_only_the_listing_row_item_urls_of_the_reviews_listing_source() {
     let pool = get_postgres_client().await;
@@ -1736,6 +1736,11 @@ async fn should_read_only_the_listing_row_item_urls_of_the_reviews_listing_sourc
         (
             listing_source_id,
             "https://example.com/products/1",
+            "product",
+        ),
+        (
+            listing_source_id,
+            "https://example.com/silber/?aura-row=a2",
             "product",
         ),
         (

@@ -36,8 +36,8 @@ use std::collections::HashMap;
 use time::OffsetDateTime;
 use url::Url;
 
-/// How many of the ListingSource's item URLs a refresh reads to find listing pages for the
-/// row-identity sweep besides those of the review's own rows.
+/// How many of the ListingSource's listing pages a refresh reads an item URL of, to find listing
+/// pages for the row-identity sweep besides those of the review's own rows.
 const SOURCE_ITEM_URLS: i64 = 50;
 
 pub struct EvaluatedSchemaMatrix {
@@ -339,21 +339,28 @@ impl CrawlerReviewRepository {
             .map_err(|error| sqlx::Error::Decode(Box::new(error)))?)
     }
 
-    /// Up to [`SOURCE_ITEM_URLS`] listing-row item URLs of the review's ListingSource whose
-    /// listing pages the row-identity sweep may judge besides those of the review's own rows: rows
-    /// still listed whose last scrape did not fail, in an order fixed by the URL, so refreshing the
-    /// matrix again sweeps the same pages rather than drawing others until one passes. A stored URL
-    /// that no longer parses is left out.
+    /// One listing-row item URL of each of up to [`SOURCE_ITEM_URLS`] listing pages of the review's
+    /// ListingSource, whose listing pages the row-identity sweep may judge besides those of the
+    /// review's own rows: rows still listed whose last scrape did not fail, one per page so a long
+    /// page does not crowd out the others, in an order fixed by the page, so refreshing the matrix
+    /// again sweeps the same pages rather than drawing others until one passes. A stored URL that
+    /// no longer parses is left out.
     pub async fn listing_row_item_urls(
         &self,
         review_id: CrawlerReviewId,
     ) -> Result<Vec<Url>, ReviewRepositoryError> {
         let review = self.review_under_evaluation(review_id).await?;
         let stored: Vec<String> = sqlx::query_scalar(
-            "SELECT url FROM listing_source_urls \
-             WHERE listing_source_id = $1 AND url_class = 'product' AND url LIKE '%aura-row=%' \
-               AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD') AND last_error_kind IS NULL \
-             ORDER BY md5(url) LIMIT $2",
+            "SELECT url FROM ( \
+               SELECT DISTINCT ON (page) url, page FROM ( \
+                 SELECT url, regexp_replace(url, '[?&]aura-row=[^&#]*', '') AS page \
+                 FROM listing_source_urls \
+                 WHERE listing_source_id = $1 AND url_class = 'product' \
+                   AND url ~ '[?&]aura-row=' \
+                   AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD') \
+                   AND last_error_kind IS NULL \
+               ) row_items ORDER BY page, url \
+             ) pages ORDER BY md5(page) LIMIT $2",
         )
         .bind(review.listing_source_id)
         .bind(SOURCE_ITEM_URLS)

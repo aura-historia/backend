@@ -14,6 +14,7 @@ use crate::scraper::same_product::{PageDeclarations, ProductUrlIdentity, same_pr
 use crate::spider::classification::listing_rows::{
     ListingRows, ListingRowsError, item_url, listing_page_url, row_key,
 };
+use crate::spider::utils::url::CrawledUrl;
 use scraper::Html;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -80,7 +81,7 @@ pub(crate) fn listing_pages_to_sweep<'a>(
         .filter(|url| row_key(url).is_some())
         .map(listing_page_url)
     {
-        if review_pages.len() < MAX_SWEPT_LISTING_PAGES && !review_pages.contains(&page) {
+        if review_pages.len() < MAX_SWEPT_LISTING_PAGES && !is_planned(&review_pages, &page) {
             review_pages.push(page);
         }
     }
@@ -95,7 +96,7 @@ pub(crate) fn listing_pages_to_sweep<'a>(
         if review_pages.len() + other_pages.len() == MAX_SWEPT_PAGE_FETCHES {
             break;
         }
-        if !review_pages.contains(&page) && !other_pages.contains(&page) {
+        if !is_planned(&review_pages, &page) && !is_planned(&other_pages, &page) {
             other_pages.push(page);
         }
     }
@@ -105,10 +106,30 @@ pub(crate) fn listing_pages_to_sweep<'a>(
     }
 }
 
+/// Whether `pages` hold `page`, whatever its trailing slash.
+fn is_planned(pages: &[Url], page: &Url) -> bool {
+    let page = CrawledUrl::new(page.clone());
+    pages
+        .iter()
+        .any(|planned| CrawledUrl::new(planned.clone()).is_same_page(&page))
+}
+
 /// A row an identity was derived from.
 struct DerivedRow {
     url: Url,
     title: Option<String>,
+}
+
+impl DerivedRow {
+    /// The row as the same-product rule compares it: an item never captured, so with no captured
+    /// identity, under the title the candidate reads.
+    fn as_compared(&self) -> ProductUrlIdentity<'_> {
+        ProductUrlIdentity {
+            url: &self.url,
+            captured_identity: None,
+            title: self.title.as_deref(),
+        }
+    }
 }
 
 /// The identities `schemas` derive, as runtime selection picks a schema, from rows of `pages`
@@ -155,30 +176,23 @@ pub(crate) fn shared_row_identities(
 
 /// Whether `rows` sharing `identity` show one item as the scraper's
 /// [same-product rule](same_product_evidence) reads a page and the listing already captured under
-/// its identity: each row is the first under another spelling of its URL, such as the same page
-/// swept under a pager or language parameter, or in another language directory, or shows the
-/// first's title on no numbered list page. A row item carries no captured identity and no head of
-/// its own, so neither declares the other. Anything else parks or retires all but one of them at
+/// its identity: every two rows are the same row under another spelling of its listing page, such
+/// as a language parameter, or in another language directory, or show the same title on no
+/// numbered list page. Every pair is compared, since the scraper may capture any of them first and
+/// the evidence is not transitive. A row item carries no captured identity and no head of its
+/// own, so neither declares the other. Anything else parks or retires all but one of them at
 /// runtime.
 fn show_one_item(identity: &str, rows: &[DerivedRow]) -> bool {
-    let first = &rows[0];
-    let carrier = ProductUrlIdentity {
-        url: &first.url,
-        captured_identity: None,
-        title: first.title.as_deref(),
-    };
-    rows[1..].iter().all(|row| {
-        same_product_evidence(
-            ProductUrlIdentity {
-                url: &row.url,
-                captured_identity: None,
-                title: row.title.as_deref(),
-            },
-            identity,
-            &PageDeclarations::default(),
-            carrier,
-        )
-        .is_some()
+    rows.iter().enumerate().all(|(index, row)| {
+        rows[..index].iter().all(|earlier| {
+            same_product_evidence(
+                row.as_compared(),
+                identity,
+                &PageDeclarations::default(),
+                earlier.as_compared(),
+            )
+            .is_some()
+        })
     })
 }
 
@@ -305,10 +319,10 @@ mod tests {
     }
 
     /// The scraper reads rows sharing an identity as one item when they are one row swept under
-    /// two spellings of its page, whatever their titles, or show one title on no numbered list
-    /// page, whether on two pages or one.
+    /// two language spellings of its page, whatever their titles, or show one title on no numbered
+    /// list page, whether on two pages or one.
     #[rstest::rstest]
-    #[case::one_row_under_a_pager_parameter(&[("/silber/", "a1", "Teedose"), ("/silber/?page=1", "a1", "Tea caddy")])]
+    #[case::one_row_under_a_language_parameter(&[("/silber/?lang=de", "a1", "Teedose"), ("/silber/?lang=en", "a1", "Tea caddy")])]
     #[case::one_title_on_two_pages(&[("/silber/", "a1", "Teller"), ("/porzellan/", "b1", "Teller")])]
     #[case::one_title_twice_on_a_page(&[("/silber/", "a1", "Teller"), ("/silber/", "a2", "Teller")])]
     fn should_pass_an_identity_the_scraper_reads_as_one_item(#[case] rows: &[(&str, &str, &str)]) {
@@ -322,6 +336,12 @@ mod tests {
     #[case::titles_that_differ(&[("/silber/", "a1", "Teedose"), ("/uhren/", "b1", "Stockuhr")])]
     #[case::rows_without_a_title(&[("/silber/", "a1", ""), ("/neu/", "b1", "")])]
     #[case::a_numbered_list_page(&[("/silber/", "a1", "Teedose"), ("/silber/page/2/", "b1", "Teedose")])]
+    #[case::one_key_on_two_pager_pages(&[("/silber/?page=1", "a1", "Teedose"), ("/silber/?page=2", "a1", "Stockuhr")])]
+    #[case::rows_agreeing_only_through_the_first(&[
+        ("/silber/?lang=de", "a1", "Teedose"),
+        ("/silber/?lang=en", "a1", "Tea caddy"),
+        ("/neu/", "b1", "Teedose"),
+    ])]
     fn should_report_an_identity_the_scraper_would_not_read_as_one_item(
         #[case] rows: &[(&str, &str, &str)],
     ) {
@@ -370,7 +390,7 @@ mod tests {
             "https://antique-shop.example/produkt/teedose",
         ]);
         let source = urls(&[
-            "https://antique-shop.example/silber/?aura-row=7",
+            "https://antique-shop.example/silber?aura-row=7",
             "https://antique-shop.example/uhren/?aura-row=3",
             "https://antique-shop.example/moebel/?aura-row=4",
             "https://antique-shop.example/glas/?aura-row=5",
