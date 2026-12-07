@@ -10,7 +10,7 @@
 use crate::review::captured_identity_sample::selected_extraction;
 use crate::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crate::scraper::plausibility::capturable_identity;
-use crate::scraper::same_product::{is_list_page, titles_agree};
+use crate::scraper::same_product::{PageDeclarations, ProductUrlIdentity, same_product_evidence};
 use crate::spider::classification::listing_rows::{
     ListingRows, ListingRowsError, item_url, listing_page_url, row_key,
 };
@@ -22,6 +22,9 @@ use url::Url;
 /// The most listing pages a refresh sweeps, each fetched at the shop's pacing next to the review
 /// pages.
 pub(crate) const MAX_SWEPT_LISTING_PAGES: usize = 3;
+/// The most listing pages a refresh fetches for the sweep, so pages of the ListingSource's other
+/// items that fail or moved can be passed over for the next.
+pub(crate) const MAX_SWEPT_PAGE_FETCHES: usize = 2 * MAX_SWEPT_LISTING_PAGES;
 /// The most rows the sweep evaluates over all its pages, shared evenly between them so a long
 /// first page leaves the others their first rows.
 const MAX_SWEPT_ROWS: usize = 400;
@@ -52,47 +55,65 @@ pub struct SweptRow {
     pub title: Option<String>,
 }
 
-/// The listing pages to sweep: those of the review's item URLs among `review_page_urls` first,
-/// then those of the ListingSource's other item URLs `source_item_urls`, in order and each once,
-/// at most [`MAX_SWEPT_LISTING_PAGES`], so a review whose rows all come from one page is still
-/// judged across pages. None on a ListingSource whose review pages are no rows.
+/// The listing pages a refresh fetches for the sweep.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct SweepPlan {
+    /// Those of the review's rows, at most [`MAX_SWEPT_LISTING_PAGES`]: the rows the review judges
+    /// come from them, so a refresh that cannot read one fails.
+    pub review_pages: Vec<Url>,
+    /// Those of the ListingSource's other items, to fill the sweep up to
+    /// [`MAX_SWEPT_LISTING_PAGES`] in order, so a review whose rows all come from one page is still
+    /// judged across pages. A page that fails or moved is passed over: it registers no rows the
+    /// review judges.
+    pub other_pages: Vec<Url>,
+}
+
+/// The listing pages of the review's item URLs among `review_page_urls`, then those of the
+/// ListingSource's other item URLs `source_item_urls`, each once, together at most
+/// [`MAX_SWEPT_PAGE_FETCHES`]. None on a ListingSource whose review pages are no rows.
 pub(crate) fn listing_pages_to_sweep<'a>(
     review_page_urls: impl Iterator<Item = &'a Url>,
     source_item_urls: impl Iterator<Item = &'a Url>,
-) -> Vec<Url> {
-    let review_pages: Vec<Url> = review_page_urls
+) -> SweepPlan {
+    let mut review_pages: Vec<Url> = Vec::new();
+    for page in review_page_urls
         .filter(|url| row_key(url).is_some())
         .map(listing_page_url)
-        .collect();
-    if review_pages.is_empty() {
-        return Vec::new();
+    {
+        if review_pages.len() < MAX_SWEPT_LISTING_PAGES && !review_pages.contains(&page) {
+            review_pages.push(page);
+        }
     }
-    let others = source_item_urls
+    if review_pages.is_empty() {
+        return SweepPlan::default();
+    }
+    let mut other_pages: Vec<Url> = Vec::new();
+    for page in source_item_urls
         .filter(|url| row_key(url).is_some())
-        .map(listing_page_url);
-    let mut pages: Vec<Url> = Vec::new();
-    for page in review_pages.into_iter().chain(others) {
-        if pages.len() == MAX_SWEPT_LISTING_PAGES {
+        .map(listing_page_url)
+    {
+        if review_pages.len() + other_pages.len() == MAX_SWEPT_PAGE_FETCHES {
             break;
         }
-        if !pages.contains(&page) {
-            pages.push(page);
+        if !review_pages.contains(&page) && !other_pages.contains(&page) {
+            other_pages.push(page);
         }
     }
-    pages
+    SweepPlan {
+        review_pages,
+        other_pages,
+    }
 }
 
-/// A row an identity was derived from, with what decides whether rows sharing it show one item.
+/// A row an identity was derived from.
 struct DerivedRow {
-    row: SweptRow,
-    page: usize,
-    list_page: bool,
-    prints_identity: bool,
+    url: Url,
+    title: Option<String>,
 }
 
 /// The identities `schemas` derive, as runtime selection picks a schema, from rows of `pages`
-/// under `rule` that show different items ([`show_one_item`]). A row the schemas derive no
-/// identity from is captured under the hash of its own URL and shares none.
+/// under `rule` that the scraper would not read as one item ([`show_one_item`]). A row the schemas
+/// derive no identity from is captured under the hash of its own URL and shares none.
 pub(crate) fn shared_row_identities(
     rule: &ListingRows,
     schemas: &[ProductCssSelectorSchema],
@@ -100,7 +121,7 @@ pub(crate) fn shared_row_identities(
 ) -> Result<Vec<SharedRowIdentity>, ListingRowsError> {
     let rows_per_page = MAX_SWEPT_ROWS / pages.len().max(1);
     let mut by_identity: BTreeMap<String, Vec<DerivedRow>> = BTreeMap::new();
-    for (page_index, page) in pages.iter().enumerate() {
+    for page in pages {
         for row in rule.rows(&page.html)?.into_iter().take(rows_per_page) {
             let html = Html::parse_document(&row.document);
             let Some(raw) = selected_extraction(schemas, &row.document, &html) else {
@@ -109,49 +130,55 @@ pub(crate) fn shared_row_identities(
             let Some(identity) = capturable_identity(&raw.source_listing_id) else {
                 continue;
             };
-            let url = item_url(&page.url, &row.key);
-            let prints_identity = html
-                .root_element()
-                .text()
-                .collect::<String>()
-                .contains(identity.as_str());
             by_identity.entry(identity).or_default().push(DerivedRow {
-                list_page: is_list_page(&url),
-                row: SweptRow {
-                    url: url.to_string(),
-                    title: raw.title().map(|title| title.trim().to_owned()),
-                },
-                page: page_index,
-                prints_identity,
+                url: item_url(&page.url, &row.key),
+                title: raw.title().map(|title| title.trim().to_owned()),
             });
         }
     }
     Ok(by_identity
         .into_iter()
-        .filter(|(_, rows)| rows.len() > 1 && !show_one_item(rows))
+        .filter(|(identity, rows)| !show_one_item(identity, rows))
         .map(|(identity, rows)| SharedRowIdentity {
             identity,
             rows: rows
                 .into_iter()
                 .take(MAX_NAMED)
-                .map(|derived| derived.row)
+                .map(|derived| SweptRow {
+                    url: derived.url.to_string(),
+                    title: derived.title,
+                })
                 .collect(),
         })
         .collect())
 }
 
-/// Whether `rows` sharing an identity show one item, as one listed on several listing pages: each
-/// is on a page of its own, since a page's rows are different items, each prints the identity
-/// as visible text, so it names the item rather than an element of the page's template, and their
-/// titles agree as the scraper's same-product rule compares them ([`titles_agree`]), on no
-/// numbered list page. Anything else parks or retires all but one of them at runtime.
-fn show_one_item(rows: &[DerivedRow]) -> bool {
+/// Whether `rows` sharing `identity` show one item as the scraper's
+/// [same-product rule](same_product_evidence) reads a page and the listing already captured under
+/// its identity: each row is the first under another spelling of its URL, such as the same page
+/// swept under a pager or language parameter, or in another language directory, or shows the
+/// first's title on no numbered list page. A row item carries no captured identity and no head of
+/// its own, so neither declares the other. Anything else parks or retires all but one of them at
+/// runtime.
+fn show_one_item(identity: &str, rows: &[DerivedRow]) -> bool {
     let first = &rows[0];
-    rows.iter().enumerate().all(|(index, row)| {
-        row.prints_identity
-            && !row.list_page
-            && rows[..index].iter().all(|earlier| earlier.page != row.page)
-            && titles_agree(first.row.title.as_deref(), row.row.title.as_deref())
+    let carrier = ProductUrlIdentity {
+        url: &first.url,
+        captured_identity: None,
+        title: first.title.as_deref(),
+    };
+    rows[1..].iter().all(|row| {
+        same_product_evidence(
+            ProductUrlIdentity {
+                url: &row.url,
+                captured_identity: None,
+                title: row.title.as_deref(),
+            },
+            identity,
+            &PageDeclarations::default(),
+            carrier,
+        )
+        .is_some()
     })
 }
 
@@ -277,61 +304,44 @@ mod tests {
         );
     }
 
-    /// An attribute identity the row does not print, such as a page builder's element id, names
-    /// no item even where two pages' rows share a title: two plates titled `Teller` may be two
-    /// plates, and the scraper would retire one as the other's duplicate.
-    #[test]
-    fn should_report_an_unprinted_identity_rows_with_one_title_share() {
-        let attribute_schema = ProductCssSelectorSchema {
-            source_listing_id: Some(ExtractionRule {
-                selector: CssSelector::from("div.produkt".to_owned()),
-                additional_selectors: Vec::new(),
-                extract: ExtractionKind::Attribute {
-                    name: "data-id".into(),
-                },
-                cardinality: ExtractionCardinality::First,
-            }),
-            ..schema("span.nr")
-        };
-        let pages = [
-            page(
-                "/silber/",
-                &[("99b73cf", "Teller", "4711"), ("a2", "Dose", "4712")],
-            ),
-            page(
-                "/porzellan/",
-                &[("99b73cf", "Teller", "4801"), ("b2", "Vase", "4802")],
-            ),
-        ];
-        let without_template_text: Vec<SweptListingPage> = pages
-            .into_iter()
-            .map(|page| SweptListingPage {
-                html: page.html.replace(r#"<span class="tpl">99b73cf</span>"#, ""),
-                ..page
-            })
-            .collect();
+    /// The scraper reads rows sharing an identity as one item when they are one row swept under
+    /// two spellings of its page, whatever their titles, or show one title on no numbered list
+    /// page, whether on two pages or one.
+    #[rstest::rstest]
+    #[case::one_row_under_a_pager_parameter(&[("/silber/", "a1", "Teedose"), ("/silber/?page=1", "a1", "Tea caddy")])]
+    #[case::one_title_on_two_pages(&[("/silber/", "a1", "Teller"), ("/porzellan/", "b1", "Teller")])]
+    #[case::one_title_twice_on_a_page(&[("/silber/", "a1", "Teller"), ("/silber/", "a2", "Teller")])]
+    fn should_pass_an_identity_the_scraper_reads_as_one_item(#[case] rows: &[(&str, &str, &str)]) {
+        assert_eq!(
+            shared_row_identities(&rule(), &[schema("span.nr")], &pages_of(rows)).expect("rule"),
+            Vec::new()
+        );
+    }
 
-        let shared = shared_row_identities(&rule(), &[attribute_schema], &without_template_text)
-            .expect("rule");
+    #[rstest::rstest]
+    #[case::titles_that_differ(&[("/silber/", "a1", "Teedose"), ("/uhren/", "b1", "Stockuhr")])]
+    #[case::rows_without_a_title(&[("/silber/", "a1", ""), ("/neu/", "b1", "")])]
+    #[case::a_numbered_list_page(&[("/silber/", "a1", "Teedose"), ("/silber/page/2/", "b1", "Teedose")])]
+    fn should_report_an_identity_the_scraper_would_not_read_as_one_item(
+        #[case] rows: &[(&str, &str, &str)],
+    ) {
+        let pages = pages_of(rows);
+
+        let shared = shared_row_identities(&rule(), &[schema("span.nr")], &pages).expect("rule");
 
         assert_eq!(
             shared
                 .iter()
                 .map(|shared| shared.identity.as_str())
                 .collect::<Vec<_>>(),
-            vec!["99b73cf"]
+            vec!["4711"]
         );
     }
 
-    #[rstest::rstest]
-    #[case::rows_of_one_page(&[("/silber/", "a1", "Teedose"), ("/silber/", "a2", "Teedose")])]
-    #[case::rows_without_a_title(&[("/silber/", "a1", ""), ("/neu/", "b1", "")])]
-    #[case::a_numbered_list_page(&[("/silber/", "a1", "Teedose"), ("/silber/page/2/", "b1", "Teedose")])]
-    fn should_report_a_printed_identity_the_scraper_would_not_read_as_one_item(
-        #[case] rows: &[(&str, &str, &str)],
-    ) {
-        let pages: Vec<SweptListingPage> = rows
-            .iter()
+    /// Listing pages of `rows`, each `(path, key, title)` a row numbered `4711` on the page at
+    /// `path`, those of one path on one page.
+    fn pages_of(rows: &[(&str, &str, &str)]) -> Vec<SweptListingPage> {
+        rows.iter()
             .fold(
                 Vec::<(String, Vec<(&str, &str, &str)>)>::new(),
                 |mut pages, (path, key, title)| {
@@ -344,17 +354,7 @@ mod tests {
             )
             .iter()
             .map(|(path, page_rows)| page(path, page_rows))
-            .collect();
-
-        let shared = shared_row_identities(&rule(), &[schema("span.nr")], &pages).expect("rule");
-
-        assert_eq!(
-            shared
-                .iter()
-                .map(|shared| shared.identity.as_str())
-                .collect::<Vec<_>>(),
-            vec!["4711"]
-        );
+            .collect()
     }
 
     #[test]
@@ -374,22 +374,27 @@ mod tests {
             "https://antique-shop.example/uhren/?aura-row=3",
             "https://antique-shop.example/moebel/?aura-row=4",
             "https://antique-shop.example/glas/?aura-row=5",
+            "https://antique-shop.example/uhren/?aura-row=8",
+            "https://antique-shop.example/bilder/?aura-row=6",
+            "https://antique-shop.example/teppiche/?aura-row=9",
+            "https://antique-shop.example/lampen/?aura-row=10",
         ]);
+        let page =
+            |path: &str| Url::parse(&format!("https://antique-shop.example{path}")).expect("url");
 
         assert_eq!(
-            listing_pages_to_sweep(review.iter(), source.iter())
-                .iter()
-                .map(Url::as_str)
-                .collect::<Vec<_>>(),
-            vec![
-                "https://antique-shop.example/silber/",
-                "https://antique-shop.example/uhren/",
-                "https://antique-shop.example/moebel/"
-            ]
+            listing_pages_to_sweep(review.iter(), source.iter()),
+            SweepPlan {
+                review_pages: vec![page("/silber/")],
+                other_pages: ["/uhren/", "/moebel/", "/glas/", "/bilder/", "/teppiche/"]
+                    .into_iter()
+                    .map(page)
+                    .collect(),
+            }
         );
         assert_eq!(
             listing_pages_to_sweep(review[2..].iter(), source.iter()),
-            Vec::<Url>::new(),
+            SweepPlan::default(),
             "a review without rows sweeps nothing"
         );
     }

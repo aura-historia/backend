@@ -344,7 +344,7 @@ fn is_identity_token_of(identity: &str, captured: &str) -> bool {
 }
 
 /// Whether two captured titles agree: both are known, equal and name something.
-pub(crate) fn titles_agree(title: Option<&str>, other: Option<&str>) -> bool {
+fn titles_agree(title: Option<&str>, other: Option<&str>) -> bool {
     title
         .zip(other)
         .is_some_and(|(title, other)| title == other && title_names_something(title))
@@ -365,7 +365,7 @@ fn title_names_something(title: &str) -> bool {
 /// Whether `url`'s path is that of a numbered list page (`/page-5/`, `/page/5`, `/seite-2`).
 /// Such a page shows one of its listed products first, so a schema derives that product's
 /// identity and title from it; its title says nothing about it being that product.
-pub(crate) fn is_list_page(url: &Url) -> bool {
+fn is_list_page(url: &Url) -> bool {
     regex!(r"(?i)/(?:page|seite|pagina)(?:[-_]?|/)[0-9]+(?:/|$)").is_match(url.path())
 }
 

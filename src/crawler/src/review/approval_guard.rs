@@ -453,7 +453,7 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::RowIdentityShared { identities } => write!(
                 formatter,
-                "the candidate derives one identity from rows of the listing pages that the scraper would not read as one item: {}; all but one such listing would be parked in SourceListingIdConflict or retired as a duplicate, so read the identity from an item number the row prints, or leave source_listing_id out so each row is captured under its own URL; when the rows are one item that two listing pages show under different titles, the URL pattern takes overlapping pages, which only a human can change: hand the review over",
+                "the candidate derives one identity from rows of the listing pages that the scraper would not read as one item: {}; all but one such listing would be parked in SourceListingIdConflict or retired as a duplicate, so read the identity from an item number the row prints, or leave source_listing_id out so each row is captured under its own URL; when the rows are one item that two listing pages show under different titles, the URL pattern takes overlapping pages, which no schema can repair and only a human can change",
                 identities
                     .iter()
                     .map(|shared| format!(
