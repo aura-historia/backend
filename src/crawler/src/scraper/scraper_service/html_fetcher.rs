@@ -1186,6 +1186,7 @@ mod tests {
             max_delay: min_delay,
             alpha: 0.15,
             enabled: true,
+            ..ScraperAutoThrottleConfig::default()
         }
     }
 
