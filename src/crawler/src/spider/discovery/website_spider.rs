@@ -344,6 +344,21 @@ fn completion_with_frontier(
     }
 }
 
+/// How the crawl that left `discovery` ended ([`completion_with_frontier`]); a complete one
+/// sets aside the URLs of unproductive shapes it left.
+fn settle_discovery(
+    completion: CrawlCompletion,
+    ran_out_of_time: bool,
+    lagged: u64,
+    discovery: &mut CrawlDiscovery,
+) -> CrawlCompletion {
+    let completion = completion_with_frontier(completion, ran_out_of_time, lagged, discovery);
+    if completion == CrawlCompletion::Completed {
+        discovery.set_aside_unproductive();
+    }
+    completion
+}
+
 /// Why discovery stopped Spider's crawl before Spider ended it on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CrawlStopReason {
@@ -2440,15 +2455,12 @@ impl SpiderImpl {
                         && outcome.completion == CrawlCompletion::HardTimeoutTruncated;
                     apply_library_outcome(&mut diagnostics, outcome);
                     diagnostics.completion = stopped_or(&diagnostics);
-                    diagnostics.completion = completion_with_frontier(
+                    diagnostics.completion = settle_discovery(
                         diagnostics.completion,
                         diagnostics.ran_out_of_time,
                         diagnostics.lagged,
-                        &discovery,
+                        &mut discovery,
                     );
-                    if diagnostics.completion == CrawlCompletion::Completed {
-                        discovery.set_aside_unproductive();
-                    }
                     let _ = discovery_tx.send(discovery);
                 }
                 // The crawl task died without reporting; never call that full.
