@@ -227,21 +227,21 @@ async fn lock_review_for_label(
 /// candidate `payload` of the review `review_id` [changes its live listing-row
 /// rule](changes_live_listing_rows): a label switches off the crawl that captures the items
 /// under the live rule, so the review is left to a human instead. A candidate that does not decode
-/// or has no pattern changes no rule here; its approval fails elsewhere.
+/// under a live rule is refused too, failing closed.
 async fn refuse_label_on_listing_row_change(
     transaction: &mut Transaction<'_, Postgres>,
     review_id: CrawlerReviewId,
     listing_source_id: &ListingSourceId,
     payload: serde_json::Value,
 ) -> Result<(), ReviewRepositoryError> {
-    let Some(pattern) = UrlPatternReviewCandidate::deserialize(&payload)
-        .ok()
-        .and_then(|candidate| candidate.decision.candidate_pattern().ok().flatten())
-    else {
+    let live = lock_live_url_pattern(transaction, listing_source_id).await?;
+    let Some(live_rows) = live.url_pattern_listing_rows.as_ref() else {
         return Ok(());
     };
-    let live = lock_live_url_pattern(transaction, listing_source_id).await?;
-    if changes_live_listing_rows(&pattern, live.url_pattern_listing_rows.as_ref()) {
+    let changes = UrlPatternReviewCandidate::deserialize(&payload).map_or(true, |candidate| {
+        changes_live_listing_rows(&candidate, Some(live_rows))
+    });
+    if changes {
         return Err(ReviewRepositoryError::ListingRowChangeNeedsHuman(review_id));
     }
     Ok(())

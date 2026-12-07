@@ -752,14 +752,25 @@ fn outdated_reason(
     .then(|| "it evaluated a page that is no longer on the review".to_owned())
 }
 
-/// Whether `pattern` changes or drops `live_rows`, the ListingSource's live listing-row rule: the
-/// items captured under a live rule are named by its keys, so only a human changes it, and no
-/// agent approves or labels on such a candidate.
+/// Whether `candidate`, as its approval would store it, changes or drops `live_rows`, the
+/// ListingSource's live listing-row rule: a pattern with another rule or none, a decided
+/// `NO_PATTERN`, or a pattern that does not compile, which keeps no rule. The items captured under
+/// a live rule are named by its keys, so only a human changes it, and no agent approves or labels
+/// on such a candidate. An undecided candidate stores nothing and changes nothing.
 pub(crate) fn changes_live_listing_rows(
-    pattern: &ProductUrlPattern,
+    candidate: &UrlPatternReviewCandidate,
     live_rows: Option<&ListingRows>,
 ) -> bool {
-    live_rows.is_some_and(|live| pattern.listing_rows() != Some(live))
+    let Some(live) = live_rows else {
+        return false;
+    };
+    match &candidate.decision {
+        UrlPatternDecision::Undecided => false,
+        decision => !matches!(
+            decision.candidate_pattern(),
+            Ok(Some(pattern)) if pattern.listing_rows() == Some(live)
+        ),
+    }
 }
 
 /// The checks an agent approval of the URL-pattern `candidate` fails, none when it may go ahead.
@@ -792,6 +803,9 @@ pub(crate) fn url_pattern_approval_checks(
     sample: &[String],
     redirects: &[SampleRedirect],
 ) -> Vec<FailedApprovalCheck> {
+    if changes_live_listing_rows(candidate, live_rows) {
+        return vec![FailedApprovalCheck::ListingRowsNeedHuman];
+    }
     let pattern = match &candidate.decision {
         UrlPatternDecision::Undecided => return vec![FailedApprovalCheck::CandidateUndecided],
         decision => match decision.candidate_pattern() {
@@ -801,9 +815,6 @@ pub(crate) fn url_pattern_approval_checks(
             Err(_) => return Vec::new(),
         },
     };
-    if changes_live_listing_rows(&pattern, live_rows) {
-        return vec![FailedApprovalCheck::ListingRowsNeedHuman];
-    }
     let takes = |url: &Url| CrawledUrl::new(url.clone()).matches_pattern(&pattern);
     let probe_urls = probe_urls_taken(&pattern, domain, sample);
     let shape_checks = if pattern.requires_product_markup() {

@@ -4435,6 +4435,62 @@ async fn should_read_the_fetch_of_a_listing_page_the_sample_holds_only_items_of(
         .unwrap();
 }
 
+/// A `NO_PATTERN` candidate drops the live listing-row rule as any other candidate without it:
+/// no agent approves it or labels the source on it, so the crawl that captures the rule's items
+/// keeps running until a human decides.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_leave_a_no_pattern_drop_of_the_live_listing_row_rule_to_a_human() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 3);
+    let (listing_source_id, review_id) = shop_url_pattern_review(&pool, &repository).await;
+    sqlx::query(
+        "UPDATE listing_sources SET url_pattern_state = 'MATCHED', url_pattern = '/shop', \
+         url_pattern_matching = 'PATH_AND_QUERY_FULL_MATCH', url_pattern_listing_rows = $2 \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .bind(category_rows())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let staged = repository
+        .update_candidate_payload(
+            review_id,
+            ReviewActor::AgentAuthor,
+            version(&repository, review_id).await,
+            json!({ "decision": { "type": "NO_PATTERN" }, "current_pattern": null }),
+        )
+        .await
+        .unwrap();
+
+    let refusal = repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(staged))
+        .await;
+    assert!(
+        matches!(
+            &refusal,
+            Err(ReviewRepositoryError::AgentApprovalRefused { failed_checks, .. })
+                if failed_checks == &[FailedApprovalCheck::ListingRowsNeedHuman]
+        ),
+        "{refusal:?}"
+    );
+    let label = repository
+        .label_review_source(
+            review_id,
+            ReviewActor::AgentAuthor,
+            &SourceLabelRequest::new(
+                SourceLabel::UrlPatternApproachNotApplicable,
+                Some(SourceLabelNote::try_from("the shop shows no pattern".to_owned()).unwrap()),
+            )
+            .unwrap(),
+        )
+        .await;
+    assert!(
+        matches!(&label, Err(ReviewRepositoryError::ListingRowChangeNeedsHuman(id)) if *id == review_id),
+        "{label:?}"
+    );
+}
+
 /// The guard judges an agent's listing-row rule against the live rule the approval replaces: a
 /// rule a human sets while the approval waits for the source's row is a live rule the agent's
 /// approval would change, which the guard refuses.

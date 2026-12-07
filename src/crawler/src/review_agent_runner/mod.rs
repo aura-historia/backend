@@ -707,6 +707,14 @@ mod tests {
                                 .filter(|_| request.starts_with("POST "))
                             {
                                 park(review, &body, &claude_dir)
+                            } else if let Some(source) =
+                                path.strip_prefix("/api/listing-sources/").and_then(|id| {
+                                    reviews
+                                        .iter()
+                                        .find(|review| review.listing_source_id.to_string() == id)
+                                })
+                            {
+                                listing_source(source, &claude_dir)
                             } else if path == "/api/source-qualifications/retry-parked" {
                                 (200, json!({ "retried": [] }).to_string())
                             } else if let Some(review) = path
@@ -751,6 +759,28 @@ mod tests {
             });
             Self { url }
         }
+    }
+
+    /// `GET /api/listing-sources/{id}` of the source of `review`: its label, an agent's park, once
+    /// the runner labelled it (`labelled/<review id>`) or the author did (`author_labelled/<review
+    /// id>`), and none otherwise.
+    fn listing_source(review: &CrawlerReview, claude_dir: &Path) -> (u16, String) {
+        let id = review.review_id.to_string();
+        let labelled = ["labelled", "author_labelled"]
+            .iter()
+            .any(|mark| claude_dir.join(mark).join(&id).exists());
+        let now = OffsetDateTime::now_utc();
+        let time = |at: OffsetDateTime| {
+            at.format(&time::format_description::well_known::Rfc3339)
+                .unwrap_or_default()
+        };
+        let label = labelled.then(|| {
+            json!({
+                "label": "AGENTS_UNRESOLVED", "labelled_at": time(now),
+                "retry_at": time(now + time::Duration::days(30)),
+            })
+        });
+        (200, json!({ "source_label": label }).to_string())
     }
 
     /// `GET /api/pending-reviews?<query>` of `reviews`, one review a page, so the runner reads the
@@ -1245,6 +1275,7 @@ echo "end $role $review" >> "$dir/order.log"
                 "park_refused",
                 "unreachable",
                 "labelled",
+                "author_labelled",
                 "call_counts",
             ] {
                 std::fs::create_dir(directory.path().join(subdirectory)).unwrap_or_default();
@@ -2645,6 +2676,59 @@ echo "end $role $review" >> "$dir/order.log"
         let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
 
         assert_eq!((run.parked, run.left_for_human), (0, 1));
+    }
+
+    /// A final-round author that leaves a candidate changing the live listing-row rule ends the
+    /// round: no reviewer judges a candidate no agent may approve, and the review is left to a
+    /// human.
+    #[tokio::test]
+    async fn should_leave_a_rule_change_to_a_human_without_a_final_reviewer() {
+        let stuck = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.mark("guard_rule_change", stuck.review_id);
+
+        let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
+
+        assert_eq!((run.processes, run.parked, run.left_for_human), (1, 0, 1));
+        assert_eq!(fixture.claude.handovers().len(), 1);
+    }
+
+    /// The console, not the author's report, says whether the final-round author labelled the
+    /// source of a URL-pattern review: a label it stored is recorded as the round's park, and a
+    /// reported label it did not store parks nothing while the guard cannot be read.
+    #[tokio::test]
+    async fn should_record_only_a_label_the_console_stored_as_the_final_authors_park() {
+        for stored in [true, false] {
+            let stuck = CrawlerReview {
+                artifact_type: "URL_PATTERN".to_owned(),
+                ..review("PENDING_REVIEW", true)
+            };
+            let fixture = Fixture::new(vec![stuck.clone()]).await;
+            fixture.claude.mark("human", stuck.review_id);
+            fixture.claude.mark("final_due", stuck.review_id);
+            fixture.claude.mark("guard_unreadable", stuck.review_id);
+            if stored {
+                fixture.claude.mark("author_labelled", stuck.review_id);
+            }
+            fixture
+                .claude
+                .answer("author", author_envelope("SOURCE_LABELLED", 0.5));
+
+            let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
+
+            let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!(run.parked, usize::from(stored), "stored: {stored}");
+            assert_eq!(
+                state.cooldowns.contains_key(&stuck.review_id),
+                !stored,
+                "stored: {stored}, {state:?}"
+            );
+        }
     }
 
     /// A guard the runner cannot read says nothing about a rule change, so the round parks

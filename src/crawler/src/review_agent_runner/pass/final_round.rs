@@ -99,6 +99,9 @@ enum Exchange {
     AuthorParked,
     /// What the author left calls for this park before any reviewer runs.
     Park(Park),
+    /// The author left a candidate that [changes the live listing-row rule](Pass::rule_change),
+    /// which no agent may approve: no reviewer runs, and the review is left to a human.
+    RuleChange,
     /// The final-round reviewer approved or rejected the review.
     Decided(FinalRoundOutcome),
     /// The final-round reviewer ran and decided nothing, with both sides' last reports and
@@ -154,6 +157,7 @@ impl Pass<'_> {
                 warn!(
                     review_id = %review.review_id,
                     error = %error,
+                    cause = ?std::error::Error::source(&error),
                     "Cannot read the review's event trail for its final round; the agent reads the latest events itself"
                 );
                 String::new()
@@ -190,12 +194,9 @@ impl Pass<'_> {
             Exchange::Interrupted => {
                 self.finish_final_round(&review, FinalRoundOutcome::Open, None)
             }
-            // The console refuses an agent's label on a rule change, so the author labelled nothing.
-            Exchange::AuthorParked => match self.rule_change(&review).await {
-                RuleChange::Changes => self.leave_rule_change_for_human(&review).await,
-                RuleChange::Keeps | RuleChange::Unknown => self.record_author_park(&review).await,
-            },
+            Exchange::AuthorParked => self.settle_author_park(&review).await,
             Exchange::Park(park) => self.park(&review, park).await,
+            Exchange::RuleChange => self.leave_rule_change_for_human(&review).await,
             Exchange::Decided(outcome) => {
                 self.with(|shared| {
                     shared.summary.decided += 1;
@@ -230,6 +231,9 @@ impl Pass<'_> {
     /// refuses to answer shows no such change; one the runner cannot read, because the console
     /// cannot be reached or fails, shows nothing, and nothing is parked on it.
     async fn rule_change(&self, review: &QueuedReview) -> RuleChange {
+        if review.artifact_type != ReviewArtifact::UrlPattern {
+            return RuleChange::Keeps;
+        }
         match approval_failures(self.console, review.review_id).await {
             Ok(Some(failed)) if failed.iter().any(|check| check == LISTING_ROWS_NEED_HUMAN) => {
                 RuleChange::Changes
@@ -315,8 +319,8 @@ impl Pass<'_> {
                 None,
             ));
         }
-        if let Some(park) = self.guard_park(review, author.as_ref()).await {
-            return Exchange::Park(park);
+        if let Some(exchange) = self.guard_exchange(review, author.as_ref()).await {
+            return exchange;
         }
         if let Some(until) = self.reviewer_pause_until(OffsetDateTime::now_utc()) {
             self.hold_back_reviewer(review, until);
@@ -495,18 +499,22 @@ impl Pass<'_> {
             .unwrap_or(false)
     }
 
-    /// The park the approval guard's dry run calls for before the final-round reviewer runs;
-    /// any other refusal is left to the reviewer, who names it.
-    async fn guard_park(
+    /// How the approval guard's dry run ends the exchange before the final-round reviewer runs:
+    /// on a [rule change](Exchange::RuleChange) or with the park a refusal calls for; any other
+    /// refusal is left to the reviewer, who names it.
+    async fn guard_exchange(
         &self,
         review: &QueuedReview,
         author: Option<&AuthorReport>,
-    ) -> Option<Park> {
+    ) -> Option<Exchange> {
         let failed = approval_failures(self.console, review.review_id)
             .await
             .ok()
             .flatten()?;
-        refusal_park(&failed, author)
+        if failed.iter().any(|check| check == LISTING_ROWS_NEED_HUMAN) {
+            return Some(Exchange::RuleChange);
+        }
+        refusal_park(&failed, author).map(Exchange::Park)
     }
 
     /// Parks the review's source with `park`'s label and note as the author agent, and records
@@ -674,6 +682,7 @@ impl Pass<'_> {
                 warn!(
                     review_id = %review.review_id,
                     error = %error,
+                    cause = ?std::error::Error::source(&error),
                     "Cannot read the review's trail before parking its source; it cools down and the next run tries again"
                 );
                 TrailCheck::Unknown
@@ -681,19 +690,36 @@ impl Pass<'_> {
         }
     }
 
-    /// Records the park the final-round author set itself, with the label the console stores.
-    async fn record_author_park(&self, review: &QueuedReview) {
-        let label = match self.source_label(review).await {
-            Ok(label) => label,
+    /// Settles the label the final-round author reported, as the console stored it: a stored
+    /// label is the round's park, and a reported one the console did not store, such as one it
+    /// refused on a [rule change](Self::rule_change), parks the source as any other round the
+    /// author could not finish, by [`Self::park`]. A label the runner cannot read is recorded as
+    /// the author's park without its name.
+    async fn settle_author_park(&self, review: &QueuedReview) {
+        match self.source_label(review).await {
+            Ok(Some(label)) => self.record_author_park(review, Some(label)).await,
+            Ok(None) => {
+                let park = unresolved(
+                    "The final-round author reported a label of the source the console did not store.",
+                    None,
+                    None,
+                );
+                self.park(review, park).await;
+            }
             Err(error) => {
                 warn!(
                     review_id = %review.review_id,
                     error = %error,
+                    cause = ?std::error::Error::source(&error),
                     "Cannot read the label the final-round author set; the digest names none"
                 );
-                None
+                self.record_author_park(review, None).await;
             }
-        };
+        }
+    }
+
+    /// Records the park the final-round author set itself, with the label the console stores.
+    async fn record_author_park(&self, review: &QueuedReview, label: Option<AppliedLabel>) {
         let parked_again = label
             .as_ref()
             .is_some_and(|applied| self.parked_again(applied));
