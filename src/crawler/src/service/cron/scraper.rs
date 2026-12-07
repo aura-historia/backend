@@ -72,7 +72,7 @@ use page_directive_withdrawal::page_directive_withdrawal;
 use page_identity_change::{
     PageIdentity, PageIdentityChange, report_page_identity_change, settle_page_identity,
 };
-use pass_summary::{BATCH_FINISHED_EVENT, PASS_COMPLETED_EVENT, PassSummary, PassTotals};
+use pass_summary::{PASS_COMPLETED_EVENT, PassSummary, PassTotals};
 use shared_group_batches::SharedGroupBatches;
 
 use url_outcome::{SkipReason, UrlOutcome, log_url_outcome};
@@ -3310,6 +3310,7 @@ impl CrawlerCronJob {
 
 #[cfg(test)]
 mod tests {
+    use super::pass_summary::BATCH_FINISHED_EVENT;
     use super::*;
     use crate::network::policy::{PARKED_PAGE_RETRY_DELAY, durable_retry_cooldown_for};
     use crate::scraper::candidate_service::{
@@ -4360,10 +4361,17 @@ mod tests {
                 .count(),
             deferred
         );
+        for batch in batches
+            .iter()
+            .filter(|batch| batch.field("deferred_urls") == Some("1"))
+        {
+            assert_eq!(batch.field("processed_urls"), Some("0"));
+            assert_eq!(batch.field("elapsed_ms"), Some("0"));
+        }
     }
 
     #[tokio::test(start_paused = true)]
-    async fn should_log_what_a_batch_fetched_in_its_time_when_the_configured_budget_stops_it() {
+    async fn should_log_what_a_batch_scraped_in_its_time_when_the_configured_budget_stops_it() {
         let (events, _guard) = crate::test_support::logged_events::LoggedEvents::capture();
         let (candidates, listing_source_id) = source_batch("slow-shop.example", 3);
         let mut scraper_candidates = MockScraperCandidateService::new();
@@ -4398,6 +4406,7 @@ mod tests {
             ("listing_source_id", listing_source_id.as_str()),
             ("domain", "slow-shop.example"),
             ("processed_urls", "2"),
+            ("scraped_pages", "2"),
             ("deferred_urls", "1"),
             ("deferred_reasons", r#"{"time_budget":1}"#),
         ] {

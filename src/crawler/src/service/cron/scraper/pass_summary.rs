@@ -97,7 +97,7 @@ impl PassTotals {
 }
 
 /// Logs one ListingSource's batch with what it did and how long it ran, one record per batch, so
-/// the URLs each source fetched and deferred per minute can be summed over passes
+/// the pages each source scraped and the URLs it deferred can be summed over passes
 /// (`docs/crawler/operations.md#outcome-events`).
 fn log_batch_finished(batch: &ScheduledScrapeBatchOutcome) {
     let outcome = &batch.outcome;
@@ -107,6 +107,7 @@ fn log_batch_finished(batch: &ScheduledScrapeBatchOutcome) {
         listing_source_name = %batch.listing_source_name,
         domain = %batch.domain,
         processed_urls = outcome.processed_urls(),
+        scraped_pages = outcome.scraped_pages.total(),
         succeeded = outcome.succeeded,
         failed = outcome.failed,
         awaiting_schema_review = outcome.awaiting_schema_review,
