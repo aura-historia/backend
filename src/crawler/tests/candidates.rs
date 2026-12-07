@@ -13,7 +13,7 @@ use crawler::scraper::candidate_service::{
 use crawler::scraper::duplicate_retirement::{
     DuplicateEvidence, DuplicateRetirement, MAX_DECLARED_COPIES_PER_CARRIER,
 };
-use crawler::scraper::removal_guard::{HeldBatch, MassRemoval};
+use crawler::scraper::removal_guard::HeldBatch;
 use crawler::scraper::same_product::{PageDeclaration, SameProductEvidence};
 use crawler::scraper::scraper_service::domain::errors::RemovalEvidenceKind;
 use crawler::spider::candidate_service::{
@@ -1520,10 +1520,7 @@ async fn scraper_should_return_candidate_when_scraped_more_than_1_day_ago() {
 
 /// A batch that held 12 of its 16 scraped URLs on gone statuses: 4 pages stayed offered.
 fn shop_answered_batch() -> HeldBatch {
-    HeldBatch::of(
-        MassRemoval::of(12, 16).expect("a mass removal"),
-        [RemovalEvidenceKind::GoneStatus; 12],
-    )
+    HeldBatch::of(4, [RemovalEvidenceKind::GoneStatus; 12])
 }
 
 /// Stores the source's episode of holds as begun `hours_ago`, last held `last_hours_ago`, with
@@ -1601,10 +1598,7 @@ async fn scraper_should_confirm_a_mass_removal_its_batches_held_for_three_days()
     );
 
     store_episode(&pool, listing_source_id, 72, 24, 12).await;
-    let crawler_judged = HeldBatch::of(
-        MassRemoval::of(12, 16).expect("a mass removal"),
-        [RemovalEvidenceKind::RemovedPageTemplate; 12],
-    );
+    let crawler_judged = HeldBatch::of(4, [RemovalEvidenceKind::RemovedPageTemplate; 12]);
     assert_eq!(
         service
             .record_mass_removal_hold(&listing_source_id, crawler_judged)
@@ -1656,10 +1650,7 @@ async fn scraper_should_never_confirm_a_mass_removal_that_left_no_page_offered()
     let service = ScraperCandidateServiceImpl::new(pool.clone());
     let listing_source_id = source_with_a_held_url(&pool, "outage.example.com").await;
     store_episode(&pool, listing_source_id, 240, 24, 0).await;
-    let every_page_gone = HeldBatch::of(
-        MassRemoval::of(50, 50).expect("a mass removal"),
-        [RemovalEvidenceKind::GoneStatus; 50],
-    );
+    let every_page_gone = HeldBatch::of(0, [RemovalEvidenceKind::GoneStatus; 50]);
 
     let held = service
         .record_mass_removal_hold(&listing_source_id, every_page_gone)
