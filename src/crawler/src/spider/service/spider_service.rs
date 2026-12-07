@@ -2248,6 +2248,78 @@ mod service_tests {
         );
     }
 
+    /// A run that found no product URL keeps its frontier, but it is no measure of its pattern:
+    /// what its pages led to is not added to the ListingSource's shape yields.
+    #[tokio::test]
+    async fn should_record_no_shape_yields_of_a_run_that_found_no_product_url() {
+        let listing_source_id = ListingSourceId::new();
+        let crawl_root_url = "https://example.com";
+        let mut mock_spider = MockSpider::new();
+        let listing_pages: Vec<String> = (880..900)
+            .map(|page| format!("/en-GB/latest-items_pg_{page}/page_{page}"))
+            .collect();
+        setup_mock_seeded_crawl(
+            &mut mock_spider,
+            CrawlRequest::from_root(crawl_root_url, CrawlPace::default()),
+            listing_pages,
+            CrawlDiscovery {
+                frontier: vec![example("/en-GB/latest-items_pg_901/page_901")],
+                shape_yields: trap_yields(60),
+                ..CrawlDiscovery::default()
+            },
+        );
+        let mut pattern_service = llm_pattern_service();
+        pattern_service.expect_load_pattern().returning(|_| {
+            Box::pin(async { Ok(Some(ProductUrlPattern::parse(r"/product/").unwrap())) })
+        });
+        pattern_service.expect_classify_and_save().times(0);
+        pattern_service.expect_mark_as_crawled().times(0);
+        let mut mock_url_repo = MockUrlMetadataRepository::new();
+        setup_mock_url_repo(&mut mock_url_repo, 1, listing_source_id);
+        setup_captured_product_urls(
+            &mut mock_url_repo,
+            &["https://example.com/product/georgian-wine-glass"],
+        );
+        let mut repository = MockCrawlFrontierRepository::new();
+        repository
+            .expect_collapse_unnormalized_product_urls()
+            .returning(|_| Box::pin(async { Ok(()) }));
+        repository
+            .expect_load_frontier()
+            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+        repository
+            .expect_load_shape_yields()
+            .returning(|_, _| Box::pin(async { Ok(ShapeYields::default()) }));
+        repository
+            .expect_replace_frontier()
+            .times(1)
+            .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+        repository.expect_record_shape_yields().times(0);
+        let service = SpiderServiceImpl::new(
+            SpiderServiceConfig::default(),
+            Box::new(mock_spider),
+            Box::new(pattern_service),
+            Arc::new(mock_url_repo),
+            Arc::new(repository),
+        );
+
+        let result = service
+            .run(
+                &listing_source_id,
+                crawl_root_url,
+                25,
+                CrawlPace::default(),
+                CrawlBudgetScale::STANDARD,
+                CrawlKind::Full,
+            )
+            .await;
+
+        assert!(
+            matches!(&result, Err(SpiderServiceError::NoProductUrls { .. })),
+            "{result:?}"
+        );
+    }
+
     #[tokio::test]
     async fn should_record_a_full_crawl_that_left_no_frontier_and_clear_the_stored_one() {
         let listing_source_id = ListingSourceId::new();
