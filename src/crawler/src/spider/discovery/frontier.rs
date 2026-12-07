@@ -910,8 +910,8 @@ impl FoundLinks {
     }
 
     /// Records a followed redirect target of the page fetched as `page_url` as a found link, so a
-    /// crawl that ends before fetching it carries it over. A redirect is no page of its own: a
-    /// target that is a new product page credits the judged page that linked the redirect.
+    /// crawl that ends before fetching it carries it over. A redirect is no page of its own: its
+    /// target counts as a link of the judged page that linked the redirect.
     pub(super) fn record_redirect_target(&self, page_url: &str, target: &CrawledUrl) {
         let linked_on = self
             .links
@@ -919,18 +919,12 @@ impl FoundLinks {
             .unwrap_or_else(PoisonError::into_inner)
             .found_on(page_url);
         let remembered = self.remember([target.as_url().as_str().to_string()], linked_on);
+        // A redirect followed after the crawl stopped recording, from a sitemap seed, leaves the
+        // page that linked it judged by its own links.
         if let Some(linked_on) = linked_on
-            && remembered
-                .first_found
-                .iter()
-                .any(|(link, product)| *product && self.is_new_product(link))
-            && let Some(Some(page)) = self
-                .judged
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get_mut(linked_on)
+            && !remembered.recording_stopped
         {
-            page.productive = true;
+            self.close_judgement(linked_on, &remembered);
         }
     }
 
@@ -2197,6 +2191,35 @@ mod tests {
         assert_eq!(
             judged_shapes(&found),
             [("/".to_owned(), 1, 0), ("/list/{x}/".to_owned(), 2, 1)]
+        );
+    }
+
+    /// A redirect is no page of its own: a target beyond what the crawl counts may be a new
+    /// product page of the page that linked the redirect, which is not judged then.
+    #[test]
+    fn should_judge_no_page_whose_redirect_led_beyond_what_the_crawl_counts() {
+        let found = judging_found_links(2);
+        found.record(
+            "https://shop.example/",
+            200,
+            b"",
+            &page_links(&["/product/stored-1/", "/old-1/"]),
+        );
+        found.record(
+            "https://shop.example/other/",
+            200,
+            b"",
+            &page_links(&["/a-1/", "/b-1/"]),
+        );
+        let target = found
+            .redirect_target(url("/product/new-1/"))
+            .expect("Spider follows the target");
+        found.record_redirect_target("https://shop.example/old-1/", &target);
+
+        assert_eq!(
+            judged_shapes(&found),
+            [("/other/".to_owned(), 1, 0)],
+            "the root's redirect led to a product page the crawl could not count"
         );
     }
 
