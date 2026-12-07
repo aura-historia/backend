@@ -4,10 +4,11 @@ use crawler::domain_move::repository::record_candidate;
 use crawler::network::policy::DomainFailureKind;
 use crawler::scraper::candidate_service::{
     DeclaredCarrier, DeclaringPage, FetchFailureRequest, HeldPageDirectiveWithdrawal,
-    IdentityConflictRequest, PageDirectiveRefusalRun, RearmedDeclaredCopies, RedirectDestination,
-    RedirectUrlMove, RemovalCompletion, SchemaReviewWait, SchemaReviewWaitRequest,
-    ScrapeCircuitOpenRequest, ScrapeCompletion, ScrapeHealthSnapshot, ScraperCandidateService,
-    ScraperCandidateServiceImpl, UnsettledRedirect, UnsettledRedirectRequest,
+    IdentityConflictRequest, MassRemovalHold, PageDirectiveRefusalRun, RearmedDeclaredCopies,
+    RedirectDestination, RedirectUrlMove, RemovalCompletion, SchemaReviewWait,
+    SchemaReviewWaitRequest, ScrapeCircuitOpenRequest, ScrapeCompletion, ScrapeHealthSnapshot,
+    ScraperCandidateService, ScraperCandidateServiceImpl, UnsettledRedirect,
+    UnsettledRedirectRequest,
 };
 use crawler::scraper::duplicate_retirement::{
     DuplicateEvidence, DuplicateRetirement, MAX_DECLARED_COPIES_PER_CARRIER,
@@ -1512,6 +1513,96 @@ async fn scraper_should_return_candidate_when_scraped_more_than_1_day_ago() {
     assert!(
         candidates.iter().any(|c| c.url.as_str() == url),
         "URL scraped 2 days ago should be returned"
+    );
+}
+
+/// A mass removal the source's batches keep holding is one episode from its first hold; once it
+/// lasted three days, the next hold confirms the removal as `SYSTEM`, ends the episode and makes the
+/// held URLs due at once. Two days without a hold end an episode unconfirmed.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_confirm_a_mass_removal_its_batches_held_for_three_days() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "held.example.com").await;
+    let held_url = "https://held.example.com/item/1";
+    insert_product_url(&pool, listing_source_id, held_url).await;
+    sqlx::query(
+        "UPDATE listing_source_urls SET last_error_kind = 'MassRemovalHeld', last_scraped = NOW() \
+         WHERE url = $1",
+    )
+    .bind(held_url)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let episode_began = |hours_ago: i32, last_hours_ago: i32| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "UPDATE listing_sources \
+                 SET mass_removal_held_since = NOW() - make_interval(hours => $2), \
+                     mass_removal_last_held = NOW() - make_interval(hours => $3) \
+                 WHERE listing_source_id = $1",
+            )
+            .bind(listing_source_id.as_uuid())
+            .bind(hours_ago)
+            .bind(last_hours_ago)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    };
+
+    let first = service
+        .record_mass_removal_hold(&listing_source_id)
+        .await
+        .unwrap();
+    assert!(
+        matches!(first, MassRemovalHold::Held(episode) if episode.held_since == episode.last_held)
+    );
+
+    episode_began(60, 49).await;
+    let after_a_gap = service
+        .record_mass_removal_hold(&listing_source_id)
+        .await
+        .unwrap();
+    assert!(
+        matches!(after_a_gap, MassRemovalHold::Held(episode) if episode.held_since == episode.last_held),
+        "{after_a_gap:?}"
+    );
+
+    episode_began(72, 24).await;
+    let confirmed = service
+        .record_mass_removal_hold(&listing_source_id)
+        .await
+        .unwrap();
+    assert!(
+        matches!(
+            confirmed,
+            MassRemovalHold::SelfConfirmed {
+                rearmed_held_urls: 1,
+                ..
+            }
+        ),
+        "{confirmed:?}"
+    );
+    let stored: (Option<String>, bool, bool) = sqlx::query_as(
+        "SELECT s.mass_removal_confirmed_by, s.mass_removal_held_since IS NULL, \
+                u.last_scraped IS NULL \
+         FROM listing_sources s JOIN listing_source_urls u USING (listing_source_id) \
+         WHERE s.listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, (Some("SYSTEM".to_owned()), true, true));
+    assert!(
+        service
+            .mass_removal_confirmed_until(&listing_source_id)
+            .await
+            .unwrap()
+            .is_some()
     );
 }
 

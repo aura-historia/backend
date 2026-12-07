@@ -4,8 +4,12 @@
 //! The rule is pure. The scraper cron counts a batch's new removals and scraped URLs, asks for
 //! the decision once the batch has scraped its last URL and captures or holds the removals. An
 //! operator confirms a real bulk clearance per ListingSource in the review console for a bounded
-//! time; the scraper reads that confirmation when it decides.
+//! time; the scraper reads that confirmation when it decides. A mass removal the source's batches
+//! keep holding for [`MASS_REMOVAL_SELF_CONFIRMATION_DAYS`] the scraper confirms itself
+//! ([`MassRemovalEpisode`]).
 //! `docs/crawler/scheduling-and-retries.md` (mass-removal guard) owns the durable contract.
+
+use time::{Duration, OffsetDateTime};
 
 /// New removals one batch must reach before their share is judged, so a shop with few due URLs
 /// is never held back by its own few removals.
@@ -19,6 +23,54 @@ pub const MASS_REMOVAL_HELD_ERROR_KIND: &str = "MassRemovalHeld";
 /// The most hours an operator's confirmation of a mass removal holds: a week, so a forgotten
 /// confirmation never leaves a source unguarded for long.
 pub const MASS_REMOVAL_CONFIRMATION_MAX_HOURS: u32 = 7 * 24;
+
+/// How long a ListingSource's batches must have held a mass removal, without a gap of more than
+/// [`MASS_REMOVAL_EPISODE_GAP_HOURS`], before the scraper confirms it itself: the held pages were
+/// fetched again day after day and still showed the items removed, so the removal is no passing
+/// state of the shop or the crawl.
+pub const MASS_REMOVAL_SELF_CONFIRMATION_DAYS: i64 = 3;
+/// The longest time between two holds of one episode, in hours: a held URL is fetched again
+/// about a day later, so two days without a hold mean the removals stopped, and the next hold
+/// starts a new episode.
+pub const MASS_REMOVAL_EPISODE_GAP_HOURS: i64 = 48;
+/// How long the scraper's own confirmation of a mass removal holds, in hours: long enough for the
+/// held URLs, made due at once, to be fetched again and captured.
+pub const MASS_REMOVAL_SELF_CONFIRMATION_HOURS: u32 = 24;
+
+/// The run of holds of one ListingSource's mass removal: when its batches first held one, and
+/// when they last did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MassRemovalEpisode {
+    pub held_since: OffsetDateTime,
+    pub last_held: OffsetDateTime,
+}
+
+impl MassRemovalEpisode {
+    /// The episode after a batch held a mass removal at `now`: `previous` goes on when its last
+    /// hold was at most [`MASS_REMOVAL_EPISODE_GAP_HOURS`] ago, and a new one starts otherwise.
+    pub fn after_hold(previous: Option<Self>, now: OffsetDateTime) -> Self {
+        match previous {
+            Some(previous)
+                if now - previous.last_held <= Duration::hours(MASS_REMOVAL_EPISODE_GAP_HOURS) =>
+            {
+                Self {
+                    held_since: previous.held_since,
+                    last_held: now,
+                }
+            }
+            _ => Self {
+                held_since: now,
+                last_held: now,
+            },
+        }
+    }
+
+    /// Whether the scraper confirms the mass removal itself: the episode has lasted
+    /// [`MASS_REMOVAL_SELF_CONFIRMATION_DAYS`].
+    pub fn confirms_itself(&self) -> bool {
+        self.last_held - self.held_since >= Duration::days(MASS_REMOVAL_SELF_CONFIRMATION_DAYS)
+    }
+}
 
 /// How long an operator's confirmation of a ListingSource's mass removal holds, in whole hours
 /// from 1 to [`MASS_REMOVAL_CONFIRMATION_MAX_HOURS`].
@@ -134,5 +186,34 @@ mod tests {
         let mass = MassRemoval::of(12, 0).expect("removals are scraped URLs too");
 
         assert_eq!(mass.scraped_urls(), 12);
+    }
+
+    fn at(hours: i64) -> OffsetDateTime {
+        OffsetDateTime::UNIX_EPOCH + Duration::hours(hours)
+    }
+
+    #[test]
+    fn should_confirm_a_mass_removal_held_daily_for_three_days() {
+        let episode = [24, 48, 72].into_iter().fold(
+            MassRemovalEpisode::after_hold(None, at(0)),
+            |episode, hour| {
+                assert!(!episode.confirms_itself());
+                MassRemovalEpisode::after_hold(Some(episode), at(hour))
+            },
+        );
+
+        assert_eq!(episode.held_since, at(0));
+        assert!(episode.confirms_itself());
+    }
+
+    #[test]
+    fn should_start_a_new_episode_after_two_days_without_a_hold() {
+        let first = MassRemovalEpisode::after_hold(None, at(0));
+        let held_on = MassRemovalEpisode::after_hold(Some(first), at(48));
+        let after_a_gap = MassRemovalEpisode::after_hold(Some(held_on), at(97));
+
+        assert_eq!(held_on.held_since, at(0));
+        assert_eq!(after_a_gap.held_since, at(97));
+        assert!(!after_a_gap.confirms_itself());
     }
 }
