@@ -5,7 +5,7 @@ use crate::review::model::{
     SchemaCandidateEvaluation, SchemaMatrix, SchemaPageEvaluation, SchemaPageReference,
     SchemaReviewPageInput, SelectorFieldEvaluation,
 };
-use crate::review::page_content_checks::candidate_has_sold_state;
+use crate::review::page_content_checks::{StateReading, candidate_has_sold_state};
 use crate::review::page_signals::{
     image_references as page_image_references, mark_own_images, page_signals as signals_of_page,
 };
@@ -18,8 +18,8 @@ use crate::scraper::css_selector::removed_page_schema::{
 };
 use crate::scraper::css_selector::rule::ExtractionRule;
 use crate::scraper::plausibility::{
-    CrossPageFindings, IdentityAgreementFindings, PageExtraction, PageTitleSlots,
-    PlausibilityFindings, price_text_on_most_states,
+    CrossPageFindings, IdentityAgreementFindings, MIN_PRICE_TEXT_STATE_PAGES, PageExtraction,
+    PageTitleSlots, PlausibilityFindings, price_text_on_most_states,
 };
 use crate::scraper::scraper_service::image_validation::filter_image_urls_offline;
 use scraper::{Html, Selector};
@@ -394,11 +394,18 @@ pub(crate) fn schema_matrix_deterministic_approval_ok(matrix: &SchemaMatrix) -> 
             .is_none()
 }
 
+/// Fewest pages for sale whose `state` reads price text before an approval refuses it on a status
+/// slot: a review may hold only one page for sale.
+const MIN_APPROVAL_PRICE_TEXT_STATE_PAGES: usize = 1;
+
 /// Which price text in a candidate's `state` a decision accepts. It is resolved per candidate
 /// ([`for_candidate`](Self::for_candidate)) into the [`PriceTextOnState`] the candidate's pages
-/// are judged by. Price text on most of the pages the candidate applies to
-/// ([`price_text_on_most_states`]) is never accepted: such a rule leaves most listings without an
-/// availability.
+/// are judged by. Price text on most of the pages the candidate applies to whose `state` shows no
+/// sold or unavailable item ([`price_text_on_most_states`]) is never accepted: such a rule leaves
+/// most listings for sale without an availability. A sold page that shows its status in the price
+/// slot proves the slot a status slot but says nothing about the pages for sale, so adding sold
+/// review pages does not dilute the share. An approval counts even one page for sale, as a review
+/// may hold only one; the audit asks for [`MIN_PRICE_TEXT_STATE_PAGES`] of its sample.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PriceTextAcceptance {
     /// None: deterministic approval refuses every page's price text.
@@ -414,16 +421,24 @@ pub(crate) enum PriceTextAcceptance {
 impl PriceTextAcceptance {
     /// Whether the price text in the `state` of the candidate evaluated on `pages` is accepted.
     pub(crate) fn for_candidate(self, pages: &[SchemaPageEvaluation]) -> PriceTextOnState {
-        let accepted = match self {
-            Self::Never => false,
-            Self::OnStatusSlot => candidate_has_sold_state(pages),
-            Self::ShortOfMostPages => true,
+        let (accepted, min_pages) = match self {
+            Self::Never => (false, MIN_PRICE_TEXT_STATE_PAGES),
+            Self::OnStatusSlot => (
+                candidate_has_sold_state(pages),
+                MIN_APPROVAL_PRICE_TEXT_STATE_PAGES,
+            ),
+            Self::ShortOfMostPages => (true, MIN_PRICE_TEXT_STATE_PAGES),
         };
-        let applied_pages = pages
+        let unsold_applied_pages = pages
             .iter()
             .filter(|page| page.apply_ok && page.extracted.is_some())
+            .filter(|page| {
+                !page
+                    .applied_state()
+                    .is_some_and(|state| StateReading::of(state).shows_sold_or_unavailable())
+            })
             .map(|page| &page.plausibility_findings);
-        if accepted && !price_text_on_most_states(applied_pages) {
+        if accepted && !price_text_on_most_states(unsold_applied_pages, min_pages) {
             PriceTextOnState::Accepted
         } else {
             PriceTextOnState::Blocks

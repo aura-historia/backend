@@ -195,7 +195,8 @@ pub struct FindingView {
     pub values: Vec<String>,
     /// Price text in a `state` that an agent's approval accepts, because the same rule resolves
     /// to sold or unavailable on another review page (a status slot that shows the amount while
-    /// the item is for sale) and shows the amount on fewer than most of the pages it applies to.
+    /// the item is for sale) and shows the amount on no more than half of the pages it applies to
+    /// whose `state` does not show the item sold.
     /// The finding stays true; it just does not block.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[schemars(default)]
@@ -659,7 +660,11 @@ mod tests {
             }))
         };
 
-        let slot = json!(MatrixView::of(matrix(&["£ 3,800 plus VAT", "Sold"])));
+        let slot = json!(MatrixView::of(matrix(&[
+            "£ 3,800 plus VAT",
+            "In stock",
+            "Sold"
+        ])));
         let none = json!(MatrixView::of(matrix(&["£ 3,800 plus VAT", "POA"])));
         let most = json!(MatrixView::of(matrix(&[
             "£ 3,800 plus VAT",

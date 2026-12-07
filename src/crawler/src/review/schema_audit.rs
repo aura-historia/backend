@@ -122,7 +122,8 @@ impl SchemaAuditFindings {
 
 /// Audits the ListingSource's `live_schemas` on its `sampled` captured product pages: every
 /// finding the approval guard refuses an agent's approval for, except price text in a `state` on
-/// fewer than most of the pages a schema applies to, which runtime capture accepts and an approval
+/// fewer than most of the pages a schema applies to whose `state` does not show the item sold, or
+/// on fewer than two of them, which runtime capture accepts and an approval
 /// may have accepted on a status slot (price text on most of them leaves most listings without an
 /// availability, on a status slot too), and an identity that is the page URL the listings were
 /// captured under; the title source of every schema; and the [title hints](title_hints) the agents
@@ -384,6 +385,58 @@ mod tests {
             );
 
             assert!(findings.is_empty(), "{findings:?}");
+        }
+
+        /// anticstore.com's sample was mostly sold pages, whose price slot shows "Vendu": price text
+        /// on two of five pages was short of most, so the audit reopened nothing while every item
+        /// for sale captured its price. The share counts only the pages that are not sold.
+        #[test]
+        fn should_report_price_text_on_most_unsold_pages_of_a_mostly_sold_sample() {
+            let sampled: Vec<SampledCapturedPage> = [
+                ("131033", "Human Condition", "3 200 €"),
+                ("130034", "Suttree", "2 500 €"),
+                ("128871", "Blood Meridian", "Vendu"),
+                ("128872", "Outer Dark", "Vendu"),
+                ("128873", "Child of God", "Vendu"),
+            ]
+            .into_iter()
+            .map(|(id, name, state)| captured(id, name, state))
+            .collect();
+
+            let findings = audit_live_schemas(
+                "Bauman Rare Books",
+                &[schema_with_title(text("h4"))],
+                &sampled,
+            );
+
+            assert_eq!(findings.codes(), vec!["state PRICE_TEXT"]);
+        }
+
+        /// One page for sale in a mostly sold sample is an odd page to the audit, which asks for
+        /// price text on two sampled pages, although an approval would refuse it.
+        #[test]
+        fn should_leave_price_text_on_the_only_unsold_page_of_a_sample_alone() {
+            let sampled: Vec<SampledCapturedPage> = [
+                ("131033", "Human Condition", "3 200 €"),
+                ("128871", "Blood Meridian", "Vendu"),
+                ("128872", "Outer Dark", "Vendu"),
+                ("128873", "Child of God", "Vendu"),
+            ]
+            .into_iter()
+            .map(|(id, name, state)| captured(id, name, state))
+            .collect();
+
+            let findings = audit_live_schemas(
+                "Bauman Rare Books",
+                &[schema_with_title(text("h4"))],
+                &sampled,
+            );
+
+            assert!(
+                !findings.codes().contains(&"state PRICE_TEXT".to_owned()),
+                "{:?}",
+                findings.codes()
+            );
         }
 
         /// anticstore.com's `state` fallback reads the price block, snackersantiques.com's the
