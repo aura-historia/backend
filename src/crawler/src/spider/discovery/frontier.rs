@@ -168,6 +168,13 @@ impl CrawlDiscovery {
             && self.confirmed_unproductive == self.unproductive
     }
 
+    /// Whether the crawl found more links than its frontier keeps that a next crawl would visit:
+    /// one that completed, setting aside the URLs of unproductive shapes, lost only such URLs,
+    /// which come last and are dropped first.
+    pub fn lost_links_to_carry_over(&self) -> bool {
+        self.set_aside == 0 && (self.dropped > 0 || self.unrecorded > 0)
+    }
+
     /// Drops the URLs of unproductive shapes from the frontier of a crawl that completed: like the
     /// pages a sitemap lists, they are visited with the time a crawl has left and never keep it
     /// from completing, and a full crawl that leaves no frontier fetches the shop's product
@@ -2235,6 +2242,32 @@ mod tests {
         );
 
         assert_eq!(judged_shapes(&found), []);
+    }
+
+    /// A trap larger than the frontier's cap: a crawl that completed setting it aside lost only
+    /// the trap's URLs beyond the cap, which it would have set aside too.
+    #[test]
+    fn should_tell_a_frontier_that_lost_links_only_when_it_carries_them_over() {
+        let beyond_cap = CrawlDiscovery {
+            frontier: vec![url("/map/a-1/1/page-2/")],
+            unproductive: 1,
+            confirmed_unproductive: 1,
+            dropped: 5,
+            unrecorded: 3,
+            ..CrawlDiscovery::default()
+        };
+        assert!(beyond_cap.lost_links_to_carry_over());
+        assert!(
+            CrawlDiscovery {
+                dropped: 0,
+                ..beyond_cap.clone()
+            }
+            .lost_links_to_carry_over()
+        );
+
+        let mut set_aside = beyond_cap;
+        set_aside.set_aside_unproductive();
+        assert!(!set_aside.lost_links_to_carry_over(), "{set_aside:?}");
     }
 
     #[test]

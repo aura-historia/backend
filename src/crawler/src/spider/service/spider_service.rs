@@ -421,7 +421,7 @@ impl SpiderServiceImpl {
             warn_in_source!("Spider crawl reported no frontier; keeping the previous one");
             return;
         };
-        if discovery.dropped > 0 || discovery.unrecorded > 0 {
+        if discovery.lost_links_to_carry_over() {
             warn_in_source!(
                 frontier_urls = discovery.frontier.len(),
                 frontier_dropped = discovery.dropped,
