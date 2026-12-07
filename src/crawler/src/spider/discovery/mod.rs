@@ -8,6 +8,7 @@ mod redirects;
 mod robots;
 pub mod root_host;
 pub mod sitemap;
+pub mod url_shape;
 pub mod website_spider;
 
 pub(crate) use page_base::link_base;

@@ -36,7 +36,7 @@ use crate::network::robots::RobotsPolicy;
 use crate::network::robots_directives::PageDirectives;
 use crate::network::{CRAWLER_USER_AGENT, crawler_request_headers};
 use crate::spider::discovery::frontier::{
-    CrawlDiscovery, CrawlRequest, FollowRules, FoundLinks, FrontierOrder, FrontierSeeds,
+    CrawlDiscovery, CrawlKind, CrawlRequest, FollowRules, FoundLinks, FrontierOrder, FrontierSeeds,
     MAX_SEED_URLS, SeedAdmission,
 };
 use crate::spider::discovery::known_pages::{KnownPageAnswers, KnownPages};
@@ -318,10 +318,24 @@ fn crawl_completion(
 
 /// A crawl that left a frontier did not reach everything it found, whatever
 /// else ended it: the link-discovery phase stopped at its share of the
-/// budget, or Spider dropped seeds beyond its memory limit.
-fn completion_with_frontier(completion: CrawlCompletion, frontier_left: bool) -> CrawlCompletion {
+/// budget, or Spider dropped seeds beyond its memory limit. URLs of
+/// [unproductive](super::frontier::FrontierPriority::Unproductive) URL shapes
+/// do not count: a crawl that `ran_out_of_time` leaving only them reached
+/// everything else, so it is complete.
+fn completion_with_frontier(
+    completion: CrawlCompletion,
+    ran_out_of_time: bool,
+    discovery: &CrawlDiscovery,
+) -> CrawlCompletion {
     match completion {
-        CrawlCompletion::Completed if frontier_left => CrawlCompletion::HardTimeoutTruncated,
+        CrawlCompletion::Completed if discovery.has_productive_urls_left() => {
+            CrawlCompletion::HardTimeoutTruncated
+        }
+        CrawlCompletion::HardTimeoutTruncated
+            if ran_out_of_time && discovery.left_only_unproductive_urls() =>
+        {
+            CrawlCompletion::Completed
+        }
         completion => completion,
     }
 }
@@ -441,6 +455,9 @@ pub struct CrawlDiagnostics {
     /// URLs of the stored frontier beyond the crawl's first batch of seeds, seeded in later
     /// batches while it has budget (`docs/crawler/scheduling-and-retries.md#discovery-coverage`).
     pub frontier_deferred: usize,
+    /// URL shapes the ListingSource's earlier crawls found unproductive, whose URLs the crawl
+    /// visited last (`docs/crawler/scheduling-and-retries.md#unproductive-url-shapes`).
+    pub unproductive_shapes: usize,
     /// Known product pages the delivered pages link that the crawl did not
     /// fetch, each page once: the stored ones an incremental crawl skips and
     /// those the crawl's sitemaps registered.
@@ -783,11 +800,30 @@ fn crawl_budget(
     scaled.max(needed.min(MAX_DELAY_LIMITED_CRAWL_DURATION))
 }
 
-/// A crawl with seeds gives link discovery from the root at most this share
-/// (one over the value) of its budget before it turns to the seeds, so neither
-/// starves the other; link discovery not finished by then continues among the
-/// seeds.
-const LINK_DISCOVERY_BUDGET_DIVISOR: u32 = 2;
+/// An incremental crawl with seeds gives link discovery from the root at most
+/// this share (one over the value) of its budget before it turns to the seeds,
+/// so neither starves the other; link discovery not finished by then continues
+/// among the seeds. Walking the listing pages from the root is what an
+/// incremental crawl is for.
+const INCREMENTAL_LINK_DISCOVERY_BUDGET_DIVISOR: u32 = 2;
+
+/// A full crawl that continues a frontier walks from the root for this smaller
+/// share: the pages near the root were walked by the crawl it continues, a few
+/// hours before, so the walk only needs to catch the links new since then, and
+/// the rest of the budget goes to the frontier.
+const CONTINUATION_LINK_DISCOVERY_BUDGET_DIVISOR: u32 = 4;
+
+/// How long a crawl of `kind` with `crawl_duration` walks from the root before it
+/// turns to its frontier seeds: all of it without seeds.
+fn link_discovery_duration(crawl_duration: Duration, kind: CrawlKind, has_seeds: bool) -> Duration {
+    match (has_seeds, kind) {
+        (false, _) => crawl_duration,
+        (true, CrawlKind::Full) => crawl_duration / CONTINUATION_LINK_DISCOVERY_BUDGET_DIVISOR,
+        (true, CrawlKind::Incremental) => {
+            crawl_duration / INCREMENTAL_LINK_DISCOVERY_BUDGET_DIVISOR
+        }
+    }
+}
 
 #[async_trait::async_trait]
 #[mockall::automock]
@@ -2086,6 +2122,7 @@ impl SpiderImpl {
         )?;
         let CrawlRequest {
             crawl_root_url,
+            kind,
             pace,
             budget,
             mut seeds,
@@ -2208,7 +2245,12 @@ impl SpiderImpl {
                 .map(|page| page.as_url().clone()),
         );
         let max_seed_urls = self.config.max_seed_urls;
-        let frontier_order = FrontierOrder::new(product_pattern);
+        let unproductive_shapes = match product_pattern {
+            Some(_) => seeds.shape_yields.unproductive_count(),
+            None => 0,
+        };
+        let frontier_order =
+            FrontierOrder::new(product_pattern, std::mem::take(&mut seeds.shape_yields));
         let frontier_seeds =
             admission.frontier_seeds(&seeds.frontier, &frontier_order, max_seed_urls);
         let sitemap_seed_urls = sitemap_seeds(
@@ -2218,10 +2260,11 @@ impl SpiderImpl {
             max_seed_urls,
         );
         sitemap_listing.diagnostics.seeds = sitemap_seed_urls.len();
-        let link_discovery_duration = match frontier_seeds.seeded().next().is_none() {
-            true => crawl_duration,
-            false => crawl_duration / LINK_DISCOVERY_BUDGET_DIVISOR,
-        };
+        let link_discovery_duration = link_discovery_duration(
+            crawl_duration,
+            kind,
+            frontier_seeds.seeded().next().is_some(),
+        );
         let directive_hook = JudgedDirectives::default();
         website
             .configuration
@@ -2257,7 +2300,13 @@ impl SpiderImpl {
 
         let spider_rx = website.subscribe(512);
 
-        let found_links = FoundLinks::new(follow_rules, frontier_order);
+        let found_links = FoundLinks::new(
+            follow_rules,
+            frontier_order,
+            seeds
+                .knows_stored_products
+                .then(|| Arc::clone(&known_pages)),
+        );
         let link_decoder = FoundLinkDecoder {
             host_whitelist: host_whitelist_regex,
             deny_list: Arc::clone(&deny_list),
@@ -2338,6 +2387,7 @@ impl SpiderImpl {
             crawl_budget_ms: u64::try_from(full_crawl_duration.as_millis()).unwrap_or(u64::MAX),
             seeds: seed_count,
             frontier_deferred,
+            unproductive_shapes,
             root_reroot,
             sitemaps: sitemap_listing.diagnostics,
             ..CrawlDiagnostics::default()
@@ -2376,7 +2426,7 @@ impl SpiderImpl {
                         diagnostics.stopped_early = stop_requested;
                     }
                     // Every page is relayed by now, so its links are known.
-                    let discovery = found_links.frontier(&frontier_seeds, known_pages.known());
+                    let mut discovery = found_links.frontier(&frontier_seeds, known_pages.known());
                     diagnostics.known_skipped = found_links.skipped_known(known_pages.known());
                     diagnostics.known_fetches_saved = known_pages.answered_links();
                     diagnostics.ran_out_of_time = !outcome.stopped
@@ -2385,8 +2435,12 @@ impl SpiderImpl {
                     diagnostics.completion = stopped_or(&diagnostics);
                     diagnostics.completion = completion_with_frontier(
                         diagnostics.completion,
-                        !discovery.frontier.is_empty(),
+                        diagnostics.ran_out_of_time,
+                        &discovery,
                     );
+                    if diagnostics.completion == CrawlCompletion::Completed {
+                        discovery.set_aside_unproductive();
+                    }
                     let _ = discovery_tx.send(discovery);
                 }
                 // The crawl task died without reporting; never call that full.
@@ -3135,6 +3189,7 @@ mod tests {
     use crate::spider::discovery::redirects::MAX_REDIRECT_HOPS;
     use crate::spider::discovery::root_host;
     use crate::spider::discovery::sitemap::locations::SitemapSource;
+    use crate::spider::discovery::url_shape::{ShapeYield, ShapeYields};
     use crate::spider::utils::url::canonical::{ShopPlatform, canonical_product_url};
     use std::collections::HashSet;
     use std::net::SocketAddr;
@@ -3893,17 +3948,91 @@ mod tests {
             crawl_completion(budget + Duration::from_secs(1), budget, 10_000, 10_000),
             CrawlCompletion::PageBudgetReached
         );
+        let left = |urls: usize, unproductive: usize| CrawlDiscovery {
+            frontier: (0..urls)
+                .map(|index| Url::parse(&format!("https://example.com/{index}")).unwrap())
+                .collect(),
+            unproductive,
+            ..CrawlDiscovery::default()
+        };
         assert_eq!(
-            completion_with_frontier(CrawlCompletion::Completed, true),
+            completion_with_frontier(CrawlCompletion::Completed, false, &left(1, 0)),
             CrawlCompletion::HardTimeoutTruncated
         );
         assert_eq!(
-            completion_with_frontier(CrawlCompletion::PageBudgetReached, true),
+            completion_with_frontier(CrawlCompletion::PageBudgetReached, false, &left(1, 0)),
             CrawlCompletion::PageBudgetReached
         );
         assert_eq!(
-            completion_with_frontier(CrawlCompletion::Completed, false),
+            completion_with_frontier(CrawlCompletion::Completed, false, &left(0, 0)),
             CrawlCompletion::Completed
+        );
+    }
+
+    /// A crawler trap's URLs are visited last; a crawl that ran out of time on them reached
+    /// everything else and is complete, but one that left other URLs too, or was stopped, is not.
+    #[test]
+    fn should_complete_a_crawl_that_left_only_urls_of_unproductive_shapes() {
+        let left = |urls: usize, unproductive: usize, unrecorded: usize| CrawlDiscovery {
+            frontier: (0..urls)
+                .map(|index| Url::parse(&format!("https://example.com/{index}")).unwrap())
+                .collect(),
+            unproductive,
+            unrecorded,
+            ..CrawlDiscovery::default()
+        };
+        let truncated = CrawlCompletion::HardTimeoutTruncated;
+
+        assert_eq!(
+            completion_with_frontier(truncated, true, &left(3, 3, 0)),
+            CrawlCompletion::Completed
+        );
+        assert_eq!(
+            completion_with_frontier(CrawlCompletion::Completed, false, &left(3, 3, 0)),
+            CrawlCompletion::Completed
+        );
+        assert_eq!(
+            completion_with_frontier(truncated, true, &left(3, 2, 0)),
+            truncated,
+            "a URL of a productive shape is left"
+        );
+        assert_eq!(
+            completion_with_frontier(truncated, false, &left(3, 3, 0)),
+            truncated,
+            "the crawl was stopped, not out of time"
+        );
+        assert_eq!(
+            completion_with_frontier(truncated, true, &left(3, 3, 1)),
+            truncated,
+            "the crawl does not know every link it found"
+        );
+        assert_eq!(
+            completion_with_frontier(truncated, true, &left(0, 0, 0)),
+            truncated,
+            "nothing was left, yet the crawl ran out of time"
+        );
+    }
+
+    #[test]
+    fn should_walk_from_the_root_for_a_quarter_of_a_continuation_and_half_of_an_incremental_crawl()
+    {
+        let budget = Duration::from_secs(600);
+
+        assert_eq!(
+            link_discovery_duration(budget, CrawlKind::Full, true),
+            Duration::from_secs(150)
+        );
+        assert_eq!(
+            link_discovery_duration(budget, CrawlKind::Incremental, true),
+            Duration::from_secs(300)
+        );
+        assert_eq!(
+            link_discovery_duration(budget, CrawlKind::Full, false),
+            budget
+        );
+        assert_eq!(
+            link_discovery_duration(budget, CrawlKind::Incremental, false),
+            budget
         );
     }
 
@@ -5098,6 +5227,146 @@ mod tests {
         );
         assert_eq!(diagnostics.completion, CrawlCompletion::Completed);
         assert!(discovery.frontier.is_empty(), "{discovery:?}");
+    }
+
+    /// A shop like gillmark.com: a listing page with an item opened on top, `/map/a-1/7/page-2/`,
+    /// links the same item on the other pages, so the trap's URLs outnumber what a crawl can visit.
+    fn trap_site(target: &str, _previous: usize) -> SiteResponse {
+        let trap_page = |path: &str| {
+            let mut segments = path.trim_matches('/').split('/');
+            let (Some(_), Some(category), Some(item), Some(_)) = (
+                segments.next(),
+                segments.next(),
+                segments.next(),
+                segments.next(),
+            ) else {
+                return None;
+            };
+            Some(
+                (1..=20)
+                    .map(|page| format!(r#"<a href="/map/{category}/{item}/page-{page}/">p</a>"#))
+                    .collect::<String>(),
+            )
+        };
+        match target {
+            "/" => SiteResponse::Html("200 OK", "<p>home</p>".to_string()),
+            "/map/b-2/page-1/" => SiteResponse::Html(
+                "200 OK",
+                r#"<a href="/product/p-1/">1</a><a href="/map/b-2/9/page-1/">open</a>"#.to_string(),
+            ),
+            "/product/p-1/" => SiteResponse::Html("200 OK", "<p>product</p>".to_string()),
+            path => match trap_page(path) {
+                Some(body) => SiteResponse::SlowHtml(Duration::from_millis(150), "200 OK", body),
+                None => SiteResponse::Html("404 Not Found", String::new()),
+            },
+        }
+    }
+
+    /// Continues a frontier of trap pages and one listing page on [`trap_site`], within a budget
+    /// too short for the trap, with the ListingSource's `shape_yields`.
+    async fn continue_trap_frontier(
+        shape_yields: ShapeYields,
+    ) -> (HashSet<String>, CrawlDiagnostics, CrawlDiscovery) {
+        let site = TestSite::spawn(Arc::new(trap_site)).await;
+        let config = CrawlerConfig {
+            concurrency_limit: 1,
+            max_pages_per_crawl: 500,
+            max_crawl_duration: Duration::from_millis(2_000),
+            ..test_config()
+        };
+        let spider = SpiderImpl::with_transport(config, site.transport(&["example.com"]));
+        let mut frontier: Vec<Url> = (1..=30)
+            .map(|item| example(&format!("/map/a-1/{item}/page-2/")))
+            .collect();
+        frontier.push(example("/map/b-2/page-1/"));
+        let SpiderCrawl {
+            mut pages,
+            diagnostics,
+            discovery,
+        } = spider
+            .crawl_with_body_limit(
+                CrawlRequest {
+                    seeds: CrawlSeeds {
+                        frontier,
+                        knows_stored_products: true,
+                        shape_yields,
+                        ..CrawlSeeds::default()
+                    },
+                    product_pattern: Some(ProductUrlPattern::parse(r"/product/").unwrap()),
+                    ..CrawlRequest::from_root("http://example.com/", CrawlPace::default())
+                },
+                Some("8388608"),
+            )
+            .await
+            .unwrap();
+        let mut delivered = HashSet::new();
+        while let Some(page) = pages.recv().await {
+            delivered.insert(page.url.to_string());
+        }
+        site.finish().await;
+        (
+            delivered,
+            diagnostics.await.unwrap(),
+            discovery.await.unwrap(),
+        )
+    }
+
+    /// The trap's shape is unproductive from earlier crawls: the crawl visits the listing page and
+    /// its product first, spends the rest of its time in the trap and completes without carrying
+    /// the trap over, judging the trap pages it visited unproductive again.
+    #[tokio::test]
+    async fn should_complete_a_crawl_that_ran_out_of_time_in_an_unproductive_shape() {
+        let trap = "/map/{x}/{n}/{x}/".to_owned();
+        let unproductive = ShapeYield {
+            pages: 500,
+            productive_pages: 0,
+        };
+
+        let (delivered, diagnostics, discovery) =
+            continue_trap_frontier([(trap.clone(), unproductive)].into_iter().collect()).await;
+
+        assert!(delivered.contains("http://example.com/map/b-2/page-1/"));
+        assert!(delivered.contains("http://example.com/product/p-1/"));
+        assert!(diagnostics.ran_out_of_time, "{diagnostics:?}");
+        assert_eq!(diagnostics.completion, CrawlCompletion::Completed);
+        assert_eq!(diagnostics.unproductive_shapes, 1);
+        assert!(discovery.frontier.is_empty(), "{discovery:?}");
+        assert!(discovery.set_aside > 0, "{discovery:?}");
+        let trap_yield = discovery
+            .shape_yields
+            .iter()
+            .find(|(shape, _)| *shape == trap)
+            .map(|(_, yields)| yields);
+        assert!(
+            trap_yield.is_some_and(|yields| yields.pages > 0 && yields.productive_pages == 0),
+            "{discovery:?}"
+        );
+        assert!(
+            discovery
+                .shape_yields
+                .iter()
+                .any(|(shape, yields)| shape == "/map/{x}/{x}/"
+                    && yields
+                        == ShapeYield {
+                            pages: 1,
+                            productive_pages: 1
+                        }),
+            "{discovery:?}"
+        );
+    }
+
+    /// The same crawl without evidence against the trap visits its pages like any other and is
+    /// cut short, carrying the trap over.
+    #[tokio::test]
+    async fn should_carry_over_a_trap_whose_shape_no_crawl_judged_yet() {
+        let (_, diagnostics, discovery) = continue_trap_frontier(ShapeYields::default()).await;
+
+        assert_eq!(
+            diagnostics.completion,
+            CrawlCompletion::HardTimeoutTruncated
+        );
+        assert_eq!(discovery.unproductive, 0, "{discovery:?}");
+        assert!(!discovery.frontier.is_empty(), "{discovery:?}");
     }
 
     #[tokio::test]
@@ -7221,6 +7490,7 @@ mod tests {
                     Arc::new(RegexSet::empty()),
                 )),
                 FrontierOrder::default(),
+                None,
             ),
             known_pages: Arc::default(),
             redirects: RedirectFollower::new(

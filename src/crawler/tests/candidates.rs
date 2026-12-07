@@ -27,8 +27,9 @@ use crawler::spider::classification::url_metadata_repository::{
 use crawler::spider::crawl_frontier_repository::{
     CrawlFrontierRepository, CrawlFrontierRepositoryImpl, KnownUrls,
 };
-use crawler::spider::crawled_root::CrawledRoot;
+use crawler::spider::crawled_root::{CrawlOutcomeWrite, CrawledRoot};
 use crawler::spider::discovery::frontier::CrawlKind;
+use crawler::spider::discovery::url_shape::{ShapeYield, ShapeYields};
 use crawler::spider::discovery::website_spider::CrawlCompletion;
 use listing_source_core::ListingSourceId;
 use std::collections::HashMap;
@@ -374,6 +375,111 @@ async fn spider_mark_incremental_crawl_finished_should_keep_full_crawl_and_rate_
 // ---------------------------------------------------------------------------
 // crawl frontier — replaced per crawl, read back in full, kept per ListingSource
 // ---------------------------------------------------------------------------
+
+/// The stored yield of each shape of `listing_source_id`, by shape.
+async fn shape_yields(
+    repository: &CrawlFrontierRepositoryImpl,
+    listing_source_id: &ListingSourceId,
+) -> Vec<(String, u32, u32)> {
+    let mut stored: Vec<(String, u32, u32)> = repository
+        .load_shape_yields(listing_source_id)
+        .await
+        .unwrap()
+        .iter()
+        .map(|(shape, yields)| (shape.to_owned(), yields.pages, yields.productive_pages))
+        .collect();
+    stored.sort();
+    stored
+}
+
+fn judged(shapes: &[(&str, u32, u32)]) -> ShapeYields {
+    shapes
+        .iter()
+        .map(|(shape, pages, productive_pages)| {
+            (
+                (*shape).to_owned(),
+                ShapeYield {
+                    pages: *pages,
+                    productive_pages: *productive_pages,
+                },
+            )
+        })
+        .collect()
+}
+
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn spider_shape_yields_should_add_each_crawl_within_a_window_and_forget_stale_shapes() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlFrontierRepositoryImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "spider-shapes.example.com").await;
+    let root = crawled_root(listing_source_id, "spider-shapes.example.com");
+
+    repository
+        .record_shape_yields(
+            &root,
+            &judged(&[("/trap/{n}", 600, 0), ("/list/{n}", 10, 5)]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        shape_yields(&repository, &listing_source_id).await,
+        [
+            ("/list/{n}".to_owned(), 10, 5),
+            ("/trap/{n}".to_owned(), 600, 0)
+        ]
+    );
+
+    // 1,200 pages, 6 of them productive, scaled down to the window of 1,000.
+    repository
+        .record_shape_yields(&root, &judged(&[("/trap/{n}", 600, 6)]))
+        .await
+        .unwrap();
+    // A single crawl beyond the window is scaled down too.
+    repository
+        .record_shape_yields(&root, &judged(&[("/huge/{x}", 4_000, 400)]))
+        .await
+        .unwrap();
+    assert_eq!(
+        shape_yields(&repository, &listing_source_id).await,
+        [
+            ("/huge/{x}".to_owned(), 1_000, 100),
+            ("/list/{n}".to_owned(), 10, 5),
+            ("/trap/{n}".to_owned(), 1_000, 5)
+        ]
+    );
+
+    let moved = crawled_root(listing_source_id, "spider-shapes-old.example.com");
+    assert_eq!(
+        repository
+            .record_shape_yields(&moved, &judged(&[("/moved", 1, 1)]))
+            .await
+            .unwrap(),
+        CrawlOutcomeWrite::RootMoved
+    );
+
+    sqlx::query(
+        "UPDATE listing_source_crawl_url_shapes SET updated = NOW() - INTERVAL '61 days' \
+         WHERE listing_source_id = $1 AND shape = '/list/{n}'",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    repository
+        .record_shape_yields(&root, &judged(&[("/trap/{n}", 1, 0)]))
+        .await
+        .unwrap();
+    assert_eq!(
+        shape_yields(&repository, &listing_source_id)
+            .await
+            .into_iter()
+            .map(|(shape, ..)| shape)
+            .collect::<Vec<_>>(),
+        ["/huge/{x}", "/trap/{n}"],
+        "a shape no crawl judged for 60 days is forgotten; nothing of the moved root was stored"
+    );
+}
 
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn spider_crawl_frontier_should_be_replaced_by_each_crawl_and_known_products_listed() {

@@ -1,0 +1,244 @@
+//! What the pages of one URL shape led a ListingSource's crawls to, so a crawl visits the shapes
+//! that find product pages before those that never do
+//! (`docs/crawler/scheduling-and-retries.md#unproductive-url-shapes`).
+//!
+//! A shop can link the same listing under endlessly many URLs, such as a listing page with an
+//! item opened on top whose previous and next links open that item on every other page. Such a
+//! crawler trap carries no query string and no signal of its own, so only what its pages lead to
+//! tells it apart: its pages link no product page the crawl had not reached another way.
+
+use std::collections::HashMap;
+use url::Url;
+
+/// Fewest pages of a shape a ListingSource's crawls must have visited before the shape can count
+/// as unproductive, so a few pages that happened to link only reached products demote nothing.
+const MIN_JUDGED_PAGES: u32 = 50;
+
+/// A shape is unproductive while fewer than one page in this many of those visited led to a new
+/// product page. A trap page that now and then reaches a new product first stays below it.
+const PRODUCTIVE_PAGE_SHARE: u32 = 100;
+
+/// Most distinct shapes one crawl records yields for; a shop whose listing URLs carry slugs
+/// without digits has a shape per listing, each with too few pages to be judged.
+const MAX_RECORDED_SHAPES: usize = 2_000;
+
+/// The shape of `url`, the same for the URLs a shop builds from one template: its path with each
+/// segment that holds a digit replaced by `{n}` when it is a number and `{x}` otherwise, and the
+/// names of its query parameters, sorted and generalized the same way. Literal segments are
+/// lower-cased, as Spider compares links ignoring case. The URL encodes a brace in a path, so a
+/// placeholder never stands for itself.
+///
+/// `/map/africa-20/1472/page-2/` has the shape `/map/{x}/{n}/{x}/`; the listing page
+/// `/map/africa-20/page-2/` has another one, `/map/{x}/{x}/`.
+pub(crate) fn url_shape(url: &Url) -> String {
+    let mut shape: String = url
+        .path()
+        .split('/')
+        .map(generalized_segment)
+        .collect::<Vec<_>>()
+        .join("/");
+    if let Some(query) = url.query().filter(|query| !query.is_empty()) {
+        let mut names: Vec<String> = url::form_urlencoded::parse(query.as_bytes())
+            .map(|(name, _)| generalized_segment(&name))
+            .collect();
+        names.sort();
+        names.dedup();
+        shape.push('?');
+        shape.push_str(&names.join("&"));
+    }
+    shape
+}
+
+fn generalized_segment(segment: &str) -> String {
+    if !segment.bytes().any(|byte| byte.is_ascii_digit()) {
+        segment.to_ascii_lowercase()
+    } else if segment.bytes().all(|byte| byte.is_ascii_digit()) {
+        "{n}".to_owned()
+    } else {
+        "{x}".to_owned()
+    }
+}
+
+/// How many visited pages of one shape a ListingSource's crawls have judged, and how many of them
+/// led to a new product page: one the page linked that the ListingSource did not store and the
+/// crawl had not found linked before.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ShapeYield {
+    pub pages: u32,
+    pub productive_pages: u32,
+}
+
+impl ShapeYield {
+    /// Whether enough pages of the shape were judged and too few of them led to a new product
+    /// page for its URLs to come before any other unvisited URL.
+    pub const fn is_unproductive(self) -> bool {
+        self.pages >= MIN_JUDGED_PAGES
+            && self.productive_pages.saturating_mul(PRODUCTIVE_PAGE_SHARE) < self.pages
+    }
+
+    fn record(&mut self, productive: bool) {
+        self.pages = self.pages.saturating_add(1);
+        if productive {
+            self.productive_pages = self.productive_pages.saturating_add(1);
+        }
+    }
+}
+
+/// The yields of a ListingSource's URL shapes: the ones its earlier crawls judged, which order
+/// a crawl's unvisited URLs, or the ones one crawl judged, which are added to them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ShapeYields {
+    shapes: HashMap<String, ShapeYield>,
+}
+
+impl ShapeYields {
+    /// Whether the URLs of `shape` are unproductive ([`ShapeYield::is_unproductive`]).
+    pub fn is_unproductive(&self, shape: &str) -> bool {
+        self.shapes
+            .get(shape)
+            .is_some_and(|yields| yields.is_unproductive())
+    }
+
+    /// Records one visited page of `shape` and whether it led to a new product page; a shape
+    /// beyond the [most a crawl records](MAX_RECORDED_SHAPES) is not counted.
+    pub(crate) fn record(&mut self, shape: String, productive: bool) {
+        if let Some(yields) = self.shapes.get_mut(&shape) {
+            yields.record(productive);
+        } else if self.shapes.len() < MAX_RECORDED_SHAPES {
+            self.shapes.entry(shape).or_default().record(productive);
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.shapes.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.shapes.len()
+    }
+
+    /// How many of the shapes are unproductive.
+    pub fn unproductive_count(&self) -> usize {
+        self.shapes
+            .values()
+            .filter(|yields| yields.is_unproductive())
+            .count()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&str, ShapeYield)> {
+        self.shapes
+            .iter()
+            .map(|(shape, yields)| (shape.as_str(), *yields))
+    }
+}
+
+impl FromIterator<(String, ShapeYield)> for ShapeYields {
+    fn from_iter<I: IntoIterator<Item = (String, ShapeYield)>>(iter: I) -> Self {
+        Self {
+            shapes: iter.into_iter().collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shape(url: &str) -> String {
+        url_shape(&Url::parse(url).unwrap())
+    }
+
+    #[test]
+    fn should_give_the_urls_of_one_template_one_shape() {
+        assert_eq!(
+            shape("https://shop.example/map/africa-20/1472/page-2/"),
+            "/map/{x}/{n}/{x}/"
+        );
+        assert_eq!(
+            shape("https://shop.example/map/europe-31/88/page-9/"),
+            shape("https://shop.example/map/africa-20/1472/page-2/")
+        );
+    }
+
+    #[test]
+    fn should_tell_a_listing_page_from_the_same_page_with_an_item_opened() {
+        assert_ne!(
+            shape("https://shop.example/map/africa-20/page-2/"),
+            shape("https://shop.example/map/africa-20/1472/page-2/")
+        );
+    }
+
+    #[test]
+    fn should_keep_literal_segments_ignoring_case_and_the_trailing_slash() {
+        assert_eq!(shape("https://shop.example/Shop/Maps/"), "/shop/maps/");
+        assert_eq!(shape("https://shop.example/shop/maps"), "/shop/maps");
+        assert_eq!(shape("https://shop.example/"), "/");
+    }
+
+    #[test]
+    fn should_shape_the_query_by_its_sorted_parameter_names() {
+        assert_eq!(
+            shape("https://shop.example/list?sort=price&page=2&page=3"),
+            "/list?page&sort"
+        );
+        assert_eq!(
+            shape("https://shop.example/list?page=7&sort=name"),
+            shape("https://shop.example/list?sort=price&page=2")
+        );
+        assert_eq!(shape("https://shop.example/list?"), "/list");
+    }
+
+    #[test]
+    fn should_never_take_a_brace_in_a_path_for_a_placeholder() {
+        assert_eq!(shape("https://shop.example/{n}/"), "/{x}/");
+    }
+
+    fn yields(pages: u32, productive_pages: u32) -> ShapeYield {
+        ShapeYield {
+            pages,
+            productive_pages,
+        }
+    }
+
+    #[test]
+    fn should_judge_a_shape_unproductive_only_after_enough_pages() {
+        assert!(!yields(MIN_JUDGED_PAGES - 1, 0).is_unproductive());
+        assert!(yields(MIN_JUDGED_PAGES, 0).is_unproductive());
+    }
+
+    #[test]
+    fn should_keep_a_shape_productive_while_one_page_in_a_hundred_leads_to_a_new_product() {
+        assert!(!yields(100, 1).is_unproductive());
+        assert!(yields(101, 1).is_unproductive());
+        assert!(!yields(60, 1).is_unproductive());
+    }
+
+    #[test]
+    fn should_count_pages_and_productive_pages_per_shape() {
+        let mut recorded = ShapeYields::default();
+        recorded.record("/a/{n}".to_owned(), false);
+        recorded.record("/a/{n}".to_owned(), true);
+        recorded.record("/b".to_owned(), false);
+
+        let mut counted: Vec<_> = recorded.iter().collect();
+        counted.sort_by_key(|(shape, _)| *shape);
+        assert_eq!(counted, [("/a/{n}", yields(2, 1)), ("/b", yields(1, 0))]);
+    }
+
+    #[test]
+    fn should_not_count_shapes_beyond_the_most_a_crawl_records() {
+        let mut recorded = ShapeYields::default();
+        for index in 0..MAX_RECORDED_SHAPES {
+            recorded.record(format!("/shape-{index}"), false);
+        }
+        recorded.record("/one-more".to_owned(), true);
+        recorded.record("/shape-0".to_owned(), false);
+
+        assert_eq!(recorded.len(), MAX_RECORDED_SHAPES);
+        assert!(!recorded.iter().any(|(shape, _)| shape == "/one-more"));
+        assert_eq!(
+            recorded.iter().find(|(shape, _)| *shape == "/shape-0"),
+            Some(("/shape-0", yields(2, 0)))
+        );
+    }
+}

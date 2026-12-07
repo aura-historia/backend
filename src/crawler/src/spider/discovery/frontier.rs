@@ -17,10 +17,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use url::Url;
 
-use super::known_pages::{KnownPage, KnownPages};
+use super::known_pages::{KnownPage, KnownPageAnswers, KnownPages};
 use super::page_base::link_base;
 use super::page_frames::frame_sources;
 use super::robots::CrawlRobots;
+use super::url_shape::{ShapeYields, url_shape};
 use super::website_spider::{CrawlBudgetScale, CrawlPace};
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use crate::spider::utils::url::CrawledUrl;
@@ -76,12 +77,22 @@ pub struct CrawlSeeds {
     /// URLs the crawl does not fetch either, as the crawler retired them as duplicates of
     /// another; unlike `known`, never counted as product pages the crawl found linked.
     pub retired: Vec<Url>,
+    /// Whether `known` holds the product pages the ListingSource stores, as it does for a crawl
+    /// that skips them. Only such a crawl can tell a new product page from a stored one, so only
+    /// it judges what the pages of each URL shape lead to.
+    pub knows_stored_products: bool,
+    /// What the pages of each URL shape led the ListingSource's earlier crawls to: the URLs of an
+    /// [unproductive](ShapeYields::is_unproductive) shape are visited after every other one.
+    pub shape_yields: ShapeYields,
 }
 
 /// One crawl of a ListingSource.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CrawlRequest {
     pub crawl_root_url: String,
+    /// Which crawl of its schedule the ListingSource runs; it bounds how long a crawl with seeds
+    /// walks from the root before it turns to them.
+    pub kind: CrawlKind,
     pub pace: CrawlPace,
     pub budget: CrawlBudgetScale,
     pub seeds: CrawlSeeds,
@@ -96,6 +107,7 @@ impl CrawlRequest {
     pub fn from_root(crawl_root_url: impl Into<String>, pace: CrawlPace) -> Self {
         Self {
             crawl_root_url: crawl_root_url.into(),
+            kind: CrawlKind::Full,
             pace,
             budget: CrawlBudgetScale::STANDARD,
             seeds: CrawlSeeds::default(),
@@ -116,6 +128,39 @@ pub struct CrawlDiscovery {
     /// Distinct links the crawl found beyond the most it remembers, which its frontier lacks
     /// unless Spider visited them, counted up to that bound again.
     pub unrecorded: usize,
+    /// Of `frontier`, the URLs of [unproductive](FrontierPriority::Unproductive) URL shapes,
+    /// which come last.
+    pub unproductive: usize,
+    /// URLs of unproductive shapes a complete crawl left unvisited and did not carry over
+    /// ([`Self::set_aside_unproductive`]).
+    pub set_aside: usize,
+    /// What the pages this crawl delivered led to, by URL shape, when it could tell a new product
+    /// page ([`CrawlSeeds::knows_stored_products`]); added to the ListingSource's yields.
+    pub shape_yields: ShapeYields,
+}
+
+impl CrawlDiscovery {
+    /// Whether the crawl left URLs unvisited besides those of unproductive shapes.
+    pub fn has_productive_urls_left(&self) -> bool {
+        self.frontier.len() > self.unproductive
+    }
+
+    /// Whether everything the crawl left unvisited is of unproductive shapes, and it knows so:
+    /// it remembered every link it found.
+    pub fn left_only_unproductive_urls(&self) -> bool {
+        self.unproductive > 0 && !self.has_productive_urls_left() && self.unrecorded == 0
+    }
+
+    /// Drops the URLs of unproductive shapes from the frontier of a crawl that completed: like the
+    /// pages a sitemap lists, they are visited with the time a crawl has left and never keep it
+    /// from completing, and a full crawl that leaves no frontier fetches the shop's product
+    /// pages again, so their removal is noticed.
+    pub fn set_aside_unproductive(&mut self) {
+        let kept = self.frontier.len() - self.unproductive;
+        self.frontier.truncate(kept);
+        self.set_aside += self.unproductive;
+        self.unproductive = 0;
+    }
 }
 
 /// The frontier figures of one spider run, which its logs carry so an operator can tell from one
@@ -135,6 +180,10 @@ pub struct FrontierProgress {
     pub dropped: usize,
     /// Distinct links the crawl found beyond the most it remembers, which the frontier may lack.
     pub unrecorded: usize,
+    /// Of `left`, the URLs of unproductive URL shapes.
+    pub unproductive: usize,
+    /// URLs of unproductive URL shapes the crawl completed without and did not carry over.
+    pub set_aside: usize,
 }
 
 impl FrontierProgress {
@@ -147,6 +196,8 @@ impl FrontierProgress {
             left: discovery.map(|discovery| discovery.frontier.len()),
             dropped: discovery.map_or(0, |discovery| discovery.dropped),
             unrecorded: discovery.map_or(0, |discovery| discovery.unrecorded),
+            unproductive: discovery.map_or(0, |discovery| discovery.unproductive),
+            set_aside: discovery.map_or(0, |discovery| discovery.set_aside),
         }
     }
 
@@ -202,6 +253,11 @@ pub(super) enum FrontierPriority {
     /// A URL with this many query parameters, which the product pattern does not take: one
     /// parameter, such as a page number, is visited before two, which combine others.
     QueryVariant(usize),
+    /// A URL the product pattern does not take whose [shape](url_shape) the ListingSource's
+    /// crawls found unproductive: its pages led to no new product page, as a crawler trap's
+    /// do. It is visited only once nothing else is left, and a crawl that leaves only such URLs
+    /// is complete (`docs/crawler/scheduling-and-retries.md#unproductive-url-shapes`).
+    Unproductive,
 }
 
 /// A URL in the spelling Spider requests it, with its priority, judged once.
@@ -211,32 +267,45 @@ type RankedUrl = (FrontierPriority, String);
 #[derive(Debug, Clone, Default)]
 pub(super) struct FrontierOrder {
     product_pattern: Option<ProductUrlPattern>,
+    /// What the pages of each URL shape led the ListingSource's earlier crawls to.
+    shape_yields: ShapeYields,
 }
 
 impl FrontierOrder {
-    pub(super) fn new(product_pattern: Option<ProductUrlPattern>) -> Self {
-        Self { product_pattern }
+    pub(super) fn new(
+        product_pattern: Option<ProductUrlPattern>,
+        shape_yields: ShapeYields,
+    ) -> Self {
+        Self {
+            product_pattern,
+            shape_yields,
+        }
     }
 
     /// The priority of `url`, in the spelling Spider requests it. A URL that does not parse is
-    /// never followed and goes last.
+    /// never followed and goes last. Without a product pattern no page can be told to lead to
+    /// a product page, so no shape is unproductive.
     fn priority(&self, url: &str) -> FrontierPriority {
         let Ok(url) = Url::parse(url) else {
             return FrontierPriority::QueryVariant(usize::MAX);
         };
+        if self.takes_product(&url) {
+            return FrontierPriority::Page;
+        }
+        if self.product_pattern.is_some() && self.shape_yields.is_unproductive(&url_shape(&url)) {
+            return FrontierPriority::Unproductive;
+        }
         if url.query().is_none_or(str::is_empty) {
             return FrontierPriority::Page;
         }
-        let parameters = url.query_pairs().count();
-        let crawled = CrawledUrl::new(url);
-        if self
-            .product_pattern
+        FrontierPriority::QueryVariant(url.query_pairs().count())
+    }
+
+    /// Whether the ListingSource's product pattern takes `url`.
+    fn takes_product(&self, url: &Url) -> bool {
+        self.product_pattern
             .as_ref()
-            .is_some_and(|pattern| crawled.matches_pattern(pattern))
-        {
-            return FrontierPriority::Page;
-        }
-        FrontierPriority::QueryVariant(parameters)
+            .is_some_and(|pattern| CrawledUrl::new(url.clone()).matches_pattern(pattern))
     }
 
     /// `urls` with their priority, by priority, each priority in the order given.
@@ -371,22 +440,39 @@ pub(super) struct FoundLinks {
     delivered: Arc<Mutex<HashSet<CaseInsensitiveString>>>,
     /// Set once the crawl turns to the sitemap seeds ([`Self::stop_recording`]).
     recording_stopped: Arc<AtomicBool>,
+    /// The product pages the ListingSource stores, when the crawl knows them and so judges what
+    /// the pages of each URL shape lead to ([`CrawlSeeds::knows_stored_products`]).
+    stored_products: Option<Arc<KnownPageAnswers>>,
+    /// What the delivered pages led to, by URL shape.
+    shape_yields: Arc<Mutex<ShapeYields>>,
 }
 
 impl FoundLinks {
-    /// Records the links Spider follows by `rules`, to visit and keep them in `order`.
-    pub(super) fn new(rules: Arc<FollowRules>, order: FrontierOrder) -> Self {
-        Self::bounded(rules, order, MAX_FOUND_LINKS)
+    /// Records the links Spider follows by `rules`, to visit and keep them in `order`, and what
+    /// the delivered pages led to when the crawl knows the `stored_products`.
+    pub(super) fn new(
+        rules: Arc<FollowRules>,
+        order: FrontierOrder,
+        stored_products: Option<Arc<KnownPageAnswers>>,
+    ) -> Self {
+        Self::bounded(rules, order, stored_products, MAX_FOUND_LINKS)
     }
 
     /// Records at most `max_links` distinct links, and counts at most as many beyond them.
-    fn bounded(rules: Arc<FollowRules>, order: FrontierOrder, max_links: usize) -> Self {
+    fn bounded(
+        rules: Arc<FollowRules>,
+        order: FrontierOrder,
+        stored_products: Option<Arc<KnownPageAnswers>>,
+        max_links: usize,
+    ) -> Self {
         Self {
             rules,
             order: Arc::new(order),
             links: Arc::new(Mutex::new(RecordedLinks::new(max_links))),
             delivered: Arc::default(),
             recording_stopped: Arc::default(),
+            stored_products,
+            shape_yields: Arc::default(),
         }
     }
 
@@ -490,13 +576,24 @@ impl FoundLinks {
         sort_by_priority(&mut left);
         let dropped = left.len().saturating_sub(limit);
         left.truncate(limit);
+        let frontier: Vec<(FrontierPriority, Url)> = left
+            .iter()
+            .filter_map(|(priority, url)| Some((*priority, Url::parse(url).ok()?)))
+            .collect();
         CrawlDiscovery {
-            frontier: left
+            unproductive: frontier
                 .iter()
-                .filter_map(|(_, url)| Url::parse(url).ok())
-                .collect(),
+                .filter(|(priority, _)| *priority == FrontierPriority::Unproductive)
+                .count(),
+            frontier: frontier.into_iter().map(|(_, url)| url).collect(),
             dropped,
             unrecorded: self.unrecorded(),
+            set_aside: 0,
+            shape_yields: self
+                .shape_yields
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
         }
     }
 
@@ -538,7 +635,34 @@ impl FoundLinks {
             .chain(frames.iter().map(String::as_str))
             .filter_map(|link| self.stored_spelling(&base, link))
             .collect();
-        self.remember(stored);
+        let first_found = self.remember(stored);
+        self.record_shape_yield(&page_url, &first_found);
+    }
+
+    /// Records whether the page fetched as `page_url`, whose links the crawl found first are
+    /// `first_found`, led to a new product page: one the product pattern takes and the
+    /// ListingSource does not store. A product page is judged by the pattern instead, and a
+    /// crawl that does not know the stored product pages, or has no pattern, judges nothing.
+    fn record_shape_yield(&self, page_url: &Url, first_found: &[String]) {
+        let Some(stored_products) = &self.stored_products else {
+            return;
+        };
+        if self.order.product_pattern.is_none()
+            || self.recording_stopped.load(Ordering::Relaxed)
+            || self.order.takes_product(page_url)
+        {
+            return;
+        }
+        let productive = first_found
+            .iter()
+            .filter_map(|link| Url::parse(link).ok())
+            .any(|link| {
+                self.order.takes_product(&link) && stored_products.known().page_of(&link).is_none()
+            });
+        self.shape_yields
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .record(url_shape(page_url), productive);
     }
 
     /// The redirect target `resolved` as Spider requests it, when Spider follows it.
@@ -552,14 +676,16 @@ impl FoundLinks {
         self.remember([target.as_url().as_str().to_string()]);
     }
 
-    fn remember(&self, stored: impl IntoIterator<Item = String>) {
+    /// Records the `stored` links and returns those the crawl had not found before.
+    fn remember(&self, stored: impl IntoIterator<Item = String>) -> Vec<String> {
         if self.recording_stopped.load(Ordering::Relaxed) {
-            return;
+            return Vec::new();
         }
         let mut links = self.links.lock().unwrap_or_else(PoisonError::into_inner);
-        for link in stored {
-            links.record(link, &self.order);
-        }
+        stored
+            .into_iter()
+            .filter(|link| links.record(link, &self.order))
+            .collect()
     }
 
     /// The found links, each with its priority.
@@ -610,16 +736,20 @@ impl RecordedLinks {
         }
     }
 
-    fn record(&mut self, link: String, order: &FrontierOrder) {
-        if self.kept.contains_key(&link) {
-            return;
+    /// Records `link`; true when the crawl kept it as a link it had not found before.
+    fn record(&mut self, link: &str, order: &FrontierOrder) -> bool {
+        if self.kept.contains_key(link) {
+            return false;
         }
         if self.kept.len() < self.max_links {
-            let priority = order.priority(&link);
-            self.kept.insert(link, priority);
-        } else if self.unrecorded.len() < self.max_links {
-            self.unrecorded.insert(self.hasher.hash_one(&link));
+            let priority = order.priority(link);
+            self.kept.insert(link.to_owned(), priority);
+            return true;
         }
+        if self.unrecorded.len() < self.max_links {
+            self.unrecorded.insert(self.hasher.hash_one(link));
+        }
+        false
     }
 }
 
@@ -743,7 +873,10 @@ mod tests {
     /// price. Their product pages wait behind those variants unless pages go first.
     #[test]
     fn should_seed_pages_before_query_variants_and_fewer_parameters_first() {
-        let order = FrontierOrder::new(Some(ProductUrlPattern::parse(r"/item\.php\?id=").unwrap()));
+        let order = FrontierOrder::new(
+            Some(ProductUrlPattern::parse(r"/item\.php\?id=").unwrap()),
+            ShapeYields::default(),
+        );
         let frontier = spellings(&[
             "/Tuergriffe?Sortierung=1&af=10",
             "/Tuergriffe?Sortierung=1",
@@ -776,7 +909,11 @@ mod tests {
     /// same rules, and those Spider would not follow are not.
     #[test]
     fn should_record_the_frames_of_a_page_as_its_links_by_the_same_rules() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
+        let found = FoundLinks::new(
+            Arc::new(follow_rules(r"/denied")),
+            FrontierOrder::default(),
+            None,
+        );
         let html = br#"<html><head><base href="https://shop.example/frames/"></head>
             <frameset cols="20%,*"><frame src="navigation.htm"><frame src="/denied/inhalt.htm">
             <frame src="katalog.php?a=1&amp;amp;b=2">
@@ -803,7 +940,11 @@ mod tests {
 
     #[test]
     fn should_seed_the_next_priority_once_the_crawl_visited_the_pages() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
+        let found = FoundLinks::new(
+            Arc::new(follow_rules(r"/denied")),
+            FrontierOrder::default(),
+            None,
+        );
         let links: Vec<CaseInsensitiveString> = [
             "/category",
             "/category?Sortierung=2&af=20",
@@ -833,7 +974,11 @@ mod tests {
     /// the most parameters, even those it carried over from earlier crawls.
     #[test]
     fn should_drop_the_query_variants_with_the_most_parameters_first_beyond_the_cap() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
+        let found = FoundLinks::new(
+            Arc::new(follow_rules(r"/denied")),
+            FrontierOrder::default(),
+            None,
+        );
         let links: Vec<CaseInsensitiveString> = ["/new-category", "/category?page=2"]
             .into_iter()
             .map(CaseInsensitiveString::from)
@@ -860,7 +1005,11 @@ mod tests {
     /// crawl found; only what exceeds the cap is dropped, and counted.
     #[test]
     fn should_carry_deferred_urls_over_ahead_of_found_links_and_count_what_exceeds_the_cap() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
+        let found = FoundLinks::new(
+            Arc::new(follow_rules(r"/denied")),
+            FrontierOrder::default(),
+            None,
+        );
         let links: Vec<CaseInsensitiveString> = ["/found/1", "/found/2", "/found/3", "/seed/2"]
             .into_iter()
             .map(CaseInsensitiveString::from)
@@ -891,6 +1040,7 @@ mod tests {
         let found = FoundLinks::bounded(
             Arc::new(follow_rules(r"/denied")),
             FrontierOrder::default(),
+            None,
             2,
         );
         let links: Vec<CaseInsensitiveString> = [
@@ -953,7 +1103,11 @@ mod tests {
 
     #[test]
     fn should_record_page_links_spider_follows_in_the_spelling_it_requests() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
+        let found = FoundLinks::new(
+            Arc::new(follow_rules(r"/denied")),
+            FrontierOrder::default(),
+            None,
+        );
         let links: Vec<CaseInsensitiveString> = [
             "item.php?id=1&amp;utm_source=x",
             "http://shop.example/product/5",
@@ -982,7 +1136,11 @@ mod tests {
 
     #[test]
     fn should_count_each_known_product_page_linked_but_not_delivered_once() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
+        let found = FoundLinks::new(
+            Arc::new(follow_rules(r"/denied")),
+            FrontierOrder::default(),
+            None,
+        );
         let links: Vec<CaseInsensitiveString> = [
             "/product/1",
             "/product/1/",
@@ -1023,7 +1181,11 @@ mod tests {
 
     #[test]
     fn should_resolve_links_against_the_page_base_when_counting_and_carrying_them_over() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
+        let found = FoundLinks::new(
+            Arc::new(follow_rules(r"/denied")),
+            FrontierOrder::default(),
+            None,
+        );
         found.record_delivered(NESTED_LISTING);
         found.record(
             NESTED_LISTING,
@@ -1047,7 +1209,11 @@ mod tests {
 
     #[test]
     fn should_resolve_the_links_of_a_page_without_a_base_against_the_page_url() {
-        let found = FoundLinks::new(Arc::new(follow_rules(r"/denied")), FrontierOrder::default());
+        let found = FoundLinks::new(
+            Arc::new(follow_rules(r"/denied")),
+            FrontierOrder::default(),
+            None,
+        );
         found.record(
             NESTED_LISTING,
             b"<html><head><title>Latest</title></head><body></body></html>",
@@ -1065,5 +1231,195 @@ mod tests {
             .into_iter()
             .collect()
         );
+    }
+
+    /// The order of a ListingSource whose product pages match `/product/` and whose earlier crawls
+    /// found the pages of `unproductive` shapes leading to no new product page.
+    fn order_demoting(unproductive: &[&str]) -> FrontierOrder {
+        FrontierOrder::new(
+            Some(ProductUrlPattern::parse(r"/product/").unwrap()),
+            unproductive
+                .iter()
+                .map(|shape| {
+                    let yields = crate::spider::discovery::url_shape::ShapeYield {
+                        pages: 500,
+                        productive_pages: 0,
+                    };
+                    ((*shape).to_owned(), yields)
+                })
+                .collect(),
+        )
+    }
+
+    /// gillmark.com opens each item of a category on every page of its listing, a crawler trap
+    /// without a query string: its URLs come after every other one, even query variants.
+    #[test]
+    fn should_visit_the_urls_of_unproductive_shapes_after_every_other_url() {
+        let order = order_demoting(&["/map/{x}/{n}/{x}/", "/product/{x}/"]);
+        let frontier = spellings(&[
+            "/map/africa-20/1472/page-2/",
+            "/map/africa-20/page-3/",
+            "/map/africa-20/list?sort=name&view=grid",
+            "/product/john-bartholomew-8900/",
+            "/map/africa-20/1472/page-9/",
+        ]);
+
+        let seeds = FrontierSeeds::split(frontier, &order, MAX_SEED_URLS);
+
+        let ranked: Vec<(FrontierPriority, String)> = seeds
+            .carried()
+            .map(|(priority, url)| (priority, url.clone()))
+            .collect();
+        assert_eq!(
+            ranked,
+            [
+                (
+                    FrontierPriority::Page,
+                    url("/map/africa-20/page-3/").to_string()
+                ),
+                (
+                    FrontierPriority::Page,
+                    url("/product/john-bartholomew-8900/").to_string()
+                ),
+                (
+                    FrontierPriority::QueryVariant(2),
+                    url("/map/africa-20/list?sort=name&view=grid").to_string()
+                ),
+                (
+                    FrontierPriority::Unproductive,
+                    url("/map/africa-20/1472/page-2/").to_string()
+                ),
+                (
+                    FrontierPriority::Unproductive,
+                    url("/map/africa-20/1472/page-9/").to_string()
+                ),
+            ],
+            "a product page stays a page whatever its shape"
+        );
+    }
+
+    #[test]
+    fn should_demote_no_shape_without_a_product_pattern() {
+        let mut order = order_demoting(&["/map/{x}/{n}/{x}/"]);
+        order.product_pattern = None;
+
+        assert_eq!(
+            order.priority(url("/map/africa-20/1472/page-2/").as_str()),
+            FrontierPriority::Page
+        );
+    }
+
+    /// A ListingSource storing `/product/stored-1/` whose crawl finds `/product/new-1/` on its
+    /// listing page first, and then on a trap page that opens an item on that listing.
+    fn record_listing_then_trap_page(stored_products: bool) -> CrawlDiscovery {
+        let known = || {
+            KnownPages::new(
+                &url("/"),
+                &CrawlSeeds {
+                    known: vec![url("/product/stored-1/")],
+                    ..CrawlSeeds::default()
+                },
+            )
+        };
+        let found = FoundLinks::new(
+            Arc::new(follow_rules(r"/denied")),
+            order_demoting(&[]),
+            stored_products.then(|| Arc::new(KnownPageAnswers::new(known()))),
+        );
+        let links = |paths: &[&str]| -> Vec<CaseInsensitiveString> {
+            paths
+                .iter()
+                .map(|path| CaseInsensitiveString::from(*path))
+                .collect()
+        };
+        found.record(
+            "https://shop.example/map/africa-20/page-2/",
+            b"",
+            &links(&[
+                "/product/new-1/",
+                "/product/stored-1/",
+                "/map/africa-20/1472/page-2/",
+            ]),
+        );
+        found.record(
+            "https://shop.example/map/africa-20/1472/page-2/",
+            b"",
+            &links(&[
+                "/product/new-1/",
+                "/product/stored-1/",
+                "/map/africa-20/1472/page-3/",
+            ]),
+        );
+        found.record(
+            "https://shop.example/product/new-1/",
+            b"",
+            &links(&["/product/new-2/"]),
+        );
+        found.frontier(&FrontierSeeds::default(), &known())
+    }
+
+    #[test]
+    fn should_judge_a_page_productive_only_when_it_links_a_product_page_found_first_and_not_stored()
+    {
+        let discovery = record_listing_then_trap_page(true);
+
+        let mut judged: Vec<_> = discovery.shape_yields.iter().collect();
+        judged.sort_by_key(|(shape, _)| *shape);
+        let yields = |pages, productive_pages| crate::spider::discovery::url_shape::ShapeYield {
+            pages,
+            productive_pages,
+        };
+        assert_eq!(
+            judged,
+            [
+                ("/map/{x}/{n}/{x}/", yields(1, 0)),
+                ("/map/{x}/{x}/", yields(1, 1))
+            ],
+            "the product page is judged by the pattern, not by what it links"
+        );
+    }
+
+    #[test]
+    fn should_judge_no_page_when_the_crawl_does_not_know_the_stored_products() {
+        assert!(record_listing_then_trap_page(false).shape_yields.is_empty());
+    }
+
+    #[test]
+    fn should_set_aside_the_urls_of_unproductive_shapes_a_complete_crawl_left() {
+        let found = FoundLinks::new(
+            Arc::new(follow_rules(r"/denied")),
+            order_demoting(&["/map/{x}/{n}/{x}/"]),
+            None,
+        );
+        found.record(
+            "https://shop.example/",
+            b"",
+            &[
+                CaseInsensitiveString::from("/map/africa-20/1472/page-2/"),
+                CaseInsensitiveString::from("/map/africa-20/page-2/"),
+            ],
+        );
+        let known = KnownPages::new(&url("/"), &CrawlSeeds::default());
+
+        let carried = FrontierSeeds::split(
+            spellings(&["/map/europe-31/88/page-9/"]),
+            &order_demoting(&["/map/{x}/{n}/{x}/"]),
+            MAX_SEED_URLS,
+        );
+
+        let mut discovery = found.frontier(&carried, &known);
+        assert_eq!(discovery.unproductive, 2, "{discovery:?}");
+        assert!(discovery.has_productive_urls_left());
+        assert!(!discovery.left_only_unproductive_urls());
+
+        discovery
+            .frontier
+            .retain(|url| url.path() != "/map/africa-20/page-2/");
+        assert!(!discovery.has_productive_urls_left());
+        assert!(discovery.left_only_unproductive_urls());
+
+        discovery.set_aside_unproductive();
+        assert!(discovery.frontier.is_empty(), "{discovery:?}");
+        assert_eq!((discovery.unproductive, discovery.set_aside), (0, 2));
     }
 }

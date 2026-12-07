@@ -356,10 +356,16 @@ impl SpiderServiceImpl {
         } else {
             KnownUrls::default()
         };
+        let shape_yields = self
+            .frontier_repository
+            .load_shape_yields(listing_source_id)
+            .await?;
         Ok(CrawlSeeds {
             frontier,
             known: known.products,
             retired: known.retired,
+            knows_stored_products: skips_known_pages,
+            shape_yields,
         })
     }
 
@@ -426,6 +432,29 @@ impl SpiderServiceImpl {
                 "The ListingSource moved to another crawl root during the crawl; its frontier is not kept"
             ),
             Err(error) => warn_in_source!(error = ?error, "Failed to persist the crawl frontier"),
+        }
+        self.record_shape_yields_best_effort(root, discovery).await;
+    }
+
+    /// Adds what the crawl's pages led to, by URL shape, to the ListingSource's yields. A failed
+    /// write loses one crawl's evidence, which later crawls gather again.
+    async fn record_shape_yields_best_effort(
+        &self,
+        root: &CrawledRoot,
+        discovery: &CrawlDiscovery,
+    ) {
+        if discovery.shape_yields.is_empty() {
+            return;
+        }
+        match self
+            .frontier_repository
+            .record_shape_yields(root, &discovery.shape_yields)
+            .await
+        {
+            Ok(CrawlOutcomeWrite::Recorded | CrawlOutcomeWrite::RootMoved) => {}
+            Err(error) => {
+                warn_in_source!(error = ?error, "Failed to persist the crawl's URL shape yields")
+            }
         }
     }
 
@@ -1070,6 +1099,7 @@ impl SpiderServiceImpl {
             .spider
             .crawl(CrawlRequest {
                 crawl_root_url: crawl_root_url.to_string(),
+                kind,
                 pace,
                 budget,
                 seeds,
@@ -1409,6 +1439,10 @@ fn log_crawl_outcome(
         frontier_deferred = frontier.deferred,
         frontier_dropped = frontier.dropped,
         found_links_unrecorded = frontier.unrecorded,
+        frontier_unproductive = frontier.unproductive,
+        frontier_set_aside = frontier.set_aside,
+        unproductive_shapes = diagnostics.unproductive_shapes,
+        url_shapes_judged = discovery.map(|discovery| discovery.shape_yields.len()),
         db_wait_ms = u64::try_from(db_wait.as_millis()).unwrap_or(u64::MAX),
         diagnostic_reason = diagnostics.diagnostic_reason,
         stopped_early = diagnostics.stopped_early.map(CrawlStopReason::as_str),
@@ -1624,6 +1658,7 @@ mod service_tests {
     };
     use crate::spider::crawl_frontier_repository::MockCrawlFrontierRepository;
     use crate::spider::discovery::page_status::StatusCounts;
+    use crate::spider::discovery::url_shape::{ShapeYield, ShapeYields};
     use crate::spider::discovery::website_spider::{
         CrawlCompletion, CrawlDiagnostics, CrawlFailureKind, MockSpider, SpiderCrawl,
     };
@@ -1657,7 +1692,19 @@ mod service_tests {
         repository
             .expect_replace_frontier()
             .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+        expect_no_shape_yields(&mut repository);
         Arc::new(repository)
+    }
+
+    /// A ListingSource whose crawls judged no URL shape yet, and whose crawl's judgement is not
+    /// checked.
+    fn expect_no_shape_yields(repository: &mut MockCrawlFrontierRepository) {
+        repository
+            .expect_load_shape_yields()
+            .returning(|_| Box::pin(async { Ok(ShapeYields::default()) }));
+        repository
+            .expect_record_shape_yields()
+            .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
     }
 
     /// The rows the URL repository answers a batch with when it stores each URL as it was given.
@@ -1859,6 +1906,7 @@ mod service_tests {
                 repository.expect_replace_frontier().times(0);
             }
         }
+        expect_no_shape_yields(&mut repository);
         Arc::new(repository)
     }
 
@@ -1882,10 +1930,13 @@ mod service_tests {
         setup_mock_seeded_crawl(
             &mut mock_spider,
             CrawlRequest {
+                kind: CrawlKind::Incremental,
                 seeds: CrawlSeeds {
                     frontier: vec![example("/deep/1")],
                     known: vec![example("/product/9")],
                     retired: vec![example("/collections/all/products/9")],
+                    knows_stored_products: true,
+                    ..CrawlSeeds::default()
                 },
                 ..CrawlRequest::from_root("https://example.com", CrawlPace::default())
             },
@@ -1981,6 +2032,8 @@ mod service_tests {
                 frontier: vec![example("/deep/1")],
                 known: vec![example("/product/9")],
                 retired: Vec::new(),
+                knows_stored_products: true,
+                ..CrawlSeeds::default()
             },
         )
         .await;
@@ -2190,6 +2243,7 @@ mod service_tests {
             CrawlRequest {
                 seeds: CrawlSeeds {
                     frontier: vec![example("/deep/1")],
+                    knows_stored_products: true,
                     ..CrawlSeeds::default()
                 },
                 ..CrawlRequest::from_root("https://example.com", CrawlPace::default())
@@ -2225,6 +2279,95 @@ mod service_tests {
         assert_eq!(result.frontier.left, Some(0));
     }
 
+    fn trap_yields(pages: u32) -> ShapeYields {
+        [(
+            "/map/{x}/{n}/{x}/".to_owned(),
+            ShapeYield {
+                pages,
+                productive_pages: 0,
+            },
+        )]
+        .into_iter()
+        .collect()
+    }
+
+    /// The crawl ranks its frontier by what the ListingSource's earlier crawls found its URL
+    /// shapes lead to, and what its own pages led to is added to that.
+    #[tokio::test]
+    async fn should_hand_the_spider_the_stored_shape_yields_and_record_what_the_crawl_judged() {
+        let listing_source_id = ListingSourceId::new();
+        let mut mock_spider = MockSpider::new();
+        let mut mock_url_repo = MockUrlMetadataRepository::new();
+        let mut pattern_service = pattern_service_with_stored_pattern();
+        setup_mock_mark_as_crawled(&mut pattern_service, "https://example.com");
+        setup_mock_url_repo(&mut mock_url_repo, 1, listing_source_id);
+        setup_mock_seeded_crawl(
+            &mut mock_spider,
+            CrawlRequest {
+                seeds: CrawlSeeds {
+                    frontier: vec![example("/map/a-1/7/page-2/")],
+                    knows_stored_products: true,
+                    shape_yields: trap_yields(500),
+                    ..CrawlSeeds::default()
+                },
+                ..CrawlRequest::from_root("https://example.com", CrawlPace::default())
+            },
+            one_product_and_listing_pages(),
+            CrawlDiscovery {
+                set_aside: 1,
+                shape_yields: trap_yields(40),
+                ..CrawlDiscovery::default()
+            },
+        );
+        let mut repository = MockCrawlFrontierRepository::new();
+        repository
+            .expect_collapse_unnormalized_product_urls()
+            .returning(|_| Box::pin(async { Ok(()) }));
+        repository
+            .expect_load_frontier()
+            .return_once(|_| Box::pin(async { Ok(vec![example("/map/a-1/7/page-2/")]) }));
+        repository
+            .expect_known_urls()
+            .returning(|_| Box::pin(async { Ok(KnownUrls::default()) }));
+        repository
+            .expect_load_shape_yields()
+            .return_once(|_| Box::pin(async { Ok(trap_yields(500)) }));
+        repository
+            .expect_replace_frontier()
+            .withf(|_, frontier| frontier.is_empty())
+            .times(1)
+            .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+        repository
+            .expect_record_shape_yields()
+            .withf(|root, judged| {
+                root.crawl_root_url == "https://example.com" && *judged == trap_yields(40)
+            })
+            .times(1)
+            .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+        let service = SpiderServiceImpl::new(
+            SpiderServiceConfig::default(),
+            Box::new(mock_spider),
+            Box::new(pattern_service),
+            Arc::new(mock_url_repo),
+            Arc::new(repository),
+        );
+
+        let result = service
+            .run(
+                &listing_source_id,
+                "https://example.com",
+                20,
+                CrawlPace::default(),
+                CrawlBudgetScale::STANDARD,
+                CrawlKind::Full,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result.completion, CrawlCompletion::Completed);
+        assert_eq!(result.frontier.set_aside, 1);
+    }
+
     /// Runs a full crawl that continues a stored frontier with `budget`, its URL storage taking
     /// `store_delay` per batch.
     async fn continue_frontier(budget: CrawlBudgetScale, store_delay: Duration) -> SpiderRunResult {
@@ -2249,6 +2392,7 @@ mod service_tests {
                 budget,
                 seeds: CrawlSeeds {
                     frontier: vec![example("/deep/1")],
+                    knows_stored_products: true,
                     ..CrawlSeeds::default()
                 },
                 ..CrawlRequest::from_root("https://example.com", CrawlPace::default())
@@ -2308,6 +2452,7 @@ mod service_tests {
             CrawlRequest {
                 seeds: CrawlSeeds {
                     frontier: vec![example("/deep/1")],
+                    knows_stored_products: true,
                     ..CrawlSeeds::default()
                 },
                 ..CrawlRequest::from_root("https://example.com", CrawlPace::default())
@@ -2359,6 +2504,7 @@ mod service_tests {
             CrawlRequest {
                 seeds: CrawlSeeds {
                     frontier: vec![example("/deep/1")],
+                    knows_stored_products: true,
                     ..CrawlSeeds::default()
                 },
                 ..CrawlRequest::from_root("https://example.com", CrawlPace::default())
@@ -5243,6 +5389,7 @@ mod service_tests {
         repository
             .expect_load_frontier()
             .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+        expect_no_shape_yields(&mut repository);
         SpiderServiceImpl::new(
             SpiderServiceConfig::default(),
             Box::new(MockSpider::new()),
