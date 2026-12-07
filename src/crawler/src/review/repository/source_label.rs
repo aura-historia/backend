@@ -6,7 +6,9 @@
 //! set or cleared appends one entry to the source's history in the same transaction, so a relabel
 //! never loses the label and note it replaces.
 
-use super::repair_rounds::{human_required, rounds_under_lock};
+use super::repair_rounds::{
+    AgentRequest, human_required, refuse_author_during_arbitration, rounds_under_lock,
+};
 use super::review_log::{ReviewLogEntry, log_committed_source};
 use super::source_qualification::qualify_after_label_clear;
 use super::{CrawlerReviewRepository, ReviewRepositoryError, listing_source_id_from_uuid};
@@ -195,6 +197,7 @@ async fn lock_review_for_label(
         {
             return Err(human_required(review_id, rounds, agent_decisions));
         }
+        refuse_author_during_arbitration(review_id, actor, rounds, AgentRequest::Change)?;
         if label == SourceLabel::AgentsUnresolved && rounds.final_round == FinalRound::NotStarted {
             return Err(ReviewRepositoryError::FinalRoundOnlyLabel(review_id));
         }

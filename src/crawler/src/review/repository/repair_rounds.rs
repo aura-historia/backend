@@ -212,10 +212,20 @@ pub(crate) async fn agent_repair_rounds<'e>(
     .collect()
 }
 
-/// Refuses a review agent's change or verdict on the review `review_id` while it is pending
-/// (`status`) and waits for a human, and the author agent's while an
+/// What an agent asks of a review, which [`refuse_agent_while_human_required`] judges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum AgentRequest {
+    /// A change of the review's candidate or pages, or a live job for one.
+    Change,
+    /// A verdict, the author agent's hand-over included.
+    Verdict,
+}
+
+/// Refuses a review agent's change or verdict (`request`) on the review `review_id` while it is
+/// pending (`status`) and waits for a human, and the author agent's change while an
 /// [arbitration](FinalRound::Arbitration) waits for the arbiter's verdict on the candidate as the
-/// tie left it; any other actor, and any agent on a review that does not wait, passes. The caller holds the review's row lock, which every mutation of the review holds while it
+/// tie left it; the author's hand-over, which ends the arbitration, passes. Any other actor, and
+/// any agent on a review that does not wait, passes. The caller holds the review's row lock, which every mutation of the review holds while it
 /// appends its event, so the rounds counted are those the change would follow and no agent request
 /// racing the verdict that reached the cap gets past it.
 pub(super) async fn refuse_agent_while_human_required(
@@ -224,6 +234,7 @@ pub(super) async fn refuse_agent_while_human_required(
     actor: ReviewActor,
     status: &str,
     agent_decisions: &AgentDecisionPolicy,
+    request: AgentRequest,
 ) -> Result<(), ReviewRepositoryError> {
     if !actor.is_agent() || status != STATUS_PENDING_REVIEW {
         return Ok(());
@@ -232,7 +243,23 @@ pub(super) async fn refuse_agent_while_human_required(
     if agent_decisions.waits_for_human(status, rounds) {
         return Err(human_required(review_id, rounds, agent_decisions));
     }
-    if rounds.final_round == FinalRound::Arbitration && actor == ReviewActor::AgentAuthor {
+    refuse_author_during_arbitration(review_id, actor, rounds, request)
+}
+
+/// Refuses the author agent's `request` on the review `review_id`, whose agents worked it as
+/// `rounds` say, while its [arbitration](FinalRound::Arbitration) waits for the arbiter's verdict,
+/// unless it is a verdict: the arbiter judges the candidate the tie left, and the author's
+/// hand-over ends the arbitration.
+pub(super) fn refuse_author_during_arbitration(
+    review_id: CrawlerReviewId,
+    actor: ReviewActor,
+    rounds: AgentRounds,
+    request: AgentRequest,
+) -> Result<(), ReviewRepositoryError> {
+    if rounds.final_round == FinalRound::Arbitration
+        && actor == ReviewActor::AgentAuthor
+        && request == AgentRequest::Change
+    {
         return Err(ReviewRepositoryError::ArbitrationOpen(review_id));
     }
     Ok(())

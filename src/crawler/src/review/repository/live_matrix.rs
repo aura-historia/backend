@@ -4,7 +4,7 @@
 //! review is evaluated the same way, on the review's pages and on further URLs of its
 //! ListingSource, without being stored.
 
-use super::repair_rounds::refuse_agent_while_human_required;
+use super::repair_rounds::{AgentRequest, refuse_agent_while_human_required};
 use super::review_source::{MAX_EVALUATED_URLS, listing_source_crawl_host, review_source_url};
 use super::reviewer_page_url::ReviewPageIdentity;
 use super::schema_payload::{ProductSchemaCandidateEdit, ProductSchemaReviewCandidate};
@@ -428,6 +428,7 @@ impl CrawlerReviewRepository {
             actor,
             &status,
             &self.agent_decisions,
+            AgentRequest::Change,
         )
         .await?;
         transaction.rollback().await?;
@@ -465,6 +466,7 @@ impl CrawlerReviewRepository {
             actor,
             &status,
             &self.agent_decisions,
+            AgentRequest::Change,
         )
         .await?;
         let pages = fetch_review_pages(&mut *transaction, review_id).await?;

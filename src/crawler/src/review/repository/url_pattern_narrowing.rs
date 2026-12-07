@@ -8,7 +8,9 @@
 
 use super::human_edit::stored_url_sample;
 use super::non_product_loop::is_held_for_non_product_loop;
-use super::repair_rounds::{human_required, rounds_under_lock};
+use super::repair_rounds::{
+    AgentRequest, human_required, refuse_author_during_arbitration, rounds_under_lock,
+};
 use super::review_events::{ReviewMutation, commit_with_event};
 use super::review_log::{ReviewLogEntry, log_committed_review};
 use super::url_pattern_sample::{MAX_SAMPLE_URLS, candidate_product_count, insert_sample_urls};
@@ -243,6 +245,7 @@ impl CrawlerReviewRepository {
             {
                 return Err(human_required(review_id, rounds, &self.agent_decisions));
             }
+            refuse_author_during_arbitration(review_id, actor, rounds, AgentRequest::Change)?;
         }
         Ok(listing_source_id_from_uuid(
             row.try_get::<uuid::Uuid, _>("listing_source_id")?,

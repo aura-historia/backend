@@ -916,6 +916,16 @@ mod tests {
     /// `arbitration_refused/<review id>`.
     fn start_arbitration(review_id: &str, claude_dir: &Path) -> (u16, String) {
         if claude_dir
+            .join("arbitration_capped")
+            .join(review_id)
+            .exists()
+        {
+            return (
+                429,
+                json!({ "error": "cap", "code": "AGENT_DECISION_LIMIT" }).to_string(),
+            );
+        }
+        if claude_dir
             .join("arbitration_refused")
             .join(review_id)
             .exists()
@@ -1012,7 +1022,7 @@ mod tests {
             review.human_required = true;
         }
         let judged = claude_dir.join("judged").join(&id).exists();
-        let in_final_round = ["final_open", "final_ended"]
+        let in_final_round = ["final_open", "final_ended", "arbitration_open"]
             .iter()
             .any(|kind| claude_dir.join(kind).join(&id).exists());
         let event = |actor: &str, action: &str| {
@@ -1077,7 +1087,12 @@ mod tests {
             .join("guard_refused")
             .join(review.review_id.to_string())
             .exists();
+        let rule_change = claude_dir
+            .join("guard_rule_change")
+            .join(review.review_id.to_string())
+            .exists();
         let failed = match (refused, review.artifact_type.as_str()) {
+            _ if rule_change => json!([{ "check": "LISTING_ROWS_NEED_HUMAN" }]),
             (false, _) => json!([]),
             (true, "URL_PATTERN") => {
                 json!([{ "check": "PATTERN_MATCHES_NO_SAMPLE_URL", "sample_total": 3 }])
@@ -1202,6 +1217,8 @@ echo "end $role $review" >> "$dir/order.log"
                 "final_open",
                 "final_ended",
                 "arbitration_refused",
+                "arbitration_capped",
+                "guard_rule_change",
                 "arbitration_open",
                 "park_refused",
                 "unreachable",
@@ -2396,6 +2413,62 @@ echo "end $role $review" >> "$dir/order.log"
         }
     }
 
+    /// An arbiter that ends without a verdict leaves the arbitration open, which no agent would
+    /// finish: the runner ends it with the author's hand-over, so the review waits for a human in
+    /// the console's queue, and leaves it to a human.
+    #[tokio::test]
+    async fn should_hand_over_an_arbitration_the_arbiter_gave_no_verdict_in() {
+        let stuck = review("PENDING_REVIEW", true);
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("arbitration_open", stuck.review_id);
+        fixture.claude.decide(&format!("{}.1", stuck.review_id), "");
+
+        let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
+
+        let handovers =
+            std::fs::read_to_string(fixture.claude.directory.path().join("handovers.log"))
+                .unwrap_or_default();
+        assert!(
+            handovers.contains(&format!("{} NEEDS_HUMAN", stuck.review_id)),
+            "{handovers}"
+        );
+        assert_eq!(
+            (run.arbitrations, run.decided, run.left_for_human),
+            (1, 0, 1)
+        );
+    }
+
+    /// The agents' hourly decision cap refuses the start of an arbitration only for now: the
+    /// review cools down and is arbitrated on a later run instead of being left to a human.
+    #[tokio::test]
+    async fn should_arbitrate_a_tie_later_when_the_decision_cap_refuses_its_start() {
+        let stuck = review("PENDING_REVIEW", true);
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_ended", stuck.review_id);
+        fixture.claude.mark("judged", stuck.review_id);
+        fixture.claude.mark("arbitration_capped", stuck.review_id);
+
+        let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
+
+        let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            (
+                run.parked,
+                run.left_for_human,
+                run.arbitrations,
+                run.processes
+            ),
+            (0, 0, 0, 0)
+        );
+        assert!(
+            !state.left_for_human.contains_key(&stuck.review_id),
+            "{state:?}"
+        );
+        assert!(state.cooldowns.contains_key(&stuck.review_id), "{state:?}");
+    }
+
     /// An arbitration a usage limit or the runner's stop interrupted is taken up on the next run
     /// by the arbiter alone: no author process changes the candidate the tie left.
     #[tokio::test]
@@ -2416,6 +2489,37 @@ echo "end $role $review" >> "$dir/order.log"
         assert_eq!(
             (run.arbitrations, run.arbitrations_approved, run.decided),
             (1, 1, 1)
+        );
+    }
+
+    /// A final round that ends undecided on a candidate changing the live listing-row rule,
+    /// which only a human changes, leaves the review to a human: parking the source would switch
+    /// off the crawl that keeps capturing the items under the live rule.
+    #[tokio::test]
+    async fn should_leave_a_final_round_on_a_listing_row_rule_change_to_a_human() {
+        let stuck = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.mark("guard_rule_change", stuck.review_id);
+        fixture.claude.answer(
+            "reviewer",
+            reviewer_envelope("NEEDS_REPAIR", "ACCEPTED", 0.25),
+        );
+        fixture.claude.decide("reviewer", "REPAIR_REQUESTED");
+
+        let run = summary(&run_with(&fixture.settings(&[], &[])).await);
+
+        assert_eq!(
+            (run.parked, run.left_for_human, run.arbitrations),
+            (0, 1, 0)
+        );
+        assert!(
+            !fixture.claude.directory.path().join("parked.log").exists(),
+            "nothing is parked"
         );
     }
 

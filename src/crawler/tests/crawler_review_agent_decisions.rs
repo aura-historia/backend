@@ -16,7 +16,7 @@ use crawler::review::model::{
     FinalRoundStatus, HandoverCategory, HandoverCause, HandoverReason, PAGE_ROLE_PRIMARY, PageSize,
     PendingReviewSummary, PendingReviewTotals, ReviewActor, ReviewEventAction, ReviewWaiting,
     STATUS_APPROVED, STATUS_PENDING_REVIEW, SampleLabelInput, SampleUrlLabel,
-    SchemaReviewPageInput, SourceLabel, SourceLabelRequest, UrlPatternDecision,
+    SchemaReviewPageInput, SourceLabel, SourceLabelNote, SourceLabelRequest, UrlPatternDecision,
 };
 use crawler::review::page_coverage::IncompleteCoverage;
 use crawler::review::readers::{
@@ -2818,11 +2818,12 @@ async fn should_refuse_every_agent_change_and_verdict_once_the_agents_reached_th
     );
 }
 
-/// The review's final round, started at the cap of one round and ended by the reviewer agent's
-/// needs-repair verdict after the round's repair pass: the review then waits for a human.
-async fn final_round_ended_on_repair(
+/// The review's final round, started at the cap of one round and ended by the needs-repair
+/// verdict of `last`, an agent, after the round's repair pass: the review then waits for a human.
+async fn final_round_ended_on_repair_of(
     repository: &CrawlerReviewRepository,
     listing_source_id: &ListingSourceId,
+    last: ReviewActor,
 ) -> CrawlerReviewId {
     let review_id = pending_review(
         repository,
@@ -2855,7 +2856,12 @@ async fn final_round_ended_on_repair(
         )
         .await
         .unwrap();
-    request_repair("h2 is the shop's tagline, not the title")
+    repository
+        .request_repair(
+            review_id,
+            last,
+            Some("h2 is the shop's tagline, not the title"),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -2865,6 +2871,33 @@ async fn final_round_ended_on_repair(
         Some((true, FinalRoundStatus::Ended))
     );
     review_id
+}
+
+/// [`final_round_ended_on_repair_of`] the reviewer agent.
+async fn final_round_ended_on_repair(
+    repository: &CrawlerReviewRepository,
+    listing_source_id: &ListingSourceId,
+) -> CrawlerReviewId {
+    final_round_ended_on_repair_of(repository, listing_source_id, ReviewActor::AgentReviewer).await
+}
+
+/// An arbitration settles the reviewer's needs-repair verdict against a candidate the guard
+/// passes; a final round the author's own needs-repair verdict ended takes none.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_arbitrate_no_final_round_the_authors_repair_request_ended() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 1);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id =
+        final_round_ended_on_repair_of(&repository, &listing_source_id, ReviewActor::AgentAuthor)
+            .await;
+
+    assert!(matches!(
+        repository
+            .start_arbitration(review_id, ReviewActor::AgentAuthor)
+            .await,
+        Err(ReviewRepositoryError::ArbitrationNotDue(id)) if id == review_id
+    ));
 }
 
 /// A final round that ended on the reviewer agent's needs-repair verdict is arbitrated once: the
@@ -2937,6 +2970,56 @@ async fn should_arbitrate_a_final_round_that_ended_on_repair_once_and_leave_an_u
             .await,
         Err(ReviewRepositoryError::ArbitrationNotDue(_))
     ));
+}
+
+/// While an arbitration is open the author agent labels no source, so it parks none, and the
+/// arbiter alone judges the candidate; the author's hand-over, which the runner sends when the
+/// arbiter gave no verdict, ends the arbitration and leaves the review to a human.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_end_an_arbitration_only_with_a_verdict_or_the_authors_hand_over() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 1);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id = final_round_ended_on_repair(&repository, &listing_source_id).await;
+    repository
+        .start_arbitration(review_id, ReviewActor::AgentAuthor)
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        repository
+            .label_review_source(
+                review_id,
+                ReviewActor::AgentAuthor,
+                &SourceLabelRequest::new(
+                    SourceLabel::AgentsUnresolved,
+                    Some(SourceLabelNote::try_from("the agents disagree".to_owned()).unwrap()),
+                )
+                .unwrap(),
+            )
+            .await,
+        Err(ReviewRepositoryError::ArbitrationOpen(id)) if id == review_id
+    ));
+
+    repository
+        .hand_to_human(
+            review_id,
+            ReviewActor::AgentAuthor,
+            HandoverCause {
+                reason: HandoverReason::NeedsHuman,
+                category: HandoverCategory::Other,
+            },
+            Some("the arbiter gave no verdict"),
+        )
+        .await
+        .expect("the author's hand-over ends the arbitration");
+
+    assert_eq!(
+        queued_review(&repository, review_id)
+            .await
+            .map(|review| (review.human_required, review.final_round)),
+        Some((true, FinalRoundStatus::Arbitrated))
+    );
 }
 
 /// The arbiter's verdict decides the review: its rejection closes it as any reviewer's would.
@@ -4249,7 +4332,7 @@ async fn should_take_an_agent_listing_row_rule_only_on_the_rows_the_console_read
         )
     };
     let staged = stage(version(&repository, review_id).await).await.unwrap();
-    record_surveyed_fetches(&repository, review_id, &["item-1"]).await;
+    record_surveyed_fetches(&repository, review_id, &["item-417"]).await;
 
     let refusal = repository
         .approve_review(review_id, ReviewActor::AgentReviewer, approval(staged))
@@ -4269,7 +4352,7 @@ async fn should_take_an_agent_listing_row_rule_only_on_the_rows_the_console_read
         .execute(&pool)
         .await
         .unwrap();
-    record_surveyed_fetches(&repository, review_id, &["item-1", "item-2", "item-3"]).await;
+    record_surveyed_fetches(&repository, review_id, &["item-417", "item-52", "item-9"]).await;
     repository
         .approve_review(review_id, ReviewActor::AgentReviewer, approval(staged))
         .await
@@ -4283,6 +4366,70 @@ async fn should_take_an_agent_listing_row_rule_only_on_the_rows_the_console_read
     .await
     .unwrap();
     assert_eq!(live, Some(category_rows()));
+}
+
+/// The guard judges an agent's listing-row rule against the live rule the approval replaces: a
+/// rule a human sets while the approval waits for the source's row is a live rule the agent's
+/// approval would change, which the guard refuses.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_judge_an_agent_listing_row_rule_against_the_live_rule_it_replaces() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 3);
+    let (listing_source_id, review_id) = shop_url_pattern_review(&pool, &repository).await;
+    let staged = repository
+        .update_candidate_payload(
+            review_id,
+            ReviewActor::AgentAuthor,
+            version(&repository, review_id).await,
+            json!({
+                "decision": {
+                    "type": "PATTERN",
+                    "value": "/item-category/[^/?#]+",
+                    "listing_rows": category_rows(),
+                },
+                "current_pattern": null,
+            }),
+        )
+        .await
+        .unwrap();
+    record_surveyed_fetches(&repository, review_id, &["item-417", "item-52", "item-9"]).await;
+    let mut human = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM listing_sources WHERE listing_source_id = $1 FOR UPDATE")
+        .bind(listing_source_id.as_uuid())
+        .execute(&mut *human)
+        .await
+        .unwrap();
+
+    let approving = tokio::spawn({
+        let repository = repository.clone();
+        async move {
+            repository
+                .approve_review(review_id, ReviewActor::AgentReviewer, approval(staged))
+                .await
+        }
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    sqlx::query(
+        "UPDATE listing_sources SET url_pattern_state = 'MATCHED', url_pattern = '/shop', \
+         url_pattern_matching = 'PATH_AND_QUERY_FULL_MATCH', url_pattern_listing_rows = $2 \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .bind(json!({"row": "li.lot", "key": {"type": "ATTRIBUTE", "name": "id"}}))
+    .execute(&mut *human)
+    .await
+    .unwrap();
+    human.commit().await.unwrap();
+
+    let refusal = approving.await.unwrap();
+    assert!(
+        matches!(
+            &refusal,
+            Err(ReviewRepositoryError::AgentApprovalRefused { failed_checks, .. })
+                if failed_checks.contains(&FailedApprovalCheck::ListingRowsNeedHuman)
+        ),
+        "{refusal:?}"
+    );
 }
 
 /// Once the source's items were captured under a rule, an agent keeps it: a pattern without it,

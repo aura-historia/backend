@@ -206,6 +206,14 @@ pub enum FailedApprovalCheck {
     ListingRowCoversPage {
         pages: Vec<String>,
     },
+    /// Product URLs of the ListingSource whose listings were captured as products that the
+    /// candidate's new listing-row rule takes as listing pages: a listing page is never captured
+    /// or withdrawn again, so those listings would stay published as they are, and a human adds
+    /// the rule and withdraws them. `urls` names the first of them.
+    CapturedListingPages {
+        captured_total: usize,
+        urls: Vec<String>,
+    },
     /// Product URLs of the ListingSource whose listings were captured that approval would
     /// classify as no product URL: the decision drops listings the live pattern keeps, which
     /// would then no longer be scraped. `urls` names the first of them.
@@ -535,6 +543,14 @@ impl fmt::Display for FailedApprovalCheck {
                 "the decision no longer takes {dropped_total} product URL(s) whose listings were captured ({}): approval would classify them as no product URLs and stop scraping their listings; take them again, for an exclusion one that matches only the non-product URLs",
                 urls.join(", ")
             ),
+            Self::CapturedListingPages {
+                captured_total,
+                urls,
+            } => write!(
+                formatter,
+                "the listing-row rule takes {captured_total} URL(s) as listing pages whose listings were captured as products ({}): their listings would stay published and never be scraped again; leave the rule to a human, who withdraws them",
+                urls.join(", ")
+            ),
             Self::NonProductLoopUnresolved => formatter.write_str(NON_PRODUCT_LOOP_UNRESOLVED),
         }
     }
@@ -860,6 +876,40 @@ pub(crate) fn captured_product_url_check(
     })
 }
 
+/// The refusal of a URL-pattern `candidate` that adds a listing-row rule to a ListingSource whose
+/// live pattern has none (`live_rows`) while it takes some of the source's `captured` product
+/// URLs as listing pages, URLs that name no row. A live rule the candidate keeps was added by a
+/// human, who settled the listings captured before it.
+pub(crate) fn captured_listing_page_check(
+    candidate: &UrlPatternReviewCandidate,
+    live_rows: Option<&ListingRows>,
+    captured: &[String],
+    url_classifier: UrlClassifier,
+) -> Option<FailedApprovalCheck> {
+    let Ok(Some(pattern)) = candidate.decision.candidate_pattern() else {
+        return None;
+    };
+    if live_rows.is_some() || pattern.listing_rows().is_none() {
+        return None;
+    }
+    let listing_pages: Vec<&String> = captured
+        .iter()
+        .filter(|url| {
+            Url::parse(url).is_ok_and(|url| {
+                crate::spider::classification::listing_rows::row_key(&url).is_none()
+            }) && url_classifier.classify(url, Some(&pattern)) == UrlClass::ProductListing
+        })
+        .collect();
+    (!listing_pages.is_empty()).then(|| FailedApprovalCheck::CapturedListingPages {
+        captured_total: listing_pages.len(),
+        urls: listing_pages
+            .into_iter()
+            .take(MAX_DROPPED_URLS_NAMED)
+            .cloned()
+            .collect(),
+    })
+}
+
 /// The most sample URLs the console fetches to see where a URL-pattern candidate's URLs redirect.
 const MAX_REDIRECT_PROBES: usize = 5;
 /// The most sample URLs the console fetches under a pattern that [requires product
@@ -899,13 +949,22 @@ pub(crate) fn redirect_probe_urls(
     probe_urls_taken(&pattern, domain, sample)
 }
 
+/// The sample URLs `pattern` takes on the crawl host `domain`, in sample order; under a
+/// listing-row rule each item URL stands for the listing page it names, taken once, since the
+/// console serves an item URL as its row alone.
 fn probe_urls_taken(pattern: &ProductUrlPattern, domain: &str, sample: &[String]) -> Vec<Url> {
+    let mut listing_pages = std::collections::HashSet::new();
     let taken = sample
         .iter()
         .filter_map(|url| Url::parse(url).ok())
         .filter(|url| {
             url_on_crawl_host(url, domain) && CrawledUrl::new(url.clone()).matches_pattern(pattern)
-        });
+        })
+        .map(|url| match pattern.listing_rows() {
+            Some(_) => crate::spider::classification::listing_rows::listing_page_url(&url),
+            None => url,
+        })
+        .filter(|url| pattern.listing_rows().is_none() || listing_pages.insert(url.clone()));
     if !pattern.requires_product_markup() {
         return taken.take(MAX_REDIRECT_PROBES).collect();
     }
@@ -2594,6 +2653,47 @@ mod tests {
         );
     }
 
+    /// An agent that adds a listing-row rule to a pattern that captured its listing pages as
+    /// products would leave those listings published for good; a rule a human added, which the
+    /// candidate keeps, and a candidate without one pass.
+    #[test]
+    fn should_refuse_an_added_listing_row_rule_over_listing_pages_captured_as_products() {
+        let captured: Vec<String> = [
+            "https://antique-shop.example/product-page/oak-chair",
+            "https://antique-shop.example/product-page/oak-chair?aura-row=cc-m-product-1",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let with_rows = |rows: Option<ListingRows>| {
+            UrlPatternReviewCandidate::new(
+                UrlPatternDecision::Pattern {
+                    value: "/product-page/.+".to_owned(),
+                    exclude: None,
+                    matching: UrlPatternMatching::PathAndQueryFullMatch,
+                    requires_product_markup: false,
+                    listing_rows: rows.map(Box::new),
+                },
+                None,
+            )
+        };
+        let check = |candidate: &UrlPatternReviewCandidate, live: Option<&ListingRows>| {
+            captured_listing_page_check(candidate, live, &captured, UrlClassifier::PatternOnly)
+        };
+
+        assert_eq!(
+            check(&with_rows(Some(jimdo_rows())), None),
+            Some(FailedApprovalCheck::CapturedListingPages {
+                captured_total: 1,
+                urls: vec![captured[0].clone()],
+            })
+        );
+        assert_eq!(
+            check(&with_rows(Some(jimdo_rows())), Some(&jimdo_rows())),
+            None
+        );
+        assert_eq!(check(&with_rows(None), None), None);
+    }
+
     #[test]
     fn should_leave_an_undecided_or_no_pattern_candidate_to_its_own_refusals() {
         assert_eq!(dropped(UrlPatternDecision::Undecided), None);
@@ -3012,6 +3112,41 @@ mod tests {
             redirect_checks(pattern("/produkt/"), &SAMPLE, &[]),
             vec![FailedApprovalCheck::PatternMatchesNoSampleUrl { sample_total: 5 }],
             "a pattern that takes no sample URL has nothing to fetch"
+        );
+    }
+
+    /// Under a listing-row rule the stored sample holds the item URLs the scraper stored beside
+    /// their listing pages; a probe fetches the listing page each names, once, since an item URL
+    /// is served as its row alone and would read as one row covering its page.
+    #[test]
+    fn should_probe_the_listing_pages_of_item_urls_under_a_listing_row_rule() {
+        let sample: Vec<String> = [
+            "https://antique-shop.example/store/?aura-row=cc-m-product-1",
+            "https://antique-shop.example/store/?aura-row=cc-m-product-2",
+            "https://antique-shop.example/store/",
+            "https://antique-shop.example/store2/?aura-row=cc-m-product-3",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let candidate = UrlPatternReviewCandidate::new(
+            UrlPatternDecision::Pattern {
+                value: "/store2?/".to_owned(),
+                exclude: None,
+                matching: UrlPatternMatching::PathAndQueryFullMatch,
+                requires_product_markup: false,
+                listing_rows: Some(Box::new(jimdo_rows())),
+            },
+            None,
+        );
+
+        let probes = redirect_probe_urls(&candidate, "antique-shop.example", &sample);
+
+        assert_eq!(
+            probes.iter().map(Url::as_str).collect::<Vec<_>>(),
+            [
+                "https://antique-shop.example/store/",
+                "https://antique-shop.example/store2/"
+            ]
         );
     }
 

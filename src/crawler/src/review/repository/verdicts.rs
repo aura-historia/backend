@@ -11,7 +11,7 @@ use super::non_product_loop::UnresolvedNonProductLoop;
 use super::not_product_pages::retire_marked_pages;
 use super::rearm::rearm_pages_for_new_configuration;
 use super::rejected_pages::RejectedPages;
-use super::repair_rounds::refuse_agent_while_human_required;
+use super::repair_rounds::{AgentRequest, refuse_agent_while_human_required};
 use super::review_events::{
     LiveUrlPattern, ProductSchemaApprovalRecord, ReviewMutation, UrlPatternApprovalRecord,
     commit_with_event, has_no_sold_page_record,
@@ -28,8 +28,8 @@ use super::{
 use crate::CrawlerReviewId;
 use crate::review::agent_decisions::AgentDecisionPolicy;
 use crate::review::approval_guard::{
-    CurrentReview, FailedApprovalCheck, captured_product_url_check, product_schema_approval_checks,
-    redirect_probe_urls, url_pattern_approval_checks,
+    CurrentReview, FailedApprovalCheck, captured_listing_page_check, captured_product_url_check,
+    product_schema_approval_checks, redirect_probe_urls, url_pattern_approval_checks,
 };
 use crate::review::model::*;
 use crate::review::page_coverage::{IncompleteCoverage, ReviewPageCoverage};
@@ -87,6 +87,12 @@ pub(super) async fn guarded_url_pattern_checks(
     .into_iter()
     .chain(captured_product_url_check(
         candidate,
+        &captured,
+        url_classifier,
+    ))
+    .chain(captured_listing_page_check(
+        candidate,
+        live.url_pattern_listing_rows.as_ref(),
         &captured,
         url_classifier,
     ))
@@ -233,6 +239,9 @@ impl CrawlerReviewRepository {
                 let candidate = UrlPatternReviewCandidate::deserialize(&review.candidate_payload)
                     .map_err(|_| ReviewRepositoryError::InvalidUrlPatternCandidate)?;
                 if guarded {
+                    // The guard judges the candidate against the live rule the approval replaces,
+                    // so a change of the live configuration waits until the approval ends.
+                    lock_live_url_pattern(&mut transaction, &review.listing_source_id).await?;
                     refuse_failed_checks(
                         review_id,
                         guarded_url_pattern_checks(
@@ -1012,8 +1021,15 @@ async fn lock_review_for_verdict(
     if status != STATUS_PENDING_REVIEW {
         return Err(ReviewRepositoryError::NotPending(review_id));
     }
-    refuse_agent_while_human_required(transaction, review_id, actor, &status, agent_decisions)
-        .await?;
+    refuse_agent_while_human_required(
+        transaction,
+        review_id,
+        actor,
+        &status,
+        agent_decisions,
+        AgentRequest::Verdict,
+    )
+    .await?;
     let candidate_version: i64 = review.try_get("candidate_version")?;
     if actor == ReviewActor::AgentReviewer {
         refuse_repeated_reviewer_verdict(transaction, review_id, candidate_version).await?;

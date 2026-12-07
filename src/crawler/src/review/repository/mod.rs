@@ -103,7 +103,7 @@ use review_log::{ReviewLogEntry, log_committed_review, log_committed_source};
 use crate::review::source_url::is_review_source_url;
 use no_sold_page::{MAX_CHECKED_URLS, MAX_NO_SOLD_PAGE_NOTE_CHARS, MIN_CHECKED_URLS};
 use not_product_pages::MAX_NOT_PRODUCT_REASON_CHARS;
-use repair_rounds::refuse_agent_while_human_required;
+use repair_rounds::{AgentRequest, refuse_agent_while_human_required};
 pub(crate) use repair_rounds::{
     after_last_human_event, agent_repair_rounds, agent_round_binds, agent_rounds_of_review,
     final_round_of_review, final_round_started_at, handed_review_to_human, review_waits_for_human,
@@ -1632,7 +1632,15 @@ async fn check_actor_may_change(
             review_id,
         ));
     }
-    refuse_agent_while_human_required(transaction, review_id, actor, status, agent_decisions).await
+    refuse_agent_while_human_required(
+        transaction,
+        review_id,
+        actor,
+        status,
+        agent_decisions,
+        AgentRequest::Change,
+    )
+    .await
 }
 
 /// Stores the edited candidate of a pending review and returns its candidate version.

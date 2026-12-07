@@ -115,7 +115,7 @@ impl CrawlerReviewRepository {
         }
         let rounds = rounds_under_lock(&mut transaction, review_id, &self.agent_decisions).await?;
         if rounds.final_round != FinalRound::Ended
-            || ended_on_hand_over(&mut transaction, review_id).await?
+            || !ended_on_reviewer_repair(&mut transaction, review_id).await?
         {
             return Err(ReviewRepositoryError::ArbitrationNotDue(review_id));
         }
@@ -141,21 +141,25 @@ impl CrawlerReviewRepository {
     }
 }
 
-/// Whether an agent handed the review `review_id` over after its latest `FINAL_ROUND_STARTED`
-/// event, which ended the round on a hand-over rather than a needs-repair verdict.
-async fn ended_on_hand_over(
+/// Whether the final round of the review `review_id` ended on the reviewer agent's needs-repair
+/// verdict: the latest agent event after its latest `FINAL_ROUND_STARTED` event that can end the
+/// round, a hand-over or a needs-repair verdict, is the reviewer agent's needs-repair verdict.
+async fn ended_on_reviewer_repair(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM crawler_review_events e \
-          WHERE e.review_id = $1 AND e.action = 'HANDED_TO_HUMAN' \
-            AND e.actor = ANY($2) \
+        "SELECT COALESCE((SELECT e.actor = $3 AND e.action = 'REPAIR_REQUESTED' \
+          FROM crawler_review_events e \
+          WHERE e.review_id = $1 AND e.actor = ANY($2) \
+            AND e.action IN ('HANDED_TO_HUMAN', 'REPAIR_REQUESTED') \
             AND e.created > (SELECT MAX(s.created) FROM crawler_review_events s \
-                             WHERE s.review_id = $1 AND s.action = 'FINAL_ROUND_STARTED'))",
+                             WHERE s.review_id = $1 AND s.action = 'FINAL_ROUND_STARTED') \
+          ORDER BY e.created DESC, e.event_id DESC LIMIT 1), FALSE)",
     )
     .bind(review_id.as_uuid())
     .bind(ReviewActor::AGENTS.map(ReviewActor::as_str))
+    .bind(ReviewActor::AgentReviewer.as_str())
     .fetch_one(&mut **transaction)
     .await
 }
