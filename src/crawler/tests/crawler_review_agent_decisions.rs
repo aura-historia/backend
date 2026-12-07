@@ -9,6 +9,7 @@
 use crawler::CrawlerReviewId;
 use crawler::authoring::CrawlerAuthoringMode;
 use crawler::review::agent_decisions::{AgentDecisionPolicy, AgentLimits};
+use crawler::review::approval_guard::SurveyedRows;
 use crawler::review::approval_guard::{FailedApprovalCheck, GuardedPage};
 use crawler::review::captured_identity_sample::SampledCapturedPage;
 use crawler::review::model::{
@@ -23,7 +24,7 @@ use crawler::review::readers::{
     ReviewQueueReader,
 };
 use crawler::review::repository::{
-    Approval, CrawlerReviewRepository, PendingReviewQuery, ReviewRepositoryError,
+    Approval, CrawlerReviewRepository, PendingReviewQuery, ReviewRepositoryError, SampleFetch,
 };
 use crawler::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crawler::scraper::css_selector::product_schema_repository::{
@@ -31,6 +32,7 @@ use crawler::scraper::css_selector::product_schema_repository::{
 };
 use crawler::scraper::css_selector::removed_page_schema::RemovedPageSchema;
 use crawler::scraper::css_selector::rule::{ExtractionCardinality, ExtractionKind, ExtractionRule};
+use crawler::spider::classification::listing_rows::RowSurvey;
 use crawler::spider::classification::product_url_pattern::ProductUrlPattern;
 use crawler::spider::classification::url_classifier::UrlClassifier;
 use listing_source_core::ListingSourceId;
@@ -1994,6 +1996,7 @@ async fn should_fetch_a_probe_again_whose_recorded_fetch_predates_the_markup_rea
             .redirect_probes_due(review_id)
             .await
             .unwrap()
+            .urls
             .is_empty()
     );
 
@@ -2011,6 +2014,7 @@ async fn should_fetch_a_probe_again_whose_recorded_fetch_predates_the_markup_rea
             .redirect_probes_due(review_id)
             .await
             .unwrap()
+            .urls
             .is_empty()
     );
 }
@@ -2025,9 +2029,17 @@ async fn record_fetches_without_redirect(
         .redirect_probes_due(review_id)
         .await
         .unwrap_or_else(|error| panic!("read the redirect probe URLs: {error}"));
-    for url in due {
+    for url in due.urls {
         repository
-            .record_sample_redirect(review_id, &url, &url, false)
+            .record_sample_redirect(
+                review_id,
+                &SampleFetch {
+                    url: &url,
+                    final_url: &url,
+                    describes_one_product: false,
+                    rows: None,
+                },
+            )
             .await
             .unwrap_or_else(|error| panic!("record a sample URL's fetch: {error}"));
     }
@@ -3964,15 +3976,135 @@ async fn should_count_the_review_cap_from_a_human_clear_and_keep_a_human_label()
     );
 }
 
-/// Adding, changing or dropping a listing-row rule is a human's, and so is any pattern of a source
-/// read by one: once the source's live pattern carries a rule, its URL-pattern review waits for a
-/// human, read from the live row rather than from what an edit says of it, so no agent edits,
-/// approves or works it in a final round that would park the source.
+/// The listing-row rule of the shop's category pages, which show its items as rows.
+fn category_rows() -> serde_json::Value {
+    json!({"row": "div.item", "key": {"type": "ATTRIBUTE", "name": "id"}})
+}
+
+/// Records, as the console's fetch before an agent approval does, that each sample URL whose
+/// redirect the guard reads led to itself, and that the candidate's listing-row rule read the
+/// rows `keys` name on it.
+async fn record_surveyed_fetches(
+    repository: &CrawlerReviewRepository,
+    review_id: CrawlerReviewId,
+    keys: &[&str],
+) {
+    let due = repository.redirect_probes_due(review_id).await.unwrap();
+    let rule = due
+        .listing_rows
+        .expect("the candidate has a listing-row rule");
+    for url in &due.urls {
+        let rows = SurveyedRows {
+            rule: rule.clone(),
+            survey: RowSurvey {
+                rows: keys.len(),
+                keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+                nested: false,
+                largest_row_text_percent: 10,
+            },
+        };
+        repository
+            .record_sample_redirect(
+                review_id,
+                &SampleFetch {
+                    url,
+                    final_url: url,
+                    describes_one_product: false,
+                    rows: Some(&rows),
+                },
+            )
+            .await
+            .unwrap();
+    }
+    assert!(
+        repository
+            .redirect_probes_due(review_id)
+            .await
+            .unwrap()
+            .urls
+            .is_empty(),
+        "a survey under the candidate's rule leaves no probe due"
+    );
+}
+
+/// The author agent writes a listing-row rule for a shop whose items are rows of its category
+/// pages, and the reviewer agent approves it on what the console read on those pages: the rule
+/// goes live with the pattern. A rule that finds no items of their own on the pages is refused.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
-async fn should_hold_the_url_pattern_review_of_a_source_read_by_a_listing_row_rule_for_a_human() {
+async fn should_take_an_agent_listing_row_rule_only_on_the_rows_the_console_read_with_it() {
     let pool = get_postgres_client().await;
-    let repository = capped(&pool, 2);
+    let repository = capped(&pool, 3);
     let (listing_source_id, review_id) = shop_url_pattern_review(&pool, &repository).await;
+    let stage = |version: i64| {
+        repository.update_candidate_payload(
+            review_id,
+            ReviewActor::AgentAuthor,
+            version,
+            json!({
+                "decision": {
+                    "type": "PATTERN",
+                    "value": "/item-category/[^/?#]+",
+                    "listing_rows": category_rows(),
+                },
+                "current_pattern": null,
+            }),
+        )
+    };
+    let staged = stage(version(&repository, review_id).await).await.unwrap();
+    record_surveyed_fetches(&repository, review_id, &["item-1"]).await;
+
+    let refusal = repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(staged))
+        .await;
+    assert!(
+        matches!(
+            &refusal,
+            Err(ReviewRepositoryError::AgentApprovalRefused { failed_checks, .. })
+                if matches!(failed_checks.as_slice(), [FailedApprovalCheck::ListingRowsTooFew { .. }])
+        ),
+        "{refusal:?}"
+    );
+
+    // A page read under another rule than the candidate's is due again: here, as if unread.
+    sqlx::query("UPDATE crawler_review_urls SET listing_row_survey = NULL WHERE review_id = $1")
+        .bind(review_id.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    record_surveyed_fetches(&repository, review_id, &["item-1", "item-2", "item-3"]).await;
+    repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(staged))
+        .await
+        .unwrap();
+
+    let live: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT url_pattern_listing_rows FROM listing_sources WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(live, Some(category_rows()));
+}
+
+/// Once the source's items were captured under a rule, an agent keeps it: a pattern without it,
+/// or with another, is refused, while the review stays the agents' to work.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_leave_a_change_of_the_live_listing_row_rule_to_a_human() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 3);
+    let (listing_source_id, review_id) = shop_url_pattern_review(&pool, &repository).await;
+    sqlx::query(
+        "UPDATE listing_sources SET url_pattern_state = 'MATCHED', url_pattern = '/shop', \
+         url_pattern_matching = 'PATH_AND_QUERY_FULL_MATCH', url_pattern_listing_rows = $2 \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .bind(category_rows())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(agent_rounds(&repository, review_id).await, (0, false));
     let staged = decide(
         &repository,
         review_id,
@@ -3981,43 +4113,18 @@ async fn should_hold_the_url_pattern_review_of_a_source_read_by_a_listing_row_ru
         "/item/.+",
     )
     .await;
-    assert_eq!(agent_rounds(&repository, review_id).await, (0, false));
+    record_fetches_without_redirect(&repository, review_id).await;
 
-    sqlx::query(
-        "UPDATE listing_sources SET url_pattern_state = 'MATCHED', url_pattern = '/shop', \
-         url_pattern_matching = 'PATH_AND_QUERY_FULL_MATCH', url_pattern_listing_rows = $2 \
-         WHERE listing_source_id = $1",
-    )
-    .bind(listing_source_id.as_uuid())
-    .bind(json!({"row": "div.item", "key": {"type": "ATTRIBUTE", "name": "id"}}))
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    assert_eq!(agent_rounds(&repository, review_id).await, (0, true));
-    let edit = repository
-        .update_candidate_payload(
-            review_id,
-            ReviewActor::AgentAuthor,
-            staged,
-            json!({"decision": {"type": "PATTERN", "value": "/item/.+"}, "current_pattern": null}),
-        )
-        .await
-        .map(|_| ());
-    let approval = repository
+    let refusal = repository
         .approve_review(review_id, ReviewActor::AgentReviewer, approval(staged))
         .await;
-    for refusal in [edit, approval] {
-        assert!(
-            matches!(
-                refusal,
-                Err(ReviewRepositoryError::HumanRequired {
-                    handed_to_human: true,
-                    ..
-                })
-            ),
-            "{refusal:?}"
-        );
-    }
+    assert!(
+        matches!(
+            &refusal,
+            Err(ReviewRepositoryError::AgentApprovalRefused { failed_checks, .. })
+                if failed_checks == &[FailedApprovalCheck::ListingRowsNeedHuman]
+        ),
+        "{refusal:?}"
+    );
     approve_as_human(&repository, review_id).await;
 }

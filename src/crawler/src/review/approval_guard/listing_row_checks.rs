@@ -1,0 +1,385 @@
+//! The approval guard's checks of a listing-row rule an agent wrote: what the rule reads on the
+//! listing pages the console fetched as redirect probes must look like one item per row, each
+//! named by a key of its own. The contract is in `docs/crawler/extraction-and-review.md`
+//! (listing rows).
+
+use super::{FailedApprovalCheck, RepeatedRowKeys, SampleRedirect};
+use crate::spider::classification::listing_rows::{ListingRows, RowSurvey, listing_page_url};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use url::Url;
+
+/// What a listing-row rule read on a probe page the console fetched, recorded with the rule, so
+/// a survey of another rule is no evidence for this one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SurveyedRows {
+    pub rule: ListingRows,
+    pub survey: RowSurvey,
+}
+
+/// The fewest items with a key of their own a listing page must show: a rule that finds one row
+/// reads a page's main block, not its items.
+const MIN_KEYED_ROWS: usize = 2;
+/// The largest share of a listing page's text one row may hold, in percent.
+const MAX_ROW_TEXT_PERCENT: u8 = 50;
+/// The fewest keys for which a run 0, 1, 2 … or 1, 2, 3 … reads as positions, not item names.
+const MIN_POSITIONAL_KEYS: usize = 3;
+/// The most repeated or shared keys a refusal names.
+const MAX_KEYS_NAMED: usize = 5;
+
+/// The checks the listing-row `rule` fails on the surveys of the fetched `probe_urls` in
+/// `redirects`, none when every surveyed page shows items as rows: at least one page was surveyed
+/// under this rule; most surveyed pages show [`MIN_KEYED_ROWS`] keyed rows, most rows with a key;
+/// no page shows a key on two rows; no page's keys are their positions; no row holds another row
+/// or most of its page's text; and no page shares most of its keys with another listing page,
+/// where every item would be captured twice.
+pub(super) fn listing_row_checks(
+    rule: &ListingRows,
+    probe_urls: &[Url],
+    redirects: &[SampleRedirect],
+) -> Vec<FailedApprovalCheck> {
+    let surveyed: Vec<(&SampleRedirect, &RowSurvey)> = probe_urls
+        .iter()
+        .filter_map(|url| redirects.iter().find(|redirect| redirect.url == *url))
+        .filter_map(|redirect| {
+            redirect
+                .rows
+                .as_ref()
+                .filter(|rows| rows.rule == *rule)
+                .map(|rows| (redirect, &rows.survey))
+        })
+        .collect();
+    if surveyed.is_empty() {
+        return if probe_urls.is_empty() {
+            Vec::new()
+        } else {
+            vec![FailedApprovalCheck::ListingRowsNotSurveyed {
+                probe_urls: probe_urls.len(),
+            }]
+        };
+    }
+    let pages = |failing: &dyn Fn(&RowSurvey) -> bool| -> Vec<String> {
+        surveyed
+            .iter()
+            .filter(|(_, survey)| failing(survey))
+            .map(|(redirect, _)| redirect.url.to_string())
+            .collect()
+    };
+    let too_few = pages(&|survey| unique_keys(survey) < MIN_KEYED_ROWS);
+    let keys_missing =
+        pages(&|survey| survey.rows >= MIN_KEYED_ROWS && survey.keys.len() * 2 < survey.rows);
+    let positional = pages(&keys_are_positions);
+    let nested = pages(&|survey| survey.nested);
+    let covering = pages(&|survey| survey.largest_row_text_percent > MAX_ROW_TEXT_PERCENT);
+    let repeated: Vec<RepeatedRowKeys> = surveyed
+        .iter()
+        .filter_map(|(redirect, survey)| {
+            let keys = repeated_keys(survey);
+            (!keys.is_empty()).then(|| RepeatedRowKeys {
+                url: redirect.url.to_string(),
+                keys,
+            })
+        })
+        .collect();
+    let shared = shared_keys(&surveyed);
+    let mut checks = Vec::new();
+    if too_few.len() * 2 > surveyed.len() {
+        checks.push(FailedApprovalCheck::ListingRowsTooFew {
+            surveyed: surveyed.len(),
+            pages: too_few,
+        });
+    }
+    if !keys_missing.is_empty() {
+        checks.push(FailedApprovalCheck::ListingRowKeysMissing {
+            pages: keys_missing,
+        });
+    }
+    if !repeated.is_empty() {
+        checks.push(FailedApprovalCheck::ListingRowKeysRepeated { pages: repeated });
+    }
+    if !positional.is_empty() {
+        checks.push(FailedApprovalCheck::ListingRowKeysPositional { pages: positional });
+    }
+    if !shared.is_empty() {
+        checks.push(FailedApprovalCheck::ListingRowKeysShared { keys: shared });
+    }
+    if !nested.is_empty() {
+        checks.push(FailedApprovalCheck::ListingRowsNested { pages: nested });
+    }
+    if !covering.is_empty() {
+        checks.push(FailedApprovalCheck::ListingRowCoversPage { pages: covering });
+    }
+    checks
+}
+
+fn key_counts(survey: &RowSurvey) -> HashMap<&str, usize> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for key in &survey.keys {
+        *counts.entry(key.as_str()).or_default() += 1;
+    }
+    counts
+}
+
+/// The rows of the survey whose key no other row carries: the items the rule captures.
+fn unique_keys(survey: &RowSurvey) -> usize {
+    key_counts(survey)
+        .values()
+        .filter(|count| **count == 1)
+        .count()
+}
+
+/// The first [`MAX_KEYS_NAMED`] keys more than one row of the survey carries, in page order.
+fn repeated_keys(survey: &RowSurvey) -> Vec<String> {
+    let counts = key_counts(survey);
+    let mut named = HashSet::new();
+    survey
+        .keys
+        .iter()
+        .filter(|key| counts.get(key.as_str()).is_some_and(|count| *count > 1))
+        .filter(|key| named.insert(key.as_str()))
+        .take(MAX_KEYS_NAMED)
+        .cloned()
+        .collect()
+}
+
+/// Whether the survey's keys are the numbers 0, 1, 2 … or 1, 2, 3 … in page order: a row's
+/// position names another item as soon as the shop adds or sells one.
+fn keys_are_positions(survey: &RowSurvey) -> bool {
+    if survey.keys.len() < MIN_POSITIONAL_KEYS {
+        return false;
+    }
+    let Ok(numbers) = survey
+        .keys
+        .iter()
+        .map(|key| key.parse::<u64>())
+        .collect::<Result<Vec<u64>, _>>()
+    else {
+        return false;
+    };
+    numbers[0] <= 1
+        && numbers
+            .windows(2)
+            .all(|pair| pair[1] == pair[0].saturating_add(1))
+}
+
+/// The first [`MAX_KEYS_NAMED`] keys of the surveyed pages that share most of their keys with
+/// another listing page: a page that shows the items of another, such as an `all items` page
+/// beside its categories, captures each item a second time. A key two different items happen to
+/// share, such as a common title, is no such overlap.
+fn shared_keys(surveyed: &[(&SampleRedirect, &RowSurvey)]) -> Vec<String> {
+    let pages: Vec<(Url, HashSet<&str>)> = surveyed
+        .iter()
+        .map(|(redirect, survey)| {
+            (
+                listing_page_url(&redirect.final_url),
+                survey.keys.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    let mut shared: Vec<String> = Vec::new();
+    for (index, (page, keys)) in pages.iter().enumerate() {
+        for (other_page, other_keys) in &pages[index + 1..] {
+            if page == other_page || keys.is_empty() || other_keys.is_empty() {
+                continue;
+            }
+            let common: Vec<&str> = keys.intersection(other_keys).copied().collect();
+            if common.len() * 2 > keys.len().min(other_keys.len()) {
+                let mut common: Vec<String> = common.into_iter().map(str::to_owned).collect();
+                common.sort();
+                for key in common {
+                    if !shared.contains(&key) {
+                        shared.push(key);
+                    }
+                }
+            }
+        }
+    }
+    shared.truncate(MAX_KEYS_NAMED);
+    shared
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::spider::classification::listing_rows::RowKey;
+
+    fn rule() -> ListingRows {
+        ListingRows {
+            row: "div[id^=cc-m-product-]".to_owned(),
+            key: RowKey::Attribute {
+                name: "id".to_owned(),
+            },
+        }
+    }
+
+    fn survey(keys: &[&str]) -> RowSurvey {
+        RowSurvey {
+            rows: keys.len(),
+            keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+            nested: false,
+            largest_row_text_percent: 10,
+        }
+    }
+
+    fn page(path: &str, survey: RowSurvey) -> SampleRedirect {
+        let url = Url::parse(&format!("https://antique-shop.example{path}"))
+            .unwrap_or_else(|error| panic!("valid URL: {error}"));
+        SampleRedirect {
+            url: url.clone(),
+            final_url: url,
+            final_url_stored_as_non_product: false,
+            describes_one_product: false,
+            rows: Some(SurveyedRows {
+                rule: rule(),
+                survey,
+            }),
+        }
+    }
+
+    fn checks(pages: &[SampleRedirect]) -> Vec<FailedApprovalCheck> {
+        let probe_urls: Vec<Url> = pages.iter().map(|page| page.url.clone()).collect();
+        listing_row_checks(&rule(), &probe_urls, pages)
+    }
+
+    #[test]
+    fn should_pass_listing_pages_that_each_show_items_with_keys_of_their_own() {
+        assert_eq!(
+            checks(&[
+                page(
+                    "/gemaelde/",
+                    survey(&["cc-m-product-11", "cc-m-product-12"])
+                ),
+                page(
+                    "/moebel/",
+                    survey(&["cc-m-product-21", "cc-m-product-22", "cc-m-product-11"])
+                ),
+            ]),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_rule_until_a_page_was_surveyed_under_it() {
+        let other_rule = SampleRedirect {
+            rows: Some(SurveyedRows {
+                rule: ListingRows {
+                    row: "li".to_owned(),
+                    ..rule()
+                },
+                survey: survey(&["a", "b"]),
+            }),
+            ..page("/gemaelde/", survey(&[]))
+        };
+        let unsurveyed = SampleRedirect {
+            rows: None,
+            ..page("/moebel/", survey(&[]))
+        };
+
+        assert_eq!(
+            checks(&[other_rule, unsurveyed]),
+            vec![FailedApprovalCheck::ListingRowsNotSurveyed { probe_urls: 2 }]
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_rule_that_finds_one_row_on_most_pages() {
+        assert_eq!(
+            checks(&[
+                page("/gemaelde/", survey(&["main-gemaelde"])),
+                page("/moebel/", survey(&["main-moebel"])),
+                page("/teppiche/", survey(&["cc-m-product-1", "cc-m-product-2"])),
+            ]),
+            vec![FailedApprovalCheck::ListingRowsTooFew {
+                surveyed: 3,
+                pages: vec![
+                    "https://antique-shop.example/gemaelde/".to_owned(),
+                    "https://antique-shop.example/moebel/".to_owned(),
+                ],
+            }]
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_key_two_rows_of_a_page_carry() {
+        assert_eq!(
+            checks(&[page(
+                "/gemaelde/",
+                survey(&["Stuhl", "Lampe", "Stuhl", "Tisch"])
+            )]),
+            vec![FailedApprovalCheck::ListingRowKeysRepeated {
+                pages: vec![RepeatedRowKeys {
+                    url: "https://antique-shop.example/gemaelde/".to_owned(),
+                    keys: vec!["Stuhl".to_owned()],
+                }],
+            }]
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::from_one(&["1", "2", "3"])]
+    #[case::from_zero(&["0", "1", "2", "3"])]
+    fn should_refuse_keys_that_are_the_rows_positions(#[case] keys: &[&str]) {
+        assert_eq!(
+            checks(&[page("/gemaelde/", survey(keys))]),
+            vec![FailedApprovalCheck::ListingRowKeysPositional {
+                pages: vec!["https://antique-shop.example/gemaelde/".to_owned()],
+            }]
+        );
+    }
+
+    #[test]
+    fn should_pass_item_numbers_that_merely_count_up() {
+        assert_eq!(
+            checks(&[page(
+                "/gemaelde/",
+                survey(&["10073926", "10073927", "10073928"])
+            )]),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn should_refuse_pages_that_show_the_same_items() {
+        let keys = ["cc-m-product-1", "cc-m-product-2", "cc-m-product-3"];
+
+        assert_eq!(
+            checks(&[
+                page("/alle/", survey(&keys)),
+                page("/neu/", survey(&keys[..2]))
+            ]),
+            vec![FailedApprovalCheck::ListingRowKeysShared {
+                keys: vec!["cc-m-product-1".to_owned(), "cc-m-product-2".to_owned()],
+            }]
+        );
+    }
+
+    #[test]
+    fn should_refuse_rows_without_keys_rows_in_rows_and_a_row_that_is_the_page() {
+        let mut keyless = survey(&["a", "b"]);
+        keyless.rows = 5;
+        let mut nested = survey(&["c", "d"]);
+        nested.nested = true;
+        let mut covering = survey(&["e", "f"]);
+        covering.largest_row_text_percent = 80;
+        let url = |path: &str| format!("https://antique-shop.example{path}");
+
+        assert_eq!(
+            checks(&[
+                page("/a/", keyless),
+                page("/b/", nested),
+                page("/c/", covering)
+            ]),
+            vec![
+                FailedApprovalCheck::ListingRowKeysMissing {
+                    pages: vec![url("/a/")]
+                },
+                FailedApprovalCheck::ListingRowsNested {
+                    pages: vec![url("/b/")]
+                },
+                FailedApprovalCheck::ListingRowCoversPage {
+                    pages: vec![url("/c/")]
+                },
+            ]
+        );
+    }
+}

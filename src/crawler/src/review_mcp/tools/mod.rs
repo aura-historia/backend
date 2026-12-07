@@ -407,8 +407,6 @@ pub fn tools_for_artifact(
 ) -> Result<Vec<ToolDefinition>, ToolSchemaError> {
     Ok(tools_for(role)?
         .into_iter()
-        // Neither agent reads a page of a URL-pattern review; the console refuses it as well.
-        .filter(|tool| !(artifact_type == ARTIFACT_URL_PATTERN && tool.name() == "inspect_page"))
         .filter_map(|tool| tool.for_artifact(artifact_type))
         .collect())
 }
@@ -713,6 +711,8 @@ mod tests {
             [
                 "list_pending_reviews",
                 "get_review",
+                "inspect_page",
+                "probe_selectors",
                 "check_approval",
                 "check_url_pattern",
                 "mark_needs_repair",
@@ -751,6 +751,8 @@ mod tests {
             [
                 "list_pending_reviews",
                 "get_review",
+                "inspect_page",
+                "probe_selectors",
                 "check_approval",
                 "check_url_pattern",
                 "mark_needs_repair",
@@ -764,6 +766,7 @@ mod tests {
                 "list_pending_reviews",
                 "get_review",
                 "inspect_page",
+                "probe_selectors",
                 "check_approval",
                 "mark_needs_repair",
                 "update_candidate",

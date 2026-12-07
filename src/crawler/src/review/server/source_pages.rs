@@ -37,10 +37,6 @@ impl ReviewServer {
             .check_live_job(review_id, actor)
             .await
             .map_err(review_error)?;
-        self.repository
-            .check_page_inspection(review_id, actor)
-            .await
-            .map_err(review_error)?;
         let view = named::<PageView>(&request.query, "view")
             .map_err(|error| HttpResponse::json(400, &json!({ "error": error })))?
             .unwrap_or_default();

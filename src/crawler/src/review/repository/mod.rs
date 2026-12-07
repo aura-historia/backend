@@ -55,6 +55,7 @@ mod reviewer_page_url;
 mod revocation;
 mod sample_labels;
 mod sample_redirects;
+pub use sample_redirects::{RedirectProbes, SampleFetch};
 mod schema_audit;
 mod schema_payload;
 mod sitemap_sections;
@@ -105,8 +106,7 @@ use not_product_pages::MAX_NOT_PRODUCT_REASON_CHARS;
 use repair_rounds::refuse_agent_while_human_required;
 pub(crate) use repair_rounds::{
     after_last_human_event, agent_repair_rounds, agent_round_binds, agent_rounds_of_review,
-    final_round_of_review, final_round_started_at, handed_review_to_human, held_for_listing_rows,
-    review_waits_for_human,
+    final_round_of_review, final_round_started_at, handed_review_to_human, review_waits_for_human,
 };
 use reviewer_page_url::{ReviewPageIdentity, reviewer_page_url, without_credentials};
 use schema_payload::{
@@ -158,10 +158,6 @@ pub enum ReviewRepositoryError {
         "the author agent neither approves nor rejects; the reviewer agent or a human decides what it staged"
     )]
     AuthorMayNotDecide,
-    #[error(
-        "the review agents read no page of a URL-pattern review: the author finds the pattern in the URLs of the sample and the reviewer checks it against them"
-    )]
-    AgentsMayNotInspectUrlPatternPages,
     #[error("a needs-repair verdict needs a note saying what to repair")]
     MissingRepairNote,
     #[error(

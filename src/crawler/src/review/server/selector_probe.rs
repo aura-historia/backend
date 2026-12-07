@@ -84,13 +84,6 @@ impl ReviewServer {
         if let Err(error) = self.repository.check_live_job(review_id, actor).await {
             return review_error(error);
         }
-        if let Err(error) = self
-            .repository
-            .check_page_inspection(review_id, actor)
-            .await
-        {
-            return review_error(error);
-        }
         let pages = match self.probed_pages(review_id, payload.pages).await {
             Ok(pages) => pages,
             Err(response) => return response,

@@ -7,7 +7,7 @@
 use schemars::JsonSchema;
 use scraper::{ElementRef, Html, Selector};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 use url::Url;
 
@@ -53,6 +53,25 @@ pub struct ListingRow {
     pub key: String,
     pub document: String,
 }
+
+/// What a rule reads on one listing page, the evidence on which the approval guard judges a rule
+/// an agent wrote (`docs/crawler/extraction-and-review.md#listing-rows`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RowSurvey {
+    /// The elements the row selector selects, those without a key included.
+    pub rows: usize,
+    /// The key of every row that has one, in document order, keys several rows share included;
+    /// the first [`MAX_SURVEYED_KEYS`] of them.
+    pub keys: Vec<String>,
+    /// Whether a selected row holds another selected row, as a selector of any `div` does.
+    pub nested: bool,
+    /// The largest share of the page body's text one row holds, in percent, as a row that is the
+    /// page's main column does.
+    pub largest_row_text_percent: u8,
+}
+
+/// The most row keys a [`RowSurvey`] keeps.
+pub const MAX_SURVEYED_KEYS: usize = 1_000;
 
 /// What a listing page shows of the row an item URL names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,6 +127,44 @@ impl ListingRows {
         })
     }
 
+    /// What the rule reads on the listing page `html`.
+    pub fn survey(&self, html: &str) -> Result<RowSurvey, ListingRowsError> {
+        let (row, key) = self.selectors()?;
+        let document = Html::parse_document(html);
+        let selected: Vec<ElementRef<'_>> = document.select(&row).collect();
+        let ids: HashSet<_> = selected.iter().map(|element| element.id()).collect();
+        let nested = selected.iter().any(|element| {
+            element
+                .ancestors()
+                .any(|ancestor| ids.contains(&ancestor.id()))
+        });
+        let body_chars = Selector::parse("body")
+            .ok()
+            .and_then(|body| document.select(&body).next())
+            .map_or(0, |body| text_chars(body));
+        let largest_row_chars = selected
+            .iter()
+            .map(|element| text_chars(*element))
+            .max()
+            .unwrap_or(0);
+        Ok(RowSurvey {
+            rows: selected.len(),
+            keys: selected
+                .iter()
+                .filter_map(|element| self.key_of(*element, key.as_ref()))
+                .take(MAX_SURVEYED_KEYS)
+                .collect(),
+            nested,
+            largest_row_text_percent: u8::try_from(
+                (largest_row_chars * 100)
+                    .checked_div(body_chars)
+                    .unwrap_or(0)
+                    .min(100),
+            )
+            .unwrap_or(100),
+        })
+    }
+
     /// Every row of `html` with a key, those that share one included.
     fn keyed_rows(&self, html: &str) -> Result<Vec<ListingRow>, ListingRowsError> {
         let (row, key) = self.selectors()?;
@@ -147,6 +204,15 @@ impl ListingRows {
         let key = raw.split_whitespace().collect::<Vec<_>>().join(" ");
         (!key.is_empty() && key.chars().count() <= MAX_ROW_KEY_CHARS).then_some(key)
     }
+}
+
+/// The characters of `element`'s text other than whitespace.
+fn text_chars(element: ElementRef<'_>) -> usize {
+    element
+        .text()
+        .flat_map(str::chars)
+        .filter(|character| !character.is_whitespace())
+        .count()
 }
 
 fn parse(selector: &str) -> Result<Selector, ListingRowsError> {
@@ -285,6 +351,45 @@ mod tests {
             ["Artikel-Nr: 10073926"],
             "a row without a key is no item"
         );
+    }
+
+    #[test]
+    fn should_survey_every_selected_row_and_the_keys_they_carry() {
+        let survey = ListingRows {
+            row: "li".to_owned(),
+            key: RowKey::Text {
+                selector: "b".to_owned(),
+            },
+        }
+        .survey("<body><h1>Stock</h1><ul><li><b>Chair</b> oak</li><li><b>Chair</b></li><li>no key</li></ul></body>")
+        .unwrap_or_else(|error| panic!("the rule is valid: {error}"));
+
+        assert_eq!(
+            survey,
+            RowSurvey {
+                rows: 3,
+                keys: vec!["Chair".to_owned(), "Chair".to_owned()],
+                nested: false,
+                largest_row_text_percent: 34,
+            }
+        );
+    }
+
+    #[test]
+    fn should_survey_rows_that_hold_rows_as_nested() {
+        let survey = ListingRows {
+            row: "div".to_owned(),
+            key: RowKey::Attribute {
+                name: "id".to_owned(),
+            },
+        }
+        .survey(
+            r#"<body><div id="page"><div id="a">Chair</div><div id="b">Lamp</div></div></body>"#,
+        )
+        .unwrap_or_else(|error| panic!("the rule is valid: {error}"));
+
+        assert!(survey.nested);
+        assert_eq!(survey.largest_row_text_percent, 100);
     }
 
     #[test]
