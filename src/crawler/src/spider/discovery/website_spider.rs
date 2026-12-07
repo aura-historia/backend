@@ -2309,7 +2309,8 @@ impl SpiderImpl {
             seeds
                 .knows_stored_products
                 .then(|| Arc::clone(&known_pages)),
-        );
+        )
+        .found_before(&frontier_seeds);
         let link_decoder = FoundLinkDecoder {
             host_whitelist: host_whitelist_regex,
             deny_list: Arc::clone(&deny_list),

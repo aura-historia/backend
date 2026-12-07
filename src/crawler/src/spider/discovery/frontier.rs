@@ -474,6 +474,9 @@ pub(super) struct FoundLinks {
     /// The product pages the ListingSource stores, when the crawl knows them and so judges what
     /// the pages of each URL shape lead to ([`CrawlSeeds::knows_stored_products`]).
     stored_products: Option<Arc<KnownPageAnswers>>,
+    /// The product pages the crawl carries in its frontier, which an earlier crawl found
+    /// ([`Self::found_before`]).
+    carried_products: Arc<HashSet<String>>,
     /// The judged pages, by the order the crawl judged them in: each one's shape and whether it
     /// led to a new product page, or `None` once it linked more than the crawl could record.
     judged: Arc<Mutex<Vec<Option<JudgedPage>>>>,
@@ -520,8 +523,25 @@ impl FoundLinks {
             delivered: Arc::default(),
             recording_stopped: Arc::default(),
             stored_products,
+            carried_products: Arc::default(),
             judged: Arc::default(),
         }
+    }
+
+    /// Takes the product pages among the `carried` frontier for found before this crawl: an
+    /// earlier crawl found them, so a page that links one leads to no new product page.
+    pub(super) fn found_before(mut self, carried: &FrontierSeeds) -> Self {
+        if self.stored_products.is_some() {
+            self.carried_products = Arc::new(
+                carried
+                    .carried()
+                    .map(|(_, url)| url)
+                    .filter(|url| self.order.judge(url).product)
+                    .cloned()
+                    .collect(),
+            );
+        }
+        self
     }
 
     pub(super) fn record_delivered(&self, page_url: &str) {
@@ -757,12 +777,13 @@ impl FoundLinks {
         }
     }
 
-    /// Whether `link`, which the product pattern takes, is a product page the ListingSource does
-    /// not store.
+    /// Whether `link`, which the product pattern takes, is a product page that the ListingSource
+    /// does not store and the crawl does not carry over from an earlier one.
     fn is_new_product(&self, link: &str) -> bool {
-        self.stored_products.as_ref().is_some_and(|stored| {
-            Url::parse(link).is_ok_and(|link| stored.known().page_of(&link).is_none())
-        })
+        !self.carried_products.contains(link)
+            && self.stored_products.as_ref().is_some_and(|stored| {
+                Url::parse(link).is_ok_and(|link| stored.known().page_of(&link).is_none())
+            })
     }
 
     /// The redirect target `resolved` as Spider requests it, when Spider follows it.
@@ -1687,6 +1708,29 @@ mod tests {
         assert!(
             judged.contains(&("/map/{x}/{n}/{x}/".to_owned(), 60, 0)),
             "the trap judged last is kept"
+        );
+    }
+
+    /// gillmark.com: products found late wait in the frontier behind older trap URLs; a trap page
+    /// linking one leads to no new product page, an earlier crawl found it.
+    #[test]
+    fn should_judge_a_page_linking_only_carried_product_pages_unproductive() {
+        let carried = FrontierSeeds::split(
+            spellings(&["/product/carried-1/", "/map/africa-20/1472/page-2/"]),
+            &order_demoting(&[]),
+            MAX_SEED_URLS,
+        );
+        let found = judging_found_links(MAX_FOUND_LINKS).found_before(&carried);
+        found.record(
+            "https://shop.example/map/africa-20/1472/page-2/",
+            200,
+            b"",
+            &page_links(&["/product/carried-1/"]),
+        );
+
+        assert_eq!(
+            judged_shapes(&found),
+            [("/map/{x}/{n}/{x}/".to_owned(), 1, 0)]
         );
     }
 
