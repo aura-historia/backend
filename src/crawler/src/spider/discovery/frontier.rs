@@ -34,11 +34,6 @@ pub const MAX_SEED_URLS: usize = 20_000;
 /// crawl seeds them in batches of at most [`MAX_SEED_URLS`] by [priority](FrontierPriority).
 pub const MAX_FRONTIER_URLS: usize = 100_000;
 
-/// The fewest pages a crawl visits from the URLs of [unproductive](FrontierPriority::Unproductive)
-/// shapes and judges itself before it may leave only such URLs: earlier crawls may have judged a
-/// shape by the pages its root walks reach, which need not be the ones it carries over.
-pub const MIN_DEMOTED_PAGES_JUDGED: usize = 10;
-
 /// Most distinct links one crawl remembers having found, which bounds the frontier it can
 /// compute, and most distinct links beyond them it counts as unrecorded.
 const MAX_FOUND_LINKS: usize = 200_000;
@@ -148,6 +143,10 @@ pub struct CrawlDiscovery {
     /// every other URL: none of them led to a new product page often enough to keep its shape's
     /// URLs ahead.
     pub demoted_pages_judged: usize,
+    /// Of `unproductive`, the URLs of shapes the crawl found [unproductive](ShapeYields::is_unproductive)
+    /// itself, by the pages it visited from such URLs: earlier crawls may have judged a shape by
+    /// the pages their walks from the root reach, which need not be the ones the crawl carries.
+    pub confirmed_unproductive: usize,
     /// What the pages this crawl delivered led to, by URL shape, when it could tell a new product
     /// page ([`CrawlSeeds::knows_stored_products`]); added to the ListingSource's yields.
     pub shape_yields: ShapeYields,
@@ -160,13 +159,13 @@ impl CrawlDiscovery {
     }
 
     /// Whether everything the crawl left unvisited is of unproductive shapes, and it knows so:
-    /// it remembered every link it found of another shape, and judged at least
-    /// [`MIN_DEMOTED_PAGES_JUDGED`] of the pages it visited from those URLs itself.
+    /// it remembered every link it found of another shape, and found each of those shapes
+    /// unproductive itself ([`Self::confirmed_unproductive`]).
     pub fn left_only_unproductive_urls(&self) -> bool {
         self.unproductive > 0
             && !self.has_productive_urls_left()
             && self.unrecorded_productive == 0
-            && self.demoted_pages_judged >= MIN_DEMOTED_PAGES_JUDGED
+            && self.confirmed_unproductive == self.unproductive
     }
 
     /// Drops the URLs of unproductive shapes from the frontier of a crawl that completed: like the
@@ -178,6 +177,7 @@ impl CrawlDiscovery {
         self.frontier.truncate(kept);
         self.set_aside += self.unproductive;
         self.unproductive = 0;
+        self.confirmed_unproductive = 0;
     }
 }
 
@@ -745,10 +745,16 @@ impl FoundLinks {
             .iter()
             .filter_map(|(priority, url)| Some((*priority, Url::parse(url).ok()?)))
             .collect();
+        let unproductive: Vec<&Url> = frontier
+            .iter()
+            .filter(|(priority, _)| *priority == FrontierPriority::Unproductive)
+            .map(|(_, url)| url)
+            .collect();
         CrawlDiscovery {
-            unproductive: frontier
+            unproductive: unproductive.len(),
+            confirmed_unproductive: unproductive
                 .iter()
-                .filter(|(priority, _)| *priority == FrontierPriority::Unproductive)
+                .filter(|url| judged.demoted.is_unproductive(&url_shape(url)))
                 .count(),
             frontier: frontier.into_iter().map(|(_, url)| url).collect(),
             dropped,
@@ -1947,15 +1953,18 @@ mod tests {
     }
 
     /// A continuation that ran out of time before it reached its unproductive tier knows of the
-    /// tier only the pages earlier crawls sampled: it leaves only unproductive URLs once it judged
-    /// enough pages of the tier itself.
+    /// tier only the pages earlier crawls sampled, maybe a trap's and not a deep pagination's: it
+    /// leaves only unproductive URLs once it found each shape among them unproductive itself, from
+    /// enough pages it visited from those URLs.
     #[test]
-    fn should_leave_only_unproductive_urls_once_the_crawl_judged_enough_pages_of_their_tier() {
-        let order = || order_demoting(&["/map/{x}/{n}/{x}/"]);
-        let trap: Vec<String> = (1..=20)
+    fn should_leave_only_unproductive_urls_once_the_crawl_found_each_of_their_shapes_unproductive()
+    {
+        let order = || order_demoting(&["/map/{x}/{n}/{x}/", "/shop/page/{n}/"]);
+        let mut tier: Vec<String> = (1..=60)
             .map(|item| url(&format!("/map/a-1/{item}/page-2/")).to_string())
             .collect();
-        let carried = FrontierSeeds::split(trap, &order(), MAX_SEED_URLS);
+        tier.extend(spellings(&["/shop/page/501/"]));
+        let carried = FrontierSeeds::split(tier, &order(), MAX_SEED_URLS);
         let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
         found.record(
             "https://shop.example/",
@@ -1963,22 +1972,41 @@ mod tests {
             b"",
             &page_links(&["/product/stored-1/"]),
         );
+        let visit = |skipped: &str, limit: usize| {
+            let skip = |link: &CaseInsensitiveString| {
+                link.inner().contains("/product/") || link.inner().contains(skipped)
+            };
+            for page in found.next_batch(&carried, skip, limit) {
+                found.record_delivered(&page);
+                found.record(&page, 200, b"", &page_links(&["/product/stored-1/"]));
+            }
+            found.frontier(&carried, &stored_product_pages())
+        };
 
         let not_reached = found.frontier(&carried, &stored_product_pages());
-        assert_eq!(not_reached.unproductive, 20, "{not_reached:?}");
+        assert_eq!(not_reached.unproductive, 61, "{not_reached:?}");
+        assert!(!not_reached.left_only_unproductive_urls());
+
+        let too_few = visit("/shop/", 49);
+        assert_eq!(too_few.unproductive, 12, "{too_few:?}");
+        assert!(!too_few.left_only_unproductive_urls(), "{too_few:?}");
+
+        let trap_found = visit("/shop/", 1);
+        assert_eq!(trap_found.unproductive, 11, "{trap_found:?}");
         assert!(
-            !not_reached.left_only_unproductive_urls(),
-            "{not_reached:?}"
+            !trap_found.left_only_unproductive_urls(),
+            "the pagination's page is of a shape the crawl did not judge"
         );
 
-        let products = |link: &CaseInsensitiveString| link.inner().contains("/product/");
-        for page in found.next_batch(&carried, products, 10) {
-            found.record_delivered(&page);
-            found.record(&page, 200, b"", &page_links(&["/product/stored-1/"]));
-        }
-        let reached = found.frontier(&carried, &stored_product_pages());
-        assert_eq!(reached.unproductive, 10, "{reached:?}");
-        assert!(reached.left_only_unproductive_urls(), "{reached:?}");
+        let pagination_visited = visit("/map/", 1);
+        assert_eq!(
+            pagination_visited.unproductive, 10,
+            "{pagination_visited:?}"
+        );
+        assert!(
+            pagination_visited.left_only_unproductive_urls(),
+            "{pagination_visited:?}"
+        );
     }
 
     /// An art dealer whose artist pages are each a shape of their own: a demoted shape whose page
@@ -2058,10 +2086,8 @@ mod tests {
             &page_links(&["/map/africa-20/1472/page-3/"]),
         );
 
-        let trap_only = CrawlDiscovery {
-            demoted_pages_judged: MIN_DEMOTED_PAGES_JUDGED,
-            ..found.frontier(&FrontierSeeds::default(), &stored_product_pages())
-        };
+        let mut trap_only = found.frontier(&FrontierSeeds::default(), &stored_product_pages());
+        trap_only.confirmed_unproductive = trap_only.unproductive;
         assert_eq!(
             (trap_only.unrecorded, trap_only.unrecorded_productive),
             (1, 0)
@@ -2243,7 +2269,7 @@ mod tests {
         discovery
             .frontier
             .retain(|url| url.path() != "/map/africa-20/page-2/");
-        discovery.demoted_pages_judged = MIN_DEMOTED_PAGES_JUDGED;
+        discovery.confirmed_unproductive = discovery.unproductive;
         assert!(!discovery.has_productive_urls_left());
         assert!(discovery.left_only_unproductive_urls());
 

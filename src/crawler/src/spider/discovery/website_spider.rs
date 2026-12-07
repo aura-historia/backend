@@ -3192,7 +3192,6 @@ mod tests {
     use crate::network::robots::RobotsRules;
     use crate::spider::classification::product_url_pattern::ProductUrlPattern;
     use crate::spider::discovery::frontier::CrawlSeeds;
-    use crate::spider::discovery::frontier::MIN_DEMOTED_PAGES_JUDGED;
     use crate::spider::discovery::redirects::MAX_REDIRECT_HOPS;
     use crate::spider::discovery::root_host;
     use crate::spider::discovery::sitemap::locations::SitemapSource;
@@ -3987,7 +3986,7 @@ mod tests {
             unproductive,
             unrecorded,
             unrecorded_productive: unrecorded,
-            demoted_pages_judged: MIN_DEMOTED_PAGES_JUDGED,
+            confirmed_unproductive: unproductive,
             ..CrawlDiscovery::default()
         };
         let truncated = CrawlCompletion::HardTimeoutTruncated;
@@ -4020,12 +4019,12 @@ mod tests {
                 truncated,
                 true,
                 &CrawlDiscovery {
-                    demoted_pages_judged: MIN_DEMOTED_PAGES_JUDGED - 1,
+                    confirmed_unproductive: 2,
                     ..left(3, 3, 0)
                 }
             ),
             truncated,
-            "the crawl judged too few of the unproductive shapes' pages itself"
+            "the crawl did not find every one of those shapes unproductive itself"
         );
         assert_eq!(
             completion_with_frontier(truncated, true, &left(0, 0, 0)),
@@ -5294,7 +5293,7 @@ mod tests {
             ),
             "/product/p-1/" => SiteResponse::Html("200 OK", "<p>product</p>".to_string()),
             path => match trap_page(path) {
-                Some(body) => SiteResponse::SlowHtml(Duration::from_millis(150), "200 OK", body),
+                Some(body) => SiteResponse::SlowHtml(Duration::from_millis(30), "200 OK", body),
                 None => SiteResponse::Html("404 Not Found", String::new()),
             },
         }
@@ -5370,10 +5369,7 @@ mod tests {
         assert_eq!(diagnostics.unproductive_shapes, 1);
         assert!(discovery.frontier.is_empty(), "{discovery:?}");
         assert!(discovery.set_aside > 0, "{discovery:?}");
-        assert!(
-            discovery.demoted_pages_judged >= MIN_DEMOTED_PAGES_JUDGED,
-            "{discovery:?}"
-        );
+        assert!(discovery.demoted_pages_judged >= 50, "{discovery:?}");
         let trap_yield = discovery
             .shape_yields
             .iter()
