@@ -5808,6 +5808,71 @@ async fn should_confirm_a_mass_removal_and_rearm_its_held_urls() {
     ));
 }
 
+/// The source's episode of held mass removals and whether the scraper's own confirmation is
+/// vetoed.
+async fn mass_removal_episode(
+    pool: &sqlx::PgPool,
+    listing_source_id: ListingSourceId,
+) -> (bool, bool) {
+    sqlx::query_as(
+        "SELECT mass_removal_held_since IS NOT NULL, mass_removal_self_confirmation_vetoed \
+         FROM listing_sources WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// An operator's revocation ends the source's episode of held mass removals and vetoes the
+/// scraper's own confirmation, so revoking a self-confirmation is not undone by the scraper three
+/// days later; an operator's confirmation ends the episode and lifts the veto.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_veto_the_scrapers_own_confirmation_once_an_operator_revokes_one() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id).await;
+    let hold_since_three_days = || async {
+        sqlx::query(
+            "UPDATE listing_sources \
+             SET mass_removal_held_since = NOW() - INTERVAL '3 days', \
+                 mass_removal_last_held = NOW(), mass_removal_live_pages = 40 \
+             WHERE listing_source_id = $1",
+        )
+        .bind(listing_source_id.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    };
+    hold_since_three_days().await;
+
+    repository
+        .revoke_mass_removal_confirmation(&listing_source_id, ReviewActor::Human)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        mass_removal_episode(&pool, listing_source_id).await,
+        (false, true)
+    );
+    hold_since_three_days().await;
+
+    repository
+        .confirm_mass_removal(
+            &listing_source_id,
+            ReviewActor::Human,
+            MassRemovalConfirmationHours::try_from_hours(1).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        mass_removal_episode(&pool, listing_source_id).await,
+        (false, false)
+    );
+}
+
 /// The overview reports what the guard applies: a confirmation that ran out reads as none.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_not_list_an_expired_mass_removal_confirmation() {

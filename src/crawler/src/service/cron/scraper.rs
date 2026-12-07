@@ -22,7 +22,7 @@ use crate::scraper::candidate_service::{
 use crate::scraper::css_selector::product_schema_service::ProductListingSchemaServiceError;
 use crate::scraper::duplicate_retirement::{DuplicateEvidence, DuplicateRetirement};
 use crate::scraper::raw_input::{crawler_provenance, crawler_verified_removal_input};
-use crate::scraper::removal_guard::{MASS_REMOVAL_HELD_ERROR_KIND, MassRemoval};
+use crate::scraper::removal_guard::{HeldBatch, MASS_REMOVAL_HELD_ERROR_KIND, MassRemoval};
 use crate::scraper::same_product::SameProductEvidence;
 use crate::scraper::scrape_circuit::{BatchEvidence, FailedAnswer, ScrapeCircuitDecision};
 use crate::scraper::scraper_service::domain::errors::{ListingRemoval, RemovalEvidenceKind};
@@ -2526,9 +2526,10 @@ async fn clear_undecided_domain_move(ctx: &ScrapeBatchContext) {
 }
 
 /// Captures a scraper batch's new removals, or holds every one back when they are a mass removal
-/// of the URLs the batch scraped and no operator confirmation of the ListingSource's mass removal
-/// is live (`docs/crawler/scheduling-and-retries.md#mass-removal-guard`). The confirmation is read
-/// when the batch's removals are a mass removal; a read that fails holds the batch.
+/// of the URLs the batch scraped and no confirmation of the ListingSource's mass removal is live,
+/// an operator's or the scraper's own once its holds [confirm it](self_confirmed_mass_removal)
+/// (`docs/crawler/scheduling-and-retries.md#mass-removal-guard`). The confirmation is read when the
+/// batch's removals are a mass removal; a read that fails holds the batch.
 async fn settle_new_removals(
     removals: Vec<NewRemoval>,
     scraped_urls: usize,
@@ -2564,7 +2565,7 @@ async fn settle_new_removals(
             .await
         {
             Ok(Some(confirmed_until)) => confirmed_until,
-            Ok(None) => match self_confirmed_mass_removal(mass_removal, ctx).await {
+            Ok(None) => match self_confirmed_mass_removal(mass_removal, &removals, ctx).await {
                 Some(confirmed_until) => confirmed_until,
                 None => {
                     hold_mass_removal(removals, mass_removal, ctx, outcome).await;
@@ -2597,26 +2598,43 @@ async fn settle_new_removals(
     capture_removals(removals, ctx, outcome).await;
 }
 
-/// Records the batch's held mass removal in the ListingSource's episode of holds and answers the
-/// end of the confirmation the scraper gave itself once the episode lasted long enough, or `None`
-/// while the removal stays held. A record that fails holds the batch.
+/// Records the batch's held mass removal, `removals`, in the ListingSource's episode of holds
+/// and answers the end of the confirmation the scraper gave itself once the episode
+/// [confirms it](crate::scraper::removal_guard::MassRemovalEpisode::confirms_itself), or one given
+/// since the batch read it; `None` while the removal stays held. A record that fails holds the
+/// batch.
 async fn self_confirmed_mass_removal(
     mass_removal: MassRemoval,
+    removals: &[NewRemoval],
     ctx: &ScrapeBatchContext,
 ) -> Option<time::OffsetDateTime> {
+    let batch = HeldBatch::of(
+        mass_removal,
+        removals.iter().map(|removal| removal.removal.evidence.kind),
+    );
     match ctx
         .scraper_candidates
-        .record_mass_removal_hold(&ctx.listing_source_id)
+        .record_mass_removal_hold(&ctx.listing_source_id, batch)
         .await
     {
         Ok(MassRemovalHold::Held(episode)) => {
             debug!(
                 listing_source_id = %ctx.listing_source_id,
-                held_since = %episode.held_since,
+                held_since = ?episode.map(|episode| episode.held_since),
+                live_pages = ?episode.map(|episode| episode.live_pages),
+                shop_answered = batch.shop_answered,
                 "The ListingSource's mass removal stays held"
             );
             None
         }
+        Ok(MassRemovalHold::Vetoed) => {
+            debug!(
+                listing_source_id = %ctx.listing_source_id,
+                "The ListingSource's mass removal stays held: an operator revoked a confirmation"
+            );
+            None
+        }
+        Ok(MassRemovalHold::Confirmed { confirmed_until }) => Some(confirmed_until),
         Ok(MassRemovalHold::SelfConfirmed {
             episode,
             confirmed_until,
@@ -7284,10 +7302,11 @@ mod tests {
             holding(
                 scraper_candidates,
                 confirmed_until,
-                MassRemovalHold::Held(MassRemovalEpisode {
+                MassRemovalHold::Held(Some(MassRemovalEpisode {
                     held_since: now,
                     last_held: now,
-                }),
+                    live_pages: 0,
+                })),
             )
         }
 
@@ -7305,7 +7324,7 @@ mod tests {
             scraper_candidates
                 .expect_record_mass_removal_hold()
                 .times(usize::from(confirmed_until.is_none()))
-                .returning(move |_| Box::pin(async move { Ok(hold) }));
+                .returning(move |_, _| Box::pin(async move { Ok(hold) }));
             scraper_candidates
         }
 
@@ -7579,6 +7598,7 @@ mod tests {
                         episode: MassRemovalEpisode {
                             held_since: now - time::Duration::days(3),
                             last_held: now,
+                            live_pages: 30,
                         },
                         confirmed_until: now + time::Duration::hours(24),
                         rearmed_held_urls: 40,
@@ -7592,6 +7612,45 @@ mod tests {
 
             assert_eq!(queued_removals(&mut command_rx), 12);
             assert_eq!(outcome.succeeded, 12);
+        }
+
+        /// The batch records its hold with what the shop answered: 12 gone statuses among 16
+        /// scraped URLs leave 4 pages offered.
+        #[tokio::test]
+        async fn should_record_the_held_batch_with_the_shops_answers_and_its_offered_pages() {
+            let (candidates, listing_source_id) = captured_batch(16);
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates
+                .expect_mass_removal_confirmed_until()
+                .times(1)
+                .returning(|_| Box::pin(async { Ok(None) }));
+            scraper_candidates
+                .expect_record_mass_removal_hold()
+                .withf(|_, batch| {
+                    *batch
+                        == HeldBatch {
+                            live_pages: 4,
+                            shop_answered: true,
+                        }
+                })
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(MassRemovalHold::Vetoed) }));
+            scraper_candidates
+                .expect_mark_scraped_without_capture()
+                .times(12)
+                .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            scraper_candidates
+                .expect_mark_as_scraped()
+                .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            let (ctx, mut command_rx) = batch_context(
+                scraper_candidates,
+                shop_removing_the_first(12),
+                listing_source_id,
+            );
+
+            scrape_batch_candidates(candidates, ctx).await;
+
+            assert_eq!(queued_removals(&mut command_rx), 0);
         }
 
         /// The guard fails closed: a hold it cannot record confirms nothing.
@@ -7609,7 +7668,7 @@ mod tests {
             scraper_candidates
                 .expect_record_mass_removal_hold()
                 .times(1)
-                .returning(|_| Box::pin(async { Err(sqlx::Error::PoolClosed) }));
+                .returning(|_, _| Box::pin(async { Err(sqlx::Error::PoolClosed) }));
             scraper_candidates
                 .expect_mark_scraped_without_capture()
                 .times(12)

@@ -24,7 +24,9 @@ pub struct MassRemovalConfirmation {
 impl CrawlerReviewRepository {
     /// Confirms the ListingSource's mass removal for `hours` from now, replacing any earlier
     /// confirmation, and makes its held removals due at once so the next batches capture them
-    /// instead of waiting for their scrape interval.
+    /// instead of waiting for their scrape interval. The confirmation ends the source's episode of
+    /// holds and lifts a veto on the scraper's own confirmation: the source's next mass removal
+    /// starts afresh.
     pub async fn confirm_mass_removal(
         &self,
         listing_source_id: &ListingSourceId,
@@ -36,6 +38,9 @@ impl CrawlerReviewRepository {
             "UPDATE listing_sources \
              SET mass_removal_confirmed_until = NOW() + make_interval(hours => $2), \
                  mass_removal_confirmed_by = $3, \
+                 mass_removal_held_since = NULL, mass_removal_last_held = NULL, \
+                 mass_removal_live_pages = NULL, \
+                 mass_removal_self_confirmation_vetoed = FALSE, \
                  updated = NOW() \
              WHERE listing_source_id = $1 \
              RETURNING mass_removal_confirmed_until",
@@ -69,7 +74,10 @@ impl CrawlerReviewRepository {
     }
 
     /// Revokes the ListingSource's confirmation, so the guard holds its removals again from the
-    /// next batch; revoking a source without one changes nothing and succeeds.
+    /// next batch, and vetoes the scraper's own confirmation of its mass removals until an
+    /// operator confirms one: an operator who revokes, the scraper's confirmation included, takes
+    /// the source's mass removals into their own hands. The source's episode of holds ends.
+    /// Revoking a source without a confirmation vetoes all the same and succeeds.
     pub async fn revoke_mass_removal_confirmation(
         &self,
         listing_source_id: &ListingSourceId,
@@ -78,6 +86,9 @@ impl CrawlerReviewRepository {
         sqlx::query_scalar::<_, bool>(
             "UPDATE listing_sources \
              SET mass_removal_confirmed_until = NULL, mass_removal_confirmed_by = NULL, \
+                 mass_removal_held_since = NULL, mass_removal_last_held = NULL, \
+                 mass_removal_live_pages = NULL, \
+                 mass_removal_self_confirmation_vetoed = TRUE, \
                  updated = NOW() \
              WHERE listing_source_id = $1 \
              RETURNING TRUE",

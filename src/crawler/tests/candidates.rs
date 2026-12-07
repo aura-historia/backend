@@ -13,7 +13,9 @@ use crawler::scraper::candidate_service::{
 use crawler::scraper::duplicate_retirement::{
     DuplicateEvidence, DuplicateRetirement, MAX_DECLARED_COPIES_PER_CARRIER,
 };
+use crawler::scraper::removal_guard::{HeldBatch, MassRemoval};
 use crawler::scraper::same_product::{PageDeclaration, SameProductEvidence};
+use crawler::scraper::scraper_service::domain::errors::RemovalEvidenceKind;
 use crawler::spider::candidate_service::{
     AWAITING_URL_PATTERN_REVIEW_CRAWL_OUTCOME, CrawlRateLimitWrite, NEEDS_OPERATOR_CRAWL_OUTCOME,
     RATE_LIMITED_CRAWL_OUTCOME, SpiderCandidateService, SpiderCandidateServiceImpl,
@@ -1516,64 +1518,104 @@ async fn scraper_should_return_candidate_when_scraped_more_than_1_day_ago() {
     );
 }
 
-/// A mass removal the source's batches keep holding is one episode from its first hold; once it
-/// lasted three days, the next hold confirms the removal as `SYSTEM`, ends the episode and makes the
-/// held URLs due at once. Two days without a hold end an episode unconfirmed.
-#[aura_integration_test(services = [POSTGRES], isolated = true)]
-async fn scraper_should_confirm_a_mass_removal_its_batches_held_for_three_days() {
-    let pool = get_postgres_client().await;
-    let service = ScraperCandidateServiceImpl::new(pool.clone());
+/// A batch that held 12 of its 16 scraped URLs on gone statuses: 4 pages stayed offered.
+fn shop_answered_batch() -> HeldBatch {
+    HeldBatch::of(
+        MassRemoval::of(12, 16).expect("a mass removal"),
+        [RemovalEvidenceKind::GoneStatus; 12],
+    )
+}
+
+/// Stores the source's episode of holds as begun `hours_ago`, last held `last_hours_ago`, with
+/// `live_pages` offered pages.
+async fn store_episode(
+    pool: &sqlx::PgPool,
+    listing_source_id: ListingSourceId,
+    hours_ago: i32,
+    last_hours_ago: i32,
+    live_pages: i64,
+) {
+    sqlx::query(
+        "UPDATE listing_sources \
+         SET mass_removal_held_since = NOW() - make_interval(hours => $2), \
+             mass_removal_last_held = NOW() - make_interval(hours => $3), \
+             mass_removal_live_pages = $4 \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .bind(hours_ago)
+    .bind(last_hours_ago)
+    .bind(live_pages)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// A source with one URL whose removal the guard held.
+async fn source_with_a_held_url(pool: &sqlx::PgPool, host: &str) -> ListingSourceId {
     let listing_source_id = ListingSourceId::new();
-    insert_listing_source(&pool, listing_source_id, "held.example.com").await;
-    let held_url = "https://held.example.com/item/1";
-    insert_product_url(&pool, listing_source_id, held_url).await;
+    insert_listing_source(pool, listing_source_id, host).await;
+    let held_url = format!("https://{host}/item/1");
+    insert_product_url(pool, listing_source_id, &held_url).await;
     sqlx::query(
         "UPDATE listing_source_urls SET last_error_kind = 'MassRemovalHeld', last_scraped = NOW() \
          WHERE url = $1",
     )
-    .bind(held_url)
-    .execute(&pool)
+    .bind(&held_url)
+    .execute(pool)
     .await
     .unwrap();
-    let episode_began = |hours_ago: i32, last_hours_ago: i32| {
-        let pool = pool.clone();
-        async move {
-            sqlx::query(
-                "UPDATE listing_sources \
-                 SET mass_removal_held_since = NOW() - make_interval(hours => $2), \
-                     mass_removal_last_held = NOW() - make_interval(hours => $3) \
-                 WHERE listing_source_id = $1",
-            )
-            .bind(listing_source_id.as_uuid())
-            .bind(hours_ago)
-            .bind(last_hours_ago)
-            .execute(&pool)
-            .await
-            .unwrap();
-        }
-    };
+    listing_source_id
+}
+
+/// A mass removal the shop answered, which the source's batches keep holding, is one episode from
+/// its first hold that adds up the pages they still captured as offered; once it lasted three
+/// days with enough of them, the next hold confirms the removal as `SYSTEM`, ends the episode and
+/// makes the held URLs due at once. Two days without a hold end an episode unconfirmed, and so
+/// does a batch whose removals the crawler judged by its own rules.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_confirm_a_mass_removal_its_batches_held_for_three_days() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = source_with_a_held_url(&pool, "held.example.com").await;
 
     let first = service
-        .record_mass_removal_hold(&listing_source_id)
+        .record_mass_removal_hold(&listing_source_id, shop_answered_batch())
         .await
         .unwrap();
     assert!(
-        matches!(first, MassRemovalHold::Held(episode) if episode.held_since == episode.last_held)
+        matches!(first, MassRemovalHold::Held(Some(episode))
+            if episode.held_since == episode.last_held && episode.live_pages == 4),
+        "{first:?}"
     );
 
-    episode_began(60, 49).await;
+    store_episode(&pool, listing_source_id, 60, 49, 8).await;
     let after_a_gap = service
-        .record_mass_removal_hold(&listing_source_id)
+        .record_mass_removal_hold(&listing_source_id, shop_answered_batch())
         .await
         .unwrap();
     assert!(
-        matches!(after_a_gap, MassRemovalHold::Held(episode) if episode.held_since == episode.last_held),
+        matches!(after_a_gap, MassRemovalHold::Held(Some(episode))
+            if episode.held_since == episode.last_held && episode.live_pages == 4),
         "{after_a_gap:?}"
     );
 
-    episode_began(72, 24).await;
+    store_episode(&pool, listing_source_id, 72, 24, 12).await;
+    let crawler_judged = HeldBatch::of(
+        MassRemoval::of(12, 16).expect("a mass removal"),
+        [RemovalEvidenceKind::RemovedPageTemplate; 12],
+    );
+    assert_eq!(
+        service
+            .record_mass_removal_hold(&listing_source_id, crawler_judged)
+            .await
+            .unwrap(),
+        MassRemovalHold::Held(None)
+    );
+
+    store_episode(&pool, listing_source_id, 72, 24, 12).await;
     let confirmed = service
-        .record_mass_removal_hold(&listing_source_id)
+        .record_mass_removal_hold(&listing_source_id, shop_answered_batch())
         .await
         .unwrap();
     assert!(
@@ -1604,6 +1646,75 @@ async fn scraper_should_confirm_a_mass_removal_its_batches_held_for_three_days()
             .unwrap()
             .is_some()
     );
+}
+
+/// An outage that makes every page look removed holds for as long as it lasts: an episode whose
+/// batches captured no offered page is never confirmed.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_never_confirm_a_mass_removal_that_left_no_page_offered() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = source_with_a_held_url(&pool, "outage.example.com").await;
+    store_episode(&pool, listing_source_id, 240, 24, 0).await;
+    let every_page_gone = HeldBatch::of(
+        MassRemoval::of(50, 50).expect("a mass removal"),
+        [RemovalEvidenceKind::GoneStatus; 50],
+    );
+
+    let held = service
+        .record_mass_removal_hold(&listing_source_id, every_page_gone)
+        .await
+        .unwrap();
+
+    assert!(
+        matches!(held, MassRemovalHold::Held(Some(episode)) if episode.live_pages == 0),
+        "{held:?}"
+    );
+}
+
+/// An operator's revocation vetoes the scraper's own confirmation: the hold records no episode.
+/// A confirmation another batch gave since this batch read none is answered as it stands, so the
+/// batch captures its removals instead of holding them after the re-arm.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_honour_a_veto_and_a_confirmation_given_meanwhile() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let vetoed = source_with_a_held_url(&pool, "vetoed.example.com").await;
+    store_episode(&pool, vetoed, 72, 24, 12).await;
+    sqlx::query(
+        "UPDATE listing_sources SET mass_removal_self_confirmation_vetoed = TRUE \
+         WHERE listing_source_id = $1",
+    )
+    .bind(vetoed.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let confirmed = source_with_a_held_url(&pool, "confirmed-meanwhile.example.com").await;
+    sqlx::query(
+        "UPDATE listing_sources \
+         SET mass_removal_confirmed_until = NOW() + INTERVAL '1 hour', \
+             mass_removal_confirmed_by = 'SYSTEM' \
+         WHERE listing_source_id = $1",
+    )
+    .bind(confirmed.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        service
+            .record_mass_removal_hold(&vetoed, shop_answered_batch())
+            .await
+            .unwrap(),
+        MassRemovalHold::Vetoed
+    );
+    assert!(matches!(
+        service
+            .record_mass_removal_hold(&confirmed, shop_answered_batch())
+            .await
+            .unwrap(),
+        MassRemovalHold::Confirmed { .. }
+    ));
 }
 
 /// The guard reads only a confirmation that is still in the future, so an expired one, a revoked

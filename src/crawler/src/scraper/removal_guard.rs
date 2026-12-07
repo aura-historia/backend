@@ -5,10 +5,12 @@
 //! the decision once the batch has scraped its last URL and captures or holds the removals. An
 //! operator confirms a real bulk clearance per ListingSource in the review console for a bounded
 //! time; the scraper reads that confirmation when it decides. A mass removal the source's batches
-//! keep holding for [`MASS_REMOVAL_SELF_CONFIRMATION_DAYS`] the scraper confirms itself
-//! ([`MassRemovalEpisode`]).
+//! keep holding for [`MASS_REMOVAL_SELF_CONFIRMATION_DAYS`], on the shop's own answers and while
+//! the shop kept serving other product pages, the scraper confirms itself
+//! ([`MassRemovalEpisode`]), unless an operator revoked a confirmation of the source.
 //! `docs/crawler/scheduling-and-retries.md` (mass-removal guard) owns the durable contract.
 
+use crate::scraper::scraper_service::domain::errors::RemovalEvidenceKind;
 use time::{Duration, OffsetDateTime};
 
 /// New removals one batch must reach before their share is judged, so a shop with few due URLs
@@ -25,10 +27,16 @@ pub const MASS_REMOVAL_HELD_ERROR_KIND: &str = "MassRemovalHeld";
 pub const MASS_REMOVAL_CONFIRMATION_MAX_HOURS: u32 = 7 * 24;
 
 /// How long a ListingSource's batches must have held a mass removal, without a gap of more than
-/// [`MASS_REMOVAL_EPISODE_GAP_HOURS`], before the scraper confirms it itself: the held pages were
-/// fetched again day after day and still showed the items removed, so the removal is no passing
-/// state of the shop or the crawl.
+/// [`MASS_REMOVAL_EPISODE_GAP_HOURS`], before the scraper confirms it itself: the removal is no
+/// passing state of the shop or the crawl. Time alone does not tell a clearance from a lasting
+/// fault, so the episode must also show [the shop's own answers](HeldBatch::shop_answered) and
+/// [live pages](MASS_REMOVAL_SELF_CONFIRMATION_MIN_LIVE_PAGES).
 pub const MASS_REMOVAL_SELF_CONFIRMATION_DAYS: i64 = 3;
+/// The product pages the held batches of an episode must still have captured as offered, in all,
+/// before the scraper confirms its mass removal itself: a shop that keeps serving its other
+/// products cleared these, while an outage, a block or a maintenance page that makes every page
+/// look removed leaves none.
+pub const MASS_REMOVAL_SELF_CONFIRMATION_MIN_LIVE_PAGES: u64 = MASS_REMOVAL_MIN_URLS as u64;
 /// The longest time between two holds of one episode, in hours: a held URL is fetched again
 /// about a day later, so two days without a hold mean the removals stopped, and the next hold
 /// starts a new episode.
@@ -37,38 +45,88 @@ pub const MASS_REMOVAL_EPISODE_GAP_HOURS: i64 = 48;
 /// held URLs, made due at once, to be fetched again and captured.
 pub const MASS_REMOVAL_SELF_CONFIRMATION_HOURS: u32 = 24;
 
-/// The run of holds of one ListingSource's mass removal: when its batches first held one, and
-/// when they last did.
+/// What one batch's held mass removal shows towards the scraper's own confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeldBatch {
+    /// Product pages the batch scraped that it did not find removed.
+    pub live_pages: u64,
+    /// Whether every held removal is the shop's own answer for the product URL, a gone status or
+    /// a redirect to its homepage or to a page the crawler or an operator already knows as no
+    /// product page. A removal the crawler judged with rules of its own, such as a removed-page
+    /// template, a schema that fails on the page, a placeholder, a listing-row rule or a shared
+    /// redirect target, can be the crawler's fault, which no wait settles.
+    pub shop_answered: bool,
+}
+
+impl HeldBatch {
+    /// What the batch whose new removals are `mass_removal`, each shown by one of
+    /// `evidence`, holds.
+    pub fn of(
+        mass_removal: MassRemoval,
+        evidence: impl IntoIterator<Item = RemovalEvidenceKind>,
+    ) -> Self {
+        Self {
+            live_pages: u64::try_from(mass_removal.scraped_urls - mass_removal.removals)
+                .unwrap_or(u64::MAX),
+            shop_answered: evidence.into_iter().all(|kind| {
+                matches!(
+                    kind,
+                    RemovalEvidenceKind::GoneStatus
+                        | RemovalEvidenceKind::RedirectToHomepage
+                        | RemovalEvidenceKind::RedirectToStoredNonProductPage
+                        | RemovalEvidenceKind::RedirectToRejectedPage
+                )
+            }),
+        }
+    }
+}
+
+/// The run of holds of one ListingSource's mass removal: when its batches first held one, when
+/// they last did, and how many product pages they still captured as offered meanwhile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MassRemovalEpisode {
     pub held_since: OffsetDateTime,
     pub last_held: OffsetDateTime,
+    pub live_pages: u64,
 }
 
 impl MassRemovalEpisode {
-    /// The episode after a batch held a mass removal at `now`: `previous` goes on when its last
+    /// The episode after `batch` held a mass removal at `now`: `previous` goes on when its last
     /// hold was at most [`MASS_REMOVAL_EPISODE_GAP_HOURS`] ago, and a new one starts otherwise.
-    pub fn after_hold(previous: Option<Self>, now: OffsetDateTime) -> Self {
-        match previous {
+    /// A batch whose removals are not all [the shop's answers](HeldBatch::shop_answered) ends the
+    /// episode, `None`: what the crawler judged by its own rules waits for an operator.
+    pub fn after_hold(
+        previous: Option<Self>,
+        batch: HeldBatch,
+        now: OffsetDateTime,
+    ) -> Option<Self> {
+        if !batch.shop_answered {
+            return None;
+        }
+        Some(match previous {
             Some(previous)
                 if now - previous.last_held <= Duration::hours(MASS_REMOVAL_EPISODE_GAP_HOURS) =>
             {
                 Self {
                     held_since: previous.held_since,
                     last_held: now,
+                    live_pages: previous.live_pages.saturating_add(batch.live_pages),
                 }
             }
             _ => Self {
                 held_since: now,
                 last_held: now,
+                live_pages: batch.live_pages,
             },
-        }
+        })
     }
 
     /// Whether the scraper confirms the mass removal itself: the episode has lasted
-    /// [`MASS_REMOVAL_SELF_CONFIRMATION_DAYS`].
+    /// [`MASS_REMOVAL_SELF_CONFIRMATION_DAYS`] and its batches still captured
+    /// [`MASS_REMOVAL_SELF_CONFIRMATION_MIN_LIVE_PAGES`] offered pages.
     pub fn confirms_itself(&self) -> bool {
         self.last_held - self.held_since >= Duration::days(MASS_REMOVAL_SELF_CONFIRMATION_DAYS)
+            && self.live_pages >= MASS_REMOVAL_SELF_CONFIRMATION_MIN_LIVE_PAGES
     }
 }
 
@@ -192,28 +250,84 @@ mod tests {
         OffsetDateTime::UNIX_EPOCH + Duration::hours(hours)
     }
 
+    /// A batch that held 12 of its 16 scraped URLs on gone statuses, so 4 pages stayed offered.
+    fn shop_answered_batch() -> HeldBatch {
+        HeldBatch::of(
+            MassRemoval::of(12, 16).expect("a mass removal"),
+            [RemovalEvidenceKind::GoneStatus; 12],
+        )
+    }
+
+    /// The episode of `batch` held at each of `hours`.
+    fn held_at(batch: HeldBatch, hours: &[i64]) -> Option<MassRemovalEpisode> {
+        hours.iter().fold(None, |episode, hour| {
+            MassRemovalEpisode::after_hold(episode, batch, at(*hour))
+        })
+    }
+
     #[test]
-    fn should_confirm_a_mass_removal_held_daily_for_three_days() {
-        let episode = [24, 48, 72].into_iter().fold(
-            MassRemovalEpisode::after_hold(None, at(0)),
-            |episode, hour| {
-                assert!(!episode.confirms_itself());
-                MassRemovalEpisode::after_hold(Some(episode), at(hour))
-            },
+    fn should_confirm_a_mass_removal_the_shop_answered_daily_for_three_days() {
+        for hours in [&[0, 24, 48][..], &[0, 24, 48, 71]] {
+            let episode = held_at(shop_answered_batch(), hours).expect("an episode");
+            assert!(!episode.confirms_itself(), "{hours:?}");
+        }
+
+        let episode = held_at(shop_answered_batch(), &[0, 24, 48, 72]).expect("an episode");
+
+        assert_eq!((episode.held_since, episode.live_pages), (at(0), 4 * 4));
+        assert!(episode.confirms_itself());
+    }
+
+    /// An outage, a block or a maintenance page makes every page look removed for as long as it
+    /// lasts: with no page still offered, no wait confirms it.
+    #[test]
+    fn should_never_confirm_a_mass_removal_that_left_no_page_offered() {
+        let every_page_gone = HeldBatch::of(
+            MassRemoval::of(50, 50).expect("a mass removal"),
+            [RemovalEvidenceKind::GoneStatus; 50],
         );
 
-        assert_eq!(episode.held_since, at(0));
-        assert!(episode.confirms_itself());
+        let episode = held_at(every_page_gone, &[0, 24, 48, 72, 96, 240]).expect("an episode");
+
+        assert_eq!(episode.live_pages, 0);
+        assert!(!episode.confirms_itself());
+    }
+
+    /// A removal the crawler judged with its own rules, such as a removed-page template that
+    /// began to match every page, ends the episode, so it waits for an operator however long.
+    #[rstest::rstest]
+    #[case::removed_page_template(RemovalEvidenceKind::RemovedPageTemplate)]
+    #[case::placeholder(RemovalEvidenceKind::PlaceholderPage)]
+    #[case::listing_row_gone(RemovalEvidenceKind::ListingRowGone)]
+    #[case::shared_redirect(RemovalEvidenceKind::RedirectToSharedPage)]
+    #[case::schema_fails(RemovalEvidenceKind::RedirectToNonProductPage)]
+    #[case::classification(RemovalEvidenceKind::RemovedPageClassification)]
+    fn should_end_the_episode_on_a_removal_the_crawler_judged(
+        #[case] crawler_judged: RemovalEvidenceKind,
+    ) {
+        let mixed = HeldBatch::of(
+            MassRemoval::of(12, 16).expect("a mass removal"),
+            [RemovalEvidenceKind::GoneStatus; 11]
+                .into_iter()
+                .chain([crawler_judged]),
+        );
+        let held = held_at(shop_answered_batch(), &[0, 24, 48]);
+
+        assert_eq!(MassRemovalEpisode::after_hold(held, mixed, at(72)), None);
     }
 
     #[test]
     fn should_start_a_new_episode_after_two_days_without_a_hold() {
-        let first = MassRemovalEpisode::after_hold(None, at(0));
-        let held_on = MassRemovalEpisode::after_hold(Some(first), at(48));
-        let after_a_gap = MassRemovalEpisode::after_hold(Some(held_on), at(97));
+        let held_on = held_at(shop_answered_batch(), &[0, 48]).expect("an episode");
+        let after_a_gap =
+            MassRemovalEpisode::after_hold(Some(held_on), shop_answered_batch(), at(97))
+                .expect("an episode");
 
         assert_eq!(held_on.held_since, at(0));
-        assert_eq!(after_a_gap.held_since, at(97));
+        assert_eq!(
+            (after_a_gap.held_since, after_a_gap.live_pages),
+            (at(97), 4)
+        );
         assert!(!after_a_gap.confirms_itself());
     }
 }
