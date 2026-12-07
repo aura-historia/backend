@@ -1,5 +1,6 @@
 //! The regexes a ListingSource's product URLs are recognised by.
 
+use super::listing_rows::{ListingRows, ListingRowsError, listing_page_url};
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -93,6 +94,8 @@ pub struct ProductUrlPattern {
     anchored: Option<Regex>,
     exclude: Option<Regex>,
     requires_product_markup: bool,
+    /// Boxed, so the patterns errors carry stay small.
+    listing_rows: Option<Box<ListingRows>>,
 }
 
 #[derive(Debug, Error)]
@@ -110,6 +113,8 @@ pub enum ProductUrlPatternError {
     /// A stored pattern always has its matching.
     #[error("the stored URL pattern has no matching")]
     MissingMatching,
+    #[error(transparent)]
+    InvalidListingRows(#[from] ListingRowsError),
 }
 
 impl ProductUrlPattern {
@@ -121,6 +126,7 @@ impl ProductUrlPattern {
             anchored: None,
             exclude: None,
             requires_product_markup: false,
+            listing_rows: None,
         }
     }
 
@@ -158,15 +164,40 @@ impl ProductUrlPattern {
         exclude: Option<&str>,
         matching: Option<UrlPatternMatching>,
         requires_product_markup: bool,
+        listing_rows: Option<ListingRows>,
     ) -> Result<Option<Self>, ProductUrlPatternError> {
         include
             .map(|include| {
                 let matching = matching.ok_or(ProductUrlPatternError::MissingMatching)?;
-                Ok(Self::parse_matching(include, matching)?
+                Self::parse_matching(include, matching)?
                     .with_exclude(exclude)?
-                    .requiring_product_markup(requires_product_markup))
+                    .requiring_product_markup(requires_product_markup)
+                    .with_listing_rows(listing_rows)
             })
             .transpose()
+    }
+
+    /// This pattern with the listing-row rule `listing_rows`, or without one for `None`. A rule
+    /// whose selectors do not parse is refused.
+    pub fn with_listing_rows(
+        self,
+        listing_rows: Option<ListingRows>,
+    ) -> Result<Self, ProductUrlPatternError> {
+        if let Some(rows) = &listing_rows {
+            rows.validate()?;
+        }
+        Ok(Self {
+            listing_rows: listing_rows.map(Box::new),
+            ..self
+        })
+    }
+
+    /// The rule that reads the items of the listing pages the pattern takes, for a shop whose
+    /// items have no page of their own
+    /// (`docs/crawler/extraction-and-review.md#listing-rows`). With one, the pattern takes a
+    /// listing page and every item URL of its rows.
+    pub fn listing_rows(&self) -> Option<&ListingRows> {
+        self.listing_rows.as_deref()
     }
 
     /// This pattern, requiring product markup of the pages it takes or not.
@@ -218,22 +249,25 @@ impl ProductUrlPattern {
     }
 
     /// Whether `other` takes the same URLs: the same regex sources for the pattern and the
-    /// exclusion, matched the same way, whatever either requires of the pages' markup, which
-    /// classifies no URL.
+    /// exclusion, matched the same way, and the same listing-row rule, which takes item URLs;
+    /// whatever either requires of the pages' markup, which classifies no URL.
     pub fn same_regexes(&self, other: &Self) -> bool {
         self.include_source() == other.include_source()
             && self.exclude_source() == other.exclude_source()
             && self.matching == other.matching
+            && self.listing_rows == other.listing_rows
     }
 
     /// Whether the pattern takes the one page that goes by the URL `spellings`: one of them
     /// matches the pattern and none matches the exclusion, so an exclusion written for one
     /// spelling takes the page in every spelling.
+    /// Under a [listing-row rule](Self::listing_rows) an item URL is matched as the listing page
+    /// it names.
     pub fn takes_page<'a>(&self, spellings: impl IntoIterator<Item = &'a str> + Clone) -> bool {
         let include = self.anchored.as_ref().unwrap_or(&self.include);
         spellings.clone().into_iter().any(|spelling| {
             self.matching
-                .target(spelling)
+                .target(&self.listing_page_spelling(spelling))
                 .is_some_and(|target| include.is_match(&target))
         }) && !self.excludes_page(spellings)
     }
@@ -243,10 +277,21 @@ impl ProductUrlPattern {
         self.exclude.as_ref().is_some_and(|exclude| {
             spellings.into_iter().any(|spelling| {
                 self.matching
-                    .target(spelling)
+                    .target(&self.listing_page_spelling(spelling))
                     .is_some_and(|target| exclude.is_match(&target))
             })
         })
+    }
+
+    /// `spelling` as the pattern matches it: under a listing-row rule an item URL without its row
+    /// key, otherwise as it is.
+    fn listing_page_spelling<'a>(&self, spelling: &'a str) -> Cow<'a, str> {
+        match self.listing_rows {
+            Some(_) => url::Url::parse(spelling).map_or(Cow::Borrowed(spelling), |url| {
+                Cow::Owned(listing_page_url(&url).to_string())
+            }),
+            None => Cow::Borrowed(spelling),
+        }
     }
 }
 
@@ -277,6 +322,39 @@ impl From<Regex> for ProductUrlPattern {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_take_the_item_urls_of_the_listing_pages_under_a_listing_row_rule() {
+        let rows = crate::spider::classification::listing_rows::ListingRows {
+            row: "div[id^=cc-m-product-]".to_owned(),
+            key: crate::spider::classification::listing_rows::RowKey::Attribute {
+                name: "id".to_owned(),
+            },
+        };
+        let pattern = ProductUrlPattern::parse_matching(
+            "/shop/[^/?#]+/",
+            UrlPatternMatching::PathAndQueryFullMatch,
+        )
+        .and_then(|pattern| pattern.with_listing_rows(Some(rows)))
+        .unwrap_or_else(|error| panic!("{error}"));
+        let takes = |url: &str| pattern.takes_page([url]);
+
+        assert!(takes("https://maisondora.de/shop/gemaelde/"));
+        assert!(takes(
+            "https://maisondora.de/shop/gemaelde/?aura-row=cc-m-product-14610285823"
+        ));
+        assert!(!takes("https://maisondora.de/kontakt/?aura-row=x"));
+        assert!(
+            !ProductUrlPattern::parse_matching(
+                "/shop/[^/?#]+/",
+                UrlPatternMatching::PathAndQueryFullMatch
+            )
+            .is_ok_and(
+                |plain| plain.takes_page(["https://maisondora.de/shop/gemaelde/?aura-row=x"])
+            ),
+            "without the rule an item URL is no URL of the pattern"
+        );
+    }
 
     fn pattern(include: &str, exclude: &str) -> ProductUrlPattern {
         ProductUrlPattern::parse(include)
@@ -398,11 +476,11 @@ mod tests {
         }
         assert!(UrlPatternMatching::from_persisted("full_url_search").is_err());
         assert!(matches!(
-            ProductUrlPattern::from_stored(Some("/p/"), None, None, false),
+            ProductUrlPattern::from_stored(Some("/p/"), None, None, false, None),
             Err(ProductUrlPatternError::MissingMatching)
         ));
         assert!(
-            ProductUrlPattern::from_stored(None, None, None, false)
+            ProductUrlPattern::from_stored(None, None, None, false, None)
                 .is_ok_and(|pattern| pattern.is_none())
         );
     }

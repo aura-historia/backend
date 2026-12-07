@@ -5,6 +5,7 @@
 //! observe a later removal or restock. Page and schema hashes avoid needless extraction; the shared raw
 //! normalization-input hash avoids needless operational raw captures.
 
+use crate::spider::classification::listing_rows::listing_rows_from_persisted;
 use crate::spider::classification::product_url_pattern::{ProductUrlPattern, UrlPatternMatching};
 use async_trait::async_trait;
 use listing_source_core::ListingSourceId;
@@ -812,6 +813,19 @@ pub trait ScraperCandidateService: Send + Sync {
         &self,
         completion: &RemovalCompletion,
     ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error>;
+    /// Stores `urls`, the item URLs a listing page under `pattern`'s listing-row rule shows, as
+    /// product URLs of the ListingSource, as the spider stores the links it finds
+    /// (`docs/crawler/extraction-and-review.md#listing-rows`). Refused, storing nothing, when
+    /// `pattern` is no longer the ListingSource's live pattern.
+    async fn register_listing_row_urls(
+        &self,
+        listing_source_id: &ListingSourceId,
+        pattern: &ProductUrlPattern,
+        urls: &[Url],
+    ) -> Result<
+        (),
+        crate::spider::classification::url_metadata_repository::UrlMetadataRepositoryError,
+    >;
     /// Touch a page/schema fast-path scrape without changing the raw input or disposition.
     async fn touch_scraped(
         &self,
@@ -1273,6 +1287,30 @@ pub(crate) async fn stored_redirect_destination<'e>(
 /// The URLs a redirect destination may already be stored under: its page with or without the
 /// trailing slash names one page (`docs/crawler/networking.md#stored-urls`), so a row under either
 /// spelling makes the destination known instead of gaining a second row for the page.
+/// The live URL pattern a scraper candidate carries from its ListingSource's columns, `None`
+/// without one or when a stored part does not decode.
+fn scraper_candidate_pattern(
+    include: Option<&str>,
+    exclude: Option<&str>,
+    matching: Option<&str>,
+    requires_product_markup: bool,
+    listing_rows: Option<serde_json::Value>,
+) -> Option<ProductUrlPattern> {
+    let listing_rows = listing_rows_from_persisted(listing_rows).ok()?;
+    UrlPatternMatching::from_persisted_column(matching)
+        .and_then(|matching| {
+            ProductUrlPattern::from_stored(
+                include,
+                exclude,
+                matching,
+                requires_product_markup,
+                listing_rows,
+            )
+        })
+        .ok()
+        .flatten()
+}
+
 fn destination_spellings(effective_url: &Url) -> Vec<String> {
     CrawledUrl::new(effective_url.clone())
         .page_spellings()
@@ -1337,6 +1375,7 @@ struct ScraperCandidateRow {
     url_pattern_exclude: Option<String>,
     url_pattern_matching: Option<String>,
     url_pattern_requires_product_markup: bool,
+    url_pattern_listing_rows: Option<serde_json::Value>,
     url: String,
     source_record_key: String,
     last_scraped_hash: Option<String>,
@@ -1506,7 +1545,7 @@ macro_rules! scrapable_sources_cte {
         SELECT
             s.listing_source_id, s.crawl_host,
             s.listing_source_name, s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching,
-            s.url_pattern_requires_product_markup,
+            s.url_pattern_requires_product_markup, s.url_pattern_listing_rows,
             s.scrape_failure_streak,
             s.last_scrape_error_kind,
             s.next_scrape_at,
@@ -1611,7 +1650,7 @@ const SCRAPER_CANDIDATE_QUERY: &str = concat!(
     SELECT
         s.listing_source_id, s.crawl_host, s.listing_source_name,
         s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching,
-        s.url_pattern_requires_product_markup, u.url,
+        s.url_pattern_requires_product_markup, s.url_pattern_listing_rows, u.url,
         u.source_record_key,
         u.last_scraped_hash,
         u.last_scraped_schema_fingerprint,
@@ -1743,19 +1782,13 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
                     .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
                 crawl_host: row.crawl_host,
                 listing_source_name: row.listing_source_name,
-                url_pattern: UrlPatternMatching::from_persisted_column(
+                url_pattern: scraper_candidate_pattern(
+                    row.url_pattern.as_deref(),
+                    row.url_pattern_exclude.as_deref(),
                     row.url_pattern_matching.as_deref(),
-                )
-                .and_then(|matching| {
-                    ProductUrlPattern::from_stored(
-                        row.url_pattern.as_deref(),
-                        row.url_pattern_exclude.as_deref(),
-                        matching,
-                        row.url_pattern_requires_product_markup,
-                    )
-                })
-                .ok()
-                .flatten(),
+                    row.url_pattern_requires_product_markup,
+                    row.url_pattern_listing_rows.clone(),
+                ),
                 url,
                 source_record_key: row.source_record_key,
                 last_scraped_hash: row.last_scraped_hash,
@@ -2202,6 +2235,33 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
         } else {
             CrawlerUrlWriteOutcome::NoopStale
         })
+    }
+
+    async fn register_listing_row_urls(
+        &self,
+        listing_source_id: &ListingSourceId,
+        pattern: &ProductUrlPattern,
+        urls: &[Url],
+    ) -> Result<
+        (),
+        crate::spider::classification::url_metadata_repository::UrlMetadataRepositoryError,
+    > {
+        use crate::spider::classification::url_metadata::UrlClass;
+        use crate::spider::classification::url_metadata_repository::{
+            DiscoveredUrl, UrlMetadataRepository, UrlMetadataRepositoryImpl,
+        };
+        let links: Vec<DiscoveredUrl> = urls
+            .iter()
+            .map(|url| DiscoveredUrl {
+                url: url.clone(),
+                url_class: UrlClass::ProductListing,
+                canonical: None,
+            })
+            .collect();
+        UrlMetadataRepositoryImpl::new(self.pool.clone())
+            .upsert_links_batch(listing_source_id, &links, Some(pattern))
+            .await
+            .map(|_| ())
     }
 
     async fn touch_scraped(

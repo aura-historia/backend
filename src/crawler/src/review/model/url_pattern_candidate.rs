@@ -1,4 +1,5 @@
 use super::SampleLabels;
+use crate::spider::classification::listing_rows::ListingRows;
 use crate::spider::classification::product_url_pattern::{
     ProductUrlPattern, ProductUrlPatternError, UrlPatternMatching,
 };
@@ -22,6 +23,9 @@ pub struct UrlPatternReviewCandidate {
     /// Whether the live pattern requires product markup; left out when it does not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub current_requires_product_markup: bool,
+    /// The live pattern's listing-row rule; left out without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_listing_rows: Option<Box<ListingRows>>,
     /// Which URLs on the crawl host of the review's ListingSource, its sample's among them, are
     /// product pages, as the author agent or a human labelled them; set only through the review's
     /// sample labels.
@@ -51,6 +55,10 @@ pub enum UrlPatternDecision {
         /// when they need not, as every decision stored before the requirement existed.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         requires_product_markup: bool,
+        /// How the listing pages the pattern takes show their items, for a shop whose items have
+        /// no page of their own ([`ProductUrlPattern::listing_rows`]); left out without one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        listing_rows: Option<Box<ListingRows>>,
     },
     NoPattern,
     /// No pattern proposed yet: an operator must enter one before the review can be approved.
@@ -66,9 +74,15 @@ impl UrlPatternDecision {
                 exclude,
                 matching,
                 requires_product_markup,
+                listing_rows,
             } => ProductUrlPattern::parse_matching(value, *matching)
                 .and_then(|pattern| pattern.with_exclude(exclude.as_deref()))
-                .map(|pattern| Some(pattern.requiring_product_markup(*requires_product_markup))),
+                .and_then(|pattern| {
+                    pattern
+                        .requiring_product_markup(*requires_product_markup)
+                        .with_listing_rows(listing_rows.as_deref().cloned())
+                })
+                .map(Some),
             Self::NoPattern | Self::Undecided => Ok(None),
         }
     }
@@ -81,6 +95,7 @@ impl UrlPatternDecision {
             exclude: pattern.exclude_source().map(str::to_owned),
             matching: pattern.matching(),
             requires_product_markup: pattern.requires_product_markup(),
+            listing_rows: pattern.listing_rows().cloned().map(Box::new),
         }
     }
 
@@ -92,6 +107,7 @@ impl UrlPatternDecision {
             exclude: None,
             matching: UrlPatternMatching::FullUrlSearch,
             requires_product_markup: false,
+            listing_rows: None,
         })
     }
 }
@@ -117,6 +133,10 @@ impl UrlPatternReviewCandidate {
                 .unwrap_or_default(),
             current_requires_product_markup: current_pattern
                 .is_some_and(ProductUrlPattern::requires_product_markup),
+            current_listing_rows: current_pattern
+                .and_then(ProductUrlPattern::listing_rows)
+                .cloned()
+                .map(Box::new),
             sample_labels: None,
         }
     }
@@ -128,6 +148,7 @@ impl UrlPatternReviewCandidate {
             self.current_exclude.as_deref(),
             Some(self.current_matching),
             self.current_requires_product_markup,
+            self.current_listing_rows.as_deref().cloned(),
         )
     }
 
@@ -180,6 +201,8 @@ struct PostedUrlPatternReviewCandidate {
     #[serde(default)]
     current_requires_product_markup: bool,
     #[serde(default)]
+    current_listing_rows: Option<Box<ListingRows>>,
+    #[serde(default)]
     sample_labels: Option<SampleLabels>,
 }
 
@@ -191,6 +214,7 @@ impl From<PostedUrlPatternReviewCandidate> for UrlPatternReviewCandidate {
             current_exclude,
             current_matching,
             current_requires_product_markup,
+            current_listing_rows,
             sample_labels,
         } = posted;
         Self {
@@ -199,6 +223,7 @@ impl From<PostedUrlPatternReviewCandidate> for UrlPatternReviewCandidate {
             current_exclude,
             current_matching,
             current_requires_product_markup,
+            current_listing_rows,
             sample_labels,
         }
     }
@@ -220,6 +245,8 @@ enum PostedUrlPatternDecision {
         matching: UrlPatternMatching,
         #[serde(default)]
         requires_product_markup: bool,
+        #[serde(default)]
+        listing_rows: Option<Box<ListingRows>>,
     },
     NoPattern {},
     Undecided {},
@@ -233,11 +260,13 @@ impl From<PostedUrlPatternDecision> for UrlPatternDecision {
                 exclude,
                 matching,
                 requires_product_markup,
+                listing_rows,
             } => Self::Pattern {
                 value,
                 exclude,
                 matching,
                 requires_product_markup,
+                listing_rows,
             },
             PostedUrlPatternDecision::NoPattern {} => Self::NoPattern,
             PostedUrlPatternDecision::Undecided {} => Self::Undecided,
@@ -290,6 +319,7 @@ mod tests {
                 exclude: Some("gift-card".to_owned()),
                 matching: UrlPatternMatching::PathAndQueryFullMatch,
                 requires_product_markup: false,
+                listing_rows: None,
             }
         );
         assert!(
@@ -309,6 +339,7 @@ mod tests {
                 exclude: None,
                 matching: UrlPatternMatching::FullUrlSearch,
                 requires_product_markup: false,
+                listing_rows: None,
             },
             None,
         );
@@ -359,6 +390,7 @@ mod tests {
                     exclude: Some(exclude.to_owned()),
                     matching: UrlPatternMatching::FullUrlSearch,
                     requires_product_markup: false,
+                    listing_rows: None,
                 },
                 None,
             )

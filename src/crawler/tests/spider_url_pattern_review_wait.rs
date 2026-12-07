@@ -305,11 +305,13 @@ async fn stage_pattern(
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
                     requires_product_markup: false,
+                    listing_rows: None,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
                 current_requires_product_markup: false,
+                current_listing_rows: None,
                 sample_labels: None,
             }),
         )

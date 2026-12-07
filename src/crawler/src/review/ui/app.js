@@ -2389,7 +2389,7 @@ function renderSourceUrlPattern(source) {
     return `<div class="card">
       <div class="card-head"><h2>URL pattern <span class="badge badge-ok">Live</span></h2>${urlPatternEditAction(source)}</div>
       <div class="card-body stack">
-        <div class="decision"><code>${escapeHtml(pattern.value)}</code>${pattern.exclude ? `<span class="small muted">excluding</span><code>${escapeHtml(pattern.exclude)}</code>` : ''}${matchingNote(pattern.matching)}${markupNote(pattern.requires_product_markup)}</div>
+        <div class="decision"><code>${escapeHtml(pattern.value)}</code>${pattern.exclude ? `<span class="small muted">excluding</span><code>${escapeHtml(pattern.exclude)}</code>` : ''}${matchingNote(pattern.matching)}${markupNote(pattern.requires_product_markup)}${listingRowsNote(pattern.listing_rows)}</div>
         ${approved ? `<div class="small muted">${approved}</div>` : ''}
       </div>
     </div>`;
@@ -3761,6 +3761,15 @@ function matchingNote(matching) {
 // A pattern that requires product markup takes pages of a shared URL shape, and the scraper keeps
 // only those whose structured data describes one product. The console keeps it across a save of
 // the pattern, and the agent or the API sets it.
+// A listing-row rule reads the items of the listing pages a pattern takes as rows: each row with a
+// key is an item whose URL is the listing page's with the key in the aura-row parameter. A human
+// sets it in the decision's JSON; the console keeps it across a save of the pattern.
+function listingRowsNote(rows) {
+    if (!rows) return '';
+    const key = rows.key?.type === 'ATTRIBUTE' ? `attribute ${rows.key.name}` : `text of ${rows.key?.selector ?? '?'}`;
+    return ` <span class="badge badge-info" title="Each row is an item, keyed by its ${escapeHtml(key)}">rows <code>${escapeHtml(rows.row)}</code></span>`;
+}
+
 function markupNote(requiresProductMarkup) {
     return requiresProductMarkup ? ' <span class="badge badge-info" title="Only pages whose structured data describes one schema.org Product are scraped">product markup required</span>' : '';
 }
@@ -3967,7 +3976,7 @@ function renderUrlPatternDecisionSection(review, view) {
     const currentMarkup = review.candidate_payload?.current_requires_product_markup;
     const editable = urlPatternEditable(review);
     const live = currentPattern
-        ? `Live: <code>${escapeHtml(currentPattern)}</code>${currentExclude ? ` excluding <code>${escapeHtml(currentExclude)}</code>` : ''}${matchingNote(currentMatching)}${markupNote(currentMarkup)}`
+        ? `Live: <code>${escapeHtml(currentPattern)}</code>${currentExclude ? ` excluding <code>${escapeHtml(currentExclude)}</code>` : ''}${matchingNote(currentMatching)}${markupNote(currentMarkup)}${listingRowsNote(review.candidate_payload?.current_listing_rows)}`
         : 'No live pattern yet.';
     return `<div class="section">
       <div class="section-head"><h3>Decision</h3>${renderUrlPatternDecision(decision)}</div>
@@ -3986,7 +3995,7 @@ function renderUrlPatternDecisionSection(review, view) {
 }
 
 function renderUrlPatternDecision(decision) {
-    if (decision.type === 'PATTERN') return `<span class="decision">${badge('Pattern', 'ok')} <code>${escapeHtml(decision.value)}</code>${decision.exclude ? ` <span class="small muted">excluding</span> <code>${escapeHtml(decision.exclude)}</code>` : ''}${matchingNote(decisionMatching(decision))}${markupNote(decision.requires_product_markup)}</span>`;
+    if (decision.type === 'PATTERN') return `<span class="decision">${badge('Pattern', 'ok')} <code>${escapeHtml(decision.value)}</code>${decision.exclude ? ` <span class="small muted">excluding</span> <code>${escapeHtml(decision.exclude)}</code>` : ''}${matchingNote(decisionMatching(decision))}${markupNote(decision.requires_product_markup)}${listingRowsNote(decision.listing_rows)}</span>`;
     if (decision.type === 'NO_PATTERN') return badge('No pattern');
     return badge('Undecided', 'warn');
 }
@@ -4106,7 +4115,8 @@ async function saveUrlPatternDecision(decision) {
         current_pattern: payload?.current_pattern ?? null,
         ...(payload?.current_exclude ? {current_exclude: payload.current_exclude} : {}),
         ...(payload?.current_matching ? {current_matching: payload.current_matching} : {}),
-        ...(payload?.current_requires_product_markup ? {current_requires_product_markup: true} : {})
+        ...(payload?.current_requires_product_markup ? {current_requires_product_markup: true} : {}),
+        ...(payload?.current_listing_rows ? {current_listing_rows: payload.current_listing_rows} : {})
     });
 }
 
@@ -4116,7 +4126,8 @@ async function saveUrlPattern() {
     const stored = urlPatternEditOf(selectedDetail.review).stored;
     const exclude = decisionExclude(stored);
     const markup = stored?.type === 'PATTERN' && stored.requires_product_markup ? {requires_product_markup: true} : {};
-    await saveUrlPatternDecision({type: 'PATTERN', value, ...(exclude ? {exclude} : {}), matching: decisionMatching(stored), ...markup});
+    const rows = stored?.type === 'PATTERN' && stored.listing_rows ? {listing_rows: stored.listing_rows} : {};
+    await saveUrlPatternDecision({type: 'PATTERN', value, ...(exclude ? {exclude} : {}), matching: decisionMatching(stored), ...markup, ...rows});
 }
 
 async function saveNoUrlPattern() {

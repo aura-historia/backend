@@ -20,6 +20,7 @@ use crate::review::schema_evaluation::stored_schema_matrix;
 use crate::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crate::scraper::css_selector::removed_page_schema::RemovedPageSchema;
 use crate::scraper::css_selector::rule::ExtractionRule;
+use crate::spider::classification::listing_rows::ListingRows;
 use crate::spider::classification::product_url_pattern::{UrlPatternMatching, path_and_query};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -261,6 +262,10 @@ pub enum CandidateView {
         /// left out when it did not.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         current_requires_product_markup: bool,
+        /// The listing-row rule of the ListingSource's pattern when the review opened, when it had
+        /// one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        current_listing_rows: Option<Box<ListingRows>>,
         sample_labels: Vec<SampleLabelView>,
         labelled_at: Option<String>,
     },
@@ -281,6 +286,11 @@ pub enum UrlPatternDecisionView {
         matching: UrlPatternMatching,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         requires_product_markup: bool,
+        /// How the listing pages the pattern takes show their items as rows, each row an item
+        /// whose URL is the listing page's with its key in the `aura-row` query parameter; set by
+        /// a human.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        listing_rows: Option<Box<ListingRows>>,
     },
     /// The ListingSource has no product URLs.
     NoPattern,
@@ -813,6 +823,7 @@ impl CandidateView {
             current_exclude,
             current_matching,
             current_requires_product_markup,
+            current_listing_rows,
             sample_labels,
         } = candidate;
         let (sample_labels, labelled_at) = match sample_labels {
@@ -842,11 +853,13 @@ impl CandidateView {
                     exclude,
                     matching,
                     requires_product_markup,
+                    listing_rows,
                 } => UrlPatternDecisionView::Pattern {
                     value,
                     exclude,
                     matching,
                     requires_product_markup,
+                    listing_rows,
                 },
                 UrlPatternDecision::NoPattern => UrlPatternDecisionView::NoPattern,
                 UrlPatternDecision::Undecided => UrlPatternDecisionView::Undecided,
@@ -855,6 +868,7 @@ impl CandidateView {
             current_pattern,
             current_exclude,
             current_requires_product_markup,
+            current_listing_rows,
             sample_labels,
             labelled_at,
         }

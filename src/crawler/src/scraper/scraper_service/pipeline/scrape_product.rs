@@ -236,7 +236,7 @@ impl ScraperServiceImpl {
     /// Records a scrape that skipped extraction because neither the page nor the scraper
     /// context changed since the last scrape. A failed write only delays the next scrape's
     /// skip, so it is logged instead of failing the scrape.
-    async fn touch_unchanged_page(
+    pub(super) async fn touch_unchanged_page(
         &self,
         listing_source_id: &ListingSourceId,
         url: &Url,
@@ -682,6 +682,12 @@ impl ScraperServiceImpl {
         // Where the redirect led is known from the fetch, so a page the crawler stores settles
         // the URL before anything is extracted from it.
         self.settle_redirect_destination(request, &page).await?;
+        if self
+            .expand_listing_page(request, &page.html, &page.effective_url)
+            .await?
+        {
+            return Ok(None);
+        }
 
         let removed_page_schemas = self.removed_page_schemas_for(listing_source_id).await?;
         // One schema-cache read and one parse serve the removal guard, the page hash and cached

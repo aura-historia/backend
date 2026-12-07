@@ -42,6 +42,7 @@ use crate::scraper::css_selector::removed_page_schema_repository::{
     lock_stored_removed_page_schemas, store_removed_page_schemas, stored_removed_page_schemas,
 };
 use crate::spider::candidate_service::AWAITING_URL_PATTERN_REVIEW_CRAWL_OUTCOME;
+use crate::spider::classification::listing_rows::listing_rows_from_persisted;
 use crate::spider::classification::product_url_pattern::{ProductUrlPattern, UrlPatternMatching};
 use crate::spider::classification::url_classifier::UrlClassifier;
 use crate::spider::classification::url_metadata::UrlClass;
@@ -722,7 +723,7 @@ async fn make_reviewed_url_pattern_live(
 macro_rules! live_url_pattern_select {
     () => {
         "SELECT url_pattern, url_pattern_exclude, url_pattern_matching, \
-                url_pattern_requires_product_markup, url_pattern_state \
+                url_pattern_requires_product_markup, url_pattern_listing_rows, url_pattern_state \
          FROM listing_sources WHERE listing_source_id = $1"
     };
 }
@@ -742,7 +743,14 @@ pub(super) async fn lock_live_url_pattern(
 }
 
 /// A row of [`live_url_pattern_select`].
-type LiveUrlPatternRow = (Option<String>, Option<String>, Option<String>, bool, String);
+type LiveUrlPatternRow = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    bool,
+    Option<serde_json::Value>,
+    String,
+);
 
 /// Reads the ListingSource's live URL-pattern decision without locking it; `None` when no such
 /// ListingSource exists.
@@ -765,6 +773,7 @@ fn live_url_pattern_of_row(
         url_pattern_exclude,
         url_pattern_matching,
         url_pattern_requires_product_markup,
+        url_pattern_listing_rows,
         url_pattern_state,
     ): LiveUrlPatternRow,
 ) -> Result<LiveUrlPattern, ReviewRepositoryError> {
@@ -776,6 +785,8 @@ fn live_url_pattern_of_row(
         )
         .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
         url_pattern_requires_product_markup,
+        url_pattern_listing_rows: listing_rows_from_persisted(url_pattern_listing_rows)
+            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
         url_pattern_state,
     })
 }
@@ -793,7 +804,8 @@ pub(super) async fn make_url_pattern_live(
     sqlx::query(
         "UPDATE listing_sources \
          SET url_pattern = $2, url_pattern_exclude = $3, url_pattern_matching = $4, \
-             url_pattern_state = $5, url_pattern_requires_product_markup = $6 \
+             url_pattern_state = $5, url_pattern_requires_product_markup = $6, \
+             url_pattern_listing_rows = $7 \
          WHERE listing_source_id = $1",
     )
     .bind(uuid::Uuid::from(*listing_source_id))
@@ -806,6 +818,12 @@ pub(super) async fn make_url_pattern_live(
     )
     .bind(&decision.url_pattern_state)
     .bind(decision.url_pattern_requires_product_markup)
+    .bind(
+        decision
+            .url_pattern_listing_rows
+            .as_ref()
+            .map(sqlx::types::Json),
+    )
     .execute(&mut **transaction)
     .await?;
     let live_pattern = decision

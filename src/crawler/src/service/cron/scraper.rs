@@ -2240,6 +2240,7 @@ fn scraper_error_kind(e: &ScraperError) -> &'static str {
         ScraperError::RawNormalizationInput(_) => "RawNormalizationInput",
         ScraperError::SchemaFingerprint(_) => "SchemaFingerprint",
         ScraperError::PendingSchemaReview { .. } => "PendingSchemaReview",
+        ScraperError::ListingRowRegistration { .. } => "ListingRowRegistration",
     }
 }
 

@@ -16,6 +16,7 @@ use crate::review::model::{
     ARTIFACT_PRODUCT_SCHEMA, ReviewActor, ReviewEventAction, STATUS_REJECTED,
 };
 use crate::scraper::scraper_service::extraction::manual_schema_review::MANUAL_SCHEMA_REASON;
+use crate::spider::classification::listing_rows::listing_rows_from_persisted;
 use crate::spider::classification::product_url_pattern::UrlPatternMatching;
 use crate::spider::classification::url_classifier::UrlClassifier;
 use crate::spider::classification::url_metadata::UrlClass;
@@ -126,7 +127,8 @@ async fn classify_rejected_pages_again(
         RejectedPages::load_without(&mut **transaction, listing_source_id, review_id).await?;
     let stored = sqlx::query(
         "SELECT u.url, u.url_class, s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching, \
-                s.url_pattern_requires_product_markup, s.url_pattern_state \
+                s.url_pattern_requires_product_markup, s.url_pattern_listing_rows, \
+                s.url_pattern_state \
          FROM listing_source_urls u \
          JOIN listing_sources s ON s.listing_source_id = u.listing_source_id \
          WHERE u.listing_source_id = $1 AND u.url = ANY($2::text[]) \
@@ -150,6 +152,10 @@ async fn classify_rejected_pages_again(
             .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
             url_pattern_requires_product_markup: row
                 .try_get("url_pattern_requires_product_markup")?,
+            url_pattern_listing_rows: listing_rows_from_persisted(
+                row.try_get("url_pattern_listing_rows")?,
+            )
+            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
             url_pattern_state: row.try_get("url_pattern_state")?,
         };
         let class = if other_rejections.covers(&url) {

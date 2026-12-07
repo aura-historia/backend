@@ -22,6 +22,7 @@ use crate::scraper::candidate_service::ScraperCandidateServiceImpl;
 use crate::scraper::css_selector::product_schema_repository::ListingSourceProductSchemaRepositoryImpl;
 use crate::scraper::css_selector::product_schema_service::ProductListingSchemaServiceImpl;
 use crate::scraper::css_selector::removed_page_schema_repository::RemovedPageSchemaRepositoryImpl;
+use crate::scraper::scraper_service::html_fetcher::listing_rows::ListingRowFetcher;
 use crate::scraper::scraper_service::{HtmlFetcher, ReqwestHtmlFetcher, ScraperServiceImpl};
 use crate::service::activity_history::ActivityHistoryRepository;
 use crate::service::cron::{CrawlerCronConfig, CrawlerCronJob, CronStop};
@@ -32,6 +33,7 @@ use crate::service::listing_source_registration::{
 use crate::service::raw_capture::ProductListingRawCaptureService;
 use crate::service::schema_audit::SchemaAudit;
 use crate::spider::candidate_service::SpiderCandidateServiceImpl;
+use crate::spider::classification::listing_row_rules_repository::ListingRowRulesRepositoryImpl;
 use crate::spider::classification::url_classification_service::UrlClassificationServiceImpl;
 use crate::spider::classification::url_classifier::UrlClassifier;
 use crate::spider::classification::url_metadata_repository::UrlMetadataRepositoryImpl;
@@ -243,9 +245,15 @@ where
     let fetcher = Arc::new(ReqwestHtmlFetcher::with_auto_throttle_config(
         cron_config.scraper_auto_throttle_config(),
     ));
+    // Every page fetch serves an item URL of a listing-row rule as its row
+    // (`docs/crawler/extraction-and-review.md#listing-rows`).
+    let page_fetcher: Arc<dyn HtmlFetcher> = Arc::new(ListingRowFetcher::new(
+        Arc::clone(&fetcher) as Arc<dyn HtmlFetcher>,
+        Arc::new(ListingRowRulesRepositoryImpl::new(pool.clone())),
+    ));
     let scraper_svc = Box::new(
         ScraperServiceImpl::new_with_schema_seed_pages(
-            Box::new(Arc::clone(&fetcher)),
+            Box::new(Arc::clone(&page_fetcher)),
             Box::new(schema_svc),
             Arc::new(
                 ScraperCandidateServiceImpl::new_with_max_llm_calls_per_listing_source(
@@ -338,7 +346,7 @@ where
     let cron_job = if authoring == CrawlerAuthoringMode::Agent {
         cron_job.with_schema_audit(SchemaAudit::new(
             review_repo.clone(),
-            Arc::clone(&fetcher) as Arc<dyn HtmlFetcher>,
+            Arc::clone(&page_fetcher),
         ))
     } else {
         cron_job
@@ -358,7 +366,7 @@ where
     );
     let console_repo = review_repo.with_pool(pools.review.clone());
     let review_server =
-        ReviewServer::new(console_repo, review_config, fetcher).with_work_locks(work_locks);
+        ReviewServer::new(console_repo, review_config, page_fetcher).with_work_locks(work_locks);
 
     (review_server, cron_job)
 }

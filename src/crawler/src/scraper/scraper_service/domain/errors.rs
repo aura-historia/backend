@@ -145,6 +145,15 @@ pub enum ScraperError {
         max_calls: i64,
     },
 
+    /// The item URLs of a listing page could not be stored
+    /// (`docs/crawler/extraction-and-review.md#listing-rows`).
+    #[error("failed to store the item URLs of the listing page '{url}'")]
+    ListingRowRegistration {
+        url: Url,
+        #[source]
+        source: Box<crate::spider::classification::url_metadata_repository::UrlMetadataRepositoryError>,
+    },
+
     #[error("Scraping '{url}' is blocked pending product schema review '{review_id}'")]
     PendingSchemaReview {
         url: Url,
@@ -312,6 +321,9 @@ pub enum RemovalEvidenceKind {
     /// identity: the page's listing duplicates it
     /// (`docs/crawler/scheduling-and-retries.md#declared-copies`).
     DeclaredCopy,
+    /// The item's listing page still shows rows, but not the item's
+    /// (`docs/crawler/extraction-and-review.md#listing-rows`).
+    ListingRowGone,
 }
 
 impl RemovalEvidenceKind {
@@ -330,6 +342,7 @@ impl RemovalEvidenceKind {
             Self::PlaceholderPage => "PLACEHOLDER_PAGE",
             Self::PersistentPageDirectiveRefusal => "PERSISTENT_PAGE_DIRECTIVE_REFUSAL",
             Self::DeclaredCopy => "DECLARED_COPY",
+            Self::ListingRowGone => "LISTING_ROW_GONE",
         }
     }
 }

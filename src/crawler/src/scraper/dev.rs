@@ -293,8 +293,17 @@ fn build_scraper_service(pool: &'static PgPool) -> ScraperServiceImpl {
         Some(Arc::clone(&llm_governor)),
     );
 
-    // HTTP fetcher using spider.
-    let fetcher = Box::new(ReqwestHtmlFetcher::new());
+    // HTTP fetcher using spider, serving an item URL of a listing-row rule as its row.
+    let fetcher = Box::new(
+        crawler::scraper::scraper_service::html_fetcher::listing_rows::ListingRowFetcher::new(
+            Arc::new(ReqwestHtmlFetcher::new()),
+            Arc::new(
+                crawler::spider::classification::listing_row_rules_repository::ListingRowRulesRepositoryImpl::new(
+                    pool.clone(),
+                ),
+            ),
+        ),
+    );
 
     let candidate_service = Arc::new(ScraperCandidateServiceImpl::new(pool.clone()));
 
