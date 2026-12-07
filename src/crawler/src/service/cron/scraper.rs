@@ -7835,6 +7835,48 @@ mod tests {
             assert_eq!(queued_removals(&mut command_rx), 0, "the removals are held");
         }
 
+        /// A listing page found removed, one with a listing of its own captured before its rule,
+        /// is a removal like any other, and stays among the URLs the batch scraped.
+        #[tokio::test]
+        async fn should_count_a_removed_listing_page_among_the_urls_a_batch_scraped() {
+            let (mut candidates, listing_source_id) = captured_batch(20);
+            let under_rows =
+                crate::spider::classification::product_url_pattern::ProductUrlPattern::parse(
+                    "/product/",
+                )
+                .and_then(|pattern| {
+                    pattern.with_listing_rows(Some(
+                        crate::spider::classification::listing_rows::ListingRows {
+                            row: "div.item".to_owned(),
+                            key: crate::spider::classification::listing_rows::RowKey::Attribute {
+                                name: "id".to_owned(),
+                            },
+                        },
+                    ))
+                })
+                .unwrap_or_else(|error| panic!("test pattern: {error}"));
+            for candidate in &mut candidates[..10] {
+                candidate.url_pattern = Some(under_rows.clone());
+            }
+            let mut scraper_candidates = forgetting(10);
+            scraper_candidates
+                .expect_mass_removal_confirmed_until()
+                .never();
+            let (ctx, mut command_rx) = batch_context(
+                scraper_candidates,
+                shop_removing_the_first(10),
+                listing_source_id,
+            );
+
+            scrape_batch_candidates(candidates, ctx).await;
+
+            assert_eq!(
+                queued_removals(&mut command_rx),
+                10,
+                "half the batch is no mass removal"
+            );
+        }
+
         /// The guard fails closed: a hold it cannot record confirms nothing.
         #[tokio::test]
         async fn should_hold_a_mass_removal_whose_hold_cannot_be_recorded() {

@@ -2988,6 +2988,37 @@ mod tests {
         );
     }
 
+    /// A candidate that keeps no live rule changes it: one with another rule, one with no
+    /// pattern, and one whose pattern does not compile, which keeps no rule it could be read for.
+    #[rstest::rstest]
+    #[case::kept(root_slug_rows(Some(jimdo_rows())), false)]
+    #[case::changed(root_slug_rows(Some(crate::spider::classification::listing_rows::ListingRows {
+        row: "div.j-product".to_owned(),
+        ..jimdo_rows()
+    })), true)]
+    #[case::dropped(root_slug_rows(None), true)]
+    #[case::no_pattern(UrlPatternDecision::NoPattern, true)]
+    #[case::invalid(UrlPatternDecision::Pattern {
+        value: "/(unclosed".to_owned(),
+        exclude: None,
+        matching: UrlPatternMatching::PathAndQueryFullMatch,
+        requires_product_markup: false,
+        listing_rows: Some(Box::new(jimdo_rows())),
+    }, true)]
+    #[case::undecided(UrlPatternDecision::Undecided, false)]
+    fn should_tell_whether_a_candidate_changes_the_live_listing_row_rule(
+        #[case] decision: UrlPatternDecision,
+        #[case] changes: bool,
+    ) {
+        let candidate = UrlPatternReviewCandidate::new(decision, None);
+
+        assert_eq!(
+            changes_live_listing_rows(&candidate, Some(&jimdo_rows())),
+            changes
+        );
+        assert!(!changes_live_listing_rows(&candidate, None));
+    }
+
     #[test]
     fn should_still_refuse_a_markup_pattern_that_takes_no_sample_url() {
         let decision = UrlPatternDecision::Pattern {
