@@ -2696,6 +2696,7 @@ async fn relay_library_pages(
             if !directives.forbids_following() {
                 filter.found_links.record(
                     page.get_url(),
+                    status_code,
                     page.get_html_bytes_u8(),
                     page.page_links.as_deref().into_iter().flatten(),
                 );

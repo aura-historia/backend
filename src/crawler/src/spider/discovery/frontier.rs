@@ -269,6 +269,8 @@ pub(super) struct FrontierOrder {
     product_pattern: Option<ProductUrlPattern>,
     /// What the pages of each URL shape led the ListingSource's earlier crawls to.
     shape_yields: ShapeYields,
+    /// Whether any of those shapes is unproductive, so a found link's shape is worth computing.
+    demotes_shapes: bool,
 }
 
 impl FrontierOrder {
@@ -277,28 +279,41 @@ impl FrontierOrder {
         shape_yields: ShapeYields,
     ) -> Self {
         Self {
+            demotes_shapes: shape_yields.unproductive_count() > 0,
             product_pattern,
             shape_yields,
         }
     }
 
-    /// The priority of `url`, in the spelling Spider requests it. A URL that does not parse is
-    /// never followed and goes last. Without a product pattern no page can be told to lead to
-    /// a product page, so no shape is unproductive.
+    /// The priority of `url`, in the spelling Spider requests it ([`Self::judge`]).
     fn priority(&self, url: &str) -> FrontierPriority {
+        self.judge(url).priority
+    }
+
+    /// The priority of `url`, in the spelling Spider requests it, and whether the product
+    /// pattern takes it. A URL that does not parse is never followed and goes last. Without a
+    /// product pattern no page can be told to lead to a product page, so no shape is
+    /// unproductive.
+    fn judge(&self, url: &str) -> JudgedLink {
         let Ok(url) = Url::parse(url) else {
-            return FrontierPriority::QueryVariant(usize::MAX);
+            return JudgedLink::other(FrontierPriority::QueryVariant(usize::MAX));
         };
         if self.takes_product(&url) {
-            return FrontierPriority::Page;
+            return JudgedLink {
+                priority: FrontierPriority::Page,
+                product: true,
+            };
         }
-        if self.product_pattern.is_some() && self.shape_yields.is_unproductive(&url_shape(&url)) {
-            return FrontierPriority::Unproductive;
+        if self.demotes_shapes
+            && self.product_pattern.is_some()
+            && self.shape_yields.is_unproductive(&url_shape(&url))
+        {
+            return JudgedLink::other(FrontierPriority::Unproductive);
         }
         if url.query().is_none_or(str::is_empty) {
-            return FrontierPriority::Page;
+            return JudgedLink::other(FrontierPriority::Page);
         }
-        FrontierPriority::QueryVariant(url.query_pairs().count())
+        JudgedLink::other(FrontierPriority::QueryVariant(url.query_pairs().count()))
     }
 
     /// Whether the ListingSource's product pattern takes `url`.
@@ -316,6 +331,22 @@ impl FrontierOrder {
             .collect();
         sort_by_priority(&mut ranked);
         ranked
+    }
+}
+
+/// A found link's priority and whether the product pattern takes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct JudgedLink {
+    priority: FrontierPriority,
+    product: bool,
+}
+
+impl JudgedLink {
+    const fn other(priority: FrontierPriority) -> Self {
+        Self {
+            priority,
+            product: false,
+        }
     }
 }
 
@@ -443,8 +474,25 @@ pub(super) struct FoundLinks {
     /// The product pages the ListingSource stores, when the crawl knows them and so judges what
     /// the pages of each URL shape lead to ([`CrawlSeeds::knows_stored_products`]).
     stored_products: Option<Arc<KnownPageAnswers>>,
-    /// What the delivered pages led to, by URL shape.
-    shape_yields: Arc<Mutex<ShapeYields>>,
+    /// The judged pages, by the order the crawl judged them in: each one's shape and whether it
+    /// led to a new product page, or `None` once it linked more than the crawl could record.
+    judged: Arc<Mutex<Vec<Option<JudgedPage>>>>,
+}
+
+/// A delivered page the crawl judged: its URL shape and whether it led to a new product page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct JudgedPage {
+    shape: String,
+    productive: bool,
+}
+
+/// What [`FoundLinks::remember`] made of a page's links.
+#[derive(Debug, Default)]
+struct Remembered {
+    /// The links the crawl had not found before, each with whether the product pattern takes it.
+    first_found: Vec<(String, bool)>,
+    /// Whether a link went unrecorded, beyond the most the crawl remembers.
+    unrecorded: bool,
 }
 
 impl FoundLinks {
@@ -472,7 +520,7 @@ impl FoundLinks {
             delivered: Arc::default(),
             recording_stopped: Arc::default(),
             stored_products,
-            shape_yields: Arc::default(),
+            judged: Arc::default(),
         }
     }
 
@@ -529,7 +577,10 @@ impl FoundLinks {
     ) -> Vec<RankedUrl> {
         let delivered = self.delivered();
         let links = self.links.lock().unwrap_or_else(PoisonError::into_inner);
-        let found = links.kept.iter().map(|(url, priority)| (*priority, url));
+        let found = links
+            .kept
+            .iter()
+            .map(|(url, link)| (link.found.priority, url));
         unvisited(
             carried.carried().chain(found),
             |(_, url)| url.as_str(),
@@ -589,12 +640,28 @@ impl FoundLinks {
             dropped,
             unrecorded: self.unrecorded(),
             set_aside: 0,
-            shape_yields: self
-                .shape_yields
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone(),
+            shape_yields: self.shape_yields(),
         }
+    }
+
+    /// What the judged pages led to, by URL shape. A crawl whose product pattern took no link it
+    /// found judged nothing by it: the pattern no longer describes the shop's product pages, and
+    /// every page would look unproductive.
+    fn shape_yields(&self) -> ShapeYields {
+        let took_product = self
+            .links
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .took_product;
+        if !took_product {
+            return ShapeYields::default();
+        }
+        let judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut yields = ShapeYields::default();
+        for page in judged.iter().flatten() {
+            yields.record(page.shape.clone(), page.productive);
+        }
+        yields
     }
 
     /// How many known product pages the delivered pages link that the crawl did not deliver,
@@ -613,14 +680,17 @@ impl FoundLinks {
             .len()
     }
 
-    /// Records the links of the page fetched as `page_url` with body `html`, written as the page
-    /// writes them: Spider reports them unresolved. Each is resolved where Spider resolves it,
-    /// against the page's [link base](link_base), so a relative link on a page whose `<base>`
-    /// names the shop's root is recorded as the page Spider requests. The page's
-    /// [frames](frame_sources), which Spider does not extract, are recorded as its links too.
+    /// Records the links of the page fetched as `page_url`, answered with `status_code` and body
+    /// `html`, written as the page writes them: Spider reports them unresolved. Each is resolved
+    /// where Spider resolves it, against the page's [link base](link_base), so a relative link on
+    /// a page whose `<base>` names the shop's root is recorded as the page Spider requests. The
+    /// page's [frames](frame_sources), which Spider does not extract, are recorded as its links
+    /// too. A page the crawl [judges](Self::judges) is recorded with whether it led to a new
+    /// product page.
     pub(super) fn record<'a>(
         &self,
         page_url: &str,
+        status_code: u16,
         html: &[u8],
         page_links: impl IntoIterator<Item = &'a CaseInsensitiveString>,
     ) {
@@ -635,34 +705,63 @@ impl FoundLinks {
             .chain(frames.iter().map(String::as_str))
             .filter_map(|link| self.stored_spelling(&base, link))
             .collect();
-        let first_found = self.remember(stored);
-        self.record_shape_yield(&page_url, &first_found);
+        let judged_page = self
+            .judges(&page_url, status_code)
+            .then(|| self.open_judgement(&page_url));
+        let remembered = self.remember(stored, judged_page);
+        if let Some(judged_page) = judged_page {
+            self.close_judgement(judged_page, &remembered);
+        }
     }
 
-    /// Records whether the page fetched as `page_url`, whose links the crawl found first are
-    /// `first_found`, led to a new product page: one the product pattern takes and the
-    /// ListingSource does not store. A product page is judged by the pattern instead, and a
-    /// crawl that does not know the stored product pages, or has no pattern, judges nothing.
-    fn record_shape_yield(&self, page_url: &Url, first_found: &[String]) {
-        let Some(stored_products) = &self.stored_products else {
+    /// Whether the crawl judges the page fetched as `page_url` and answered with `status_code` by
+    /// whether it leads to a new product page: a page the shop answered as itself, not an error
+    /// or a redirect, which the product pattern does not take, in a crawl that knows the stored
+    /// product pages and has a pattern, before it turned to the sitemap seeds.
+    fn judges(&self, page_url: &Url, status_code: u16) -> bool {
+        self.stored_products.is_some()
+            && self.order.product_pattern.is_some()
+            && (200..300).contains(&status_code)
+            && !self.recording_stopped.load(Ordering::Relaxed)
+            && !self.order.takes_product(page_url)
+    }
+
+    /// Starts judging the page fetched as `page_url`, as unproductive until a new product page it
+    /// leads to credits it, and returns its place among the judged pages.
+    fn open_judgement(&self, page_url: &Url) -> usize {
+        let mut judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
+        judged.push(Some(JudgedPage {
+            shape: url_shape(page_url),
+            productive: false,
+        }));
+        judged.len() - 1
+    }
+
+    /// Judges the page at `judged_page` by the links it led the crawl to first: productive when
+    /// one is a new product page, not judged at all when a link went unrecorded, since that link
+    /// could have been one.
+    fn close_judgement(&self, judged_page: usize, remembered: &Remembered) {
+        let productive = remembered
+            .first_found
+            .iter()
+            .any(|(link, product)| *product && self.is_new_product(link));
+        let mut judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(page) = judged.get_mut(judged_page) else {
             return;
         };
-        if self.order.product_pattern.is_none()
-            || self.recording_stopped.load(Ordering::Relaxed)
-            || self.order.takes_product(page_url)
-        {
-            return;
+        if remembered.unrecorded {
+            *page = None;
+        } else if productive && let Some(page) = page {
+            page.productive = true;
         }
-        let productive = first_found
-            .iter()
-            .filter_map(|link| Url::parse(link).ok())
-            .any(|link| {
-                self.order.takes_product(&link) && stored_products.known().page_of(&link).is_none()
-            });
-        self.shape_yields
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .record(url_shape(page_url), productive);
+    }
+
+    /// Whether `link`, which the product pattern takes, is a product page the ListingSource does
+    /// not store.
+    fn is_new_product(&self, link: &str) -> bool {
+        self.stored_products.as_ref().is_some_and(|stored| {
+            Url::parse(link).is_ok_and(|link| stored.known().page_of(&link).is_none())
+        })
     }
 
     /// The redirect target `resolved` as Spider requests it, when Spider follows it.
@@ -670,22 +769,53 @@ impl FoundLinks {
         self.rules.followed(resolved)
     }
 
-    /// Records a followed redirect target as a found link, so a crawl that ends before fetching
-    /// it carries it over.
-    pub(super) fn record_redirect_target(&self, target: &CrawledUrl) {
-        self.remember([target.as_url().as_str().to_string()]);
+    /// Records a followed redirect target of the page fetched as `page_url` as a found link, so a
+    /// crawl that ends before fetching it carries it over. A redirect is no page of its own: a
+    /// target that is a new product page credits the judged page that linked the redirect.
+    pub(super) fn record_redirect_target(&self, page_url: &str, target: &CrawledUrl) {
+        let linked_on = self
+            .links
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .found_on(page_url);
+        let remembered = self.remember([target.as_url().as_str().to_string()], linked_on);
+        if let Some(linked_on) = linked_on
+            && remembered
+                .first_found
+                .iter()
+                .any(|(link, product)| *product && self.is_new_product(link))
+            && let Some(Some(page)) = self
+                .judged
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get_mut(linked_on)
+        {
+            page.productive = true;
+        }
     }
 
-    /// Records the `stored` links and returns those the crawl had not found before.
-    fn remember(&self, stored: impl IntoIterator<Item = String>) -> Vec<String> {
+    /// Records the `stored` links, those not found before as found on the judged page
+    /// `found_on`, and returns what became of them.
+    fn remember(
+        &self,
+        stored: impl IntoIterator<Item = String>,
+        found_on: Option<usize>,
+    ) -> Remembered {
+        let mut remembered = Remembered::default();
         if self.recording_stopped.load(Ordering::Relaxed) {
-            return Vec::new();
+            return remembered;
         }
         let mut links = self.links.lock().unwrap_or_else(PoisonError::into_inner);
-        stored
-            .into_iter()
-            .filter(|link| links.record(link, &self.order))
-            .collect()
+        for link in stored {
+            match links.record(&link, &self.order, found_on) {
+                LinkRecord::FirstFound { product } => {
+                    remembered.first_found.push((link, product));
+                }
+                LinkRecord::Known => {}
+                LinkRecord::Unrecorded => remembered.unrecorded = true,
+            }
+        }
+        remembered
     }
 
     /// The found links, each with its priority.
@@ -694,7 +824,9 @@ impl FoundLinks {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .kept
-            .clone()
+            .iter()
+            .map(|(url, link)| (url.clone(), link.found.priority))
+            .collect()
     }
 
     /// Distinct links found beyond the most the crawl remembers.
@@ -721,9 +853,29 @@ impl FoundLinks {
 /// whose links exceed the bound says so in bounded memory.
 struct RecordedLinks {
     max_links: usize,
-    kept: HashMap<String, FrontierPriority>,
+    kept: HashMap<String, KeptLink>,
     unrecorded: HashSet<u64>,
     hasher: RandomState,
+    /// Whether the product pattern took a kept link.
+    took_product: bool,
+}
+
+/// A kept link: how it was judged when first found, and the judged page that linked it first.
+#[derive(Debug, Clone, Copy)]
+struct KeptLink {
+    found: JudgedLink,
+    found_on: Option<usize>,
+}
+
+/// What [`RecordedLinks::record`] made of a link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LinkRecord {
+    /// Kept as a link the crawl had not found before.
+    FirstFound { product: bool },
+    /// Found before.
+    Known,
+    /// Beyond the most the crawl remembers.
+    Unrecorded,
 }
 
 impl RecordedLinks {
@@ -733,23 +885,33 @@ impl RecordedLinks {
             kept: HashMap::new(),
             unrecorded: HashSet::new(),
             hasher: RandomState::new(),
+            took_product: false,
         }
     }
 
-    /// Records `link`; true when the crawl kept it as a link it had not found before.
-    fn record(&mut self, link: &str, order: &FrontierOrder) -> bool {
+    /// Records `link`, found on the judged page `found_on`.
+    fn record(&mut self, link: &str, order: &FrontierOrder, found_on: Option<usize>) -> LinkRecord {
         if self.kept.contains_key(link) {
-            return false;
+            return LinkRecord::Known;
         }
         if self.kept.len() < self.max_links {
-            let priority = order.priority(link);
-            self.kept.insert(link.to_owned(), priority);
-            return true;
+            let found = order.judge(link);
+            self.took_product |= found.product;
+            self.kept
+                .insert(link.to_owned(), KeptLink { found, found_on });
+            return LinkRecord::FirstFound {
+                product: found.product,
+            };
         }
         if self.unrecorded.len() < self.max_links {
             self.unrecorded.insert(self.hasher.hash_one(link));
         }
-        false
+        LinkRecord::Unrecorded
+    }
+
+    /// The judged page that linked the kept `link` first.
+    fn found_on(&self, link: &str) -> Option<usize> {
+        self.kept.get(link).and_then(|kept| kept.found_on)
     }
 }
 
@@ -921,8 +1083,13 @@ mod tests {
         let framed =
             br#"<html><body><iframe src="../katalog/inhalt_1.htm"></iframe></body></html>"#;
 
-        found.record("https://shop.example/", html, &[]);
-        found.record("https://shop.example/frames/navigation.htm", framed, &[]);
+        found.record("https://shop.example/", 200, html, &[]);
+        found.record(
+            "https://shop.example/frames/navigation.htm",
+            200,
+            framed,
+            &[],
+        );
 
         let mut recorded: Vec<String> = found.snapshot().into_keys().collect();
         recorded.sort();
@@ -953,7 +1120,7 @@ mod tests {
         .into_iter()
         .map(CaseInsensitiveString::from)
         .collect();
-        found.record("https://shop.example/", b"", &links);
+        found.record("https://shop.example/", 200, b"", &links);
         let carried = carried(&["/old", "/old?Sortierung=1"]);
 
         let first = found.next_batch(&carried, |_| false, MAX_SEED_URLS);
@@ -983,7 +1150,7 @@ mod tests {
             .into_iter()
             .map(CaseInsensitiveString::from)
             .collect();
-        found.record("https://shop.example/", b"", &links);
+        found.record("https://shop.example/", 200, b"", &links);
         let carried = carried(&["/category?Sortierung=1&af=10", "/category?Sortierung=1"]);
         let known = KnownPages::new(&url("/"), &CrawlSeeds::default());
 
@@ -1014,7 +1181,7 @@ mod tests {
             .into_iter()
             .map(CaseInsensitiveString::from)
             .collect();
-        found.record("https://shop.example/", b"", &links);
+        found.record("https://shop.example/", 200, b"", &links);
         found.record_delivered("https://shop.example/seed/1");
         let carried = carried(&["/seed/1", "/seed/2", "/deferred/1"]);
         let known = KnownPages::new(&url("/"), &CrawlSeeds::default());
@@ -1055,7 +1222,7 @@ mod tests {
         .into_iter()
         .map(CaseInsensitiveString::from)
         .collect();
-        found.record("https://shop.example/", b"", &links);
+        found.record("https://shop.example/", 200, b"", &links);
         let known = KnownPages::new(&url("/"), &CrawlSeeds::default());
 
         let discovery = found.frontier(&FrontierSeeds::default(), &known);
@@ -1121,7 +1288,7 @@ mod tests {
         .map(CaseInsensitiveString::from)
         .collect();
 
-        found.record("https://shop.example/catalogue/", b"", &links);
+        found.record("https://shop.example/catalogue/", 200, b"", &links);
 
         assert_eq!(
             found_link_urls(&found),
@@ -1152,7 +1319,7 @@ mod tests {
         .into_iter()
         .map(CaseInsensitiveString::from)
         .collect();
-        found.record("https://shop.example/", b"", &links);
+        found.record("https://shop.example/", 200, b"", &links);
         found.record_delivered("https://shop.example/product/2");
         let known = KnownPages::new(
             &url("/"),
@@ -1189,6 +1356,7 @@ mod tests {
         found.record_delivered(NESTED_LISTING);
         found.record(
             NESTED_LISTING,
+            200,
             ROOT_BASE.as_bytes(),
             &nested_listing_links(),
         );
@@ -1216,6 +1384,7 @@ mod tests {
         );
         found.record(
             NESTED_LISTING,
+            200,
             b"<html><head><title>Latest</title></head><body></body></html>",
             &nested_listing_links(),
         );
@@ -1334,6 +1503,7 @@ mod tests {
         };
         found.record(
             "https://shop.example/map/africa-20/page-2/",
+            200,
             b"",
             &links(&[
                 "/product/new-1/",
@@ -1343,6 +1513,7 @@ mod tests {
         );
         found.record(
             "https://shop.example/map/africa-20/1472/page-2/",
+            200,
             b"",
             &links(&[
                 "/product/new-1/",
@@ -1352,6 +1523,7 @@ mod tests {
         );
         found.record(
             "https://shop.example/product/new-1/",
+            200,
             b"",
             &links(&["/product/new-2/"]),
         );
@@ -1384,6 +1556,134 @@ mod tests {
         assert!(record_listing_then_trap_page(false).shape_yields.is_empty());
     }
 
+    fn page_links(paths: &[&str]) -> Vec<CaseInsensitiveString> {
+        paths
+            .iter()
+            .map(|path| CaseInsensitiveString::from(*path))
+            .collect()
+    }
+
+    /// The stored product pages of a ListingSource storing `/product/stored-1/`.
+    fn stored_product_pages() -> KnownPages {
+        KnownPages::new(
+            &url("/"),
+            &CrawlSeeds {
+                known: vec![url("/product/stored-1/")],
+                ..CrawlSeeds::default()
+            },
+        )
+    }
+
+    /// The found links of a crawl that knows the [stored product pages](stored_product_pages)
+    /// and remembers at most `max_links` links.
+    fn judging_found_links(max_links: usize) -> FoundLinks {
+        FoundLinks::bounded(
+            Arc::new(follow_rules(r"/denied")),
+            order_demoting(&[]),
+            Some(Arc::new(KnownPageAnswers::new(stored_product_pages()))),
+            max_links,
+        )
+    }
+
+    /// What the crawl of `found` judged, by shape.
+    fn judged_shapes(found: &FoundLinks) -> Vec<(String, u32, u32)> {
+        let discovery = found.frontier(&FrontierSeeds::default(), &stored_product_pages());
+        let mut judged: Vec<_> = discovery
+            .shape_yields
+            .iter()
+            .map(|(shape, yields)| (shape.to_owned(), yields.pages, yields.productive_pages))
+            .collect();
+        judged.sort();
+        judged
+    }
+
+    #[test]
+    fn should_judge_no_page_answered_with_an_error_or_a_redirect() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        found.record(
+            "https://shop.example/",
+            200,
+            b"",
+            &page_links(&["/product/stored-1/"]),
+        );
+        found.record(
+            "https://shop.example/list/page-2/",
+            404,
+            b"",
+            &page_links(&["/list/page-3/"]),
+        );
+        found.record(
+            "https://shop.example/list/page-4/",
+            503,
+            b"",
+            &page_links(&["/list/page-5/"]),
+        );
+        found.record("https://shop.example/p/7", 301, b"", &[]);
+
+        assert_eq!(judged_shapes(&found), [("/".to_owned(), 1, 0)]);
+    }
+
+    /// A shop that links its products through short URLs that redirect to the product page.
+    #[test]
+    fn should_credit_the_page_that_linked_a_redirect_to_a_new_product_page() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        found.record(
+            "https://shop.example/list/page-2/",
+            200,
+            b"",
+            &page_links(&["/p/7", "/product/stored-1/"]),
+        );
+        found.record("https://shop.example/p/7", 301, b"", &[]);
+        let target = found.redirect_target(url("/product/new-7/")).unwrap();
+        found.record_redirect_target("https://shop.example/p/7", &target);
+
+        assert_eq!(judged_shapes(&found), [("/list/{x}/".to_owned(), 1, 1)]);
+    }
+
+    #[test]
+    fn should_judge_no_page_whose_links_the_crawl_could_not_all_record() {
+        let found = judging_found_links(2);
+        found.record(
+            "https://shop.example/",
+            200,
+            b"",
+            &page_links(&["/product/stored-1/", "/list/page-2/"]),
+        );
+        found.record(
+            "https://shop.example/list/page-2/",
+            200,
+            b"",
+            &page_links(&["/product/new-1/"]),
+        );
+
+        assert_eq!(
+            judged_shapes(&found),
+            [("/".to_owned(), 1, 0)],
+            "the listing page's new product page went unrecorded"
+        );
+    }
+
+    /// A shop that changed its URL scheme: the stored pattern takes none of the crawl's links,
+    /// which would make every page look unproductive.
+    #[test]
+    fn should_judge_nothing_when_the_product_pattern_took_no_link_the_crawl_found() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        found.record(
+            "https://shop.example/",
+            200,
+            b"",
+            &page_links(&["/list/page-2/", "/item/new-1/"]),
+        );
+        found.record(
+            "https://shop.example/list/page-2/",
+            200,
+            b"",
+            &page_links(&["/item/new-2/"]),
+        );
+
+        assert_eq!(judged_shapes(&found), []);
+    }
+
     #[test]
     fn should_set_aside_the_urls_of_unproductive_shapes_a_complete_crawl_left() {
         let found = FoundLinks::new(
@@ -1393,6 +1693,7 @@ mod tests {
         );
         found.record(
             "https://shop.example/",
+            200,
             b"",
             &[
                 CaseInsensitiveString::from("/map/africa-20/1472/page-2/"),

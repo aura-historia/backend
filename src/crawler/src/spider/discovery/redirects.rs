@@ -85,7 +85,7 @@ impl RedirectFollower {
         if !self.robots.allows(stored.as_url()) || target == page_url {
             return None;
         }
-        found.record_redirect_target(&stored);
+        found.record_redirect_target(page_url, &stored);
         self.hops.insert(target.clone(), hop);
         Some(target)
     }
