@@ -200,6 +200,12 @@ pub enum FailedApprovalCheck {
     ListingRowKeysPositional {
         pages: Vec<String>,
     },
+    /// Keys of surveyed listing pages that show a price or an availability: a key changes when
+    /// the shop reprices or sells its item, and the item's URL with it. `keys` names the first
+    /// of them.
+    ListingRowKeysShowPriceOrState {
+        keys: Vec<String>,
+    },
     /// Surveyed listing pages that show most of the items of another: each item would be
     /// captured once per page that shows it. `keys` names the first of them.
     ListingRowKeysShared {
@@ -553,6 +559,11 @@ impl fmt::Display for FailedApprovalCheck {
                 formatter,
                 "the keys on {} are the rows' positions 1, 2, 3 …: a key would name another item as soon as the shop adds or sells one; key the rows by what names the item itself",
                 pages.join(", ")
+            ),
+            Self::ListingRowKeysShowPriceOrState { keys } => write!(
+                formatter,
+                "keys show a price or an availability ({}): a key changes when the shop reprices or sells the item, and the item would be captured again as another; key the rows by what stays the same, such as an id attribute or an item number alone",
+                keys.join(" | ")
             ),
             Self::ListingRowKeysShared { keys } => write!(
                 formatter,
