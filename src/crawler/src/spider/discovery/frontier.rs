@@ -135,7 +135,8 @@ pub struct CrawlDiscovery {
     pub unrecorded: usize,
     /// Of `unrecorded`, the links not of an [unproductive](FrontierPriority::Unproductive) URL
     /// shape, which a complete crawl would not set aside: they keep the crawl from counting as
-    /// complete. Once the crawl cannot count further links, one more stands for all of them.
+    /// complete. Once the crawl cannot count further links, one more stands for those of them not
+    /// of an unproductive shape.
     pub unrecorded_productive: usize,
     /// Of `frontier`, the URLs of [unproductive](FrontierPriority::Unproductive) URL shapes,
     /// which come last.
@@ -965,7 +966,7 @@ impl FoundLinks {
     }
 
     /// Of the [unrecorded](Self::unrecorded) links, those not of an unproductive shape, and one
-    /// more for the links beyond what the crawl counts.
+    /// more for those beyond what the crawl counts.
     fn unrecorded_productive(&self) -> usize {
         let links = self.links.lock().unwrap_or_else(PoisonError::into_inner);
         links.unrecorded_productive + usize::from(links.uncounted)
@@ -990,7 +991,8 @@ struct RecordedLinks {
     unrecorded: HashSet<u64>,
     /// Of `unrecorded`, the links not of an unproductive shape.
     unrecorded_productive: usize,
-    /// Whether a link went uncounted, beyond the most `unrecorded` counts.
+    /// Whether a link not of an unproductive shape went uncounted, beyond the most `unrecorded`
+    /// counts.
     uncounted: bool,
     hasher: RandomState,
     /// Whether the product pattern took a kept link.
@@ -1052,13 +1054,12 @@ impl RecordedLinks {
         if self.unrecorded.contains(&hash) {
             return LinkRecord::Unrecorded;
         }
+        let productive = order.priority(link) != FrontierPriority::Unproductive;
         if self.unrecorded.len() < self.max_links {
             self.unrecorded.insert(hash);
-            if order.priority(link) != FrontierPriority::Unproductive {
-                self.unrecorded_productive += 1;
-            }
+            self.unrecorded_productive += usize::from(productive);
         } else {
-            self.uncounted = true;
+            self.uncounted |= productive;
         }
         LinkRecord::Unrecorded
     }
@@ -2082,11 +2083,30 @@ mod tests {
             b"",
             &page_links(&["/map/africa-20/1472/page-5/"]),
         );
-        let uncounted = found.frontier(&FrontierSeeds::default(), &stored_product_pages());
+        let trap_uncounted = found.frontier(&FrontierSeeds::default(), &stored_product_pages());
         assert_eq!(
-            (uncounted.unrecorded, uncounted.unrecorded_productive),
+            (
+                trap_uncounted.unrecorded,
+                trap_uncounted.unrecorded_productive
+            ),
+            (2, 1),
+            "a trap link beyond what the crawl counts would only be set aside"
+        );
+
+        found.record(
+            "https://shop.example/map/africa-20/1472/page-5/",
+            200,
+            b"",
+            &page_links(&["/map/europe-31/page-2/"]),
+        );
+        let listing_uncounted = found.frontier(&FrontierSeeds::default(), &stored_product_pages());
+        assert_eq!(
+            (
+                listing_uncounted.unrecorded,
+                listing_uncounted.unrecorded_productive
+            ),
             (2, 2),
-            "a link beyond what the crawl counts could be of any shape"
+            "one more stands for the other links beyond what the crawl counts"
         );
     }
 
