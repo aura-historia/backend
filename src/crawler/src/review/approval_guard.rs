@@ -166,6 +166,9 @@ pub enum FailedApprovalCheck {
     /// A `NO_PATTERN` decision, which an agent never approves: nothing in a review shows that a
     /// shop has no product URLs, so a human decides it.
     NoPatternNeedsHuman,
+    /// A decision with a listing-row rule, which an agent never approves: the rule reads the
+    /// listing pages' markup, which no agent reads on a URL-pattern review, so a human decides it.
+    ListingRowsNeedHuman,
     /// Product URLs of the ListingSource whose listings were captured that approval would
     /// classify as no product URL: the decision drops listings the live pattern keeps, which
     /// would then no longer be scraped. `urls` names the first of them.
@@ -450,6 +453,10 @@ impl fmt::Display for FailedApprovalCheck {
                 formatter,
                 "an agent does not approve NO_PATTERN; a human decides it"
             ),
+            Self::ListingRowsNeedHuman => write!(
+                formatter,
+                "an agent does not approve a listing-row rule; a human decides it"
+            ),
             Self::CapturedProductUrlsDropped {
                 dropped_total,
                 urls,
@@ -699,6 +706,9 @@ pub(crate) fn url_pattern_approval_checks(
             Err(_) => return Vec::new(),
         },
     };
+    if pattern.listing_rows().is_some() {
+        return vec![FailedApprovalCheck::ListingRowsNeedHuman];
+    }
     let takes = |url: &Url| CrawledUrl::new(url.clone()).matches_pattern(&pattern);
     let probe_urls = probe_urls_taken(&pattern, domain, sample);
     let shape_checks = if pattern.requires_product_markup() {
@@ -2544,6 +2554,7 @@ mod tests {
             exclude: None,
             matching: UrlPatternMatching::FullUrlSearch,
             requires_product_markup: false,
+            listing_rows: None,
         }
     }
 
@@ -2553,6 +2564,7 @@ mod tests {
             exclude: Some(exclude.to_owned()),
             matching: UrlPatternMatching::FullUrlSearch,
             requires_product_markup: false,
+            listing_rows: None,
         }
     }
 
@@ -2636,6 +2648,7 @@ mod tests {
             exclude: None,
             matching: UrlPatternMatching::PathAndQueryFullMatch,
             requires_product_markup: false,
+            listing_rows: None,
         }
     }
 
@@ -2663,6 +2676,7 @@ mod tests {
             exclude: None,
             matching: UrlPatternMatching::PathAndQueryFullMatch,
             requires_product_markup,
+            listing_rows: None,
         }
     }
 
@@ -2778,12 +2792,34 @@ mod tests {
     }
 
     #[test]
+    fn should_leave_a_listing_row_rule_to_a_human() {
+        let decision = UrlPatternDecision::Pattern {
+            value: "/[^/?#]+/?".to_owned(),
+            exclude: None,
+            matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: false,
+            listing_rows: Some(Box::new(crate::spider::classification::listing_rows::ListingRows {
+                row: "div[id^=cc-m-product-]".to_owned(),
+                key: crate::spider::classification::listing_rows::RowKey::Attribute {
+                    name: "id".to_owned(),
+                },
+            })),
+        };
+
+        assert_eq!(
+            redirect_checks(decision, &ROOT_SLUG_SAMPLE, &root_slug_fetches(2)),
+            vec![FailedApprovalCheck::ListingRowsNeedHuman]
+        );
+    }
+
+    #[test]
     fn should_still_refuse_a_markup_pattern_that_takes_no_sample_url() {
         let decision = UrlPatternDecision::Pattern {
             value: "/produit/[^/?#]+/?".to_owned(),
             exclude: None,
             matching: UrlPatternMatching::PathAndQueryFullMatch,
             requires_product_markup: true,
+            listing_rows: None,
         };
 
         assert_eq!(
@@ -3040,6 +3076,7 @@ mod tests {
             exclude: exclude.map(str::to_owned),
             matching: UrlPatternMatching::PathAndQueryFullMatch,
             requires_product_markup: false,
+            listing_rows: None,
         };
         let probes = |decision| {
             sample_checks(decision, &SAMPLE)
@@ -3103,6 +3140,7 @@ mod tests {
                 exclude: exclude.map(str::to_owned),
                 matching: UrlPatternMatching::PathAndQueryFullMatch,
                 requires_product_markup: false,
+                listing_rows: None,
             };
             assert!(
                 sample_checks(decision, &SAMPLE)
@@ -3135,6 +3173,7 @@ mod tests {
             exclude: Some(r"^/(?:en/)?category/|^/en/[^/?#]+/$".to_owned()),
             matching: UrlPatternMatching::PathAndQueryFullMatch,
             requires_product_markup: false,
+            listing_rows: None,
         };
 
         assert_eq!(sample_checks(decision, &ZEITFLAIR), Vec::new());

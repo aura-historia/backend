@@ -31,7 +31,7 @@ pub struct ListingSourceDetailReader {
 /// live edit or a restore replaced it since. Binds `$1`, the ListingSource.
 const LIVE_CONFIGURATION: &str = "
     SELECT s.url_pattern_state, s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching,
-           s.url_pattern_requires_product_markup,
+           s.url_pattern_requires_product_markup, s.url_pattern_listing_rows,
            ps.product_schema, ps.updated AS schemas_updated,
            rp.removed_page_schema,
            pattern_review.review_id AS pattern_review_id,
@@ -269,6 +269,11 @@ fn detail_of_row(
                 .and_then(|matching| matching.ok_or(ProductUrlPatternError::MissingMatching))
                 .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
                 requires_product_markup: row.try_get("url_pattern_requires_product_markup")?,
+                listing_rows:
+                    crate::spider::classification::listing_rows::listing_rows_from_persisted(
+                        row.try_get("url_pattern_listing_rows")?,
+                    )
+                    .map_err(decode)?,
                 approved_review_id: row
                     .try_get::<Option<uuid::Uuid>, _>("pattern_review_id")?
                     .map(crawler_review_id_from_uuid)

@@ -394,7 +394,8 @@ pub(crate) fn scrape_health_for_scraper_error(error: &ScraperError) -> DomainFet
         | ScraperError::NormalizationError(_)
         | ScraperError::RawNormalizationInput(_)
         | ScraperError::SchemaFingerprint(_)
-        | ScraperError::LlmBudgetExceeded { .. } => DomainFetchHealth::Responsive,
+        | ScraperError::LlmBudgetExceeded { .. }
+        | ScraperError::ListingRowRegistration { .. } => DomainFetchHealth::Responsive,
         ScraperError::NoHost { .. } | ScraperError::PendingSchemaReview { .. } => {
             DomainFetchHealth::NotObserved
         }

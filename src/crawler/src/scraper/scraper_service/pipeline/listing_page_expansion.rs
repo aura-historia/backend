@@ -1,0 +1,81 @@
+//! A listing page under a listing-row rule is no product page: its scrape stores the item URL of
+//! each of its rows, which are scraped as products of their own
+//! (`docs/crawler/extraction-and-review.md#listing-rows`).
+
+use crate::scraper::scraper_service::domain::errors::ScraperError;
+use crate::scraper::scraper_service::domain::product::ScrapeRequest;
+use crate::scraper::scraper_service::service::ScraperServiceImpl;
+use crate::spider::classification::listing_rows::{item_url, row_key};
+use sha2::{Digest, Sha256};
+use tracing::debug;
+use url::Url;
+
+/// The schema fingerprint a listing page's scrape records, which no product schema set has.
+pub(crate) const LISTING_PAGE_FINGERPRINT: &str = "LISTING_ROWS";
+
+impl ScraperServiceImpl {
+    /// Stores the item URLs of `html`, the listing page `request` fetched at `page_url`, when the
+    /// ListingSource's pattern has a listing-row rule and `request` names the page rather than one
+    /// of its rows, and touches the page as scraped; `false` for any other page, which is scraped
+    /// as a product page.
+    pub(super) async fn expand_listing_page(
+        &self,
+        request: &ScrapeRequest,
+        html: &str,
+        page_url: &Url,
+    ) -> Result<bool, ScraperError> {
+        let Some(pattern) = request.product_url_pattern.as_ref() else {
+            return Ok(false);
+        };
+        let Some(rule) = pattern.listing_rows() else {
+            return Ok(false);
+        };
+        if row_key(&request.url).is_some() {
+            return Ok(false);
+        }
+        // The pattern validated the rule when it was loaded.
+        let keys: Vec<String> = rule
+            .rows(html)
+            .map_err(|error| ScraperError::HttpError {
+                url: request.url.clone(),
+                kind: crate::network::policy::NetworkErrorKind::Unknown,
+                details: format!("the listing-row rule does not apply: {error}"),
+            })?
+            .into_iter()
+            .map(|row| row.key)
+            .collect();
+        let items: Vec<Url> = keys.iter().map(|key| item_url(page_url, key)).collect();
+        debug!(url = %request.url, items = items.len(), "Storing the item URLs of a listing page");
+        self.candidate_service
+            .register_listing_row_urls(&request.listing_source_id, pattern, &items)
+            .await
+            .map_err(|source| ScraperError::ListingRowRegistration {
+                url: request.url.clone(),
+                source: Box::new(source),
+            })?;
+        self.touch_unchanged_page(
+            &request.listing_source_id,
+            &request.url,
+            &rows_hash(&keys),
+            LISTING_PAGE_FINGERPRINT,
+            request.expected_last_captured_raw_input_sha256.as_deref(),
+        )
+        .await;
+        Ok(true)
+    }
+}
+
+/// The hash a listing page's scrape records: the keys of its rows, so an operator sees when the
+/// page's items changed.
+fn rows_hash(keys: &[String]) -> String {
+    let mut hasher = Sha256::new();
+    for key in keys {
+        hasher.update(key.as_bytes());
+        hasher.update([0]);
+    }
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}

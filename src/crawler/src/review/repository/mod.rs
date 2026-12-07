@@ -16,6 +16,7 @@ use crate::scraper::scraper_service::extraction::manual_schema_review::MANUAL_SC
 use crate::scraper::scraper_service::pipeline::scrape_product::{
     Redirect, is_redirect_to_non_product_page,
 };
+use crate::spider::classification::listing_rows::listing_rows_from_persisted;
 use crate::spider::classification::product_url_pattern::{
     ProductUrlPattern, ProductUrlPatternError, UrlPatternMatching,
 };
@@ -2102,32 +2103,38 @@ async fn review_source_url_pattern<'e>(
     listing_source_id: uuid::Uuid,
     url: &Url,
 ) -> Result<Option<ProductUrlPattern>, ReviewRepositoryError> {
-    let (crawl_host, include, exclude, matching, requires_product_markup) = sqlx::query_as::<
-        _,
-        (
-            Option<String>,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-            bool,
-        ),
-    >(
-        "SELECT crawl_host, \
+    let (crawl_host, include, exclude, matching, requires_product_markup, listing_rows) =
+        sqlx::query_as::<
+            _,
+            (
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                bool,
+                Option<serde_json::Value>,
+            ),
+        >(
+            "SELECT crawl_host, \
                 CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern END, \
                 CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_exclude END, \
                 CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_matching END, \
-                url_pattern_requires_product_markup \
+                url_pattern_requires_product_markup, \
+                CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_listing_rows END \
          FROM listing_sources WHERE listing_source_id = $1",
-    )
-    .bind(listing_source_id)
-    .fetch_optional(executor)
-    .await?
-    .unwrap_or_default();
+        )
+        .bind(listing_source_id)
+        .fetch_optional(executor)
+        .await?
+        .unwrap_or_default();
     if !is_review_source_url(url, crawl_host.as_deref()) {
         return Err(ReviewRepositoryError::ReviewPageUrlNotAllowed(
             without_credentials(url).to_string(),
         ));
     }
+    let Ok(listing_rows) = listing_rows_from_persisted(listing_rows) else {
+        return Ok(None);
+    };
     Ok(
         UrlPatternMatching::from_persisted_column(matching.as_deref())
             .and_then(|matching| {
@@ -2136,6 +2143,7 @@ async fn review_source_url_pattern<'e>(
                     exclude.as_deref(),
                     matching,
                     requires_product_markup,
+                    listing_rows,
                 )
             })
             .ok()

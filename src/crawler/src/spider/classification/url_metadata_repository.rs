@@ -1,5 +1,6 @@
 use crate::network::policy::{PublicTargetError, url_on_crawl_host, validate_public_http_url};
 use crate::review::repository::RejectedPages;
+use crate::spider::classification::listing_rows::listing_rows_from_persisted;
 use crate::spider::classification::product_url_pattern::{
     ProductUrlPattern, ProductUrlPatternError, UrlPatternMatching,
 };
@@ -275,7 +276,8 @@ impl UrlMetadataRepositoryImpl {
     ) -> Result<(String, Option<ProductUrlPattern>), UrlMetadataRepositoryError> {
         let row = sqlx::query(
             "SELECT crawl_host, url_pattern_state, url_pattern, url_pattern_exclude, \
-                    url_pattern_matching, url_pattern_requires_product_markup \
+                    url_pattern_matching, url_pattern_requires_product_markup, \
+                    url_pattern_listing_rows \
              FROM listing_sources \
              WHERE listing_source_id = $1 \
              FOR KEY SHARE",
@@ -868,6 +870,13 @@ fn live_pattern_of(
         matching,
         row.try_get("url_pattern_requires_product_markup")
             .map_err(database_error)?,
+        listing_rows_from_persisted(
+            row.try_get("url_pattern_listing_rows")
+                .map_err(database_error)?,
+        )
+        .map_err(|error| UrlMetadataRepositoryError::Database {
+            source: sqlx::Error::Decode(Box::new(error)),
+        })?,
     )
     .map_err(invalid)
 }

@@ -1,3 +1,5 @@
+pub mod listing_row_rules_repository;
+pub mod listing_rows;
 pub mod product_url_pattern;
 pub mod url_classification_service;
 pub mod url_classifier;

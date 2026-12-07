@@ -357,6 +357,7 @@ fn narrowed_decision(
         exclude: Some(exclude),
         matching: pattern.matching(),
         requires_product_markup: pattern.requires_product_markup(),
+        listing_rows: pattern.listing_rows().cloned().map(Box::new),
     };
     let narrowed = decision
         .candidate_pattern()

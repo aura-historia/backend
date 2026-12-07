@@ -7,6 +7,7 @@ mod fresh_schema_generation;
 mod happy_path;
 mod hash_skip;
 mod image_evidence;
+mod listing_rows;
 mod manual_schema_authoring;
 mod numeric_price;
 mod placeholder_page;

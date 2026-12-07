@@ -12,6 +12,7 @@ use crate::review::model::{
 use crate::review::page_coverage::ReviewPageCoverage;
 use crate::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crate::scraper::css_selector::removed_page_schema::RemovedPageSchema;
+use crate::spider::classification::listing_rows::ListingRows;
 use crate::spider::classification::product_url_pattern::{
     ProductUrlPattern, ProductUrlPatternError, UrlPatternMatching,
 };
@@ -184,6 +185,10 @@ pub(super) struct LiveUrlPattern {
     /// not, as no event recorded before the requirement existed did.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) url_pattern_requires_product_markup: bool,
+    /// The pattern's [listing-row rule](ProductUrlPattern::listing_rows), kept out of the event
+    /// without one, as no event recorded before the rule existed had one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) url_pattern_listing_rows: Option<ListingRows>,
     pub(super) url_pattern_state: String,
 }
 
@@ -198,6 +203,7 @@ impl LiveUrlPattern {
             url_pattern_matching: pattern.map(ProductUrlPattern::matching),
             url_pattern_requires_product_markup: pattern
                 .is_some_and(ProductUrlPattern::requires_product_markup),
+            url_pattern_listing_rows: pattern.and_then(ProductUrlPattern::listing_rows).cloned(),
             url_pattern_state: if pattern.is_some() {
                 "MATCHED"
             } else {
@@ -218,6 +224,9 @@ impl LiveUrlPattern {
             }),
             url_pattern_requires_product_markup: self.url_pattern_requires_product_markup
                 && self.url_pattern_state == "MATCHED",
+            url_pattern_listing_rows: self
+                .url_pattern_listing_rows
+                .filter(|_| self.url_pattern_state == "MATCHED"),
             ..self
         }
     }
@@ -232,6 +241,7 @@ impl LiveUrlPattern {
             decision.url_pattern_exclude.as_deref(),
             decision.url_pattern_matching,
             decision.url_pattern_requires_product_markup,
+            decision.url_pattern_listing_rows,
         )
     }
 }
@@ -550,6 +560,7 @@ mod tests {
                 url_pattern_exclude: None,
                 url_pattern_matching: None,
                 url_pattern_requires_product_markup: false,
+                url_pattern_listing_rows: None,
                 url_pattern_state: "UNKNOWN".to_owned(),
             },
             approved_url_pattern: LiveUrlPattern {
@@ -557,6 +568,7 @@ mod tests {
                 url_pattern_exclude: None,
                 url_pattern_matching: Some(UrlPatternMatching::PathAndQueryFullMatch),
                 url_pattern_requires_product_markup: false,
+                url_pattern_listing_rows: None,
                 url_pattern_state: "MATCHED".to_owned(),
             },
         }
@@ -771,6 +783,7 @@ mod tests {
                         url_pattern_exclude: None,
                         url_pattern_matching: None,
                         url_pattern_requires_product_markup: false,
+                        url_pattern_listing_rows: None,
                         url_pattern_state: "MATCHED".to_owned(),
                     },
                 },

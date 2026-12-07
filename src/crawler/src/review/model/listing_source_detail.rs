@@ -83,6 +83,8 @@ pub struct UrlPatternOverview {
     /// Whether the scraper keeps only the pages the pattern takes whose structured data describes
     /// one product.
     pub requires_product_markup: bool,
+    /// How the listing pages the pattern takes show their items as rows; `None` without a rule.
+    pub listing_rows: Option<crate::spider::classification::listing_rows::ListingRows>,
     /// The latest approved URL-pattern review, with when and by whom it was approved; `None`
     /// when no approval is recorded.
     pub approved_review_id: Option<CrawlerReviewId>,

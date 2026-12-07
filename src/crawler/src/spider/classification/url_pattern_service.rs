@@ -231,6 +231,7 @@ impl UrlPatternService for UrlPatternServiceImpl {
             record.url_pattern_exclude.as_deref(),
             record.url_pattern_matching,
             record.url_pattern_requires_product_markup,
+            record.url_pattern_listing_rows,
         )?)
     }
 
@@ -272,6 +273,7 @@ impl UrlPatternService for UrlPatternServiceImpl {
                 record.url_pattern_exclude.as_deref(),
                 record.url_pattern_matching,
                 record.url_pattern_requires_product_markup,
+                record.url_pattern_listing_rows,
             )?,
             _ => None,
         };
@@ -475,6 +477,7 @@ mod tests {
                     url_pattern_exclude: Some("gift-card".to_owned()),
                     url_pattern_matching: Some(UrlPatternMatching::FullUrlSearch),
                     url_pattern_requires_product_markup: false,
+                    url_pattern_listing_rows: None,
                     url_pattern_state: UrlPatternState::Matched,
                     last_crawled: None,
                 }))
@@ -526,6 +529,7 @@ mod tests {
                         url_pattern_exclude: None,
                         url_pattern_matching: None,
                         url_pattern_requires_product_markup: false,
+                        url_pattern_listing_rows: None,
                         url_pattern_state: UrlPatternState::NoPattern,
                         last_crawled: None,
                     }))

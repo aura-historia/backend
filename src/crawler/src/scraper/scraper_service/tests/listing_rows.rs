@@ -1,0 +1,157 @@
+//! Under a URL pattern with a listing-row rule, a listing page's scrape stores the item URL of
+//! each of its rows instead of capturing the page, and an item whose listing page no longer shows
+//! its row is removed when captured and ruled no product page when never captured; a listing page
+//! without rows shows nothing about its items (`docs/crawler/extraction-and-review.md#listing-rows`).
+
+use super::*;
+use crate::scraper::scraper_service::domain::errors::RemovalEvidenceKind;
+use crate::scraper::scraper_service::html_fetcher::listing_rows::ListingRowFinding;
+use crate::scraper::scraper_service::{FetchError, ScraperError};
+use crate::spider::classification::listing_rows::{ListingRows, RowKey};
+
+const STORE: &str = r#"<html><body><h1>Gemälde</h1>
+    <div id="cc-m-product-1"><h4>Landschaft 1942</h4></div>
+    <div id="cc-m-product-2"><h4>Stillleben</h4></div></body></html>"#;
+
+fn store_url() -> Url {
+    Url::parse("https://example.com/gemaelde/").unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn item(key: &str) -> Url {
+    Url::parse(&format!("https://example.com/gemaelde/?aura-row={key}"))
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn rows_pattern() -> ProductUrlPattern {
+    ProductUrlPattern::parse("/gemaelde/")
+        .and_then(|pattern| {
+            pattern.with_listing_rows(Some(ListingRows {
+                row: "div[id^=cc-m-product-]".to_owned(),
+                key: RowKey::Attribute {
+                    name: "id".to_owned(),
+                },
+            }))
+        })
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn scraper(
+    fetched: Result<FetchedHtml, FetchError>,
+    candidates: MockScraperCandidateService,
+) -> ScraperServiceImpl {
+    let mut fetcher = MockHtmlFetcher::new();
+    fetcher.expect_fetch().once().returning(move |_| {
+        let fetched = fetched.clone();
+        Box::pin(async move { fetched })
+    });
+    fetcher.expect_domain_fetch_stats().returning(|_| None);
+    let mut schemas = MockProductListingSchemaService::new();
+    schemas.expect_find_product_schema().never();
+    ScraperServiceImpl::new_with_schema_seed_pages(
+        Box::new(fetcher),
+        Box::new(schemas),
+        Arc::new(candidates),
+        1,
+        DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE,
+    )
+}
+
+fn request(url: Url, captured: bool) -> ScrapeRequest {
+    let captured_hash = captured.then(|| vec![4; 32]);
+    ScrapeRequest {
+        product_url_pattern: Some(rows_pattern()),
+        last_source_listing_id: captured.then(|| "SKU-42".to_owned()),
+        expected_last_captured_raw_input_sha256: captured_hash,
+        ..normal_request(&listing_source_id(), &url)
+    }
+}
+
+fn missing_row(finding: ListingRowFinding) -> Result<FetchedHtml, FetchError> {
+    Err(FetchError::ListingRow {
+        item_url: item("cc-m-product-9"),
+        finding,
+    })
+}
+
+#[tokio::test]
+async fn should_store_the_item_urls_of_a_listing_page_instead_of_capturing_it() {
+    let mut candidates = MockScraperCandidateService::new();
+    candidates
+        .expect_register_listing_row_urls()
+        .once()
+        .withf(|_, _, urls| urls == [item("cc-m-product-1"), item("cc-m-product-2")])
+        .returning(|_, _, _| Box::pin(async { Ok(()) }));
+    candidates
+        .expect_touch_scraped()
+        .once()
+        .withf(|_, url, _, fingerprint, _| *url == store_url() && fingerprint == "LISTING_ROWS")
+        .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+
+    let result = scraper(
+        Ok(fetch_result_for(STORE.to_owned(), store_url())),
+        candidates,
+    )
+    .scrape(request(store_url(), false))
+    .await
+    .result;
+
+    assert!(matches!(result, Ok(None)), "{result:?}");
+}
+
+#[tokio::test]
+async fn should_remove_a_captured_item_its_listing_page_no_longer_shows() {
+    let mut candidates = MockScraperCandidateService::new();
+    candidates.expect_rule_no_product_page().never();
+
+    let result = scraper(missing_row(ListingRowFinding::Gone), candidates)
+        .scrape(request(item("cc-m-product-9"), true))
+        .await
+        .result;
+
+    assert!(
+        matches!(&result, Err(ScraperError::ProductListingRemoved(removal))
+            if removal.evidence.kind == RemovalEvidenceKind::ListingRowGone),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+async fn should_rule_a_never_captured_item_its_listing_page_no_longer_shows_no_product_page() {
+    let mut candidates = MockScraperCandidateService::new();
+    candidates
+        .expect_rule_no_product_page()
+        .once()
+        .withf(|_, url| *url == item("cc-m-product-9"))
+        .returning(|_, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+
+    let result = scraper(missing_row(ListingRowFinding::Gone), candidates)
+        .scrape(request(item("cc-m-product-9"), false))
+        .await
+        .result;
+
+    assert!(
+        matches!(result, Err(ScraperError::NotProductPage { .. })),
+        "{result:?}"
+    );
+}
+
+#[rstest::rstest]
+#[case::a_listing_page_without_rows(ListingRowFinding::NoRows)]
+#[case::a_host_without_a_rule(ListingRowFinding::NoRule)]
+#[tokio::test]
+async fn should_fail_a_captured_item_without_removing_it_when_its_page_shows_nothing_of_it(
+    #[case] finding: ListingRowFinding,
+) {
+    let mut candidates = MockScraperCandidateService::new();
+    candidates.expect_rule_no_product_page().never();
+
+    let result = scraper(missing_row(finding), candidates)
+        .scrape(request(item("cc-m-product-9"), true))
+        .await
+        .result;
+
+    assert!(
+        matches!(result, Err(ScraperError::HttpError { .. })),
+        "{result:?}"
+    );
+}
