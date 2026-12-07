@@ -150,6 +150,19 @@ impl ShapeYields {
         self.shapes = by_pages.into_iter().collect();
     }
 
+    /// Whether the pages of `shape` led to a new product page at least once in a
+    /// [hundred](PRODUCTIVE_PAGE_SHARE), however few were judged: one crawl's evidence that the
+    /// shape still leads somewhere.
+    pub(crate) fn leads_to_new_products(&self, shape: &str) -> bool {
+        self.shapes.get(shape).is_some_and(|yields| {
+            yields.productive_pages > 0
+                && yields
+                    .productive_pages
+                    .saturating_mul(PRODUCTIVE_PAGE_SHARE)
+                    >= yields.pages
+        })
+    }
+
     pub fn is_empty(&self) -> bool {
         self.shapes.is_empty()
     }

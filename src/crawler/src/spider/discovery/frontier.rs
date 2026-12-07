@@ -350,6 +350,20 @@ impl JudgedLink {
     }
 }
 
+/// Ranks the URLs of an unproductive shape as pages again when this crawl's own pages of the
+/// shape, by its `shape_yields`, [led to new product pages](ShapeYields::leads_to_new_products):
+/// what the shape led earlier crawls to no longer holds, and its URLs are no reason to complete
+/// the crawl without them.
+fn promote_shapes_leading_to_new_products(urls: &mut [RankedUrl], shape_yields: &ShapeYields) {
+    for (priority, url) in urls {
+        if *priority == FrontierPriority::Unproductive
+            && Url::parse(url).is_ok_and(|url| shape_yields.leads_to_new_products(&url_shape(&url)))
+        {
+            *priority = FrontierPriority::Page;
+        }
+    }
+}
+
 /// Sorts `urls` by priority, keeping their order within one.
 fn sort_by_priority(urls: &mut [RankedUrl]) {
     urls.sort_by_key(|(priority, _)| *priority);
@@ -644,6 +658,8 @@ impl FoundLinks {
         let mut left = self.unvisited_ranked(carried, |link| {
             Url::parse(link.inner()).is_ok_and(|url| known.page_of(&url).is_some())
         });
+        let shape_yields = self.shape_yields();
+        promote_shapes_leading_to_new_products(&mut left, &shape_yields);
         sort_by_priority(&mut left);
         let dropped = left.len().saturating_sub(limit);
         left.truncate(limit);
@@ -660,7 +676,7 @@ impl FoundLinks {
             dropped,
             unrecorded: self.unrecorded(),
             set_aside: 0,
-            shape_yields: self.shape_yields(),
+            shape_yields,
         }
     }
 
@@ -1608,9 +1624,13 @@ mod tests {
     /// The found links of a crawl that knows the [stored product pages](stored_product_pages)
     /// and remembers at most `max_links` links.
     fn judging_found_links(max_links: usize) -> FoundLinks {
+        judging_found_links_in(order_demoting(&[]), max_links)
+    }
+
+    fn judging_found_links_in(order: FrontierOrder, max_links: usize) -> FoundLinks {
         FoundLinks::bounded(
             Arc::new(follow_rules(r"/denied")),
-            order_demoting(&[]),
+            order,
             Some(Arc::new(KnownPageAnswers::new(stored_product_pages()))),
             max_links,
         )
@@ -1731,6 +1751,40 @@ mod tests {
         assert_eq!(
             judged_shapes(&found),
             [("/map/{x}/{n}/{x}/".to_owned(), 1, 0)]
+        );
+    }
+
+    /// A large shop's deep pagination, demoted by incremental crawls that walk only its first
+    /// pages, whose products are all stored: a continuation whose pages of it lead to new products
+    /// keeps the rest of it.
+    #[test]
+    fn should_not_rank_last_a_shape_whose_pages_this_crawl_found_new_products_on() {
+        let order = || order_demoting(&["/c/deep/page/{n}"]);
+        let carried = FrontierSeeds::split(
+            spellings(&["/c/deep/page/8", "/c/deep/page/9"]),
+            &order(),
+            MAX_SEED_URLS,
+        );
+        let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
+        found.record_delivered("https://shop.example/c/deep/page/7");
+        found.record(
+            "https://shop.example/c/deep/page/7",
+            200,
+            b"",
+            &page_links(&["/product/new-7/", "/product/stored-1/"]),
+        );
+
+        let discovery = found.frontier(&carried, &stored_product_pages());
+
+        assert_eq!(discovery.unproductive, 0, "{discovery:?}");
+        assert!(!discovery.left_only_unproductive_urls());
+        assert_eq!(
+            discovery.frontier,
+            [
+                url("/c/deep/page/8"),
+                url("/c/deep/page/9"),
+                url("/product/new-7/")
+            ]
         );
     }
 
