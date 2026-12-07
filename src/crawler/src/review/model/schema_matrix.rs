@@ -4,6 +4,7 @@ use super::{
 };
 use crate::review::captured_identity_sample::CapturedIdentitySample;
 use crate::review::page_coverage::{PageCoverage, page_coverages};
+use crate::review::row_identity_sweep::SharedRowIdentity;
 use crate::scraper::plausibility::capturable_identity;
 use crate::{CrawlerReviewId, CrawlerReviewPageId};
 use serde::{Deserialize, Serialize};
@@ -101,6 +102,11 @@ pub struct LiveMatrixEvaluation {
     /// matrix stored before the list, whose findings still compare the hash.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub url_hash_review_pages: Vec<UrlHashReviewPage>,
+    /// On a ListingSource whose items are listing rows, the identities the schemas derive from
+    /// rows of the review pages' listing pages that show different items
+    /// ([`row_identity_sweep`](crate::review::row_identity_sweep)); empty elsewhere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_row_identities: Vec<SharedRowIdentity>,
 }
 
 /// A review page whose listing was captured under the hash of its URL.

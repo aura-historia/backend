@@ -295,7 +295,7 @@ async fn store_live_matrix(
         })
         .collect();
     let evaluated = repository
-        .evaluate_schema_matrix_for_live_pages(review_id, pages, Vec::new(), fetched_at)
+        .evaluate_schema_matrix_for_live_pages(review_id, pages, Vec::new(), Vec::new(), fetched_at)
         .await
         .unwrap();
     repository
@@ -821,7 +821,13 @@ async fn should_refuse_the_agent_approval_of_a_candidate_that_changes_the_captur
         })
         .collect();
     let evaluated = repository
-        .evaluate_schema_matrix_for_live_pages(review_id, pages, sampled, OffsetDateTime::now_utc())
+        .evaluate_schema_matrix_for_live_pages(
+            review_id,
+            pages,
+            sampled,
+            Vec::new(),
+            OffsetDateTime::now_utc(),
+        )
         .await
         .unwrap();
     repository
@@ -910,7 +916,13 @@ async fn should_approve_a_candidate_that_reads_an_identity_from_a_listing_captur
         })
         .collect();
     let evaluated = repository
-        .evaluate_schema_matrix_for_live_pages(review_id, pages, sampled, OffsetDateTime::now_utc())
+        .evaluate_schema_matrix_for_live_pages(
+            review_id,
+            pages,
+            sampled,
+            Vec::new(),
+            OffsetDateTime::now_utc(),
+        )
         .await
         .unwrap();
     repository
@@ -978,6 +990,7 @@ async fn should_list_a_review_page_captured_under_its_url_hash_apart_from_the_id
         .evaluate_schema_matrix_for_live_pages(
             review_id,
             pages,
+            Vec::new(),
             Vec::new(),
             OffsetDateTime::now_utc(),
         )
@@ -2680,6 +2693,7 @@ async fn should_refuse_every_agent_change_and_verdict_once_the_agents_reached_th
         .evaluate_schema_matrix_for_live_pages(
             review_id,
             live_pages,
+            Vec::new(),
             Vec::new(),
             OffsetDateTime::now_utc(),
         )

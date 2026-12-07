@@ -362,7 +362,7 @@ fn removes(
 
 /// The extraction runtime selection would capture from the page with `schemas`, ranked offline
 /// ([`rank_applicable_schemas`]); `None` when no schema applies.
-fn selected_extraction(
+pub(crate) fn selected_extraction(
     schemas: &[ProductCssSelectorSchema],
     raw_html: &str,
     html: &Html,
