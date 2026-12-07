@@ -63,8 +63,7 @@ pub(crate) use agent_rounds_of_review;
 /// ([`held_for_non_product_loop`](super::held_for_non_product_loop)), which does
 /// not lapse, or, held for the humans who edit it, since a human opened it to edit the live
 /// configuration ([`held_for_human_edit`](super::held_for_human_edit)), which no human change
-/// lifts, or, a URL-pattern review, since its ListingSource is read by a listing-row rule
-/// ([`held_for_listing_rows`]). It then waits for a human whatever its rounds. Binds `$1`, `$3`
+/// lifts. It then waits for a human whatever its rounds. Binds `$1`, `$3`
 /// and `$4` as [`agent_rounds_of_review`].
 macro_rules! handed_review_to_human {
     () => {
@@ -77,27 +76,11 @@ macro_rules! handed_review_to_human {
             $crate::review::repository::held_for_non_product_loop!(),
             " OR ",
             $crate::review::repository::held_for_human_edit!(),
-            " OR ",
-            $crate::review::repository::held_for_listing_rows!(),
             ")"
         )
     };
 }
 pub(crate) use handed_review_to_human;
-
-/// Whether the review aliased `r` is a URL-pattern review of a ListingSource whose live pattern
-/// carries a listing-row rule: adding, changing or dropping a rule is a human's, and so is any
-/// pattern of a source read by one, so such a review waits for a human from the start, read from
-/// the live row rather than from what a candidate edit carries
-/// (`docs/crawler/extraction-and-review.md#listing-rows`). No agent works, approves or parks it.
-macro_rules! held_for_listing_rows {
-    () => {
-        "(r.artifact_type = 'URL_PATTERN' AND EXISTS (SELECT 1 FROM listing_sources rows_source \
-          WHERE rows_source.listing_source_id = r.listing_source_id \
-            AND rows_source.url_pattern_listing_rows IS NOT NULL))"
-    };
-}
-pub(crate) use held_for_listing_rows;
 
 /// When the agents' final round on the review aliased `r` started: its latest agent
 /// `FINAL_ROUND_STARTED` event after its latest `HUMAN` event and within the round window, null when

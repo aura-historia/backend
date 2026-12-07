@@ -4,7 +4,9 @@
 
 use super::ReviewServer;
 use crate::CrawlerReviewId;
+use crate::review::approval_guard::SurveyedRows;
 use crate::review::product_markup::describes_one_product;
+use crate::review::repository::{RedirectProbes, SampleFetch};
 use std::time::Duration;
 use tracing::{debug, warn};
 
@@ -19,12 +21,16 @@ const REDIRECT_PROBE_FETCH_DEADLINE: Duration = Duration::from_secs(120);
 
 impl ReviewServer {
     /// Fetches the redirect probe URLs of the review `review_id` that have no recent fetch
-    /// recorded, one after the other at the shop's pacing, and records where each led. Best
-    /// effort: a URL whose fetch fails records nothing, and nothing here refuses the request; the
-    /// guard refuses while none of the URLs has a recorded fetch.
+    /// recorded, one after the other at the shop's pacing, and records where each led and what
+    /// the candidate's listing-row rule, if it has one, read on the page. Best effort: a URL whose
+    /// fetch fails records nothing, and nothing here refuses the request; the guard refuses while
+    /// none of the URLs has a recorded fetch.
     pub(super) async fn probe_sample_redirects(&self, review_id: CrawlerReviewId) {
-        let due = match self.repository.redirect_probes_due(review_id).await {
-            Ok(due) if !due.is_empty() => due,
+        let RedirectProbes {
+            urls: due,
+            listing_rows,
+        } = match self.repository.redirect_probes_due(review_id).await {
+            Ok(due) if !due.urls.is_empty() => due,
             Ok(_) => return,
             Err(error) => {
                 warn!(review_id = %review_id, error = %error, "could not read the redirect probe URLs of the review");
@@ -50,14 +56,25 @@ impl ReviewServer {
                         continue;
                     }
                 };
+                // A rule that cannot read the page records no survey, which the guard reads as
+                // none; the rule's selectors were validated when it was staged.
+                let rows = listing_rows.as_ref().and_then(|rule| {
+                    rule.survey(&fetched.html)
+                        .map(|survey| SurveyedRows {
+                            rule: rule.clone(),
+                            survey,
+                        })
+                        .ok()
+                });
+                let fetch = SampleFetch {
+                    url: &url,
+                    final_url: &fetched.final_url,
+                    describes_one_product: describes_one_product(&fetched.html),
+                    rows: rows.as_ref(),
+                };
                 if let Err(error) = server
                     .repository
-                    .record_sample_redirect(
-                        review_id,
-                        &url,
-                        &fetched.final_url,
-                        describes_one_product(&fetched.html),
-                    )
+                    .record_sample_redirect(review_id, &fetch)
                     .await
                 {
                     warn!(review_id = %review_id, error = %error, "could not record where a sample URL redirected");

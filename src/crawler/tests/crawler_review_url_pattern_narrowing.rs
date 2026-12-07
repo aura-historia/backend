@@ -13,8 +13,8 @@ use crawler::review::model::{
 };
 use crawler::review::page_coverage::IncompleteCoverage;
 use crawler::review::repository::{
-    Approval, CrawlerReviewRepository, ReviewRepositoryError, URL_PATTERN_NARROWING_REASON,
-    UrlPatternExclusionProposal,
+    Approval, CrawlerReviewRepository, ReviewRepositoryError, SampleFetch,
+    URL_PATTERN_NARROWING_REASON, UrlPatternExclusionProposal,
 };
 use crawler::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crawler::scraper::css_selector::rule::{ExtractionCardinality, ExtractionKind, ExtractionRule};
@@ -182,9 +182,22 @@ async fn record_fetches_without_redirect(
     repository: &CrawlerReviewRepository,
     review_id: CrawlerReviewId,
 ) {
-    for url in repository.redirect_probes_due(review_id).await.unwrap() {
+    for url in repository
+        .redirect_probes_due(review_id)
+        .await
+        .unwrap()
+        .urls
+    {
         repository
-            .record_sample_redirect(review_id, &url, &url, false)
+            .record_sample_redirect(
+                review_id,
+                &SampleFetch {
+                    url: &url,
+                    final_url: &url,
+                    describes_one_product: false,
+                    rows: None,
+                },
+            )
             .await
             .unwrap();
     }

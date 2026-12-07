@@ -1037,7 +1037,7 @@ mod tests {
         let reviewer = prompt_of(AgentRole::Reviewer, ReviewArtifact::UrlPattern);
         for (role, prompt) in [("author", &author), ("reviewer", &reviewer)] {
             for term in [
-                "you read no page",
+                "listing-row rule",
                 "use no external knowledge",
                 "path and ?query",
                 "full match",
@@ -1056,7 +1056,7 @@ mod tests {
             }
         }
         for term in [
-            "you label no URL",
+            "label no URL",
             "Infer route structure before interpreting slug wording",
             "`[^/?#]+`",
             "by alternation",

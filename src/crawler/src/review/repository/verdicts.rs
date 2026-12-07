@@ -71,16 +71,26 @@ pub(super) async fn guarded_url_pattern_checks(
     let redirects =
         fetch_sample_redirects(transaction, review_id, listing_source_id, &probe_urls).await?;
     let captured = captured_product_urls(transaction, listing_source_id).await?;
-    Ok(
-        url_pattern_approval_checks(candidate, &crawl_host, &sample, &redirects)
-            .into_iter()
-            .chain(captured_product_url_check(
-                candidate,
-                &captured,
-                url_classifier,
-            ))
-            .collect(),
+    // The live rule as the source stores it, never as an edit of the candidate says it is.
+    let live = read_live_url_pattern(&mut **transaction, listing_source_id)
+        .await?
+        .ok_or(ReviewRepositoryError::ListingSourceNotFound(
+            *listing_source_id,
+        ))?;
+    Ok(url_pattern_approval_checks(
+        candidate,
+        live.url_pattern_listing_rows.as_ref(),
+        &crawl_host,
+        &sample,
+        &redirects,
     )
+    .into_iter()
+    .chain(captured_product_url_check(
+        candidate,
+        &captured,
+        url_classifier,
+    ))
+    .collect())
 }
 
 /// The ListingSource's active product URLs whose listings were captured, which approving a URL

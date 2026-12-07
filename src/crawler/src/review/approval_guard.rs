@@ -26,6 +26,7 @@ use crate::review::year_identity::{YearIdentityRule, year_identity_rules};
 use crate::scraper::scraper_service::pipeline::scrape_product::{
     RedirectTarget, is_same_logical_host,
 };
+use crate::spider::classification::listing_rows::ListingRows;
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use crate::spider::classification::url_classifier::UrlClassifier;
 use crate::spider::classification::url_metadata::UrlClass;
@@ -35,6 +36,10 @@ use std::fmt;
 use std::time::Duration;
 use time::OffsetDateTime;
 use url::Url;
+
+mod listing_row_checks;
+
+pub use listing_row_checks::SurveyedRows;
 
 /// One check a guarded agent approval failed, as the refusal names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -157,10 +162,50 @@ pub enum FailedApprovalCheck {
     /// A `NO_PATTERN` decision, which an agent never approves: nothing in a review shows that a
     /// shop has no product URLs, so a human decides it.
     NoPatternNeedsHuman,
-    /// A decision with a listing-row rule, or one for a ListingSource whose live pattern has one,
-    /// which an agent never approves: the rule reads the listing pages' markup, which no agent
-    /// reads on a URL-pattern review, so a human decides it.
+    /// A decision that changes or drops the listing-row rule of a ListingSource whose live pattern
+    /// has one, which an agent never approves: the items captured under it are named by its keys,
+    /// so another rule would remove them all, and a human decides it.
     ListingRowsNeedHuman,
+    /// The console has surveyed none of the probe URLs under the candidate's listing-row rule:
+    /// what it reads on the listing pages is not known yet.
+    ListingRowsNotSurveyed {
+        probe_urls: usize,
+    },
+    /// Most surveyed listing pages show fewer than two rows with a key no other row carries: the
+    /// rule reads a page's main block or nothing, not its items.
+    ListingRowsTooFew {
+        surveyed: usize,
+        pages: Vec<String>,
+    },
+    /// Surveyed listing pages on which most rows have no key, items the rule would never capture.
+    ListingRowKeysMissing {
+        pages: Vec<String>,
+    },
+    /// Surveyed listing pages that show a key on more than one row: no item URL names one of
+    /// those rows, so none of their items is captured.
+    ListingRowKeysRepeated {
+        pages: Vec<RepeatedRowKeys>,
+    },
+    /// Surveyed listing pages whose keys are the rows' positions, 0, 1, 2 … or 1, 2, 3 …: a key
+    /// would name another item as soon as the shop adds or sells one.
+    ListingRowKeysPositional {
+        pages: Vec<String>,
+    },
+    /// Surveyed listing pages that show most of the items of another: each item would be
+    /// captured once per page that shows it. `keys` names the first of them.
+    ListingRowKeysShared {
+        keys: Vec<String>,
+    },
+    /// Surveyed listing pages on which a selected row holds another selected row: the selector
+    /// takes containers, not items.
+    ListingRowsNested {
+        pages: Vec<String>,
+    },
+    /// Surveyed listing pages on which one row holds most of the page's text: the selector takes
+    /// the page's main block, not an item.
+    ListingRowCoversPage {
+        pages: Vec<String>,
+    },
     /// Product URLs of the ListingSource whose listings were captured that approval would
     /// classify as no product URL: the decision drops listings the live pattern keeps, which
     /// would then no longer be scraped. `urls` names the first of them.
@@ -172,6 +217,13 @@ pub enum FailedApprovalCheck {
     /// pattern is under way, and approval would rule every page that opened the review no product
     /// page: one more round of the loop, which the next such page would repeat.
     NonProductLoopUnresolved,
+}
+
+/// A surveyed listing page that shows `keys` on more than one row each.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RepeatedRowKeys {
+    pub url: String,
+    pub keys: Vec<String>,
 }
 
 /// A sampled captured product page an approval would break, and what it would lose: `page` when
@@ -429,7 +481,51 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::ListingRowsNeedHuman => write!(
                 formatter,
-                "an agent does not approve a listing-row rule; a human decides it"
+                "the decision changes or drops the listing-row rule the ListingSource's items were captured under, which would remove them all; keep the live rule as it is (leave listing_rows out), a human decides a change of it"
+            ),
+            Self::ListingRowsNotSurveyed { probe_urls } => write!(
+                formatter,
+                "the console has not yet read the listing-row rule on any of the {probe_urls} sample URL(s) the pattern takes; it fetches them at the shop's crawl delay, so check again in a few minutes"
+            ),
+            Self::ListingRowsTooFew { surveyed, pages } => write!(
+                formatter,
+                "on {} of the {surveyed} listing page(s) the console read, the rule finds fewer than two rows each with a key no other row carries ({}): its row selector takes the page's main block or nothing; select the element that holds one item",
+                pages.len(),
+                pages.join(", ")
+            ),
+            Self::ListingRowKeysMissing { pages } => write!(
+                formatter,
+                "most rows the selector takes have no key on {}: those items would never be captured; key the rows by what each item carries, such as its id attribute or its item number",
+                pages.join(", ")
+            ),
+            Self::ListingRowKeysRepeated { pages } => write!(
+                formatter,
+                "rows share a key on {}: no item URL can name one of them, so none of their items is captured; key the rows by what names one item, such as its id or item number rather than its title",
+                pages
+                    .iter()
+                    .map(|page| format!("{} ({})", page.url, page.keys.join(", ")))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Self::ListingRowKeysPositional { pages } => write!(
+                formatter,
+                "the keys on {} are the rows' positions 1, 2, 3 …: a key would name another item as soon as the shop adds or sells one; key the rows by what names the item itself",
+                pages.join(", ")
+            ),
+            Self::ListingRowKeysShared { keys } => write!(
+                formatter,
+                "listing pages the pattern takes show the same items ({}): each would be captured once per page; write the pattern for one set of listing pages that shows each item once, such as the categories without an all-items or new-items page",
+                keys.join(", ")
+            ),
+            Self::ListingRowsNested { pages } => write!(
+                formatter,
+                "rows the selector takes hold other rows it takes on {}: it selects containers; select the element that holds exactly one item",
+                pages.join(", ")
+            ),
+            Self::ListingRowCoversPage { pages } => write!(
+                formatter,
+                "one row holds most of the page's text on {}: the selector takes the page's main block; select the element that holds exactly one item",
+                pages.join(", ")
             ),
             Self::CapturedProductUrlsDropped {
                 dropped_total,
@@ -655,11 +751,17 @@ fn outdated_reason(
 /// structured data describes one product, so the URL's shape need not tell them apart. In their
 /// stead, at least one fetched probe page must describe one product by its own markup.
 ///
+/// A candidate with a [listing-row rule](ProductUrlPattern::listing_rows) must keep `live_rows`,
+/// the ListingSource's live rule, read from the source rather than from what the candidate says
+/// of it, and pass the [listing-row checks](listing_row_checks::listing_row_checks) on what its
+/// rule read on the fetched probe pages.
+///
 /// The checks show the pattern is a usable rule, not that it is right: no URL is classified by
 /// keywords here, Claude decides what a product page is. A `NO_PATTERN` decision is a human's to
 /// approve.
 pub(crate) fn url_pattern_approval_checks(
     candidate: &UrlPatternReviewCandidate,
+    live_rows: Option<&ListingRows>,
     domain: &str,
     sample: &[String],
     redirects: &[SampleRedirect],
@@ -673,8 +775,8 @@ pub(crate) fn url_pattern_approval_checks(
             Err(_) => return Vec::new(),
         },
     };
-    // Adding, changing or dropping a rule is a human's, as is any pattern of a source read by one.
-    if pattern.listing_rows().is_some() || candidate.current_listing_rows.is_some() {
+    // The items captured under a live rule are named by its keys; only a human changes it.
+    if live_rows.is_some_and(|live| pattern.listing_rows() != Some(live)) {
         return vec![FailedApprovalCheck::ListingRowsNeedHuman];
     }
     let takes = |url: &Url| CrawledUrl::new(url.clone()).matches_pattern(&pattern);
@@ -699,6 +801,12 @@ pub(crate) fn url_pattern_approval_checks(
         .into_iter()
         .flatten()
         .chain(sample_redirect_check(&pattern, &probe_urls, redirects))
+        .chain(
+            pattern
+                .listing_rows()
+                .map(|rule| listing_row_checks::listing_row_checks(rule, &probe_urls, redirects))
+                .unwrap_or_default(),
+        )
         .collect()
 }
 
@@ -771,6 +879,9 @@ pub(crate) struct SampleRedirect {
     pub final_url: Url,
     pub final_url_stored_as_non_product: bool,
     pub describes_one_product: bool,
+    /// What a listing-row rule read on the page, when the console fetched it for a candidate with
+    /// one.
+    pub rows: Option<SurveyedRows>,
 }
 
 /// The sample URLs whose redirects the guard reads for the URL-pattern `candidate`: the first
@@ -2505,6 +2616,7 @@ mod tests {
             final_url: Url::parse(final_url).expect("final URL"),
             final_url_stored_as_non_product: false,
             describes_one_product: false,
+            rows: None,
         }
     }
 
@@ -2639,54 +2751,118 @@ mod tests {
         );
     }
 
-    #[test]
-    fn should_leave_a_listing_row_rule_to_a_human() {
-        let decision = UrlPatternDecision::Pattern {
-            value: "/[^/?#]+/?".to_owned(),
+    fn jimdo_rows() -> crate::spider::classification::listing_rows::ListingRows {
+        crate::spider::classification::listing_rows::ListingRows {
+            row: "div[id^=cc-m-product-]".to_owned(),
+            key: crate::spider::classification::listing_rows::RowKey::Attribute {
+                name: "id".to_owned(),
+            },
+        }
+    }
+
+    /// The root-slug pattern with `rows` as its listing-row rule.
+    /// A pattern for two of the [`ROOT_SLUG_SAMPLE`] pages as listing pages, with `rows` as its
+    /// listing-row rule.
+    fn root_slug_rows(
+        rows: Option<crate::spider::classification::listing_rows::ListingRows>,
+    ) -> UrlPatternDecision {
+        UrlPatternDecision::Pattern {
+            value: "/(huile-sur-toile-signee|boite-sac-a-main)/?".to_owned(),
             exclude: None,
             matching: UrlPatternMatching::PathAndQueryFullMatch,
             requires_product_markup: false,
-            listing_rows: Some(Box::new(
-                crate::spider::classification::listing_rows::ListingRows {
-                    row: "div[id^=cc-m-product-]".to_owned(),
-                    key: crate::spider::classification::listing_rows::RowKey::Attribute {
-                        name: "id".to_owned(),
+            listing_rows: rows.map(Box::new),
+        }
+    }
+
+    /// [`root_slug_fetches`] with what `rule` read on each page: two items of its own each.
+    fn surveyed_fetches(
+        rule: &crate::spider::classification::listing_rows::ListingRows,
+    ) -> Vec<SampleRedirect> {
+        root_slug_fetches(0)
+            .into_iter()
+            .enumerate()
+            .map(|(index, fetch)| SampleRedirect {
+                rows: Some(SurveyedRows {
+                    rule: rule.clone(),
+                    survey: crate::spider::classification::listing_rows::RowSurvey {
+                        rows: 2,
+                        keys: vec![
+                            format!("cc-m-product-{index}1"),
+                            format!("cc-m-product-{index}2"),
+                        ],
+                        nested: false,
+                        largest_row_text_percent: 20,
                     },
-                },
-            )),
-        };
+                }),
+                ..fetch
+            })
+            .collect()
+    }
+
+    fn root_slug_sample() -> Vec<String> {
+        ROOT_SLUG_SAMPLE
+            .iter()
+            .map(|url| (*url).to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn should_judge_an_agent_s_listing_row_rule_on_what_it_read_on_the_fetched_pages() {
+        let decision = || root_slug_rows(Some(jimdo_rows()));
 
         assert_eq!(
-            redirect_checks(decision, &ROOT_SLUG_SAMPLE, &root_slug_fetches(2)),
-            vec![FailedApprovalCheck::ListingRowsNeedHuman]
+            redirect_checks(decision(), &ROOT_SLUG_SAMPLE, &root_slug_fetches(0)),
+            vec![FailedApprovalCheck::ListingRowsNotSurveyed { probe_urls: 2 }],
+            "a page fetched without reading the rule shows nothing about it"
+        );
+        assert_eq!(
+            redirect_checks(
+                decision(),
+                &ROOT_SLUG_SAMPLE,
+                &surveyed_fetches(&jimdo_rows())
+            ),
+            Vec::new()
         );
     }
 
-    /// An agent's plain pattern would drop the rule, and with it every item URL.
     #[test]
-    fn should_leave_the_pattern_of_a_source_read_by_a_listing_row_rule_to_a_human() {
-        let candidate = UrlPatternReviewCandidate {
-            current_listing_rows: Some(Box::new(
-                crate::spider::classification::listing_rows::ListingRows {
-                    row: "div[id^=cc-m-product-]".to_owned(),
-                    key: crate::spider::classification::listing_rows::RowKey::Attribute {
-                        name: "id".to_owned(),
-                    },
-                },
-            )),
-            ..UrlPatternReviewCandidate::new(root_slug_pattern(false), None)
-        };
-        let sample: Vec<String> = ROOT_SLUG_SAMPLE
-            .iter()
-            .map(|url| (*url).to_owned())
-            .collect();
+    fn should_judge_a_new_pattern_that_keeps_the_live_rule_like_any_other() {
+        let candidate = UrlPatternReviewCandidate::new(root_slug_rows(Some(jimdo_rows())), None);
 
         assert_eq!(
             url_pattern_approval_checks(
                 &candidate,
+                Some(&jimdo_rows()),
                 "antique-shop.example",
-                &sample,
-                &root_slug_fetches(2)
+                &root_slug_sample(),
+                &surveyed_fetches(&jimdo_rows())
+            ),
+            Vec::new()
+        );
+    }
+
+    /// The items captured under the live rule are named by its keys.
+    #[rstest::rstest]
+    #[case::dropped(None)]
+    #[case::changed(Some(crate::spider::classification::listing_rows::ListingRows {
+        row: "div.j-product".to_owned(),
+        ..jimdo_rows()
+    }))]
+    fn should_leave_a_change_of_the_live_listing_row_rule_to_a_human(
+        #[case] rows: Option<crate::spider::classification::listing_rows::ListingRows>,
+    ) {
+        let surveyed = surveyed_fetches(rows.as_ref().unwrap_or(&jimdo_rows()));
+        // The candidate says the source has no rule: the guard reads the live one.
+        let candidate = UrlPatternReviewCandidate::new(root_slug_rows(rows), None);
+
+        assert_eq!(
+            url_pattern_approval_checks(
+                &candidate,
+                Some(&jimdo_rows()),
+                "antique-shop.example",
+                &root_slug_sample(),
+                &surveyed
             ),
             vec![FailedApprovalCheck::ListingRowsNeedHuman]
         );
@@ -2716,6 +2892,7 @@ mod tests {
         let sample: Vec<String> = sample.iter().map(|url| (*url).to_owned()).collect();
         url_pattern_approval_checks(
             &UrlPatternReviewCandidate::new(decision, None),
+            None,
             "antique-shop.example",
             &sample,
             redirects,
