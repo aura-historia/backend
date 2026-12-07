@@ -4,7 +4,7 @@
 //! (review rail), `docs/crawler/networking.md` and `docs/crawler/operations.md` (review service).
 
 use super::{
-    ReviewServer, live_fetch_error, live_jobs_busy, live_url_fetch_error, review_error,
+    ReviewServer, live_fetch_error, live_fetch_failure, live_jobs_busy, review_error,
     review_page_url,
 };
 use crate::CrawlerReviewId;
@@ -146,6 +146,7 @@ impl ReviewServer {
         review_id: CrawlerReviewId,
         pages: Vec<CrawlerReviewPage>,
         captured_sample: Vec<CapturedProductUrl>,
+        source_item_urls: Vec<url::Url>,
     ) -> Result<LivePages, HttpResponse> {
         let pages: Vec<CrawlerReviewPage> = pages
             .into_iter()
@@ -156,7 +157,9 @@ impl ReviewServer {
         let fetch_all = async {
             let pages = self.fetch_review_pages(pages).await?;
             let sample = self.fetch_captured_sample(captured_sample).await;
-            let listing_pages = self.fetch_swept_listing_pages(&pages).await?;
+            let listing_pages = self
+                .fetch_swept_listing_pages(&pages, &source_item_urls)
+                .await?;
             Ok((pages, sample, listing_pages))
         };
         tokio::time::timeout(deadline, fetch_all)
@@ -164,25 +167,36 @@ impl ReviewServer {
             .unwrap_or_else(|_| Err(matrix_refresh_timeout(review_id, deadline)))
     }
 
-    /// Fetches the listing pages of the review's listing-row `pages` live, one after the other at
-    /// the shop's pacing; none on a ListingSource whose review pages are no rows.
+    /// Fetches the listing pages the row-identity sweep judges live, one after the other at the
+    /// shop's pacing: those of the review's listing-row `pages`, then those of the ListingSource's
+    /// other item URLs `source_item_urls`; none on a ListingSource whose review pages are no rows.
     async fn fetch_swept_listing_pages(
         &self,
         pages: &[(CrawlerReviewPage, String)],
+        source_item_urls: &[url::Url],
     ) -> Result<Vec<SweptListingPage>, HttpResponse> {
         let urls: Vec<url::Url> = pages
             .iter()
             .filter_map(|(page, _)| url::Url::parse(&page.url).ok())
             .collect();
         let mut swept = Vec::new();
-        for url in listing_pages_to_sweep(urls.iter()) {
-            let html = self
-                .html_fetcher
-                .fetch(&url)
-                .await
-                .map(|fetched| fetched.html)
-                .map_err(|error| live_url_fetch_error(url.as_str(), &error))?;
-            swept.push(SweptListingPage { url, html });
+        for url in listing_pages_to_sweep(urls.iter(), source_item_urls.iter()) {
+            let fetched = self.html_fetcher.fetch(&url).await.map_err(|error| {
+                warn!(
+                    url = %url,
+                    error = ?error,
+                    "Failed to fetch a listing page for the live matrix's row-identity sweep"
+                );
+                live_fetch_failure(
+                    url.as_str(),
+                    "failed to fetch a listing page of the review's rows",
+                    &error,
+                )
+            })?;
+            swept.push(SweptListingPage {
+                url: fetched.final_url,
+                html: fetched.html,
+            });
         }
         Ok(swept)
     }
@@ -250,8 +264,13 @@ impl ReviewServer {
             .captured_identity_sample_urls(review_id)
             .await
             .map_err(review_error)?;
+        let source_item_urls = self
+            .repository
+            .listing_row_item_urls(review_id)
+            .await
+            .map_err(review_error)?;
         let (pages, captured_sample, swept_listing_pages) = self
-            .live_review_pages(review_id, review.pages, captured_sample)
+            .live_review_pages(review_id, review.pages, captured_sample, source_item_urls)
             .await?;
         let evaluated = self
             .repository
