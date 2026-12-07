@@ -72,6 +72,15 @@ impl LeftForHumanCause {
     }
 }
 
+/// Whether a final round's candidate [changes the live listing-row rule](Pass::rule_change).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RuleChange {
+    Changes,
+    Keeps,
+    /// The guard cannot be read now.
+    Unknown,
+}
+
 /// What the review's trail says before the runner parks its source.
 enum TrailCheck {
     /// The final round still runs; the trail, oldest first.
@@ -181,7 +190,11 @@ impl Pass<'_> {
             Exchange::Interrupted => {
                 self.finish_final_round(&review, FinalRoundOutcome::Open, None)
             }
-            Exchange::AuthorParked => self.record_author_park(&review).await,
+            // The console refuses an agent's label on a rule change, so the author labelled nothing.
+            Exchange::AuthorParked => match self.rule_change(&review).await {
+                RuleChange::Changes => self.leave_rule_change_for_human(&review).await,
+                RuleChange::Keeps | RuleChange::Unknown => self.record_author_park(&review).await,
+            },
             Exchange::Park(park) => self.park(&review, park).await,
             Exchange::Decided(outcome) => {
                 self.with(|shared| {
@@ -213,17 +226,30 @@ impl Pass<'_> {
     /// Whether the final round on `review` ended undecided on a candidate that changes or drops
     /// the ListingSource's live listing-row rule, which only a human may: the items captured under
     /// the rule keep being captured while the source is crawled, so parking it would only switch
-    /// that off, and [`Self::park`] leaves the review to a human instead. A guard the runner
-    /// cannot read counts as no such change.
-    async fn needs_a_rule_change(&self, review: &QueuedReview) -> bool {
-        matches!(
-            approval_failures(self.console, review.review_id).await,
-            Ok(Some(failed)) if failed.iter().any(|check| check == LISTING_ROWS_NEED_HUMAN)
-        )
+    /// that off, and [`Self::park`] leaves the review to a human instead. A guard the console
+    /// refuses to answer shows no such change; one the runner cannot read, because the console
+    /// cannot be reached or fails, shows nothing, and nothing is parked on it.
+    async fn rule_change(&self, review: &QueuedReview) -> RuleChange {
+        match approval_failures(self.console, review.review_id).await {
+            Ok(Some(failed)) if failed.iter().any(|check| check == LISTING_ROWS_NEED_HUMAN) => {
+                RuleChange::Changes
+            }
+            Ok(_) => RuleChange::Keeps,
+            Err(ConsoleError::Refused(refusal)) if refusal.status < 500 => RuleChange::Keeps,
+            Err(error) => {
+                warn!(
+                    review_id = %review.review_id,
+                    error = %error,
+                    cause = ?std::error::Error::source(&error),
+                    "Cannot read the approval guard before parking the review's source; nothing is parked and the review cools down"
+                );
+                RuleChange::Unknown
+            }
+        }
     }
 
     /// Leaves `review`, whose final round ended in a [tie](Self::ends_in_a_tie) the arbiter
-    /// upheld or no arbitration could take up, or [on a rule change](Self::needs_a_rule_change),
+    /// upheld or no arbitration could take up, or [on a rule change](Self::rule_change),
     /// to a human: its source stays unlabelled and crawled,
     /// the console keeps it among the reviews that need a human with both agents' positions in its
     /// trail, and no agent process works it until a human acts on it or the hold ends after as
@@ -366,7 +392,7 @@ impl Pass<'_> {
     }
 
     /// Leaves `review`, whose final round ended without a decision on a candidate that
-    /// [changes the live listing-row rule](Self::needs_a_rule_change), to a human, handed over
+    /// [changes the live listing-row rule](Self::rule_change), to a human, handed over
     /// first so the console lists it among the reviews that need one. A hand-over the console does
     /// not take parks nothing: the review cools down and the next run tries again.
     async fn leave_rule_change_for_human(&self, review: &QueuedReview) {
@@ -391,6 +417,7 @@ impl Pass<'_> {
                 warn!(
                     review_id = %review.review_id,
                     error = %error,
+                    cause = ?std::error::Error::source(&error),
                     "Cannot read whether the review waits for a human; it cools down and the next run tries again"
                 );
                 return false;
@@ -487,9 +514,20 @@ impl Pass<'_> {
     /// [left to a human](Self::leave_rule_change_for_human) instead, whatever ended it, and an
     /// `AGENTS_UNRESOLVED` park waits while the shop does not answer ([`Self::waits_for_shop`]).
     async fn park(&self, review: &QueuedReview, park: Park) {
-        if self.needs_a_rule_change(review).await {
-            self.leave_rule_change_for_human(review).await;
-            return;
+        match self.rule_change(review).await {
+            RuleChange::Keeps => {}
+            RuleChange::Changes => {
+                self.leave_rule_change_for_human(review).await;
+                return;
+            }
+            RuleChange::Unknown => {
+                if review.final_round != FinalRoundStatus::Ended {
+                    self.end_final_round(review, &park).await;
+                }
+                self.finish_final_round(review, FinalRoundOutcome::NotParked, None);
+                self.cool_down(review);
+                return;
+            }
         }
         if park.label == SourceLabel::AgentsUnresolved && self.waits_for_shop(review).await {
             self.finish_final_round(review, FinalRoundOutcome::Open, None);

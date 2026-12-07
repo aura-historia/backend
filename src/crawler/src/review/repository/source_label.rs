@@ -11,15 +11,20 @@ use super::repair_rounds::{
 };
 use super::review_log::{ReviewLogEntry, log_committed_source};
 use super::source_qualification::qualify_after_label_clear;
+use super::verdicts::lock_live_url_pattern;
 use super::{CrawlerReviewRepository, ReviewRepositoryError, listing_source_id_from_uuid};
 use crate::CrawlerReviewId;
 use crate::review::agent_decisions::{AgentDecisionPolicy, FinalRound};
-use crate::review::model::STATUS_PENDING_REVIEW;
+use crate::review::approval_guard::changes_live_listing_rows;
+use crate::review::model::{
+    ARTIFACT_URL_PATTERN, STATUS_PENDING_REVIEW, UrlPatternReviewCandidate,
+};
 use crate::review::model::{
     AppliedSourceLabel, ParkSchedule, Qualification, ReviewActor, SourceLabel,
     SourceLabelEventKind, SourceLabelNote, SourceLabelRequest,
 };
 use listing_source_core::ListingSourceId;
+use serde::Deserialize;
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 use time::OffsetDateTime;
 
@@ -165,7 +170,8 @@ impl CrawlerReviewRepository {
 /// a pending review that does not wait for a human, or one whose final round started: the agents
 /// park the source of a review their final round could not decide instead of leaving it for a
 /// human. `AGENTS_UNRESOLVED` is an agent's label only in that final round, so a regular round
-/// does not park a source the final round has not tried.
+/// does not park a source the final round has not tried. No agent labels the source of a
+/// URL-pattern review whose candidate changes the live listing-row rule.
 async fn lock_review_for_label(
     transaction: &mut Transaction<'_, Postgres>,
     review_id: CrawlerReviewId,
@@ -174,7 +180,7 @@ async fn lock_review_for_label(
     agent_decisions: &AgentDecisionPolicy,
 ) -> Result<(ListingSourceId, String), ReviewRepositoryError> {
     let row = sqlx::query(
-        "SELECT listing_source_id, artifact_type, status \
+        "SELECT listing_source_id, artifact_type, status, candidate_payload \
          FROM crawler_reviews WHERE review_id = $1 FOR UPDATE",
     )
     .bind(review_id.as_uuid())
@@ -202,10 +208,43 @@ async fn lock_review_for_label(
             return Err(ReviewRepositoryError::FinalRoundOnlyLabel(review_id));
         }
     }
-    Ok((
-        listing_source_id_from_uuid(row.try_get::<uuid::Uuid, _>("listing_source_id")?)?,
-        row.try_get("artifact_type")?,
-    ))
+    let listing_source_id =
+        listing_source_id_from_uuid(row.try_get::<uuid::Uuid, _>("listing_source_id")?)?;
+    let artifact_type: String = row.try_get("artifact_type")?;
+    if actor.is_agent() && artifact_type == ARTIFACT_URL_PATTERN {
+        refuse_label_on_listing_row_change(
+            transaction,
+            review_id,
+            &listing_source_id,
+            row.try_get("candidate_payload")?,
+        )
+        .await?;
+    }
+    Ok((listing_source_id, artifact_type))
+}
+
+/// Refuses an agent's label of the ListingSource `listing_source_id` while the URL-pattern
+/// candidate `payload` of the review `review_id` [changes its live listing-row
+/// rule](changes_live_listing_rows): a label switches off the crawl that captures the items
+/// under the live rule, so the review is left to a human instead. A candidate that does not decode
+/// or has no pattern changes no rule here; its approval fails elsewhere.
+async fn refuse_label_on_listing_row_change(
+    transaction: &mut Transaction<'_, Postgres>,
+    review_id: CrawlerReviewId,
+    listing_source_id: &ListingSourceId,
+    payload: serde_json::Value,
+) -> Result<(), ReviewRepositoryError> {
+    let Some(pattern) = UrlPatternReviewCandidate::deserialize(&payload)
+        .ok()
+        .and_then(|candidate| candidate.decision.candidate_pattern().ok().flatten())
+    else {
+        return Ok(());
+    };
+    let live = lock_live_url_pattern(transaction, listing_source_id).await?;
+    if changes_live_listing_rows(&pattern, live.url_pattern_listing_rows.as_ref()) {
+        return Err(ReviewRepositoryError::ListingRowChangeNeedsHuman(review_id));
+    }
+    Ok(())
 }
 
 /// Clears the ListingSource's label with the crawl failure state the labelled shop left and

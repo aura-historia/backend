@@ -4538,5 +4538,21 @@ async fn should_leave_a_change_of_the_live_listing_row_rule_to_a_human() {
         ),
         "{refusal:?}"
     );
+    // Nor does an agent's label of the source stop the crawl that captures the live rule's items.
+    let label = repository
+        .label_review_source(
+            review_id,
+            ReviewActor::AgentAuthor,
+            &SourceLabelRequest::new(
+                SourceLabel::UrlPatternApproachNotApplicable,
+                Some(SourceLabelNote::try_from("no pattern keeps the rows".to_owned()).unwrap()),
+            )
+            .unwrap(),
+        )
+        .await;
+    assert!(
+        matches!(&label, Err(ReviewRepositoryError::ListingRowChangeNeedsHuman(id)) if *id == review_id),
+        "{label:?}"
+    );
     approve_as_human(&repository, review_id).await;
 }

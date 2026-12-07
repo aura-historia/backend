@@ -1096,6 +1096,13 @@ mod tests {
     /// `GET /api/reviews/{id}/approval-checks`: the guard's refusal when the review is marked
     /// `guard_refused/<id>`, otherwise none.
     fn approval_checks(review: &CrawlerReview, claude_dir: &Path) -> (u16, String) {
+        if claude_dir
+            .join("guard_unreadable")
+            .join(review.review_id.to_string())
+            .exists()
+        {
+            return (503, json!({ "error": "unavailable" }).to_string());
+        }
         let refused = claude_dir
             .join("guard_refused")
             .join(review.review_id.to_string())
@@ -1233,6 +1240,7 @@ echo "end $role $review" >> "$dir/order.log"
                 "arbitration_capped",
                 "arbitration_failing",
                 "guard_rule_change",
+                "guard_unreadable",
                 "arbitration_open",
                 "park_refused",
                 "unreachable",
@@ -2615,6 +2623,57 @@ echo "end $role $review" >> "$dir/order.log"
             !fixture.claude.directory.path().join("parked.log").exists(),
             "nothing is parked"
         );
+    }
+
+    /// A final-round author that reports a label on a candidate changing the live listing-row
+    /// rule labelled nothing, since the console refuses that label: the runner leaves the review
+    /// to a human instead of recording a park.
+    #[tokio::test]
+    async fn should_leave_a_rule_change_the_final_author_reports_labelled_to_a_human() {
+        let stuck = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.mark("guard_rule_change", stuck.review_id);
+        fixture
+            .claude
+            .answer("author", author_envelope("SOURCE_LABELLED", 0.5));
+
+        let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
+
+        assert_eq!((run.parked, run.left_for_human), (0, 1));
+    }
+
+    /// A guard the runner cannot read says nothing about a rule change, so the round parks
+    /// nothing: it ends with the author's hand-over and cools down, and a later run, reading the
+    /// guard, parks the source or leaves the review to a human.
+    #[tokio::test]
+    async fn should_park_no_final_round_while_the_guard_cannot_be_read() {
+        let stuck = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.mark("guard_unreadable", stuck.review_id);
+        let mut needs_human = author_envelope("NEEDS_HUMAN", 0.5);
+        needs_human["structured_output"]["handover_category"] = json!("NO_SHOP_WIDE_PATTERN");
+        fixture.claude.answer("author", needs_human);
+
+        let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
+
+        assert_eq!((run.parked, run.left_for_human), (0, 0));
+        assert!(
+            !fixture.claude.directory.path().join("parked.log").exists(),
+            "nothing is parked"
+        );
+        assert_eq!(fixture.claude.handovers().len(), 1, "the round is ended");
+        let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(state.cooldowns.contains_key(&stuck.review_id), "{state:?}");
     }
 
     /// A final round whose candidate the approval guard refuses parks the source when its

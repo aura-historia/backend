@@ -752,6 +752,16 @@ fn outdated_reason(
     .then(|| "it evaluated a page that is no longer on the review".to_owned())
 }
 
+/// Whether `pattern` changes or drops `live_rows`, the ListingSource's live listing-row rule: the
+/// items captured under a live rule are named by its keys, so only a human changes it, and no
+/// agent approves or labels on such a candidate.
+pub(crate) fn changes_live_listing_rows(
+    pattern: &ProductUrlPattern,
+    live_rows: Option<&ListingRows>,
+) -> bool {
+    live_rows.is_some_and(|live| pattern.listing_rows() != Some(live))
+}
+
 /// The checks an agent approval of the URL-pattern `candidate` fails, none when it may go ahead.
 /// Induction is label-blind, so the checks read no label: the candidate is decided, its pattern
 /// compiles (decoding the candidate guarantees it), and it takes at least one URL of the review's
@@ -791,8 +801,7 @@ pub(crate) fn url_pattern_approval_checks(
             Err(_) => return Vec::new(),
         },
     };
-    // The items captured under a live rule are named by its keys; only a human changes it.
-    if live_rows.is_some_and(|live| pattern.listing_rows() != Some(live)) {
+    if changes_live_listing_rows(&pattern, live_rows) {
         return vec![FailedApprovalCheck::ListingRowsNeedHuman];
     }
     let takes = |url: &Url| CrawledUrl::new(url.clone()).matches_pattern(&pattern);

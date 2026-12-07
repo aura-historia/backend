@@ -1426,6 +1426,9 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
         ReviewRepositoryError::FinalRoundNotDue(_) => conflict(&error, "FINAL_ROUND_NOT_DUE"),
         ReviewRepositoryError::ArbitrationNotDue(_) => conflict(&error, "ARBITRATION_NOT_DUE"),
         ReviewRepositoryError::ArbitrationOpen(_) => conflict(&error, "ARBITRATION_OPEN"),
+        ReviewRepositoryError::ListingRowChangeNeedsHuman(_) => {
+            conflict(&error, "LISTING_ROWS_NEED_HUMAN")
+        }
         ReviewRepositoryError::SchemaAuditNotPossible(_, _) => {
             conflict(&error, "SCHEMA_AUDIT_NOT_POSSIBLE")
         }

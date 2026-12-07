@@ -18,4 +18,4 @@ When the trail opens with the crawler's SYSTEM HANDED_TO_HUMAN event of reason N
 
 Never mark the pages and report STAGED or NOTHING_TO_STAGE without one of these: the runner then parks the ListingSource as unresolved without running the reviewer.
 
-If the current candidate already holds, say why in summary and report NOTHING_TO_STAGE: the final-round reviewer judges it once more. The labels other than NOT_AN_ESHOP expire and the agents try the shop again later, so a park is never final.
+If the current candidate already holds, say why in summary and report NOTHING_TO_STAGE: the final-round reviewer judges it once more. When check_url_pattern or check_approval refuses the candidate as LISTING_ROWS_NEED_HUMAN, which means only a human may change the ListingSource's live listing-row rule, label nothing (the console refuses the label): stage the best candidate, or keep the current one, say in summary what the live rule gets wrong, and report NOTHING_TO_STAGE or STAGED; the review is then left to a human and the source stays crawled. The labels other than NOT_AN_ESHOP expire and the agents try the shop again later, so a park is never final.

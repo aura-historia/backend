@@ -227,7 +227,7 @@ pub(super) enum AgentRequest {
 /// Refuses a review agent's change or verdict (`request`) on the review `review_id` while it is
 /// pending (`status`) and waits for a human, and the author agent's change while an
 /// [arbitration](FinalRound::Arbitration) waits for the arbiter's verdict on the candidate as the
-/// tie left it; the author's hand-over, which ends the arbitration, passes. Any other actor, and
+/// tie left it: any request of the author's but its hand-over, which ends the arbitration. Any other actor, and
 /// any agent on a review that does not wait, passes. The caller holds the review's row lock, which every mutation of the review holds while it
 /// appends its event, so the rounds counted are those the change would follow and no agent request
 /// racing the verdict that reached the cap gets past it.
@@ -251,8 +251,8 @@ pub(super) async fn refuse_agent_while_human_required(
 
 /// Refuses the author agent's `request` on the review `review_id`, whose agents worked it as
 /// `rounds` say, while its [arbitration](FinalRound::Arbitration) waits for the arbiter's verdict,
-/// unless it is a verdict: the arbiter judges the candidate the tie left, and the author's
-/// hand-over ends the arbitration.
+/// unless it is its hand-over: the arbiter judges the candidate the tie left, and only the
+/// author's hand-over ends the arbitration otherwise.
 pub(super) fn refuse_author_during_arbitration(
     review_id: CrawlerReviewId,
     actor: ReviewActor,

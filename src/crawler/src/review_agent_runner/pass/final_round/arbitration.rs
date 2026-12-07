@@ -67,7 +67,8 @@ impl Pass<'_> {
         }
     }
 
-    /// Starts the arbitration of `review`'s final round, which ended in a [tie](Self::ends_in_a_tie),
+    /// Starts the arbitration of `review`'s final round, which ended in a
+    /// [tie](Self::ends_in_a_tie),
     /// on the console: it waits for [later](ArbitrationStart::Later) at the agents' hourly decision
     /// cap or when the console cannot be asked, and is [refused](ArbitrationStart::Refused) when
     /// the console does not take it otherwise, such as after an earlier arbitration.

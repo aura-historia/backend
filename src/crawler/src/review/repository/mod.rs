@@ -187,6 +187,10 @@ pub enum ReviewRepositoryError {
     )]
     ArbitrationOpen(CrawlerReviewId),
     #[error(
+        "review {0}'s candidate changes or drops its ListingSource's live listing-row rule, which only a human may, so no agent labels the source on it"
+    )]
+    ListingRowChangeNeedsHuman(CrawlerReviewId),
+    #[error(
         "an agent labels AGENTS_UNRESOLVED only in the agents' final round, which review {0} has not started"
     )]
     FinalRoundOnlyLabel(CrawlerReviewId),
