@@ -320,15 +320,18 @@ fn crawl_completion(
 /// else ended it: the link-discovery phase stopped at its share of the
 /// budget, or Spider dropped seeds beyond its memory limit. URLs of
 /// [unproductive](super::frontier::FrontierPriority::Unproductive) URL shapes
-/// do not count: a crawl that `ran_out_of_time` leaving only them reached
-/// everything else, so it is complete.
+/// do not count: a crawl that left only them, remembering every link it
+/// found, reached everything else, so it is complete when it ended on its own
+/// or `ran_out_of_time` among them.
 fn completion_with_frontier(
     completion: CrawlCompletion,
     ran_out_of_time: bool,
     discovery: &CrawlDiscovery,
 ) -> CrawlCompletion {
     match completion {
-        CrawlCompletion::Completed if discovery.has_productive_urls_left() => {
+        CrawlCompletion::Completed
+            if !discovery.frontier.is_empty() && !discovery.left_only_unproductive_urls() =>
+        {
             CrawlCompletion::HardTimeoutTruncated
         }
         CrawlCompletion::HardTimeoutTruncated
@@ -4011,6 +4014,11 @@ mod tests {
             completion_with_frontier(truncated, true, &left(0, 0, 0)),
             truncated,
             "nothing was left, yet the crawl ran out of time"
+        );
+        assert_eq!(
+            completion_with_frontier(CrawlCompletion::Completed, false, &left(3, 3, 1)),
+            truncated,
+            "a crawl that does not know every link it found left more than its frontier"
         );
     }
 
