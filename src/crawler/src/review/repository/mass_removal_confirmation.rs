@@ -5,7 +5,8 @@
 use super::review_log::{ReviewLogEntry, log_committed_source};
 use super::{CrawlerReviewRepository, ReviewRepositoryError};
 use crate::review::model::ReviewActor;
-use crate::scraper::removal_guard::{MASS_REMOVAL_HELD_ERROR_KIND, MassRemovalConfirmationHours};
+use crate::scraper::candidate_service::rearm_held_removals;
+use crate::scraper::removal_guard::MassRemovalConfirmationHours;
 use listing_source_core::ListingSourceId;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -47,19 +48,7 @@ impl CrawlerReviewRepository {
         .ok_or(ReviewRepositoryError::ListingSourceNotFound(
             *listing_source_id,
         ))?;
-        let rearmed_held_urls = sqlx::query(
-            "UPDATE listing_source_urls \
-             SET last_scraped = NULL, updated = NOW() \
-             WHERE listing_source_id = $1 \
-               AND url_class = 'product' \
-               AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD') \
-               AND last_error_kind = $2",
-        )
-        .bind(uuid::Uuid::from(*listing_source_id))
-        .bind(MASS_REMOVAL_HELD_ERROR_KIND)
-        .execute(&mut *transaction)
-        .await?
-        .rows_affected();
+        let rearmed_held_urls = rearm_held_removals(&mut *transaction, listing_source_id).await?;
         transaction.commit().await?;
         log_committed_source(
             &self.pool,
