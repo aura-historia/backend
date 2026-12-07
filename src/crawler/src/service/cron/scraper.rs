@@ -2356,6 +2356,9 @@ async fn scrape_batch_candidates(
     // a whole; rechecked removals are no live pages and do not count among the scraped URLs.
     let mut new_removals = Vec::new();
     let mut scraped_urls = 0;
+    // The pages the batch found still offered, captured or unchanged, which the mass-removal
+    // guard weighs towards its own confirmation; a page that failed to load shows nothing.
+    let mut offered_pages: u64 = 0;
     for (candidate_index, mut candidate) in candidates.into_iter().enumerate() {
         if ctx.stop.is_requested() {
             let remaining = candidate_count - candidate_index;
@@ -2398,6 +2401,7 @@ async fn scrape_batch_candidates(
         } else if let Some(CandidateRemoval::New(removal)) = candidate_outcome.removal {
             new_removals.push(*removal);
         } else if let Some(pair) = candidate_outcome.capture {
+            offered_pages += 1;
             enqueue_candidate_capture(&ctx, pair, &mut outcome).await;
         } else if candidate_outcome.deferred {
             outcome.record_deferred(DeferralReason::UrlLock, 1);
@@ -2405,6 +2409,9 @@ async fn scrape_batch_candidates(
             let url_outcome = candidate_outcome.url_outcome();
             outcome.record_skipped(url_outcome.skip_label(), 1);
             if candidate_outcome.scraped {
+                if matches!(url_outcome, UrlOutcome::Unchanged) {
+                    offered_pages += 1;
+                }
                 outcome
                     .scraped_pages
                     .record(uncaptured_page_outcome(&url_outcome));
@@ -2412,6 +2419,7 @@ async fn scrape_batch_candidates(
         } else {
             outcome.succeeded += 1;
             if candidate_outcome.scraped {
+                offered_pages += 1;
                 outcome.scraped_pages.record(ScrapedPageOutcome::Unchanged);
             }
         }
@@ -2512,7 +2520,11 @@ async fn scrape_batch_candidates(
         }
     }
 
-    settle_new_removals(new_removals, scraped_urls, &ctx, &mut outcome).await;
+    let scraped = BatchPages {
+        urls: scraped_urls,
+        offered: offered_pages,
+    };
+    settle_new_removals(new_removals, scraped, &ctx, &mut outcome).await;
     if domain_move_undecided && !redirected_off_host && outcome.scraped_pages.served() > 0 {
         clear_undecided_domain_move(&ctx).await;
     }
@@ -2552,7 +2564,7 @@ async fn clear_undecided_domain_move(ctx: &ScrapeBatchContext) {
 /// batch's removals are a mass removal; a read that fails holds the batch.
 async fn settle_new_removals(
     removals: Vec<NewRemoval>,
-    scraped_urls: usize,
+    scraped: BatchPages,
     ctx: &ScrapeBatchContext,
     outcome: &mut ScrapeBatchOutcome,
 ) {
@@ -2576,7 +2588,7 @@ async fn settle_new_removals(
     let (removals, listingless): (Vec<_>, Vec<_>) = removals
         .into_iter()
         .partition(|removal| removal.candidate.last_source_listing_id.is_some());
-    let scraped_urls = scraped_urls.saturating_sub(listingless.len());
+    let scraped_urls = scraped.urls.saturating_sub(listingless.len());
     capture_removals(listingless, ctx, outcome).await;
     if let Some(mass_removal) = MassRemoval::of(removals.len(), scraped_urls) {
         let confirmed_until = match ctx
@@ -2585,13 +2597,17 @@ async fn settle_new_removals(
             .await
         {
             Ok(Some(confirmed_until)) => confirmed_until,
-            Ok(None) => match self_confirmed_mass_removal(mass_removal, &removals, ctx).await {
-                Some(confirmed_until) => confirmed_until,
-                None => {
-                    hold_mass_removal(removals, mass_removal, ctx, outcome).await;
-                    return;
+            Ok(None) => {
+                match self_confirmed_mass_removal(mass_removal, scraped.offered, &removals, ctx)
+                    .await
+                {
+                    Some(confirmed_until) => confirmed_until,
+                    None => {
+                        hold_mass_removal(removals, mass_removal, ctx, outcome).await;
+                        return;
+                    }
                 }
-            },
+            }
             Err(error) => {
                 warn!(
                     event = "crawler.scraper.mass_removal_confirmation_unreadable",
@@ -2618,18 +2634,27 @@ async fn settle_new_removals(
     capture_removals(removals, ctx, outcome).await;
 }
 
-/// Records the batch's held mass removal, `removals`, in the ListingSource's episode of holds
+/// What a scraper batch scraped: the URLs it fetched as live pages, and those of them it found
+/// still offered.
+#[derive(Debug, Clone, Copy)]
+struct BatchPages {
+    urls: usize,
+    offered: u64,
+}
+
+/// Records the batch's held mass removal, `removals`, which left `offered_pages` pages offered, in the ListingSource's episode of holds
 /// and answers the end of the confirmation the scraper gave itself once the episode
 /// [confirms it](crate::scraper::removal_guard::MassRemovalEpisode::confirms_itself), or one given
 /// since the batch read it; `None` while the removal stays held. A record that fails holds the
 /// batch.
 async fn self_confirmed_mass_removal(
     mass_removal: MassRemoval,
+    offered_pages: u64,
     removals: &[NewRemoval],
     ctx: &ScrapeBatchContext,
 ) -> Option<time::OffsetDateTime> {
     let batch = HeldBatch::of(
-        mass_removal,
+        offered_pages,
         removals.iter().map(|removal| removal.removal.evidence.kind),
     );
     match ctx
@@ -7828,6 +7853,74 @@ mod tests {
                 shop_removing_the_first(12),
                 listing_source_id,
             );
+
+            scrape_batch_candidates(candidates, ctx).await;
+
+            assert_eq!(queued_removals(&mut command_rx), 0);
+        }
+
+        /// A page that failed to load shows no product the shop still offers: a block that
+        /// answers some URLs 404 and the rest 500 must never count toward self-confirmation.
+        #[tokio::test]
+        async fn should_count_only_the_pages_the_batch_found_offered_in_its_held_batch() {
+            let (candidates, listing_source_id) = captured_batch(16);
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates
+                .expect_mass_removal_confirmed_until()
+                .times(1)
+                .returning(|_| Box::pin(async { Ok(None) }));
+            scraper_candidates
+                .expect_record_mass_removal_hold()
+                .withf(|_, batch| {
+                    *batch
+                        == HeldBatch {
+                            live_pages: 2,
+                            shop_answered: true,
+                        }
+                })
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(MassRemovalHold::Vetoed) }));
+            scraper_candidates
+                .expect_mark_scraped_without_capture()
+                .times(12)
+                .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            scraper_candidates
+                .expect_mark_fetch_failure()
+                .times(2)
+                .returning(|_, _, _, _, _, _, _| {
+                    Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
+                });
+            scraper_candidates
+                .expect_mark_as_scraped()
+                .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            let mut scraper_service = MockScraperService::new();
+            scraper_service.expect_scrape().returning(move |request| {
+                let index: usize = request
+                    .url
+                    .path()
+                    .rsplit('/')
+                    .next()
+                    .and_then(|index| index.parse().ok())
+                    .unwrap_or_else(|| panic!("test URL {}", request.url));
+                let url = request.url;
+                let result = match index {
+                    ..=12 => Err(ScraperError::product_listing_removed(
+                        url,
+                        "HTTP status 404",
+                        RemovalEvidence::gone_status(404),
+                        Vec::new(),
+                    )),
+                    13 | 14 => Err(ScraperError::HttpError {
+                        url,
+                        kind: NetworkErrorKind::HttpStatus(500),
+                        details: "internal server error".to_string(),
+                    }),
+                    _ => Ok(None),
+                };
+                Box::pin(async move { scrape_outcome(result) })
+            });
+            let (ctx, mut command_rx) =
+                batch_context(scraper_candidates, scraper_service, listing_source_id);
 
             scrape_batch_candidates(candidates, ctx).await;
 

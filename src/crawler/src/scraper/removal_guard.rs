@@ -48,32 +48,28 @@ pub const MASS_REMOVAL_SELF_CONFIRMATION_HOURS: u32 = 24;
 /// What one batch's held mass removal shows towards the scraper's own confirmation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HeldBatch {
-    /// Product pages the batch scraped that it did not find removed.
+    /// Product pages the batch found still offered: captured, or unchanged since their last
+    /// capture. A page that failed to load, or waits on a review, shows nothing either way.
     pub live_pages: u64,
     /// Whether every held removal is the shop's own answer for the product URL, a gone status or
-    /// a redirect to its homepage or to a page the crawler or an operator already knows as no
-    /// product page. A removal the crawler judged with rules of its own, such as a removed-page
-    /// template, a schema that fails on the page, a placeholder, a listing-row rule or a shared
-    /// redirect target, can be the crawler's fault, which no wait settles.
+    /// a redirect to its homepage or to a page a review rejected. A removal the crawler judged
+    /// with rules of its own, such as a removed-page template, a schema that fails on the page,
+    /// a placeholder, a listing-row rule, a shared redirect target or a redirect to a page its
+    /// URL pattern classes as no product page, can be the crawler's fault, which no wait settles.
     pub shop_answered: bool,
 }
 
 impl HeldBatch {
-    /// What the batch whose new removals are `mass_removal`, each shown by one of
-    /// `evidence`, holds.
-    pub fn of(
-        mass_removal: MassRemoval,
-        evidence: impl IntoIterator<Item = RemovalEvidenceKind>,
-    ) -> Self {
+    /// What a batch that found `offered_pages` pages still offered and held removals each shown
+    /// by one of `evidence` holds.
+    pub fn of(offered_pages: u64, evidence: impl IntoIterator<Item = RemovalEvidenceKind>) -> Self {
         Self {
-            live_pages: u64::try_from(mass_removal.scraped_urls - mass_removal.removals)
-                .unwrap_or(u64::MAX),
+            live_pages: offered_pages,
             shop_answered: evidence.into_iter().all(|kind| {
                 matches!(
                     kind,
                     RemovalEvidenceKind::GoneStatus
                         | RemovalEvidenceKind::RedirectToHomepage
-                        | RemovalEvidenceKind::RedirectToStoredNonProductPage
                         | RemovalEvidenceKind::RedirectToRejectedPage
                 )
             }),
@@ -252,10 +248,7 @@ mod tests {
 
     /// A batch that held 12 of its 16 scraped URLs on gone statuses, so 4 pages stayed offered.
     fn shop_answered_batch() -> HeldBatch {
-        HeldBatch::of(
-            MassRemoval::of(12, 16).expect("a mass removal"),
-            [RemovalEvidenceKind::GoneStatus; 12],
-        )
+        HeldBatch::of(4, [RemovalEvidenceKind::GoneStatus; 12])
     }
 
     /// The episode of `batch` held at each of `hours`.
@@ -282,10 +275,7 @@ mod tests {
     /// lasts: with no page still offered, no wait confirms it.
     #[test]
     fn should_never_confirm_a_mass_removal_that_left_no_page_offered() {
-        let every_page_gone = HeldBatch::of(
-            MassRemoval::of(50, 50).expect("a mass removal"),
-            [RemovalEvidenceKind::GoneStatus; 50],
-        );
+        let every_page_gone = HeldBatch::of(0, [RemovalEvidenceKind::GoneStatus; 50]);
 
         let episode = held_at(every_page_gone, &[0, 24, 48, 72, 96, 240]).expect("an episode");
 
@@ -302,11 +292,12 @@ mod tests {
     #[case::shared_redirect(RemovalEvidenceKind::RedirectToSharedPage)]
     #[case::schema_fails(RemovalEvidenceKind::RedirectToNonProductPage)]
     #[case::classification(RemovalEvidenceKind::RemovedPageClassification)]
+    #[case::url_pattern_class(RemovalEvidenceKind::RedirectToStoredNonProductPage)]
     fn should_end_the_episode_on_a_removal_the_crawler_judged(
         #[case] crawler_judged: RemovalEvidenceKind,
     ) {
         let mixed = HeldBatch::of(
-            MassRemoval::of(12, 16).expect("a mass removal"),
+            4,
             [RemovalEvidenceKind::GoneStatus; 11]
                 .into_iter()
                 .chain([crawler_judged]),
