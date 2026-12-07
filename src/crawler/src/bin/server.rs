@@ -149,8 +149,9 @@ const SCRAPER_CONCURRENCY_ENV: &str = "CRAWLER_SCRAPER_CONCURRENCY";
 const PUSH_BATCH_SIZE_ENV: &str = "CRAWLER_PUSH_BATCH_SIZE";
 const PUSH_MAX_CONCURRENCY_ENV: &str = "CRAWLER_PUSH_MAX_CONCURRENCY";
 const SHOPIFY_SCRAPER_BATCHES_ENV: &str = "CRAWLER_SHOPIFY_SCRAPER_BATCHES";
-/// The most Shopify scrape batches an operator may let run at once, so a mistyped value cannot hand
-/// Shopify most of the scraper's slots (70 by default).
+/// The most Shopify scrape batches an operator may let run at once: well above what a useful
+/// spacing needs (about one second divided by it), so a mistyped value such as `400` fails startup
+/// instead of letting Shopify take every scraper slot.
 const MAX_SHOPIFY_SCRAPER_BATCHES: u32 = 64;
 const SHOPIFY_MIN_SPACING_MS_ENV: &str = "CRAWLER_SHOPIFY_MIN_SPACING_MS";
 /// The largest Shopify spacing an operator may set: the longest a 429 ever spaces a group.
