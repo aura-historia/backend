@@ -714,7 +714,9 @@ impl FoundLinks {
     /// The frontier, at most `limit` URLs, by [priority](FrontierPriority): within one, what the
     /// crawl was given keeps its place ahead of what it found, so beyond `limit` the URLs of
     /// unproductive shapes are dropped first, then the query variants with the most parameters,
-    /// and within each the newest found links.
+    /// and within each the newest found links. What the judged pages led to ranks the URLs before
+    /// it is [cut](ShapeYields::keep_busiest) to the shapes the crawl records, so a shape judged
+    /// on few pages among many busier ones is still ranked by them.
     fn frontier_within(
         &self,
         carried: &FrontierSeeds,
@@ -724,8 +726,9 @@ impl FoundLinks {
         let mut left = self.unvisited_ranked(carried, |link| {
             Url::parse(link.inner()).is_ok_and(|url| known.page_of(&url).is_some())
         });
-        let judged = self.judged_yields();
+        let mut judged = self.judged_yields();
         promote_shapes_leading_to_new_products(&mut left, &judged);
+        judged.all.keep_busiest();
         sort_by_priority(&mut left);
         let dropped = left.len().saturating_sub(limit);
         left.truncate(limit);
@@ -748,8 +751,7 @@ impl FoundLinks {
         }
     }
 
-    /// What the judged pages led to, by URL shape, all of them [cut](ShapeYields::keep_busiest)
-    /// to the shapes the crawl records. A crawl whose product pattern took no link it found
+    /// What the judged pages led to, by URL shape. A crawl whose product pattern took no link it found
     /// judged nothing by it: the pattern no longer describes the shop's product pages, and every
     /// page would look unproductive.
     fn judged_yields(&self) -> JudgedYields {
@@ -770,7 +772,6 @@ impl FoundLinks {
                 yields.demoted_pages += 1;
             }
         }
-        yields.all.keep_busiest();
         yields
     }
 
@@ -1963,6 +1964,36 @@ mod tests {
         let reached = found.frontier(&carried, &stored_product_pages());
         assert_eq!(reached.unproductive, 10, "{reached:?}");
         assert!(reached.left_only_unproductive_urls(), "{reached:?}");
+    }
+
+    /// An art dealer whose artist pages are each a shape of their own: a demoted shape whose page
+    /// this crawl found a new product through is kept, however many busier shapes the crawl
+    /// judged beyond the most it records.
+    #[test]
+    fn should_keep_a_demoted_shape_that_led_to_new_products_beyond_the_shapes_a_crawl_records() {
+        let order = || order_demoting(&["/c/deep/page/{n}"]);
+        let carried = FrontierSeeds::split(spellings(&["/c/deep/page/9"]), &order(), MAX_SEED_URLS);
+        let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
+        for index in 0..2_000 {
+            let artist = format!("https://shop.example/artist-{}/", letters(index));
+            for _ in 0..2 {
+                found.record(&artist, 200, b"", &page_links(&["/product/stored-1/"]));
+            }
+        }
+        found.record_delivered("https://shop.example/c/deep/page/7");
+        found.record(
+            "https://shop.example/c/deep/page/7",
+            200,
+            b"",
+            &page_links(&["/product/new-7/"]),
+        );
+        found.record_delivered(url("/product/new-7/").as_str());
+
+        let discovery = found.frontier(&carried, &stored_product_pages());
+
+        assert_eq!(discovery.frontier, [url("/c/deep/page/9")]);
+        assert_eq!(discovery.unproductive, 0, "{discovery:?}");
+        assert_eq!(discovery.shape_yields.len(), 2_000);
     }
 
     /// A trap larger than the crawl's memory: links of its shape beyond that memory would only be
