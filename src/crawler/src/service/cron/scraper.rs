@@ -72,7 +72,7 @@ use page_directive_withdrawal::page_directive_withdrawal;
 use page_identity_change::{
     PageIdentity, PageIdentityChange, report_page_identity_change, settle_page_identity,
 };
-use pass_summary::{PASS_COMPLETED_EVENT, PassSummary};
+use pass_summary::{PASS_COMPLETED_EVENT, PassSummary, PassTotals};
 use shared_group_batches::SharedGroupBatches;
 
 use url_outcome::{SkipReason, UrlOutcome, log_url_outcome};
@@ -2950,18 +2950,9 @@ impl CrawlerCronJob {
         let budget_exhausted_listing_sources = Arc::new(Mutex::new(HashSet::new()));
 
         let mut unique_listing_source_ids = HashSet::new();
-        let mut total = 0usize;
-        let mut succeeded = 0usize;
-        let mut failed = 0usize;
-        let mut awaiting_schema_review = 0usize;
-        let mut skipped = 0usize;
-        let mut unchanged = 0usize;
-        let mut url_failures = 0u64;
-        let mut pass_summary = PassSummary::default();
+        let mut totals = PassTotals::default();
         let mut started = false;
         let mut no_more_candidates = false;
-        let mut deferred_batches = 0usize;
-        let mut deferred_urls = 0usize;
 
         let raw_capture_collector = tokio::spawn(run_raw_capture_collector(
             command_rx,
@@ -2984,7 +2975,7 @@ impl CrawlerCronJob {
                         .remove(pending_index)
                         .expect("pending ListingSource index must remain valid");
                     active_sources.insert(listing_source_id);
-                    total += candidates.len();
+                    totals.total += candidates.len();
                     let crawl_host = candidates
                         .first()
                         .map(|candidate| candidate.crawl_host.clone())
@@ -3084,26 +3075,16 @@ impl CrawlerCronJob {
                 Some(Ok((task, scheduled))) => {
                     shared_group_batches.ended(task);
                     active_sources.remove(&scheduled.listing_source_id);
-                    pass_summary.observe_batch(
+                    totals.observe_batch(
                         &scheduled.domain,
                         &scheduled.listing_source_name,
                         &scheduled.outcome,
                     );
-                    succeeded += scheduled.outcome.succeeded;
-                    failed += scheduled.outcome.failed;
-                    awaiting_schema_review += scheduled.outcome.awaiting_schema_review;
-                    skipped += scheduled.outcome.skipped;
-                    unchanged += scheduled.outcome.scraped_pages.unchanged;
-                    url_failures += scheduled.outcome.url_failures();
-                    deferred_urls += scheduled.outcome.deferred_urls;
-                    if scheduled.outcome.deferred {
-                        deferred_batches += 1;
-                    }
                 }
                 Some(Err(e)) => {
                     shared_group_batches.ended(e.id());
                     error!(error = %e, "Scraper batch worker task failed to join");
-                    failed += 1;
+                    totals.failed += 1;
                 }
                 None => break,
             }
@@ -3115,10 +3096,22 @@ impl CrawlerCronJob {
             Ok(products_captured) => products_captured,
             Err(e) => {
                 error!(error = %e, "Scraper push collector task failed to join");
-                failed += 1;
+                totals.failed += 1;
                 0
             }
         };
+        let PassTotals {
+            total,
+            succeeded,
+            failed,
+            awaiting_schema_review,
+            skipped,
+            unchanged,
+            url_failures,
+            deferred_urls,
+            deferred_batches,
+            summary: pass_summary,
+        } = totals;
 
         let duration_ms = emit_pass_record(
             ScraperPassMetrics {

@@ -1,4 +1,4 @@
-//! The per-domain breakdown of one scraper scheduler pass, logged on
+//! What one scraper scheduler pass did: its totals and the per-domain breakdown, logged on
 //! `crawler.scraper.pass_completed` so a pass that scraped nothing for a shop says why.
 
 use super::ScrapeBatchOutcome;
@@ -35,6 +35,45 @@ const MAX_LOGGED_DOMAINS: usize = 50;
 impl DomainSummary {
     fn total(&self) -> usize {
         self.succeeded + self.failed + self.awaiting_schema_review + self.skipped + self.deferred
+    }
+}
+
+/// The counts of one scraper pass, summed over the batches it observed. Every count but
+/// `deferred_batches` is in candidate URLs.
+#[derive(Debug, Default)]
+pub(super) struct PassTotals {
+    pub(super) total: usize,
+    pub(super) succeeded: usize,
+    pub(super) failed: usize,
+    pub(super) awaiting_schema_review: usize,
+    pub(super) skipped: usize,
+    pub(super) unchanged: usize,
+    pub(super) url_failures: u64,
+    pub(super) deferred_urls: usize,
+    pub(super) deferred_batches: usize,
+    pub(super) summary: PassSummary,
+}
+
+impl PassTotals {
+    /// Adds the outcome of a ListingSource's batch to the totals and the per-domain breakdown.
+    pub(super) fn observe_batch(
+        &mut self,
+        domain: &str,
+        listing_source_name: &str,
+        outcome: &ScrapeBatchOutcome,
+    ) {
+        self.summary
+            .observe_batch(domain, listing_source_name, outcome);
+        self.succeeded += outcome.succeeded;
+        self.failed += outcome.failed;
+        self.awaiting_schema_review += outcome.awaiting_schema_review;
+        self.skipped += outcome.skipped;
+        self.unchanged += outcome.scraped_pages.unchanged;
+        self.url_failures += outcome.url_failures();
+        self.deferred_urls += outcome.deferred_urls;
+        if outcome.deferred {
+            self.deferred_batches += 1;
+        }
     }
 }
 
