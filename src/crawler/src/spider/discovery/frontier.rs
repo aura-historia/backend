@@ -514,6 +514,8 @@ struct Remembered {
     first_found: Vec<(String, bool)>,
     /// Whether a link went unrecorded, beyond the most the crawl remembers.
     unrecorded: bool,
+    /// Whether the crawl had stopped recording links, so none of them was.
+    recording_stopped: bool,
 }
 
 impl FoundLinks {
@@ -780,8 +782,8 @@ impl FoundLinks {
     }
 
     /// Judges the page at `judged_page` by the links it led the crawl to first: productive when
-    /// one is a new product page, not judged at all when a link went unrecorded, since that link
-    /// could have been one.
+    /// one is a new product page, not judged at all when a link went unrecorded, or the crawl
+    /// stopped recording links, since such a link could have been one.
     fn close_judgement(&self, judged_page: usize, remembered: &Remembered) {
         let productive = remembered
             .first_found
@@ -791,7 +793,7 @@ impl FoundLinks {
         let Some(page) = judged.get_mut(judged_page) else {
             return;
         };
-        if remembered.unrecorded {
+        if remembered.unrecorded || remembered.recording_stopped {
             *page = None;
         } else if productive && let Some(page) = page {
             page.productive = true;
@@ -846,6 +848,7 @@ impl FoundLinks {
     ) -> Remembered {
         let mut remembered = Remembered::default();
         if self.recording_stopped.load(Ordering::Relaxed) {
+            remembered.recording_stopped = true;
             return remembered;
         }
         let mut links = self.links.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1868,6 +1871,25 @@ mod tests {
             (2, 2),
             "a link beyond what the crawl counts could be of any shape"
         );
+    }
+
+    /// The relay judges a page while the crawl turns to the sitemap seeds, after which it records
+    /// no link: the page's links are unknown, not unproductive.
+    #[test]
+    fn should_judge_no_page_whose_links_came_after_the_crawl_stopped_recording() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        found.record(
+            "https://shop.example/",
+            200,
+            b"",
+            &page_links(&["/product/stored-1/"]),
+        );
+        let page = found.open_judgement(&url("/list/page-2/"));
+        found.stop_recording();
+        let remembered = found.remember(vec![url("/product/new-1/").to_string()], Some(page));
+        found.close_judgement(page, &remembered);
+
+        assert_eq!(judged_shapes(&found), [("/".to_owned(), 1, 0)]);
     }
 
     #[test]
