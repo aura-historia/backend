@@ -811,9 +811,10 @@ fn crawl_budget(
 const INCREMENTAL_LINK_DISCOVERY_BUDGET_DIVISOR: u32 = 2;
 
 /// A full crawl that continues a frontier walks from the root for this smaller
-/// share: the pages near the root were walked by the crawl it continues, a few
-/// hours before, so the walk only needs to catch the links new since then, and
-/// the rest of the budget goes to the frontier.
+/// share: the pages near the root were walked by the crawl it continues, hours
+/// before, or by the incremental crawls of the day before for the weekly full
+/// crawl after cut-short incremental ones, so the walk only needs to catch the
+/// links new since then, and the rest of the budget goes to the frontier.
 const CONTINUATION_LINK_DISCOVERY_BUDGET_DIVISOR: u32 = 4;
 
 /// How long a crawl of `kind` with `crawl_duration` walks from the root before it
