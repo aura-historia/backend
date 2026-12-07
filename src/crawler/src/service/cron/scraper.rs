@@ -2953,7 +2953,8 @@ impl CrawlerCronJob {
         );
         let mut seen_sources: HashSet<ListingSourceId> = HashSet::new();
         let mut active_sources: HashSet<ListingSourceId> = HashSet::new();
-        let mut shared_group_batches = SharedGroupBatches::default();
+        let mut shared_group_batches =
+            SharedGroupBatches::new(self.config.scraper_shared_group_batches);
         let mut pending_sources: VecDeque<(ListingSourceId, Vec<ScraperCandidate>)> =
             VecDeque::new();
         let mut join_set: JoinSet<ScheduledScrapeBatchOutcome> = JoinSet::new();

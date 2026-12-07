@@ -1,10 +1,19 @@
+use crate::network::politeness::{DEFAULT_SHOPIFY_MIN_SPACING, PolitenessSettings};
 use crate::scraper::scraper_service::{
     DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE, DEFAULT_SCHEMA_SEED_PAGES, ScraperAutoThrottleConfig,
 };
 use crate::spider::discovery::website_spider::CrawlerConfig as SpiderCrawlerConfig;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use std::num::NonZeroUsize;
 use std::time::Duration;
+
+/// The scrape batches of one listed shared platform or edge a pass runs at once unless
+/// [`CrawlerCronConfig::scraper_shared_group_batches`] tunes it. Each shop's requests are at least
+/// the scraper's one-second minimum delay apart and the platforms' groups space request starts by
+/// 250 ms by default, so a fifth batch would only wait in the group, holding a slot the shops of
+/// other groups need.
+pub const DEFAULT_SCRAPER_SHARED_GROUP_BATCHES: NonZeroUsize = NonZeroUsize::new(4).unwrap();
 
 #[derive(Clone)]
 pub struct CrawlerCronConfig {
@@ -45,6 +54,11 @@ pub struct CrawlerCronConfig {
     /// `1` means current page only; higher values fetch additional random
     /// product pages on schema cache miss.
     pub scraper_schema_seed_pages: usize,
+    /// How many scrape batches of one listed shared platform or edge a pass runs at once
+    /// (`docs/crawler/networking.md#politeness-groups`).
+    pub scraper_shared_group_batches: NonZeroUsize,
+    /// The spacing between request starts every Shopify shop together never drops below.
+    pub shopify_min_spacing: Duration,
     /// Minimum delay before scraper requests for the same domain.
     pub scraper_domain_delay: Duration,
     /// Desired average in-flight scraper requests per domain for adaptive pacing.
@@ -79,6 +93,8 @@ impl Default for CrawlerCronConfig {
             scraper_concurrency: 10,
             spider_classify_threshold: 200,
             scraper_schema_seed_pages: DEFAULT_SCHEMA_SEED_PAGES,
+            scraper_shared_group_batches: DEFAULT_SCRAPER_SHARED_GROUP_BATCHES,
+            shopify_min_spacing: DEFAULT_SHOPIFY_MIN_SPACING,
             scraper_domain_delay: Duration::from_secs(1),
             scraper_auto_throttle_target_concurrency: 2.0,
             scraper_auto_throttle_max_delay: Duration::from_secs(10),
@@ -133,6 +149,9 @@ impl CrawlerCronConfig {
             max_delay: self.scraper_auto_throttle_max_delay,
             alpha: self.scraper_auto_throttle_alpha,
             enabled: true,
+            politeness: PolitenessSettings {
+                shopify_min_spacing: self.shopify_min_spacing,
+            },
         }
     }
 

@@ -5,28 +5,31 @@ use crate::network::politeness::{PolitenessGroup, politeness_group};
 use crate::scraper::candidate_service::ScraperCandidate;
 use listing_source_core::ListingSourceId;
 use std::collections::{HashMap, VecDeque};
+use std::num::NonZeroUsize;
 use tokio::task::Id;
 
-/// How many scrape batches of one listed shared platform or edge run at once. Each shop's
-/// requests are at least the scraper's one-second minimum delay apart and the platforms'
-/// groups space request starts by 250 ms, so a fifth batch would only wait in the group,
-/// holding a slot the shops of other groups need; after a 429 the raised group spacing makes
-/// fewer batches enough.
-const MAX_BATCHES_PER_SHARED_GROUP: usize = 4;
-
-/// The running batches of each shared group, by the task that runs them.
-#[derive(Default)]
+/// The running batches of each shared group, by the task that runs them, at most
+/// `max_batches` of one group.
 pub(super) struct SharedGroupBatches {
+    max_batches: NonZeroUsize,
     groups_by_task: HashMap<Id, String>,
     running: HashMap<String, usize>,
 }
 
 impl SharedGroupBatches {
+    pub(super) fn new(max_batches: NonZeroUsize) -> Self {
+        Self {
+            max_batches,
+            groups_by_task: HashMap::new(),
+            running: HashMap::new(),
+        }
+    }
+
     /// Whether a batch of the ListingSource crawled on `crawl_host` may start now: always for
     /// a shop outside a shared group, otherwise while its group runs fewer than the maximum.
     pub(super) fn admits(&self, crawl_host: &str) -> bool {
         shared_group_key(crawl_host).is_none_or(|group| {
-            self.running.get(&group).copied().unwrap_or(0) < MAX_BATCHES_PER_SHARED_GROUP
+            self.running.get(&group).copied().unwrap_or(0) < self.max_batches.get()
         })
     }
 
@@ -82,6 +85,7 @@ fn shared_group_key(crawl_host: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::service::cron::DEFAULT_SCRAPER_SHARED_GROUP_BATCHES;
     use crate::service::cron::test_support::scraper_candidate;
     use tokio::task::JoinSet;
 
@@ -92,12 +96,19 @@ mod tests {
 
     #[tokio::test]
     async fn should_hold_back_a_shared_platform_batch_while_its_group_runs_the_maximum() {
-        let tasks = task_ids(MAX_BATCHES_PER_SHARED_GROUP + 1).await;
-        let mut batches = SharedGroupBatches::default();
-        for (index, task) in tasks.iter().take(MAX_BATCHES_PER_SHARED_GROUP).enumerate() {
+        let tasks = task_ids(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES.get() + 1).await;
+        let mut batches = SharedGroupBatches::new(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES);
+        for (index, task) in tasks
+            .iter()
+            .take(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES.get())
+            .enumerate()
+        {
             batches.started(*task, &format!("shop-{index}.shopnetzwerk.com"));
         }
-        batches.started(tasks[MAX_BATCHES_PER_SHARED_GROUP], "own-shop.example");
+        batches.started(
+            tasks[DEFAULT_SCRAPER_SHARED_GROUP_BATCHES.get()],
+            "own-shop.example",
+        );
 
         assert!(!batches.admits("next.shopnetzwerk.com"));
         assert!(
@@ -111,9 +122,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn should_hold_back_a_shared_platform_batch_at_a_tuned_maximum() {
+        let tasks = task_ids(2).await;
+        let mut batches = SharedGroupBatches::new(NonZeroUsize::new(2).unwrap());
+        batches.started(tasks[0], "tuned-0.shopnetzwerk.com");
+
+        assert!(batches.admits("tuned-1.shopnetzwerk.com"));
+
+        batches.started(tasks[1], "tuned-1.shopnetzwerk.com");
+
+        assert!(!batches.admits("tuned-2.shopnetzwerk.com"));
+    }
+
+    #[tokio::test]
     async fn should_take_only_the_batches_their_full_group_holds_back_when_asked() {
-        let tasks = task_ids(MAX_BATCHES_PER_SHARED_GROUP).await;
-        let mut batches = SharedGroupBatches::default();
+        let tasks = task_ids(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES.get()).await;
+        let mut batches = SharedGroupBatches::new(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES);
         for (index, task) in tasks.iter().enumerate() {
             batches.started(*task, &format!("running-{index}.shopnetzwerk.com"));
         }
@@ -151,8 +175,8 @@ mod tests {
 
     #[tokio::test]
     async fn should_not_count_a_batch_twice_when_its_task_ends_twice() {
-        let tasks = task_ids(MAX_BATCHES_PER_SHARED_GROUP).await;
-        let mut batches = SharedGroupBatches::default();
+        let tasks = task_ids(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES.get()).await;
+        let mut batches = SharedGroupBatches::new(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES);
         for task in &tasks {
             batches.started(*task, "shop.shopnetzwerk.com");
         }

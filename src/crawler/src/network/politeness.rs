@@ -38,12 +38,37 @@ const SHARED_RATE_LIMIT_PLATFORMS: &[(&str, Duration)] =
 /// apart met a 429 after about 70 of them, a second apart after about 520.
 /// Its shops are therefore requested at most every 1.5 seconds.
 const SHARED_EDGE_PLATFORMS: &[SharedEdge] = &[SharedEdge {
-    key: "shopify",
+    key: SHOPIFY,
     network: Ipv4Addr::new(23, 227, 38, 0),
     prefix_len: 24,
-    min_spacing: Duration::from_millis(250),
+    min_spacing: DEFAULT_SHOPIFY_MIN_SPACING,
     min_shop_delay: Duration::from_millis(1_500),
 }];
+
+/// The politeness group of Shopify's shared edge.
+const SHOPIFY: &str = "shopify";
+
+/// The spacing between request starts every Shopify shop together gets unless
+/// [`PolitenessSettings::shopify_min_spacing`] tunes it. Shopify also limits
+/// its shops together: 429s reach several of its shops within the same seconds.
+pub const DEFAULT_SHOPIFY_MIN_SPACING: Duration = Duration::from_millis(250);
+
+/// The part of the politeness groups an operator tunes
+/// (`docs/crawler/operations.md#throughput`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PolitenessSettings {
+    /// The spacing between request starts every Shopify shop together never
+    /// drops below.
+    pub shopify_min_spacing: Duration,
+}
+
+impl Default for PolitenessSettings {
+    fn default() -> Self {
+        Self {
+            shopify_min_spacing: DEFAULT_SHOPIFY_MIN_SPACING,
+        }
+    }
+}
 
 /// A shared edge: the politeness group of every host that resolves into its
 /// network.
@@ -160,7 +185,8 @@ pub struct PolitenessGroup {
     /// name for a host on a listed shared edge, otherwise the host's
     /// registrable domain, or the canonical host when it has none.
     pub key: String,
-    /// The spacing between request starts the group never drops below.
+    /// The spacing between request starts the group never drops below, as
+    /// listed; [`PolitenessGroups`] applies the tuned one for Shopify.
     pub min_spacing: Duration,
     /// The spacing between one shop's request starts the group's platform
     /// needs, which a crawl of the shop never drops below.
@@ -364,9 +390,28 @@ impl Drop for GroupStart<'_> {
 pub struct PolitenessGroups {
     gates: DashMap<String, GroupGate>,
     access_counter: AtomicU64,
+    settings: PolitenessSettings,
 }
 
 impl PolitenessGroups {
+    /// The groups of a process, with the spacing `settings` tune.
+    pub fn new(settings: PolitenessSettings) -> Self {
+        Self {
+            settings,
+            ..Self::default()
+        }
+    }
+
+    /// The spacing between request starts `group` never drops below: the
+    /// tuned one for Shopify, the listed one for every other group.
+    fn min_spacing(&self, group: &PolitenessGroup) -> Duration {
+        if group.key == SHOPIFY {
+            self.settings.shopify_min_spacing
+        } else {
+            group.min_spacing
+        }
+    }
+
     /// Reserves the next request start of `host`'s group, no earlier than
     /// `not_before`.
     pub fn reserve_start(&self, host: &str, not_before: Instant) -> GroupStart<'_> {
@@ -411,9 +456,9 @@ impl PolitenessGroups {
 
     /// The gate of `host`'s group, created on first use and marked as accessed.
     fn gate(&self, host: &str) -> Option<RefMut<'_, String, GroupGate>> {
-        let PolitenessGroup {
-            key, min_spacing, ..
-        } = politeness_group(host);
+        let group = politeness_group(host);
+        let min_spacing = self.min_spacing(&group);
+        let key = group.key;
         if key.is_empty() {
             return None;
         }
@@ -434,7 +479,7 @@ impl PolitenessGroups {
         let group = politeness_group(host);
         self.gates
             .get(&group.key)
-            .map_or(group.min_spacing, |gate| gate.spacing)
+            .map_or_else(|| self.min_spacing(&group), |gate| gate.spacing)
     }
 
     /// The spacing between one crawl's request starts on `host`: its group's
@@ -732,6 +777,28 @@ mod tests {
         assert!(!edge.serves(IpAddr::from([23, 227, 37, 255])));
         assert!(!edge.serves(IpAddr::from([23, 227, 39, 0])));
         assert!(!edge.serves("2620:127:f00f:e::".parse().unwrap()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn should_space_shopify_shops_by_the_tuned_spacing_and_other_groups_as_listed() {
+        let tuned = Duration::from_millis(125);
+        let groups = PolitenessGroups::new(PolitenessSettings {
+            shopify_min_spacing: tuned,
+        });
+        observe_resolution("tuned-a.example", &[at([23, 227, 38, 65])]);
+        observe_resolution("tuned-b.example", &[at([23, 227, 38, 74])]);
+
+        assert_eq!(groups.spacing("tuned-a.example"), tuned);
+        assert_eq!(wait(&groups, "tuned-a.example"), Duration::ZERO);
+        assert_eq!(wait(&groups, "tuned-b.example"), tuned);
+        assert_eq!(
+            groups.spacing("a.shopnetzwerk.com"),
+            politeness_group("a.shopnetzwerk.com").min_spacing
+        );
+        assert_eq!(
+            PolitenessGroups::default().spacing("tuned-a.example"),
+            DEFAULT_SHOPIFY_MIN_SPACING
+        );
     }
 
     /// The process's groups place a host by its last resolution, so two shops of one edge on
