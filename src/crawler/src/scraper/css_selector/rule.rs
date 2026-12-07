@@ -1993,6 +1993,59 @@ mod tests {
         );
     }
 
+    /// A product card names the link around its picture for the image, and the link opens the
+    /// item's page (Jimdo's store rows): the picture's own sources are the candidates.
+    #[test]
+    fn should_ignore_a_product_card_link_named_for_its_image_for_image_url_extraction() {
+        let doc = Html::parse_document(
+            r#"
+            <html><body>
+                <a class="cc-webview-product-image j-catalog-product-image-link"
+                   href="https://www.maisondora.de//app/module/webproduct/goto/m/m600c6d982db56ed5">
+                    <img class="j-webview-product-image"
+                         srcset="https://image.jimcdn.com/app/cms/image/transf/dimension=375x270:format=png/path/s3a/image/i4b/version/1/image.png 375w,
+                                 https://image.jimcdn.com/app/cms/image/transf/dimension=200x150:format=png/path/s3a/image/i4b/version/1/image.png 200w"
+                         src="https://image.jimcdn.com/app/cms/image/transf/dimension=200x150:format=png/path/s3a/image/i4b/version/1/image.png">
+                </a>
+            </body></html>
+            "#,
+        );
+
+        let r = rule(
+            "img.j-webview-product-image",
+            image_url_kind(),
+            ExtractionCardinality::All,
+        );
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(
+            image_candidates(&result[0]),
+            vec![
+                "https://image.jimcdn.com/app/cms/image/transf/dimension=375x270:format=png/path/s3a/image/i4b/version/1/image.png",
+                "https://image.jimcdn.com/app/cms/image/transf/dimension=200x150:format=png/path/s3a/image/i4b/version/1/image.png",
+            ]
+        );
+    }
+
+    /// A gallery, zoom or lightbox link opens the image itself, whatever its URL looks like.
+    #[rstest::rstest]
+    #[case::lightbox_class(r#"<a class="product-lightbox" href="/bild/51996">"#)]
+    #[case::zoom_class(r#"<a class="zoom" href="/bild/51996">"#)]
+    #[case::fancybox_attribute(r#"<a data-fancybox href="/bild/51996">"#)]
+    fn should_accept_the_extensionless_parent_href_of_a_gallery_link_for_image_url_extraction(
+        #[case] link: &str,
+    ) {
+        let doc = Html::parse_document(&format!(
+            r#"<html><body>{link}<img class="product" src="/t/51996.jpg"></a></body></html>"#
+        ));
+
+        let r = rule("img.product", image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(
+            image_candidates(&result[0]),
+            vec!["/bild/51996", "/t/51996.jpg"]
+        );
+    }
+
     #[test]
     fn should_accept_extensionless_current_href_with_image_context_for_image_url_extraction() {
         let doc = Html::parse_document(

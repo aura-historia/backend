@@ -169,11 +169,15 @@ fn nearest_anchor_href(
     None
 }
 
+/// Whether the link `element` to `href` opens an image: its path names an image location, or
+/// the link itself is a gallery or zoom link ([`link_opens_image`]). Any other link counts only
+/// when it names an image file, so a product card's link around its picture, which opens the
+/// item's page, is no image.
 fn image_link_source_for_element(
     element: &scraper::ElementRef<'_>,
     href: Option<&str>,
 ) -> ImageCandidateSource {
-    if href.is_some_and(path_has_image_context) || element_attrs_have_image_context(element) {
+    if href.is_some_and(path_has_image_context) || link_opens_image(element) {
         ImageCandidateSource::ImageLikeLink
     } else {
         ImageCandidateSource::GenericLink
@@ -197,11 +201,31 @@ const IMAGE_CONTEXT_TERMS: &[&str] = &[
     "prettyphoto",
 ];
 
-/// Whether a link's own attributes mark it as an image link: they name an image context or
-/// a full-size image (`full`).
-fn element_attrs_have_image_context(element: &scraper::ElementRef<'_>) -> bool {
+/// Terms in a link's class, id, `rel` or gallery data attribute that say the link opens the
+/// image itself, as a gallery, zoom or lightbox viewer does, or a full-size image (`full`).
+/// Terms that only say the link wraps an image, such as `image`, `photo` or `thumb`, do not: a
+/// product card names the link around its picture so (Jimdo's `j-catalog-product-image-link`),
+/// and it opens the item's page.
+const IMAGE_LINK_TERMS: &[&str] = &[
+    "full",
+    "gallery",
+    "zoom",
+    "lightbox",
+    "fancybox",
+    "prettyphoto",
+];
+
+/// Data attributes whose presence makes a link a gallery viewer's, whatever their value.
+const GALLERY_LINK_ATTRIBUTES: &[&str] = &["data-lightbox", "data-fancybox", "data-gallery"];
+
+/// Whether a link's own attributes mark it as one that opens an image (see
+/// [`IMAGE_LINK_TERMS`] and [`GALLERY_LINK_ATTRIBUTES`]).
+fn link_opens_image(element: &scraper::ElementRef<'_>) -> bool {
     let attr_text = image_context_attr_text(element);
-    attr_text.contains("full") || names_image_context(&attr_text)
+    IMAGE_LINK_TERMS.iter().any(|term| attr_text.contains(term))
+        || GALLERY_LINK_ATTRIBUTES
+            .iter()
+            .any(|attribute| element.value().attr(attribute).is_some())
 }
 
 /// Whether `element`'s own attributes name an image context. `full` alone does not: it
