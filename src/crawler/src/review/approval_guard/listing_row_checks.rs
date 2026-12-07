@@ -4,6 +4,8 @@
 //! (listing rows).
 
 use super::{FailedApprovalCheck, RepeatedRowKeys, SampleRedirect};
+use crate::scraper::availability_text::resolved_availability;
+use crate::scraper::plausibility::is_price_text;
 use crate::spider::classification::listing_rows::{ListingRows, RowSurvey, listing_page_url};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -30,7 +32,8 @@ const MAX_KEYS_NAMED: usize = 5;
 /// The checks the listing-row `rule` fails on the surveys of the fetched `probe_urls` in
 /// `redirects`, none when every surveyed page shows items as rows: at least one page was surveyed
 /// under this rule; most surveyed pages show [`MIN_KEYED_ROWS`] keyed rows, most rows with a key;
-/// no page shows a key on two rows; no page's keys are their positions; no row holds another row
+/// no page shows a key on two rows; no page's keys are their positions or show a price or an
+/// availability; no row holds another row
 /// or most of its page's text; no page's keyed rows mostly lack visible text; and no page shares most of
 /// its keys with another listing page, where every item would be captured twice.
 pub(super) fn listing_row_checks(
@@ -83,6 +86,7 @@ pub(super) fn listing_row_checks(
         })
         .collect();
     let shared = shared_keys(&surveyed);
+    let changing = keys_showing_price_or_availability(&surveyed);
     let mut checks = Vec::new();
     if too_few.len() * 2 > surveyed.len() {
         checks.push(FailedApprovalCheck::ListingRowsTooFew {
@@ -100,6 +104,9 @@ pub(super) fn listing_row_checks(
     }
     if !positional.is_empty() {
         checks.push(FailedApprovalCheck::ListingRowKeysPositional { pages: positional });
+    }
+    if !changing.is_empty() {
+        checks.push(FailedApprovalCheck::ListingRowKeysShowPriceOrState { keys: changing });
     }
     if !shared.is_empty() {
         checks.push(FailedApprovalCheck::ListingRowKeysShared { keys: shared });
@@ -196,6 +203,35 @@ fn shared_text_around_numbers(keys: &[String]) -> (usize, usize) {
         prefix.min(shortest),
         suffix.min(shortest - prefix.min(shortest)),
     )
+}
+
+/// The first [`MAX_KEYS_NAMED`] keys of the surveyed pages that show a price or an availability,
+/// such as `Rosebowl, Sheffield 1901; 430,00 € (verkauft)`: the key changes when the shop
+/// reprices or sells the item, and with it the item's URL, so the item would be withdrawn and
+/// captured again as another.
+fn keys_showing_price_or_availability(surveyed: &[(&SampleRedirect, &RowSurvey)]) -> Vec<String> {
+    let mut named: Vec<String> = Vec::new();
+    for key in surveyed.iter().flat_map(|(_, survey)| &survey.keys) {
+        if named.len() == MAX_KEYS_NAMED {
+            break;
+        }
+        if shows_price_or_availability(key) && !named.contains(key) {
+            named.push(key.clone());
+        }
+    }
+    named
+}
+
+/// Whether `key` names an amount with its currency, or holds a status label, such as `verkauft`
+/// or `Sold`, between punctuation of its own: a title that merely contains such a word, such as
+/// `Sold Out Poster` or `Soldatenfigur`, names no status.
+fn shows_price_or_availability(key: &str) -> bool {
+    is_price_text(key)
+        || key
+            .split(|char: char| !(char.is_alphanumeric() || char.is_whitespace()))
+            .map(str::trim)
+            .filter(|segment| !segment.is_empty())
+            .any(|segment| resolved_availability(segment).is_some())
 }
 
 /// The first [`MAX_KEYS_NAMED`] keys of the surveyed pages that share most of their keys with
@@ -399,6 +435,41 @@ mod tests {
             vec![FailedApprovalCheck::ListingRowKeysShared {
                 keys: vec!["cc-m-product-17".to_owned(), "cc-m-product-42".to_owned()],
             }]
+        );
+    }
+
+    #[rstest::rstest]
+    #[case::price_and_sold_marker(&[
+        "Rosebowl, Sheffield 1901; 430,00 € (verkauft)# 105068",
+        "Glaskaraffe mit Silbermontur, ca. 1920; 680,00 €# 105080",
+    ])]
+    #[case::dash_amount(&["Kommode Jugendstil HxBxT 86x106x51 Euro 690,-", "Truhe Eiche"])]
+    #[case::status_between_punctuation(&["Nähtisch Biedermeier -verkauft-", "Truhe Eiche"])]
+    fn should_refuse_keys_that_show_a_price_or_an_availability(#[case] keys: &[&str]) {
+        let refused = checks(&[page("/moebel/", survey(keys))]);
+
+        assert!(
+            matches!(
+                refused.as_slice(),
+                [FailedApprovalCheck::ListingRowKeysShowPriceOrState { keys: named }]
+                    if named.first().map(String::as_str) == Some(keys[0])
+            ),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn should_pass_keys_whose_words_only_contain_a_status() {
+        assert_eq!(
+            checks(&[page(
+                "/moebel/",
+                survey(&[
+                    "Sold Out Poster 1968",
+                    "Soldatenfigur aus Zinn",
+                    "cc-m-8217103481"
+                ])
+            )]),
+            Vec::new()
         );
     }
 
