@@ -913,6 +913,7 @@ impl FoundLinks {
     /// crawl that ends before fetching it carries it over. A redirect is no page of its own: its
     /// target counts as a link of the judged page that linked the redirect.
     pub(super) fn record_redirect_target(&self, page_url: &str, target: &CrawledUrl) {
+        self.inherit_demotion(page_url, target);
         let linked_on = self
             .links
             .lock()
@@ -925,6 +926,21 @@ impl FoundLinks {
             && !remembered.recording_stopped
         {
             self.close_judgement(linked_on, &remembered);
+        }
+    }
+
+    /// Marks the redirect `target` of a URL the crawl visits from the URLs of unproductive shapes
+    /// as one of them: Spider fetches the target in the same batch, and the page it answers with
+    /// is the one the crawl visited from those URLs.
+    fn inherit_demotion(&self, page_url: &str, target: &CrawledUrl) {
+        let mut demoted = self
+            .demoted_seeds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if demoted.len() < MAX_FOUND_LINKS
+            && demoted.contains(&CaseInsensitiveString::from(page_url))
+        {
+            demoted.insert(CaseInsensitiveString::from(target.as_url().as_str()));
         }
     }
 

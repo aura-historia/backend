@@ -5266,54 +5266,86 @@ mod tests {
         assert!(discovery.frontier.is_empty(), "{discovery:?}");
     }
 
-    /// A shop like gillmark.com: a listing page with an item opened on top, `/map/a-1/7/page-2/`,
-    /// links the same item on the other pages, so the trap's URLs outnumber what a crawl can visit.
-    fn trap_site(target: &str, _previous: usize) -> SiteResponse {
-        let trap_page = |path: &str| {
-            let mut segments = path.trim_matches('/').split('/');
-            let (Some(_), Some(category), Some(item), Some(_)) = (
-                segments.next(),
-                segments.next(),
-                segments.next(),
-                segments.next(),
-            ) else {
-                return None;
-            };
-            Some(
-                (1..=20)
-                    .map(|page| format!(r#"<a href="/map/{category}/{item}/page-{page}/">p</a>"#))
-                    .collect::<String>(),
-            )
-        };
-        match target {
-            "/" => SiteResponse::Html("200 OK", "<p>home</p>".to_string()),
-            "/map/b-2/page-1/" => SiteResponse::Html(
-                "200 OK",
-                r#"<a href="/product/p-1/">1</a><a href="/map/b-2/9/page-1/">open</a>"#.to_string(),
-            ),
-            "/product/p-1/" => SiteResponse::Html("200 OK", "<p>product</p>".to_string()),
-            path => match trap_page(path) {
-                Some(body) => SiteResponse::SlowHtml(Duration::from_millis(30), "200 OK", body),
-                None => SiteResponse::Html("404 Not Found", String::new()),
-            },
+    /// How a [`trap_site`] links its trap pages.
+    #[derive(Clone, Copy)]
+    enum TrapLinks {
+        /// In the spelling the shop answers, with a trailing slash.
+        Slashed,
+        /// Without the trailing slash, which the shop redirects to the slashed spelling.
+        RedirectedToSlash,
+    }
+
+    impl TrapLinks {
+        const fn suffix(self) -> &'static str {
+            match self {
+                Self::Slashed => "/",
+                Self::RedirectedToSlash => "",
+            }
         }
     }
 
-    /// Continues a frontier of trap pages and one listing page on [`trap_site`], within a budget
-    /// too short for the trap, with the ListingSource's `shape_yields`.
+    /// A shop like gillmark.com: a listing page with an item opened on top, `/map/a-1/7/page-2/`,
+    /// links the same item on the other pages, so the trap's URLs outnumber what a crawl can visit.
+    fn trap_site(links: TrapLinks) -> impl Fn(&str, usize) -> SiteResponse + Send + Sync + 'static {
+        let suffix = links.suffix();
+        move |target: &str, _previous: usize| {
+            let trap_page = |path: &str| {
+                let mut segments = path.trim_matches('/').split('/');
+                let (Some(_), Some(category), Some(item), Some(_), None) = (
+                    segments.next(),
+                    segments.next(),
+                    segments.next(),
+                    segments.next(),
+                    segments.next(),
+                ) else {
+                    return None;
+                };
+                Some(
+                    (1..=20)
+                        .map(|page| {
+                            format!(r#"<a href="/map/{category}/{item}/page-{page}{suffix}">p</a>"#)
+                        })
+                        .collect::<String>(),
+                )
+            };
+            match target {
+                "/" => SiteResponse::Html("200 OK", "<p>home</p>".to_string()),
+                "/map/b-2/page-1/" => SiteResponse::Html(
+                    "200 OK",
+                    format!(
+                        r#"<a href="/product/p-1/">1</a><a href="/map/b-2/9/page-1{suffix}">open</a>"#
+                    ),
+                ),
+                "/product/p-1/" => SiteResponse::Html("200 OK", "<p>product</p>".to_string()),
+                path if !path.ends_with('/') && trap_page(path).is_some() => {
+                    SiteResponse::Redirect(Box::leak(format!("{path}/").into_boxed_str()))
+                }
+                path => match trap_page(path) {
+                    Some(body) => SiteResponse::SlowHtml(Duration::from_millis(30), "200 OK", body),
+                    None => SiteResponse::Html("404 Not Found", String::new()),
+                },
+            }
+        }
+    }
+
+    /// Continues a frontier of trap pages and one listing page on a [`trap_site`] that links its
+    /// trap pages as `links` says, within a budget too short for the trap, with the
+    /// ListingSource's `shape_yields`.
     async fn continue_trap_frontier(
+        links: TrapLinks,
         shape_yields: ShapeYields,
     ) -> (HashSet<String>, CrawlDiagnostics, CrawlDiscovery) {
-        let site = TestSite::spawn(Arc::new(trap_site)).await;
+        let site = TestSite::spawn(Arc::new(trap_site(links))).await;
         let config = CrawlerConfig {
             concurrency_limit: 1,
-            max_pages_per_crawl: 500,
+            max_pages_per_crawl: 50_000,
             max_crawl_duration: Duration::from_millis(5_000),
             ..test_config()
         };
         let spider = SpiderImpl::with_transport(config, site.transport(&["example.com"]));
+        let suffix = links.suffix();
         let mut frontier: Vec<Url> = (1..=30)
-            .map(|item| example(&format!("/map/a-1/{item}/page-2/")))
+            .map(|item| example(&format!("/map/a-1/{item}/page-2{suffix}")))
             .collect();
         frontier.push(example("/map/b-2/page-1/"));
         let SpiderCrawl {
@@ -5359,8 +5391,11 @@ mod tests {
             productive_pages: 0,
         };
 
-        let (delivered, diagnostics, discovery) =
-            continue_trap_frontier([(trap.clone(), unproductive)].into_iter().collect()).await;
+        let (delivered, diagnostics, discovery) = continue_trap_frontier(
+            TrapLinks::Slashed,
+            [(trap.clone(), unproductive)].into_iter().collect(),
+        )
+        .await;
 
         assert!(delivered.contains("http://example.com/map/b-2/page-1/"));
         assert!(delivered.contains("http://example.com/product/p-1/"));
@@ -5393,11 +5428,39 @@ mod tests {
         );
     }
 
+    /// A shop that links its trap pages without their trailing slash and redirects each to it:
+    /// the crawl reaches the trap pages through the redirects of its unproductive URLs, so they
+    /// count as pages it visited from them, and it completes as with the slashed links.
+    #[tokio::test]
+    async fn should_complete_a_crawl_that_ran_out_of_time_in_an_unproductive_shape_whose_links_redirect()
+     {
+        let unproductive = ShapeYield {
+            pages: 500,
+            productive_pages: 0,
+        };
+
+        let (_, diagnostics, discovery) = continue_trap_frontier(
+            TrapLinks::RedirectedToSlash,
+            [("/map/{x}/{n}/{x}/".to_owned(), unproductive)]
+                .into_iter()
+                .collect(),
+        )
+        .await;
+
+        assert!(diagnostics.ran_out_of_time, "{diagnostics:?}");
+        assert!(diagnostics.redirects_followed > 0, "{diagnostics:?}");
+        assert_eq!(diagnostics.completion, CrawlCompletion::Completed);
+        assert!(discovery.demoted_pages_judged >= 50, "{discovery:?}");
+        assert!(discovery.set_aside > 0, "{discovery:?}");
+        assert!(discovery.frontier.is_empty(), "{discovery:?}");
+    }
+
     /// The same crawl without evidence against the trap visits its pages like any other and is
     /// cut short, carrying the trap over.
     #[tokio::test]
     async fn should_carry_over_a_trap_whose_shape_no_crawl_judged_yet() {
-        let (_, diagnostics, discovery) = continue_trap_frontier(ShapeYields::default()).await;
+        let (_, diagnostics, discovery) =
+            continue_trap_frontier(TrapLinks::Slashed, ShapeYields::default()).await;
 
         assert_eq!(
             diagnostics.completion,
