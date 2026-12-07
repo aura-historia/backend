@@ -82,9 +82,9 @@ impl PageDeclarations {
     }
 
     /// How these declarations name `page`: by the canonical link, or else by a language
-    /// alternate, that is its [page spelling](page_spelling). The spelling drops language and
-    /// pager parameters, so it judges only a page already known to carry the declaring page's
-    /// identity.
+    /// alternate, that is its [page spelling](page_spelling). The spelling drops language
+    /// parameters and, but on a listing row's item URL, pager parameters, so it judges only a page
+    /// already known to carry the declaring page's identity.
     pub fn declaration_of(&self, page: &Url) -> Option<PageDeclaration> {
         let page = page_spelling(page);
         self.declaration_by(|declared| page_spelling(declared) == page)
@@ -271,12 +271,15 @@ fn product_spelling(url: &Url) -> Url {
 /// `url` in the spelling of the page it names: the [stored spelling](CrawledUrl) without a
 /// trailing slash, doubled slashes in its path collapsed and without language and pager
 /// parameters ([`is_language_parameter`], [`is_pager_parameter`]). A listing row's item URL keeps
-/// its pager parameters: they name the listing page the row is taken from, so the rows one key
-/// names on two pages of a listing are two items.
+/// its pager parameters but `page=1`, which names the listing's first page as no parameter does:
+/// they name the listing page the row is taken from, so the rows one key names on two pages of a
+/// listing are two items.
 fn page_spelling(url: &Url) -> Url {
     let spelling = collapsed(url).page_spelling();
     if row_key(url).is_some() {
-        without_parameters(spelling, is_language_parameter)
+        without_parameters(spelling, |pair| {
+            is_language_parameter(pair) || (is_pager_parameter(pair) && pair.ends_with("=1"))
+        })
     } else {
         without_parameters(spelling, |pair| {
             is_language_parameter(pair) || is_pager_parameter(pair)
@@ -457,6 +460,10 @@ mod tests {
     #[case::pager(
         "https://shop.example/view?p_idx=7&page=2",
         "https://shop.example/view?p_idx=7"
+    )]
+    #[case::row_on_a_listing_first_page(
+        "https://shop.example/silber/?page=1&aura-row=99b73cf",
+        "https://shop.example/silber/?aura-row=99b73cf"
     )]
     #[case::language_tag_with_region(
         "https://shop.example/item.php?id=7&lang=en-GB",

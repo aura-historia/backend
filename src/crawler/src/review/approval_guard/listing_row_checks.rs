@@ -239,11 +239,12 @@ fn keys_showing_price_or_availability(surveyed: &[(&SampleRedirect, &RowSurvey)]
 }
 
 /// Whether `key` names an amount with its currency. A coin's denomination, a one- or two-digit
-/// number of a unit written out and followed by its year, such as `2 Euro 2002`, is no price;
-/// `45 Euro` and `690 Euro` are.
+/// number of a unit written out and followed within a few words by its year, such as
+/// `2 Euro 2002` or `10 Euro Silber 2005`, is no price; `45 Euro` and `690 Euro` are.
 fn shows_price(key: &str) -> bool {
-    let denomination =
-        regex!(r"(?i)(?:^|[^\d.,])\d{1,2}\s*(?:pounds?|dollars?|euros?)\s+(?:1[5-9]|20)\d{2}\b");
+    let denomination = regex!(
+        r"(?i)(?:^|[^\d.,])\d{1,2}\s*(?:pounds?|dollars?|euros?)\b[^\d]{0,30}?\b(?:1[5-9]|20)\d{2}\b"
+    );
     is_price_text(&denomination.replace_all(key, " "))
 }
 
@@ -516,11 +517,11 @@ mod tests {
                 "/sammlung/",
                 survey(&[
                     "Gedenkmünze 2 Euro 2002",
-                    "Gedenkmünze 10 Euro 2005",
+                    "Gedenkmünze 10 Euro Silber 2005",
+                    "Brass Weight 4 Pounds",
                     "Uniform – Commander",
                     "Lithograph, Limited",
                     "Schild (Buy/Sell)",
-                    "Teekanne, 1 Pfund 20",
                 ])
             )]),
             Vec::new()
