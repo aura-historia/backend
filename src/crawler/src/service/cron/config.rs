@@ -8,12 +8,12 @@ use sqlx::postgres::PgPoolOptions;
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
-/// The scrape batches of one listed shared platform or edge a pass runs at once unless
-/// [`CrawlerCronConfig::scraper_shared_group_batches`] tunes it. Each shop's requests are at least
+/// The scrape batches of one listed shared platform or edge a pass runs at once, for Shopify unless
+/// [`CrawlerCronConfig::shopify_scraper_batches`] tunes it. Each shop's requests are at least
 /// the scraper's one-second minimum delay apart and the platforms' groups space request starts by
-/// 250 ms by default, so a fifth batch would only wait in the group, holding a slot the shops of
-/// other groups need.
-pub const DEFAULT_SCRAPER_SHARED_GROUP_BATCHES: NonZeroUsize = NonZeroUsize::new(4).unwrap();
+/// 250 ms, so a fifth batch would only wait in the group, holding a slot the shops of other groups
+/// need.
+pub const DEFAULT_SHARED_GROUP_BATCHES: NonZeroUsize = NonZeroUsize::new(4).unwrap();
 
 #[derive(Clone)]
 pub struct CrawlerCronConfig {
@@ -54,9 +54,9 @@ pub struct CrawlerCronConfig {
     /// `1` means current page only; higher values fetch additional random
     /// product pages on schema cache miss.
     pub scraper_schema_seed_pages: usize,
-    /// How many scrape batches of one listed shared platform or edge a pass runs at once
-    /// (`docs/crawler/networking.md#politeness-groups`).
-    pub scraper_shared_group_batches: NonZeroUsize,
+    /// How many scrape batches of Shopify's shops a pass runs at once; every other listed shared
+    /// platform runs [`DEFAULT_SHARED_GROUP_BATCHES`] (`docs/crawler/networking.md#politeness-groups`).
+    pub shopify_scraper_batches: NonZeroUsize,
     /// The spacing between request starts every Shopify shop together never drops below.
     pub shopify_min_spacing: Duration,
     /// Minimum delay before scraper requests for the same domain.
@@ -93,7 +93,7 @@ impl Default for CrawlerCronConfig {
             scraper_concurrency: 10,
             spider_classify_threshold: 200,
             scraper_schema_seed_pages: DEFAULT_SCHEMA_SEED_PAGES,
-            scraper_shared_group_batches: DEFAULT_SCRAPER_SHARED_GROUP_BATCHES,
+            shopify_scraper_batches: DEFAULT_SHARED_GROUP_BATCHES,
             shopify_min_spacing: DEFAULT_SHOPIFY_MIN_SPACING,
             scraper_domain_delay: Duration::from_secs(1),
             scraper_auto_throttle_target_concurrency: 2.0,

@@ -26,7 +26,7 @@
 //! | `CRAWLER_VERTEX_AI_URL_CLASSIFICATION_MODEL` | Optional URL classification model override       |
 //! | `CRAWLER_LLM_MAX_CONCURRENT_REQUESTS` | Max in-flight crawler LLM calls (default: `1`)          |
 //! | `CRAWLER_LLM_MIN_REQUEST_INTERVAL_MS` | Minimum delay between crawler LLM request starts (default: `2000`) |
-//! | `CRAWLER_SCRAPER_URLS_PER_SOURCE`, `CRAWLER_SPIDER_CONCURRENCY`, `CRAWLER_SPIDER_CRAWL_BUDGET_SECS`, `CRAWLER_SCRAPER_CONCURRENCY`, `CRAWLER_PUSH_BATCH_SIZE`, `CRAWLER_PUSH_MAX_CONCURRENCY`, `CRAWLER_SCRAPER_SHARED_GROUP_BATCHES`, `CRAWLER_SHOPIFY_MIN_SPACING_MS` | Throughput and, through it, the database pools: `docs/crawler/operations.md#throughput` |
+//! | `CRAWLER_SCRAPER_URLS_PER_SOURCE`, `CRAWLER_SPIDER_CONCURRENCY`, `CRAWLER_SPIDER_CRAWL_BUDGET_SECS`, `CRAWLER_SCRAPER_CONCURRENCY`, `CRAWLER_PUSH_BATCH_SIZE`, `CRAWLER_PUSH_MAX_CONCURRENCY`, `CRAWLER_SHOPIFY_SCRAPER_BATCHES`, `CRAWLER_SHOPIFY_MIN_SPACING_MS` | Throughput and, through it, the database pools: `docs/crawler/operations.md#throughput` |
 //! | `CRAWLER_START_REVIEW_AGENT_RUNNER` | `true` starts `review-agent-runner` from next to this binary as its child in `agent` mode, as `dev` does; unset or `false` leaves it to its own service. Never set it next to a runner service: two runners would work the same reviews. Any other value fails startup |
 //!
 //! With `CRAWLER_AUTHORING_MODE` `manual` or `agent` no Vertex AI or LLM setting is read
@@ -44,7 +44,7 @@ use crawler::review::server::ReviewServerConfig;
 use crawler::review_agent_runner::{RunnerChild, runner_env, runner_executable_next_to};
 use crawler::runtime::{CrawlerRuntimeConfig, CrawlerRuntimeProfile, apply_local_migrations};
 use crawler::scraper::scraper_service::DEFAULT_SCHEMA_SEED_PAGES;
-use crawler::service::cron::{CrawlerCronConfig, DEFAULT_SCRAPER_SHARED_GROUP_BATCHES};
+use crawler::service::cron::{CrawlerCronConfig, DEFAULT_SHARED_GROUP_BATCHES};
 use crawler::service::listing_source_api::{
     ApiListingSourceRegistrationSource, ListingSourceApiConfig,
 };
@@ -148,10 +148,10 @@ const DEFAULT_SPIDER_CRAWL_BUDGET_SECS: u32 = 10 * 60;
 const SCRAPER_CONCURRENCY_ENV: &str = "CRAWLER_SCRAPER_CONCURRENCY";
 const PUSH_BATCH_SIZE_ENV: &str = "CRAWLER_PUSH_BATCH_SIZE";
 const PUSH_MAX_CONCURRENCY_ENV: &str = "CRAWLER_PUSH_MAX_CONCURRENCY";
-const SCRAPER_SHARED_GROUP_BATCHES_ENV: &str = "CRAWLER_SCRAPER_SHARED_GROUP_BATCHES";
-/// The most scrape batches of one shared group an operator may let run at once: more than a pass
-/// runs at all would hold the slots of every other shop.
-const MAX_SCRAPER_SHARED_GROUP_BATCHES: u32 = 64;
+const SHOPIFY_SCRAPER_BATCHES_ENV: &str = "CRAWLER_SHOPIFY_SCRAPER_BATCHES";
+/// The most Shopify scrape batches an operator may let run at once, so a mistyped value cannot hand
+/// Shopify most of the scraper's slots (70 by default).
+const MAX_SHOPIFY_SCRAPER_BATCHES: u32 = 64;
 const SHOPIFY_MIN_SPACING_MS_ENV: &str = "CRAWLER_SHOPIFY_MIN_SPACING_MS";
 /// The largest Shopify spacing an operator may set: the longest a 429 ever spaces a group.
 const MAX_SHOPIFY_MIN_SPACING_MS: u32 = 10_000;
@@ -180,14 +180,17 @@ fn bounded_setting(
     value: Option<String>,
     default: u32,
     max: u32,
-) -> Result<u32, String> {
-    match positive_setting(name, value, default) {
-        Ok(value) if value <= max => Ok(value),
-        Ok(value) => Err(format!(
-            "invalid {name}={value:?}: a whole number from 1 to {max}"
-        )),
-        Err(_) => Err(format!("invalid {name}: a whole number from 1 to {max}")),
-    }
+) -> Result<NonZeroU32, String> {
+    let raw = value
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_owned();
+    positive_setting(name, value, default)
+        .ok()
+        .and_then(NonZeroU32::new)
+        .filter(|value| value.get() <= max)
+        .ok_or_else(|| format!("invalid {name}={raw:?}: a whole number from 1 to {max}"))
 }
 
 /// A setting's value, where one that is not valid Unicode stays set so that it is refused.
@@ -218,17 +221,20 @@ fn cron_config(setting: impl Fn(&str) -> Option<String>) -> Result<CrawlerCronCo
         push_queue_capacity: 1000,
         push_max_batch_age: Duration::from_mins(20),
         push_max_concurrency: positive(PUSH_MAX_CONCURRENCY_ENV, 1)? as usize,
-        scraper_shared_group_batches: NonZeroUsize::new(bounded(
-            SCRAPER_SHARED_GROUP_BATCHES_ENV,
-            DEFAULT_SCRAPER_SHARED_GROUP_BATCHES.get() as u32,
-            MAX_SCRAPER_SHARED_GROUP_BATCHES,
-        )? as usize)
-        .ok_or_else(|| format!("invalid {SCRAPER_SHARED_GROUP_BATCHES_ENV}: at least 1"))?,
-        shopify_min_spacing: Duration::from_millis(u64::from(bounded(
-            SHOPIFY_MIN_SPACING_MS_ENV,
-            DEFAULT_SHOPIFY_MIN_SPACING.as_millis() as u32,
-            MAX_SHOPIFY_MIN_SPACING_MS,
-        )?)),
+        shopify_scraper_batches: NonZeroUsize::try_from(bounded(
+            SHOPIFY_SCRAPER_BATCHES_ENV,
+            DEFAULT_SHARED_GROUP_BATCHES.get() as u32,
+            MAX_SHOPIFY_SCRAPER_BATCHES,
+        )?)
+        .map_err(|error| format!("invalid {SHOPIFY_SCRAPER_BATCHES_ENV}: {error}"))?,
+        shopify_min_spacing: Duration::from_millis(u64::from(
+            bounded(
+                SHOPIFY_MIN_SPACING_MS_ENV,
+                DEFAULT_SHOPIFY_MIN_SPACING.as_millis() as u32,
+                MAX_SHOPIFY_MIN_SPACING_MS,
+            )?
+            .get(),
+        )),
         ..Default::default()
     })
 }
@@ -256,7 +262,7 @@ async fn main() {
             scraper_concurrency = config.scraper_concurrency,
             scraper_schema_seed_pages = config.scraper_schema_seed_pages,
             scraper_domain_delay_ms = config.scraper_domain_delay.as_millis(),
-            scraper_shared_group_batches = config.scraper_shared_group_batches.get(),
+            shopify_scraper_batches = config.shopify_scraper_batches.get(),
             shopify_min_spacing_ms = config.shopify_min_spacing.as_millis(),
             scraper_auto_throttle_target_concurrency =
                 config.scraper_auto_throttle_target_concurrency,
@@ -360,7 +366,7 @@ async fn main() {
 mod tests {
     use super::{
         PUSH_BATCH_SIZE_ENV, PUSH_MAX_CONCURRENCY_ENV, SCRAPER_CONCURRENCY_ENV,
-        SCRAPER_SHARED_GROUP_BATCHES_ENV, SCRAPER_URLS_PER_SOURCE_ENV, SHOPIFY_MIN_SPACING_MS_ENV,
+        SCRAPER_URLS_PER_SOURCE_ENV, SHOPIFY_MIN_SPACING_MS_ENV, SHOPIFY_SCRAPER_BATCHES_ENV,
         SPIDER_CONCURRENCY_ENV, SPIDER_CRAWL_BUDGET_SECS_ENV, cron_config,
         ingestion_database_options, positive_setting, starts_review_agent_runner,
     };
@@ -383,7 +389,7 @@ mod tests {
         assert_eq!(500, config.push_batch_size);
         assert_eq!(1, config.push_max_concurrency);
         assert_eq!(150, config.effective_db_max_connections());
-        assert_eq!(4, config.scraper_shared_group_batches.get());
+        assert_eq!(4, config.shopify_scraper_batches.get());
         assert_eq!(
             std::time::Duration::from_millis(250),
             config.shopify_min_spacing
@@ -407,7 +413,7 @@ mod tests {
                 SCRAPER_CONCURRENCY_ENV => Some(" 90 "),
                 PUSH_BATCH_SIZE_ENV => Some("1000"),
                 PUSH_MAX_CONCURRENCY_ENV => Some("4"),
-                SCRAPER_SHARED_GROUP_BATCHES_ENV => Some("8"),
+                SHOPIFY_SCRAPER_BATCHES_ENV => Some("8"),
                 SHOPIFY_MIN_SPACING_MS_ENV => Some("125"),
                 _ => None,
             }
@@ -425,7 +431,7 @@ mod tests {
         assert_eq!(1000, config.push_batch_size);
         assert_eq!(4, config.push_max_concurrency);
         assert_eq!(220, config.effective_db_max_connections());
-        assert_eq!(8, config.scraper_shared_group_batches.get());
+        assert_eq!(8, config.shopify_scraper_batches.get());
         assert_eq!(
             std::time::Duration::from_millis(125),
             config
@@ -436,11 +442,11 @@ mod tests {
     }
 
     #[test]
-    fn should_refuse_a_shared_group_setting_outside_its_bounds() {
+    fn should_refuse_a_shopify_setting_outside_its_bounds() {
         for (name, value) in [
-            (SCRAPER_SHARED_GROUP_BATCHES_ENV, "0"),
-            (SCRAPER_SHARED_GROUP_BATCHES_ENV, "65"),
-            (SCRAPER_SHARED_GROUP_BATCHES_ENV, "four"),
+            (SHOPIFY_SCRAPER_BATCHES_ENV, "0"),
+            (SHOPIFY_SCRAPER_BATCHES_ENV, "65"),
+            (SHOPIFY_SCRAPER_BATCHES_ENV, "four"),
             (SHOPIFY_MIN_SPACING_MS_ENV, "0"),
             (SHOPIFY_MIN_SPACING_MS_ENV, "10001"),
             (SHOPIFY_MIN_SPACING_MS_ENV, "0.5"),
@@ -449,9 +455,10 @@ mod tests {
                 .err()
                 .unwrap_or_else(|| panic!("{name}={value} must fail startup"));
             assert!(error.contains(name), "{name}={value}: {error}");
+            assert!(error.contains(value), "{name}={value}: {error}");
         }
         for (name, value) in [
-            (SCRAPER_SHARED_GROUP_BATCHES_ENV, "64"),
+            (SHOPIFY_SCRAPER_BATCHES_ENV, "64"),
             (SHOPIFY_MIN_SPACING_MS_ENV, "10000"),
             (SHOPIFY_MIN_SPACING_MS_ENV, "1"),
         ] {

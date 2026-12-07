@@ -65,7 +65,7 @@ The `dev` entry points wait for this container while it starts: a server on a Un
 | `CRAWLER_SCRAPER_CONCURRENCY` | `70` | ListingSources scraped at once |
 | `CRAWLER_PUSH_BATCH_SIZE` | `500` | Raw observations collected before they are submitted to the ingestion queue; a partial batch is submitted after 20 minutes |
 | `CRAWLER_PUSH_MAX_CONCURRENCY` | `1` | ListingSources whose observations one batch submits in parallel |
-| `CRAWLER_SCRAPER_SHARED_GROUP_BATCHES` | `4` | Scrape batches of one listed shared platform or edge, such as Shopify, a pass runs at once; at most `64`. Batches beyond the spacing below only wait in the [group](networking.md#politeness-groups): each shop is requested at most once a second, so a group admits about one second divided by its spacing |
+| `CRAWLER_SHOPIFY_SCRAPER_BATCHES` | `4` | Scrape batches of Shopify shops a pass runs at once; at most `64`. Every other listed shared platform or edge keeps `4`. Batches beyond the spacing below only wait in the [group](networking.md#politeness-groups): each shop is requested at most once a second, so the group admits about one second divided by its spacing |
 | `CRAWLER_SHOPIFY_MIN_SPACING_MS` | `250` | Milliseconds between the request starts of every Shopify shop together, which bounds the request rate at Shopify's shared edge (`250` is four a second); at most `10000`. A 429 still raises it for the [group](networking.md#politeness-groups) |
 
 Unset or empty means the default. Any other value must be a whole number from 1 to 4294967295, or to the stated maximum; anything else fails startup with an error naming the variable, and no value is clamped. `Crawler cron configuration loaded` logs the effective values at startup.

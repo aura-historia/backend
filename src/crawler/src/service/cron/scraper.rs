@@ -2953,8 +2953,7 @@ impl CrawlerCronJob {
         );
         let mut seen_sources: HashSet<ListingSourceId> = HashSet::new();
         let mut active_sources: HashSet<ListingSourceId> = HashSet::new();
-        let mut shared_group_batches =
-            SharedGroupBatches::new(self.config.scraper_shared_group_batches);
+        let mut shared_group_batches = SharedGroupBatches::new(self.config.shopify_scraper_batches);
         let mut pending_sources: VecDeque<(ListingSourceId, Vec<ScraperCandidate>)> =
             VecDeque::new();
         let mut join_set: JoinSet<ScheduledScrapeBatchOutcome> = JoinSet::new();
@@ -4257,19 +4256,55 @@ mod tests {
     /// pass has no other candidate, so the platform never keeps the pass open.
     #[tokio::test]
     async fn should_defer_the_batches_a_full_shared_group_holds_back_when_no_candidate_is_left() {
+        let hosts = (0..5)
+            .map(|index| format!("pass-shop-{index}.shopnetzwerk.com"))
+            .collect();
+
+        assert_pass_defers_shared_group_batches(CrawlerCronConfig::default(), hosts, 4).await;
+    }
+
+    #[tokio::test]
+    async fn should_defer_the_shopify_batches_beyond_the_configured_maximum() {
+        let hosts: Vec<String> = (0..5)
+            .map(|index| format!("pass-shopify-{index}.example"))
+            .collect();
+        for (index, host) in hosts.iter().enumerate() {
+            crate::network::politeness::observe_resolution(
+                host,
+                &[std::net::SocketAddr::from((
+                    [23, 227, 38, 80 + index as u8],
+                    443,
+                ))],
+            );
+        }
+        let config = CrawlerCronConfig {
+            shopify_scraper_batches: std::num::NonZeroUsize::new(2).unwrap(),
+            ..CrawlerCronConfig::default()
+        };
+
+        assert_pass_defers_shared_group_batches(config, hosts, 2).await;
+    }
+
+    /// Runs one pass over a one-URL batch per host, all of one shared group, and asserts that
+    /// only `scraped` of them run and the pass defers the rest as `shared_group_full`.
+    async fn assert_pass_defers_shared_group_batches(
+        config: CrawlerCronConfig,
+        hosts: Vec<String>,
+        scraped: usize,
+    ) {
         let (events, _guard) = crate::test_support::logged_events::LoggedEvents::capture();
+        let total = hosts.len();
+        let deferred = total - scraped;
         let mut scraper_candidates = MockScraperCandidateService::new();
         scraper_candidates
             .expect_get_candidates()
-            .returning(get_candidates_once_by_source(|| {
-                (0..5)
-                    .map(|index| {
+            .returning(get_candidates_once_by_source(move || {
+                hosts
+                    .iter()
+                    .map(|host| {
                         scraper_candidate(
                             "Shared platform shop",
-                            url::Url::parse(&format!(
-                                "https://pass-shop-{index}.shopnetzwerk.com/product/1"
-                            ))
-                            .unwrap(),
+                            url::Url::parse(&format!("https://{host}/product/1")).unwrap(),
                         )
                     })
                     .collect()
@@ -4277,12 +4312,12 @@ mod tests {
         let mut scraper_service = MockScraperService::new();
         scraper_service
             .expect_scrape()
-            .times(4)
+            .times(scraped)
             .returning(|_| Box::pin(async { successful_scrape_outcome() }));
         let job = scraper_job(
             CrawlerCronConfig {
                 scraper_domain_delay: Duration::ZERO,
-                ..CrawlerCronConfig::default()
+                ..config
             },
             scraper_candidates,
             scraper_service,
@@ -4293,12 +4328,15 @@ mod tests {
         let passes = events.named(PASS_COMPLETED_EVENT);
         assert_eq!(passes.len(), 1);
         for (field, expected) in [
-            ("total", "5"),
-            ("deferred_urls", "1"),
-            ("deferred_batches", "1"),
-            ("deferred_reasons", r#"{"shared_group_full":1}"#),
+            ("total", total.to_string()),
+            ("deferred_urls", deferred.to_string()),
+            ("deferred_batches", deferred.to_string()),
+            (
+                "deferred_reasons",
+                format!(r#"{{"shared_group_full":{deferred}}}"#),
+            ),
         ] {
-            assert_eq!(passes[0].field(field), Some(expected), "{field}");
+            assert_eq!(passes[0].field(field), Some(expected.as_str()), "{field}");
         }
     }
 

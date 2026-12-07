@@ -1,25 +1,26 @@
 //! The scrape batches a pass runs at once per listed shared platform or edge
 //! (`docs/crawler/networking.md#politeness-groups`).
 
-use crate::network::politeness::{PolitenessGroup, politeness_group};
+use crate::network::politeness::{PolitenessGroup, SHOPIFY, politeness_group};
 use crate::scraper::candidate_service::ScraperCandidate;
+use crate::service::cron::DEFAULT_SHARED_GROUP_BATCHES;
 use listing_source_core::ListingSourceId;
 use std::collections::{HashMap, VecDeque};
 use std::num::NonZeroUsize;
 use tokio::task::Id;
 
 /// The running batches of each shared group, by the task that runs them, at most
-/// `max_batches` of one group.
+/// `shopify_max_batches` of Shopify's and [`DEFAULT_SHARED_GROUP_BATCHES`] of every other group.
 pub(super) struct SharedGroupBatches {
-    max_batches: NonZeroUsize,
+    shopify_max_batches: NonZeroUsize,
     groups_by_task: HashMap<Id, String>,
     running: HashMap<String, usize>,
 }
 
 impl SharedGroupBatches {
-    pub(super) fn new(max_batches: NonZeroUsize) -> Self {
+    pub(super) fn new(shopify_max_batches: NonZeroUsize) -> Self {
         Self {
-            max_batches,
+            shopify_max_batches,
             groups_by_task: HashMap::new(),
             running: HashMap::new(),
         }
@@ -29,8 +30,17 @@ impl SharedGroupBatches {
     /// a shop outside a shared group, otherwise while its group runs fewer than the maximum.
     pub(super) fn admits(&self, crawl_host: &str) -> bool {
         shared_group_key(crawl_host).is_none_or(|group| {
-            self.running.get(&group).copied().unwrap_or(0) < self.max_batches.get()
+            self.running.get(&group).copied().unwrap_or(0) < self.max_batches(&group)
         })
+    }
+
+    /// How many batches of `group` run at once.
+    fn max_batches(&self, group: &str) -> usize {
+        if group == SHOPIFY {
+            self.shopify_max_batches.get()
+        } else {
+            DEFAULT_SHARED_GROUP_BATCHES.get()
+        }
     }
 
     /// Removes from `pending` the ListingSource batches their group's maximum holds back now,
@@ -85,7 +95,6 @@ fn shared_group_key(crawl_host: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::service::cron::DEFAULT_SCRAPER_SHARED_GROUP_BATCHES;
     use crate::service::cron::test_support::scraper_candidate;
     use tokio::task::JoinSet;
 
@@ -96,17 +105,17 @@ mod tests {
 
     #[tokio::test]
     async fn should_hold_back_a_shared_platform_batch_while_its_group_runs_the_maximum() {
-        let tasks = task_ids(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES.get() + 1).await;
-        let mut batches = SharedGroupBatches::new(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES);
+        let tasks = task_ids(DEFAULT_SHARED_GROUP_BATCHES.get() + 1).await;
+        let mut batches = SharedGroupBatches::new(DEFAULT_SHARED_GROUP_BATCHES);
         for (index, task) in tasks
             .iter()
-            .take(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES.get())
+            .take(DEFAULT_SHARED_GROUP_BATCHES.get())
             .enumerate()
         {
             batches.started(*task, &format!("shop-{index}.shopnetzwerk.com"));
         }
         batches.started(
-            tasks[DEFAULT_SCRAPER_SHARED_GROUP_BATCHES.get()],
+            tasks[DEFAULT_SHARED_GROUP_BATCHES.get()],
             "own-shop.example",
         );
 
@@ -122,22 +131,37 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_hold_back_a_shared_platform_batch_at_a_tuned_maximum() {
-        let tasks = task_ids(2).await;
+    async fn should_hold_back_a_shopify_batch_at_the_tuned_maximum_and_others_at_the_default() {
+        let tasks = task_ids(4).await;
+        for (index, host) in ["tuned-0.example", "tuned-1.example", "tuned-2.example"]
+            .iter()
+            .enumerate()
+        {
+            crate::network::politeness::observe_resolution(
+                host,
+                &[std::net::SocketAddr::from((
+                    [23, 227, 38, 65 + index as u8],
+                    443,
+                ))],
+            );
+        }
         let mut batches = SharedGroupBatches::new(NonZeroUsize::new(2).unwrap());
-        batches.started(tasks[0], "tuned-0.shopnetzwerk.com");
+        batches.started(tasks[0], "tuned-0.example");
+        batches.started(tasks[1], "tuned-1.example");
+        batches.started(tasks[2], "running-0.shopnetzwerk.com");
+        batches.started(tasks[3], "running-1.shopnetzwerk.com");
 
-        assert!(batches.admits("tuned-1.shopnetzwerk.com"));
-
-        batches.started(tasks[1], "tuned-1.shopnetzwerk.com");
-
-        assert!(!batches.admits("tuned-2.shopnetzwerk.com"));
+        assert!(!batches.admits("tuned-2.example"));
+        assert!(
+            batches.admits("running-2.shopnetzwerk.com"),
+            "another platform keeps the default maximum"
+        );
     }
 
     #[tokio::test]
     async fn should_take_only_the_batches_their_full_group_holds_back_when_asked() {
-        let tasks = task_ids(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES.get()).await;
-        let mut batches = SharedGroupBatches::new(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES);
+        let tasks = task_ids(DEFAULT_SHARED_GROUP_BATCHES.get()).await;
+        let mut batches = SharedGroupBatches::new(DEFAULT_SHARED_GROUP_BATCHES);
         for (index, task) in tasks.iter().enumerate() {
             batches.started(*task, &format!("running-{index}.shopnetzwerk.com"));
         }
@@ -175,8 +199,8 @@ mod tests {
 
     #[tokio::test]
     async fn should_not_count_a_batch_twice_when_its_task_ends_twice() {
-        let tasks = task_ids(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES.get()).await;
-        let mut batches = SharedGroupBatches::new(DEFAULT_SCRAPER_SHARED_GROUP_BATCHES);
+        let tasks = task_ids(DEFAULT_SHARED_GROUP_BATCHES.get()).await;
+        let mut batches = SharedGroupBatches::new(DEFAULT_SHARED_GROUP_BATCHES);
         for task in &tasks {
             batches.started(*task, "shop.shopnetzwerk.com");
         }

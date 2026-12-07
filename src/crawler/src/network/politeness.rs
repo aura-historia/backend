@@ -46,7 +46,7 @@ const SHARED_EDGE_PLATFORMS: &[SharedEdge] = &[SharedEdge {
 }];
 
 /// The politeness group of Shopify's shared edge.
-const SHOPIFY: &str = "shopify";
+pub(crate) const SHOPIFY: &str = "shopify";
 
 /// The spacing between request starts every Shopify shop together gets unless
 /// [`PolitenessSettings::shopify_min_spacing`] tunes it. Shopify also limits
@@ -186,8 +186,9 @@ pub struct PolitenessGroup {
     /// registrable domain, or the canonical host when it has none.
     pub key: String,
     /// The spacing between request starts the group never drops below, as
-    /// listed; [`PolitenessGroups`] applies the tuned one for Shopify.
-    pub min_spacing: Duration,
+    /// listed; [`PolitenessGroups`] applies the tuned one for Shopify, so only
+    /// it reads this.
+    pub(crate) min_spacing: Duration,
     /// The spacing between one shop's request starts the group's platform
     /// needs, which a crawl of the shop never drops below.
     pub min_shop_delay: Duration,
