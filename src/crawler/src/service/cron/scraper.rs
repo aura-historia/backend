@@ -366,6 +366,16 @@ struct ScrapeBatchOutcome {
 }
 
 impl ScrapeBatchOutcome {
+    /// A batch of `urls` candidates deferred as a whole, before it scraped any, for `reason`.
+    fn deferred_batch(reason: DeferralReason, urls: usize) -> Self {
+        let mut outcome = Self {
+            deferred: true,
+            ..Self::default()
+        };
+        outcome.record_deferred(reason, urls);
+        outcome
+    }
+
     fn url_failures(&self) -> u64 {
         self.failure_kinds.values().sum::<usize>() as u64
     }
@@ -2294,26 +2304,25 @@ async fn scrape_batch_candidates(
     candidates: Vec<ScraperCandidate>,
     ctx: ScrapeBatchContext,
 ) -> ScrapeBatchOutcome {
-    let mut outcome = ScrapeBatchOutcome::default();
-
     let Some(_source_lock) = WorkLock::try_acquire(
         &ctx.lock_manager,
         WorkLockScope::Scraper,
         ctx.listing_source_id,
     ) else {
         debug!("Deferring scraper batch - scraper ListingSource lock is currently held");
-        outcome.deferred = true;
-        outcome.record_deferred(DeferralReason::SourceLock, candidates.len());
-        return outcome;
+        return ScrapeBatchOutcome::deferred_batch(DeferralReason::SourceLock, candidates.len());
     };
     let Some(_turn) =
         ShopRequestTurn::try_acquire(&ctx.lock_manager, ctx.listing_source_id, &ctx.crawl_host)
     else {
         debug!("Deferring scraper batch - a crawl has the shop's request turn");
-        outcome.deferred = true;
-        outcome.record_deferred(DeferralReason::ShopRequestTurn, candidates.len());
-        return outcome;
+        return ScrapeBatchOutcome::deferred_batch(
+            DeferralReason::ShopRequestTurn,
+            candidates.len(),
+        );
     };
+
+    let mut outcome = ScrapeBatchOutcome::default();
 
     if candidates.is_empty() {
         return outcome;
