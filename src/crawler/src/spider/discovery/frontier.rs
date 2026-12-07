@@ -291,18 +291,20 @@ impl FrontierOrder {
 
     /// The priority of `url`, in the spelling Spider requests it ([`Self::judge`]).
     fn priority(&self, url: &str) -> FrontierPriority {
-        self.judge(url).priority
+        self.judge(url, false).priority
     }
 
-    /// The priority of `url`, in the spelling Spider requests it, and whether the product
-    /// pattern takes it. A URL that does not parse is never followed and goes after every query
-    /// variant. Without a product pattern no page can be told to lead to a product page, so no
-    /// shape is unproductive.
-    fn judge(&self, url: &str) -> JudgedLink {
+    /// The priority of `url`, in the spelling Spider requests it, and, when the crawl is
+    /// `judging` pages by the product pages they lead to, whether the product pattern takes it;
+    /// otherwise the pattern is matched only where it decides the priority. A URL that does not
+    /// parse is never followed and goes after every query variant. Without a product pattern no
+    /// page can be told to lead to a product page, so no shape is unproductive.
+    fn judge(&self, url: &str, judging: bool) -> JudgedLink {
         let Ok(url) = Url::parse(url) else {
             return JudgedLink::other(FrontierPriority::QueryVariant(usize::MAX));
         };
-        if self.takes_product(&url) {
+        let has_query = url.query().is_some_and(|query| !query.is_empty());
+        if (judging || self.demotes_shapes || has_query) && self.takes_product(&url) {
             return JudgedLink {
                 priority: FrontierPriority::Page,
                 product: true,
@@ -314,7 +316,7 @@ impl FrontierOrder {
         {
             return JudgedLink::other(FrontierPriority::Unproductive);
         }
-        if url.query().is_none_or(str::is_empty) {
+        if !has_query {
             return JudgedLink::other(FrontierPriority::Page);
         }
         JudgedLink::other(FrontierPriority::QueryVariant(url.query_pairs().count()))
@@ -556,7 +558,7 @@ impl FoundLinks {
                 carried
                     .carried()
                     .map(|(_, url)| url)
-                    .filter(|url| self.order.judge(url).product)
+                    .filter(|url| self.order.judge(url, true).product)
                     .cloned()
                     .collect(),
             );
@@ -853,7 +855,7 @@ impl FoundLinks {
         }
         let mut links = self.links.lock().unwrap_or_else(PoisonError::into_inner);
         for link in stored {
-            match links.record(&link, &self.order, found_on) {
+            match links.record(&link, &self.order, found_on, self.stored_products.is_some()) {
                 LinkRecord::FirstFound { product } => {
                     remembered.first_found.push((link, product));
                 }
@@ -948,13 +950,19 @@ impl RecordedLinks {
         }
     }
 
-    /// Records `link`, found on the judged page `found_on`.
-    fn record(&mut self, link: &str, order: &FrontierOrder, found_on: Option<usize>) -> LinkRecord {
+    /// Records `link`, found on the judged page `found_on` of a crawl that is `judging` pages.
+    fn record(
+        &mut self,
+        link: &str,
+        order: &FrontierOrder,
+        found_on: Option<usize>,
+        judging: bool,
+    ) -> LinkRecord {
         if self.kept.contains_key(link) {
             return LinkRecord::Known;
         }
         if self.kept.len() < self.max_links {
-            let found = order.judge(link);
+            let found = order.judge(link, judging);
             self.took_product |= found.product;
             self.kept
                 .insert(link.to_owned(), KeptLink { found, found_on });
@@ -968,7 +976,7 @@ impl RecordedLinks {
         }
         if self.unrecorded.len() < self.max_links {
             self.unrecorded.insert(hash);
-            if order.judge(link).priority != FrontierPriority::Unproductive {
+            if order.priority(link) != FrontierPriority::Unproductive {
                 self.unrecorded_productive += 1;
             }
         } else {
