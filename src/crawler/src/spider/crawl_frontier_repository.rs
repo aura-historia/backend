@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use std::collections::{BTreeSet, HashSet};
 use url::Url;
 
+use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use crate::spider::classification::url_metadata::{CrawlerDisposition, UrlClass};
 use crate::spider::classification::url_metadata_repository::{
     UrlMetadataRepositoryError, UrlMetadataRepositoryImpl,
@@ -85,19 +86,23 @@ pub trait CrawlFrontierRepository: Send + Sync {
         frontier: &[Url],
     ) -> Result<CrawlOutcomeWrite, sqlx::Error>;
 
-    /// What the pages of each URL shape led the source's crawls to, at most
-    /// [`MAX_LOADED_SHAPES`] shapes, those with the most judged pages first.
+    /// What the pages of each URL shape led the source's crawls under `product_pattern` to, at
+    /// most [`MAX_LOADED_SHAPES`] shapes, those with the most judged pages first. A yield judged
+    /// under another pattern says nothing about this one's product pages and is not loaded.
     async fn load_shape_yields(
         &self,
         listing_source_id: &ListingSourceId,
+        product_pattern: &ProductUrlPattern,
     ) -> Result<ShapeYields, sqlx::Error>;
 
-    /// Adds what the pages of the crawl of `root` led to, by URL shape, to the source's yields,
-    /// while the source still has that crawl root, and deletes the yields no crawl judged for
+    /// Adds what the pages of the crawl of `root` under `product_pattern` led to, by URL shape,
+    /// to the source's yields, while the source still has that crawl root: a shape's yield under
+    /// another pattern is replaced. Deletes the yields no crawl judged for
     /// [`SHAPE_YIELD_RETENTION_DAYS`].
     async fn record_shape_yields(
         &self,
         root: &CrawledRoot,
+        product_pattern: &ProductUrlPattern,
         shape_yields: &ShapeYields,
     ) -> Result<CrawlOutcomeWrite, sqlx::Error>;
 }
@@ -298,16 +303,18 @@ impl CrawlFrontierRepository for CrawlFrontierRepositoryImpl {
     async fn load_shape_yields(
         &self,
         listing_source_id: &ListingSourceId,
+        product_pattern: &ProductUrlPattern,
     ) -> Result<ShapeYields, sqlx::Error> {
         let rows = sqlx::query_as::<_, (String, i32, i32)>(
             "SELECT shape, pages_visited, productive_pages
              FROM listing_source_crawl_url_shapes
-             WHERE listing_source_id = $1
+             WHERE listing_source_id = $1 AND product_pattern = $3
              ORDER BY pages_visited DESC, shape
              LIMIT $2",
         )
         .bind(listing_source_id.as_uuid())
         .bind(MAX_LOADED_SHAPES)
+        .bind(judged_under(product_pattern))
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()
@@ -322,6 +329,7 @@ impl CrawlFrontierRepository for CrawlFrontierRepositoryImpl {
     async fn record_shape_yields(
         &self,
         root: &CrawledRoot,
+        product_pattern: &ProductUrlPattern,
         shape_yields: &ShapeYields,
     ) -> Result<CrawlOutcomeWrite, sqlx::Error> {
         let mut transaction = self.pool.begin().await?;
@@ -350,18 +358,23 @@ impl CrawlFrontierRepository for CrawlFrontierRepositoryImpl {
         }
         sqlx::query(
             "INSERT INTO listing_source_crawl_url_shapes AS stored
-                 (listing_source_id, shape, pages_visited, productive_pages)
-             SELECT $1, crawl.shape,
+                 (listing_source_id, shape, product_pattern, pages_visited, productive_pages)
+             SELECT $1, crawl.shape, $6,
                     CASE WHEN crawl.pages > 2 * $5 THEN $5 ELSE crawl.pages END,
                     CASE WHEN crawl.pages > 2 * $5
                          THEN (2 * $5 * crawl.productive::bigint + crawl.pages) / (2 * crawl.pages)
                          ELSE crawl.productive END
              FROM UNNEST($2::text[], $3::int[], $4::int[]) AS crawl(shape, pages, productive)
              ON CONFLICT (listing_source_id, shape) DO UPDATE SET
+                 product_pattern = EXCLUDED.product_pattern,
                  pages_visited = CASE
+                     WHEN stored.product_pattern <> EXCLUDED.product_pattern
+                     THEN EXCLUDED.pages_visited
                      WHEN stored.pages_visited + EXCLUDED.pages_visited > 2 * $5 THEN $5
                      ELSE stored.pages_visited + EXCLUDED.pages_visited END,
                  productive_pages = CASE
+                     WHEN stored.product_pattern <> EXCLUDED.product_pattern
+                     THEN EXCLUDED.productive_pages
                      WHEN stored.pages_visited + EXCLUDED.pages_visited > 2 * $5
                      THEN (2 * $5 * (stored.productive_pages + EXCLUDED.productive_pages)::bigint
                            + stored.pages_visited + EXCLUDED.pages_visited)
@@ -374,6 +387,7 @@ impl CrawlFrontierRepository for CrawlFrontierRepositoryImpl {
         .bind(&pages)
         .bind(&productive_pages)
         .bind(SHAPE_YIELD_WINDOW)
+        .bind(judged_under(product_pattern))
         .execute(&mut *transaction)
         .await?;
         sqlx::query(
@@ -387,6 +401,17 @@ impl CrawlFrontierRepository for CrawlFrontierRepositoryImpl {
         transaction.commit().await?;
         Ok(CrawlOutcomeWrite::Recorded)
     }
+}
+
+/// How a shape yield stores the product pattern it was judged under: what the pattern takes, as
+/// a JSON array of its matching, include and exclude, which no two patterns share.
+fn judged_under(product_pattern: &ProductUrlPattern) -> String {
+    serde_json::json!([
+        product_pattern.matching().as_str(),
+        product_pattern.include_source(),
+        product_pattern.exclude_source(),
+    ])
+    .to_string()
 }
 
 /// A stored shape yield; counts the table's checks rule out are invalid persisted state.

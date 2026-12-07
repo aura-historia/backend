@@ -14,6 +14,7 @@ use crawler::service::listing_source_registration::{
     QualificationGate, RegisteredListingSource, ScopedListingSource,
 };
 use crawler::spider::candidate_service::{SpiderCandidateService, SpiderCandidateServiceImpl};
+use crawler::spider::classification::product_url_pattern::ProductUrlPattern;
 use crawler::spider::crawl_frontier_repository::{
     CrawlFrontierRepository, CrawlFrontierRepositoryImpl,
 };
@@ -200,12 +201,18 @@ async fn crawl_once(pool: &PgPool, listing_source_id: ListingSourceId, root: &st
     repository
         .record_shape_yields(
             &CrawledRoot::new(listing_source_id, root),
+            &trap_pattern(),
             &[("/map/{x}/{n}/{x}/".to_owned(), trap)]
                 .into_iter()
                 .collect(),
         )
         .await
         .unwrap();
+}
+
+/// The product pattern the trap's shape yield is judged under.
+fn trap_pattern() -> ProductUrlPattern {
+    ProductUrlPattern::parse(r"/product/").unwrap()
 }
 
 async fn stored_urls(pool: &PgPool, listing_source_id: ListingSourceId) -> i64 {
@@ -316,7 +323,7 @@ async fn should_move_the_crawl_root_and_reset_crawl_state_when_the_presentation_
     );
     assert!(
         CrawlFrontierRepositoryImpl::new(pool.clone())
-            .load_shape_yields(&listing_source_id)
+            .load_shape_yields(&listing_source_id, &trap_pattern())
             .await
             .unwrap()
             .is_empty(),
