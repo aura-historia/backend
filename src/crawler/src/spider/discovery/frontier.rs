@@ -295,9 +295,9 @@ impl FrontierOrder {
     }
 
     /// The priority of `url`, in the spelling Spider requests it, and whether the product
-    /// pattern takes it. A URL that does not parse is never followed and goes last. Without a
-    /// product pattern no page can be told to lead to a product page, so no shape is
-    /// unproductive.
+    /// pattern takes it. A URL that does not parse is never followed and goes after every query
+    /// variant. Without a product pattern no page can be told to lead to a product page, so no
+    /// shape is unproductive.
     fn judge(&self, url: &str) -> JudgedLink {
         let Ok(url) = Url::parse(url) else {
             return JudgedLink::other(FrontierPriority::QueryVariant(usize::MAX));
@@ -650,9 +650,9 @@ impl FoundLinks {
     }
 
     /// The frontier, at most `limit` URLs, by [priority](FrontierPriority): within one, what the
-    /// crawl was given keeps its place ahead of what it found, so beyond `limit` the query
-    /// variants with the most parameters are dropped first, and among them the newest found
-    /// links.
+    /// crawl was given keeps its place ahead of what it found, so beyond `limit` the URLs of
+    /// unproductive shapes are dropped first, then the query variants with the most parameters,
+    /// and within each the newest found links.
     fn frontier_within(
         &self,
         carried: &FrontierSeeds,

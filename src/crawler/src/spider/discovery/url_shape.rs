@@ -29,8 +29,9 @@ const MAX_RECORDED_SHAPES: usize = 2_000;
 const MAX_SHAPE_BYTES: usize = 512;
 
 /// The shape of `url`, the same for the URLs a shop builds from one template: its path with each
-/// segment that holds a digit, not counting the hex digits of a percent-escape, replaced by `{n}` when it is a number and `{x}` otherwise, and the
-/// names of its query parameters, sorted and generalized the same way. Literal segments are
+/// segment that holds a digit, not counting the hex digits of a percent-escape, replaced by `{n}`
+/// when it is a number and `{x}` otherwise, and the names of its query parameters, sorted and
+/// generalized the same way. Literal segments are
 /// lower-cased, as Spider compares links ignoring case. The URL encodes a brace in a path, so a
 /// placeholder never stands for itself.
 ///
