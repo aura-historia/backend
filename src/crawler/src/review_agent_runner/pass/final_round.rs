@@ -529,11 +529,7 @@ impl Pass<'_> {
                 return;
             }
             RuleChange::Unknown => {
-                if review.final_round != FinalRoundStatus::Ended {
-                    self.end_final_round(review, &park).await;
-                }
-                self.finish_final_round(review, FinalRoundOutcome::NotParked, None);
-                self.cool_down(review);
+                self.park_later(review, &park).await;
                 return;
             }
         }
@@ -563,6 +559,11 @@ impl Pass<'_> {
                     Some((applied.label.as_str().to_owned(), parked_again)),
                 );
             }
+            Err(ConsoleError::Refused(refusal))
+                if refusal.status == 409 && refusal.body["reason"] == LISTING_ROWS_NEED_HUMAN =>
+            {
+                self.leave_rule_change_for_human(review).await;
+            }
             Err(error) => {
                 warn!(
                     review_id = %review.review_id,
@@ -571,13 +572,20 @@ impl Pass<'_> {
                     cause = ?std::error::Error::source(&error),
                     "Cannot park the source after the review's final round; the round is ended so the next run only parks, after the cooldown"
                 );
-                if review.final_round != FinalRoundStatus::Ended {
-                    self.end_final_round(review, &park).await;
-                }
-                self.finish_final_round(review, FinalRoundOutcome::NotParked, None);
-                self.cool_down(review);
+                self.park_later(review, &park).await;
             }
         }
+    }
+
+    /// Parks nothing on `review` now: its final round is ended with `park`'s note as the author's
+    /// hand-over, so the next run, after the cooldown, only [parks](Self::park) or leaves the review
+    /// to a human.
+    async fn park_later(&self, review: &QueuedReview, park: &Park) {
+        if review.final_round != FinalRoundStatus::Ended {
+            self.end_final_round(review, park).await;
+        }
+        self.finish_final_round(review, FinalRoundOutcome::NotParked, None);
+        self.cool_down(review);
     }
 
     /// Whether the round on `review` waits for its shop instead of parking it: the shop did not
@@ -693,41 +701,37 @@ impl Pass<'_> {
     /// Settles the label the final-round author reported, as the console stored it: a stored
     /// label is the round's park, and a reported one the console did not store, such as one it
     /// refused on a [rule change](Self::rule_change), parks the source as any other round the
-    /// author could not finish, by [`Self::park`]. A label the runner cannot read is recorded as
-    /// the author's park without its name.
+    /// author could not finish, by [`Self::park`]. While the runner cannot read the label, the
+    /// round [parks nothing now](Self::park_later), and the next run settles it.
     async fn settle_author_park(&self, review: &QueuedReview) {
+        let unstored = unresolved(
+            "The final-round author reported a label of the source the console did not store.",
+            None,
+            None,
+        );
         match self.source_label(review).await {
-            Ok(Some(label)) => self.record_author_park(review, Some(label)).await,
-            Ok(None) => {
-                let park = unresolved(
-                    "The final-round author reported a label of the source the console did not store.",
-                    None,
-                    None,
-                );
-                self.park(review, park).await;
-            }
+            Ok(Some(label)) => self.record_author_park(review, label),
+            Ok(None) => self.park(review, unstored).await,
             Err(error) => {
                 warn!(
                     review_id = %review.review_id,
                     error = %error,
                     cause = ?std::error::Error::source(&error),
-                    "Cannot read the label the final-round author set; the digest names none"
+                    "Cannot read the label the final-round author reported; nothing is recorded as parked and the review cools down"
                 );
-                self.record_author_park(review, None).await;
+                self.park_later(review, &unstored).await;
             }
         }
     }
 
     /// Records the park the final-round author set itself, with the label the console stores.
-    async fn record_author_park(&self, review: &QueuedReview, label: Option<AppliedLabel>) {
-        let parked_again = label
-            .as_ref()
-            .is_some_and(|applied| self.parked_again(applied));
+    fn record_author_park(&self, review: &QueuedReview, applied: AppliedLabel) {
+        let parked_again = self.parked_again(&applied);
         self.with(|shared| shared.summary.parked += 1);
         self.finish_final_round(
             review,
             FinalRoundOutcome::Parked,
-            label.map(|applied| (applied.label.as_str().to_owned(), parked_again)),
+            Some((applied.label.as_str().to_owned(), parked_again)),
         );
     }
 

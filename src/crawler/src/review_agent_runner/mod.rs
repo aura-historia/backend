@@ -763,9 +763,12 @@ mod tests {
 
     /// `GET /api/listing-sources/{id}` of the source of `review`: its label, an agent's park, once
     /// the runner labelled it (`labelled/<review id>`) or the author did (`author_labelled/<review
-    /// id>`), and none otherwise.
+    /// id>`), and none otherwise; it fails while `label_unreadable/<review id>` is set.
     fn listing_source(review: &CrawlerReview, claude_dir: &Path) -> (u16, String) {
         let id = review.review_id.to_string();
+        if claude_dir.join("label_unreadable").join(&id).exists() {
+            return (503, "{\"error\":\"unavailable\"}".to_owned());
+        }
         let labelled = ["labelled", "author_labelled"]
             .iter()
             .any(|mark| claude_dir.join(mark).join(&id).exists());
@@ -980,10 +983,21 @@ mod tests {
     }
 
     /// `POST /api/reviews/{id}/source-label`: logs `<review id> <label> <note>` to `parked.log` and
-    /// answers the label as an agent's park that expires in 30 days.
+    /// answers the label as an agent's park that expires in 30 days. It refuses the label as a
+    /// change of the live listing-row rule while `label_needs_human/<review id>` is set.
     fn park(review_id: &str, body: &str, claude_dir: &Path) -> (u16, String) {
         if claude_dir.join("park_refused").join(review_id).exists() {
             return (500, "{\"error\":\"failed\"}".to_owned());
+        }
+        if claude_dir
+            .join("label_needs_human")
+            .join(review_id)
+            .exists()
+        {
+            return (
+                409,
+                json!({ "error": "refused", "reason": "LISTING_ROWS_NEED_HUMAN" }).to_string(),
+            );
         }
         let _ = std::fs::write(claude_dir.join("human").join(review_id), "");
         let _ = std::fs::remove_file(claude_dir.join("final_ended").join(review_id));
@@ -1276,6 +1290,8 @@ echo "end $role $review" >> "$dir/order.log"
                 "unreachable",
                 "labelled",
                 "author_labelled",
+                "label_unreadable",
+                "label_needs_human",
                 "call_counts",
             ] {
                 std::fs::create_dir(directory.path().join(subdirectory)).unwrap_or_default();
@@ -2700,35 +2716,71 @@ echo "end $role $review" >> "$dir/order.log"
 
     /// The console, not the author's report, says whether the final-round author labelled the
     /// source of a URL-pattern review: a label it stored is recorded as the round's park, and a
-    /// reported label it did not store parks nothing while the guard cannot be read.
+    /// reported label it did not store, or one the runner cannot read, parks nothing while the
+    /// guard cannot be read: the round is ended and cools down.
+    #[rstest::rstest]
+    #[case::stored(&["author_labelled"], 1)]
+    #[case::not_stored(&[], 0)]
+    #[case::unreadable(&["author_labelled", "label_unreadable"], 0)]
     #[tokio::test]
-    async fn should_record_only_a_label_the_console_stored_as_the_final_authors_park() {
-        for stored in [true, false] {
-            let stuck = CrawlerReview {
-                artifact_type: "URL_PATTERN".to_owned(),
-                ..review("PENDING_REVIEW", true)
-            };
-            let fixture = Fixture::new(vec![stuck.clone()]).await;
-            fixture.claude.mark("human", stuck.review_id);
-            fixture.claude.mark("final_due", stuck.review_id);
-            fixture.claude.mark("guard_unreadable", stuck.review_id);
-            if stored {
-                fixture.claude.mark("author_labelled", stuck.review_id);
-            }
-            fixture
-                .claude
-                .answer("author", author_envelope("SOURCE_LABELLED", 0.5));
-
-            let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
-
-            let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
-            assert_eq!(run.parked, usize::from(stored), "stored: {stored}");
-            assert_eq!(
-                state.cooldowns.contains_key(&stuck.review_id),
-                !stored,
-                "stored: {stored}, {state:?}"
-            );
+    async fn should_record_only_a_label_the_console_stored_as_the_final_authors_park(
+        #[case] marks: &[&str],
+        #[case] parked: usize,
+    ) {
+        let stuck = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.mark("guard_unreadable", stuck.review_id);
+        for mark in marks {
+            fixture.claude.mark(mark, stuck.review_id);
         }
+        fixture
+            .claude
+            .answer("author", author_envelope("SOURCE_LABELLED", 0.5));
+
+        let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
+
+        let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(run.parked, parked);
+        assert_eq!(
+            state.cooldowns.contains_key(&stuck.review_id),
+            parked == 0,
+            "{state:?}"
+        );
+        assert_eq!(
+            fixture.claude.handovers().len(),
+            1 - parked,
+            "an unsettled round is ended"
+        );
+    }
+
+    /// A park the console refuses as a change of the live listing-row rule, which the guard did
+    /// not show, such as a candidate that no longer decodes, leaves the review to a human instead
+    /// of ending and cooling the round down again and again.
+    #[tokio::test]
+    async fn should_leave_a_final_round_to_a_human_when_the_console_refuses_its_park_as_a_rule_change()
+     {
+        let stuck = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.mark("label_needs_human", stuck.review_id);
+        let mut needs_human = author_envelope("NEEDS_HUMAN", 0.5);
+        needs_human["structured_output"]["handover_category"] = json!("NO_SHOP_WIDE_PATTERN");
+        fixture.claude.answer("author", needs_human);
+
+        let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
+
+        assert_eq!((run.parked, run.left_for_human), (0, 1));
+        let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+        assert!(!state.cooldowns.contains_key(&stuck.review_id), "{state:?}");
     }
 
     /// A guard the runner cannot read says nothing about a rule change, so the round parks
