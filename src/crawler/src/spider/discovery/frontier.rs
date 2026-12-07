@@ -535,22 +535,27 @@ pub(super) struct FoundLinks {
     /// The seeds of the batches of [unproductive](FrontierPriority::Unproductive) URLs, which the
     /// crawl visits after every other URL.
     demoted_seeds: Arc<Mutex<HashSet<CaseInsensitiveString>>>,
+    /// Set while the crawl walks from the root ([`Self::walking_from_root`]).
+    walking_from_root: Arc<AtomicBool>,
 }
 
-/// A delivered page the crawl judged: its URL shape, whether it led to a new product page, and
-/// whether the crawl visited it from the URLs of unproductive shapes.
+/// A delivered page the crawl judged: its URL shape, whether it led to a new product page,
+/// whether the crawl visited it on its walk from the root, and whether it visited it from the
+/// URLs of unproductive shapes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct JudgedPage {
     shape: String,
     productive: bool,
+    from_root_walk: bool,
     demoted: bool,
 }
 
-/// What the pages a crawl judged led to, by URL shape, uncut: all of them, and those it visited
-/// from the URLs of unproductive shapes.
+/// What the pages a crawl judged led to, by URL shape, uncut: all of them, those it visited from
+/// its frontier, which it records, and those it visited from the URLs of unproductive shapes.
 #[derive(Debug, Default)]
 struct JudgedYields {
     all: ShapeYields,
+    frontier: ShapeYields,
     demoted: ShapeYields,
     demoted_pages: usize,
 }
@@ -603,6 +608,7 @@ impl FoundLinks {
             carried_products: Arc::default(),
             judged: Arc::default(),
             demoted_seeds: Arc::default(),
+            walking_from_root: Arc::default(),
         }
     }
 
@@ -619,6 +625,16 @@ impl FoundLinks {
                     .collect(),
             );
         }
+        self
+    }
+
+    /// Starts the crawl with its walk from the root, whose pages are judged only to rank the URLs
+    /// it leaves: every crawl walks the same pages near the root, such as a large shop's first
+    /// listing pages, whose products are stored, and recording what they led to would demote the
+    /// deep pages of the same shapes the crawl carries. The walk ends with the first
+    /// [batch](Self::next_batch), which the crawl takes once it relayed the walk's pages.
+    pub(super) fn walking_from_root(self) -> Self {
+        self.walking_from_root.store(true, Ordering::Relaxed);
         self
     }
 
@@ -644,6 +660,7 @@ impl FoundLinks {
         visited: impl Fn(&CaseInsensitiveString) -> bool,
         limit: usize,
     ) -> Vec<String> {
+        self.walking_from_root.store(false, Ordering::Relaxed);
         let Some((priority, batch)) = next_batch(self.unvisited_ranked(carried, visited), limit)
         else {
             return Vec::new();
@@ -744,7 +761,7 @@ impl FoundLinks {
         });
         let mut judged = self.judged_yields();
         promote_shapes_leading_to_new_products(&mut left, &judged);
-        judged.all.keep_busiest();
+        judged.frontier.keep_busiest();
         sort_by_priority(&mut left);
         let dropped = left.len().saturating_sub(limit);
         left.truncate(limit);
@@ -769,7 +786,7 @@ impl FoundLinks {
             unrecorded_productive: self.unrecorded_productive(),
             set_aside: 0,
             demoted_pages_judged: judged.demoted_pages,
-            shape_yields: judged.all,
+            shape_yields: judged.frontier,
         }
     }
 
@@ -789,6 +806,9 @@ impl FoundLinks {
         let mut yields = JudgedYields::default();
         for page in judged.iter().flatten() {
             yields.all.record(page.shape.clone(), page.productive);
+            if !page.from_root_walk {
+                yields.frontier.record(page.shape.clone(), page.productive);
+            }
             if page.demoted {
                 yields.demoted.record(page.shape.clone(), page.productive);
                 yields.demoted_pages += 1;
@@ -871,6 +891,7 @@ impl FoundLinks {
         judged.push(Some(JudgedPage {
             shape: url_shape(page_url),
             productive: false,
+            from_root_walk: self.walking_from_root.load(Ordering::Relaxed),
             demoted,
         }));
         judged.len() - 1
@@ -1875,6 +1896,36 @@ mod tests {
         assert!(
             judged.contains(&("/map/{x}/{n}/{x}/".to_owned(), 60, 0)),
             "the trap judged last is kept"
+        );
+    }
+
+    /// A large shop's pagination: every crawl walks its first pages from the root, whose products
+    /// are stored, which would demote the deep pages of the same shape a crawl carries, where the
+    /// shop's unstored products are; only the pages a crawl visits from its frontier count.
+    #[test]
+    fn should_record_what_only_the_pages_a_crawl_visited_from_its_frontier_led_to() {
+        let carried = FrontierSeeds::split(
+            spellings(&["/shop/page/501/"]),
+            &order_demoting(&[]),
+            MAX_SEED_URLS,
+        );
+        let found = judging_found_links(MAX_FOUND_LINKS)
+            .found_before(&carried)
+            .walking_from_root();
+        for page in 1..=60 {
+            let shallow = format!("https://shop.example/shop/page/{page}/");
+            found.record_delivered(&shallow);
+            found.record(&shallow, 200, b"", &page_links(&["/product/stored-1/"]));
+        }
+        let products = |link: &CaseInsensitiveString| link.inner().contains("/product/");
+        let deep = found.next_batch(&carried, products, 1);
+        assert_eq!(deep, spellings(&["/shop/page/501/"]));
+        found.record_delivered(&deep[0]);
+        found.record(&deep[0], 200, b"", &page_links(&["/product/stored-1/"]));
+
+        assert_eq!(
+            judged_shapes(&found),
+            [("/shop/page/{n}/".to_owned(), 1, 0)]
         );
     }
 
