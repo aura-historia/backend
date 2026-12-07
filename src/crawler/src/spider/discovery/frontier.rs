@@ -561,8 +561,9 @@ impl JudgedYields {
 struct Remembered {
     /// The links the crawl had not found before, each with whether the product pattern takes it.
     first_found: Vec<(String, bool)>,
-    /// Whether a link went unrecorded, beyond the most the crawl remembers.
-    unrecorded: bool,
+    /// Whether a link the product pattern takes went uncounted, beyond the most links the crawl
+    /// counts, so it may have been a new product page.
+    uncounted_product: bool,
     /// Whether the crawl had stopped recording links, so none of them was.
     recording_stopped: bool,
 }
@@ -863,8 +864,8 @@ impl FoundLinks {
     }
 
     /// Judges the page at `judged_page` by the links it led the crawl to first: productive when
-    /// one is a new product page, not judged at all when a link went unrecorded, or the crawl
-    /// stopped recording links, since such a link could have been one.
+    /// one is a new product page, not judged at all when a product link went uncounted, or the
+    /// crawl stopped recording links, since such a link could have been one.
     fn close_judgement(&self, judged_page: usize, remembered: &Remembered) {
         let productive = remembered
             .first_found
@@ -874,7 +875,7 @@ impl FoundLinks {
         let Some(page) = judged.get_mut(judged_page) else {
             return;
         };
-        if remembered.unrecorded || remembered.recording_stopped {
+        if remembered.uncounted_product || remembered.recording_stopped {
             *page = None;
         } else if productive && let Some(page) = page {
             page.productive = true;
@@ -939,7 +940,7 @@ impl FoundLinks {
                     remembered.first_found.push((link, product));
                 }
                 LinkRecord::Known => {}
-                LinkRecord::Unrecorded => remembered.unrecorded = true,
+                LinkRecord::Uncounted { product } => remembered.uncounted_product |= product,
             }
         }
         remembered
@@ -1009,12 +1010,12 @@ struct KeptLink {
 /// What [`RecordedLinks::record`] made of a link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LinkRecord {
-    /// Kept as a link the crawl had not found before.
+    /// A link the crawl had not found before, kept or, beyond the most it remembers, counted.
     FirstFound { product: bool },
     /// Found before.
     Known,
-    /// Beyond the most the crawl remembers.
-    Unrecorded,
+    /// Beyond the most links the crawl counts, so it cannot tell whether it found it before.
+    Uncounted { product: bool },
 }
 
 impl RecordedLinks {
@@ -1052,16 +1053,22 @@ impl RecordedLinks {
         }
         let hash = self.hasher.hash_one(link);
         if self.unrecorded.contains(&hash) {
-            return LinkRecord::Unrecorded;
+            return LinkRecord::Known;
         }
-        let productive = order.priority(link) != FrontierPriority::Unproductive;
+        let found = order.judge(link, judging);
+        let productive = found.priority != FrontierPriority::Unproductive;
         if self.unrecorded.len() < self.max_links {
             self.unrecorded.insert(hash);
             self.unrecorded_productive += usize::from(productive);
-        } else {
-            self.uncounted |= productive;
+            self.took_product |= found.product;
+            return LinkRecord::FirstFound {
+                product: found.product,
+            };
         }
-        LinkRecord::Unrecorded
+        self.uncounted |= productive;
+        LinkRecord::Uncounted {
+            product: found.product,
+        }
     }
 
     /// The judged page that linked the kept `link` first.
@@ -2129,8 +2136,11 @@ mod tests {
         assert_eq!(judged_shapes(&found), [("/".to_owned(), 1, 0)]);
     }
 
+    /// A trap larger than the crawl's memory: a page linking siblings beyond it is still judged,
+    /// since a link the product pattern does not take is no new product page, and a new product
+    /// page the crawl counted beyond its memory credits the page that linked it first.
     #[test]
-    fn should_judge_no_page_whose_links_the_crawl_could_not_all_record() {
+    fn should_judge_a_page_whose_links_beyond_the_crawls_memory_it_counted() {
         let found = judging_found_links(2);
         found.record(
             "https://shop.example/",
@@ -2142,13 +2152,41 @@ mod tests {
             "https://shop.example/list/page-2/",
             200,
             b"",
-            &page_links(&["/product/new-1/"]),
+            &page_links(&["/list/page-3/", "/product/new-1/"]),
+        );
+        found.record(
+            "https://shop.example/list/page-3/",
+            200,
+            b"",
+            &page_links(&["/list/page-4/", "/product/new-1/"]),
+        );
+
+        assert_eq!(
+            judged_shapes(&found),
+            [("/".to_owned(), 1, 0), ("/list/{x}/".to_owned(), 2, 1)]
+        );
+    }
+
+    #[test]
+    fn should_judge_no_page_that_linked_a_product_page_beyond_what_the_crawl_counts() {
+        let found = judging_found_links(2);
+        found.record(
+            "https://shop.example/",
+            200,
+            b"",
+            &page_links(&["/product/stored-1/", "/list/page-2/"]),
+        );
+        found.record(
+            "https://shop.example/list/page-2/",
+            200,
+            b"",
+            &page_links(&["/list/page-3/", "/list/page-4/", "/product/new-1/"]),
         );
 
         assert_eq!(
             judged_shapes(&found),
             [("/".to_owned(), 1, 0)],
-            "the listing page's new product page went unrecorded"
+            "the listing page's new product page went uncounted"
         );
     }
 
