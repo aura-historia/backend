@@ -2362,14 +2362,17 @@ async fn scrape_batch_candidates(
             break;
         }
         let candidate_url = candidate.url.clone();
+        let listing_page = is_listing_page(&candidate);
         candidate.scrape_health = scrape_health.clone();
         let candidate_outcome = scrape_candidate_in_batch(candidate, &ctx, &evidence).await;
+        let rechecked = matches!(candidate_outcome.removal, Some(CandidateRemoval::Rechecked));
+        // A product page the shop still serves; a recheck of a captured removal and a listing
+        // page, whose scrape reads rows, show none.
+        let offers_a_product = !rechecked && !listing_page;
         if let Some(kind) = &candidate_outcome.failure_kind {
             *outcome.failure_kinds.entry(kind.clone()).or_default() += 1;
         }
-        if candidate_outcome.scraped
-            && !matches!(candidate_outcome.removal, Some(CandidateRemoval::Rechecked))
-        {
+        if candidate_outcome.scraped && !rechecked {
             scraped_urls += 1;
         }
         // A scraped page counts once among `scraped_pages` or `failed`: a capture once it is
@@ -2381,7 +2384,7 @@ async fn scrape_batch_candidates(
         } else if let Some(CandidateRemoval::New(removal)) = candidate_outcome.removal {
             new_removals.push(*removal);
         } else if let Some(pair) = candidate_outcome.capture {
-            offered_pages += 1;
+            offered_pages += u64::from(offers_a_product);
             enqueue_candidate_capture(&ctx, pair, &mut outcome).await;
         } else if candidate_outcome.deferred {
             outcome.record_deferred(DeferralReason::UrlLock, 1);
@@ -2390,7 +2393,7 @@ async fn scrape_batch_candidates(
             outcome.record_skipped(url_outcome.skip_label(), 1);
             if candidate_outcome.scraped {
                 if matches!(url_outcome, UrlOutcome::Unchanged) {
-                    offered_pages += 1;
+                    offered_pages += u64::from(offers_a_product);
                 }
                 outcome
                     .scraped_pages
@@ -2399,7 +2402,7 @@ async fn scrape_batch_candidates(
         } else {
             outcome.succeeded += 1;
             if candidate_outcome.scraped {
-                offered_pages += 1;
+                offered_pages += u64::from(offers_a_product);
                 outcome.scraped_pages.record(ScrapedPageOutcome::Unchanged);
             }
         }
@@ -2614,6 +2617,16 @@ async fn settle_new_removals(
     capture_removals(removals, ctx, outcome).await;
 }
 
+/// Whether `candidate` is a listing page under its ListingSource's listing-row rule: a URL the
+/// rule's pattern takes without a row key, whose scrape stores the items of its rows.
+fn is_listing_page(candidate: &ScraperCandidate) -> bool {
+    candidate
+        .url_pattern
+        .as_ref()
+        .is_some_and(|pattern| pattern.listing_rows().is_some())
+        && crate::spider::classification::listing_rows::row_key(&candidate.url).is_none()
+}
+
 /// What a scraper batch scraped: the URLs it fetched as live pages, and those of them it found
 /// still offered.
 #[derive(Debug, Clone, Copy)]
@@ -2622,8 +2635,9 @@ struct BatchPages {
     offered: u64,
 }
 
-/// Records the batch's held mass removal, `removals`, which left `offered_pages` pages offered, in the ListingSource's episode of holds
-/// and answers the end of the confirmation the scraper gave itself once the episode
+/// Records the batch's held mass removal, `removals`, which left `offered_pages` pages offered,
+/// in the ListingSource's episode of holds and answers the end of the confirmation the scraper
+/// gave itself once the episode
 /// [confirms it](crate::scraper::removal_guard::MassRemovalEpisode::confirms_itself), or one given
 /// since the batch read it; `None` while the removal stays held. A record that fails holds the
 /// batch.
@@ -7679,10 +7693,29 @@ mod tests {
         }
 
         /// A page that failed to load shows no product the shop still offers: a block that
-        /// answers some URLs 404 and the rest 500 must never count toward self-confirmation.
+        /// answers some URLs 404 and the rest 500 must never count toward self-confirmation. Nor
+        /// does a listing page under a listing-row rule, whose scrape reads rows, not a product.
         #[tokio::test]
         async fn should_count_only_the_pages_the_batch_found_offered_in_its_held_batch() {
-            let (candidates, listing_source_id) = captured_batch(16);
+            let (mut candidates, listing_source_id) = captured_batch(18);
+            let under_rows =
+                crate::spider::classification::product_url_pattern::ProductUrlPattern::parse(
+                    "/product/",
+                )
+                .and_then(|pattern| {
+                    pattern.with_listing_rows(Some(
+                        crate::spider::classification::listing_rows::ListingRows {
+                            row: "div.item".to_owned(),
+                            key: crate::spider::classification::listing_rows::RowKey::Attribute {
+                                name: "id".to_owned(),
+                            },
+                        },
+                    ))
+                })
+                .unwrap_or_else(|error| panic!("test pattern: {error}"));
+            for candidate in &mut candidates[14..16] {
+                candidate.url_pattern = Some(under_rows.clone());
+            }
             let mut scraper_candidates = MockScraperCandidateService::new();
             scraper_candidates
                 .expect_mass_removal_confirmed_until()
@@ -7972,7 +8005,8 @@ mod tests {
         }
 
         /// A shop accumulates pages whose removal is already captured; their rechecks are no live
-        /// pages, so they do not dilute a batch whose remaining pages would all be removed.
+        /// pages, so they neither dilute a batch whose remaining pages would all be removed nor
+        /// count as pages still offered towards the scraper's own confirmation.
         #[tokio::test]
         async fn should_not_count_rechecked_removals_among_the_urls_a_batch_scraped() {
             let (mut candidates, listing_source_id) = captured_batch(30);
@@ -7991,8 +8025,17 @@ mod tests {
                 .expect_mark_scraped_without_capture()
                 .times(10)
                 .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            scraper_candidates
+                .expect_mass_removal_confirmed_until()
+                .times(1)
+                .returning(|_| Box::pin(async { Ok(None) }));
+            scraper_candidates
+                .expect_record_mass_removal_hold()
+                .withf(|_, batch| batch.live_pages == 0)
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(MassRemovalHold::Held(None)) }));
             let (ctx, mut command_rx) = batch_context(
-                confirmed_until(scraper_candidates, None),
+                scraper_candidates,
                 shop_removing_the_first(30),
                 listing_source_id,
             );
