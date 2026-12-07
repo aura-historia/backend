@@ -31,7 +31,7 @@ const MAX_KEYS_NAMED: usize = 5;
 /// `redirects`, none when every surveyed page shows items as rows: at least one page was surveyed
 /// under this rule; most surveyed pages show [`MIN_KEYED_ROWS`] keyed rows, most rows with a key;
 /// no page shows a key on two rows; no page's keys are their positions; no row holds another row
-/// or most of its page's text; no page's rows are mostly without text; and no page shares most of
+/// or most of its page's text; no page's keyed rows mostly lack visible text; and no page shares most of
 /// its keys with another listing page, where every item would be captured twice.
 pub(super) fn listing_row_checks(
     rule: &ListingRows,
@@ -71,7 +71,7 @@ pub(super) fn listing_row_checks(
     let positional = pages(&keys_are_positions);
     let nested = pages(&|survey| survey.nested);
     let covering = pages(&|survey| survey.largest_row_text_percent > MAX_ROW_TEXT_PERCENT);
-    let textless = pages(&|survey| survey.rows_with_text * 2 < survey.rows);
+    let textless = pages(&|survey| survey.rows_with_text * 2 < survey.keys.len());
     let repeated: Vec<RepeatedRowKeys> = surveyed
         .iter()
         .filter_map(|(redirect, survey)| {

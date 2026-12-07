@@ -206,8 +206,10 @@ pub enum FailedApprovalCheck {
     ListingRowCoversPage {
         pages: Vec<String>,
     },
-    /// Surveyed listing pages on which most rows show no text, such as a gallery's pictures or
-    /// lightbox links: no product schema could read an item's title or price from such a row.
+    /// Surveyed listing pages on which most rows with a key show fewer than
+    /// [`MIN_ROW_TEXT_CHARS`](crate::spider::classification::listing_rows::MIN_ROW_TEXT_CHARS)
+    /// characters of visible text, such as a gallery's pictures or lightbox links: an item's row
+    /// shows its title or price.
     ListingRowsWithoutText {
         pages: Vec<String>,
     },
@@ -542,7 +544,7 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::ListingRowsWithoutText { pages } => write!(
                 formatter,
-                "most rows show no text on {}: the selector takes pictures or links, not items; select the element that holds an item's picture together with its title or price",
+                "most rows show fewer than three characters of visible text on {}: the selector takes pictures or links, not items; select the element that holds an item's picture together with its visible title or price",
                 pages.join(", ")
             ),
             Self::CapturedProductUrlsDropped {
