@@ -3122,6 +3122,28 @@ mod candidate_query_tests {
     }
 }
 
+/// Makes the ListingSource's URLs whose removal the mass-removal guard held due at once, so the
+/// next batches scrape them again under a confirmation of the mass removal instead of waiting for
+/// their scrape interval. Answers how many it made due.
+pub(crate) async fn rearm_held_removals<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    listing_source_id: &ListingSourceId,
+) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query(
+        "UPDATE listing_source_urls \
+         SET last_scraped = NULL, updated = NOW() \
+         WHERE listing_source_id = $1 \
+           AND url_class = 'product' \
+           AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD') \
+           AND last_error_kind = $2",
+    )
+    .bind(uuid::Uuid::from(*listing_source_id))
+    .bind(MASS_REMOVAL_HELD_ERROR_KIND)
+    .execute(executor)
+    .await?
+    .rows_affected())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
