@@ -3094,11 +3094,7 @@ impl CrawlerCronJob {
                 Some(Ok((task, scheduled))) => {
                     shared_group_batches.ended(task);
                     active_sources.remove(&scheduled.listing_source_id);
-                    totals.observe_batch(
-                        &scheduled.domain,
-                        &scheduled.listing_source_name,
-                        &scheduled.outcome,
-                    );
+                    totals.observe_batch(&scheduled);
                 }
                 Some(Err(e)) => {
                     shared_group_batches.ended(e.id());

@@ -1,7 +1,7 @@
 //! What one scraper scheduler pass did: its totals and the per-domain breakdown, logged on
 //! `crawler.scraper.pass_completed` so a pass that scraped nothing for a shop says why.
 
-use super::{DeferralReason, ScrapeBatchOutcome};
+use super::{DeferralReason, ScheduledScrapeBatchOutcome, ScrapeBatchOutcome};
 use crate::scraper::candidate_service::ScraperCandidate;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -63,22 +63,19 @@ impl PassTotals {
             return;
         };
         self.total += candidates.len();
-        self.observe_batch(
-            &first.crawl_host,
-            &first.listing_source_name,
-            &ScrapeBatchOutcome::deferred_batch(reason, candidates.len()),
-        );
+        self.observe_batch(&ScheduledScrapeBatchOutcome {
+            listing_source_id: first.listing_source_id,
+            listing_source_name: first.listing_source_name.clone(),
+            domain: first.crawl_host.clone(),
+            outcome: ScrapeBatchOutcome::deferred_batch(reason, candidates.len()),
+        });
     }
 
     /// Adds the outcome of a ListingSource's batch to the totals and the per-domain breakdown.
-    pub(super) fn observe_batch(
-        &mut self,
-        domain: &str,
-        listing_source_name: &str,
-        outcome: &ScrapeBatchOutcome,
-    ) {
+    pub(super) fn observe_batch(&mut self, batch: &ScheduledScrapeBatchOutcome) {
+        let outcome = &batch.outcome;
         self.summary
-            .observe_batch(domain, listing_source_name, outcome);
+            .observe_batch(&batch.domain, &batch.listing_source_name, outcome);
         self.succeeded += outcome.succeeded;
         self.failed += outcome.failed;
         self.awaiting_schema_review += outcome.awaiting_schema_review;
