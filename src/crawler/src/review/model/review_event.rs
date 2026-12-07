@@ -255,6 +255,9 @@ pub enum FinalRoundCause {
     RepairCap,
     /// An agent, or the crawler's non-product page loop guard, handed the review to a human.
     HandedOver,
+    /// The final round ended on the reviewer's needs-repair verdict of a candidate the approval
+    /// guard passes, and an arbiter judges it once more.
+    Arbitration,
 }
 
 impl FinalRoundCause {
@@ -263,6 +266,7 @@ impl FinalRoundCause {
         match self {
             Self::RepairCap => "repair_cap",
             Self::HandedOver => "handed_over",
+            Self::Arbitration => "arbitration",
         }
     }
 }

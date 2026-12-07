@@ -176,21 +176,30 @@ pub const FINAL_ROUND_REPAIR_PASSES: u32 = 1;
 /// may start it once, and the review is the agents' again until a hand-over or a needs-repair
 /// verdict beyond its [repair passes](FINAL_ROUND_REPAIR_PASSES) ends it. A review whose final round
 /// ended waits for a human until its source is parked; the round counts as one extra round on top
-/// of the cap.
+/// of the cap. A round that ended on the reviewer's needs-repair verdict may be followed by one
+/// [arbitration](Self::Arbitration).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum FinalRound {
     #[default]
     NotStarted,
     Open,
     Ended,
+    /// The author agent started an arbitration of a final round that ended on the reviewer's
+    /// needs-repair verdict while the approval guard passes the candidate: the review is the
+    /// agents' again for one verdict of the reviewer agent, the arbiter.
+    Arbitration,
+    /// The arbiter asked for a repair, or an agent handed the review over: it waits for a human.
+    Arbitrated,
 }
 
 impl FinalRound {
-    /// The state a query reads as `0`, `1` or `2` ([`final_round_of_review`](crate::review::repository)).
+    /// The state a query reads as `0` to `4` ([`final_round_of_review`](crate::review::repository)).
     pub const fn from_code(code: i32) -> Self {
         match code {
             0 => Self::NotStarted,
             1 => Self::Open,
+            3 => Self::Arbitration,
+            4 => Self::Arbitrated,
             _ => Self::Ended,
         }
     }
@@ -279,8 +288,8 @@ impl AgentDecisionPolicy {
                     FinalRound::NotStarted => {
                         rounds.handed_to_human || rounds.needs_repair >= cap.get()
                     }
-                    FinalRound::Open => false,
-                    FinalRound::Ended => true,
+                    FinalRound::Open | FinalRound::Arbitration => false,
+                    FinalRound::Ended | FinalRound::Arbitrated => true,
                 })
     }
 
@@ -594,8 +603,9 @@ mod tests {
         );
     }
 
-    /// The final round lifts the cap and the hand-over once: the review is the agents' while it is
-    /// open, waits for a human once it ended, and is due only before it started.
+    /// The final round lifts the cap and the hand-over once: the review is the agents' while it or
+    /// its arbitration is open, waits for a human once it or the arbitration ended, and is due only
+    /// before it started.
     #[test]
     fn should_give_a_review_that_waits_for_a_human_one_final_round() {
         let policy = capped_at_three(CrawlerAuthoringMode::Agent);
@@ -623,7 +633,11 @@ mod tests {
                 "{rounds:?}"
             );
         }
-        for rounds in [at_cap(FinalRound::Open), handed(FinalRound::Open)] {
+        for rounds in [
+            at_cap(FinalRound::Open),
+            handed(FinalRound::Open),
+            at_cap(FinalRound::Arbitration),
+        ] {
             assert!(
                 !policy.waits_for_human(STATUS_PENDING_REVIEW, rounds),
                 "{rounds:?}"
@@ -633,7 +647,11 @@ mod tests {
                 "{rounds:?}"
             );
         }
-        for rounds in [at_cap(FinalRound::Ended), handed(FinalRound::Ended)] {
+        for rounds in [
+            at_cap(FinalRound::Ended),
+            handed(FinalRound::Ended),
+            at_cap(FinalRound::Arbitrated),
+        ] {
             assert!(
                 policy.waits_for_human(STATUS_PENDING_REVIEW, rounds),
                 "{rounds:?}"

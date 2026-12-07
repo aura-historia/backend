@@ -91,8 +91,13 @@ pub struct PassSummary {
     /// Sources this pass parked after a final round that did not approve.
     pub parked: usize,
     /// Reviews this pass left to a human after their final round, without parking their sources:
-    /// the reviewer still disagreed with a candidate the approval guard passes.
+    /// the arbiter, or the reviewer where no arbitration could start, still disagreed with a
+    /// candidate the approval guard passes.
     pub left_for_human: usize,
+    /// Arbitrations of a final round that ended in a tie this pass ran.
+    pub arbitrations: usize,
+    /// Of them, those the arbiter approved.
+    pub arbitrations_approved: usize,
     /// Reviews whose final round was due but that the daily cap on final rounds held back.
     pub final_rounds_held_back: usize,
     /// Why the pass started no or no further process, if it stopped early.
@@ -396,7 +401,7 @@ impl Pass<'_> {
     /// that waits for a human after either pass, whichever process's needs-repair verdict brought
     /// it to the cap, gets no further process and no cooldown.
     async fn work_review(&self, review: QueuedReview) {
-        if review.round() == AgentRound::Final {
+        if review.round() != AgentRound::Regular {
             self.work_final_round(review).await;
             return;
         }
@@ -766,7 +771,7 @@ impl Pass<'_> {
             artifact_type = %review.artifact_type,
             role = role.as_str(),
             prompt_sha256 = contract.prompt_sha256(review.artifact_type, review.round()),
-            final_round = review.round() == AgentRound::Final,
+            final_round = review.round() != AgentRound::Regular,
             model = %process.model,
             effort = effort_flag(process.effort),
             max_turns = process.max_turns.get(),
@@ -778,7 +783,7 @@ impl Pass<'_> {
             contract.prompt_sha256(review.artifact_type, review.round()),
         );
         let trail = match review.round() {
-            AgentRound::Final => self.final_round_trail(review).await,
+            AgentRound::Final | AgentRound::Arbitration => self.final_round_trail(review).await,
             AgentRound::Regular => String::new(),
         };
         let step = match agent_command(self.settings, role, review) {
@@ -1163,7 +1168,7 @@ impl ProcessRecord {
             artifact_type: Some(review.artifact_type.as_str().to_owned()),
             prompt_sha256,
             repair_round: review.repair_requested,
-            final_round: review.round() == AgentRound::Final,
+            final_round: review.round() != AgentRound::Regular,
             end: ProcessEnd::Failed,
             limit: None,
             usage_limit: None,

@@ -102,13 +102,25 @@ macro_rules! final_round_started_at {
 /// `1` open, `2` ended by an agent's hand-over after it started, or by the agents' needs-repair
 /// verdict after the round's
 /// [repair passes](crate::review::agent_decisions::FINAL_ROUND_REPAIR_PASSES), the `1` the count
-/// is compared with. Binds `$1`, `$3` and `$4` as [`agent_rounds_of_review`].
+/// is compared with; and when its latest start is an arbitration, `3` while the arbitration waits
+/// for the arbiter's verdict and `4` once an agent's needs-repair verdict or hand-over followed it.
+/// Binds `$1`, `$3` and `$4` as [`agent_rounds_of_review`].
 macro_rules! final_round_of_review {
     () => {
         concat!(
             "(CASE WHEN ",
             $crate::review::repository::final_round_started_at!(),
             " IS NULL THEN 0 \
+               WHEN EXISTS (SELECT 1 FROM crawler_review_events s \
+                    WHERE s.review_id = r.review_id AND s.actor = ANY($1) \
+                      AND s.action = 'FINAL_ROUND_STARTED' \
+                      AND s.details->>'after' = 'ARBITRATION' AND s.created = ",
+            $crate::review::repository::final_round_started_at!(),
+            ") THEN CASE WHEN EXISTS (SELECT 1 FROM crawler_review_events f \
+                    WHERE f.review_id = r.review_id AND f.actor = ANY($1) \
+                      AND f.action IN ('HANDED_TO_HUMAN', 'REPAIR_REQUESTED') AND f.created > ",
+            $crate::review::repository::final_round_started_at!(),
+            ") THEN 4 ELSE 3 END \
                WHEN EXISTS (SELECT 1 FROM crawler_review_events f \
                     WHERE f.review_id = r.review_id AND f.actor = ANY($1) \
                       AND f.action = 'HANDED_TO_HUMAN' AND f.created > ",
@@ -126,7 +138,8 @@ pub(crate) use {final_round_of_review, final_round_started_at};
 /// Whether the pending review aliased `r` waits for a human: where the review agents work the
 /// reviews (`$5`, the repair-round cap, is set), their rounds on it reached the cap or it was
 /// handed to a human ([`handed_review_to_human`]) and no final round started since, or the
-/// agents' final round on it ended ([`final_round_of_review`]). The SQL counterpart of
+/// agents' final round on it ended ([`final_round_of_review`]) and no arbitration of it waits for
+/// the arbiter's verdict. The SQL counterpart of
 /// [`AgentDecisionPolicy::waits_for_human`] for a pending review, which every query that selects or
 /// counts the reviews that wait for a human uses, so their answers cannot drift. Binds `$1` to `$4`
 /// as [`agent_rounds_of_review`] and `$5`, the repair-round cap or null.
@@ -139,7 +152,7 @@ macro_rules! review_waits_for_human {
             $crate::review::repository::agent_rounds_of_review!(),
             " >= $5::bigint OR ",
             $crate::review::repository::handed_review_to_human!(),
-            ") WHEN 1 THEN FALSE ELSE TRUE END)"
+            ") WHEN 1 THEN FALSE WHEN 3 THEN FALSE ELSE TRUE END)"
         )
     };
 }
@@ -200,8 +213,9 @@ pub(crate) async fn agent_repair_rounds<'e>(
 }
 
 /// Refuses a review agent's change or verdict on the review `review_id` while it is pending
-/// (`status`) and waits for a human; any other actor, and any agent on a review that does not wait,
-/// passes. The caller holds the review's row lock, which every mutation of the review holds while it
+/// (`status`) and waits for a human, and the author agent's while an
+/// [arbitration](FinalRound::Arbitration) waits for the arbiter's verdict on the candidate as the
+/// tie left it; any other actor, and any agent on a review that does not wait, passes. The caller holds the review's row lock, which every mutation of the review holds while it
 /// appends its event, so the rounds counted are those the change would follow and no agent request
 /// racing the verdict that reached the cap gets past it.
 pub(super) async fn refuse_agent_while_human_required(
@@ -217,6 +231,9 @@ pub(super) async fn refuse_agent_while_human_required(
     let rounds = rounds_under_lock(transaction, review_id, agent_decisions).await?;
     if agent_decisions.waits_for_human(status, rounds) {
         return Err(human_required(review_id, rounds, agent_decisions));
+    }
+    if rounds.final_round == FinalRound::Arbitration && actor == ReviewActor::AgentAuthor {
+        return Err(ReviewRepositoryError::ArbitrationOpen(review_id));
     }
     Ok(())
 }

@@ -700,6 +700,19 @@ impl ReviewServer {
 
         if request.method == "POST"
             && request.path.starts_with("/api/reviews/")
+            && request.path.ends_with("/arbitration")
+        {
+            let Some(review_id) = parse_review_id_with_suffix(request.path, "/arbitration") else {
+                return HttpResponse::json(400, &json!({ "error": "invalid review id" }));
+            };
+            return match self.repository.start_arbitration(review_id, actor).await {
+                Ok(()) => HttpResponse::json(200, &json!({ "ok": true })),
+                Err(error) => review_error(error),
+            };
+        }
+
+        if request.method == "POST"
+            && request.path.starts_with("/api/reviews/")
             && request.path.ends_with("/schema-field")
         {
             let Some(review_id) = parse_review_id_with_suffix(request.path, "/schema-field") else {
@@ -1411,6 +1424,8 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
             forbidden(&error, "FINAL_ROUND_NEEDS_AUTHOR_AGENT")
         }
         ReviewRepositoryError::FinalRoundNotDue(_) => conflict(&error, "FINAL_ROUND_NOT_DUE"),
+        ReviewRepositoryError::ArbitrationNotDue(_) => conflict(&error, "ARBITRATION_NOT_DUE"),
+        ReviewRepositoryError::ArbitrationOpen(_) => conflict(&error, "ARBITRATION_OPEN"),
         ReviewRepositoryError::SchemaAuditNotPossible(_, _) => {
             conflict(&error, "SCHEMA_AUDIT_NOT_POSSIBLE")
         }

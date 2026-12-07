@@ -371,6 +371,8 @@ fn log_pass_finished(
                 final_rounds_held_back = summary.final_rounds_held_back,
                 parked = summary.parked,
                 left_for_human = summary.left_for_human,
+                arbitrations = summary.arbitrations,
+                arbitrations_approved = summary.arbitrations_approved,
                 reviewers_held_back = summary.reviewers_held_back,
                 cooling_down = summary.cooling_down,
                 worked = summary.worked,
@@ -695,6 +697,12 @@ mod tests {
                                 start_final_round(review, &claude_dir)
                             } else if let Some(review) = path
                                 .strip_prefix("/api/reviews/")
+                                .and_then(|rest| rest.strip_suffix("/arbitration"))
+                                .filter(|_| request.starts_with("POST "))
+                            {
+                                start_arbitration(review, &claude_dir)
+                            } else if let Some(review) = path
+                                .strip_prefix("/api/reviews/")
                                 .and_then(|rest| rest.strip_suffix("/source-label"))
                                 .filter(|_| request.starts_with("POST "))
                             {
@@ -782,10 +790,14 @@ mod tests {
                 .exists()
         };
         let waits = |review: &CrawlerReview| {
-            (review.human_required || marked("human", review)) && !marked("final_open", review)
+            (review.human_required || marked("human", review))
+                && !marked("final_open", review)
+                && !marked("arbitration_open", review)
         };
         let final_round = |review: &CrawlerReview| {
-            if marked("final_ended", review) {
+            if marked("arbitration_open", review) {
+                crate::review::model::FinalRoundStatus::Arbitration
+            } else if marked("final_ended", review) {
                 crate::review::model::FinalRoundStatus::Ended
             } else if marked("final_open", review) {
                 crate::review::model::FinalRoundStatus::Open
@@ -897,6 +909,26 @@ mod tests {
             200,
             json!({ "ok": true, "after": "REPAIR_CAP" }).to_string(),
         )
+    }
+
+    /// `POST /api/reviews/{id}/arbitration`: logs `arbitration <review id>` to `order.log` and
+    /// starts the arbitration, or refuses it as not due for a review marked
+    /// `arbitration_refused/<review id>`.
+    fn start_arbitration(review_id: &str, claude_dir: &Path) -> (u16, String) {
+        if claude_dir
+            .join("arbitration_refused")
+            .join(review_id)
+            .exists()
+        {
+            return (
+                409,
+                json!({ "error": "no arbitration", "code": "ARBITRATION_NOT_DUE" }).to_string(),
+            );
+        }
+        let mut order = std::fs::read_to_string(claude_dir.join("order.log")).unwrap_or_default();
+        order.push_str(&format!("arbitration {review_id}\n"));
+        let _ = std::fs::write(claude_dir.join("order.log"), order);
+        (200, "{\"ok\":true}".to_owned())
     }
 
     /// `POST /api/reviews/{id}/source-label`: logs `<review id> <label> <note>` to `parked.log` and
@@ -1169,6 +1201,8 @@ echo "end $role $review" >> "$dir/order.log"
                 "final_due",
                 "final_open",
                 "final_ended",
+                "arbitration_refused",
+                "arbitration_open",
                 "park_refused",
                 "unreachable",
                 "labelled",
@@ -2234,19 +2268,36 @@ echo "end $role $review" >> "$dir/order.log"
         assert!(!second.contains("First exchange's report."), "{second}");
     }
 
+    /// How the arbitration of a final round that ended in a tie goes in the fake console.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Arbitration {
+        /// The arbiter approves the candidate.
+        Approves,
+        /// The arbiter still asks for a repair.
+        UpholdsRepair,
+        /// The console refuses to start the arbitration.
+        Refused,
+    }
+
     /// A final round whose reviewer still asks for a repair of a URL pattern (#3221) or a product
-    /// schema (#3161) the approval guard passes ends in a disagreement only a human settles: the
-    /// runner parks nothing, so the source stays crawled and its live schemas keep capturing,
-    /// records the outcome for the digest and starts no process on the review on its next run. A
-    /// candidate the guard refuses parks the source as before.
+    /// schema (#3161) the approval guard passes ends in a tie, which an arbiter judges: a fresh
+    /// reviewer whose approval decides the review. When the arbiter upholds the repair, or the
+    /// console starts no arbitration, the runner parks nothing, so the source stays crawled and its
+    /// live schemas keep capturing, records the outcome for the digest and starts no process on
+    /// the review on its next run. A candidate the guard refuses parks the source as before,
+    /// without an arbitration.
     #[rstest::rstest]
     #[case::url_pattern("URL_PATTERN")]
     #[case::product_schema("PRODUCT_SCHEMA")]
     #[tokio::test]
-    async fn should_leave_a_tie_the_guard_passes_to_a_human_without_parking(
+    async fn should_arbitrate_a_tie_the_guard_passes_and_leave_an_upheld_repair_to_a_human(
         #[case] artifact_type: &str,
     ) {
-        for guard_passes in [true, false] {
+        for arbitration in [
+            Arbitration::Approves,
+            Arbitration::UpholdsRepair,
+            Arbitration::Refused,
+        ] {
             let stuck = CrawlerReview {
                 artifact_type: artifact_type.to_owned(),
                 ..review("PENDING_REVIEW", true)
@@ -2254,52 +2305,144 @@ echo "end $role $review" >> "$dir/order.log"
             let fixture = Fixture::new(vec![stuck.clone()]).await;
             fixture.claude.mark("human", stuck.review_id);
             fixture.claude.mark("final_due", stuck.review_id);
-            if !guard_passes {
-                fixture.claude.guard_refuses(stuck.review_id);
-            }
             fixture.claude.answer(
                 "reviewer",
                 reviewer_envelope("NEEDS_REPAIR", "ACCEPTED", 0.25),
             );
             fixture.claude.decide("reviewer", "REPAIR_REQUESTED");
+            match arbitration {
+                Arbitration::Approves => {
+                    fixture.claude.answer(
+                        &format!("{}-reviewer.3", stuck.review_id),
+                        reviewer_envelope("APPROVE", "ACCEPTED", 0.25),
+                    );
+                    fixture
+                        .claude
+                        .decide(&format!("{}.3", stuck.review_id), "APPROVED");
+                }
+                Arbitration::UpholdsRepair => {}
+                Arbitration::Refused => fixture.claude.mark("arbitration_refused", stuck.review_id),
+            }
             let settings = fixture.settings(&[], &[]);
 
             let run = summary(&run_with(&settings).await);
             let records = parking::records_since(fixture.state.path(), OffsetDateTime::UNIX_EPOCH);
             let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+            let order = std::fs::read_to_string(fixture.claude.directory.path().join("order.log"))
+                .unwrap_or_default();
 
-            if !guard_passes {
-                assert_eq!((run.parked, run.left_for_human), (1, 0));
-                continue;
-            }
+            assert!(
+                !fixture.claude.directory.path().join("parked.log").exists(),
+                "{arbitration:?}: nothing is parked"
+            );
+            let started = usize::from(arbitration != Arbitration::Refused);
             assert_eq!(
                 (
                     run.final_rounds,
                     run.parked,
-                    run.left_for_human,
+                    run.arbitrations,
                     run.processes
                 ),
-                (1, 0, 1, 4)
+                (1, 0, started, 4 + started),
+                "{arbitration:?}"
+            );
+            assert_eq!(
+                order.contains(&format!("arbitration {}", stuck.review_id)),
+                arbitration != Arbitration::Refused,
+                "{arbitration:?}: {order}"
+            );
+            let calls = fixture.claude.calls();
+            let arbiters = calls
+                .iter()
+                .filter(|call| call["stdin"].contains("You are the arbiter of this review"))
+                .count();
+            assert_eq!(arbiters, started, "{arbitration:?}");
+            if arbitration == Arbitration::Approves {
+                assert_eq!(
+                    (run.arbitrations_approved, run.left_for_human, run.decided),
+                    (1, 0, 1)
+                );
+                assert!(matches!(
+                    &records.last().map(|record| &record.event),
+                    Some(parking::ParkingEvent::FinalRound {
+                        outcome: parking::FinalRoundOutcome::Approved,
+                        ..
+                    })
+                ));
+                continue;
+            }
+            assert_eq!(
+                (run.arbitrations_approved, run.left_for_human),
+                (0, 1),
+                "{arbitration:?}"
             );
             assert!(
-                !fixture.claude.directory.path().join("parked.log").exists(),
-                "nothing is parked"
+                matches!(
+                    &records.last().map(|record| &record.event),
+                    Some(parking::ParkingEvent::FinalRound {
+                        outcome: parking::FinalRoundOutcome::LeftForHuman,
+                        label: None,
+                        ..
+                    })
+                ),
+                "{arbitration:?}: {records:?}"
             );
-            assert!(matches!(
-                &records.last().map(|record| &record.event),
-                Some(parking::ParkingEvent::FinalRound {
-                    outcome: parking::FinalRoundOutcome::LeftForHuman,
-                    label: None,
-                    ..
-                })
-            ));
             assert!(
                 state.left_for_human.contains_key(&stuck.review_id),
                 "{state:?}"
             );
             let next = summary(&run_with(&settings).await);
-            assert_eq!((next.processes, next.parked), (0, 0));
+            assert_eq!((next.processes, next.parked), (0, 0), "{arbitration:?}");
         }
+    }
+
+    /// An arbitration a usage limit or the runner's stop interrupted is taken up on the next run
+    /// by the arbiter alone: no author process changes the candidate the tie left.
+    #[tokio::test]
+    async fn should_go_on_with_an_open_arbitration_with_the_arbiter_alone() {
+        let stuck = review("PENDING_REVIEW", true);
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("arbitration_open", stuck.review_id);
+
+        let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
+
+        let calls = fixture.claude.calls();
+        let [arbiter] = calls.as_slice() else {
+            panic!("one arbiter process: {calls:?}");
+        };
+        assert!(arbiter["argv"].contains("\"--role\",\"reviewer\""));
+        assert!(arbiter["stdin"].contains("You are the arbiter of this review"));
+        assert_eq!(
+            (run.arbitrations, run.arbitrations_approved, run.decided),
+            (1, 1, 1)
+        );
+    }
+
+    /// A final round whose candidate the approval guard refuses parks the source when its
+    /// reviewer still asks for a repair: no arbiter judges a candidate no approval could take.
+    #[tokio::test]
+    async fn should_park_a_tie_the_guard_refuses_without_an_arbitration() {
+        let stuck = review("PENDING_REVIEW", true);
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.guard_refuses(stuck.review_id);
+        fixture.claude.answer(
+            "reviewer",
+            reviewer_envelope("NEEDS_REPAIR", "ACCEPTED", 0.25),
+        );
+        fixture.claude.decide("reviewer", "REPAIR_REQUESTED");
+
+        let run = summary(&run_with(&fixture.settings(&[], &[])).await);
+
+        assert_eq!(
+            (run.parked, run.left_for_human, run.arbitrations),
+            (1, 0, 0)
+        );
+        let order = std::fs::read_to_string(fixture.claude.directory.path().join("order.log"))
+            .unwrap_or_default();
+        assert!(!order.contains("arbitration "), "{order}");
     }
 
     /// A final-round reviewer that asks for a repair leaves the final-round author one repair

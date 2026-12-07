@@ -112,11 +112,13 @@ pub struct AgentProcessSettings {
 }
 
 /// Which round an agent process works: a regular one with its role's settings, or the agents'
-/// final round with the final round's model and effort.
+/// final round, or the arbitration of a final round that ended in a tie, both with the final
+/// round's model and effort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentRound {
     Regular,
     Final,
+    Arbitration,
 }
 
 /// The agents' final round: its model and effort, and how many it starts a day.
@@ -188,7 +190,7 @@ impl RunnerSettings {
     /// What a process of `role` on a review of `artifact` in `round` is started with: the role's
     /// settings, on a URL-pattern review with the role's
     /// [`url_pattern_model`](Self::url_pattern_model) when it has one; in the final round the
-    /// final round's model and effort with the role's turn cap.
+    /// final round and its arbitration the final round's model and effort with the role's turn cap.
     pub fn process(
         &self,
         role: AgentRole,
@@ -196,7 +198,7 @@ impl RunnerSettings {
         round: AgentRound,
     ) -> AgentProcessSettings {
         let settings = self.role(role).clone();
-        if round == AgentRound::Final {
+        if round != AgentRound::Regular {
             return AgentProcessSettings {
                 model: self.final_round.model.clone(),
                 effort: self.final_round.effort,

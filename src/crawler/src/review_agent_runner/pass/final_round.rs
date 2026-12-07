@@ -3,10 +3,13 @@
 //! and when the round does not approve or reject the review, parks its ListingSource with the label
 //! the obstacle calls for and a note naming both sides' last positions. The approval guard and the
 //! four-eyes rule decide every approval as before, and a parked source is retried once its label
-//! expires. One disagreement is left to a human instead: a reviewer that still asks for a repair
-//! of a candidate the guard passes, which only a human settles; the source keeps being crawled,
-//! and scraped under its live schemas, and the agents leave the review alone for as long as a park
-//! would hold (`docs/crawler/operations.md`, review agents and review agent runner).
+//! expires. One disagreement is arbitrated instead: a reviewer that still asks for a repair of a
+//! candidate the guard passes. A fresh reviewer on the final round's model, the arbiter, judges the
+//! candidate once more with both positions; when it approves, the approval passes the guard and the
+//! four-eyes rule as any other, and when it upholds the repair request, the review is left to a
+//! human: the source keeps being crawled, and scraped under its live schemas, and the agents leave
+//! the review alone for as long as a park would hold (`docs/crawler/operations.md`, review agents
+//! and review agent runner).
 
 mod notes;
 
@@ -130,6 +133,14 @@ impl Pass<'_> {
     /// repairs the candidate and the reviewer judges it once more before any park. A round a usage
     /// limit, a pause or the runner's stop interrupts stays open, and the next run goes on with it.
     pub(super) async fn work_final_round(&self, review: QueuedReview) {
+        if review.final_round == FinalRoundStatus::Arbitration {
+            self.arbitrate(&review).await;
+            return;
+        }
+        if review.final_round == FinalRoundStatus::Arbitrated {
+            self.leave_for_human(&review).await;
+            return;
+        }
         if review.final_round == FinalRoundStatus::Due && !self.start_final_round(&review).await {
             self.cool_down(&review);
             return;
@@ -159,8 +170,8 @@ impl Pass<'_> {
                 reviewer,
                 repair_requested,
             } => {
-                if repair_requested && self.ends_in_a_human_tie(&review).await {
-                    self.leave_for_human(&review).await;
+                if repair_requested && self.ends_in_a_tie(&review).await {
+                    self.settle_tie(review).await;
                     return;
                 }
                 let park = unresolved(
@@ -173,15 +184,15 @@ impl Pass<'_> {
         }
     }
 
-    /// Whether the final round on `review` ended in a disagreement only a human settles: a review
-    /// that waits for a human after the final-round reviewer's needs-repair verdict while the
-    /// approval guard [passes its candidate](guard_passes). The guard shows the candidate is a
-    /// usable URL pattern or schema; what the reviewer still asks for is a judgement the guard
-    /// cannot make, or a fix the guard would refuse, which no further agent round settles, so
-    /// parking the source would only switch off its crawl, and with it the captures its live
-    /// schemas still make. A review or a guard the runner cannot read counts as no tie, and the
-    /// source is parked as before.
-    async fn ends_in_a_human_tie(&self, review: &QueuedReview) -> bool {
+    /// Whether the final round on `review` ended in a tie: a review that waits for a human after
+    /// the final-round reviewer's needs-repair verdict while the approval guard [passes its
+    /// candidate](guard_passes). The guard shows the candidate is a usable URL pattern or schema;
+    /// what the reviewer still asks for is a judgement the guard cannot make, or a fix the guard
+    /// would refuse, which no further repair settles, so parking the source would only switch off
+    /// its crawl, and with it the captures its live schemas still make: an
+    /// [arbiter](Self::arbitrate) judges it instead. A review or a guard the runner cannot read
+    /// counts as no tie, and the source is parked as before.
+    async fn ends_in_a_tie(&self, review: &QueuedReview) -> bool {
         matches!(
             waits_for_human(self.console, review.review_id).await,
             Ok(true)
@@ -191,8 +202,8 @@ impl Pass<'_> {
         )
     }
 
-    /// Leaves `review`, whose final round ended in a [tie only a human
-    /// settles](Self::ends_in_a_human_tie), to a human: its source stays unlabelled and crawled,
+    /// Leaves `review`, whose final round ended in a [tie](Self::ends_in_a_tie) the arbiter
+    /// upheld or no arbitration could take up, to a human: its source stays unlabelled and crawled,
     /// the console keeps it among the reviews that need a human with both agents' positions in its
     /// trail, and no agent process works it until a human acts on it or the hold ends after as
     /// long as a first park would last, when the agents try it afresh on the sample the crawl grew
@@ -330,6 +341,97 @@ impl Pass<'_> {
             waits_for_human(self.console, review.review_id).await,
             Ok(false)
         )
+    }
+
+    /// Settles `review`, whose final round ended in a [tie](Self::ends_in_a_tie): the arbiter
+    /// judges it once the console starts its arbitration, and a human when it does not.
+    async fn settle_tie(&self, review: QueuedReview) {
+        if self.start_arbitration(&review).await {
+            self.arbitrate(&QueuedReview {
+                final_round: FinalRoundStatus::Arbitration,
+                ..review
+            })
+            .await;
+        } else {
+            self.leave_for_human(&review).await;
+        }
+    }
+
+    /// Starts the arbitration of `review`'s final round, which ended in a [tie](Self::ends_in_a_tie),
+    /// on the console; `false`, logged, when the console does not take it, such as at the agents'
+    /// hourly decision cap or after an earlier arbitration.
+    async fn start_arbitration(&self, review: &QueuedReview) -> bool {
+        match self
+            .console
+            .post(
+                &format!("/api/reviews/{}/arbitration", review.review_id),
+                &serde_json::json!({}),
+            )
+            .await
+        {
+            Ok(_) => {
+                info!(
+                    event = "crawler.review_agent.arbitration_started",
+                    review_id = %review.review_id,
+                    listing_source_id = %review.listing_source_id,
+                    listing_source_name = review.listing_source_name.as_deref(),
+                    artifact_type = %review.artifact_type,
+                    "The final round ended in a tie; an arbiter judges the candidate"
+                );
+                true
+            }
+            Err(error) => {
+                warn!(
+                    review_id = %review.review_id,
+                    error = %error,
+                    cause = ?std::error::Error::source(&error),
+                    "The console did not start the arbitration of the review's final round; the review is left to a human"
+                );
+                false
+            }
+        }
+    }
+
+    /// Runs the arbiter on `review`, whose arbitration started: a fresh reviewer on the final
+    /// round's model with the review's trail, whose approval or rejection decides the review. Any
+    /// other verdict leaves it to a human; a usage limit, a pause or the runner's stop leaves the
+    /// arbitration open for the next run.
+    async fn arbitrate(&self, review: &QueuedReview) {
+        if let Some(until) = self.reviewer_pause_until(OffsetDateTime::now_utc()) {
+            self.hold_back_reviewer(review, until);
+            self.finish_final_round(review, FinalRoundOutcome::Open, None);
+            return;
+        }
+        self.with(|shared| shared.summary.arbitrations += 1);
+        let processed = self
+            .run_process(AgentProcess::Reviewer { author: None }, review)
+            .await;
+        match processed.step {
+            Step::NotStarted | Step::UsageLimit | Step::RunnerStop => {
+                self.finish_final_round(review, FinalRoundOutcome::Open, None);
+                return;
+            }
+            Step::Reported(report) => self.pause_reviewers_at_decision_cap(&report).await,
+            Step::NoDecision => {}
+        }
+        match processed.trail_verdict.and_then(decided_outcome) {
+            Some(outcome) => {
+                self.with(|shared| {
+                    shared.summary.decided += 1;
+                    shared.summary.arbitrations_approved +=
+                        usize::from(outcome == FinalRoundOutcome::Approved);
+                });
+                info!(
+                    event = "crawler.review_agent.arbitration_decided",
+                    review_id = %review.review_id,
+                    listing_source_id = %review.listing_source_id,
+                    outcome = ?outcome,
+                    "The arbiter decided the review"
+                );
+                self.finish_final_round(review, outcome, None);
+            }
+            None => self.leave_for_human(review).await,
+        }
     }
 
     /// Starts the final round on the console; `false`, logged, when the console does not take it,
@@ -505,8 +607,8 @@ impl Pass<'_> {
                 return;
             }
         };
-        if ended_on_reviewer_repair(&events) && self.ends_in_a_human_tie(review).await {
-            self.leave_for_human(review).await;
+        if ended_on_reviewer_repair(&events) && self.ends_in_a_tie(review).await {
+            self.settle_tie(review.clone()).await;
             return;
         }
         let park = Park {

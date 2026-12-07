@@ -67,13 +67,15 @@ pub struct QueuedReview {
 }
 
 impl QueuedReview {
-    /// The round the review's processes work: the final round once it is due or open.
+    /// The round the review's processes work: the final round once it is due or open, and its
+    /// arbitration once that started.
     pub fn round(&self) -> AgentRound {
         match self.final_round {
             FinalRoundStatus::None => AgentRound::Regular,
             FinalRoundStatus::Due | FinalRoundStatus::Open | FinalRoundStatus::Ended => {
                 AgentRound::Final
             }
+            FinalRoundStatus::Arbitration | FinalRoundStatus::Arbitrated => AgentRound::Arbitration,
         }
     }
 }

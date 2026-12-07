@@ -129,6 +129,9 @@ pub(super) struct RoleContract {
     /// What the role's process is told in the agents' final round, after the review or source is
     /// named, so the prompt before it stays the one the prompt cache serves.
     final_round: &'static str,
+    /// What the reviewer is told as the arbiter of a final round that ended in a tie, in place of
+    /// the final round's instructions; no other role works an arbitration.
+    arbitration: &'static str,
     report_schema: &'static str,
 }
 
@@ -139,6 +142,7 @@ pub(super) const fn role_contract(role: AgentRole) -> RoleContract {
             product_schema_rules: include_str!("prompts/author.product-schema.md"),
             url_pattern_rules: include_str!("prompts/author.url-pattern.md"),
             final_round: include_str!("prompts/author.final-round.md"),
+            arbitration: "",
             report_schema: include_str!("schemas/author-report.v3.json"),
         },
         AgentRole::Reviewer => RoleContract {
@@ -146,6 +150,7 @@ pub(super) const fn role_contract(role: AgentRole) -> RoleContract {
             product_schema_rules: include_str!("prompts/reviewer.product-schema.md"),
             url_pattern_rules: include_str!("prompts/reviewer.url-pattern.md"),
             final_round: include_str!("prompts/reviewer.final-round.md"),
+            arbitration: include_str!("prompts/reviewer.arbitration.md"),
             report_schema: include_str!("schemas/reviewer-report.v1.json"),
         },
         // The qualifier works no review, so no artifact type's rules apply.
@@ -154,6 +159,7 @@ pub(super) const fn role_contract(role: AgentRole) -> RoleContract {
             product_schema_rules: "",
             url_pattern_rules: "",
             final_round: include_str!("prompts/qualifier.final-round.md"),
+            arbitration: "",
             report_schema: include_str!("schemas/qualifier-report.v1.json"),
         },
     }
@@ -177,6 +183,7 @@ impl RoleContract {
         match round {
             AgentRound::Regular => prompt,
             AgentRound::Final => prompt + self.final_round,
+            AgentRound::Arbitration => prompt + self.arbitration,
         }
     }
 

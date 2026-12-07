@@ -13,7 +13,7 @@ use crawler::review::approval_guard::SurveyedRows;
 use crawler::review::approval_guard::{FailedApprovalCheck, GuardedPage};
 use crawler::review::captured_identity_sample::SampledCapturedPage;
 use crawler::review::model::{
-    HandoverCategory, HandoverCause, HandoverReason, PAGE_ROLE_PRIMARY, PageSize,
+    FinalRoundStatus, HandoverCategory, HandoverCause, HandoverReason, PAGE_ROLE_PRIMARY, PageSize,
     PendingReviewSummary, PendingReviewTotals, ReviewActor, ReviewEventAction, ReviewWaiting,
     STATUS_APPROVED, STATUS_PENDING_REVIEW, SampleLabelInput, SampleUrlLabel,
     SchemaReviewPageInput, SourceLabel, SourceLabelRequest, UrlPatternDecision,
@@ -2816,6 +2816,204 @@ async fn should_refuse_every_agent_change_and_verdict_once_the_agents_reached_th
             ),
         ]
     );
+}
+
+/// The review's final round, started at the cap of one round and ended by the reviewer agent's
+/// needs-repair verdict after the round's repair pass: the review then waits for a human.
+async fn final_round_ended_on_repair(
+    repository: &CrawlerReviewRepository,
+    listing_source_id: &ListingSourceId,
+) -> CrawlerReviewId {
+    let review_id = pending_review(
+        repository,
+        listing_source_id,
+        "manual_schema_required",
+        &[schema("h1")],
+        vec![page("chair")],
+    )
+    .await;
+    let request_repair =
+        |note| repository.request_repair(review_id, ReviewActor::AgentReviewer, Some(note));
+    request_repair("the title misses the subtitle")
+        .await
+        .unwrap();
+    repository
+        .start_final_round(review_id, ReviewActor::AgentAuthor)
+        .await
+        .unwrap();
+    request_repair("the title still misses the subtitle")
+        .await
+        .unwrap();
+    repository
+        .update_schema_field(
+            review_id,
+            ReviewActor::AgentAuthor,
+            version(repository, review_id).await,
+            0,
+            "title",
+            Some(rule("h1, h2")),
+        )
+        .await
+        .unwrap();
+    request_repair("h2 is the shop's tagline, not the title")
+        .await
+        .unwrap();
+    assert_eq!(
+        queued_review(repository, review_id)
+            .await
+            .map(|review| (review.human_required, review.final_round)),
+        Some((true, FinalRoundStatus::Ended))
+    );
+    review_id
+}
+
+/// A final round that ended on the reviewer agent's needs-repair verdict is arbitrated once: the
+/// author agent starts the arbitration, which hands the review back to the agents for the
+/// arbiter's verdict alone, so the author changes nothing meanwhile; the arbiter's needs-repair
+/// verdict leaves the review to a human, and no second arbitration follows.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_arbitrate_a_final_round_that_ended_on_repair_once_and_leave_an_upheld_repair_to_a_human()
+ {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 1);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id = final_round_ended_on_repair(&repository, &listing_source_id).await;
+    assert!(matches!(
+        repository
+            .start_arbitration(review_id, ReviewActor::AgentReviewer)
+            .await,
+        Err(ReviewRepositoryError::ReviewerMayNotChangeCandidates)
+    ));
+
+    repository
+        .start_arbitration(review_id, ReviewActor::AgentAuthor)
+        .await
+        .expect("a final round that ended on repair takes an arbitration");
+
+    assert_eq!(
+        queued_review(&repository, review_id)
+            .await
+            .map(|review| (review.human_required, review.final_round)),
+        Some((false, FinalRoundStatus::Arbitration))
+    );
+    let candidate_version = version(&repository, review_id).await;
+    assert!(matches!(
+        repository
+            .update_candidate_payload(
+                review_id,
+                ReviewActor::AgentAuthor,
+                candidate_version,
+                json!({ "schemas": [schema("h1.agent")] }),
+            )
+            .await,
+        Err(ReviewRepositoryError::ArbitrationOpen(id)) if id == review_id
+    ));
+    assert!(matches!(
+        repository
+            .start_arbitration(review_id, ReviewActor::AgentAuthor)
+            .await,
+        Err(ReviewRepositoryError::ArbitrationNotDue(id)) if id == review_id
+    ));
+    assert_eq!(version(&repository, review_id).await, candidate_version);
+
+    repository
+        .request_repair(
+            review_id,
+            ReviewActor::AgentReviewer,
+            Some("h2 is still the tagline"),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        queued_review(&repository, review_id)
+            .await
+            .map(|review| (review.human_required, review.final_round)),
+        Some((true, FinalRoundStatus::Arbitrated))
+    );
+    assert!(matches!(
+        repository
+            .start_arbitration(review_id, ReviewActor::AgentAuthor)
+            .await,
+        Err(ReviewRepositoryError::ArbitrationNotDue(_))
+    ));
+}
+
+/// The arbiter's verdict decides the review: its rejection closes it as any reviewer's would.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_take_the_arbiters_verdict_on_an_arbitrated_final_round() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 1);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id = final_round_ended_on_repair(&repository, &listing_source_id).await;
+    repository
+        .start_arbitration(review_id, ReviewActor::AgentAuthor)
+        .await
+        .unwrap();
+
+    repository
+        .reject_review(
+            review_id,
+            ReviewActor::AgentReviewer,
+            Some("the shop's pages carry no title the schema can read"),
+            None,
+        )
+        .await
+        .expect("the arbiter's verdict is taken");
+
+    assert_ne!(
+        repository
+            .get_review(review_id)
+            .await
+            .unwrap()
+            .review
+            .status,
+        STATUS_PENDING_REVIEW
+    );
+}
+
+/// A final round an agent's hand-over ended takes no arbitration: the agent itself asked for a
+/// human.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_arbitrate_no_final_round_an_agent_handed_over() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 1);
+    let listing_source_id = listing_source(&pool).await;
+    let review_id = pending_review(
+        &repository,
+        &listing_source_id,
+        "manual_schema_required",
+        &[schema("h1")],
+        vec![page("chair")],
+    )
+    .await;
+    repository
+        .request_repair(review_id, ReviewActor::AgentReviewer, Some("no title"))
+        .await
+        .unwrap();
+    repository
+        .start_final_round(review_id, ReviewActor::AgentAuthor)
+        .await
+        .unwrap();
+    repository
+        .hand_to_human(
+            review_id,
+            ReviewActor::AgentAuthor,
+            HandoverCause {
+                reason: HandoverReason::NeedsHuman,
+                category: HandoverCategory::PagesUnreadable,
+            },
+            Some("the pages render their titles with script"),
+        )
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        repository
+            .start_arbitration(review_id, ReviewActor::AgentAuthor)
+            .await,
+        Err(ReviewRepositoryError::ArbitrationNotDue(id)) if id == review_id
+    ));
 }
 
 /// An agent hands a review to a human at once with its reasoning as the event's note: the review

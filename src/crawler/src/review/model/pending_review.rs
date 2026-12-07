@@ -60,6 +60,10 @@ pub enum FinalRoundStatus {
     Open,
     /// Its final round ended without a decision: the agents park its source.
     Ended,
+    /// Its final round ended in a tie, and the arbiter judges the candidate.
+    Arbitration,
+    /// The arbiter upheld the repair request: the review is left to a human.
+    Arbitrated,
 }
 
 impl FinalRoundStatus {
@@ -75,6 +79,8 @@ impl FinalRoundStatus {
         match rounds.final_round {
             FinalRound::Open => Self::Open,
             FinalRound::Ended => Self::Ended,
+            FinalRound::Arbitration => Self::Arbitration,
+            FinalRound::Arbitrated => Self::Arbitrated,
             FinalRound::NotStarted if policy.final_round_due(status, reason, rounds) => Self::Due,
             FinalRound::NotStarted => Self::None,
         }

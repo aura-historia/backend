@@ -179,6 +179,14 @@ pub enum ReviewRepositoryError {
     )]
     FinalRoundNotDue(CrawlerReviewId),
     #[error(
+        "review {0} takes no arbitration: only a final round that ended on the reviewer agent's needs-repair verdict, and no earlier arbitration, may be followed by one"
+    )]
+    ArbitrationNotDue(CrawlerReviewId),
+    #[error(
+        "review {0} waits for the arbiter's verdict: the author agent changes and judges nothing until it falls"
+    )]
+    ArbitrationOpen(CrawlerReviewId),
+    #[error(
         "an agent labels AGENTS_UNRESOLVED only in the agents' final round, which review {0} has not started"
     )]
     FinalRoundOnlyLabel(CrawlerReviewId),
