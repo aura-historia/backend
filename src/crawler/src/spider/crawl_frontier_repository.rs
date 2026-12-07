@@ -29,9 +29,11 @@ const FRONTIER_CHUNK: usize = 1_000;
 /// Most URL shapes a crawl loads the yields of, those with the most judged pages first.
 const MAX_LOADED_SHAPES: i64 = 10_000;
 
-/// The pages a URL shape's stored yield covers at most: once a crawl's pages take the sum
-/// beyond it, both counts are scaled down to it, so each crawl weighs in by the pages it judged
-/// and older crawls fade.
+/// The pages a URL shape's stored yield is scaled down to: once a crawl's pages take the sum
+/// beyond twice this, both counts are scaled down to it, the productive pages rounded to the
+/// nearest, so each crawl weighs in by the pages it judged and older crawls fade. Scaling only
+/// past twice the window rounds once per window of pages, so a shape that each crawl judges a few
+/// pages of keeps its share instead of losing a productive page to every crawl's rounding.
 const SHAPE_YIELD_WINDOW: i32 = 1_000;
 
 /// Most pages of one shape one crawl adds, which keeps the stored sums far from overflowing.
@@ -349,14 +351,22 @@ impl CrawlFrontierRepository for CrawlFrontierRepositoryImpl {
         sqlx::query(
             "INSERT INTO listing_source_crawl_url_shapes AS stored
                  (listing_source_id, shape, pages_visited, productive_pages)
-             SELECT $1, crawl.shape, LEAST(crawl.pages, $5), crawl.productive::bigint * LEAST(crawl.pages, $5) / crawl.pages
+             SELECT $1, crawl.shape,
+                    CASE WHEN crawl.pages > 2 * $5 THEN $5 ELSE crawl.pages END,
+                    CASE WHEN crawl.pages > 2 * $5
+                         THEN (2 * $5 * crawl.productive::bigint + crawl.pages) / (2 * crawl.pages)
+                         ELSE crawl.productive END
              FROM UNNEST($2::text[], $3::int[], $4::int[]) AS crawl(shape, pages, productive)
              ON CONFLICT (listing_source_id, shape) DO UPDATE SET
-                 pages_visited = LEAST(stored.pages_visited + EXCLUDED.pages_visited, $5),
-                 productive_pages =
-                     (stored.productive_pages + EXCLUDED.productive_pages)::bigint
-                     * LEAST(stored.pages_visited + EXCLUDED.pages_visited, $5)
-                     / (stored.pages_visited + EXCLUDED.pages_visited),
+                 pages_visited = CASE
+                     WHEN stored.pages_visited + EXCLUDED.pages_visited > 2 * $5 THEN $5
+                     ELSE stored.pages_visited + EXCLUDED.pages_visited END,
+                 productive_pages = CASE
+                     WHEN stored.pages_visited + EXCLUDED.pages_visited > 2 * $5
+                     THEN (2 * $5 * (stored.productive_pages + EXCLUDED.productive_pages)::bigint
+                           + stored.pages_visited + EXCLUDED.pages_visited)
+                          / (2 * (stored.pages_visited + EXCLUDED.pages_visited))
+                     ELSE stored.productive_pages + EXCLUDED.productive_pages END,
                  updated = now()",
         )
         .bind(root.listing_source_id.as_uuid())

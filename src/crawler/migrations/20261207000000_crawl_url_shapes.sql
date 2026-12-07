@@ -3,8 +3,8 @@
 -- crawl had not found before. A crawl visits the URLs of a shape whose pages lead to no new product
 -- page, such as a crawler trap's, only once nothing else is left, and completes without them
 -- (docs/crawler/scheduling-and-retries.md, unproductive URL shapes). The counts are a moving window:
--- each crawl adds its own and scales the sum down to a bounded number of pages, so recent crawls
--- weigh most. Rows no crawl updated for a while are deleted.
+-- each crawl adds its own, and a sum past twice a bounded number of pages is scaled down to it, so
+-- recent crawls weigh most. Rows no crawl updated for a while are deleted.
 CREATE TABLE listing_source_crawl_url_shapes (
     listing_source_id UUID NOT NULL REFERENCES listing_sources(listing_source_id) ON DELETE CASCADE,
     shape             TEXT NOT NULL,

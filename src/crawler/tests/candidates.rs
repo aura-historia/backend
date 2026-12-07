@@ -430,12 +430,18 @@ async fn spider_shape_yields_should_add_each_crawl_within_a_window_and_forget_st
         ]
     );
 
-    // 1,200 pages, 6 of them productive, scaled down to the window of 1,000.
+    // 1,200 pages, 6 of them productive, are within twice the window of 1,000 and kept whole.
     repository
         .record_shape_yields(&root, &judged(&[("/trap/{n}", 600, 6)]))
         .await
         .unwrap();
-    // A single crawl beyond the window is scaled down too.
+    // Beyond twice the window the sum is scaled down to it: 1,000 pages, 6 × 1,000 / 2,100
+    // productive, rounded.
+    repository
+        .record_shape_yields(&root, &judged(&[("/trap/{n}", 900, 0)]))
+        .await
+        .unwrap();
+    // A single crawl beyond twice the window is scaled down too.
     repository
         .record_shape_yields(&root, &judged(&[("/huge/{x}", 4_000, 400)]))
         .await
@@ -445,7 +451,7 @@ async fn spider_shape_yields_should_add_each_crawl_within_a_window_and_forget_st
         [
             ("/huge/{x}".to_owned(), 1_000, 100),
             ("/list/{n}".to_owned(), 10, 5),
-            ("/trap/{n}".to_owned(), 1_000, 5)
+            ("/trap/{n}".to_owned(), 1_000, 3)
         ]
     );
 
@@ -478,6 +484,46 @@ async fn spider_shape_yields_should_add_each_crawl_within_a_window_and_forget_st
             .collect::<Vec<_>>(),
         ["/huge/{x}", "/trap/{n}"],
         "a shape no crawl judged for 60 days is forgotten; nothing of the moved root was stored"
+    );
+}
+
+/// A listing shape that each daily crawl judges a few pages of, one in fifty of them leading to a
+/// new product page, keeps that share once its window is full: scaling a sum down to the window
+/// rounds it at most once per window of pages, not once per crawl.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn spider_shape_yields_should_keep_the_share_of_a_shape_each_crawl_judges_few_pages_of() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlFrontierRepositoryImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "spider-shape-share.example.com").await;
+    let root = crawled_root(listing_source_id, "spider-shape-share.example.com");
+
+    repository
+        .record_shape_yields(&root, &judged(&[("/list/{n}", 1_000, 20)]))
+        .await
+        .unwrap();
+    for crawl in 0..400 {
+        let productive = u32::from(crawl % 10 == 0);
+        repository
+            .record_shape_yields(&root, &judged(&[("/list/{n}", 5, productive)]))
+            .await
+            .unwrap();
+    }
+
+    let [(_, pages, productive_pages)] = shape_yields(&repository, &listing_source_id)
+        .await
+        .try_into()
+        .unwrap();
+    assert!(
+        productive_pages * 60 >= pages,
+        "{productive_pages} of {pages} pages productive"
+    );
+    assert!(
+        !ShapeYield {
+            pages,
+            productive_pages
+        }
+        .is_unproductive()
     );
 }
 
