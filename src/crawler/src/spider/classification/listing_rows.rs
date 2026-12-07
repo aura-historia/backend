@@ -68,10 +68,16 @@ pub struct RowSurvey {
     /// The largest share of the page body's text one row holds, in percent, as a row that is the
     /// page's main column does.
     pub largest_row_text_percent: u8,
+    /// The selected rows with at least [`MIN_ROW_TEXT_CHARS`] characters of text: an item's row
+    /// shows its title or price, while a row that is only a picture, such as a gallery's lightbox
+    /// link, shows nothing a product schema could read.
+    pub rows_with_text: usize,
 }
 
 /// The most row keys a [`RowSurvey`] keeps.
 pub const MAX_SURVEYED_KEYS: usize = 1_000;
+/// The fewest characters of text, whitespace aside, a row must show to count as showing text.
+pub const MIN_ROW_TEXT_CHARS: usize = 3;
 
 /// What a listing page shows of the row an item URL names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,11 +148,11 @@ impl ListingRows {
             .ok()
             .and_then(|body| document.select(&body).next())
             .map_or(0, |body| text_chars(body));
-        let largest_row_chars = selected
+        let row_chars: Vec<usize> = selected
             .iter()
             .map(|element| text_chars(*element))
-            .max()
-            .unwrap_or(0);
+            .collect();
+        let largest_row_chars = row_chars.iter().copied().max().unwrap_or(0);
         Ok(RowSurvey {
             rows: selected.len(),
             keys: selected
@@ -162,6 +168,10 @@ impl ListingRows {
                     .min(100),
             )
             .unwrap_or(100),
+            rows_with_text: row_chars
+                .iter()
+                .filter(|chars| **chars >= MIN_ROW_TEXT_CHARS)
+                .count(),
         })
     }
 
@@ -371,8 +381,26 @@ mod tests {
                 keys: vec!["Chair".to_owned(), "Chair".to_owned()],
                 nested: false,
                 largest_row_text_percent: 34,
+                rows_with_text: 3,
             }
         );
+    }
+
+    #[test]
+    fn should_survey_rows_that_are_only_a_picture_as_rows_without_text() {
+        let survey = ListingRows {
+            row: "a.lightbox".to_owned(),
+            key: RowKey::Attribute {
+                name: "href".to_owned(),
+            },
+        }
+        .survey(
+            r#"<body><h1>Tapis</h1><a class="lightbox" href="/1.jpg"><img alt="Tapis persan" src="/1.jpg"></a>
+            <a class="lightbox" href="/2.jpg"> <img src="/2.jpg"> </a><a class="lightbox" href="/3.jpg">Kilim</a></body>"#,
+        )
+        .unwrap_or_else(|error| panic!("the rule is valid: {error}"));
+
+        assert_eq!((survey.rows, survey.rows_with_text), (3, 1));
     }
 
     #[test]
