@@ -4,8 +4,10 @@
 
 use crate::scraper::scraper_service::domain::errors::ScraperError;
 use crate::scraper::scraper_service::domain::product::ScrapeRequest;
+use crate::scraper::scraper_service::pipeline::scrape_product::RedirectTarget;
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
 use crate::spider::classification::listing_rows::{item_url, row_key};
+use crate::spider::utils::url::CrawledUrl;
 use sha2::{Digest, Sha256};
 use tracing::debug;
 use url::Url;
@@ -17,12 +19,15 @@ impl ScraperServiceImpl {
     /// Stores the item URLs of `html`, the listing page `request` fetched at `page_url`, when the
     /// ListingSource's pattern has a listing-row rule and `request` names the page rather than one
     /// of its rows, and touches the page as scraped; `false` for any other page, which is scraped
-    /// as a product page.
+    /// as a product page. A listing page that `redirect`ed off the pattern, such as a deleted
+    /// category sent to the homepage, stores no item, and only item URLs the pattern takes are
+    /// stored.
     pub(super) async fn expand_listing_page(
         &self,
         request: &ScrapeRequest,
         html: &str,
         page_url: &Url,
+        redirect: RedirectTarget,
     ) -> Result<bool, ScraperError> {
         let Some(pattern) = request.product_url_pattern.as_ref() else {
             return Ok(false);
@@ -44,7 +49,20 @@ impl ScraperServiceImpl {
             .into_iter()
             .map(|row| row.key)
             .collect();
-        let items: Vec<Url> = keys.iter().map(|key| item_url(page_url, key)).collect();
+        let items: Vec<Url> = if matches!(
+            redirect,
+            RedirectTarget::SamePage | RedirectTarget::ProductPage
+        ) {
+            keys.iter()
+                .map(|key| item_url(page_url, key))
+                .filter(|item| {
+                    let spellings = CrawledUrl::new(item.clone()).page_spellings();
+                    pattern.takes_page(spellings.iter().map(Url::as_str))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         debug!(url = %request.url, items = items.len(), "Storing the item URLs of a listing page");
         self.candidate_service
             .register_listing_row_urls(&request.listing_source_id, pattern, &items)

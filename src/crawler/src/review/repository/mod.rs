@@ -2095,8 +2095,8 @@ fn duplicate_page_error(
     })
 }
 
-/// The approved product URL pattern of the ListingSource, `None` without one or when it does not
-/// decode. A URL a reviewer may not add, off the ListingSource's crawl host or not an http(s) URL
+/// The approved product URL pattern of the ListingSource, `None` without one or when its regex
+/// does not decode. A URL a reviewer may not add, off the ListingSource's crawl host or not an http(s) URL
 /// on the default port without credentials, is refused.
 async fn review_source_url_pattern<'e>(
     executor: impl sqlx::PgExecutor<'e>,
@@ -2132,9 +2132,9 @@ async fn review_source_url_pattern<'e>(
             without_credentials(url).to_string(),
         ));
     }
-    let Ok(listing_rows) = listing_rows_from_persisted(listing_rows) else {
-        return Ok(None);
-    };
+    // A rule that does not decode fails, so its listing pages are never judged as product pages.
+    let listing_rows = listing_rows_from_persisted(listing_rows)
+        .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
     Ok(
         UrlPatternMatching::from_persisted_column(matching.as_deref())
             .and_then(|matching| {

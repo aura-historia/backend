@@ -64,6 +64,9 @@ pub enum RowLookup {
     /// The page shows no row at all, such as a page whose template changed or an error page, which
     /// says nothing about the item.
     NoRows,
+    /// The page shows the key on more than one row, so no row is the item's, while the item may
+    /// still be there.
+    Ambiguous,
 }
 
 impl ListingRows {
@@ -75,36 +78,50 @@ impl ListingRows {
     /// The rows of the listing page `html` with a key, in document order. Rows that share a key
     /// are left out, since no item URL could tell them apart.
     pub fn rows(&self, html: &str) -> Result<Vec<ListingRow>, ListingRowsError> {
-        let (row, key) = self.selectors()?;
-        let document = Html::parse_document(html);
-        let keyed: Vec<(String, ElementRef<'_>)> = document
-            .select(&row)
-            .filter_map(|element| self.key_of(element, key.as_ref()).map(|key| (key, element)))
-            .collect();
+        let keyed = self.keyed_rows(html)?;
         let mut counts: HashMap<&str, usize> = HashMap::new();
-        for (key, _) in &keyed {
-            *counts.entry(key.as_str()).or_default() += 1;
+        for row in &keyed {
+            *counts.entry(row.key.as_str()).or_default() += 1;
         }
-        Ok(keyed
+        let unique: Vec<bool> = keyed
             .iter()
-            .filter(|(key, _)| counts.get(key.as_str()) == Some(&1))
-            .map(|(key, element)| ListingRow {
-                key: key.clone(),
-                document: row_document(*element),
-            })
+            .map(|row| counts.get(row.key.as_str()) == Some(&1))
+            .collect();
+        Ok(keyed
+            .into_iter()
+            .zip(unique)
+            .filter_map(|(row, unique)| unique.then_some(row))
             .collect())
     }
 
     /// The row of the listing page `html` that `key` names.
     pub fn row(&self, html: &str, key: &str) -> Result<RowLookup, ListingRowsError> {
-        let rows = self.rows(html)?;
-        if rows.is_empty() {
+        let keyed = self.keyed_rows(html)?;
+        if keyed.is_empty() {
             return Ok(RowLookup::NoRows);
         }
-        Ok(rows
-            .into_iter()
-            .find(|row| row.key == key)
-            .map_or(RowLookup::Gone, |row| RowLookup::Found(row.document)))
+        let mut named = keyed.into_iter().filter(|row| row.key == key);
+        Ok(match (named.next(), named.next()) {
+            (None, _) => RowLookup::Gone,
+            (Some(row), None) => RowLookup::Found(row.document),
+            (Some(_), Some(_)) => RowLookup::Ambiguous,
+        })
+    }
+
+    /// Every row of `html` with a key, those that share one included.
+    fn keyed_rows(&self, html: &str) -> Result<Vec<ListingRow>, ListingRowsError> {
+        let (row, key) = self.selectors()?;
+        let document = Html::parse_document(html);
+        let head = base_element(&document);
+        Ok(document
+            .select(&row)
+            .filter_map(|element| {
+                self.key_of(element, key.as_ref()).map(|key| ListingRow {
+                    key,
+                    document: row_document(&head, element),
+                })
+            })
+            .collect())
     }
 
     fn selectors(&self) -> Result<(Selector, Option<Selector>), ListingRowsError> {
@@ -139,10 +156,20 @@ fn parse(selector: &str) -> Result<Selector, ListingRowsError> {
     })
 }
 
+/// The listing page's `<base>` element, which the row's relative image and link URLs resolve
+/// against; empty when it has none. The rest of the head, such as its canonical link, names the
+/// listing page rather than the item, so it is left out.
+fn base_element(document: &Html) -> String {
+    Selector::parse("head base[href]")
+        .ok()
+        .and_then(|selector| document.select(&selector).next().map(|base| base.html()))
+        .unwrap_or_default()
+}
+
 /// The row alone as an HTML document, which the product schemas are applied to as to a page.
-fn row_document(row: ElementRef<'_>) -> String {
+fn row_document(head: &str, row: ElementRef<'_>) -> String {
     format!(
-        "<!DOCTYPE html><html><head></head><body>{}</body></html>",
+        "<!DOCTYPE html><html><head>{head}</head><body>{}</body></html>",
         row.html()
     )
 }
@@ -182,22 +209,24 @@ pub fn row_key(url: &Url) -> Option<String> {
         .map(|(_, key)| key.into_owned())
 }
 
-/// The listing page `url` names: `url` without its row key.
+/// The listing page `url` names: `url` without its row key. The rest of the query keeps its
+/// spelling byte for byte, as the crawler stores URLs (`docs/crawler/networking.md#stored-urls`).
 pub fn listing_page_url(url: &Url) -> Url {
+    let Some(query) = url.query() else {
+        return url.clone();
+    };
+    let is_row_key = |pair: &&str| {
+        let name = pair.split('=').next().unwrap_or_default();
+        url::form_urlencoded::parse(name.as_bytes())
+            .next()
+            .is_some_and(|(name, _)| name == ROW_PARAMETER)
+    };
+    if !query.split('&').any(|pair| is_row_key(&pair)) {
+        return url.clone();
+    }
+    let kept: Vec<&str> = query.split('&').filter(|pair| !is_row_key(pair)).collect();
     let mut page = url.clone();
-    let kept: Vec<(String, String)> = url
-        .query_pairs()
-        .filter(|(name, _)| name != ROW_PARAMETER)
-        .map(|(name, value)| (name.into_owned(), value.into_owned()))
-        .collect();
-    if kept.len() == url.query_pairs().count() {
-        return page;
-    }
-    if kept.is_empty() {
-        page.set_query(None);
-    } else {
-        page.query_pairs_mut().clear().extend_pairs(kept);
-    }
+    page.set_query((!kept.is_empty()).then(|| kept.join("&")).as_deref());
     page
 }
 
@@ -308,6 +337,49 @@ mod tests {
             rows.validate(),
             Err(ListingRowsError::InvalidSelector { .. })
         ));
+    }
+
+    /// Shops spell their listing pages' queries in every way a server accepts.
+    #[rstest::rstest]
+    #[case::an_encoded_space("https://x.example/shop/?cat=a%20b")]
+    #[case::a_comma("https://x.example/shop/?cat=c1_5,7")]
+    #[case::a_slash("https://x.example/shop/?dir=a/b")]
+    #[case::a_flag("https://x.example/shop/?Gemaelde")]
+    #[case::a_plus("https://x.example/shop/?q=a+b&page=2")]
+    fn should_keep_the_listing_page_query_byte_for_byte(#[case] page: &str) {
+        let page = Url::parse(page).unwrap();
+
+        assert_eq!(listing_page_url(&item_url(&page, "cc-m-product-1")), page);
+    }
+
+    #[test]
+    fn should_tell_an_item_shown_twice_from_a_gone_one() {
+        let html = r#"<div id="featured" class="p"><b>A</b></div><div class="p"><b>A</b></div>
+            <div class="p"><b>B</b></div>"#;
+        let rows = ListingRows {
+            row: "div.p".to_owned(),
+            key: RowKey::Text {
+                selector: "b".to_owned(),
+            },
+        };
+
+        assert_eq!(rows.row(html, "A"), Ok(RowLookup::Ambiguous));
+        assert_eq!(rows.row(html, "C"), Ok(RowLookup::Gone));
+    }
+
+    #[test]
+    fn should_keep_the_listing_page_base_for_the_row_relative_urls() {
+        let html = r#"<html><head><base href="https://cdn.example/shop/"><link rel="canonical" href="/shop/"></head>
+            <body><div id="cc-m-product-1"><img src="a.jpg"></div></body></html>"#;
+
+        let row = jimdo_rows().row(html, "cc-m-product-1");
+
+        assert!(
+            matches!(&row, Ok(RowLookup::Found(document))
+                if document.contains(r#"<base href="https://cdn.example/shop/">"#)
+                    && !document.contains("canonical")),
+            "{row:?}"
+        );
     }
 
     #[test]

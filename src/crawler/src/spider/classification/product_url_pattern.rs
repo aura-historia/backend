@@ -115,6 +115,10 @@ pub enum ProductUrlPatternError {
     MissingMatching,
     #[error(transparent)]
     InvalidListingRows(#[from] ListingRowsError),
+    /// A row is no page with markup of its own, so a pattern that requires product markup would
+    /// rule every item no product page.
+    #[error("a URL pattern with a listing-row rule cannot require product markup")]
+    ListingRowsWithProductMarkup,
 }
 
 impl ProductUrlPattern {
@@ -184,6 +188,9 @@ impl ProductUrlPattern {
         listing_rows: Option<ListingRows>,
     ) -> Result<Self, ProductUrlPatternError> {
         if let Some(rows) = &listing_rows {
+            if self.requires_product_markup {
+                return Err(ProductUrlPatternError::ListingRowsWithProductMarkup);
+            }
             rows.validate()?;
         }
         Ok(Self {
@@ -322,6 +329,27 @@ impl From<Regex> for ProductUrlPattern {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_refuse_a_listing_row_rule_under_a_product_markup_requirement() {
+        let rows = crate::spider::classification::listing_rows::ListingRows {
+            row: "div.item".to_owned(),
+            key: crate::spider::classification::listing_rows::RowKey::Attribute {
+                name: "id".to_owned(),
+            },
+        };
+
+        let pattern = ProductUrlPattern::parse("/shop/").map(|pattern| {
+            pattern
+                .requiring_product_markup(true)
+                .with_listing_rows(Some(rows))
+        });
+
+        assert!(matches!(
+            pattern,
+            Ok(Err(ProductUrlPatternError::ListingRowsWithProductMarkup))
+        ));
+    }
 
     #[test]
     fn should_take_the_item_urls_of_the_listing_pages_under_a_listing_row_rule() {
