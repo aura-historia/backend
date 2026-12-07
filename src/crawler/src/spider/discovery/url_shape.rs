@@ -33,7 +33,8 @@ const MAX_SHAPE_BYTES: usize = 512;
 /// when it is a number and `{x}` otherwise, and the names of its query parameters, sorted and
 /// generalized the same way. Literal segments are lower-cased, as Spider compares links ignoring
 /// case, and kept as the URL escapes them, so a placeholder or a separator never stands for
-/// itself.
+/// itself. The path ends in a slash whether the URL's does or not, as a shop answers both
+/// spellings with one page, redirecting one to the other.
 ///
 /// `/map/africa-20/1472/page-2/` has the shape `/map/{x}/{n}/{x}/`; the listing page
 /// `/map/africa-20/page-2/` has another one, `/map/{x}/{x}/`.
@@ -44,6 +45,9 @@ pub(crate) fn url_shape(url: &Url) -> String {
         .map(generalized_segment)
         .collect::<Vec<_>>()
         .join("/");
+    if !shape.ends_with('/') {
+        shape.push('/');
+    }
     if let Some(query) = url.query().filter(|query| !query.is_empty()) {
         let mut names: Vec<String> = query
             .split('&')
@@ -225,10 +229,16 @@ mod tests {
         );
     }
 
+    /// A shop that links a page without its trailing slash and redirects to it with one: the page
+    /// judged and the links found of it are one shape, as they are one page.
     #[test]
-    fn should_keep_literal_segments_ignoring_case_and_the_trailing_slash() {
+    fn should_keep_literal_segments_ignoring_case_and_a_trailing_slash() {
         assert_eq!(shape("https://shop.example/Shop/Maps/"), "/shop/maps/");
-        assert_eq!(shape("https://shop.example/shop/maps"), "/shop/maps");
+        assert_eq!(shape("https://shop.example/shop/maps"), "/shop/maps/");
+        assert_eq!(
+            shape("https://shop.example/map/a-20/1472/page-2"),
+            shape("https://shop.example/map/a-20/1472/page-2/")
+        );
         assert_eq!(shape("https://shop.example/"), "/");
     }
 
@@ -236,27 +246,27 @@ mod tests {
     fn should_shape_the_query_by_its_sorted_parameter_names() {
         assert_eq!(
             shape("https://shop.example/list?sort=price&page=2&page=3"),
-            "/list?page&sort"
+            "/list/?page&sort"
         );
         assert_eq!(
             shape("https://shop.example/list?page=7&sort=name"),
             shape("https://shop.example/list?sort=price&page=2")
         );
-        assert_eq!(shape("https://shop.example/list?"), "/list");
+        assert_eq!(shape("https://shop.example/list?"), "/list/");
     }
 
     /// A query name a shop escapes stays escaped, like a path segment: decoded, `%00` would put a
     /// NUL the database refuses into the shape, and `a%26b` would take the shape of `a&b`.
     #[test]
     fn should_shape_the_query_by_its_names_as_the_url_escapes_them() {
-        assert_eq!(shape("https://shop.example/list?%00=1"), "/list?%00");
+        assert_eq!(shape("https://shop.example/list?%00=1"), "/list/?%00");
         assert_ne!(
             shape("https://shop.example/list?a%26b=1"),
             shape("https://shop.example/list?a=1&b=2")
         );
         assert_eq!(
             shape("https://shop.example/list?Sort=a&page"),
-            "/list?page&sort"
+            "/list/?page&sort"
         );
     }
 

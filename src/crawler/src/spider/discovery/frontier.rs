@@ -1889,7 +1889,7 @@ mod tests {
     /// keeps the rest of it.
     #[test]
     fn should_not_rank_last_a_shape_whose_pages_this_crawl_found_new_products_on() {
-        let order = || order_demoting(&["/c/deep/page/{n}"]);
+        let order = || order_demoting(&["/c/deep/page/{n}/"]);
         let carried = FrontierSeeds::split(
             spellings(&["/c/deep/page/8", "/c/deep/page/9"]),
             &order(),
@@ -2014,7 +2014,7 @@ mod tests {
     /// judged beyond the most it records.
     #[test]
     fn should_keep_a_demoted_shape_that_led_to_new_products_beyond_the_shapes_a_crawl_records() {
-        let order = || order_demoting(&["/c/deep/page/{n}"]);
+        let order = || order_demoting(&["/c/deep/page/{n}/"]);
         let carried = FrontierSeeds::split(spellings(&["/c/deep/page/9"]), &order(), MAX_SEED_URLS);
         let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
         for index in 0..2_000 {
@@ -2043,7 +2043,7 @@ mod tests {
     /// its URLs are ranked as the query variants they are, not ahead of them.
     #[test]
     fn should_rank_the_query_urls_of_a_shape_this_crawl_found_new_products_through_as_variants() {
-        let order = || order_demoting(&["/c/list?sort"]);
+        let order = || order_demoting(&["/c/list/?sort"]);
         let carried = FrontierSeeds::split(
             spellings(&["/c/b", "/c/c?page=2", "/c/list?sort=price"]),
             &order(),
