@@ -98,7 +98,7 @@ pub(super) struct PassSummary {
 }
 
 impl PassSummary {
-    /// Adds the batch a ListingSource's worker finished.
+    /// Adds a ListingSource's batch, which its worker finished or the pass deferred.
     pub(super) fn observe_batch(
         &mut self,
         domain: &str,
@@ -147,7 +147,7 @@ impl PassSummary {
         total
     }
 
-    /// The domains that ran, as the JSON array the event carries them in: a log field cannot
+    /// The domains the pass handled, as the JSON array the event carries them in: a log field cannot
     /// nest, and the domains differ in number from pass to pass. A pass over many ListingSources
     /// lists the [`MAX_LOGGED_DOMAINS`] with the most URLs, and
     /// [`PassSummary::domains_left_out`] counts the rest.

@@ -355,13 +355,13 @@ struct ScrapeBatchOutcome {
     skipped: usize,
     /// `skipped` by reason, which the pass summary reports.
     skip_reasons: BTreeMap<&'static str, usize>,
-    /// URLs deferred by lock contention: every candidate of a deferred scraper batch plus
-    /// URLs that lost a URL or ListingSource lock race inside a running batch. Counted in
-    /// the same unit as `succeeded`, `failed`, `awaiting_schema_review` and `skipped`.
+    /// URLs left for a later pass: every candidate of a batch deferred as a whole plus URLs a
+    /// running batch deferred, such as one that lost a URL lock race. Counted in the same unit
+    /// as `succeeded`, `failed`, `awaiting_schema_review` and `skipped`.
     deferred_urls: usize,
     /// `deferred_urls` by reason, which the pass summary reports.
     deferred_reasons: BTreeMap<&'static str, usize>,
-    /// The whole scraper batch was deferred by scraper ListingSource lock contention.
+    /// The whole scraper batch was deferred before it scraped.
     deferred: bool,
     /// URLs whose failure recorded a failure kind, by kind such as `HTTP_503`: the pass publishes
     /// their sum as `UrlFailures` and logs the kinds in its summary, so no kind is a metric
@@ -4256,6 +4256,7 @@ mod tests {
     /// pass has no other candidate, so the platform never keeps the pass open.
     #[tokio::test]
     async fn should_defer_the_batches_a_full_shared_group_holds_back_when_no_candidate_is_left() {
+        let (events, _guard) = crate::test_support::logged_events::LoggedEvents::capture();
         let mut scraper_candidates = MockScraperCandidateService::new();
         scraper_candidates
             .expect_get_candidates()
@@ -4287,6 +4288,17 @@ mod tests {
         );
 
         job.run_scraper_once().await;
+
+        let passes = events.named(PASS_COMPLETED_EVENT);
+        assert_eq!(passes.len(), 1);
+        for (field, expected) in [
+            ("total", "5"),
+            ("deferred_urls", "1"),
+            ("deferred_batches", "1"),
+            ("deferred_reasons", r#"{"shared_group_full":1}"#),
+        ] {
+            assert_eq!(passes[0].field(field), Some(expected), "{field}");
+        }
     }
 
     #[tokio::test]
