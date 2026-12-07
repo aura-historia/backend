@@ -60,6 +60,7 @@ The `dev` entry points wait for this container while it starts: a server on a Un
 | Variable | Default | What it bounds |
 |---|---|---|
 | `CRAWLER_SCRAPER_URLS_PER_SOURCE` | `100` | URLs one scraper batch takes from one ListingSource |
+| `CRAWLER_SCRAPER_BATCH_TIME_BUDGET_SECS` | `300` | Seconds one scraper batch may run before it defers its remaining URLs to a later pass (`deferred_reasons` `time_budget`); at most `900`. A shop's requests are at least the one-second scraper delay apart, so a batch fetches at most about one URL per second of its budget and a larger `CRAWLER_SCRAPER_URLS_PER_SOURCE` only defers the rest. A pass lasts at least as long as its slowest batch, so a longer budget holds a slot longer, lengthens passes and, near `900`, breaches the [pass-stalled alarm](#metrics-and-alarms) |
 | `CRAWLER_SPIDER_CONCURRENCY` | `70` | ListingSources crawled at once |
 | `CRAWLER_SPIDER_CRAWL_BUDGET_SECS` | `600` | Seconds one spider crawl may run before it ends as `HARD_TIMEOUT_TRUNCATED` and continues from its [frontier](scheduling-and-retries.md#discovery-coverage); an extended crawl runs up to three of them, and a robots.txt `Crawl-delay` can raise it. A longer budget covers more of a large or slowly paced shop per crawl, such as a Shopify shop at its [per-shop delay](networking.md#politeness-groups), and holds its spider slot longer |
 | `CRAWLER_SCRAPER_CONCURRENCY` | `70` | ListingSources scraped at once |

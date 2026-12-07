@@ -26,7 +26,7 @@
 //! | `CRAWLER_VERTEX_AI_URL_CLASSIFICATION_MODEL` | Optional URL classification model override       |
 //! | `CRAWLER_LLM_MAX_CONCURRENT_REQUESTS` | Max in-flight crawler LLM calls (default: `1`)          |
 //! | `CRAWLER_LLM_MIN_REQUEST_INTERVAL_MS` | Minimum delay between crawler LLM request starts (default: `2000`) |
-//! | `CRAWLER_SCRAPER_URLS_PER_SOURCE`, `CRAWLER_SPIDER_CONCURRENCY`, `CRAWLER_SPIDER_CRAWL_BUDGET_SECS`, `CRAWLER_SCRAPER_CONCURRENCY`, `CRAWLER_PUSH_BATCH_SIZE`, `CRAWLER_PUSH_MAX_CONCURRENCY`, `CRAWLER_SHOPIFY_SCRAPER_BATCHES`, `CRAWLER_SHOPIFY_MIN_SPACING_MS` | Throughput and, through it, the database pools: `docs/crawler/operations.md#throughput` |
+//! | `CRAWLER_SCRAPER_URLS_PER_SOURCE`, `CRAWLER_SCRAPER_BATCH_TIME_BUDGET_SECS`, `CRAWLER_SPIDER_CONCURRENCY`, `CRAWLER_SPIDER_CRAWL_BUDGET_SECS`, `CRAWLER_SCRAPER_CONCURRENCY`, `CRAWLER_PUSH_BATCH_SIZE`, `CRAWLER_PUSH_MAX_CONCURRENCY`, `CRAWLER_SHOPIFY_SCRAPER_BATCHES`, `CRAWLER_SHOPIFY_MIN_SPACING_MS` | Throughput and, through it, the database pools: `docs/crawler/operations.md#throughput` |
 //! | `CRAWLER_START_REVIEW_AGENT_RUNNER` | `true` starts `review-agent-runner` from next to this binary as its child in `agent` mode, as `dev` does; unset or `false` leaves it to its own service. Never set it next to a runner service: two runners would work the same reviews. Any other value fails startup |
 //!
 //! With `CRAWLER_AUTHORING_MODE` `manual` or `agent` no Vertex AI or LLM setting is read
@@ -44,7 +44,9 @@ use crawler::review::server::ReviewServerConfig;
 use crawler::review_agent_runner::{RunnerChild, runner_env, runner_executable_next_to};
 use crawler::runtime::{CrawlerRuntimeConfig, CrawlerRuntimeProfile, apply_local_migrations};
 use crawler::scraper::scraper_service::DEFAULT_SCHEMA_SEED_PAGES;
-use crawler::service::cron::{CrawlerCronConfig, DEFAULT_SHARED_GROUP_BATCHES};
+use crawler::service::cron::{
+    CrawlerCronConfig, DEFAULT_SCRAPER_BATCH_TIME_BUDGET, DEFAULT_SHARED_GROUP_BATCHES,
+};
 use crawler::service::listing_source_api::{
     ApiListingSourceRegistrationSource, ListingSourceApiConfig,
 };
@@ -141,6 +143,12 @@ fn start_review_agent_runner_child(console_port: u16) -> Option<RunnerChild> {
 }
 
 const SCRAPER_URLS_PER_SOURCE_ENV: &str = "CRAWLER_SCRAPER_URLS_PER_SOURCE";
+const SCRAPER_BATCH_TIME_BUDGET_SECS_ENV: &str = "CRAWLER_SCRAPER_BATCH_TIME_BUDGET_SECS";
+/// The longest scraper batch budget an operator may set: a pass lasts at least as long as its
+/// slowest batch, so a longer budget would breach the scraper's pass-stalled alarm (15 minutes)
+/// on every pass in which a batch uses it, and a mistyped value such as `3000` fails startup
+/// instead of letting one shop hold its scraper slot for hours.
+const MAX_SCRAPER_BATCH_TIME_BUDGET_SECS: u32 = 15 * 60;
 const SPIDER_CONCURRENCY_ENV: &str = "CRAWLER_SPIDER_CONCURRENCY";
 const SPIDER_CRAWL_BUDGET_SECS_ENV: &str = "CRAWLER_SPIDER_CRAWL_BUDGET_SECS";
 /// The spider crawl budget unless `CRAWLER_SPIDER_CRAWL_BUDGET_SECS` sets one: ten minutes.
@@ -209,6 +217,14 @@ fn cron_config(setting: impl Fn(&str) -> Option<String>) -> Result<CrawlerCronCo
         spider_interval: Duration::from_mins(1),
         scraper_interval: Duration::from_mins(1),
         scraper_urls_per_source: i64::from(positive(SCRAPER_URLS_PER_SOURCE_ENV, 100)?),
+        scraper_batch_time_budget: Duration::from_secs(u64::from(
+            bounded(
+                SCRAPER_BATCH_TIME_BUDGET_SECS_ENV,
+                DEFAULT_SCRAPER_BATCH_TIME_BUDGET.as_secs() as u32,
+                MAX_SCRAPER_BATCH_TIME_BUDGET_SECS,
+            )?
+            .get(),
+        )),
         spider_concurrency: positive(SPIDER_CONCURRENCY_ENV, 70)? as usize,
         spider_crawl_budget: Duration::from_secs(u64::from(positive(
             SPIDER_CRAWL_BUDGET_SECS_ENV,
@@ -257,6 +273,7 @@ async fn main() {
             spider_interval_s = config.spider_interval.as_secs(),
             scraper_interval_s = config.scraper_interval.as_secs(),
             scraper_urls_per_source = config.scraper_urls_per_source,
+            scraper_batch_time_budget_s = config.scraper_batch_time_budget.as_secs(),
             spider_concurrency = config.spider_concurrency,
             spider_crawl_budget_s = config.spider_crawl_budget.as_secs(),
             spider_site_concurrency_limit = config.spider_site_concurrency_limit,
@@ -366,10 +383,10 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        PUSH_BATCH_SIZE_ENV, PUSH_MAX_CONCURRENCY_ENV, SCRAPER_CONCURRENCY_ENV,
-        SCRAPER_URLS_PER_SOURCE_ENV, SHOPIFY_MIN_SPACING_MS_ENV, SHOPIFY_SCRAPER_BATCHES_ENV,
-        SPIDER_CONCURRENCY_ENV, SPIDER_CRAWL_BUDGET_SECS_ENV, cron_config,
-        ingestion_database_options, positive_setting, starts_review_agent_runner,
+        PUSH_BATCH_SIZE_ENV, PUSH_MAX_CONCURRENCY_ENV, SCRAPER_BATCH_TIME_BUDGET_SECS_ENV,
+        SCRAPER_CONCURRENCY_ENV, SCRAPER_URLS_PER_SOURCE_ENV, SHOPIFY_MIN_SPACING_MS_ENV,
+        SHOPIFY_SCRAPER_BATCHES_ENV, SPIDER_CONCURRENCY_ENV, SPIDER_CRAWL_BUDGET_SECS_ENV,
+        cron_config, ingestion_database_options, positive_setting, starts_review_agent_runner,
     };
 
     #[test]
@@ -377,6 +394,10 @@ mod tests {
         let config = cron_config(|_| None).unwrap();
 
         assert_eq!(100, config.scraper_urls_per_source);
+        assert_eq!(
+            std::time::Duration::from_mins(5),
+            config.scraper_batch_time_budget
+        );
         assert_eq!(70, config.spider_concurrency);
         assert_eq!(
             std::time::Duration::from_mins(10),
@@ -409,6 +430,7 @@ mod tests {
         let config = cron_config(|name| {
             match name {
                 SCRAPER_URLS_PER_SOURCE_ENV => Some("250"),
+                SCRAPER_BATCH_TIME_BUDGET_SECS_ENV => Some("600"),
                 SPIDER_CONCURRENCY_ENV => Some("120"),
                 SPIDER_CRAWL_BUDGET_SECS_ENV => Some("900"),
                 SCRAPER_CONCURRENCY_ENV => Some(" 90 "),
@@ -423,6 +445,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(250, config.scraper_urls_per_source);
+        assert_eq!(
+            std::time::Duration::from_secs(600),
+            config.scraper_batch_time_budget
+        );
         assert_eq!(120, config.spider_concurrency);
         assert_eq!(
             std::time::Duration::from_secs(900),
@@ -443,7 +469,7 @@ mod tests {
     }
 
     #[test]
-    fn should_refuse_a_shopify_setting_outside_its_bounds() {
+    fn should_refuse_a_bounded_setting_outside_its_bounds() {
         for (name, value) in [
             (SHOPIFY_SCRAPER_BATCHES_ENV, "0"),
             (SHOPIFY_SCRAPER_BATCHES_ENV, "65"),
@@ -451,6 +477,9 @@ mod tests {
             (SHOPIFY_MIN_SPACING_MS_ENV, "0"),
             (SHOPIFY_MIN_SPACING_MS_ENV, "10001"),
             (SHOPIFY_MIN_SPACING_MS_ENV, "0.5"),
+            (SCRAPER_BATCH_TIME_BUDGET_SECS_ENV, "0"),
+            (SCRAPER_BATCH_TIME_BUDGET_SECS_ENV, "901"),
+            (SCRAPER_BATCH_TIME_BUDGET_SECS_ENV, "5m"),
         ] {
             let error = cron_config(|setting| (setting == name).then(|| value.to_owned()))
                 .err()
@@ -462,6 +491,8 @@ mod tests {
             (SHOPIFY_SCRAPER_BATCHES_ENV, "64"),
             (SHOPIFY_MIN_SPACING_MS_ENV, "10000"),
             (SHOPIFY_MIN_SPACING_MS_ENV, "1"),
+            (SCRAPER_BATCH_TIME_BUDGET_SECS_ENV, "900"),
+            (SCRAPER_BATCH_TIME_BUDGET_SECS_ENV, "1"),
         ] {
             assert!(
                 cron_config(|setting| (setting == name).then(|| value.to_owned())).is_ok(),
