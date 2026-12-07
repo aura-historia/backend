@@ -206,6 +206,11 @@ pub enum FailedApprovalCheck {
     ListingRowCoversPage {
         pages: Vec<String>,
     },
+    /// Surveyed listing pages on which most rows show no text, such as a gallery's pictures or
+    /// lightbox links: no product schema could read an item's title or price from such a row.
+    ListingRowsWithoutText {
+        pages: Vec<String>,
+    },
     /// Product URLs of the ListingSource whose listings were captured as products that the
     /// candidate's new listing-row rule takes as listing pages: a listing page is never captured
     /// or withdrawn again, so those listings would stay published as they are, and a human adds
@@ -533,6 +538,11 @@ impl fmt::Display for FailedApprovalCheck {
             Self::ListingRowCoversPage { pages } => write!(
                 formatter,
                 "one row holds most of the page's text on {}: the selector takes the page's main block; select the element that holds exactly one item",
+                pages.join(", ")
+            ),
+            Self::ListingRowsWithoutText { pages } => write!(
+                formatter,
+                "most rows show no text on {}: the selector takes pictures or links, not items; select the element that holds an item's picture together with its title or price",
                 pages.join(", ")
             ),
             Self::CapturedProductUrlsDropped {
@@ -2913,6 +2923,7 @@ mod tests {
                         ],
                         nested: false,
                         largest_row_text_percent: 20,
+                        rows_with_text: 2,
                     },
                 }),
                 ..fetch

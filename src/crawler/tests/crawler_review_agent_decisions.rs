@@ -4295,6 +4295,7 @@ async fn record_surveyed_fetches(
                 keys: keys.iter().map(|key| (*key).to_owned()).collect(),
                 nested: false,
                 largest_row_text_percent: 10,
+                rows_with_text: keys.len(),
             },
         };
         repository
