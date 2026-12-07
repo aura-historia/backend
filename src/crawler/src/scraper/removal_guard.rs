@@ -49,7 +49,8 @@ pub const MASS_REMOVAL_SELF_CONFIRMATION_HOURS: u32 = 24;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HeldBatch {
     /// Product pages the batch found still offered: captured, or unchanged since their last
-    /// capture. A page that failed to load, or waits on a review, shows nothing either way.
+    /// capture. A page that failed to load or waits on a review, a recheck of a removal already
+    /// captured and a listing page under a listing-row rule show none.
     pub live_pages: u64,
     /// Whether every held removal is the shop's own answer for the product URL, a gone status or
     /// a redirect to its homepage or to a page a review rejected. A removal the crawler judged
