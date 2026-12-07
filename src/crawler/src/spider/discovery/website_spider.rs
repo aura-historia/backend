@@ -54,6 +54,7 @@ use crate::spider::discovery::sitemap::reader::{
     sitemap_time_share,
 };
 use crate::spider::discovery::sitemap::register;
+use crate::spider::discovery::url_shape::ShapeYields;
 use crate::spider::utils::url::CrawledUrl;
 use crate::spider::utils::url::canonical::PageIdentityEvidence;
 
@@ -345,7 +346,9 @@ fn completion_with_frontier(
 }
 
 /// How the crawl that left `discovery` ended ([`completion_with_frontier`]); a complete one
-/// sets aside the URLs of unproductive shapes it left.
+/// sets aside the URLs of unproductive shapes it left. A crawl that `lagged` pages hands on no
+/// shape yields: the pages of its walk from the root its relay fell behind on arrive after it
+/// turned to its frontier, so they would be recorded as frontier pages.
 fn settle_discovery(
     completion: CrawlCompletion,
     ran_out_of_time: bool,
@@ -355,6 +358,9 @@ fn settle_discovery(
     let completion = completion_with_frontier(completion, ran_out_of_time, lagged, discovery);
     if completion == CrawlCompletion::Completed {
         discovery.set_aside_unproductive();
+    }
+    if lagged > 0 {
+        discovery.shape_yields = ShapeYields::default();
     }
     completion
 }
@@ -3988,6 +3994,38 @@ mod tests {
             completion_with_frontier(CrawlCompletion::Completed, false, 0, &left(0, 0)),
             CrawlCompletion::Completed
         );
+    }
+
+    /// A crawl whose relay fell behind lost pages, and relayed pages of its walk from the root
+    /// after it turned to its frontier, so it cannot tell which shape its frontier pages were:
+    /// it hands on no shape yields.
+    #[test]
+    fn should_hand_on_no_shape_yields_of_a_crawl_that_lost_pages_to_lag() {
+        let judged = || CrawlDiscovery {
+            frontier: vec![example("/list/page-9/")],
+            shape_yields: [(
+                "/list/{x}/".to_owned(),
+                ShapeYield {
+                    pages: 300,
+                    productive_pages: 0,
+                },
+            )]
+            .into_iter()
+            .collect(),
+            ..CrawlDiscovery::default()
+        };
+        let truncated = CrawlCompletion::HardTimeoutTruncated;
+
+        let mut lagged = judged();
+        assert_eq!(settle_discovery(truncated, true, 1, &mut lagged), truncated);
+        assert!(lagged.shape_yields.is_empty(), "{lagged:?}");
+
+        let mut relayed = judged();
+        assert_eq!(
+            settle_discovery(truncated, true, 0, &mut relayed),
+            truncated
+        );
+        assert_eq!(relayed.shape_yields, judged().shape_yields);
     }
 
     /// A crawler trap's URLs are visited last; a crawl that ran out of time on them reached
