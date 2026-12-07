@@ -22,8 +22,13 @@ const PRODUCTIVE_PAGE_SHARE: u32 = 100;
 /// without digits has a shape per listing, each with too few pages to be judged.
 const MAX_RECORDED_SHAPES: usize = 2_000;
 
+/// Longest shape, in bytes, a crawl records yields for. The table keys its rows by the shape, and a
+/// key too long for its index would fail the write of every shape the crawl judged; a shop's
+/// URLs are far shorter.
+const MAX_SHAPE_BYTES: usize = 512;
+
 /// The shape of `url`, the same for the URLs a shop builds from one template: its path with each
-/// segment that holds a digit replaced by `{n}` when it is a number and `{x}` otherwise, and the
+/// segment that holds a digit, not counting the hex digits of a percent-escape, replaced by `{n}` when it is a number and `{x}` otherwise, and the
 /// names of its query parameters, sorted and generalized the same way. Literal segments are
 /// lower-cased, as Spider compares links ignoring case. The URL encodes a brace in a path, so a
 /// placeholder never stands for itself.
@@ -50,13 +55,34 @@ pub(crate) fn url_shape(url: &Url) -> String {
 }
 
 fn generalized_segment(segment: &str) -> String {
-    if !segment.bytes().any(|byte| byte.is_ascii_digit()) {
+    if !holds_digit(segment) {
         segment.to_ascii_lowercase()
     } else if segment.bytes().all(|byte| byte.is_ascii_digit()) {
         "{n}".to_owned()
     } else {
         "{x}".to_owned()
     }
+}
+
+/// Whether `segment` holds a digit outside its percent-escapes, whose hex digits encode a
+/// character such as a slug's umlaut, not a number.
+fn holds_digit(segment: &str) -> bool {
+    let bytes = segment.as_bytes();
+    let mut index = 0;
+    while let Some(&byte) = bytes.get(index) {
+        let escaped = byte == b'%'
+            && bytes
+                .get(index + 1..index + 3)
+                .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit));
+        if escaped {
+            index += 3;
+        } else if byte.is_ascii_digit() {
+            return true;
+        } else {
+            index += 1;
+        }
+    }
+    false
 }
 
 /// How many visited pages of one shape a ListingSource's crawls have judged, and how many of them
@@ -100,8 +126,12 @@ impl ShapeYields {
     }
 
     /// Records one visited page of `shape` and whether it led to a new product page; a shape
-    /// beyond the [most a crawl records](MAX_RECORDED_SHAPES) is not counted.
+    /// beyond the [most a crawl records](MAX_RECORDED_SHAPES), or [too long](MAX_SHAPE_BYTES),
+    /// is not counted.
     pub(crate) fn record(&mut self, shape: String, productive: bool) {
+        if shape.len() > MAX_SHAPE_BYTES {
+            return;
+        }
         if let Some(yields) = self.shapes.get_mut(&shape) {
             yields.record(productive);
         } else if self.shapes.len() < MAX_RECORDED_SHAPES {
@@ -190,7 +220,19 @@ mod tests {
 
     #[test]
     fn should_never_take_a_brace_in_a_path_for_a_placeholder() {
-        assert_eq!(shape("https://shop.example/{n}/"), "/{x}/");
+        assert_eq!(shape("https://shop.example/{n}/"), "/%7bn%7d/");
+        assert_ne!(
+            shape("https://shop.example/{n}/"),
+            shape("https://shop.example/12/")
+        );
+    }
+
+    /// A German shop's slugs carry umlauts, which the URL percent-encodes with hex digits.
+    #[test]
+    fn should_not_take_the_escapes_of_a_non_ascii_slug_for_digits() {
+        assert_eq!(shape("https://shop.example/möbel/"), "/m%c3%b6bel/");
+        assert_eq!(shape("https://shop.example/möbel-12/"), "/{x}/");
+        assert_eq!(shape("https://shop.example/100%25/"), "/{x}/");
     }
 
     fn yields(pages: u32, productive_pages: u32) -> ShapeYield {
@@ -223,6 +265,15 @@ mod tests {
         let mut counted: Vec<_> = recorded.iter().collect();
         counted.sort_by_key(|(shape, _)| *shape);
         assert_eq!(counted, [("/a/{n}", yields(2, 1)), ("/b", yields(1, 0))]);
+    }
+
+    #[test]
+    fn should_not_count_a_shape_longer_than_its_table_keeps() {
+        let mut recorded = ShapeYields::default();
+        recorded.record("/".repeat(MAX_SHAPE_BYTES + 1), false);
+        recorded.record("/".repeat(MAX_SHAPE_BYTES), false);
+
+        assert_eq!(recorded.len(), 1);
     }
 
     #[test]
