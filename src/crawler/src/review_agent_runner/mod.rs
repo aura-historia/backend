@@ -913,8 +913,16 @@ mod tests {
 
     /// `POST /api/reviews/{id}/arbitration`: logs `arbitration <review id>` to `order.log` and
     /// starts the arbitration, or refuses it as not due for a review marked
-    /// `arbitration_refused/<review id>`.
+    /// `arbitration_refused/<review id>`, at the decision cap for one marked `arbitration_capped`
+    /// and with a failure of its own for one marked `arbitration_failing`.
     fn start_arbitration(review_id: &str, claude_dir: &Path) -> (u16, String) {
+        if claude_dir
+            .join("arbitration_failing")
+            .join(review_id)
+            .exists()
+        {
+            return (503, json!({ "error": "unavailable" }).to_string());
+        }
         if claude_dir
             .join("arbitration_capped")
             .join(review_id)
@@ -1017,7 +1025,12 @@ mod tests {
             .lines()
             .filter(|line| *line == format!("{id} REPAIR_REQUESTED"))
             .count();
-        if claude_dir.join("human").join(&id).exists() && (!final_open || final_repairs > 1) {
+        // As the console counts them, an open arbitration is the agents' again.
+        let arbitration_open = claude_dir.join("arbitration_open").join(&id).exists();
+        if claude_dir.join("human").join(&id).exists()
+            && !arbitration_open
+            && (!final_open || final_repairs > 1)
+        {
             review.agent_rounds = 3;
             review.human_required = true;
         }
@@ -1218,6 +1231,7 @@ echo "end $role $review" >> "$dir/order.log"
                 "final_ended",
                 "arbitration_refused",
                 "arbitration_capped",
+                "arbitration_failing",
                 "guard_rule_change",
                 "arbitration_open",
                 "park_refused",
@@ -2439,16 +2453,22 @@ echo "end $role $review" >> "$dir/order.log"
         );
     }
 
-    /// The agents' hourly decision cap refuses the start of an arbitration only for now: the
-    /// review cools down and is arbitrated on a later run instead of being left to a human.
+    /// The agents' hourly decision cap, or a failure of the console itself, refuses the start of
+    /// an arbitration only for now: the review cools down and is arbitrated on a later run instead
+    /// of being left to a human.
+    #[rstest::rstest]
+    #[case::decision_cap("arbitration_capped")]
+    #[case::console_failure("arbitration_failing")]
     #[tokio::test]
-    async fn should_arbitrate_a_tie_later_when_the_decision_cap_refuses_its_start() {
+    async fn should_arbitrate_a_tie_later_when_the_console_refuses_its_start_for_now(
+        #[case] refusal: &str,
+    ) {
         let stuck = review("PENDING_REVIEW", true);
         let fixture = Fixture::new(vec![stuck.clone()]).await;
         fixture.claude.mark("human", stuck.review_id);
         fixture.claude.mark("final_ended", stuck.review_id);
         fixture.claude.mark("judged", stuck.review_id);
-        fixture.claude.mark("arbitration_capped", stuck.review_id);
+        fixture.claude.mark(refusal, stuck.review_id);
 
         let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
 
@@ -2466,6 +2486,29 @@ echo "end $role $review" >> "$dir/order.log"
             !state.left_for_human.contains_key(&stuck.review_id),
             "{state:?}"
         );
+        assert!(state.cooldowns.contains_key(&stuck.review_id), "{state:?}");
+    }
+
+    /// An arbiter whose verdict the agents' hourly decision cap refused gave no verdict only for
+    /// now: the arbitration stays open and cools down, and no hand-over ends it.
+    #[tokio::test]
+    async fn should_keep_an_arbitration_open_when_the_decision_cap_refuses_the_arbiters_verdict() {
+        let stuck = review("PENDING_REVIEW", true);
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("arbitration_open", stuck.review_id);
+        let mut capped = reviewer_envelope("APPROVE", "REFUSED", 0.25);
+        capped["structured_output"]["server_answer"]["kind"] = json!("RATE_LIMITED");
+        fixture
+            .claude
+            .answer(&format!("{}-reviewer.1", stuck.review_id), capped);
+        fixture.claude.decide(&format!("{}.1", stuck.review_id), "");
+
+        let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
+
+        assert_eq!((run.arbitrations, run.left_for_human), (1, 0));
+        assert!(fixture.claude.handovers().is_empty());
+        let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
         assert!(state.cooldowns.contains_key(&stuck.review_id), "{state:?}");
     }
 
@@ -2517,6 +2560,57 @@ echo "end $role $review" >> "$dir/order.log"
             (run.parked, run.left_for_human, run.arbitrations),
             (0, 1, 0)
         );
+        assert!(
+            !fixture.claude.directory.path().join("parked.log").exists(),
+            "nothing is parked"
+        );
+    }
+
+    /// A final-round reviewer that gives no verdict on a candidate changing the live listing-row
+    /// rule leaves the round open on the console: the runner hands the review over first, so the
+    /// console lists it among the reviews that need a human instead of hiding it from everyone.
+    #[tokio::test]
+    async fn should_hand_over_a_rule_change_the_final_reviewer_gave_no_verdict_on() {
+        let stuck = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.mark("guard_rule_change", stuck.review_id);
+        fixture.claude.decide("reviewer", "");
+
+        let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
+
+        assert_eq!((run.parked, run.left_for_human), (0, 1));
+        let handovers = fixture.claude.handovers();
+        assert!(
+            handovers.len() == 1
+                && handovers[0].starts_with(&format!("{} NEEDS_HUMAN ", stuck.review_id)),
+            "{handovers:?}"
+        );
+    }
+
+    /// Every way a final round ends without a decision leaves a rule change to a human, the
+    /// final-round author's own hand-over included: no park switches off the live rule's crawl.
+    #[tokio::test]
+    async fn should_leave_a_rule_change_the_final_author_handed_over_to_a_human() {
+        let stuck = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.mark("guard_rule_change", stuck.review_id);
+        let mut needs_human = author_envelope("NEEDS_HUMAN", 0.5);
+        needs_human["structured_output"]["handover_category"] = json!("NO_SHOP_WIDE_PATTERN");
+        fixture.claude.answer("author", needs_human);
+
+        let run = summary(&run_with(&fixture.settings(&["--once"], &[])).await);
+
+        assert_eq!((run.parked, run.left_for_human), (0, 1));
         assert!(
             !fixture.claude.directory.path().join("parked.log").exists(),
             "nothing is parked"

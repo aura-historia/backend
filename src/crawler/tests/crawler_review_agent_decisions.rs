@@ -3000,6 +3000,19 @@ async fn should_end_an_arbitration_only_with_a_verdict_or_the_authors_hand_over(
             .await,
         Err(ReviewRepositoryError::ArbitrationOpen(id)) if id == review_id
     ));
+    assert!(
+        matches!(
+            repository
+                .request_repair(
+                    review_id,
+                    ReviewActor::AgentAuthor,
+                    Some("the arbiter should look again"),
+                )
+                .await,
+            Err(ReviewRepositoryError::ArbitrationOpen(id)) if id == review_id
+        ),
+        "the author's needs-repair would read as the arbiter's verdict"
+    );
 
     repository
         .hand_to_human(
@@ -4366,6 +4379,60 @@ async fn should_take_an_agent_listing_row_rule_only_on_the_rows_the_console_read
     .await
     .unwrap();
     assert_eq!(live, Some(category_rows()));
+}
+
+/// A sample that holds items of a listing page but not the page itself, as a sample drawn after
+/// the scraper stored the page's items does: the console fetches the listing page for them, and
+/// its fetch stands for those items, so the guard reads the rows and no probe stays due.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_read_the_fetch_of_a_listing_page_the_sample_holds_only_items_of() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 3);
+    let (_, review_id) = shop_url_pattern_review(&pool, &repository).await;
+    sqlx::query(
+        "UPDATE crawler_review_urls SET url = url || '?aura-row=item-417' \
+         WHERE review_id = $1 AND url = $2",
+    )
+    .bind(review_id.as_uuid())
+    .bind(shop_url("/item-category/chairs"))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let staged = repository
+        .update_candidate_payload(
+            review_id,
+            ReviewActor::AgentAuthor,
+            version(&repository, review_id).await,
+            json!({
+                "decision": {
+                    "type": "PATTERN",
+                    "value": "/item-category/[^/?#]+",
+                    "listing_rows": category_rows(),
+                },
+                "current_pattern": null,
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        repository
+            .redirect_probes_due(review_id)
+            .await
+            .unwrap()
+            .urls
+            .iter()
+            .map(url::Url::as_str)
+            .collect::<Vec<_>>(),
+        [shop_url("/item-category/chairs")],
+        "the console fetches the listing page the item names"
+    );
+
+    record_surveyed_fetches(&repository, review_id, &["item-417", "item-52", "item-9"]).await;
+
+    repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(staged))
+        .await
+        .unwrap();
 }
 
 /// The guard judges an agent's listing-row rule against the live rule the approval replaces: a

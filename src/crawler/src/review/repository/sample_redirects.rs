@@ -15,7 +15,7 @@ use crate::review::model::{
     ARTIFACT_URL_PATTERN, STATUS_PENDING_REVIEW, UrlPatternReviewCandidate,
 };
 use crate::scraper::candidate_service::{RedirectDestination, stored_redirect_destination};
-use crate::spider::classification::listing_rows::ListingRows;
+use crate::spider::classification::listing_rows::{ListingRows, ROW_PARAMETER, listing_page_url};
 use listing_source_core::ListingSourceId;
 use serde::Deserialize;
 use url::Url;
@@ -92,9 +92,9 @@ impl CrawlerReviewRepository {
         Ok(RedirectProbes { urls, listing_rows })
     }
 
-    /// Records the console's `fetch` of a sample URL of the review `review_id` now on its sample
-    /// row, under any spelling the crawler stores the URL under. A URL outside the review's sample
-    /// records nothing.
+    /// Records the console's `fetch` of a sample URL of the review `review_id` now on the
+    /// [sample rows that stand for it](probe_rows). A URL outside the review's sample records
+    /// nothing.
     pub async fn record_sample_redirect(
         &self,
         review_id: CrawlerReviewId,
@@ -105,6 +105,8 @@ impl CrawlerReviewRepository {
             .map(serde_json::to_value)
             .transpose()
             .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let mut transaction = self.pool.begin().await?;
+        let rows_of_probe = probe_rows(&mut transaction, review_id, fetch.url).await?;
         sqlx::query(
             "UPDATE crawler_review_urls \
              SET redirect_target = $3, redirect_checked = clock_timestamp(), \
@@ -112,12 +114,13 @@ impl CrawlerReviewRepository {
              WHERE review_id = $1 AND url = ANY($2)",
         )
         .bind(review_id.as_uuid())
-        .bind(ReviewPageIdentity::spellings(fetch.url))
+        .bind(rows_of_probe)
         .bind(fetch.final_url.as_str())
         .bind(fetch.describes_one_product)
         .bind(rows)
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
+        transaction.commit().await?;
         Ok(())
     }
 }
@@ -156,6 +159,37 @@ pub(super) async fn fetch_sample_redirects(
     Ok(redirects)
 }
 
+/// The sample rows of the review `review_id` that stand for the probe URL `probe`: its own, in
+/// any spelling the crawler stores it under, and the rows of the items on the listing page
+/// `probe` is, since a probe of an item URL fetches the item's listing page, which the sample need
+/// not hold itself.
+async fn probe_rows(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    review_id: CrawlerReviewId,
+    probe: &Url,
+) -> Result<Vec<String>, sqlx::Error> {
+    let spellings = ReviewPageIdentity::spellings(probe);
+    let items: Vec<String> = sqlx::query_scalar(
+        "SELECT url FROM crawler_review_urls \
+         WHERE review_id = $1 AND strpos(url, $2) > 0",
+    )
+    .bind(review_id.as_uuid())
+    .bind(format!("{ROW_PARAMETER}="))
+    .fetch_all(&mut **transaction)
+    .await?;
+    let items_on_probe: Vec<String> = items
+        .into_iter()
+        .filter(|item| {
+            Url::parse(item).is_ok_and(|item| {
+                spellings
+                    .iter()
+                    .any(|spelling| spelling == listing_page_url(&item).as_str())
+            })
+        })
+        .collect();
+    Ok(spellings.into_iter().chain(items_on_probe).collect())
+}
+
 /// What the console found when it fetched a sample URL.
 struct RecordedFetch {
     final_url: Url,
@@ -163,15 +197,16 @@ struct RecordedFetch {
     rows: Option<SurveyedRows>,
 }
 
-/// Where the sample URL `url` led when the console fetched it within
-/// [`REDIRECT_EVIDENCE_MAX_AGE_SECS`]; a stored target that is no URL fails closed. A fetch
-/// recorded before the console read the page's markup is none, so it is fetched again rather than
-/// read as a page without product markup.
+/// Where the sample URL `url`, as its [rows](probe_rows) record it, led when the console fetched
+/// it within [`REDIRECT_EVIDENCE_MAX_AGE_SECS`]; a stored target that is no URL fails closed. A
+/// fetch recorded before the console read the page's markup is none, so it is fetched again rather
+/// than read as a page without product markup.
 async fn recorded_redirect_target(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
     url: &Url,
 ) -> Result<Option<RecordedFetch>, sqlx::Error> {
+    let rows_of_probe = probe_rows(transaction, review_id, url).await?;
     let recorded: Option<(String, bool, Option<serde_json::Value>)> = sqlx::query_as(
         "SELECT redirect_target, redirect_target_describes_one_product, listing_row_survey \
          FROM crawler_review_urls \
@@ -181,7 +216,7 @@ async fn recorded_redirect_target(
          ORDER BY redirect_checked DESC LIMIT 1",
     )
     .bind(review_id.as_uuid())
-    .bind(ReviewPageIdentity::spellings(url))
+    .bind(rows_of_probe)
     .bind(REDIRECT_EVIDENCE_MAX_AGE_SECS)
     .fetch_optional(&mut **transaction)
     .await?;

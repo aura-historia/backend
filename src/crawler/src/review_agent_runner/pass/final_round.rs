@@ -18,6 +18,7 @@ use crate::review::agent_decisions::FINAL_ROUND_REPAIR_PASSES;
 use crate::review::model::{
     FinalRoundStatus, HandoverCategory, HandoverCause, HandoverReason, SourceLabel,
 };
+use crate::review_agent_runner::decision_cap::report_shows_decision_cap;
 use crate::review_agent_runner::parking::{self, FinalRoundOutcome, ParkingEvent, ParkingRecord};
 use crate::review_agent_runner::queue::{
     QueuedReview, ReviewArtifact, ShopAnswer, TrailEvent, approval_failures, hand_to_human,
@@ -49,14 +50,37 @@ const LIVE_MATRIX_EXPIRED: &str = "LIVE_MATRIX_EXPIRED";
 /// rule, which only a human changes.
 const LISTING_ROWS_NEED_HUMAN: &str = "LISTING_ROWS_NEED_HUMAN";
 
+/// Why a final round is [left to a human](Pass::leave_for_human).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LeftForHumanCause {
+    /// The arbiter upheld the final-round reviewer's repair request on a candidate the guard
+    /// passes, or the console took no arbitration of the tie.
+    Tie,
+    /// The arbiter gave no verdict on the tie.
+    NoArbiterVerdict,
+    /// The candidate changes or drops the ListingSource's live listing-row rule.
+    RuleChange,
+}
+
+impl LeftForHumanCause {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Tie => "TIE",
+            Self::NoArbiterVerdict => "NO_ARBITER_VERDICT",
+            Self::RuleChange => "RULE_CHANGE",
+        }
+    }
+}
+
 /// What the console answered the start of an arbitration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ArbitrationStart {
     Started,
-    /// The agents' hourly decision cap, or a console the runner cannot ask: the review cools down
-    /// and the next run tries again.
+    /// The agents' hourly decision cap, a console the runner cannot ask or one that fails: the
+    /// review cools down and the next run tries again.
     Later,
-    /// Any other refusal: the review is left to a human.
+    /// A refusal of the request itself, such as after an earlier arbitration: the review is left
+    /// to a human.
     Refused,
 }
 
@@ -152,7 +176,7 @@ impl Pass<'_> {
             return;
         }
         if review.final_round == FinalRoundStatus::Arbitrated {
-            self.leave_for_human(&review).await;
+            self.leave_for_human(&review, LeftForHumanCause::Tie).await;
             return;
         }
         if review.final_round == FinalRoundStatus::Due && !self.start_final_round(&review).await {
@@ -188,10 +212,6 @@ impl Pass<'_> {
                     self.settle_tie(review).await;
                     return;
                 }
-                if self.needs_a_rule_change(&review).await {
-                    self.leave_for_human(&review).await;
-                    return;
-                }
                 let park = unresolved(
                     "The final round ended without an approval.",
                     author.as_deref(),
@@ -223,8 +243,8 @@ impl Pass<'_> {
     /// Whether the final round on `review` ended undecided on a candidate that changes or drops
     /// the ListingSource's live listing-row rule, which only a human may: the items captured under
     /// the rule keep being captured while the source is crawled, so parking it would only switch
-    /// that off, and the review is left to a human instead. A guard the runner cannot read counts
-    /// as no such change.
+    /// that off, and [`Self::park`] leaves the review to a human instead. A guard the runner
+    /// cannot read counts as no such change.
     async fn needs_a_rule_change(&self, review: &QueuedReview) -> bool {
         matches!(
             approval_failures(self.console, review.review_id).await,
@@ -239,7 +259,7 @@ impl Pass<'_> {
     /// trail, and no agent process works it until a human acts on it or the hold ends after as
     /// long as a first park would last, when the agents try it afresh on the sample the crawl grew
     /// meanwhile.
-    async fn leave_for_human(&self, review: &QueuedReview) {
+    async fn leave_for_human(&self, review: &QueuedReview, cause: LeftForHumanCause) {
         match self.trail_check(review).await {
             TrailCheck::Runs(_) => {}
             TrailCheck::HumanTookOver => {
@@ -269,7 +289,8 @@ impl Pass<'_> {
             listing_source_name = review.listing_source_name.as_deref(),
             until = %crate::review_agent_runner::digest::timestamp(hold.until),
             artifact_type = %review.artifact_type,
-            "The final-round reviewer still asks for a repair of a candidate the approval guard passes; the review is left to a human and its source stays crawled"
+            cause = cause.as_str(),
+            "The final round is left to a human; its source stays crawled"
         );
         self.finish_final_round(review, FinalRoundOutcome::LeftForHuman, None);
     }
@@ -389,7 +410,9 @@ impl Pass<'_> {
                 self.finish_final_round(&review, FinalRoundOutcome::NotParked, None);
                 self.cool_down(&review);
             }
-            ArbitrationStart::Refused => self.leave_for_human(&review).await,
+            ArbitrationStart::Refused => {
+                self.leave_for_human(&review, LeftForHumanCause::Tie).await;
+            }
         }
     }
 
@@ -419,7 +442,9 @@ impl Pass<'_> {
             }
             Err(error) => {
                 let start = match &error {
-                    ConsoleError::Refused(refusal) if refusal.status != 429 => {
+                    ConsoleError::Refused(refusal)
+                        if refusal.status != 429 && refusal.status < 500 =>
+                    {
                         ArbitrationStart::Refused
                     }
                     _ => ArbitrationStart::Later,
@@ -438,8 +463,8 @@ impl Pass<'_> {
 
     /// Runs the arbiter on `review`, whose arbitration started: a fresh reviewer on the final
     /// round's model with the review's trail, whose approval or rejection decides the review. Any
-    /// other verdict leaves it to a human; a usage limit, a pause or the runner's stop leaves the
-    /// arbitration open for the next run.
+    /// other verdict leaves it to a human; a usage limit, a pause, the runner's stop or a verdict
+    /// the agents' decision cap refused leaves the arbitration open for a later run.
     async fn arbitrate(&self, review: &QueuedReview) {
         if let Some(until) = self.reviewer_pause_until(OffsetDateTime::now_utc()) {
             self.hold_back_reviewer(review, until);
@@ -450,14 +475,17 @@ impl Pass<'_> {
         let processed = self
             .run_process(AgentProcess::Reviewer { author: None }, review)
             .await;
-        match processed.step {
+        let capped = match processed.step {
             Step::NotStarted | Step::UsageLimit | Step::RunnerStop => {
                 self.finish_final_round(review, FinalRoundOutcome::Open, None);
                 return;
             }
-            Step::Reported(report) => self.pause_reviewers_at_decision_cap(&report).await,
-            Step::NoDecision => {}
-        }
+            Step::Reported(report) => {
+                self.pause_reviewers_at_decision_cap(&report).await;
+                matches!(&report, AgentReport::Reviewer(report) if report_shows_decision_cap(report))
+            }
+            Step::NoDecision => false,
+        };
         match processed.trail_verdict.and_then(decided_outcome) {
             Some(outcome) => {
                 self.with(|shared| {
@@ -475,7 +503,12 @@ impl Pass<'_> {
                 self.finish_final_round(review, outcome, None);
             }
             None if processed.trail_verdict == Some(TrailVerdict::RepairRequested) => {
-                self.leave_for_human(review).await;
+                self.leave_for_human(review, LeftForHumanCause::Tie).await;
+            }
+            // The cap refused the arbiter's verdict only for now: the arbitration stays open.
+            None if capped => {
+                self.finish_final_round(review, FinalRoundOutcome::Open, None);
+                self.cool_down(review);
             }
             None => self.end_arbitration_without_a_verdict(review).await,
         }
@@ -486,22 +519,61 @@ impl Pass<'_> {
     /// arbitration no agent finishes, and leaves it to a human. A hand-over the console does not
     /// take lets the review cool down, and the arbiter judges it again after.
     async fn end_arbitration_without_a_verdict(&self, review: &QueuedReview) {
+        let note = "The final round ended in a tie: the final-round reviewer still asked for a repair of a candidate the approval guard passes, and the arbiter gave no verdict on it.";
+        if self.handed_to_human(review, note).await {
+            self.leave_for_human(review, LeftForHumanCause::NoArbiterVerdict)
+                .await;
+        } else {
+            self.finish_final_round(review, FinalRoundOutcome::Open, None);
+            self.cool_down(review);
+        }
+    }
+
+    /// Leaves `review`, whose final round ended without a decision on a candidate that
+    /// [changes the live listing-row rule](Self::needs_a_rule_change), to a human, handed over
+    /// first so the console lists it among the reviews that need one. A hand-over the console does
+    /// not take parks nothing: the review cools down and the next run tries again.
+    async fn leave_rule_change_for_human(&self, review: &QueuedReview) {
+        let note = "The final round ended without a decision on a candidate that changes or drops the source's live listing-row rule, which only a human may change.";
+        if self.handed_to_human(review, note).await {
+            self.leave_for_human(review, LeftForHumanCause::RuleChange)
+                .await;
+        } else {
+            self.finish_final_round(review, FinalRoundOutcome::NotParked, None);
+            self.cool_down(review);
+        }
+    }
+
+    /// Whether `review` waits for a human on the console, after the author agent's hand-over
+    /// with `note` where it did not yet; `false`, logged, when the console cannot be read or
+    /// does not take the hand-over.
+    async fn handed_to_human(&self, review: &QueuedReview, note: &str) -> bool {
+        match waits_for_human(self.console, review.review_id).await {
+            Ok(true) => return true,
+            Ok(false) => {}
+            Err(error) => {
+                warn!(
+                    review_id = %review.review_id,
+                    error = %error,
+                    "Cannot read whether the review waits for a human; it cools down and the next run tries again"
+                );
+                return false;
+            }
+        }
         let cause = HandoverCause {
             reason: HandoverReason::NeedsHuman,
             category: HandoverCategory::Other,
         };
-        let note = "The final round ended in a tie: the final-round reviewer still asked for a repair of a candidate the approval guard passes, and the arbiter gave no verdict on it.";
         match hand_to_human(self.console, review.review_id, cause, note).await {
-            Ok(()) => self.leave_for_human(review).await,
+            Ok(()) => true,
             Err(error) => {
                 warn!(
                     review_id = %review.review_id,
                     error = %error,
                     cause = ?std::error::Error::source(&error),
-                    "Cannot end the arbitration the arbiter gave no verdict in; the arbiter judges it again after the cooldown"
+                    "The console did not take the hand-over of the review's final round; it cools down and the next run tries again"
                 );
-                self.finish_final_round(review, FinalRoundOutcome::Open, None);
-                self.cool_down(review);
+                false
             }
         }
     }
@@ -575,9 +647,14 @@ impl Pass<'_> {
     }
 
     /// Parks the review's source with `park`'s label and note as the author agent, and records
-    /// how the final round ended. An `AGENTS_UNRESOLVED` park waits instead while the shop does not
-    /// answer ([`Self::waits_for_shop`]).
+    /// how the final round ended. A round whose candidate changes the live listing-row rule is
+    /// [left to a human](Self::leave_rule_change_for_human) instead, whatever ended it, and an
+    /// `AGENTS_UNRESOLVED` park waits while the shop does not answer ([`Self::waits_for_shop`]).
     async fn park(&self, review: &QueuedReview, park: Park) {
+        if self.needs_a_rule_change(review).await {
+            self.leave_rule_change_for_human(review).await;
+            return;
+        }
         if park.label == SourceLabel::AgentsUnresolved && self.waits_for_shop(review).await {
             self.finish_final_round(review, FinalRoundOutcome::Open, None);
             return;
@@ -681,10 +758,6 @@ impl Pass<'_> {
         };
         if ended_on_reviewer_repair(&events) && self.ends_in_a_tie(review).await {
             self.settle_tie(review.clone()).await;
-            return;
-        }
-        if self.needs_a_rule_change(review).await {
-            self.leave_for_human(review).await;
             return;
         }
         let park = Park {

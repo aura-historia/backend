@@ -217,8 +217,11 @@ pub(crate) async fn agent_repair_rounds<'e>(
 pub(super) enum AgentRequest {
     /// A change of the review's candidate or pages, or a live job for one.
     Change,
-    /// A verdict, the author agent's hand-over included.
+    /// A verdict: an approval, a rejection or a needs-repair verdict.
     Verdict,
+    /// The author agent's hand-over to a human, which alone of the author's requests ends an
+    /// arbitration the arbiter gave no verdict in.
+    HandOver,
 }
 
 /// Refuses a review agent's change or verdict (`request`) on the review `review_id` while it is
@@ -258,7 +261,7 @@ pub(super) fn refuse_author_during_arbitration(
 ) -> Result<(), ReviewRepositoryError> {
     if rounds.final_round == FinalRound::Arbitration
         && actor == ReviewActor::AgentAuthor
-        && request == AgentRequest::Change
+        && request != AgentRequest::HandOver
     {
         return Err(ReviewRepositoryError::ArbitrationOpen(review_id));
     }

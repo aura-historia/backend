@@ -220,9 +220,14 @@ impl CrawlerReviewRepository {
     ) -> Result<(), ReviewRepositoryError> {
         admit_approval(actor, approval.incomplete_coverage)?;
         let mut transaction = self.pool.begin().await?;
-        let review =
-            lock_review_for_verdict(&mut transaction, review_id, actor, &self.agent_decisions)
-                .await?;
+        let review = lock_review_for_verdict(
+            &mut transaction,
+            review_id,
+            actor,
+            AgentRequest::Verdict,
+            &self.agent_decisions,
+        )
+        .await?;
         review.check_candidate_version(review_id, approval.expected_candidate_version)?;
         let guarded = actor.is_agent();
         if guarded {
@@ -348,9 +353,14 @@ impl CrawlerReviewRepository {
         admit_rejection(actor, notes)?;
         admit_classification_actor(actor, classification)?;
         let mut transaction = self.pool.begin().await?;
-        let review =
-            lock_review_for_verdict(&mut transaction, review_id, actor, &self.agent_decisions)
-                .await?;
+        let review = lock_review_for_verdict(
+            &mut transaction,
+            review_id,
+            actor,
+            AgentRequest::Verdict,
+            &self.agent_decisions,
+        )
+        .await?;
         if let Some(classification) = classification {
             admit_classifier_rejection(
                 &mut transaction,
@@ -409,7 +419,14 @@ impl CrawlerReviewRepository {
             .filter(|note| !note.is_empty())
             .ok_or(ReviewRepositoryError::MissingRepairNote)?;
         let mut transaction = self.pool.begin().await?;
-        lock_review_for_verdict(&mut transaction, review_id, actor, &self.agent_decisions).await?;
+        lock_review_for_verdict(
+            &mut transaction,
+            review_id,
+            actor,
+            AgentRequest::Verdict,
+            &self.agent_decisions,
+        )
+        .await?;
         sqlx::query(
             "UPDATE crawler_reviews \
              SET repair_requested = NOW(), repair_note = $2, updated = NOW() \
@@ -462,7 +479,14 @@ impl CrawlerReviewRepository {
             .filter(|note| !note.is_empty())
             .ok_or(ReviewRepositoryError::MissingHandoverNote)?;
         let mut transaction = self.pool.begin().await?;
-        lock_review_for_verdict(&mut transaction, review_id, actor, &self.agent_decisions).await?;
+        lock_review_for_verdict(
+            &mut transaction,
+            review_id,
+            actor,
+            AgentRequest::HandOver,
+            &self.agent_decisions,
+        )
+        .await?;
         sqlx::query("UPDATE crawler_reviews SET updated = NOW() WHERE review_id = $1")
             .bind(review_id.as_uuid())
             .execute(&mut *transaction)
@@ -1001,11 +1025,13 @@ impl ReviewUnderVerdict {
 /// Locks the review for `actor`'s verdict, so verdicts, edits and page joins on it apply one after
 /// the other, and reads what the verdict decides on. Only a pending review takes a verdict; an
 /// unknown review is told apart from a closed one. A review agent's verdict on a review that waits
-/// for a human by `agent_decisions` is refused.
+/// for a human by `agent_decisions` is refused, and so is the author agent's `request` other
+/// than its hand-over while an arbitration is open.
 async fn lock_review_for_verdict(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     review_id: CrawlerReviewId,
     actor: ReviewActor,
+    request: AgentRequest,
     agent_decisions: &AgentDecisionPolicy,
 ) -> Result<ReviewUnderVerdict, ReviewRepositoryError> {
     let review = sqlx::query(
@@ -1027,7 +1053,7 @@ async fn lock_review_for_verdict(
         actor,
         &status,
         agent_decisions,
-        AgentRequest::Verdict,
+        request,
     )
     .await?;
     let candidate_version: i64 = review.try_get("candidate_version")?;
