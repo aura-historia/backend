@@ -28,8 +28,8 @@ const MIN_KEYED_ROWS: usize = 2;
 const MAX_ROW_TEXT_PERCENT: u8 = 50;
 /// The fewest keys for which a run 0, 1, 2 … or 1, 2, 3 … reads as positions, not item names.
 const MIN_POSITIONAL_KEYS: usize = 3;
-/// The fewest keys showing a price or a status that refuse a rule, unless most keys do.
-const MIN_CHANGING_KEYS: usize = 2;
+/// The fewest keys showing a price that refuse a rule, unless most keys do.
+const MIN_PRICED_KEYS: usize = 2;
 /// The most repeated or shared keys a refusal names.
 const MAX_KEYS_NAMED: usize = 5;
 
@@ -209,24 +209,23 @@ fn shared_text_around_numbers(keys: &[String]) -> (usize, usize) {
     )
 }
 
-/// The first [`MAX_KEYS_NAMED`] keys of the surveyed pages that show a price or a sold, reserved
-/// or unavailable status, such as `Rosebowl, Sheffield 1901; 430,00 € (verkauft)`, when at least
-/// two keys or most of them do: the key changes when the shop reprices or sells the item, and with
-/// it the item's URL, so the item would be withdrawn and captured again as another. One odd title
-/// among many, which a stray word can make look like one, refuses no rule.
+/// The first [`MAX_KEYS_NAMED`] keys of the surveyed pages that show a price or an availability,
+/// such as `Rosebowl, Sheffield 1901; 430,00 € (verkauft)`: the key changes when the shop reprices
+/// or sells the item, and with it the item's URL, so the item would be withdrawn and captured
+/// again as another. An availability between punctuation is the shop's own marker and refuses on
+/// one key; a price refuses only when at least two keys or most of them show one, since one odd
+/// title among many, such as a coin's value, can read like one.
 fn keys_showing_price_or_availability(surveyed: &[(&SampleRedirect, &RowSurvey)]) -> Vec<String> {
     let keys: Vec<&String> = surveyed
         .iter()
         .flat_map(|(_, survey)| &survey.keys)
         .collect();
-    let showing: Vec<&String> = keys
+    let with_price = keys.iter().filter(|key| shows_price(key)).count();
+    let prices_refuse = with_price >= MIN_PRICED_KEYS || with_price * 2 > keys.len();
+    let showing = keys
         .iter()
         .copied()
-        .filter(|key| shows_price_or_availability(key))
-        .collect();
-    if showing.len() < MIN_CHANGING_KEYS && showing.len() * 2 <= keys.len() {
-        return Vec::new();
-    }
+        .filter(|key| shows_availability(key) || (prices_refuse && shows_price(key)));
     let mut named: Vec<String> = Vec::new();
     for key in showing {
         if named.len() == MAX_KEYS_NAMED {
@@ -239,28 +238,34 @@ fn keys_showing_price_or_availability(surveyed: &[(&SampleRedirect, &RowSurvey)]
     named
 }
 
-/// Whether `key` names an amount with its currency, or holds a sold, reserved or unavailable
-/// status, such as `verkauft` or `Sold`, between punctuation of its own. A title that merely
-/// contains such a word, such as `Sold Out Poster` or `Soldatenfigur`, names no status, and a
-/// coin's or weight's whole number of a unit, such as `2 Euro 2002` or `4 Pounds`, is no price.
-fn shows_price_or_availability(key: &str) -> bool {
-    let denomination = regex!(r"(?i)(?:^|[^\d.,])\d{1,4}\s*(?:pounds?|dollars?|euros?)\b");
+/// Whether `key` names an amount with its currency. A coin's or weight's one- or two-digit number
+/// of a unit written out, such as `2 Euro 2002` or `4 Pounds`, is no price; `690 Euro` is one.
+fn shows_price(key: &str) -> bool {
+    let denomination = regex!(r"(?i)(?:^|[^\d.,])\d{1,2}\s*(?:pounds?|dollars?|euros?)\b");
     is_price_text(&denomination.replace_all(key, " "))
-        || key
-            .split(|char: char| !(char.is_alphanumeric() || char.is_whitespace()))
-            .map(str::trim)
-            .filter(|segment| !segment.is_empty())
-            .any(|segment| {
-                matches!(
-                    resolved_availability(segment),
-                    Some(
-                        ListingAvailability::SoldOut
-                            | ListingAvailability::Reserved
-                            | ListingAvailability::OutOfStock
-                            | ListingAvailability::Unavailable
-                    )
+}
+
+/// Whether `key` holds a sold, reserved or unavailable status, such as `verkauft` or `Sold`,
+/// between punctuation of its own: the shop adds it when the item sells. A title that merely
+/// contains such a word, such as `Sold Out Poster` or `Soldatenfigur`, names none. Nor does a word
+/// the availability detector reads as on sale or limited, such as `Commander`, `Buy` or
+/// `Limited`: titles carry them for other reasons, and a shop that marks its titles shows sold
+/// ones among them.
+fn shows_availability(key: &str) -> bool {
+    key.split(|char: char| !(char.is_alphanumeric() || char.is_whitespace()))
+        .map(str::trim)
+        .filter(|segment| !segment.is_empty())
+        .any(|segment| {
+            matches!(
+                resolved_availability(segment),
+                Some(
+                    ListingAvailability::SoldOut
+                        | ListingAvailability::Reserved
+                        | ListingAvailability::OutOfStock
+                        | ListingAvailability::Unavailable
                 )
-            })
+            )
+        })
 }
 
 /// The first [`MAX_KEYS_NAMED`] keys of the surveyed pages that share most of their keys with
@@ -477,10 +482,15 @@ mod tests {
         "Truhe Eiche HxBxT 76x120x58 Euro 480,-",
         "Spiegel Gründerzeit",
     ])]
-    #[case::status_between_punctuation(&[
+    #[case::one_status_between_punctuation(&[
         "Nähtisch Biedermeier -verkauft-",
-        "Wand-Tisch Barock (reserviert)",
+        "Wand-Tisch Barock",
         "Truhe Eiche",
+    ])]
+    #[case::amount_in_euros(&[
+        "Kommode Jugendstil 690 Euro",
+        "Taschenuhr 1200 Euro",
+        "Spiegel Gründerzeit",
     ])]
     fn should_refuse_keys_that_show_a_price_or_an_availability(#[case] keys: &[&str]) {
         let refused = checks(&[page("/moebel/", survey(keys))]);
@@ -495,8 +505,8 @@ mod tests {
         );
     }
 
-    /// A coin's denomination, a weight, a word that a status label spells and a single odd key
-    /// among many leave the keys as stable as any title.
+    /// A coin's denomination, a weight, a limited edition, a word that a status label spells and a
+    /// single key among many that reads like a price leave the keys as stable as any title.
     #[test]
     fn should_pass_keys_whose_numbers_and_words_are_no_price_or_sale_status() {
         assert_eq!(
@@ -508,7 +518,7 @@ mod tests {
                     "Uniform – Commander",
                     "Lithograph, Limited",
                     "Schild (Buy/Sell)",
-                    "Teekanne (verkauft)",
+                    "Teekanne, 1 Pfund 20",
                 ])
             )]),
             Vec::new()

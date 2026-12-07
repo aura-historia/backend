@@ -339,9 +339,11 @@ impl CrawlerReviewRepository {
             .map_err(|error| sqlx::Error::Decode(Box::new(error)))?)
     }
 
-    /// Up to [`SOURCE_ITEM_URLS`] item URLs of the review's ListingSource, in random order, whose
-    /// listing pages the row-identity sweep may judge besides those of the review's own rows. A
-    /// stored URL that no longer parses is left out.
+    /// Up to [`SOURCE_ITEM_URLS`] listing-row item URLs of the review's ListingSource whose
+    /// listing pages the row-identity sweep may judge besides those of the review's own rows: rows
+    /// still listed whose last scrape did not fail, in an order fixed by the URL, so refreshing the
+    /// matrix again sweeps the same pages rather than drawing others until one passes. A stored URL
+    /// that no longer parses is left out.
     pub async fn listing_row_item_urls(
         &self,
         review_id: CrawlerReviewId,
@@ -350,7 +352,8 @@ impl CrawlerReviewRepository {
         let stored: Vec<String> = sqlx::query_scalar(
             "SELECT url FROM listing_source_urls \
              WHERE listing_source_id = $1 AND url_class = 'product' AND url LIKE '%aura-row=%' \
-             ORDER BY random() LIMIT $2",
+               AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD') AND last_error_kind IS NULL \
+             ORDER BY md5(url) LIMIT $2",
         )
         .bind(review.listing_source_id)
         .bind(SOURCE_ITEM_URLS)
