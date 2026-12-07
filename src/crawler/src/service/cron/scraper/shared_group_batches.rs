@@ -2,7 +2,9 @@
 //! (`docs/crawler/networking.md#politeness-groups`).
 
 use crate::network::politeness::{PolitenessGroup, politeness_group};
-use std::collections::HashMap;
+use crate::scraper::candidate_service::ScraperCandidate;
+use listing_source_core::ListingSourceId;
+use std::collections::{HashMap, VecDeque};
 use tokio::task::Id;
 
 /// How many scrape batches of one listed shared platform or edge run at once. Each shop's
@@ -26,6 +28,23 @@ impl SharedGroupBatches {
         shared_group_key(crawl_host).is_none_or(|group| {
             self.running.get(&group).copied().unwrap_or(0) < MAX_BATCHES_PER_SHARED_GROUP
         })
+    }
+
+    /// Removes from `pending` the ListingSource batches their group's maximum holds back now,
+    /// in their order, so the pass defers them instead of waiting for its shared groups.
+    pub(super) fn take_held_back(
+        &self,
+        pending: &mut VecDeque<(ListingSourceId, Vec<ScraperCandidate>)>,
+    ) -> Vec<(ListingSourceId, Vec<ScraperCandidate>)> {
+        let (held_back, admitted): (Vec<_>, Vec<_>) = std::mem::take(pending)
+            .into_iter()
+            .partition(|(_, candidates)| {
+                candidates
+                    .first()
+                    .is_some_and(|candidate| !self.admits(&candidate.crawl_host))
+            });
+        *pending = admitted.into();
+        held_back
     }
 
     /// Counts the batch `task` runs for the ListingSource crawled on `crawl_host`.
@@ -63,6 +82,7 @@ fn shared_group_key(crawl_host: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::service::cron::test_support::scraper_candidate;
     use tokio::task::JoinSet;
 
     async fn task_ids(count: usize) -> Vec<Id> {
@@ -88,6 +108,45 @@ mod tests {
         batches.ended(tasks[0]);
 
         assert!(batches.admits("next.shopnetzwerk.com"));
+    }
+
+    #[tokio::test]
+    async fn should_take_only_the_batches_their_full_group_holds_back_when_asked() {
+        let tasks = task_ids(MAX_BATCHES_PER_SHARED_GROUP).await;
+        let mut batches = SharedGroupBatches::default();
+        for (index, task) in tasks.iter().enumerate() {
+            batches.started(*task, &format!("running-{index}.shopnetzwerk.com"));
+        }
+        let batch = |host: &str| {
+            let candidate = scraper_candidate(
+                "Shop",
+                url::Url::parse(&format!("https://{host}/p/1")).unwrap(),
+            );
+            (candidate.listing_source_id, vec![candidate])
+        };
+        let mut pending = VecDeque::from([
+            batch("held-1.shopnetzwerk.com"),
+            batch("own-shop.example"),
+            batch("held-2.shopnetzwerk.com"),
+            batch("other-shop.example"),
+        ]);
+
+        let held_back = batches.take_held_back(&mut pending);
+
+        let hosts = |batches: &[(ListingSourceId, Vec<ScraperCandidate>)]| {
+            batches
+                .iter()
+                .map(|(_, candidates)| candidates[0].crawl_host.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            hosts(&held_back),
+            ["held-1.shopnetzwerk.com", "held-2.shopnetzwerk.com"]
+        );
+        assert_eq!(
+            hosts(pending.make_contiguous()),
+            ["own-shop.example", "other-shop.example"]
+        );
     }
 
     #[tokio::test]

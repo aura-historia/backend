@@ -306,6 +306,9 @@ enum DeferralReason {
     /// A crawl of the ListingSource had the request turn of a shop whose platform limits each
     /// shop.
     ShopRequestTurn,
+    /// The pass ran the most batches of the ListingSource's shared platform or edge when it had
+    /// no other candidate left.
+    SharedGroupFull,
 }
 
 impl DeferralReason {
@@ -320,6 +323,7 @@ impl DeferralReason {
             Self::UrlLock => "url_lock",
             Self::SourceLock => "source_lock",
             Self::ShopRequestTurn => "shop_request_turn",
+            Self::SharedGroupFull => "shared_group_full",
         }
     }
 
@@ -3076,6 +3080,12 @@ impl CrawlerCronJob {
                 pending_sources.extend(by_source.into_iter());
             }
 
+            if no_more_candidates {
+                for (_, candidates) in shared_group_batches.take_held_back(&mut pending_sources) {
+                    totals.defer_batch(&candidates, DeferralReason::SharedGroupFull);
+                }
+            }
+
             if join_set.is_empty() {
                 break;
             }
@@ -3137,8 +3147,8 @@ impl CrawlerCronJob {
         // `total`, `succeeded`, `failed`, `awaiting_schema_review`, `skipped`, `unchanged` and `deferred_urls`
         // are all counted in candidate URLs; a page that waits on a pending product-schema review
         // is no failure, so it is counted apart from `failed`. `deferred_batches` counts whole
-        // scraper batches that lost the scraper ListingSource lock and is reported separately so
-        // expected lock contention is not mistaken for failures or meaningful skips.
+        // scraper batches deferred before they scraped and is reported separately so expected
+        // contention is not mistaken for failures or meaningful skips.
         macro_rules! log_pass {
             ($level:expr) => {
                 tracing::event!(
@@ -4240,6 +4250,43 @@ mod tests {
         job.run_scraper_once().await;
 
         assert_eq!(job.scraper_perf.snapshot(), (0, 0));
+    }
+
+    /// A shared platform's batches beyond its maximum are deferred to the next pass once the
+    /// pass has no other candidate, so the platform never keeps the pass open.
+    #[tokio::test]
+    async fn should_defer_the_batches_a_full_shared_group_holds_back_when_no_candidate_is_left() {
+        let mut scraper_candidates = MockScraperCandidateService::new();
+        scraper_candidates
+            .expect_get_candidates()
+            .returning(get_candidates_once_by_source(|| {
+                (0..5)
+                    .map(|index| {
+                        scraper_candidate(
+                            "Shared platform shop",
+                            url::Url::parse(&format!(
+                                "https://pass-shop-{index}.shopnetzwerk.com/product/1"
+                            ))
+                            .unwrap(),
+                        )
+                    })
+                    .collect()
+            }));
+        let mut scraper_service = MockScraperService::new();
+        scraper_service
+            .expect_scrape()
+            .times(4)
+            .returning(|_| Box::pin(async { successful_scrape_outcome() }));
+        let job = scraper_job(
+            CrawlerCronConfig {
+                scraper_domain_delay: Duration::ZERO,
+                ..CrawlerCronConfig::default()
+            },
+            scraper_candidates,
+            scraper_service,
+        );
+
+        job.run_scraper_once().await;
     }
 
     #[tokio::test]

@@ -1,7 +1,8 @@
 //! What one scraper scheduler pass did: its totals and the per-domain breakdown, logged on
 //! `crawler.scraper.pass_completed` so a pass that scraped nothing for a shop says why.
 
-use super::ScrapeBatchOutcome;
+use super::{DeferralReason, ScrapeBatchOutcome};
+use crate::scraper::candidate_service::ScraperCandidate;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -55,6 +56,20 @@ pub(super) struct PassTotals {
 }
 
 impl PassTotals {
+    /// Counts the batch of `candidates`, one ListingSource's, as selected and deferred as a whole
+    /// for `reason` without running.
+    pub(super) fn defer_batch(&mut self, candidates: &[ScraperCandidate], reason: DeferralReason) {
+        let Some(first) = candidates.first() else {
+            return;
+        };
+        self.total += candidates.len();
+        self.observe_batch(
+            &first.crawl_host,
+            &first.listing_source_name,
+            &ScrapeBatchOutcome::deferred_batch(reason, candidates.len()),
+        );
+    }
+
     /// Adds the outcome of a ListingSource's batch to the totals and the per-domain breakdown.
     pub(super) fn observe_batch(
         &mut self,
@@ -160,7 +175,6 @@ impl PassSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::service::cron::scraper::DeferralReason;
 
     fn batch(skip_reasons: &[(&'static str, usize)]) -> ScrapeBatchOutcome {
         let mut outcome = ScrapeBatchOutcome::default();
@@ -230,6 +244,34 @@ mod tests {
             .unwrap_or_else(|error| panic!("the breakdown is JSON: {error}"));
         assert_eq!(json[0]["unchanged"], 2);
         assert_eq!(json[0]["deferred"], 5);
+    }
+
+    #[test]
+    fn should_count_every_candidate_of_a_batch_deferred_as_a_whole_when_the_pass_defers_it() {
+        let candidates: Vec<_> = (1..=3)
+            .map(|index| {
+                crate::service::cron::test_support::scraper_candidate(
+                    "Shop",
+                    url::Url::parse(&format!("https://shop.example/p/{index}")).unwrap(),
+                )
+            })
+            .collect();
+        let mut totals = PassTotals::default();
+
+        totals.defer_batch(&candidates, DeferralReason::SharedGroupFull);
+
+        assert_eq!(
+            (totals.total, totals.deferred_urls, totals.deferred_batches),
+            (3, 3, 1)
+        );
+        assert_eq!(
+            totals.summary.deferred_reasons().get("shared_group_full"),
+            Some(&3)
+        );
+        let json: serde_json::Value = serde_json::from_str(&totals.summary.by_domain_json())
+            .unwrap_or_else(|error| panic!("the breakdown is JSON: {error}"));
+        assert_eq!(json[0]["domain"], "shop.example");
+        assert_eq!(json[0]["deferred"], 3);
     }
 
     #[test]
