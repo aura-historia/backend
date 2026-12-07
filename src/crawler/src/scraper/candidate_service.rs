@@ -1285,8 +1285,9 @@ pub(crate) async fn stored_redirect_destination<'e>(
 }
 
 /// A ListingSource's stored listing-row rule does not decode or apply.
-#[derive(Debug)]
-struct InvalidStoredListingRows;
+#[derive(Debug, thiserror::Error)]
+#[error("the stored listing-row rule is invalid")]
+struct InvalidStoredListingRows(#[source] application::error::BoxError);
 
 /// The live URL pattern a scraper candidate carries from its ListingSource's columns, `None`
 /// without one or when a stored regex does not decode. A stored listing-row rule that does not
@@ -1298,8 +1299,8 @@ fn scraper_candidate_pattern(
     requires_product_markup: bool,
     listing_rows: Option<serde_json::Value>,
 ) -> Result<Option<ProductUrlPattern>, InvalidStoredListingRows> {
-    let listing_rows =
-        listing_rows_from_persisted(listing_rows).map_err(|_| InvalidStoredListingRows)?;
+    let listing_rows = listing_rows_from_persisted(listing_rows)
+        .map_err(|error| InvalidStoredListingRows(Box::new(error)))?;
     let has_rule = listing_rows.is_some();
     match UrlPatternMatching::from_persisted_column(matching).and_then(|matching| {
         ProductUrlPattern::from_stored(
@@ -1311,7 +1312,7 @@ fn scraper_candidate_pattern(
         )
     }) {
         Ok(pattern) => Ok(pattern),
-        Err(_) if has_rule => Err(InvalidStoredListingRows),
+        Err(error) if has_rule => Err(InvalidStoredListingRows(Box::new(error))),
         Err(_) => Ok(None),
     }
 }
@@ -1785,18 +1786,22 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
             )?;
             let identity_conflict_streak = u32::try_from(row.identity_conflict_streak)
                 .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
-            let Ok(url_pattern) = scraper_candidate_pattern(
+            let url_pattern = match scraper_candidate_pattern(
                 row.url_pattern.as_deref(),
                 row.url_pattern_exclude.as_deref(),
                 row.url_pattern_matching.as_deref(),
                 row.url_pattern_requires_product_markup,
                 row.url_pattern_listing_rows.clone(),
-            ) else {
-                crate::logging::warn_in_source!(
-                    listing_source_id = %row.listing_source_id,
-                    "Not scraping a ListingSource whose stored listing-row rule is invalid"
-                );
-                continue;
+            ) {
+                Ok(url_pattern) => url_pattern,
+                Err(error) => {
+                    crate::logging::warn_in_source!(
+                        listing_source_id = %row.listing_source_id,
+                        error = ?error,
+                        "Not scraping a ListingSource whose stored listing-row rule is invalid"
+                    );
+                    continue;
+                }
             };
             candidates.push(ScraperCandidate {
                 listing_source_id: ListingSourceId::try_from(row.listing_source_id)
@@ -3265,7 +3270,12 @@ mod tests {
                 )
             };
 
-            assert!(pattern(serde_json::json!({"row": "div["})).is_err());
+            let undecodable = pattern(serde_json::json!({"row": "div["}))
+                .expect_err("a rule without a key does not decode");
+            assert!(
+                std::error::Error::source(&undecodable).is_some(),
+                "the refusal keeps why the rule did not decode"
+            );
             assert!(
                 pattern(
                     serde_json::json!({"row": "div[", "key": {"type": "ATTRIBUTE", "name": "id"}})

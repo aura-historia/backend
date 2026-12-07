@@ -34,6 +34,7 @@ impl ListingRowRules for ListingRowRulesRepositoryImpl {
         let stored: Vec<Option<serde_json::Value>> = sqlx::query_scalar(
             "SELECT url_pattern_listing_rows FROM listing_sources \
              WHERE crawl_host = $1 \
+               AND crawl_enabled \
                AND url_pattern_state = 'MATCHED' \
                AND url_pattern_listing_rows IS NOT NULL",
         )

@@ -3963,3 +3963,61 @@ async fn should_count_the_review_cap_from_a_human_clear_and_keep_a_human_label()
         (Some("NOT_AN_ESHOP".to_owned()), Some("HUMAN".to_owned()))
     );
 }
+
+/// Adding, changing or dropping a listing-row rule is a human's, and so is any pattern of a source
+/// read by one: once the source's live pattern carries a rule, its URL-pattern review waits for a
+/// human, read from the live row rather than from what an edit says of it, so no agent edits,
+/// approves or works it in a final round that would park the source.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_hold_the_url_pattern_review_of_a_source_read_by_a_listing_row_rule_for_a_human() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 2);
+    let (listing_source_id, review_id) = shop_url_pattern_review(&pool, &repository).await;
+    let staged = decide(
+        &repository,
+        review_id,
+        ReviewActor::AgentAuthor,
+        version(&repository, review_id).await,
+        "/item/.+",
+    )
+    .await;
+    assert_eq!(agent_rounds(&repository, review_id).await, (0, false));
+
+    sqlx::query(
+        "UPDATE listing_sources SET url_pattern_state = 'MATCHED', url_pattern = '/shop', \
+         url_pattern_matching = 'PATH_AND_QUERY_FULL_MATCH', url_pattern_listing_rows = $2 \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .bind(json!({"row": "div.item", "key": {"type": "ATTRIBUTE", "name": "id"}}))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(agent_rounds(&repository, review_id).await, (0, true));
+    let edit = repository
+        .update_candidate_payload(
+            review_id,
+            ReviewActor::AgentAuthor,
+            staged,
+            json!({"decision": {"type": "PATTERN", "value": "/item/.+"}, "current_pattern": null}),
+        )
+        .await
+        .map(|_| ());
+    let approval = repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(staged))
+        .await;
+    for refusal in [edit, approval] {
+        assert!(
+            matches!(
+                refusal,
+                Err(ReviewRepositoryError::HumanRequired {
+                    handed_to_human: true,
+                    ..
+                })
+            ),
+            "{refusal:?}"
+        );
+    }
+    approve_as_human(&repository, review_id).await;
+}

@@ -24,8 +24,8 @@ const MAX_CACHED_PAGES: usize = 64;
 /// Why an item URL's listing page served no row for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListingRowFinding {
-    /// The page, fetched afresh under the host's current rule, shows rows, but none with the
-    /// item's key: the item is gone from it.
+    /// The page, no older than its own latest scrape, shows rows under the host's current rule,
+    /// but none with the item's key: the item is gone from it.
     Gone,
     /// The page shows no row at all, which says nothing about the item.
     NoRows,
@@ -58,6 +58,9 @@ enum Freshness {
 
 type PageSlot = Arc<tokio::sync::Mutex<Option<(Instant, FetchedHtml)>>>;
 
+/// Why a host's rule could not be read or applied.
+type RuleError = Arc<dyn std::error::Error + Send + Sync>;
+
 /// A cached listing page and when its slot was created, for eviction.
 struct CachedPage {
     created: Instant,
@@ -87,7 +90,7 @@ impl ListingRowFetcher {
         &self,
         url: &Url,
         freshness: Freshness,
-    ) -> Result<(ListingRows, Freshness), ListingRowFinding> {
+    ) -> Result<(ListingRows, Freshness), (ListingRowFinding, Option<RuleError>)> {
         let host = canonical_crawl_host(url.host_str().unwrap_or_default());
         let cached = (freshness == Freshness::Cached)
             .then(|| {
@@ -102,14 +105,14 @@ impl ListingRowFetcher {
             None => {
                 let rule = self.rules.listing_rows_on(&host).await.map_err(|error| {
                     tracing::warn!(%host, error = %error, "Failed to read a host's listing-row rule");
-                    ListingRowFinding::RuleUnavailable
+                    (ListingRowFinding::RuleUnavailable, Some(RuleError::from(error)))
                 })?;
                 lock(&self.host_rules).insert(host, (Instant::now(), rule.clone()));
                 (rule, Freshness::Fresh)
             }
         };
         rule.map(|rule| (rule, read))
-            .ok_or(ListingRowFinding::NoRule)
+            .ok_or((ListingRowFinding::NoRule, None))
     }
 
     fn page_slot(&self, page_url: &Url) -> PageSlot {
@@ -140,87 +143,96 @@ impl ListingRowFetcher {
         )
     }
 
-    /// The listing page `page_url`, fetched at most once per [`LISTING_PAGE_TTL`] unless
-    /// `freshness` asks for a fetch: concurrent fetches of one page wait for the first. A failed
-    /// fetch is not kept. The second value says whether the page came from the cache.
-    async fn listing_page(
-        &self,
-        page_url: &Url,
-        freshness: Freshness,
-    ) -> Result<(FetchedHtml, Freshness), FetchError> {
+    /// The listing page `page_url`, fetched at most once per [`LISTING_PAGE_TTL`]: concurrent
+    /// fetches of one page wait for the first. A failed fetch is not kept.
+    async fn listing_page(&self, page_url: &Url) -> Result<FetchedHtml, FetchError> {
         let slot = self.page_slot(page_url);
         let mut cached = slot.lock().await;
-        if freshness == Freshness::Cached
-            && let Some((fetched_at, page)) = cached.as_ref()
+        if let Some((fetched_at, page)) = cached.as_ref()
             && fetched_at.elapsed() < LISTING_PAGE_TTL
         {
-            return Ok((page.clone(), Freshness::Cached));
+            return Ok(page.clone());
         }
         let page = self.inner.fetch(page_url).await?;
         *cached = Some((Instant::now(), page.clone()));
-        Ok((page, Freshness::Fresh))
+        Ok(page)
     }
 
-    /// The row `key` of the listing page `url` names. An item the page does not show is judged
-    /// gone only on a page fetched afresh under the host's current rule, so neither a page cached
-    /// before the item appeared nor a rule a human just changed removes it.
+    /// The row `key` of the listing page `url` names. The page's copy is never older than the
+    /// page's own latest scrape, which registered the item ([`Self::keep_listing_page`]), so an
+    /// item it does not show is gone, once the host's rule, read again, agrees: a rule a human
+    /// just changed never removes an item. A listing page that moved to a page without rows, such
+    /// as a deleted category sent to the homepage, is answered as the shop answered it, so the
+    /// scraper judges the redirect as for any product URL.
     async fn fetch_row(&self, url: &Url, key: &str) -> Result<FetchedHtml, FetchError> {
         let page_url = listing_page_url(url);
         let (mut rule, rule_read) = self
             .rule_on(url, Freshness::Cached)
             .await
-            .map_err(|finding| row_error(url, finding))?;
-        let (mut page, page_read) = self.listing_page(&page_url, Freshness::Cached).await?;
+            .map_err(|(finding, source)| row_error(url, finding, source))?;
+        let page = self.listing_page(&page_url).await?;
         let mut lookup = rule.row(&page.html, key);
-        if lookup == Ok(RowLookup::Gone)
-            && (rule_read == Freshness::Cached || page_read == Freshness::Cached)
-        {
+        if lookup == Ok(RowLookup::Gone) && rule_read == Freshness::Cached {
             (rule, _) = self
                 .rule_on(url, Freshness::Fresh)
                 .await
-                .map_err(|finding| row_error(url, finding))?;
-            (page, _) = self.listing_page(&page_url, Freshness::Fresh).await?;
+                .map_err(|(finding, source)| row_error(url, finding, source))?;
             lookup = rule.row(&page.html, key);
         }
+        let moved = page.final_url != page_url;
         let finding = match lookup {
             Ok(RowLookup::Found(document)) => {
                 // The item keeps its own URL unless its listing page moved.
-                let final_url = if page.final_url == page_url {
-                    url.clone()
-                } else {
+                let final_url = if moved {
                     item_url(&page.final_url, key)
+                } else {
+                    url.clone()
                 };
                 return Ok(FetchedHtml::new(document, final_url, page.status));
             }
+            Ok(RowLookup::NoRows) if moved => return Ok(page),
             Ok(RowLookup::Gone) => ListingRowFinding::Gone,
             Ok(RowLookup::NoRows) => ListingRowFinding::NoRows,
             Ok(RowLookup::Ambiguous) => ListingRowFinding::Ambiguous,
             Err(error) => {
                 tracing::warn!(item_url = %url, error = %error, "A host's listing-row rule does not apply");
-                ListingRowFinding::RuleUnavailable
+                return Err(row_error(
+                    url,
+                    ListingRowFinding::RuleUnavailable,
+                    Some(Arc::new(error)),
+                ));
             }
         };
-        Err(row_error(url, finding))
+        Err(row_error(url, finding, None))
     }
 
-    /// Keeps a listing page fetched for its own scrape for its items, when an item fetched it
-    /// before, so the items' scrapes read the page the listing page's scrape saw.
+    /// Keeps `page`, fetched at `url` for its own scrape, as the copy its items read, under the
+    /// URL asked for and the one it ended on, so no copy is older than the page's latest scrape
+    /// and every item that scrape registers is on it. A copy an item's fetch still holds is
+    /// dropped instead, so the next read fetches the page afresh.
     fn keep_listing_page(&self, url: &Url, page: &FetchedHtml) {
-        let slot = lock(&self.pages)
-            .get(url)
-            .map(|page| Arc::clone(&page.slot));
-        if let Some(slot) = slot
-            && let Ok(mut cached) = slot.try_lock()
-        {
-            *cached = Some((Instant::now(), page.clone()));
+        let mut pages = lock(&self.pages);
+        for page_url in [url, &page.final_url] {
+            let Some(cached) = pages.get(page_url) else {
+                continue;
+            };
+            let kept = cached
+                .slot
+                .try_lock()
+                .map(|mut slot| *slot = Some((Instant::now(), page.clone())))
+                .is_ok();
+            if !kept {
+                pages.remove(page_url);
+            }
         }
     }
 }
 
-fn row_error(item_url: &Url, finding: ListingRowFinding) -> FetchError {
+fn row_error(item_url: &Url, finding: ListingRowFinding, source: Option<RuleError>) -> FetchError {
     FetchError::ListingRow {
         item_url: item_url.clone(),
         finding,
+        source,
     }
 }
 
@@ -343,15 +355,11 @@ mod tests {
         ));
     }
 
-    /// The listing page's scrape registered a new item after the page was cached for another
-    /// item's scrape: the cached copy does not show it, the shop does.
-    #[tokio::test]
-    async fn should_judge_an_item_gone_only_on_a_page_fetched_afresh() {
-        let fetches = Arc::new(AtomicUsize::new(0));
-        let counted = Arc::clone(&fetches);
+    /// A shop whose listing page shows a third item from its second fetch on, counting the fetches.
+    fn growing_store(fetches: Arc<AtomicUsize>) -> Arc<dyn HtmlFetcher> {
         let mut shop = MockHtmlFetcher::new();
         shop.expect_fetch().returning(move |url| {
-            let html = if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            let html = if fetches.fetch_add(1, Ordering::SeqCst) == 0 {
                 STORE.to_owned()
             } else {
                 STORE.replace(
@@ -362,25 +370,199 @@ mod tests {
             let page = FetchedHtml::new(html, url.clone(), reqwest::StatusCode::OK);
             Box::pin(async move { Ok(page) })
         });
-        let fetcher = ListingRowFetcher::new(Arc::new(shop), rules(Some(jimdo_rule())));
+        Arc::new(shop)
+    }
+
+    /// The listing page's scrape registers a new item after another item's scrape cached the page:
+    /// the scrape's own fetch replaces the copy, so the new item is on it.
+    #[tokio::test]
+    async fn should_show_an_item_the_listing_page_scrape_registered_after_the_page_was_cached() {
+        let fetches = Arc::new(AtomicUsize::new(0));
+        let fetcher = ListingRowFetcher::new(
+            growing_store(Arc::clone(&fetches)),
+            rules(Some(jimdo_rule())),
+        );
 
         let first = fetcher
             .fetch(&url(
                 "https://maisondora.de/gemaelde/?aura-row=cc-m-product-1",
             ))
             .await;
+        let scrape = fetcher.fetch(&url("https://maisondora.de/gemaelde/")).await;
         let new_item = fetcher
             .fetch(&url(
                 "https://maisondora.de/gemaelde/?aura-row=cc-m-product-3",
             ))
             .await;
 
-        assert!(first.is_ok());
+        assert!(first.is_ok() && scrape.is_ok());
         assert!(
             new_item.as_ref().is_ok_and(|row| row.html.contains("Neu")),
             "{new_item:?}"
         );
-        assert_eq!(fetches.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            fetches.load(Ordering::SeqCst),
+            2,
+            "the item read the scrape's copy"
+        );
+    }
+
+    /// An item's fetch that still holds the copy cannot take the scrape's: the copy is dropped, so
+    /// the next item fetches the page afresh rather than read one older than the scrape.
+    #[tokio::test]
+    async fn should_drop_a_copy_an_item_fetch_holds_when_the_listing_page_is_scraped() {
+        let fetches = Arc::new(AtomicUsize::new(0));
+        let fetcher = ListingRowFetcher::new(
+            growing_store(Arc::clone(&fetches)),
+            rules(Some(jimdo_rule())),
+        );
+        let page_url = url("https://maisondora.de/gemaelde/");
+        let first = fetcher
+            .fetch(&url(
+                "https://maisondora.de/gemaelde/?aura-row=cc-m-product-1",
+            ))
+            .await;
+        let held = fetcher.page_slot(&page_url);
+        let holding = held.lock().await;
+
+        let scrape = fetcher.fetch(&page_url).await;
+        drop(holding);
+        let new_item = fetcher
+            .fetch(&url(
+                "https://maisondora.de/gemaelde/?aura-row=cc-m-product-3",
+            ))
+            .await;
+
+        assert!(first.is_ok() && scrape.is_ok());
+        assert!(
+            new_item.as_ref().is_ok_and(|row| row.html.contains("Neu")),
+            "{new_item:?}"
+        );
+        assert_eq!(fetches.load(Ordering::SeqCst), 3);
+    }
+
+    /// Items gone from the page cost no further fetch of it, however many there are.
+    #[tokio::test]
+    async fn should_fetch_the_listing_page_once_for_every_item_it_no_longer_shows() {
+        let fetches = Arc::new(AtomicUsize::new(0));
+        let fetcher =
+            ListingRowFetcher::new(store(Arc::clone(&fetches)), rules(Some(jimdo_rule())));
+
+        let gone = futures::future::join_all((7..10).map(|key| {
+            let item = url(&format!(
+                "https://maisondora.de/gemaelde/?aura-row=cc-m-product-{key}"
+            ));
+            let fetcher = &fetcher;
+            async move { fetcher.fetch(&item).await }
+        }))
+        .await;
+
+        assert!(gone.iter().all(|fetched| matches!(
+            fetched,
+            Err(FetchError::ListingRow {
+                finding: ListingRowFinding::Gone,
+                ..
+            })
+        )));
+        assert_eq!(fetches.load(Ordering::SeqCst), 1);
+    }
+
+    /// A human changed the rule's key within the rule's cache time: the item, keyed by the new
+    /// rule, is not judged gone under the old one.
+    #[tokio::test]
+    async fn should_read_the_rule_again_before_judging_an_item_gone() {
+        let by_title = ListingRows {
+            row: "div[id^=cc-m-product-]".to_owned(),
+            key: RowKey::Text {
+                selector: "h4".to_owned(),
+            },
+        };
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&reads);
+        let mut rules = MockListingRowRules::new();
+        rules.expect_listing_rows_on().returning(move |_| {
+            let rule = if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+                jimdo_rule()
+            } else {
+                by_title.clone()
+            };
+            Box::pin(async move { Ok(Some(rule)) })
+        });
+        let fetcher = ListingRowFetcher::new(store(Arc::new(AtomicUsize::new(0))), Arc::new(rules));
+        let first = fetcher
+            .fetch(&url(
+                "https://maisondora.de/gemaelde/?aura-row=cc-m-product-1",
+            ))
+            .await;
+
+        let renamed = fetcher
+            .fetch(&url("https://maisondora.de/gemaelde/?aura-row=Stillleben"))
+            .await;
+
+        assert!(first.is_ok());
+        assert!(
+            renamed
+                .as_ref()
+                .is_ok_and(|row| row.html.contains("Stillleben")),
+            "{renamed:?}"
+        );
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+    }
+
+    /// A deleted category the shop sends to its homepage: the item is answered as the homepage, so
+    /// the scraper judges the redirect as for any product URL.
+    #[tokio::test]
+    async fn should_answer_an_item_whose_listing_page_moved_to_a_page_without_rows_as_the_shop_did()
+    {
+        let mut shop = MockHtmlFetcher::new();
+        shop.expect_fetch().returning(|_| {
+            let page = FetchedHtml::new(
+                "<html><body><h1>Willkommen</h1></body></html>".to_owned(),
+                Url::parse("https://maisondora.de/").unwrap_or_else(|error| panic!("{error}")),
+                reqwest::StatusCode::OK,
+            );
+            Box::pin(async move { Ok(page) })
+        });
+        let fetcher = ListingRowFetcher::new(Arc::new(shop), rules(Some(jimdo_rule())));
+
+        let fetched = fetcher
+            .fetch(&url(
+                "https://maisondora.de/gemaelde/?aura-row=cc-m-product-1",
+            ))
+            .await;
+
+        assert!(
+            fetched
+                .as_ref()
+                .is_ok_and(|page| page.final_url.as_str() == "https://maisondora.de/"
+                    && page.html.contains("Willkommen")),
+            "{fetched:?}"
+        );
+    }
+
+    /// A rule whose read fails keeps why, for the scraper's details.
+    #[tokio::test]
+    async fn should_keep_why_a_hosts_rule_could_not_be_read() {
+        let mut rules = MockListingRowRules::new();
+        rules.expect_listing_rows_on().returning(|_| {
+            Box::pin(async { Err::<Option<ListingRows>, _>("database unavailable".into()) })
+        });
+        let fetcher = ListingRowFetcher::new(store(Arc::new(AtomicUsize::new(0))), Arc::new(rules));
+
+        let fetched = fetcher
+            .fetch(&url(
+                "https://maisondora.de/gemaelde/?aura-row=cc-m-product-1",
+            ))
+            .await;
+
+        assert!(
+            matches!(&fetched, Err(FetchError::ListingRow {
+                finding: ListingRowFinding::RuleUnavailable,
+                source: Some(source),
+                ..
+            }) if source.to_string() == "database unavailable"),
+            "{fetched:?}"
+        );
     }
 
     #[tokio::test]
