@@ -31,10 +31,11 @@ use time::OffsetDateTime;
 // One statement, so the counts come from one snapshot. The criteria read the persisted search
 // document of `search-filter-postgres` (`ProductListingSearchJson`): an absent or `null`
 // criterion is unused, and so is an empty list or a range without bounds. A saved search needs
-// an English intent translation when it has a non-blank text query or an enhanced
-// description, as the translation backfill selects them. A failed attempt is recorded only
-// until the saved search changes: an update can clear the translation, and the attempt
-// recorded before it was for other text. Quotas are `$1` to `$3` for the free,
+// an intent preparation, its English translation with match requirements, when it has a
+// non-blank text query or an enhanced description; like the translation backfill, the counts
+// select those without one and those prepared before requirements existed. A failed attempt
+// is recorded only until the saved search changes: an update can clear the preparation, and
+// the attempt recorded before it was for other text. Quotas are `$1` to `$3` for the free,
 // pro and ultimate tiers; NULL means unlimited, and nobody reaches it.
 const LIVE_SQL: &str = r#"
 WITH
@@ -44,7 +45,7 @@ criteria AS (
         notifications,
         matching_evidence_policy,
         created,
-        intent_translation IS NULL AS untranslated,
+        intent_translation IS NULL OR NOT intent_translation ? 'requirements' AS unprepared,
         intent_translation_attempted >= updated AS translation_failed_since_update,
         enhanced_search_description IS NOT NULL AS enhanced_description,
         EXISTS (
@@ -89,8 +90,8 @@ filter_counts AS (
         COUNT(*) FILTER (WHERE created > statement_timestamp() - interval '24 hours')::bigint AS created_last_24_hours,
         COUNT(*) FILTER (WHERE created > statement_timestamp() - interval '168 hours')::bigint AS created_last_7_days,
         COUNT(*) FILTER (WHERE created > statement_timestamp() - interval '720 hours')::bigint AS created_last_30_days,
-        COUNT(*) FILTER (WHERE state = 'ACTIVE' AND untranslated AND (text OR enhanced_description))::bigint AS intent_translation_pending,
-        COUNT(*) FILTER (WHERE state = 'ACTIVE' AND untranslated AND (text OR enhanced_description) AND translation_failed_since_update)::bigint AS intent_translation_failed,
+        COUNT(*) FILTER (WHERE state = 'ACTIVE' AND unprepared AND (text OR enhanced_description))::bigint AS intent_translation_pending,
+        COUNT(*) FILTER (WHERE state = 'ACTIVE' AND unprepared AND (text OR enhanced_description) AND translation_failed_since_update)::bigint AS intent_translation_failed,
         COUNT(*) FILTER (WHERE state = 'ACTIVE' AND text)::bigint AS with_text,
         COUNT(*) FILTER (WHERE state = 'ACTIVE' AND enhanced_description)::bigint AS with_enhanced_description,
         COUNT(*) FILTER (WHERE state = 'ACTIVE' AND price)::bigint AS with_price,

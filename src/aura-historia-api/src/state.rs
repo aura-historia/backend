@@ -23,6 +23,7 @@ use listing_source_service::use_cases::commands::delete_listing_source::DeleteLi
 use listing_source_service::use_cases::commands::update_listing_source::UpdateListingSourceUseCase;
 use listing_source_service::use_cases::queries::get_listing_source::GetListingSourceUseCase;
 use listing_source_service::use_cases::queries::get_public_listing_source_by_slug::GetPublicListingSourceBySlugUseCase;
+use listing_source_service::use_cases::queries::get_public_listing_source_coverage::GetPublicListingSourceCoverageUseCase;
 use listing_source_service::use_cases::queries::search_listing_sources::SearchListingSourcesUseCase;
 use listing_source_service::use_cases::queries::search_public_listing_sources::SearchPublicListingSourcesUseCase;
 use notification_service::use_cases::commands::delete_notification::DeleteNotificationUseCase;
@@ -914,6 +915,7 @@ pub struct ListingSourcesState {
     pub(crate) search: Arc<dyn SearchListingSourcesUseCase>,
     pub(crate) search_public: Option<Arc<dyn SearchPublicListingSourcesUseCase>>,
     pub(crate) get_public_by_slug: Option<Arc<dyn GetPublicListingSourceBySlugUseCase>>,
+    pub(crate) get_public_coverage: Option<Arc<dyn GetPublicListingSourceCoverageUseCase>>,
     pub(crate) public_read_budget: Option<PublicListingSourceReadBudget>,
     pub(crate) authenticator: Arc<dyn TokenAuthenticator>,
 }
@@ -975,6 +977,7 @@ impl ListingSourcesState {
             search,
             search_public: None,
             get_public_by_slug: None,
+            get_public_coverage: None,
             public_read_budget: None,
             authenticator,
         }
@@ -984,10 +987,12 @@ impl ListingSourcesState {
         mut self,
         search_public: Arc<dyn SearchPublicListingSourcesUseCase>,
         get_public_by_slug: Arc<dyn GetPublicListingSourceBySlugUseCase>,
+        get_public_coverage: Arc<dyn GetPublicListingSourceCoverageUseCase>,
         public_read_budget: PublicListingSourceReadBudget,
     ) -> Self {
         self.search_public = Some(search_public);
         self.get_public_by_slug = Some(get_public_by_slug);
+        self.get_public_coverage = Some(get_public_coverage);
         self.public_read_budget = Some(public_read_budget);
         self
     }

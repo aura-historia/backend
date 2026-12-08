@@ -337,9 +337,28 @@ pub struct SearchFilterSeed {
     /// The persisted search document; the overviews read only its criteria keys.
     pub search: serde_json::Value,
     pub enhanced_description: Option<&'static str>,
-    pub intent_translated: bool,
+    pub intent_preparation: IntentPreparationSeed,
     pub intent_translation_attempted: bool,
     pub created_hours_ago: i32,
+}
+
+/// The stored intent preparation; the overviews read only whether it lists requirements.
+#[derive(Debug, Clone, Copy)]
+pub enum IntentPreparationSeed {
+    Current,
+    /// Prepared before match requirements existed, so the backfill prepares it again.
+    Legacy,
+    Missing,
+}
+
+impl IntentPreparationSeed {
+    fn json(&self) -> Option<serde_json::Value> {
+        match self {
+            Self::Current => Some(json!({ "requirements": [] })),
+            Self::Legacy => Some(json!({})),
+            Self::Missing => None,
+        }
+    }
 }
 
 impl SearchFilterSeed {
@@ -351,7 +370,7 @@ impl SearchFilterSeed {
             language: "de",
             search: search_document(json!({})),
             enhanced_description: None,
-            intent_translated: true,
+            intent_preparation: IntentPreparationSeed::Current,
             intent_translation_attempted: false,
             created_hours_ago: 1_000,
         }
@@ -393,7 +412,7 @@ pub async fn seed_search_filter(
     let user_search_filter_id = Uuid::now_v7();
     let embedding = seed.enhanced_description.map(|_| vec![0.5_f32; 768]);
     let result = sqlx::query(
-            "INSERT INTO search_filters (user_search_filter_id, user_id, name, notifications, state, search, enhanced_search_description, embedding, language, currency, matching_evidence_policy, intent_translation, intent_translation_attempted, created) VALUES ($1, $2, 'Vases', $3, $4, $5, $6, $7, $8, 'EUR', $9, CASE WHEN $10 THEN '{}'::jsonb END, CASE WHEN $11 THEN now() END, now() - make_interval(hours => $12))",
+            "INSERT INTO search_filters (user_search_filter_id, user_id, name, notifications, state, search, enhanced_search_description, embedding, language, currency, matching_evidence_policy, intent_translation, intent_translation_attempted, created) VALUES ($1, $2, 'Vases', $3, $4, $5, $6, $7, $8, 'EUR', $9, $10::jsonb, CASE WHEN $11 THEN now() END, now() - make_interval(hours => $12))",
         )
         .bind(user_search_filter_id)
         .bind(user_id)
@@ -404,7 +423,7 @@ pub async fn seed_search_filter(
         .bind(embedding)
         .bind(seed.language)
         .bind(seed.matching_evidence_policy)
-        .bind(seed.intent_translated)
+        .bind(seed.intent_preparation.json())
         .bind(seed.intent_translation_attempted)
         .bind(seed.created_hours_ago)
         .execute(pool)

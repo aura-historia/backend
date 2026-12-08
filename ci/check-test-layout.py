@@ -16,6 +16,8 @@ ALLOWED = {
     "src/crawler/src/scraper/scraper_service/tests",
     # Manual, opt-in provider benchmark harness rather than unit tests.
     "src/search-filter-service/src/product_match_evaluator/batching/benchmark.rs",
+    # Manual, opt-in provider benchmark of saved-search requirement checks, not unit tests.
+    "src/search-filter-service/src/product_match_evaluator/requirement_benchmark.rs",
 }
 # Test-only helpers shared by several files of one crate; such modules contain no tests.
 SUPPORT_MODULES = {"test_support"}

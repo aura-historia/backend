@@ -6,9 +6,9 @@ use classifier_model::{
 use std::{collections::BTreeMap, num::NonZeroUsize};
 
 #[cfg(test)]
-mod benchmark;
+pub(super) mod benchmark;
 
-pub(super) const BATCH_PROMPT_VERSION: &str = "saved-search-match-batch-v3";
+pub(super) const BATCH_PROMPT_VERSION: &str = "saved-search-match-batch-v4";
 
 pub(super) struct CandidateClassification {
     pub(super) result: Result<ClassificationResponse, ClassificationError>,

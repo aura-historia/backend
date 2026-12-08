@@ -1,5 +1,6 @@
-//! The saved-search intent translator shared by REST, MCP and periodic matching. It reuses the
-//! provider and model that translate listing titles.
+//! The saved-search intent translator shared by REST, MCP and periodic matching. It prepares
+//! the English intent and its match requirements with the Anthropic key that translates listing
+//! titles; the adapter chooses its own model.
 
 use product_listing_core::product_listing_search::ProductListingSearch;
 use search_filter_core::SearchIntentTranslation;

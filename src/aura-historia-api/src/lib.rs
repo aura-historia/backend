@@ -1116,6 +1116,10 @@ fn compose_app(
                     get(listing_sources::search_public_listing_sources::search_public_listing_sources),
                 )
                 .route(
+                    "/v1/listing-sources/coverage",
+                    get(listing_sources::get_public_listing_source_coverage::get_public_listing_source_coverage),
+                )
+                .route(
                     "/v1/listing-sources/by-slug/{listing_source_slug_id}",
                     get(listing_sources::get_listing_source_by_slug::get_listing_source_by_slug),
                 )
@@ -2047,6 +2051,7 @@ async fn app_state_from_config_and_runtime(
     .with_public_reads(
         Arc::clone(&public_listing_sources.search),
         Arc::clone(&public_listing_sources.get_by_slug),
+        Arc::clone(&public_listing_sources.coverage),
         config.public_listing_source_read_budget(),
     )
     .with_delete(Arc::new(delete_listing_source));

@@ -1,28 +1,28 @@
 {
-  "run": "2026-11-25-removal-refresh",
-  "verifiedAt": "2026-11-25T08:38:50.495622Z",
+  "run": "2026-12-07-ES-full-r4",
+  "verifiedAt": "2026-12-07T22:11:42.697807Z",
   "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-11-25T08:38:50.495622Z",
-  "dealersCheckedThisRun": 317,
+  "fullVerifiedAt": "2026-12-07T22:11:42.697807Z",
+  "dealersCheckedThisRun": 207,
   "dealersReused": 0,
   "counts": {
-    "parties": 316,
-    "listingSources": 317,
-    "locations": 419,
-    "logos": 288,
-    "identifiedPlatforms": 284,
-    "deliveryProfiles": 226,
-    "emptyIngestionMethods": 279,
-    "ingestionConfigured": 38,
-    "excluded": 184,
-    "deferred": 458
+    "parties": 206,
+    "listingSources": 207,
+    "locations": 241,
+    "logos": 163,
+    "identifiedPlatforms": 165,
+    "deliveryProfiles": 126,
+    "emptyIngestionMethods": 199,
+    "ingestionConfigured": 8,
+    "excluded": 1027,
+    "deferred": 150
   },
   "environmentCounts": {
-    "parties": 4428,
-    "listingSources": 4465
+    "parties": 6669,
+    "listingSources": 6738
   },
-  "paidDataSpendUsd": 0.0,
+  "paidDataSpendUsd": 1.12,
   "checks": [
     "Live managed Party contacts and ownership match reviewed evidence",
     "Location/default/profile readbacks dated individually; unchanged observations may reuse prior checks",
@@ -41,7 +41,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:17.721273Z",
+      "verifiedAt": "2026-12-07T22:11:25.668854Z",
       "observationDigest": "52465ec439734dedc080f6c5efd11769e46c065f9c6ec2f9fd821d9bce48ea5a"
     },
     {
@@ -54,7 +54,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:17.860186Z",
+      "verifiedAt": "2026-12-07T22:11:25.770902Z",
       "observationDigest": "287d9744dbc7ba2fe8351dae5ec4e4120ddd5f0dcda37e7e6ba60151d4a7414a"
     },
     {
@@ -69,21 +69,21 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:17.809302Z",
+      "verifiedAt": "2026-12-07T22:11:25.733655Z",
       "observationDigest": "582819d6b7f311b04d0597eca862a0dfa92f371193581b9722f09d3e3f9ba817"
     },
     {
-      "domain": "laminaantiguedades.com",
-      "listingSourceId": "ls_01m6cc2afregkbhgcw79y5h86b",
-      "partyId": "pty_01m6cc2af9eqg82kmtgkbbt8kc",
+      "domain": "antiguedades-riera.es",
+      "listingSourceId": "ls_01m9628hmnemtb1b77v718jax4",
+      "partyId": "pty_01m9628hmmetftn96sjbqc5bcr",
       "locations": 1,
       "logo": true,
-      "platform": "WORDPRESS",
+      "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:18.044612Z",
-      "observationDigest": "57c66ddcd85b3df3de84d599848c66f82a31a818505fdde1426ebcdbcabf2228"
+      "verifiedAt": "2026-12-07T22:11:25.906837Z",
+      "observationDigest": "7400a775ee2346e219abe5785bce6d61d76eaac45cef201f637323be39eb9612"
     },
     {
       "domain": "antiguedadesmadrazo.com",
@@ -97,21 +97,8 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:18.137752Z",
+      "verifiedAt": "2026-12-07T22:11:25.970945Z",
       "observationDigest": "28fa683c7494da321b71c7c0347301a8b32ef6587d61967e1f2dddc69b3bada4"
-    },
-    {
-      "domain": "candelabroninos.com",
-      "listingSourceId": "ls_01m6cc5n2je61v2cazsk0db9mz",
-      "partyId": "pty_01m6cc5n21efkr52b77gr11ymz",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:18.188978Z",
-      "observationDigest": "3573aa521c4625cee67f654dccf3930dcfef9c4d259ac0e9a98178e609b479eb"
     },
     {
       "domain": "andanadv.com",
@@ -123,47 +110,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:18.371993Z",
+      "verifiedAt": "2026-12-07T22:11:26.007172Z",
       "observationDigest": "9dc369f935813ea9960861579f33a7561ead969a7bf370dc299108e005fa5b58"
     },
     {
-      "domain": "mediterraneanemporium.com",
-      "listingSourceId": "ls_01m6gydjf6ewwrmzxde9kp4dnv",
-      "partyId": "pty_01m6gydjenewgaxvb212j69nw5",
+      "domain": "carlos3antiguedades.com",
+      "listingSourceId": "ls_01m9624sy8e23sadr1da7gtjjk",
+      "partyId": "pty_01m9624sy5e2w9c5zf35rpky8s",
       "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
+      "logo": false,
+      "platform": "SITE123",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:18.456733Z",
-      "observationDigest": "25265f29c2a1a6f89392742567f29f98e34a6f1f7ddffd359f42f586188e216c"
-    },
-    {
-      "domain": "milantiguo.es",
-      "listingSourceId": "ls_01m6dsqygvesh882kb05x36xrf",
-      "partyId": "pty_01m6dsqyg8e9fahs97x3zpn0x3",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:18.510876Z",
-      "observationDigest": "f109e9a1ec057f0117f799fac55b8d0f52b8d22f0733de1d6c7420f4159f0f79"
-    },
-    {
-      "domain": "fullcollection.es",
-      "listingSourceId": "ls_01m6ccc8dte4m8r7h5cmv0dn47",
-      "partyId": "pty_01m6ccc8d0ee3vhmzh6tkdm5tp",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:18.681208Z",
-      "observationDigest": "1cc657f829ad247e0d143bc4e3c415adee31489eecc77045f674ea4cef54f16c"
+      "verifiedAt": "2026-12-07T22:11:26.145847Z",
+      "observationDigest": "7fb579a8a5ff1b4247a7bac293e33bec76fad2aa939ae9aa102bb4d6d16e8f0e"
     },
     {
       "domain": "antiguedadesalandalus.com",
@@ -175,7 +136,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:18.802191Z",
+      "verifiedAt": "2026-12-07T22:11:26.254638Z",
       "observationDigest": "afb5617ab346031477455406f9ef7295a320029ad7a9c6339ad69aa7410a1480"
     },
     {
@@ -188,8 +149,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:18.798561Z",
+      "verifiedAt": "2026-12-07T22:11:26.249591Z",
       "observationDigest": "37e846a4ddf23d8aeca9fd33dc90b4a282f301a95f98c6c3c5c1f5aade1fa4b6"
+    },
+    {
+      "domain": "antiguart.com",
+      "listingSourceId": "ls_01m9628gg3e6abbnzf77558ev0",
+      "partyId": "pty_01m9628gg2eyqaawnekew0002t",
+      "locations": 1,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:26.418760Z",
+      "observationDigest": "511814acf3e1bddb0ebb492c172b364b43043997570cd2c17248a4abf2f4b31c"
     },
     {
       "domain": "matusalen.net",
@@ -201,21 +175,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:18.955984Z",
+      "verifiedAt": "2026-12-07T22:11:26.494654Z",
       "observationDigest": "0556dd2b09cfdab79588f7801f394b98597cbf38e458a1c8cf46410fe1492e38"
-    },
-    {
-      "domain": "joyeriagoldstein.es",
-      "listingSourceId": "ls_01m6ccknfje0tbjwqwyvbhzk16",
-      "partyId": "pty_01m6ccknf4ewyrsgjdp8wek2nf",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:19.140704Z",
-      "observationDigest": "2947fe027cc465a1c0723a5cff916ef6b2d91b2fe6e6e7333b09dab988a0eaab"
     },
     {
       "domain": "anticuable.com",
@@ -227,7 +188,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:19.093478Z",
+      "verifiedAt": "2026-12-07T22:11:26.505238Z",
       "observationDigest": "ec4c3737092eb53a5bb3078422aa2adcf582f73b488a57bc2e33997047bd2bcb"
     },
     {
@@ -240,8 +201,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:19.278031Z",
+      "verifiedAt": "2026-12-07T22:11:26.667263Z",
       "observationDigest": "5ed02fb85d4147d774accfe94e0d457f541721d0cb1387418adc15dc05e42f80"
+    },
+    {
+      "domain": "llorensantiguedades.com",
+      "listingSourceId": "ls_01m96n9ve2ergt7c4v1nvb5crk",
+      "partyId": "pty_01m96n9ve1egs9vgnvkjdftf7f",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:26.705791Z",
+      "observationDigest": "c1b4e60242c92116563f0f0bba28b7a86acfbb2f54290630a338589b37df989a"
     },
     {
       "domain": "antiguedadeselapano.com",
@@ -253,21 +227,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:19.407077Z",
+      "verifiedAt": "2026-12-07T22:11:26.748773Z",
       "observationDigest": "33424bbb08d697358f352a75eeacf0941dc25b85e1a63607fb72402b7d018fb0"
-    },
-    {
-      "domain": "1aguilaatlantica.com",
-      "listingSourceId": "ls_01m6cd15a7ebbs64bv9x8pwyrp",
-      "partyId": "pty_01m6cd159reb7szrt3hea9m49k",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:19.436717Z",
-      "observationDigest": "319ff68d1e17471ba0f0bf8caed44a882d68b369c56ab24b88497e764c227811"
     },
     {
       "domain": "antiguedadesgallego.es",
@@ -279,7 +240,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:19.514785Z",
+      "verifiedAt": "2026-12-07T22:11:26.865860Z",
       "observationDigest": "e95ae68d833b03f06d803ff76c5ed3bcc78919985420b0a33fbb631425274518"
     },
     {
@@ -292,7 +253,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:19.650700Z",
+      "verifiedAt": "2026-12-07T22:11:26.907550Z",
       "observationDigest": "4f200be9407a936c2de3378b7b5a572c8708a0d7eed517fe15e3b259d3e9e715"
     },
     {
@@ -305,7 +266,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:19.746234Z",
+      "verifiedAt": "2026-12-07T22:11:26.979244Z",
       "observationDigest": "907c5ca9b51b4c3b7261b6502f74242cd953ede33509e8cd1f58c5aee3cae90d"
     },
     {
@@ -318,7 +279,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:19.883515Z",
+      "verifiedAt": "2026-12-07T22:11:27.160285Z",
       "observationDigest": "9ee17e1299c6319c94afe5ffc3fc821346b736f639422978aebe82287af1c5a4"
     },
     {
@@ -331,34 +292,34 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:19.970568Z",
+      "verifiedAt": "2026-12-07T22:11:27.153044Z",
       "observationDigest": "9d98460886943da11a306a305d11d7d00f5a0c267fb1448fffa67c979e399cc1"
     },
     {
-      "domain": "zsierra.com",
-      "listingSourceId": "ls_01m6cdydd8e178rzv6bpdh6tej",
-      "partyId": "pty_01m6cdydcnecq9hqsfqmd88ntj",
-      "locations": 2,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:20.114830Z",
-      "observationDigest": "79eb59b05a5db85fdf4a9146a0a5b2351c6a6c7849d8ca6aa075e8afde9d3531"
-    },
-    {
-      "domain": "antiguedades.editorialverbum.es",
-      "listingSourceId": "ls_01m6ce5s9eech8emdh4wnkb1g7",
-      "partyId": "pty_01m6ce5s8xejvv1srgdx7d7s3f",
+      "domain": "antiguedadesangelesviyuela.com",
+      "listingSourceId": "ls_01m9628kprejnt6rsxq4sd7vvd",
+      "partyId": "pty_01m9628kpqeb3sdkpe5h99xs8p",
       "locations": 1,
       "logo": true,
       "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
+      "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:20.210012Z",
-      "observationDigest": "207ab66de249d619d90a90dff0374fb56c24beb350293c53e7fcd24536de4bfa"
+      "verifiedAt": "2026-12-07T22:11:27.182487Z",
+      "observationDigest": "b95c427dd712727600bf65a214d1e1efb2a0653062eadd499831bbfa9e06982f"
+    },
+    {
+      "domain": "joyasbarcena.com",
+      "listingSourceId": "ls_01m96ncsseexs9f1zgb60hyecg",
+      "partyId": "pty_01m96ncssce5js9exknemeqa3b",
+      "locations": 1,
+      "logo": false,
+      "platform": "IONOS_MYWEBSITE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:27.382155Z",
+      "observationDigest": "9421d08087dd33d7902b9e0539cd08575c40471eff5e995873558124589b612b"
     },
     {
       "domain": "elhogar.es",
@@ -372,60 +333,34 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:20.260448Z",
+      "verifiedAt": "2026-12-07T22:11:27.408203Z",
       "observationDigest": "afdd964f89b6e82295a6e0e6b3e47ad9db714f833666948c2b1c1fb92e4100be"
     },
     {
-      "domain": "antiquearteydecoracion.com",
-      "listingSourceId": "ls_01m6cedjm9eqqt9cpf2vrcjn6t",
-      "partyId": "pty_01m6cedjkpepet6k16mzfq7g1j",
-      "locations": 2,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:20.493037Z",
-      "observationDigest": "40bc07f80f841cfe037a4a717fe5aec2c002df9644772c4a12693be8d99d1023"
-    },
-    {
-      "domain": "antiguedadestecnicasyrusticas.com",
-      "listingSourceId": "ls_01m6cedndxeqz9ewwzbe1x3xxq",
-      "partyId": "pty_01m6cedndfej69211sdqp860te",
+      "domain": "palauantiguitats.com",
+      "listingSourceId": "ls_01m963jdvcekkaetaz0v3dm4an",
+      "partyId": "pty_01m963jdv7eb18djqe4akb3kez",
       "locations": 1,
       "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:20.533265Z",
-      "observationDigest": "0c829172ddfe13545085b3ac2eacb645accd29cf94864dcb1d516fa7c50d2770"
-    },
-    {
-      "domain": "antiguedadestresculturas.com",
-      "listingSourceId": "ls_01m6cedqvfe1f859xgrphpjf8t",
-      "partyId": "pty_01m6cedqv0eg49vkp1s4r329zm",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:20.570138Z",
-      "observationDigest": "91ab22cb19befab13a570ac71661630f6f95774b6415d4d7869106615051ea45"
-    },
-    {
-      "domain": "tiempos-modernos.com",
-      "listingSourceId": "ls_01m6cedt82eh7b67nvvq3v239w",
-      "partyId": "pty_01m6cedt7me20rpzg0xd42wcye",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
+      "platform": null,
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:20.752360Z",
-      "observationDigest": "1436fc03b5f549b49bbc20cc38f3b3230e829d0cb560934ffe28a44be064948d"
+      "verifiedAt": "2026-12-07T22:11:27.464765Z",
+      "observationDigest": "a138623f54f182bcecbf0a66fd0f9a150e0923d0a7ab7b0d8fbbce387872b3df"
+    },
+    {
+      "domain": "odaliscamadrid.com",
+      "listingSourceId": "ls_01m963jbfbe6v8zdyybk53s06x",
+      "partyId": "pty_01m963jbf8evevpn36ek45g3xq",
+      "locations": 2,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:27.736134Z",
+      "observationDigest": "45e57679aad211d942c8997dc0810577fcf86cf6a1a2e4942b4688213d592c3f"
     },
     {
       "domain": "soulvintage.es",
@@ -437,21 +372,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:20.895432Z",
+      "verifiedAt": "2026-12-07T22:11:27.706738Z",
       "observationDigest": "da88e18a76fcab9f5607c9b095c73c55c3accebe533951910e4974d0449da1e1"
     },
     {
-      "domain": "decoforcurious.com",
-      "listingSourceId": "ls_01m6cew1nxeytabpemszs8yyfz",
-      "partyId": "pty_01m6cew1nce0rrcgxwx457256d",
+      "domain": "antiguedadesyarte.com",
+      "listingSourceId": "ls_01m961x5k0e8crajyaf33zxxgz",
+      "partyId": "pty_01m961x5jzen1swvqqg8tme5vj",
       "locations": 1,
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:20.846788Z",
-      "observationDigest": "cdbc0e6ed1bb9c23bfaf1aa03a2914ce2a6a09c21cce073ec105a0ec135d05b0"
+      "verifiedAt": "2026-12-07T22:11:27.718778Z",
+      "observationDigest": "7e034075d0babb849cf641f348b88c0bf16c7ca2733985476efb0b57dd0f5235"
     },
     {
       "domain": "bolivaroldprints.com",
@@ -463,21 +398,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:21.036212Z",
+      "verifiedAt": "2026-12-07T22:11:27.927470Z",
       "observationDigest": "d0a751f90479759b13ab41be122e6cbfab4adf291eea3604962bf2af0af7a9c2"
     },
     {
-      "domain": "arturamon.com",
-      "listingSourceId": "ls_01m6cfagqkem1aps04xxxxfkes",
-      "partyId": "pty_01m6cfagq6e20bfx0kpg1kf594",
+      "domain": "galeriacaylus.com",
+      "listingSourceId": "ls_01m9634e6ae5n8ry3t3tsqckbe",
+      "partyId": "pty_01m9634e69e9s9j4va6yp1wkrh",
       "locations": 1,
-      "logo": true,
+      "logo": false,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:21.127256Z",
-      "observationDigest": "3cdb468ba64c0371ddc2090d923e5f9f7cb57e3d5091f79c7a907219589372d7"
+      "verifiedAt": "2026-12-07T22:11:27.933070Z",
+      "observationDigest": "0d6b889801ca9b4cdaa2201d01e68aa1ed02627b4a19fa063790c3f49bdc9834"
     },
     {
       "domain": "libreriaislanegra.com",
@@ -489,21 +424,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:21.222367Z",
+      "verifiedAt": "2026-12-07T22:11:27.972376Z",
       "observationDigest": "b14c945632e3673940c47da2a15690fb9ebafd0a808351de53474547aca90fe9"
-    },
-    {
-      "domain": "duino.es",
-      "listingSourceId": "ls_01m6cfamgrew8a9wkg5rrdpz5t",
-      "partyId": "pty_01m6cfamgceea97tjw5grn40j1",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:21.363737Z",
-      "observationDigest": "540be1b0f1c577d319f5c20cb42802d622fe750d19b46fff1d2b13ec6e3aebfe"
     },
     {
       "domain": "margaritadedios.com",
@@ -515,77 +437,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:21.462040Z",
+      "verifiedAt": "2026-12-07T22:11:28.190482Z",
       "observationDigest": "662bb0d95f8005da8dfc2d0ef10ac4ce15cce2baea0ed30f96a02c0dad0b7fd6"
-    },
-    {
-      "domain": "romueblemueblesrusticos.com",
-      "listingSourceId": "ls_01m6cft9tfed1aqq2fqgjzfp1k",
-      "partyId": "pty_01m6cft9szezj8xbspyn7e3xtr",
-      "locations": 2,
-      "logo": true,
-      "platform": "URBECOM",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:21.589982Z",
-      "observationDigest": "6ab73aebe7244fdd712aeb3642316fc4913232bfd063218b247e7989b57f60bf"
-    },
-    {
-      "domain": "antiguedadesmerale.es",
-      "listingSourceId": "ls_01m6cftcd5ezdbs62vqn6t1g97",
-      "partyId": "pty_01m6cftccnecwr1hp1pdaf2kme",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:21.730818Z",
-      "observationDigest": "a6142c99d58bb97383ac41b12881adc58e6a42125e7e078eb5951dadc95d6867"
-    },
-    {
-      "domain": "diegoreinaldos.com",
-      "listingSourceId": "ls_01m6gxnj7jez2b7ktg0syrxjv8",
-      "partyId": "pty_01m6gxnj75edgb16q6vk05j3pw",
-      "locations": 2,
-      "logo": true,
-      "platform": "ANGULAR",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:21.823384Z",
-      "observationDigest": "3fdef9105f730d4317ee7e80fbc18ab50bc9b3cc8899250a7a486383f700e5c6"
-    },
-    {
-      "domain": "laclandestina.es",
-      "listingSourceId": "ls_01m6cgc95eea39hgdxyga2jsv8",
-      "partyId": "pty_01m6cgc94meb2s6t7mmycdmygm",
-      "locations": 1,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:21.906647Z",
-      "observationDigest": "4b8624b49586f9a3831c7c947b36362f3c0adf52d0627815d34eaefb39777cad"
-    },
-    {
-      "domain": "antiguedadesangel.com",
-      "listingSourceId": "ls_01m6cgcbmcew1t7m2pc83fkq1k",
-      "partyId": "pty_01m6cgcbkxef29p9t9v3t9twnp",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:22.051399Z",
-      "observationDigest": "a914dcdd6090fd5e25b9585fbb0a4bbb8dfae0464c750f7e21c64e940b643a25"
     },
     {
       "domain": "elmercadodelousado.es",
@@ -597,21 +450,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:22.140228Z",
+      "verifiedAt": "2026-12-07T22:11:28.186259Z",
       "observationDigest": "b583dad15575ddb32ca8697c12af4db55f3673b6e4e25e753feb212b86ba0152"
-    },
-    {
-      "domain": "numismaticahispania.es",
-      "listingSourceId": "ls_01m6ch1zwdeav92q1vs3pws56m",
-      "partyId": "pty_01m6ch1zvweqg89k0e94pxpj9x",
-      "locations": 1,
-      "logo": false,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:22.185364Z",
-      "observationDigest": "9f77dabe911976453cd710690188a592436484253ad4509d6eedba5b594b147a"
     },
     {
       "domain": "anticmaniac.com",
@@ -623,7 +463,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:22.330440Z",
+      "verifiedAt": "2026-12-07T22:11:28.182967Z",
       "observationDigest": "df387742630fb2b9d1971680cbc83280b478a9ed0a639f6c3edbf1914703e11a"
     },
     {
@@ -638,21 +478,8 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:22.422463Z",
+      "verifiedAt": "2026-12-07T22:11:28.406351Z",
       "observationDigest": "653c3f502ba688dcc6c7fa6e74ea34e7f8ab5e1995d283760c918e42e75d67c4"
-    },
-    {
-      "domain": "lagalatea.es",
-      "listingSourceId": "ls_01m6chb5gde2wa4esv0d5trhtv",
-      "partyId": "pty_01m6chb5fve4s9nn4dbz9y8ech",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:22.510116Z",
-      "observationDigest": "87d63f977ba426c09a3bd5c8e14b781ad20144c80ecd1502b78942183f0c6720"
     },
     {
       "domain": "antiguedadesprudencioarenasmoreno.com",
@@ -664,62 +491,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:22.593502Z",
+      "verifiedAt": "2026-12-07T22:11:28.402225Z",
       "observationDigest": "917d158bd09e704db4bd06f4cc5fc00c479427ddf511115bd90331d3baa071ba"
     },
     {
-      "domain": "eldesvanantiguedades.com",
-      "listingSourceId": "ls_01m6chmrn5ezqs2pd4n3t0scyb",
-      "partyId": "pty_01m6chmrmpe4bbvjz1hxaw8r0a",
-      "locations": 3,
-      "logo": false,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:22.829035Z",
-      "observationDigest": "510109a4622874b901e3a085223849c9e6a100488e942008059cdaddc5bfca20"
-    },
-    {
-      "domain": "hubertocanovas.com",
-      "listingSourceId": "ls_01m6chmvmve92a0dbnp3yr7y6s",
-      "partyId": "pty_01m6chmvmbe97akn0jrqep0n9x",
+      "domain": "ruizlinares.com",
+      "listingSourceId": "ls_01m9620cmjekpakeg1326h4ygc",
+      "partyId": "pty_01m9620cmhe7atapw4d1cmvvc9",
       "locations": 1,
       "logo": true,
-      "platform": "WOOCOMMERCE",
+      "platform": "WORDPRESS",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:22.783834Z",
-      "observationDigest": "ab749c53f607b47f4c9afa169cd0cc709e98af6a33c52d5dce6f8890116e217e"
-    },
-    {
-      "domain": "toledoantiques.es",
-      "listingSourceId": "ls_01m6cj0qggesvb8zgzxh5rmmq4",
-      "partyId": "pty_01m6cj0qg2eg98hqrygt2y9p5q",
-      "locations": 1,
-      "logo": false,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:22.849870Z",
-      "observationDigest": "3744267f1ab991abc19a7dc264c672f2fc79d4eabc559b1bb61be13ac5c8ef1c"
-    },
-    {
-      "domain": "elpianilloantiguedades.com",
-      "listingSourceId": "ls_01m6cjgt7mexdv00p29zr4ms9c",
-      "partyId": "pty_01m6cjgt71emjretw5df33jn4q",
-      "locations": 1,
-      "logo": false,
-      "platform": "WEBADOR",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:23.062331Z",
-      "observationDigest": "d75537d355f255fc08f811d966c7be2bcf7ddb334e32212e8216153dd88c2952"
+      "verifiedAt": "2026-12-07T22:11:28.415933Z",
+      "observationDigest": "67313cdfa3904fb86a15cf37a643809dcfb7e0829891614d8f52f6250324f275"
     },
     {
       "domain": "elanticuario.es",
@@ -731,7 +517,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:23.101847Z",
+      "verifiedAt": "2026-12-07T22:11:28.657638Z",
       "observationDigest": "41c19129cbefabd2f7975d4ce2650630e3b05c493c12c0f5afbf6f48aaf9af7e"
     },
     {
@@ -744,47 +530,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:23.222601Z",
+      "verifiedAt": "2026-12-07T22:11:28.738351Z",
       "observationDigest": "d2d780d05ac572f37ef81b5ef8946475d61ff647a836a0caf5f672a9ddc4020a"
-    },
-    {
-      "domain": "lastudio.es",
-      "listingSourceId": "ls_01m6ckenypev08g9fpdd2tcwqg",
-      "partyId": "pty_01m6ckeny1ee79sxhhkzvx5bpe",
-      "locations": 4,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:23.447640Z",
-      "observationDigest": "1045e084864bbaed79bf9f7d436c4e36cccec125fa4d56f35005caf043ba9273"
-    },
-    {
-      "domain": "ruevintage74.com",
-      "listingSourceId": "ls_01m6ckxgf7e3atbfqdsk5n4dmp",
-      "partyId": "pty_01m6ckxgese9sb1vfgqghy0qyb",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:23.467242Z",
-      "observationDigest": "154f587cfd6a726e493d00ca865ff19b16fae89bd3cf8733669faf22cb7f50fd"
-    },
-    {
-      "domain": "beatrizbalgoma.es",
-      "listingSourceId": "ls_01m6ckxjq9e4qra0m88cb14xsy",
-      "partyId": "pty_01m6ckxjpvemjafyv7rx4xme6t",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:23.495767Z",
-      "observationDigest": "26a212ddb326283ac109f4e0e9c150f308f2cdcabf0252b55ef86c3a1ffc8463"
     },
     {
       "domain": "amaruantiques.com",
@@ -796,49 +543,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:23.819578Z",
+      "verifiedAt": "2026-12-07T22:11:28.708575Z",
       "observationDigest": "1873479ca9578c6f86122508b20a4327bb6514b12ca2c59ea40bdc10e67cefe6"
     },
     {
-      "domain": "valenciavintage.es",
-      "listingSourceId": "ls_01m6cm5pn6ee1tykv43x23341f",
-      "partyId": "pty_01m6cm5pmpex8rtbyd14qb44bc",
+      "domain": "anticuaria.net",
+      "listingSourceId": "ls_01m9628fcwe0z87eakp3h0gdnx",
+      "partyId": "pty_01m9628fcve5dbcsmz2ba7ambf",
       "locations": 1,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": false,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:23.742251Z",
-      "observationDigest": "5e80562354a52389eff4c80ef8d12c426d753c458a34e18b5030ab4ec507ebc7"
-    },
-    {
-      "domain": "porcuatroduros.es",
-      "listingSourceId": "ls_01m6cm5rdte2kadrzt4mrmcn63",
-      "partyId": "pty_01m6cm5rd7e3a8ktwgm9aa5cf7",
-      "locations": 1,
-      "logo": true,
-      "platform": "WIX",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:23.822201Z",
-      "observationDigest": "24bfd7529c006be16cf6b11d99179049d8c95c044f7e6d0d8c3e7989b9ef4b22"
-    },
-    {
-      "domain": "antiguedadesmaestre.com",
-      "listingSourceId": "ls_01m6cmh2pnecdvzk8f3r632r5j",
-      "partyId": "pty_01m6cmh2p5eg8b1hvgt3jqtpft",
-      "locations": 2,
       "logo": false,
-      "platform": "WOOCOMMERCE",
+      "platform": null,
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:24.101215Z",
-      "observationDigest": "eb34ca4c8fdb07cb75f1c97ab7ba29d50466e410cfa5ca2b4a34e5402b1af5de"
+      "verifiedAt": "2026-12-07T22:11:28.911606Z",
+      "observationDigest": "aaec032cb5babffda0b48259ebc0c908ad0ea26b171388f169731e2c5d3deaab"
     },
     {
       "domain": "antiguedadeslucena.com",
@@ -850,7 +569,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:24.144541Z",
+      "verifiedAt": "2026-12-07T22:11:28.961994Z",
       "observationDigest": "40e8eda734306682a5557d882710de6363d0d69e535d2d00c497e09572a9cf92"
     },
     {
@@ -863,21 +582,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:24.181517Z",
+      "verifiedAt": "2026-12-07T22:11:29.014293Z",
       "observationDigest": "0488fa30e4f34f6ec2b13a87940fd2218b6e81487988dfb94674a36540a08a25"
-    },
-    {
-      "domain": "conely.es",
-      "listingSourceId": "ls_01m6cmhahyecwrfcf4kj1rfmqw",
-      "partyId": "pty_01m6cmhahdegfsqt61xae9z5n1",
-      "locations": 3,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:24.462261Z",
-      "observationDigest": "12c466d724cf2ff89a8151b2035435c15ca494454523e2b087e60992db1c9739"
     },
     {
       "domain": "persepolis-antiques.com",
@@ -889,7 +595,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:24.404617Z",
+      "verifiedAt": "2026-12-07T22:11:29.144869Z",
       "observationDigest": "15f6f17eec72a2f0c81d7eadab76692b0c1437b4c78e920a4ee37d365b14d764"
     },
     {
@@ -902,7 +608,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:24.455795Z",
+      "verifiedAt": "2026-12-07T22:11:29.198183Z",
       "observationDigest": "882216c97411a86b3af14b975f2e6349dc9210274c54c7d6bd90f871369907c6"
     },
     {
@@ -915,49 +621,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:24.762056Z",
+      "verifiedAt": "2026-12-07T22:11:29.276176Z",
       "observationDigest": "979387bbd7327b2a0946aa042fd13ef35cbf674e6463099d488dcde6c09b9aaa"
-    },
-    {
-      "domain": "barcelonanumismatic.com",
-      "listingSourceId": "ls_01m6cnmat9ehxsjffd2x0xpp6m",
-      "partyId": "pty_01m6cnmassecjb133s9z46pmxh",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:24.767600Z",
-      "observationDigest": "bfbd1cc9044e7b78080a68da310101ce77bac4690ef8fa3095311266ca3dc182"
-    },
-    {
-      "domain": "antiguedadesversalles.com",
-      "listingSourceId": "ls_01m6cnmd19e12rhfcwawenr6x1",
-      "partyId": "pty_01m6cnmd0rer0ra869e9knjxfj",
-      "locations": 1,
-      "logo": true,
-      "platform": "LMSOFT_WEB_CREATOR",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:24.771980Z",
-      "observationDigest": "de49ab1bd48d056ebefec468306fc35f89203b5cabed9327226bff00e27bcd2a"
-    },
-    {
-      "domain": "home.desvandellibro.es",
-      "listingSourceId": "ls_01m6cnmed8eykabz0k37rx39py",
-      "partyId": "pty_01m6cnmecrekg9b2bf9wyexcza",
-      "locations": 1,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:25.009843Z",
-      "observationDigest": "719cfe6be201a3f0f6a69f061708aceb5d58ff8d1be2dea5f1e009fd60ddc658"
     },
     {
       "domain": "numismaticamramos.com",
@@ -969,7 +634,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:25.020249Z",
+      "verifiedAt": "2026-12-07T22:11:29.399409Z",
       "observationDigest": "da6a91d7b6e01186742815927b3a6c0d6ffba689731c84b0c0d63748998df4f9"
     },
     {
@@ -982,21 +647,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:25.021938Z",
+      "verifiedAt": "2026-12-07T22:11:29.458198Z",
       "observationDigest": "9ee240a0888c63e7b46df43a919f6eb01360b663dbebc096805a241cf735d57e"
-    },
-    {
-      "domain": "numisgirona.com",
-      "listingSourceId": "ls_01m6cpfw39e75sk0060mbkzh63",
-      "partyId": "pty_01m6cpfw2resm8cpbds92e3zb3",
-      "locations": 1,
-      "logo": true,
-      "platform": "HOSTINGER_WEBSITE_BUILDER",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:25.316748Z",
-      "observationDigest": "806eb01b71d7ab3c2a2f15814df5c2242b28a3efbde8e4e1995d9d51ec198edb"
     },
     {
       "domain": "filateliahcolon.com",
@@ -1008,34 +660,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:25.327886Z",
+      "verifiedAt": "2026-12-07T22:11:29.522074Z",
       "observationDigest": "f382abc1cc4ace0ffc5180a0f3b2959fa72b3eb70ab07b0b7d6f820564e77197"
-    },
-    {
-      "domain": "numivium.com",
-      "listingSourceId": "ls_01m6cptcdfec3tpyc1h77bz1hh",
-      "partyId": "pty_01m6cptcd0ewwv84vx5qpwgjym",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:25.331618Z",
-      "observationDigest": "e7ac7e8644a85e02a22b168b781709d73613b761f89d632a4442fe0f8bf8fd7a"
-    },
-    {
-      "domain": "numismaticaladobla.com",
-      "listingSourceId": "ls_01m6cpteg5e62r3cqstb1sz1cg",
-      "partyId": "pty_01m6cptefseaeazq0f2bkscwpk",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:25.662554Z",
-      "observationDigest": "a2f3dd560c6af901251e0e7b9f576deca1db1dd814801079472d8199e9de900b"
     },
     {
       "domain": "numismaticabaiget.com",
@@ -1047,7 +673,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:25.667077Z",
+      "verifiedAt": "2026-12-07T22:11:29.647491Z",
       "observationDigest": "84def577a2e3aee0b2f7a485007c7d4769531159e03215a8eee1872fd7698e4c"
     },
     {
@@ -1060,34 +686,34 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:25.658899Z",
+      "verifiedAt": "2026-12-07T22:11:29.695472Z",
       "observationDigest": "9b875d8309697dca8b306a86505bc6c6cd7c226b26b810d76e17bf5fc8465b42"
     },
     {
-      "domain": "escorialfinearts.com",
-      "listingSourceId": "ls_01m6cqqr8yej0tbb0b1wdwyr54",
-      "partyId": "pty_01m6cqqr8fevy89rrdx258f9da",
-      "locations": 3,
+      "domain": "antiguedades-solares.com",
+      "listingSourceId": "ls_01m9628jsfehfvcacsb9cfxr3p",
+      "partyId": "pty_01m9628jseere8npb9jp5k1bvy",
+      "locations": 1,
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:26.022475Z",
-      "observationDigest": "5ee3f929e8e32f2a1a7a8d14268c588c849912d7d236edd4bcfc69d7408a5582"
+      "verifiedAt": "2026-12-07T22:11:29.722750Z",
+      "observationDigest": "cb5710b722be9911b9cc669e94b6b0c9d778fdbb7f2e84e4760fbbc9bb58e092"
     },
     {
-      "domain": "lafabricadehielo.com",
-      "listingSourceId": "ls_01m6cqqtfpeqwr11v347dg5rzy",
-      "partyId": "pty_01m6cqqtfde3f9s7qpb52tfmcb",
-      "locations": 3,
+      "domain": "xn--antigedadesanteco-62b.es",
+      "listingSourceId": "ls_01m962gpbhebcrsajkwstbensk",
+      "partyId": "pty_01m962gpbge3dvyk8b1dpcbbv5",
+      "locations": 1,
       "logo": true,
-      "platform": "WOOCOMMERCE",
+      "platform": null,
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:26.074649Z",
-      "observationDigest": "e620e22229e87c06861411b94f8f8b98cae7bdb5beeb4e03c8e048c0f8d39f2b"
+      "verifiedAt": "2026-12-07T22:11:29.876391Z",
+      "observationDigest": "f18229f2464ae298d3f5920edbea8127889b12a1e63c4b526f481f4c90fa8b4a"
     },
     {
       "domain": "numismaticallamas.es",
@@ -1099,21 +725,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:25.989218Z",
+      "verifiedAt": "2026-12-07T22:11:29.925608Z",
       "observationDigest": "94e3a661931c2a6ad9316f6ed3ed2f644839570c925c76599711049d92e573fc"
-    },
-    {
-      "domain": "lalonjavalencianumismatica.com",
-      "listingSourceId": "ls_01m6cr22xde9fspptcmxchpt23",
-      "partyId": "pty_01m6cr22wxe818we68bnf1nzsb",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:26.286324Z",
-      "observationDigest": "66f75d1cdd566418c34d537ef8d192017b3970b0cd385db4606a5b9e7399cd46"
     },
     {
       "domain": "numismaticavcraven.com",
@@ -1125,21 +738,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:26.336161Z",
+      "verifiedAt": "2026-12-07T22:11:29.946693Z",
       "observationDigest": "fe983884785032131ba6157ec91e3ae840666038776a5429841032fddec87a21"
-    },
-    {
-      "domain": "joieriavintage.com",
-      "listingSourceId": "ls_01m6crjac4e08aggbp2aw1q2g1",
-      "partyId": "pty_01m6crjabrep2agyepywkhvbrm",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:26.325306Z",
-      "observationDigest": "3fd68abd363d72d51ebf70780a47154f959604a7692b2721e40faf975824dd8c"
     },
     {
       "domain": "pedroalarcon.com",
@@ -1151,8 +751,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:26.606990Z",
+      "verifiedAt": "2026-12-07T22:11:30.120379Z",
       "observationDigest": "d3bbc1cc1339c192755e38d136b5b0b448c5aeb74923c16bc4415591177fc6be"
+    },
+    {
+      "domain": "laeuropea.es",
+      "listingSourceId": "ls_01m96nv5che1dbxa89dsmz6cq7",
+      "partyId": "pty_01m96nv5cgesp8b7yme7yyr6f8",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:30.141207Z",
+      "observationDigest": "da377242a46bd273870a898b32022660cb99ad32e595885851a74f46d0ae2baf"
     },
     {
       "domain": "babia.info",
@@ -1164,36 +777,47 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:26.640495Z",
+      "verifiedAt": "2026-12-07T22:11:30.178059Z",
       "observationDigest": "8b073c1606f09254d57696c4e8193a4dedce4a208670876381f33e8ad959fd52"
     },
     {
-      "domain": "amarcord-store.com",
-      "listingSourceId": "ls_01m6cse0jbensbaqksq0amgcf9",
-      "partyId": "pty_01m6cse0j3erjsv6a9ck3qq8y3",
-      "locations": 1,
+      "domain": "lacasadelasmusas.com",
+      "listingSourceId": "ls_01m96nv19nej69cyqzw8pdbewm",
+      "partyId": "pty_01m96nv19jeqnazg42bsp5z9w9",
+      "locations": 2,
       "logo": true,
-      "platform": null,
+      "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
+      "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:26.656378Z",
-      "observationDigest": "fbc119e01eedd9a33280c9531b5cab21e4c350c2d233299f3cafe84125e43b51"
+      "verifiedAt": "2026-12-07T22:11:30.393971Z",
+      "observationDigest": "3269a02ab4daa39afc828d283324ea04d70204ac01118ffff62ab9e5dbb57bed"
     },
     {
-      "domain": "retrochic.es",
-      "listingSourceId": "ls_01m6csp0xmedesabeqdbpg6mr5",
-      "partyId": "pty_01m6csp0x3e27b8agf9cbb88hv",
-      "locations": 1,
+      "domain": "patinir.es",
+      "listingSourceId": "ls_01m963jf91edstj3m9wzheyrrt",
+      "partyId": "pty_01m963jf8xeykskrdse1cg9z7n",
+      "locations": 2,
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:26.881519Z",
-      "observationDigest": "44695165ccbe9d789840cbe9f97350d1129f75b58faa70554d2e09f8f8c3f0f8"
+      "verifiedAt": "2026-12-07T22:11:30.380985Z",
+      "observationDigest": "bc2c7c67fe66293370b3ae541ed454f7e89f5d3fbf2a09469d9089ed135a8a20"
+    },
+    {
+      "domain": "antanaantiguedades.com",
+      "listingSourceId": "ls_01m9628d54ehdsd1v6c3k4y5y4",
+      "partyId": "pty_01m9628d53eghr9s4nqbxcf322",
+      "locations": 1,
+      "logo": true,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:30.393494Z",
+      "observationDigest": "ca8ac7ff082aae549b73afbb32da40d3214425683e526cf09509ff59536a1369"
     },
     {
       "domain": "antiguedadescalderon.com",
@@ -1205,7 +829,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:26.946561Z",
+      "verifiedAt": "2026-12-07T22:11:30.634571Z",
       "observationDigest": "7bc140088a96485c43cca9cd30c79e6f38542124f574ead98459cb8307e27b8c"
     },
     {
@@ -1218,7 +842,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:26.963783Z",
+      "verifiedAt": "2026-12-07T22:11:30.653392Z",
       "observationDigest": "6637ebb44df54d774e68bebe48269626a944d86f35f713bcb38eef9c02dbb044"
     },
     {
@@ -1231,7 +855,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:27.165891Z",
+      "verifiedAt": "2026-12-07T22:11:30.646787Z",
       "observationDigest": "2467cbbe939f2bf0c5a93834376e86fcf616bc985a6b361e57e56a95744be9a7"
     },
     {
@@ -1244,21 +868,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:27.190420Z",
+      "verifiedAt": "2026-12-07T22:11:30.827101Z",
       "observationDigest": "ea45957b9966fa040fa48a4871bf993503f22b7d226da7d3926ccead732c4a13"
-    },
-    {
-      "domain": "exclusivemuebles.com",
-      "listingSourceId": "ls_01m6cvds7regka0a7p4nfee552",
-      "partyId": "pty_01m6cvds73efmbh9fmbnbvfbc6",
-      "locations": 2,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:27.310772Z",
-      "observationDigest": "573385f0f6b300a780add7f04a3f3770daf20ffaa970fec8ffc4e63fbb2b6a7e"
     },
     {
       "domain": "antiguedadeselpatiodedulcinea.com",
@@ -1270,8 +881,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:27.479373Z",
+      "verifiedAt": "2026-12-07T22:11:30.870595Z",
       "observationDigest": "754f29a2fd277de64143a9e970870c84ecf81d215ca65456a17008c669f571fb"
+    },
+    {
+      "domain": "antiguedadeslizarra.es",
+      "listingSourceId": "ls_01m961x6gaex8b0e9pbtvs6hhd",
+      "partyId": "pty_01m961x6g7ez9s0jkq2esd3kzf",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:30.888247Z",
+      "observationDigest": "5bc540ca5660602ac9ef1373a34a7c2b5afcaa303958d2107de327c52bff6fbb"
     },
     {
       "domain": "tiendaseme.com",
@@ -1283,7 +907,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:27.553677Z",
+      "verifiedAt": "2026-12-07T22:11:31.115013Z",
       "observationDigest": "b40b22fa6a3a263d355b23744889716aa8b74030ee4ebfc9337bd45346343953"
     },
     {
@@ -1296,7 +920,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:27.623122Z",
+      "verifiedAt": "2026-12-07T22:11:31.122788Z",
       "observationDigest": "3fc09fc1422812bea17efdaa1e413e0d0f0fe91d3a5505f4ec1b0c136e0df818"
     },
     {
@@ -1309,7 +933,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:27.849481Z",
+      "verifiedAt": "2026-12-07T22:11:31.176553Z",
       "observationDigest": "ede7a56c67c4c710531a13175c021cf23a6f7b3414209420af0e128485e5c711"
     },
     {
@@ -1322,21 +946,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:27.865399Z",
+      "verifiedAt": "2026-12-07T22:11:31.349232Z",
       "observationDigest": "0ceb02e8a4c286a0b76b170e2ce4761d66428b632bbfc715b8c1be7cbb6d9b62"
-    },
-    {
-      "domain": "anteayer.es",
-      "listingSourceId": "ls_01m6cw1c9degwt3gtgza2tafxy",
-      "partyId": "pty_01m6cw1c8sey79read9vcvvdad",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:27.941696Z",
-      "observationDigest": "9fc7dad26eecaea1a30cd5f725fb8c5835e69619e513643f8413a67629afd2c8"
     },
     {
       "domain": "merkausado.eu",
@@ -1348,34 +959,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:28.218140Z",
+      "verifiedAt": "2026-12-07T22:11:31.399247Z",
       "observationDigest": "dcc3460fbf1ab67752d3017da4b92f1d7c2be969ec0415e63d5e0e5f800cb474"
-    },
-    {
-      "domain": "maykajewels.com",
-      "listingSourceId": "ls_01m6cw6yfmec9vhwy04h8t9hzz",
-      "partyId": "pty_01m6cw6yf6eg9awcv3rdb4d8sa",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:28.180217Z",
-      "observationDigest": "9af4ae0f1ba76a0ffa78b280208fa9f7785891e68b8e05bed16ffa9eb78eb9de"
-    },
-    {
-      "domain": "anticuariovalladolid.com",
-      "listingSourceId": "ls_01m6cwcfr5eg9rvsywegf0cem7",
-      "partyId": "pty_01m6cwcfqee2p92bq9z6j4376e",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:28.212657Z",
-      "observationDigest": "d7cc1f9f89b7a4fc01469c01eda1632e9b91082b2f3ab239f61fb0906bab9854"
     },
     {
       "domain": "fragonardinteriors.com",
@@ -1387,7 +972,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:28.497295Z",
+      "verifiedAt": "2026-12-07T22:11:31.415695Z",
       "observationDigest": "5ac71f0639da66119bd4d7a5aa17afce3ee22ce31bff0e6c21d1e56b6813666b"
     },
     {
@@ -1402,7 +987,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:28.530611Z",
+      "verifiedAt": "2026-12-07T22:11:31.582671Z",
       "observationDigest": "46c8e4a92493547408cc25c87636d637a1dcb9ea0a3d10256b84aba3e01a42e0"
     },
     {
@@ -1417,388 +1002,34 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:28.548538Z",
+      "verifiedAt": "2026-12-07T22:11:31.645157Z",
       "observationDigest": "39d515799f4f52b2a931bfc6106185738ff7c9db9c209c0203cd7570a06ba963"
     },
     {
-      "domain": "librosdelreinosecreto.es",
-      "listingSourceId": "ls_01m6cxdgzkenfvwkq1f00rnryp",
-      "partyId": "pty_01m6cxdgz3erksy6at7r2nk9wt",
+      "domain": "pabloantiguedades.com",
+      "listingSourceId": "ls_01m96n8db6e33vbe9tvzy3capw",
+      "partyId": "pty_01m96n8db5eht8hqkvafj1r82c",
       "locations": 1,
       "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:28.808054Z",
-      "observationDigest": "88413ca0846c6bcc3d78a6bfbb9e4807b08872123c6c50dc8c94f0806407130d"
-    },
-    {
-      "domain": "comprarantiguedades.com",
-      "listingSourceId": "ls_01m6cxfrsce33aqnrfgk4knv4e",
-      "partyId": "pty_01m6cxfrrte8ss8vramhhvrrta",
-      "locations": 1,
-      "logo": true,
-      "platform": "WORDPRESS",
+      "platform": "HOSTINGER_WEBSITE_BUILDER",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:28.804415Z",
-      "observationDigest": "6f9a3e4f9362c68f3a4894a288fba3e31a5d47c35cd146e5b2317756280dd8a2"
+      "verifiedAt": "2026-12-07T22:11:31.609081Z",
+      "observationDigest": "db56979a715ae39f68cf315e6016e372871a046092db20f695b29cbe70779199"
     },
     {
-      "domain": "alphavetus.com",
-      "listingSourceId": "ls_01m6cxnkdceg692bngc3gdh2v0",
-      "partyId": "pty_01m6cxnkcke8ta8wyx56q5sjdp",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:28.857768Z",
-      "observationDigest": "e2800f33abef632eb88556991614dfe7024800838ac655f467873648a54eaf04"
-    },
-    {
-      "domain": "munduslibri.com",
-      "listingSourceId": "ls_01m6cxwb2mexb910f03v0d804f",
-      "partyId": "pty_01m6cxwb27e5mvh2z6vzcqa02h",
-      "locations": 2,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": false,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:29.114751Z",
-      "observationDigest": "3ef6fc84675e87ada5858b4c64e3ae9ad2750821e305d5a5a40202a397c05af3"
-    },
-    {
-      "domain": "libreriamaldonado.com",
-      "listingSourceId": "ls_01m6cxwd4veeg8g2p0sh4c7xge",
-      "partyId": "pty_01m6cxwd4eevpre7sa8ema64v6",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:29.123554Z",
-      "observationDigest": "a6d9e2c52ef146c9e2d3418e203509ce0cecd8dd1950072abf75e6c0be2d049a"
-    },
-    {
-      "domain": "elasilodellibro.com",
-      "listingSourceId": "ls_01m6d8pbeae899g75txcv7zrrz",
-      "partyId": "pty_01m6d8pbdve6088e7rqcgnd5j0",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:29.177478Z",
-      "observationDigest": "aad03257ccca5e8fe124a247e9a78e4c2f7f60710c2bdf2f1bd774c80bd3b91b"
-    },
-    {
-      "domain": "coleccionesdeocasion.es",
-      "listingSourceId": "ls_01m6cy3kawen38sdeppfn5eb7g",
-      "partyId": "pty_01m6cy3ka9esg8h6p2mc68mz1k",
+      "domain": "filateliafiscal.es",
+      "listingSourceId": "ls_01m9634d1dewhrc3hpdwcv67rw",
+      "partyId": "pty_01m9634d1ce2js6s7q0t0nd6rd",
       "locations": 1,
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:29.429535Z",
-      "observationDigest": "fdfa4bff5d9c2fe2cde844a817a9162aef307f1496bd62ae6f18b4e079f90750"
-    },
-    {
-      "domain": "libreriacompraventa.com",
-      "listingSourceId": "ls_01m6cyd56te229fw2hxh2byy4x",
-      "partyId": "pty_01m6cyd568efjbvepw765xr5nz",
-      "locations": 0,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:29.343406Z",
-      "observationDigest": "6db1ead3e7726f42c2073e08f221b40c8c046a3ecea0a564b97bdb65407c14b4"
-    },
-    {
-      "domain": "velintonialibros.com",
-      "listingSourceId": "ls_01m6cyd6wre7avhww987bg01ka",
-      "partyId": "pty_01m6cyd6w8e8xvq71mgqbamvsp",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": false,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:29.445971Z",
-      "observationDigest": "20078c3285bc504764a07a0576c41da1aa81b6d6b76f557c19a6d5ecbc2c8bf1"
-    },
-    {
-      "domain": "tobeiradeoza.gal",
-      "listingSourceId": "ls_01m6cyph1ne80vmfjf3znmzyfk",
-      "partyId": "pty_01m6cyph17ebjb6b6a1q1andzd",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:29.629904Z",
-      "observationDigest": "1b176c6a077b626301e7274b6618da7ef8b4d50a95a6998fc359714c0db48e83"
-    },
-    {
-      "domain": "comprolibros.es",
-      "listingSourceId": "ls_01m6cypka9eneaep4xegferrbt",
-      "partyId": "pty_01m6cypk9rezdsa9dbv0z1vnfk",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:29.726890Z",
-      "observationDigest": "aef3efdb0aac9841333fd03adefeb37f37147dfb2d31969522432571b17e4144"
-    },
-    {
-      "domain": "libreriaparamo.com",
-      "listingSourceId": "ls_01m6cypnhdezqva7vydf7331tq",
-      "partyId": "pty_01m6cypngzeev9rkf9z33q6ers",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:29.740231Z",
-      "observationDigest": "b6746e27af9333bd8a956ac280ef59574c8e81c958e1db8cf309d087a1eb7f84"
-    },
-    {
-      "domain": "librosoblomov.es",
-      "listingSourceId": "ls_01m6cz18jvebkv3cbyk2a4zwr5",
-      "partyId": "pty_01m6cz18jeeqgbyapg2mkxaz7w",
-      "locations": 2,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:30.001048Z",
-      "observationDigest": "e812555c66b9e3553072b351f062c4199c5747e0c0f2ae37af4533e9f2916405"
-    },
-    {
-      "domain": "rivendellibros.com",
-      "listingSourceId": "ls_01m6cz1b28e2rb0gd9nn2kbkpv",
-      "partyId": "pty_01m6cz1b1wedq9zz6zp1gxkpmc",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": false,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:29.998275Z",
-      "observationDigest": "01f5d92483890d1e958a9328f3c129d346662c8c2071004a0900060c90346857"
-    },
-    {
-      "domain": "traperiadeklaus.es",
-      "listingSourceId": "ls_01m6cz1cr3esy991vm1sdknxqm",
-      "partyId": "pty_01m6cz1cqpevp8kb2je0s7bdss",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:30.054194Z",
-      "observationDigest": "4add3b63a00373e0619d1c527c8c963a35f6955815b7d23e5320dbed2bebb919"
-    },
-    {
-      "domain": "libreriavenyempieza.com",
-      "listingSourceId": "ls_01m6czjfmpe56rz0m5f4aekf9v",
-      "partyId": "pty_01m6czjfm7edtv95c8kbcyr4fm",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:30.312337Z",
-      "observationDigest": "7f6b9007ee33cdb4d1481a6d0ab50ea7d84e70ea08726d1eeecadad6ebdf701f"
-    },
-    {
-      "domain": "maruxairas.gal",
-      "listingSourceId": "ls_01m6czjhq8ed3811vkf0f714gv",
-      "partyId": "pty_01m6czjhpren282mvbwn3qbes0",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:30.309818Z",
-      "observationDigest": "eaa7005f3063f7e893759efae858ff604567ef1d86366b27fee920e0132e75ce"
-    },
-    {
-      "domain": "kavkalibros.com",
-      "listingSourceId": "ls_01m6d0w72petza8mt0s1ff1fdk",
-      "partyId": "pty_01m6d0w725ev2vpcwdfx856nmf",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:30.360118Z",
-      "observationDigest": "f3db2307a45833823335ea8e53fe4a566780de1387c7ef170bc035e15be16c9e"
-    },
-    {
-      "domain": "libreriaoeste.com",
-      "listingSourceId": "ls_01m6d0w9e6e4mrn2rmrjkxajz0",
-      "partyId": "pty_01m6d0w9dnebbaebaa4mfsch2y",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:30.618645Z",
-      "observationDigest": "c8dde34b738288348c85f20cac1afe20adcd67dfb3b07e1d932f260b754973f0"
-    },
-    {
-      "domain": "abacolibrosusados.es",
-      "listingSourceId": "ls_01m6d0wc24etgsackcdkec1kjb",
-      "partyId": "pty_01m6d0wc1key6bk0fyhn0zjkw4",
-      "locations": 2,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:30.659041Z",
-      "observationDigest": "aaf462442dd6e792d2d2ea4fc1f430775048847f6392314ff758e8061c639315"
-    },
-    {
-      "domain": "libreriamamut.com",
-      "listingSourceId": "ls_01m6d21aw4erh96m5he34ahgxk",
-      "partyId": "pty_01m6d21avme9grgrdb6rhdffay",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:30.657238Z",
-      "observationDigest": "cf0f1a0d0ae7e84cce44f9f716109ec0073e532d807713ee68d7bc964d1dd4ea"
-    },
-    {
-      "domain": "cafeconpalabras.es",
-      "listingSourceId": "ls_01m6d21d9bezjajr2e1kf3twy7",
-      "partyId": "pty_01m6d21d8tep2btce6683d9kb7",
-      "locations": 1,
-      "logo": true,
-      "platform": "EYRABOOKS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:30.924631Z",
-      "observationDigest": "ddb9c7c5d73c97e144eb22a0d38fb32bbb36080741726d8d4ff2179561919ee1"
-    },
-    {
-      "domain": "mueble-restaurado.com",
-      "listingSourceId": "ls_01m6d2avxterzsb1hg36be0dta",
-      "partyId": "pty_01m6d2avx8eebsf2mbbjshqwr7",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:30.978267Z",
-      "observationDigest": "257cac5d750c331a36cf7f6d24f06bdd37b8a165169355adae183dbf1aebf29f"
-    },
-    {
-      "domain": "lloretart.com",
-      "listingSourceId": "ls_01m6d36khcebq8k46wdxb6m1eb",
-      "partyId": "pty_01m6d36kgmer6abebdwsbpb4xp",
-      "locations": 1,
-      "logo": true,
-      "platform": "NEXT_JS",
-      "deliveryProfile": false,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:30.927358Z",
-      "observationDigest": "35c96a51f5128b43a2bb7ab5a9cdb1dffa40e651f250a89652b05580224c4b90"
-    },
-    {
-      "domain": "anticbisbal.com",
-      "listingSourceId": "ls_01m6d413mhe0cs1s8fkfx8vjeh",
-      "partyId": "pty_01m6d413m1er5btjavax5c0pax",
-      "locations": 1,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:31.199299Z",
-      "observationDigest": "fd5fb40cb6696274536cd051be0b42cbf18482e33354125d8ee452e425cdd4da"
-    },
-    {
-      "domain": "anticalba.com",
-      "listingSourceId": "ls_01m6d415naeff8qc68gws2s45f",
-      "partyId": "pty_01m6d415mxeaw98qrh06jbfq41",
-      "locations": 1,
-      "logo": true,
-      "platform": "WEBNET",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:31.210026Z",
-      "observationDigest": "ef90956c52b2ee597317843b5ff5b374327a1b3f52b183e6db9bdce9cf13970d"
+      "verifiedAt": "2026-12-07T22:11:31.841933Z",
+      "observationDigest": "a607988b09a2f561b317a006f365ecea3d1046b9527e9c141c8b23ff7210d68e"
     },
     {
       "domain": "fdsartdeco.com",
@@ -1810,34 +1041,34 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:31.304396Z",
+      "verifiedAt": "2026-12-07T22:11:31.853280Z",
       "observationDigest": "d1701cb6716eff3d97f0bdcdfb8be96f15ff25a69ceb1b15e2df145dd9811f80"
     },
     {
-      "domain": "sergecastella.com",
-      "listingSourceId": "ls_01m6d4cherehsavn133775vc6w",
-      "partyId": "pty_01m6d4che9eaxa1rf10fnhkanw",
+      "domain": "joanpermanyer.com",
+      "listingSourceId": "ls_01m96ncrppemnswpkk8mnnw86m",
+      "partyId": "pty_01m96ncrpmemr92ec5j2snzt0f",
       "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
+      "logo": false,
+      "platform": null,
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:31.468265Z",
-      "observationDigest": "192b70680b4d3caacdbf289c03fddfebb47ffada5f4b99443fa17e4a9cf1405e"
+      "verifiedAt": "2026-12-07T22:11:31.850149Z",
+      "observationDigest": "fef9d86d2107fa62d30260f3a2cb10f87d1cf1c861b17e49423b00e5b0bdd0db"
     },
     {
-      "domain": "libreria-anticuaria.com",
-      "listingSourceId": "ls_01m6d598yxexqa6nevzvk96gzq",
-      "partyId": "pty_01m6d598ygey494qtvkfp8hbb3",
-      "locations": 3,
+      "domain": "antiguedadeselcascabel.es",
+      "listingSourceId": "ls_01m962gv26e59vncgcm31v6gvk",
+      "partyId": "pty_01m962gv26e59vncgckxqrpdes",
+      "locations": 1,
       "logo": false,
-      "platform": "LEKOMMERCE",
-      "deliveryProfile": false,
+      "platform": null,
+      "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:31.576994Z",
-      "observationDigest": "2a5a33a189d2e4cfc78c057699700b324b49e6cc6313bbef7e0cfcc66cc2aaa4"
+      "verifiedAt": "2026-12-07T22:11:32.106973Z",
+      "observationDigest": "c4913a81cbf47afd13fff4b3929ad7cef5ebc6fb35b8b67351befa3c92dca2ee"
     },
     {
       "domain": "libreriaclio.com",
@@ -1849,34 +1080,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:31.626633Z",
+      "verifiedAt": "2026-12-07T22:11:32.109587Z",
       "observationDigest": "f7690e66c9cb803ff70ecbd8d0c6c7b4664df22e70e1ef3150bf73686daf921e"
-    },
-    {
-      "domain": "libreriallerapacios.com",
-      "listingSourceId": "ls_01m6d5jbtget89vt0jtdrh3ahf",
-      "partyId": "pty_01m6d5jbt4ebjv0e1ngmsnbgfh",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:31.787981Z",
-      "observationDigest": "6c2c57c1cf7e4c9c23594ed62bba5b67eb4ea8fb0804020890c58713019210b1"
-    },
-    {
-      "domain": "paraisolector.com",
-      "listingSourceId": "ls_01m6d5jd4ve8q8bmx0pbahk8h0",
-      "partyId": "pty_01m6d5jd4gegwv6nww2dt1ng9m",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:31.903987Z",
-      "observationDigest": "29ad80285b457bc93819aa8b9e86d3a1891dc970d62a9a79a7431dc18b6d5c5a"
     },
     {
       "domain": "libreriaraimundo.com",
@@ -1888,21 +1093,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:31.994903Z",
+      "verifiedAt": "2026-12-07T22:11:32.149565Z",
       "observationDigest": "4d603099f5296a95ddd098a87aed68520969bdd5269d593ac56cd9648ac5e652"
-    },
-    {
-      "domain": "tulibrodeocasion.com",
-      "listingSourceId": "ls_01m6d5v038ee18ah26ktxp69m6",
-      "partyId": "pty_01m6d5v02we08spqjnwtesnjmq",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:32.060069Z",
-      "observationDigest": "5e9ef5b0074103144a5ab221fb24cb5a907224609fb54eeb6e6d0261032c8fc6"
     },
     {
       "domain": "libreriadelprado.com",
@@ -1914,7 +1106,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:32.218994Z",
+      "verifiedAt": "2026-12-07T22:11:32.366032Z",
       "observationDigest": "ca8ea00a571a0d0966caf9b344c56bc05beba83d39e9a78767f63630709fca8a"
     },
     {
@@ -1927,47 +1119,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:32.281948Z",
+      "verifiedAt": "2026-12-07T22:11:32.373574Z",
       "observationDigest": "719832df2ecb4cbe66bc4e9671a065e0b0a16e0538902aa7e2cee38020ebedea"
-    },
-    {
-      "domain": "antiguedadesrevellin.es",
-      "listingSourceId": "ls_01m6d6fqvteqasrvsac6g0fks8",
-      "partyId": "pty_01m6d6fqvdegb9nx7bvzvwjhyy",
-      "locations": 1,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:32.293185Z",
-      "observationDigest": "f8b2f78fae77a43dd74ed633c48cc305cd5565847ed2b4ee4e8de50d0b5f5158"
-    },
-    {
-      "domain": "lastinajas.org",
-      "listingSourceId": "ls_01m6d6qfk7e0bakzqz3s9yz7d6",
-      "partyId": "pty_01m6d6qfjtem5rdd4j165443qa",
-      "locations": 1,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:32.471944Z",
-      "observationDigest": "4c2383ba57876e2fb47c58ff8a976eba52c918160bef57a51be2b1aa9febd0b3"
-    },
-    {
-      "domain": "mueblesasenjocalderon.es",
-      "listingSourceId": "ls_01m6d7ac7eecqv40y2jfyhewt7",
-      "partyId": "pty_01m6d7ac6zepdbge17cm3enzy6",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:32.491207Z",
-      "observationDigest": "0fe623cd62fb0c222612c664dc681c5cdce3273c6fba6cd71382c384e04acd25"
     },
     {
       "domain": "cristalantiguo.com",
@@ -1979,60 +1132,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:32.540444Z",
+      "verifiedAt": "2026-12-07T22:11:32.419334Z",
       "observationDigest": "88911622fed771bdf3ab0b919b7365f70ba4dceef56c9a800cf9e7a71854ebc5"
     },
     {
-      "domain": "libreriayhebraica.com",
-      "listingSourceId": "ls_01m6d7vztce7jr5q95gd148k9r",
-      "partyId": "pty_01m6d7vzsyer38kn3c8vx33wa3",
-      "locations": 2,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:32.813262Z",
-      "observationDigest": "badd405ced4dfcc4e31f072b16436e440af54d8eac70add51fec8e5beca409a3"
-    },
-    {
-      "domain": "sinenominedecoracion.com",
-      "listingSourceId": "ls_01m6d82fmzeqzaygtay5s74yp4",
-      "partyId": "pty_01m6d82fmqes48bwr69m1ngp56",
-      "locations": 2,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:32.793710Z",
-      "observationDigest": "3291e057029cf2f4b94585d90c87948f0a94b9ca3a46f2b6e7679a90471de71a"
-    },
-    {
-      "domain": "librosveaylea.com",
-      "listingSourceId": "ls_01m6d91esteb5rqyyzd7tdh3ft",
-      "partyId": "pty_01m6d91esbep79p6rd6v4h197w",
+      "domain": "antiguedadesbuil.es",
+      "listingSourceId": "ls_01m962gwqve9darxcbmj4j4eqk",
+      "partyId": "pty_01m962gwqtenhsafq7145hm0fe",
       "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:32.852537Z",
-      "observationDigest": "b69a147b159cab8a622965c9762211e4a48e6c36b1542cbf96b129f33f1d5e7f"
-    },
-    {
-      "domain": "libreriagalgo.com",
-      "listingSourceId": "ls_01m6d91h1ge34af9140hcyq2dn",
-      "partyId": "pty_01m6d91h11entt9dvhm0sjnwrh",
-      "locations": 1,
-      "logo": true,
+      "logo": false,
       "platform": null,
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:33.064900Z",
-      "observationDigest": "d0c2dd282bf7175b546d3acd966e4ad0540b4a79c31cff5d9a67ea65729e2ca2"
+      "verifiedAt": "2026-12-07T22:11:32.583550Z",
+      "observationDigest": "e08210152c2229a4b646fada46efb500a646bfd3eaef923d70c5913dcfd18daa"
     },
     {
       "domain": "libreriabardon.com",
@@ -2044,99 +1158,34 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:33.127182Z",
+      "verifiedAt": "2026-12-07T22:11:32.626515Z",
       "observationDigest": "548e7383c5368f8bc1cce2b000d8bba0e76fa293a8e6e0ffaae86f334a3a6c1a"
     },
     {
-      "domain": "laboratoriodelmueble.com",
-      "listingSourceId": "ls_01m6damb80eqq97ww0fjdcq46b",
-      "partyId": "pty_01m6damb7me99trjpqj5e47ckf",
+      "domain": "berceolibrosantiguos.com",
+      "listingSourceId": "ls_01m964ytrmey49pv063e6qc296",
+      "partyId": "pty_01m964ytrkez8sgkvx94nka9pz",
       "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:33.177709Z",
-      "observationDigest": "d56c3cd7a4b9755fc4bb6ea1dbafcb14b1e090e6e93731d306ea774c25ed0b7d"
-    },
-    {
-      "domain": "numismaticacarlosperez.com",
-      "listingSourceId": "ls_01m6db42xvehga6kj58mf7es36",
-      "partyId": "pty_01m6db42w7eh18x7jjap9spcgn",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:33.365369Z",
-      "observationDigest": "759fae97a10c20b6214a0434936061840a35de413194c3a2a207973843779b14"
-    },
-    {
-      "domain": "numismaticaalcover.com",
-      "listingSourceId": "ls_01m6db45c7ekpb2jnt4dy123ys",
-      "partyId": "pty_01m6db45bsekxt3fz7q6a42850",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:33.428420Z",
-      "observationDigest": "9ca121a582cf3dd6a31630de4938ab7ccc1aa0258dcf730e0d548e0059199fa8"
-    },
-    {
-      "domain": "finumas.es",
-      "listingSourceId": "ls_01m6dbexrxemfv0zfjxjpzq806",
-      "partyId": "pty_01m6dbexrde9ybm2xmy61wrqge",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:33.480412Z",
-      "observationDigest": "f24e6a733cb13b30b0f9a073326c95e0c78023db5e71fce640b9f4a6fce77f15"
-    },
-    {
-      "domain": "numismaticarovira.com",
-      "listingSourceId": "ls_01m6dbezxteyfr89yj4xf8q3vp",
-      "partyId": "pty_01m6dbezxeeaht4n2mw7xe9kzw",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
+      "logo": false,
+      "platform": null,
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:33.636890Z",
-      "observationDigest": "0b44360feb90c7e184a1da2a421b5fb26e446e8e79bffd347d568deba1bc092e"
+      "verifiedAt": "2026-12-07T22:11:32.625834Z",
+      "observationDigest": "b785360002f11c45b2bb3a57663e0115a732021e19ce47e4118215bcd80eace1"
     },
     {
-      "domain": "numismaticafelipevi.com",
-      "listingSourceId": "ls_01m6dbwpzyewpvg5jz3g3cgsa8",
-      "partyId": "pty_01m6dbwpzje9cttrgf23bh4r4y",
+      "domain": "librosmadrid.com",
+      "listingSourceId": "ls_01m963j49we0k9fpx7912v7ypw",
+      "partyId": "pty_01m963j49veqxbknz1ey8s07qd",
       "locations": 1,
       "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:33.706222Z",
-      "observationDigest": "9ecff3fcd711c7f2a0c601fd1f024910be197af5a4a90e8677bc081bce685056"
-    },
-    {
-      "domain": "carambastore.es",
-      "listingSourceId": "ls_01m6dcs00nexwvy71j1j9k9rys",
-      "partyId": "pty_01m6dcs008e7qsm5x2aygmv3h3",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
+      "platform": null,
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:33.797337Z",
-      "observationDigest": "0e166109d12fff8f562150a4a67d11491f94b3f25ce19ea93da708c011d4a589"
+      "verifiedAt": "2026-12-07T22:11:32.849022Z",
+      "observationDigest": "0d07fcdee9cbee20987a0ca59dab83d183547b19800203a67d4765921267b8ff"
     },
     {
       "domain": "larueca.net",
@@ -2148,73 +1197,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:33.886752Z",
+      "verifiedAt": "2026-12-07T22:11:32.867468Z",
       "observationDigest": "0274a58133bfeb0db235463d578c2a559643d33d0eae95a112de29081df3e32f"
     },
     {
-      "domain": "ibericapens.com",
-      "listingSourceId": "ls_01m6dnzm43evbtajejg53r99wb",
-      "partyId": "pty_01m6dnzm3ee6gvwrebm913t11n",
+      "domain": "numismaticabadajoz.com",
+      "listingSourceId": "ls_01m96n89c5enjr3c20bm0q9x3f",
+      "partyId": "pty_01m96n89c3ez9rnhpbhb6nd342",
       "locations": 1,
       "logo": true,
       "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
+      "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:34.008424Z",
-      "observationDigest": "feaaaa2b583964cd0ba9c440f542fd074713ec878d3a214845f3e58f1906a3f2"
-    },
-    {
-      "domain": "librosfugitivos.es",
-      "listingSourceId": "ls_01m6dpj0kyee5bh0kpv00f5nzn",
-      "partyId": "pty_01m6dpj0kjefhrtf69a4g5hkqm",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:34.099914Z",
-      "observationDigest": "0b958b28ef938145e680a3395d896424f0046a70d420a6e1a0e7755b7c890ec8"
-    },
-    {
-      "domain": "mambila.com",
-      "listingSourceId": "ls_01m6dqkfsvea1rttbv7b4d0eat",
-      "partyId": "pty_01m6dqkfsbebkrvjdsg8y75ss1",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:34.207126Z",
-      "observationDigest": "118db88d3d9019368b81a6815832a73a23d3b56bc37b7b1f20288be566dea575"
-    },
-    {
-      "domain": "laberintodecoracion.es",
-      "listingSourceId": "ls_01m6dqkj65espt7nenft9ckx7p",
-      "partyId": "pty_01m6dqkj5ned6ak4ynsxx3hzwx",
-      "locations": 2,
-      "logo": true,
-      "platform": "JIMDO",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:34.381825Z",
-      "observationDigest": "20b24a463e76d01f8524da2681e323c3e3adfafac813c7f57e21bf8d8c86fe83"
-    },
-    {
-      "domain": "libroscaza.com",
-      "listingSourceId": "ls_01m6drt1cwep5tgs2nwh8g781z",
-      "partyId": "pty_01m6drt1cee1jajc67y033qw9j",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:34.429621Z",
-      "observationDigest": "8a42f8b021921193f948af69bf6f3662c6742c98d4e18bc217009594f98e8f77"
+      "verifiedAt": "2026-12-07T22:11:32.861724Z",
+      "observationDigest": "b9bf65e73549b4df17a9a161ac978d53875af014eebf3d77f22132ce2e56ea9f"
     },
     {
       "domain": "pontesmaps.com",
@@ -2226,7 +1223,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:34.525610Z",
+      "verifiedAt": "2026-12-07T22:11:33.161936Z",
       "observationDigest": "377308fa2fce99c30ea7e2603144a9a8be9a9425aeb89947d470e5fda71c34bd"
     },
     {
@@ -2239,21 +1236,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:34.709220Z",
+      "verifiedAt": "2026-12-07T22:11:33.163238Z",
       "observationDigest": "04fd5653a6eb73d8fae2f1bfa30dfe4f7a9a9c24a0262aeee5061016488e6c00"
-    },
-    {
-      "domain": "restauromobiliariosingular.com",
-      "listingSourceId": "ls_01m6dsr0wze5ctj527kd2c3c5c",
-      "partyId": "pty_01m6dsr0wfee4a6gvgtt5zcd48",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:34.763508Z",
-      "observationDigest": "34cb039a940f44a6eb8938b2ed1bfbd49f9b546d7b93d67f6eceb32414d36cbc"
     },
     {
       "domain": "raritet.shop",
@@ -2265,8 +1249,34 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:34.842893Z",
+      "verifiedAt": "2026-12-07T22:11:33.162754Z",
       "observationDigest": "c7113f01b9dff9dd0b6bf2ad1ff9a0f53e68da12d2d4e73ff06286cf980950bf"
+    },
+    {
+      "domain": "antigularia.com",
+      "listingSourceId": "ls_01m962gqyce7qvmnv8v67258he",
+      "partyId": "pty_01m962gqyae6naxbctg19052ps",
+      "locations": 1,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:33.445373Z",
+      "observationDigest": "9e9d07ef2de550fb70ccbc230d52dca9878fd2dbdb74a7401bfd40719819bdca"
+    },
+    {
+      "domain": "delstres.net",
+      "listingSourceId": "ls_01m9624va7e8msfcehvm5697b5",
+      "partyId": "pty_01m9624va6e8nvs71k4b2vb7pw",
+      "locations": 1,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:33.444554Z",
+      "observationDigest": "eb7e96e185abf9a1db987361cd63e5676d904f2811023df37810fd753c28951c"
     },
     {
       "domain": "libreriablazquez.es",
@@ -2278,21 +1288,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:35.019805Z",
+      "verifiedAt": "2026-12-07T22:11:33.440618Z",
       "observationDigest": "88136882fc63330904941954b985d98e16e987fb52c4347686bd791d7295d0aa"
-    },
-    {
-      "domain": "antiguedadesplandres.es",
-      "listingSourceId": "ls_01m6dwjapve93re84bfdh8r78v",
-      "partyId": "pty_01m6dwjapbe6fa5mgrf3wet9sa",
-      "locations": 2,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:35.063533Z",
-      "observationDigest": "ec9f73890c36a2bd5e842d1adaff471fed187b1f4712aa5b6a5e27110b974e8a"
     },
     {
       "domain": "lujoyantiguedades.com",
@@ -2304,34 +1301,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:35.151991Z",
+      "verifiedAt": "2026-12-07T22:11:33.693273Z",
       "observationDigest": "fc162ad050fd37200937122c2b0be51a4e0e7373ea5cbef666fd8797c9b2c371"
-    },
-    {
-      "domain": "lorenart.es",
-      "listingSourceId": "ls_01m6dy1gjseak97czc6r8crewj",
-      "partyId": "pty_01m6dy1gj9ebtsa702cxh0pgth",
-      "locations": 2,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:35.329840Z",
-      "observationDigest": "50023aba691482a1a9ae2fca39a22adb17700e57faad0489f2c710e759ff4e6c"
-    },
-    {
-      "domain": "gabrielpinos.com",
-      "listingSourceId": "ls_01m6dyc99cewnbf3vj6zk30c16",
-      "partyId": "pty_01m6dyc98xeg2aybwjf96hjbqf",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:35.381949Z",
-      "observationDigest": "d621b78cfae10eec1cfec7926ab89f098c87d1b8e757d950c6b9206a17be16e1"
     },
     {
       "domain": "anachiclana.com",
@@ -2343,7 +1314,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:35.416114Z",
+      "verifiedAt": "2026-12-07T22:11:33.666849Z",
       "observationDigest": "7c0627c25bbcb16c4f0b53c5c342804954613369a8a4a1d54cafda7d65b22f6c"
     },
     {
@@ -2356,36 +1327,34 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:35.590775Z",
+      "verifiedAt": "2026-12-07T22:11:33.663660Z",
       "observationDigest": "e659add28b9d5da823b4c0889623eae4cdb06224949862a44c27905c89a595a3"
     },
     {
-      "domain": "joyerialermitage.com",
-      "listingSourceId": "ls_01m6dze6ygecpr6f2x6g470r89",
-      "partyId": "pty_01m6dze6xse3397075mkydvaqv",
+      "domain": "theo.es",
+      "listingSourceId": "ls_01m9620fvrevsb7ww2n41j7x07",
+      "partyId": "pty_01m9620fvpewktypxfqz26dp2x",
       "locations": 1,
       "logo": true,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:35.683053Z",
-      "observationDigest": "5078573fa66b6c43551f258bc48cd6760e45be872f182d62d2f9ae2b2c325d99"
-    },
-    {
-      "domain": "solardelbruto.es",
-      "listingSourceId": "ls_01m6e0jtjte2ys7bk8m9zt0ped",
-      "partyId": "pty_01m6e0jtg4ejstns3ma3ftmm03",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:35.722860Z",
-      "observationDigest": "0a715c5415764b44b8d331303c92a5238439b82bad41093aefdc0255d3e3accd"
+      "verifiedAt": "2026-12-07T22:11:33.894511Z",
+      "observationDigest": "58130fd20ee64486f5b53438dfc73a95c837aa2e1d766208ebe94387cbdc86dd"
+    },
+    {
+      "domain": "morales-muniz.com",
+      "listingSourceId": "ls_01m963j88xek5rd8m435cs1wyy",
+      "partyId": "pty_01m963j88senzrrewsbs4zqy14",
+      "locations": 1,
+      "logo": true,
+      "platform": "ARTLOGIC",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:33.899024Z",
+      "observationDigest": "8c33368600ad86467c6b056e7863069657b20c3dc0edab8ff15e1ca95f7ecccb"
     },
     {
       "domain": "galeriadavidcervello.com",
@@ -2397,8 +1366,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:35.872986Z",
+      "verifiedAt": "2026-12-07T22:11:33.928716Z",
       "observationDigest": "c8b47430c39096005bfe0ba76ffa17f8c04669836ae132ca297e6193f55a07f5"
+    },
+    {
+      "domain": "luiscarvajal.net",
+      "listingSourceId": "ls_01m96n9wn2erna1hrr17m2gqw7",
+      "partyId": "pty_01m96n9wn1eqeb3j3n17mt6hm5",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:34.116731Z",
+      "observationDigest": "b51d8c218b60122f39cf5e61df9a8b89c339cd91681cd750241a65dcbadceb30"
     },
     {
       "domain": "mariardavila.es",
@@ -2410,7 +1392,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:36.013775Z",
+      "verifiedAt": "2026-12-07T22:11:34.164076Z",
       "observationDigest": "299b160376b31b81c9635e8f0f57999d3e505ef3ec4ad0f2764b82115e031dab"
     },
     {
@@ -2423,7 +1405,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:35.996601Z",
+      "verifiedAt": "2026-12-07T22:11:34.149048Z",
       "observationDigest": "806fed7cb8598671c635f3275d5e73bfa6a38aaf6185917a928dcd4a6a1bf14c"
     },
     {
@@ -2436,47 +1418,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:36.184692Z",
+      "verifiedAt": "2026-12-07T22:11:34.365871Z",
       "observationDigest": "8eba40bcd890e67eae2e2fcffdee84d5db52c5496bda412482960222b87150ba"
     },
     {
-      "domain": "deborahelvira.com",
-      "listingSourceId": "ls_01m6e3jsrteamrpnmbe7grebqg",
-      "partyId": "pty_01m6e3jsraertsa0k2a8w0q8cj",
+      "domain": "artpetritxol.com",
+      "listingSourceId": "ls_01m964yrt2e7zs25dm3hcap3bx",
+      "partyId": "pty_01m964yrt0epg8jaq62343gavt",
       "locations": 1,
       "logo": true,
-      "platform": "WOOCOMMERCE",
+      "platform": null,
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:36.275161Z",
-      "observationDigest": "cd33f50759928f869327389f19a22d2bcd012620bbadef24be74b09c59557258"
-    },
-    {
-      "domain": "galeriajordipascual.net",
-      "listingSourceId": "ls_01m6e3jy71ej1rwamtdea15sx5",
-      "partyId": "pty_01m6e3jy6jegf8v3mpz6eyqf3g",
-      "locations": 1,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:36.292198Z",
-      "observationDigest": "beb3c3bd4d9c7bf9677fcc57229d8a6dbe524386539e0c5c1a8fdf3af528d24a"
-    },
-    {
-      "domain": "librosdelnorte.com",
-      "listingSourceId": "ls_01m6e4byk7efz9z6g0a4b9fvpj",
-      "partyId": "pty_01m6e4byjse7yayp9r5eqq8hmk",
-      "locations": 2,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:36.560865Z",
-      "observationDigest": "8ae2caa348f094569388fc5f3d7855b03230cb65ed78a324b66b716a19f0e370"
+      "verifiedAt": "2026-12-07T22:11:34.358584Z",
+      "observationDigest": "7aa996762b78e66e41253334390cb4a3f24f9177dd7239903fde069e69da1a31"
     },
     {
       "domain": "librosconhistoria.es",
@@ -2488,7 +1444,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:36.612121Z",
+      "verifiedAt": "2026-12-07T22:11:34.427848Z",
       "observationDigest": "3b1f4d14e44e4eafa18e689f0cb847688d5246cb6cdf529ef9ff9b8a48ad1d8d"
     },
     {
@@ -2501,21 +1457,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:36.615581Z",
+      "verifiedAt": "2026-12-07T22:11:34.592819Z",
       "observationDigest": "c1604ed19183e7c4c50532d64b4f5ca7622817cff2c8e9777f41806c4ef00817"
     },
     {
-      "domain": "libreriaalonsoquijano.com",
-      "listingSourceId": "ls_01m6e5fr5beab9jc0pd7vzvm1b",
-      "partyId": "pty_01m6e5fr4ve3hsw846kph8534w",
+      "domain": "equipoart.com",
+      "listingSourceId": "ls_01m9634c72e5ntjqmyr93yye1j",
+      "partyId": "pty_01m9634c6tekcbphgqqaahsw3c",
       "locations": 1,
       "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:36.891613Z",
-      "observationDigest": "05e3ff2941a1bf0909ddcf04a02ae4a107ef515eee480174490892e48590961b"
+      "verifiedAt": "2026-12-07T22:11:34.568346Z",
+      "observationDigest": "20261d286455ac7faf126e25db446403c1946b6f9f8768ab9c90a5856b90558b"
     },
     {
       "domain": "calantica.com",
@@ -2527,151 +1483,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:36.942208Z",
+      "verifiedAt": "2026-12-07T22:11:34.662043Z",
       "observationDigest": "c66a458fb49f7174e8de3faf7f52946799df20992f244b813bbc4acd817e885a"
     },
     {
-      "domain": "tallerdelprado.com",
-      "listingSourceId": "ls_01m6e6cd1ve5yaj4r5msgnjcyg",
-      "partyId": "pty_01m6e6cd1de2av1f4faz5nw3a0",
-      "locations": 3,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:37.016612Z",
-      "observationDigest": "326f286cadcb3d3b3fa5e0ad0cf0c149399ece8348e589ce9a1880c55d815fb4"
-    },
-    {
-      "domain": "numismaticasaetabis.com",
-      "listingSourceId": "ls_01m6e8t7a8ekzr6enj0mn46b08",
-      "partyId": "pty_01m6e8t79qes0tb9t08xcj6v8v",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:37.115245Z",
-      "observationDigest": "3e01e944f9ab406cfa40b30e16c450cb208da467f8fe2713e6dae2aeb2e9bff9"
-    },
-    {
-      "domain": "orochosegundamano.com",
-      "listingSourceId": "ls_01m6e9a507ezz81bbz11mvgfqq",
-      "partyId": "pty_01m6e9a4zqecxr59g7v3b64m3r",
-      "locations": 2,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:37.254801Z",
-      "observationDigest": "dedb44e1785122de9de9a0f7777b5eca2d8768bf0d7e3b84b45326325bacc89b"
-    },
-    {
-      "domain": "artesanosleoneses.com",
-      "listingSourceId": "ls_01m6e9tyeheazsfvygvy2xke0z",
-      "partyId": "pty_01m6e9tydte9gvydcnz54yw1pc",
-      "locations": 3,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:37.401828Z",
-      "observationDigest": "a08eca5693a0824900468e1105bf6ac43bc0e5c2a9c061f14bc087c40cc909ed"
-    },
-    {
-      "domain": "phildom.com",
-      "listingSourceId": "ls_01m6ea1bx1e93rxn05g6fqc5x6",
-      "partyId": "pty_01m6ea1bwte1d8dxg48y4tq4sy",
+      "domain": "navalantiques.com",
+      "listingSourceId": "ls_01m963j9k2eccvr8agkz07923j",
+      "partyId": "pty_01m963j9k1e8qb8mv7vb9r3fpz",
       "locations": 1,
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:37.433752Z",
-      "observationDigest": "4bc7c75a30ccf05ce7d775419b8e0570a45b3f62aab7c0f5f479e9cd2f637bf4"
-    },
-    {
-      "domain": "filateliatrafalgar.com",
-      "listingSourceId": "ls_01m6eacz3geg08fa6m3y12drpx",
-      "partyId": "pty_01m6eacz2ser3v9q4ncmqs60h3",
-      "locations": 2,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:37.612365Z",
-      "observationDigest": "059e793c6b295ccf154b4b5729e129649e66930fbf14f276f8c0b5a4ddb7e282"
-    },
-    {
-      "domain": "filatelialopez.com",
-      "listingSourceId": "ls_01m6ead24segzafffsx1ebtv1x",
-      "partyId": "pty_01m6ead247ehb9raqj5b96frne",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:37.707549Z",
-      "observationDigest": "0a5af7aa7a1dcf0542908e8353ead79cf56342d25bc022ca11cb1fac4af0149d"
-    },
-    {
-      "domain": "todonumismatica.com",
-      "listingSourceId": "ls_01m6eamywcehm86h04g1az99ja",
-      "partyId": "pty_01m6ead247ehb9raqj5b96frne",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:37.733449Z",
-      "observationDigest": "3ff05704f0eb9760d890ab1f9fc640603c9e8856e2cf1d4e9e96e5e91a877346"
-    },
-    {
-      "domain": "cmwalter.com",
-      "listingSourceId": "ls_01m6ec54xsevhtd4jch16hazs9",
-      "partyId": "pty_01m6ec54x3eect3xj0fsxt0eck",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:37.901020Z",
-      "observationDigest": "e352ab74dc7b8c6a920a5493997cd06d326618ddb15da1e556c01e1cb144b2d4"
-    },
-    {
-      "domain": "dolorsjunyent.com",
-      "listingSourceId": "ls_01m6edprcketmaanm2a3rqh8zv",
-      "partyId": "pty_01m6edprcfe71raqr8qhed3mc1",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:37.988350Z",
-      "observationDigest": "9d58a047b82df24d9bf12d97dea0f3d37e4407ad5ffe57f3569e962f2ae04bc0"
-    },
-    {
-      "domain": "fpinos.com",
-      "listingSourceId": "ls_01m6ee0x4ye81vnnp329sz291m",
-      "partyId": "pty_01m6ee0x4ne6jbtens390tvvzm",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:37.969032Z",
-      "observationDigest": "a9c614eeb388af27c60a9e5af2c7158376cfe7a3af68434230a556f2e091665b"
+      "verifiedAt": "2026-12-07T22:11:34.807318Z",
+      "observationDigest": "18f23be9918476321deef7150ef84fa1a7989568334d1e7bc64313ac660655bc"
     },
     {
       "domain": "galeriafcervera.com",
@@ -2683,34 +1509,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:38.259976Z",
+      "verifiedAt": "2026-12-07T22:11:34.887492Z",
       "observationDigest": "c82ccaf94d508f07c232243578618afc02f3db2ce15cfe94ee53ee6bf0e4a812"
     },
     {
-      "domain": "compraantiguedadesbarcelona.com",
-      "listingSourceId": "ls_01m6efyqnje2ab2xpzt4znjjmj",
-      "partyId": "pty_01m6efyqmxeq9rhme6z0jmsahc",
-      "locations": 1,
+      "domain": "galeriabernat.com",
+      "listingSourceId": "ls_01m96n1tmse6x8ev51vgaj09ks",
+      "partyId": "pty_01m96n1tmqewn9tn73dq6wv07q",
+      "locations": 3,
       "logo": true,
-      "platform": "WIX",
-      "deliveryProfile": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:38.288975Z",
-      "observationDigest": "a577727501f4dadc342c4bdba3d7a00fd58b9e4aa950acf23685d2de651415b3"
-    },
-    {
-      "domain": "libreriacastro.com",
-      "listingSourceId": "ls_01m6ejt442ewxt75hnrkv5vs0c",
-      "partyId": "pty_01m6ejt43je9drwv02t5zek2de",
-      "locations": 1,
-      "logo": true,
-      "platform": "SYLIUS",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:38.307296Z",
-      "observationDigest": "6958736590ea6f3601c7f5de60ed4f56df60f724fa33d88136e665e4ee5c69e2"
+      "verifiedAt": "2026-12-07T22:11:34.944460Z",
+      "observationDigest": "d81481e19a3e30c459b11cf328ca20c77a939d7a683e53f0f9cb0bfe1304f5a5"
     },
     {
       "domain": "brunomadomedals.com",
@@ -2722,7 +1535,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:38.568416Z",
+      "verifiedAt": "2026-12-07T22:11:35.056580Z",
       "observationDigest": "10d232b1328f5050312771db4cc3b5e8682e39fd145dd65c998c6c7786a55c5e"
     },
     {
@@ -2735,7 +1548,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:38.591397Z",
+      "verifiedAt": "2026-12-07T22:11:35.129673Z",
       "observationDigest": "a3998c9cd6b59a9afdceb40bca206ae6c5d5540ae02346344783b00542849e3e"
     },
     {
@@ -2748,138 +1561,34 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:38.636220Z",
+      "verifiedAt": "2026-12-07T22:11:35.211719Z",
       "observationDigest": "71a2dcdc4677241981a9a3c3f983e7814db1b910f9d589ec07c86762ce9a9cb1"
     },
     {
-      "domain": "libreriadante.es",
-      "listingSourceId": "ls_01m6eq866pem19qt9z6cm6htqs",
-      "partyId": "pty_01m6eq8666e59rya4wq0mt7bez",
-      "locations": 4,
+      "domain": "antiguedadescarmencarreiras.com",
+      "listingSourceId": "ls_01m961x4emetab4k0cdvzwc9dr",
+      "partyId": "pty_01m961x4eke7bt3xbjj00g3amt",
+      "locations": 1,
       "logo": true,
-      "platform": "WOOCOMMERCE",
+      "platform": "PRESTASHOP",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:38.994700Z",
-      "observationDigest": "2f7143b15e0fc9df6973b91a4c49823a64a1ed12eb74bf462dc3c8c5a739e5f3"
+      "verifiedAt": "2026-12-07T22:11:35.284540Z",
+      "observationDigest": "4d560355620dc2614aabfb907d6a8c8ed2a44a038a6a3f76a932edfd0ad30a55"
     },
     {
-      "domain": "librosvobiscum.com",
-      "listingSourceId": "ls_01m6eq89kdeeq89vrn0j0rske7",
-      "partyId": "pty_01m6eq89jxe9xrja5nxkjm7f1p",
+      "domain": "talavera16.es",
+      "listingSourceId": "ls_01m9620e8qewcv0qcgp3txa1jn",
+      "partyId": "pty_01m9620e8nests2kft5wmn3393",
       "locations": 1,
       "logo": true,
-      "platform": null,
+      "platform": "PRESTASHOP",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:38.887866Z",
-      "observationDigest": "c8bb2da9bbcebe4ebbfaf5550daf70286701f0f80c35d9d88a1e30eed0b4ae5a"
-    },
-    {
-      "domain": "laleonalibre.com",
-      "listingSourceId": "ls_01m6erc1dte7ha9d00ep0139n7",
-      "partyId": "pty_01m6erc1dgetqrba307bh0zx02",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:38.951428Z",
-      "observationDigest": "c331d1f1597adf3cf9bf24874e7a2c64e8fed731d2352b67a5c8104491847e5e"
-    },
-    {
-      "domain": "elrinconescrito.com",
-      "listingSourceId": "ls_01m6erps8ren4tbbb6df26j6bn",
-      "partyId": "pty_01m6erps8geaerz5hss92b02yw",
-      "locations": 1,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:39.162020Z",
-      "observationDigest": "e46f702813c280f0e770287080304bf71780f7dc9cb48a1831201fc659f2d033"
-    },
-    {
-      "domain": "auroravigil.com",
-      "listingSourceId": "ls_01m6ey6r12e3kteh3n7zs28qwx",
-      "partyId": "pty_01m6ey6r0he56v6kexhxn47vgj",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:39.322494Z",
-      "observationDigest": "1e34a34276610e95bc7b165fd6f68e5f19f0324dbdf1f5a29ca2a15e0e4126b4"
-    },
-    {
-      "domain": "rphart.net",
-      "listingSourceId": "ls_01m6ez069ee2v8d7degfb8aw0r",
-      "partyId": "pty_01m6ez0692encbdw692kan5722",
-      "locations": 1,
-      "logo": true,
-      "platform": "DRUPAL",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:39.271354Z",
-      "observationDigest": "3523b9d2324d15effc5e6a32154b8cd6065dd4df0697963ec4657efbab863f91"
-    },
-    {
-      "domain": "artpironti.com",
-      "listingSourceId": "ls_01m6f3d5ftejcbg80rjwd7njs3",
-      "partyId": "pty_01m6f3d5f4e5ksvxrkp3s962yd",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:39.430646Z",
-      "observationDigest": "bdabbb8be8680a4e11e66bb30386a728fa954c6a9351889d84c469ab62945800"
-    },
-    {
-      "domain": "silviasoler.com",
-      "listingSourceId": "ls_01m6f9108de31awy04jfyhzynd",
-      "partyId": "pty_01m6f9107we3qt6p91eskbq5j8",
-      "locations": 1,
-      "logo": false,
-      "platform": "WORDPRESS",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:39.549243Z",
-      "observationDigest": "0e60bc853e2423d81474bf47d51ad18ca12cdc90e8b178b2b7663aa552637a72"
-    },
-    {
-      "domain": "monimoon.com",
-      "listingSourceId": "ls_01m6f9wrs8ed68s3v7gmaxreqn",
-      "partyId": "pty_01m6f9wrrne08bh2fqg7wasw94",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:39.627841Z",
-      "observationDigest": "909b311f523bb40c03a71112b515b2460f8ae3bbafe8a905fb579fceeff78e4b"
-    },
-    {
-      "domain": "sbooks.es",
-      "listingSourceId": "ls_01m6faf85se648w2v5c4kn7342",
-      "partyId": "pty_01m6faf85jef983pww3ndphdg8",
-      "locations": 3,
-      "logo": false,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:39.794371Z",
-      "observationDigest": "4c15282c9085eb702306112bb24ae78c4fa5590cbb904d13ed664de00ab8d71d"
+      "verifiedAt": "2026-12-07T22:11:35.360223Z",
+      "observationDigest": "7e4141e687399287b2fc0c76cec08c9d67c609a42d90a742b823640f984c8463"
     },
     {
       "domain": "costavic.com",
@@ -2891,86 +1600,47 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:39.776503Z",
+      "verifiedAt": "2026-12-07T22:11:35.428819Z",
       "observationDigest": "fa8020b84bb7b3c5234a0b3a0cc57e44e084337c59d54ab6ae9a1ff298561b87"
     },
     {
-      "domain": "llibresdelmirall.com",
-      "listingSourceId": "ls_01m6fbccjse0bvpk1pp86th8vk",
-      "partyId": "pty_01m6fbccjbec6a0eph0vbmj3fq",
-      "locations": 1,
-      "logo": true,
+      "domain": "florinantiques.com",
+      "listingSourceId": "ls_01m96n1xdsex7b7z3svv6m5ak2",
+      "partyId": "pty_01m96n1xdqe03a5yc3xz04pffe",
+      "locations": 2,
+      "logo": false,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:39.906168Z",
-      "observationDigest": "515d555399dbc04c36b976206ab4c425d013e6a8c93356c444b2d59a18467ec9"
+      "verifiedAt": "2026-12-07T22:11:35.564117Z",
+      "observationDigest": "72e626879cbced820b7a6b4d86ea669fcb1faeab35fcfdc3332fca703a4a7dae"
     },
     {
-      "domain": "fundacioncajasegovia.es",
-      "listingSourceId": "ls_01m6fe2k6ee5etq9y44gv8w6qd",
-      "partyId": "pty_01m6fe2k5qe3zbfxhxnccz4yy0",
+      "domain": "darthy.com",
+      "listingSourceId": "ls_01m9657sa2e3cacrdh2trwvvs4",
+      "partyId": "pty_01m9657sa1etssray9ds2tng33",
       "locations": 1,
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:40.097786Z",
-      "observationDigest": "ed17e3bf1cf23bc104aa202606d25dd8ba262a4753caa8962fbe6ff5b56b4ac6"
+      "verifiedAt": "2026-12-07T22:11:35.580243Z",
+      "observationDigest": "9bda4be8c43bbf64d49bf1a7834ece360b108305f4518e8d7f58e4a17312c572"
     },
     {
-      "domain": "olympuscoins.com",
-      "listingSourceId": "ls_01m6fepewpe87vyphn8gc7c465",
-      "partyId": "pty_01m6fepew6ea8ty3jwh7r8y6y0",
-      "locations": 2,
+      "domain": "bcntoys.com",
+      "listingSourceId": "ls_01m964ystee93r3e9rptt078k4",
+      "partyId": "pty_01m964ystde109y1ytvmwmwt9m",
+      "locations": 1,
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:40.112861Z",
-      "observationDigest": "89f6b60027b842cb67a50c80fdceaab0a11321c3d250429950b17e1fcc53eae9"
-    },
-    {
-      "domain": "typewriter.company",
-      "listingSourceId": "ls_01m6fepgzdests37qvgf53bp4k",
-      "partyId": "pty_01m6fepgyze4xbj3hr9hs5jxzh",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:40.225408Z",
-      "observationDigest": "f754af640c7831ce35b8808ffd3a9146ed5922771e8ef5d52d80df38be7d7acb"
-    },
-    {
-      "domain": "enefectivo.es",
-      "listingSourceId": "ls_01m6fg5xntex3ba5mmw7h9hyxb",
-      "partyId": "pty_01m6fg5xn3e2vbggg21tkt7c0t",
-      "locations": 5,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:40.595311Z",
-      "observationDigest": "38ff4c3187efb72789b841be8b010efcbaea5b9b3a8e1f1c236cb64daa1b2e1d"
-    },
-    {
-      "domain": "urbieta-antique.com",
-      "listingSourceId": "ls_01m6fj2fmse48avwff079gbm7p",
-      "partyId": "pty_01m6fj2fm7e6ntrc2qgw1d2dha",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:40.425823Z",
-      "observationDigest": "e64f876f7f887db1f04b2ed23ba537c3c73819e71b359ff24dec24b6e6fda39b"
+      "verifiedAt": "2026-12-07T22:11:35.621651Z",
+      "observationDigest": "d5bb0ec79e60e5a3553cd4bc543c5f16077e47367f50c2dd46319858c1413f32"
     },
     {
       "domain": "tesorosdelayer.com",
@@ -2984,7 +1654,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:40.544443Z",
+      "verifiedAt": "2026-12-07T22:11:35.794356Z",
       "observationDigest": "385b9947c6ca5ec8a89fe5653bd3ea3b2ba1f5fe8f2964290ff9c44e08e1d2ac"
     },
     {
@@ -2997,47 +1667,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:40.751570Z",
+      "verifiedAt": "2026-12-07T22:11:35.813175Z",
       "observationDigest": "b13397b0981d28670b6b7543a2104d3237dd40994da394cbf1f7ba5064463655"
     },
     {
-      "domain": "xeira.es",
-      "listingSourceId": "ls_01m6fm4vv0e6erda21h0gdvfen",
-      "partyId": "pty_01m6fm4vtde3g838xpc8dw97nt",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:40.874560Z",
-      "observationDigest": "9ddecddd09d1f139a39b6e1b966beced55bb3ccc86583a15afc255286e607f4f"
-    },
-    {
-      "domain": "retroplayzone.com",
-      "listingSourceId": "ls_01m6fmjvfpendbvycdxv41ns2y",
-      "partyId": "pty_01m6fmjvf9eg5snfb1zf49bz6x",
+      "domain": "libreriagarciaprieto.com",
+      "listingSourceId": "ls_01m9634jh2ewtv18e4kgj221ad",
+      "partyId": "pty_01m9634jh0e1sv9chx6xa1210w",
       "locations": 1,
       "logo": false,
-      "platform": "PRESTASHOP",
+      "platform": null,
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:40.917554Z",
-      "observationDigest": "9f99b7576412af248dcf90bd7ce6a17660e6b8a332929b8a3811828640fefc39"
-    },
-    {
-      "domain": "atlanteartdeco.com",
-      "listingSourceId": "ls_01m6fmvz4mecqrw8cd8p4174m4",
-      "partyId": "pty_01m6fmvz49efm9rvww41k654w6",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:41.118774Z",
-      "observationDigest": "0146e938076bcf2e517a5f075815161d123e1722fd2fed4e80a6066f8f0c5094"
+      "verifiedAt": "2026-12-07T22:11:35.848736Z",
+      "observationDigest": "2030129e879b4fda8d494cc13aa25023f6eff55994673ffb35aac84cd6f00bd3"
     },
     {
       "domain": "isadoradeco.com",
@@ -3049,7 +1693,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:41.156779Z",
+      "verifiedAt": "2026-12-07T22:11:36.004683Z",
       "observationDigest": "fc9c1d8bef89b2ce12195eebc5e8daf04a7a3d30e0b36b6f08739a009cae2f6c"
     },
     {
@@ -3062,8 +1706,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:41.196852Z",
+      "verifiedAt": "2026-12-07T22:11:36.024101Z",
       "observationDigest": "7c4de3cf6da6f93dc612759d8177f39700ca7a1c8a79c5eb513c1933d47d5a98"
+    },
+    {
+      "domain": "astarloa.es",
+      "listingSourceId": "ls_01m9624s0terkbzdpgwpvgca9p",
+      "partyId": "pty_01m9624s0se86tdbsb6w4hpbxj",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:36.051174Z",
+      "observationDigest": "4e2785f8c7fa24fbe89d92386e8f6dcf6fca1636eb7dbd4be67c8df846ae3935"
     },
     {
       "domain": "elsllibresdeltirant.com",
@@ -3075,7 +1732,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:41.353398Z",
+      "verifiedAt": "2026-12-07T22:11:36.217545Z",
       "observationDigest": "a921855606880acdf18bedcb5a102950eb3d046836d5c941eef5cf9809d24ce4"
     },
     {
@@ -3088,21 +1745,60 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:41.434688Z",
+      "verifiedAt": "2026-12-07T22:11:36.261466Z",
       "observationDigest": "0b9f9193eb0cd1669ed2c349ef2ae465638366a1b55370f1f6da64c96418e567"
     },
     {
-      "domain": "filateliajmarin.es",
-      "listingSourceId": "ls_01m6gqk6e9e12ar1hpdtm7ve17",
-      "partyId": "pty_01m6gqk6dvew4v748be8hfvmkv",
+      "domain": "studiolibrosantiguos.com",
+      "listingSourceId": "ls_01m96na0s6ergbs69c050yk1t8",
+      "partyId": "pty_01m96na0s5e9stzpp2xh3ygz9x",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:36.257022Z",
+      "observationDigest": "487a9d3409351458ed00f4a2b850a25861c6cd9f0551f778467cf9028a782d10"
+    },
+    {
+      "domain": "livres-rares.com",
+      "listingSourceId": "ls_01m963j68weeytqhbfytzzzp2e",
+      "partyId": "pty_01m963j68veema64jzcx79cbyg",
+      "locations": 3,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:36.491298Z",
+      "observationDigest": "ed64dc61590b85a07ae8284ffbc79d67acce8a6177ed3a5c41d00551d7645328"
+    },
+    {
+      "domain": "porrualibros.com",
+      "listingSourceId": "ls_01m96n8bt6es6v5mtdycd0vahh",
+      "partyId": "pty_01m96n8bt5e9br6m0bypwddw4b",
       "locations": 1,
       "logo": true,
-      "platform": "OPENCART",
+      "platform": null,
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:41.467948Z",
-      "observationDigest": "a60c03b5073d5682e78b5c0cc927249b434ac09338bd56000ccf552a45fb4923"
+      "verifiedAt": "2026-12-07T22:11:36.488059Z",
+      "observationDigest": "452b36c4e7282ce027f0427ba1af87edc3d5fbacd826eb5b9eeec3b3c286915d"
+    },
+    {
+      "domain": "librerialitoral.com",
+      "listingSourceId": "ls_01m96nv33qepst4r26a8h9frym",
+      "partyId": "pty_01m96nv33pevcap1jad76n6v5c",
+      "locations": 1,
+      "logo": false,
+      "platform": "OSCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:36.495073Z",
+      "observationDigest": "521d351454aa299841873c1ab63a6aa4cc662ca49f689be694c3a51d5be82b1a"
     },
     {
       "domain": "filateliaenmadrid.com",
@@ -3114,7 +1810,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:41.577948Z",
+      "verifiedAt": "2026-12-07T22:11:36.679996Z",
       "observationDigest": "3847a621cb93421f2847efb5c2d3099bb911af539e3404692cf6b1b979174441"
     },
     {
@@ -3127,62 +1823,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:41.700188Z",
+      "verifiedAt": "2026-12-07T22:11:36.732985Z",
       "observationDigest": "a4e7cf8c04b3ba3bcb1baa8797fd2a476e4760cd287548e551d86fec2ce98121"
-    },
-    {
-      "domain": "camarasvintage.es",
-      "listingSourceId": "ls_01m6gqrfpye2aah3zte06jxb33",
-      "partyId": "pty_01m6gqrfpbesf92f08jx7v0xmx",
-      "locations": 2,
-      "logo": false,
-      "platform": "WORDPRESS",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:41.798560Z",
-      "observationDigest": "a21d972d2bd510228fd3f18f62d25f6c146fa06cb91c924ae7f59c44770c624c"
-    },
-    {
-      "domain": "oscorpcameras.com",
-      "listingSourceId": "ls_01m6gqrj1he7tr79z3btq5cmj9",
-      "partyId": "pty_01m6gqrj12e8pay7d54r5t14mb",
-      "locations": 1,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:41.895195Z",
-      "observationDigest": "950df70759cba29a9b5e81f11c747e31d67c908fed4d4cfdec61e99663231b00"
-    },
-    {
-      "domain": "filateliaarias.com",
-      "listingSourceId": "ls_01m6gr0t2nezt84003pb5p4hxk",
-      "partyId": "pty_01m6gr0t24e4ftdjhhe1gzrptm",
-      "locations": 2,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:42.051858Z",
-      "observationDigest": "3be8cc757a9aa3f20701581f343617f6b7fcb19f88e1762bb495748de0e242f1"
-    },
-    {
-      "domain": "filateliafilgest.com",
-      "listingSourceId": "ls_01m6gr0wq1exdrrsqsxbcss889",
-      "partyId": "pty_01m6gr0wphe1da9baafhjkdng3",
-      "locations": 1,
-      "logo": true,
-      "platform": "YLOS",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:42.096543Z",
-      "observationDigest": "04c59eadf67e832c3d8102ef419de5a3bb68088728778f376c6f8a90cdf2bf3e"
     },
     {
       "domain": "filateliacarmenrodriguez.com",
@@ -3194,21 +1836,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:42.180564Z",
+      "verifiedAt": "2026-12-07T22:11:36.755546Z",
       "observationDigest": "610afe1475e5fa894a4eb0b42350abd1021dbf104c0a48af8a36ce4baa268d85"
-    },
-    {
-      "domain": "coleccionismobaral.es",
-      "listingSourceId": "ls_01m6grc296eeebscqa9tdkxkdh",
-      "partyId": "pty_01m6grc28resgbne37j121h8pa",
-      "locations": 1,
-      "logo": false,
-      "platform": "DUDA",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:42.292944Z",
-      "observationDigest": "37e688a3968b790b5aab99d8db0b593c6fc3cd3c5659080bb5758b335117898f"
     },
     {
       "domain": "filateliahobby.es",
@@ -3220,7 +1849,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:42.381356Z",
+      "verifiedAt": "2026-12-07T22:11:36.943889Z",
       "observationDigest": "fa6c25fe0375eec0d168f13b1360d612d80332d94bc220cb2a71184e733a02cc"
     },
     {
@@ -3233,34 +1862,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:42.471900Z",
+      "verifiedAt": "2026-12-07T22:11:36.992079Z",
       "observationDigest": "9b2d9c45b898bba9e33f1c3dba25bfca8770c601175e6ddf412f62653c9448d9"
     },
     {
-      "domain": "filateliasuarez.com",
-      "listingSourceId": "ls_01m6gs3631e1dt86dm0zbnmzv7",
-      "partyId": "pty_01m6gs362hend9ehp5na5e0m8x",
+      "domain": "historiapostal.net",
+      "listingSourceId": "ls_01m96ncp61e89byxn42e65vcp6",
+      "partyId": "pty_01m96ncp60e3cbpgt62wb604jb",
       "locations": 1,
       "logo": true,
-      "platform": "WOOCOMMERCE",
+      "platform": "PRESTASHOP",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:42.591340Z",
-      "observationDigest": "e4b85be3025e2068de4ca071bbbcbbdaa93a8244efbe9d9eb091a6894bf3d2ab"
-    },
-    {
-      "domain": "filatelias-tudela.com",
-      "listingSourceId": "ls_01m6gs38dhe1wrnwj3zsc4mtq6",
-      "partyId": "pty_01m6gs38d1e6dr5364yxnjr3rw",
-      "locations": 3,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:42.723867Z",
-      "observationDigest": "f5ae14764875b82e20b5d97a6a9f05337343d5e79482599142d8a7fb0bca6045"
+      "verifiedAt": "2026-12-07T22:11:36.999778Z",
+      "observationDigest": "72751700ad04eef9709cc05530d07ccd556f2f918168c64685335edc1254edb8"
     },
     {
       "domain": "filateliahaeffner.com",
@@ -3272,8 +1888,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:42.760162Z",
+      "verifiedAt": "2026-12-07T22:11:37.202816Z",
       "observationDigest": "d4792d38c91b8962c77b484a80ac723ecf236811546f36b46307299c48128d7b"
+    },
+    {
+      "domain": "circulomadrid.com",
+      "listingSourceId": "ls_01m96ppqgtebwb7xft51xxnwjz",
+      "partyId": "pty_01m6gy484qertrw3gk7t70dfmt",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.256511Z",
+      "observationDigest": "8c23e8f943ae5053c182cc83e984fcfb98ba9b52be63b70d2c5ac8241254c57b"
     },
     {
       "domain": "circulomadrid.eu",
@@ -3285,99 +1914,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:42.879644Z",
+      "verifiedAt": "2026-12-07T22:11:37.268211Z",
       "observationDigest": "2d9c228a6fe6b697f423aaa9f032f87bab678d73da9a66a47747eafa97a49a9c"
     },
     {
-      "domain": "luistarre.com",
-      "listingSourceId": "ls_01m6gsbkcrepms2cs20htja3c9",
-      "partyId": "pty_01m6gsbkc9e9jarnxd7wm3sv0j",
-      "locations": 1,
-      "logo": false,
-      "platform": "EPAGES",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:43.021128Z",
-      "observationDigest": "e5e4de653199dfd692ddc1ce7fedacb13f20e3b6b23d87732ad44243777dc4a0"
-    },
-    {
-      "domain": "sellomania.com",
-      "listingSourceId": "ls_01m6gsbnpgewxakdb90jmk8gbg",
-      "partyId": "pty_01m6gsbnp1erx9s0bv634yvke7",
+      "domain": "jorditarre.com",
+      "listingSourceId": "ls_01m96ncqjyecd81z56dakrz0mq",
+      "partyId": "pty_01m96ncqjxeba9avspcrn22yrz",
       "locations": 1,
       "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:43.063237Z",
-      "observationDigest": "23abf919d62b8e6d24cc935c77506a807da5dd895f97fe3e187273f82d7da122"
-    },
-    {
-      "domain": "sisodifusiones.com",
-      "listingSourceId": "ls_01m6gsnqr2eynvsp5fc0edsd69",
-      "partyId": "pty_01m6gsnqqqev2ajskeq3z9dwpp",
-      "locations": 2,
-      "logo": true,
-      "platform": "NOPCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:43.218994Z",
-      "observationDigest": "62babd5c6a812b1c54f3b5d4a8f144628adff529334f0d44423fc10eabffeb2f"
-    },
-    {
-      "domain": "monedasysellos.es",
-      "listingSourceId": "ls_01m6gsntb3ehrtm244e88m49tz",
-      "partyId": "pty_01m6gsntarezq9a84aqn4km7zc",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:43.324454Z",
-      "observationDigest": "5b80be91f986ab1aad08ca19bc3c451f1b5508a73f4f187f180f14ad5675a5b9"
-    },
-    {
-      "domain": "filatelia.online",
-      "listingSourceId": "ls_01m6gt23m1efp9fsaa0y0xnewv",
-      "partyId": "pty_01m6gt23kke29at956pb5kg4qr",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:43.367315Z",
-      "observationDigest": "31a7502db206355445fab9dfec5a956c391570cc7a918268127b26b72671baba"
-    },
-    {
-      "domain": "filateliavega.com",
-      "listingSourceId": "ls_01m6gvg5jpepgangd3g8gecva1",
-      "partyId": "pty_01m6gvg5j0ev2r4w6wdj19x7y9",
-      "locations": 1,
-      "logo": false,
-      "platform": "ZEN_CART",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:43.534410Z",
-      "observationDigest": "0bec73de46c1c42ad85b1951f9b02fe611a7958f9607c3bc56039e2279250bde"
-    },
-    {
-      "domain": "filateliaynumismaticafilargent.com",
-      "listingSourceId": "ls_01m6gvg7tvemmtrg3fbsbg45h2",
-      "partyId": "pty_01m6gvg7tcef6vfqyws7t8sen9",
-      "locations": 1,
-      "logo": true,
-      "platform": "ODOO",
+      "platform": null,
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:43.593968Z",
-      "observationDigest": "1be7dec2f31931eee05549d408d60cfca966e1186043a9b4174b5bcd3139bd69"
+      "verifiedAt": "2026-12-07T22:11:37.455067Z",
+      "observationDigest": "cb5cec1a2b2c8a1bc739ca247bfe90bf4441066b15a7cfe439d38bcb46a040be"
     },
     {
       "domain": "mayor25.com",
@@ -3389,7 +1940,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:43.641806Z",
+      "verifiedAt": "2026-12-07T22:11:37.505179Z",
       "observationDigest": "79b58cff823fd3a0de92da67ea17e2a28f59a0deecc7a70c27aa1e5da1b3df0f"
     },
     {
@@ -3402,21 +1953,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:43.873626Z",
+      "verifiedAt": "2026-12-07T22:11:37.557204Z",
       "observationDigest": "a8ce97364a75d6f088650233f6a0a1942a1eff865d9e8e76c14042ba788a9939"
     },
     {
-      "domain": "numismaticabilbao.com",
-      "listingSourceId": "ls_01m6gvzsq3ecpv40w337jpbnn9",
-      "partyId": "pty_01m6gvzspqebc8xv2t2atmkwv6",
-      "locations": 2,
-      "logo": true,
-      "platform": "PRESTASHOP",
+      "domain": "numismaticadracma.com",
+      "listingSourceId": "ls_01m96n8acvey884vr4p7x2hmf6",
+      "partyId": "pty_01m96n8actef4swz0kgndjy5rb",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:43.963343Z",
-      "observationDigest": "302e199b113a5ab546ec6276501ade7b32de9c87100422f7a9bfd79d370943cb"
+      "verifiedAt": "2026-12-07T22:11:37.736588Z",
+      "observationDigest": "06c23202357b47e9013d007b4ea13b16f1690b3cc8c8e10d97ecbf32c54a5bb3"
     },
     {
       "domain": "numismaticadena.com",
@@ -3428,21 +1979,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:43.913003Z",
+      "verifiedAt": "2026-12-07T22:11:37.748703Z",
       "observationDigest": "b91fc36aa56b377458f003bbe92be5c3a47371fcbeef01e9e2ca552a38c9a64c"
-    },
-    {
-      "domain": "anticuana.com",
-      "listingSourceId": "ls_01m6gy7snkevftefpyqarzcyy3",
-      "partyId": "pty_01m6gy7sn3en7aehj7hx0s9kpf",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:44.244958Z",
-      "observationDigest": "b828cb6308354fce4245c75a3140d98c119da3edf7f28907d529ee57252a1370"
     },
     {
       "domain": "anciennewatches.com",
@@ -3454,153 +1992,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:44.240844Z",
+      "verifiedAt": "2026-12-07T22:11:37.836766Z",
       "observationDigest": "f4cf63b937e08d93bfc89b3e5e99266d9015a56e87c5ec3c8c2a2650e3aa754b"
     },
     {
-      "domain": "cuartocolorlab.com",
-      "listingSourceId": "ls_01m6gz6dk5ekcb507yrv30t0j7",
-      "partyId": "pty_01m6gz6djqe0zaw0yvq8j3h8x9",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:44.293006Z",
-      "observationDigest": "cea57d1a027d51ca4123527ad69576caa0564a2b9be86f2b52fd02780ddbc4f5"
-    },
-    {
-      "domain": "hemisferium.net",
-      "listingSourceId": "ls_01m6gz6fe4ezy8d52acw8hmp1f",
-      "partyId": "pty_01m6gz6fdqesr91rev6rfax4vn",
+      "domain": "guitarrasantiguas.com",
+      "listingSourceId": "ls_01m9634g5de7489bvf4nanmsj4",
+      "partyId": "pty_01m9634g59ebatxyp98d9z1tvf",
       "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
+      "logo": false,
+      "platform": "WIX",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:44.562924Z",
-      "observationDigest": "e0c9b860a143d59d38cc5899b9ae79463866b9bc974976d43d8544ba5a92b8f7"
-    },
-    {
-      "domain": "cameras.carmencitafilmlab.com",
-      "listingSourceId": "ls_01m6gzh79yetjsnbstxaydr76c",
-      "partyId": "pty_01m6gzh79hek9ve94vr77ara7p",
-      "locations": 1,
-      "logo": true,
-      "platform": "SQUARESPACE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:44.559738Z",
-      "observationDigest": "c28464c9d34c18cd209140cfc1dedf8696f32bc88ea6300d66f28bd1452c829d"
-    },
-    {
-      "domain": "dubblefilm.com",
-      "listingSourceId": "ls_01m6h04rnde6yv511twnphbpzd",
-      "partyId": "pty_01m6h04rn1eafbr59kjzb227vp",
-      "locations": 2,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:44.656960Z",
-      "observationDigest": "b06b5c111a1d71350c36535ef4f5670c314d7a43b1a43e8ec54a941706dc32ac"
-    },
-    {
-      "domain": "revelab.es",
-      "listingSourceId": "ls_01m6h04tzneak92p2g5gbsp9c4",
-      "partyId": "pty_01m6h04tzbe5s98yp1xg9k6bfx",
-      "locations": 3,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:44.974891Z",
-      "observationDigest": "f28c4eb4e81ea8270252d2336bb44f97823adfaf0d47ea764bc37b6c44f5fe49"
-    },
-    {
-      "domain": "doradovintage.com",
-      "listingSourceId": "ls_01m6h0a51ce79aj8cpn6jhdvq1",
-      "partyId": "pty_01m6h0a511ehyab7g766s1q9q7",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:44.888415Z",
-      "observationDigest": "f1f16b5a3e1a62d1b963702da1073b03572057b9e4b739ba7e72ba8bf2e458af"
-    },
-    {
-      "domain": "guitargiraffe.com",
-      "listingSourceId": "ls_01m6h0gdrweqgtrw378gw8p8kr",
-      "partyId": "pty_01m6h0gdrgem8t9e1sspmw865e",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:44.980692Z",
-      "observationDigest": "a579ed32ff8fa852543eb2154238e0a24129914ea1a2143aab9c4138b3b1674c"
-    },
-    {
-      "domain": "acompas.es",
-      "listingSourceId": "ls_01m6h0sp5jepmb5m9jr423fjb0",
-      "partyId": "pty_01m6h0sp5besprkx30bb2fz86s",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:45.251774Z",
-      "observationDigest": "00a90821b3b18611eb24009d28d6354a60161c264a66fbdebd419195e5b961da"
-    },
-    {
-      "domain": "vinylclubbarcelona.com",
-      "listingSourceId": "ls_01m6h1a89ted0tre95wbaqd6rf",
-      "partyId": "pty_01m6h1a88pejrvet3w92qkb732",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:45.349034Z",
-      "observationDigest": "f93cf0c0fd747a6a727dbd12a3042e0a13797514f9616080993844a1d6d6a6ca"
-    },
-    {
-      "domain": "bajoelvolcan.es",
-      "listingSourceId": "ls_01m6h1t6apegcanp2jgm5xfa9e",
-      "partyId": "pty_01m6h1t6a8eksrtpst0vcgrcd4",
-      "locations": 1,
-      "logo": true,
-      "platform": "TREVENQUE_WEBLIB",
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:45.299691Z",
-      "observationDigest": "2588dbb96c1787edaf6ead2d20b675f03e1e6cc9038b57b09c04302e6edde370"
-    },
-    {
-      "domain": "siloe.es",
-      "listingSourceId": "ls_01m6h28yx4ebrvs4c17nsfbkbq",
-      "partyId": "pty_01m6h28ywmeezt05twt99zb2pm",
-      "locations": 1,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:45.528426Z",
-      "observationDigest": "006846040257b466cb47368a4dafb2be5d0e4f9339558ff84475bce1e304ac45"
+      "verifiedAt": "2026-12-07T22:11:38.031263Z",
+      "observationDigest": "6db4dd05fe86c3fcf35e4e3d29f8366e795e4d9e696663e5f0868161a4d4626b"
     },
     {
       "domain": "gonzaloperezarte.es",
@@ -3614,21 +2020,21 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:45.574438Z",
+      "verifiedAt": "2026-12-07T22:11:38.006865Z",
       "observationDigest": "d2a88f96efb63f83c70c2ad46c49e45d3e5f01799562214e39b5ab4ddfbd27db"
     },
     {
-      "domain": "matutahome.com",
-      "listingSourceId": "ls_01m6h3kpvmemnbc8784f529t25",
-      "partyId": "pty_01m6h3kpv8en7tzs34ayktjmb8",
-      "locations": 2,
+      "domain": "almacenalquianhoptimo.com",
+      "listingSourceId": "ls_01m9628e9zeaya7tz4hkdemfz2",
+      "partyId": "pty_01m9628e9yeets63h4ge0hapvt",
+      "locations": 1,
       "logo": true,
-      "platform": "SHOPIFY",
+      "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:45.719365Z",
-      "observationDigest": "9711ebd6a9a6b1e1710cf902660d4206467235b909b899b9450a237864358d2f"
+      "verifiedAt": "2026-12-07T22:11:38.137762Z",
+      "observationDigest": "89e995786b337756d980a25736532a63523cf1e5e4930da5fc4be95ca4715840"
     },
     {
       "domain": "antiguedadesrolle.com",
@@ -3640,21 +2046,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:45.854391Z",
+      "verifiedAt": "2026-12-07T22:11:38.264624Z",
       "observationDigest": "41ac17f88f2f90c1971553519de5589483f04c16c7f7131533ff62b62645de7a"
     },
     {
-      "domain": "manosdehada.es",
-      "listingSourceId": "ls_01m6h4e59ke92aveykpjs9e1jb",
-      "partyId": "pty_01m6h4e593e3hs835sfmt3eqp6",
+      "domain": "galeriadeloantiguo.es",
+      "listingSourceId": "ls_01m9634f5pef99kanbhgnyswm4",
+      "partyId": "pty_01m9634f5nepz9ny7a3wpf8f7x",
       "locations": 1,
-      "logo": true,
-      "platform": "NEXT_JS",
+      "logo": false,
+      "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:45.841784Z",
-      "observationDigest": "683ed2e38c850c801f5c6d34c4a34aa92ebfc5be7e3c3e3d31ce2f29d3784b7e"
+      "verifiedAt": "2026-12-07T22:11:38.252144Z",
+      "observationDigest": "b99d84aa659b7a387d15b22949d26b32de8310dcc77046507cb0b10592aea703"
     },
     {
       "domain": "1492maps.com",
@@ -3666,8 +2072,47 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:46.041007Z",
+      "verifiedAt": "2026-12-07T22:11:38.407957Z",
       "observationDigest": "15618ffc9d40c84687a9972bb48c76c0d76382e579ea065aa3154142e61efe3d"
+    },
+    {
+      "domain": "antiguosgrabadosmapasylibros.com",
+      "listingSourceId": "ls_01m962gsf1ecwtm2w49rdsk8dg",
+      "partyId": "pty_01m962gsf0ee5tv1975cf0d4fe",
+      "locations": 1,
+      "logo": false,
+      "platform": "WEBNODE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.512826Z",
+      "observationDigest": "c2687314863d6af8994562f6efeda86a166aaa4d507be0193e2f92665bfb0e98"
+    },
+    {
+      "domain": "frame.es",
+      "listingSourceId": "ls_01m96n1w2jep2a57a6wtknk999",
+      "partyId": "pty_01m96n1w2hen1v2bwvjthjn30c",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.531734Z",
+      "observationDigest": "afb9291a2196fb3a0c99fa21d0e2f425f1a968918db6f14db466f1b770d8d5b1"
+    },
+    {
+      "domain": "laretrografia.com",
+      "listingSourceId": "ls_01m9634h8aea3t5xbne61kwxw0",
+      "partyId": "pty_01m9634h89eh0rx6sq1hcvhmkk",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.705830Z",
+      "observationDigest": "76cc380ce959b104c06e0ce990f604c2a2b0cb78543b30fd286c33ca13c789f2"
     },
     {
       "domain": "labizarresusu.com",
@@ -3679,7 +2124,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:46.163288Z",
+      "verifiedAt": "2026-12-07T22:11:38.838134Z",
       "observationDigest": "6f6916ae6a05762ec60942cc8992ecf13d835d2f9eaed264e0b8a0b4cbbbd614"
     },
     {
@@ -3692,7 +2137,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:46.180760Z",
+      "verifiedAt": "2026-12-07T22:11:38.852760Z",
       "observationDigest": "cc2d9b52b7b3ea9110dc75c7ffe27160db51922719da88ffbf5f01e960030e07"
     },
     {
@@ -3705,7 +2150,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:46.361356Z",
+      "verifiedAt": "2026-12-07T22:11:38.975800Z",
       "observationDigest": "7cb2eb64f7d17aae234b0932928dc13930bfc8580668118e0f749488b94f835c"
     },
     {
@@ -3718,177 +2163,34 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:46.432934Z",
+      "verifiedAt": "2026-12-07T22:11:39.058435Z",
       "observationDigest": "7d5ee226795ec17b87ff60ececbb721870a849a2e6a000991241600c44d013db"
     },
     {
-      "domain": "tasadoresjoyeros.com",
-      "listingSourceId": "ls_01m6h6z8bjewramesvazs4hzwz",
-      "partyId": "pty_01m6h6z8azeacvrzg8c6rf5xa4",
-      "locations": 6,
+      "domain": "antiguedadescondedearanda.com",
+      "listingSourceId": "ls_01m961x7rqe11vddneeekzkg2y",
+      "partyId": "pty_01m961x7rme6zb0ge3ns90rgzx",
+      "locations": 1,
       "logo": true,
-      "platform": "PRESTASHOP",
+      "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:46.672033Z",
-      "observationDigest": "cd6b30c25260ba533eb39793947adfa311f13d0970390191fb8f414859e5f52a"
+      "verifiedAt": "2026-12-07T22:11:39.077415Z",
+      "observationDigest": "78ffb21ace9f16bd02e133c06cdfd329258a5d216f0217bfd344e3ddbd0f41e6"
     },
     {
-      "domain": "joyeriamellado.es",
-      "listingSourceId": "ls_01m6h6zbc4ex8b9yxf8vqkgdae",
-      "partyId": "pty_01m6h6zbbqee6vat6xpch1qcq0",
+      "domain": "elviejoodeon.com",
+      "listingSourceId": "ls_01m9634b4herbrq5zp8csh8b63",
+      "partyId": "pty_01m9634b4ceh8s2mcrwwya1hba",
       "locations": 1,
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:46.675317Z",
-      "observationDigest": "03bdeeadc3892cf4bc2c2fee37f3ecfb494e7a9f28de1a8a4fe4962746dc5442"
-    },
-    {
-      "domain": "supragold.es",
-      "listingSourceId": "ls_01m6h771twecnstyeg3tthbet8",
-      "partyId": "pty_01m6h771teerh9h3vxt0t6zp5w",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:46.753882Z",
-      "observationDigest": "0cf2d93d354f007a9d73f164afaed03b37037e52bbbf175f1428042243737f08"
-    },
-    {
-      "domain": "eylia-vintage.com",
-      "listingSourceId": "ls_01m6h773x2e4ftbs6me1f4xj67",
-      "partyId": "pty_01m6h773wmeeevhx4b219fqr5v",
-      "locations": 1,
-      "logo": true,
-      "platform": "WIX",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:46.998942Z",
-      "observationDigest": "9a84302783ecb0aa3b09234475686c837bb08e3ee41c4104044d6ce1f7021001"
-    },
-    {
-      "domain": "joyeriagracia.com",
-      "listingSourceId": "ls_01m6h775w2etzrmr1apq8swfha",
-      "partyId": "pty_01m6h775vmeb98h6sqz8ywmgr2",
-      "locations": 1,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:46.949301Z",
-      "observationDigest": "1ef9406d706a2ee758b0f53b9a0bb3aa2f95354843c7f95a4b3c409a8c1192a7"
-    },
-    {
-      "domain": "clocksbcn.com",
-      "listingSourceId": "ls_01m6h7ec0gehh9xgqbhrn8hns4",
-      "partyId": "pty_01m6h7ec01e4zsxtvvzra6w4kb",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:47.074208Z",
-      "observationDigest": "1901569eccd1d9fb1160f9ca4c7db0f2370cf65a1ff8488eb21bf5b971ba5943"
-    },
-    {
-      "domain": "garridogallery.com",
-      "listingSourceId": "ls_01m6h9cjs1e5fvjqxn12bjkprx",
-      "partyId": "pty_01m6h9cjrgeg1bcpwrk57yqxwf",
-      "locations": 2,
-      "logo": true,
-      "platform": "SQUARESPACE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:47.268949Z",
-      "observationDigest": "b5670a95956a1f7328d4bb1a12f39c0ad2d605311291ceb472aa428cd206626b"
-    },
-    {
-      "domain": "moretart.com",
-      "listingSourceId": "ls_01m6hdp71besq8ae8gqt8hs19n",
-      "partyId": "pty_01m6hdp70qemcrj83vqmgc4hcj",
-      "locations": 2,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:47.318548Z",
-      "observationDigest": "2c082cf9b68220546154cf1ca02bc6a8929abdc44ed900c5514fdde3543378fe"
-    },
-    {
-      "domain": "lamasylamas.es",
-      "listingSourceId": "ls_01m6he2d10e9kvm8t5paydmawm",
-      "partyId": "pty_01m6he2d0pe3mtf3z0ww7s9cbk",
-      "locations": 2,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:47.421444Z",
-      "observationDigest": "de8e49887dc3c20e29bffeae6a5b4e4396b85feb2cbf1c72ebe26af5e7fd74c0"
-    },
-    {
-      "domain": "rubendeluis.com",
-      "listingSourceId": "ls_01m6hnc7zheq4tq3hthe068333",
-      "partyId": "pty_01m6hnc7z6esgvsx58vqf42pt3",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:47.536382Z",
-      "observationDigest": "8171be579fdc0db565ed3868458e518ddbeadc899c3dfd3bdeb5470f07bbf26d"
-    },
-    {
-      "domain": "belenoyrosello.com",
-      "listingSourceId": "ls_01m6hnq12je2h9xv8tky4956vw",
-      "partyId": "pty_01m6hnq122ezds7y4n1zfkbkjd",
-      "locations": 4,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:47.690452Z",
-      "observationDigest": "db580ad860d41f3fdc489093079c1442819c42e6676e916b58c27be32738a4e6"
-    },
-    {
-      "domain": "artefactomadrid.com",
-      "listingSourceId": "ls_01m6hpcah1et3r8as9258fabjs",
-      "partyId": "pty_01m6hpcag6edc8f3hyxtgq4w03",
-      "locations": 1,
-      "logo": false,
-      "platform": "BIGCARTEL",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:47.682197Z",
-      "observationDigest": "4edad618c45aa371f27922353ae12ab1cf7a78832b59a776f02b8effff13e5bc"
-    },
-    {
-      "domain": "grabadosylitografias.com",
-      "listingSourceId": "ls_01m6hpccddej9sc22cw6z0ddk3",
-      "partyId": "pty_01m6hpccd3edqvw3cc2wzvmfwy",
-      "locations": 1,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:47.833965Z",
-      "observationDigest": "4efe0b200bec5c77c65be422a56d6877692af5d05030cbfa03b8fad1d5f89de8"
+      "verifiedAt": "2026-12-07T22:11:39.208433Z",
+      "observationDigest": "b94d24e412f7f214e5ff4935e7238c990567d1df5c74790f83bacf6e539e423b"
     },
     {
       "domain": "mercedesurquijo.com",
@@ -3900,99 +2202,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:47.950342Z",
+      "verifiedAt": "2026-12-07T22:11:39.276816Z",
       "observationDigest": "210534f6ab5a3e4aef2074c92da5bf49660b5a58ea0a434b607a3ec7475033e6"
-    },
-    {
-      "domain": "carontegallery.com",
-      "listingSourceId": "ls_01m6jthecxepyb5rc1vk5gkq4b",
-      "partyId": "pty_01m6jthecferrrz6eenrf9r933",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:47.999401Z",
-      "observationDigest": "69010ddff3d80bd400ce8891dcef6418dbca788b04fffe46a4fca7c7993c9814"
-    },
-    {
-      "domain": "montondetrigomontondepaja.com",
-      "listingSourceId": "ls_01m6jx7rhqeacvjjce9pq4cpw5",
-      "partyId": "pty_01m6jx7rh8eqsv02p6jd0b3vkx",
-      "locations": 3,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:48.238850Z",
-      "observationDigest": "c8eca1240d6e03f7124d4d6fa7aa20708902a0d51038ad4dcdc5f4e53656c0a9"
-    },
-    {
-      "domain": "distribucionesmarlay.com",
-      "listingSourceId": "ls_01m6jx7v61ergv1em8jemhx3gk",
-      "partyId": "pty_01m6jx7v5ke11swnfxhh29sakp",
-      "locations": 1,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:48.217288Z",
-      "observationDigest": "2478eee6ced652ba2221bc95dd7095d90e1338d11e84d2bc14a59a9d8025d270"
-    },
-    {
-      "domain": "jaimegost.art",
-      "listingSourceId": "ls_01m6jxnxrcerhrnjz10drrc3qy",
-      "partyId": "pty_01m6jxnxr1eva9aeawf5qcy4j8",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:48.314205Z",
-      "observationDigest": "490b9f0f32b653b21fe4ab224d89df93580f04f28e8f945bca1b05af6f834fa6"
-    },
-    {
-      "domain": "sosdivar-art.com",
-      "listingSourceId": "ls_01m6jxnzwgeep8k75aqrp0zpm0",
-      "partyId": "pty_01m6jxnzw6efwrywfardh6fcq9",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:48.547681Z",
-      "observationDigest": "ef7e12cf6f957f075226f1e22da47741c5750c5d2ef35748de2846901def0d8c"
-    },
-    {
-      "domain": "castejonobragrafica.com",
-      "listingSourceId": "ls_01m6jzh09webxs92ws0c9jy14e",
-      "partyId": "pty_01m6jzh09getmvmq4jtaktbhwh",
-      "locations": 1,
-      "logo": false,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:48.510383Z",
-      "observationDigest": "0e6fd1f32de62012e970e5b27d6104038e890db9109eb08e9c36bb24dc8a63bd"
-    },
-    {
-      "domain": "lacasaenmarcada.com",
-      "listingSourceId": "ls_01m6k1ah02e54bzrybqkxrp8a8",
-      "partyId": "pty_01m6k1agzgeqd8jaa02bgedmy0",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:48.640617Z",
-      "observationDigest": "e404f437b0a12706a6aef6c5da39a207638f08e40f85432e598153b191623df6"
     },
     {
       "domain": "antiquitatumtaberna.com",
@@ -4004,73 +2215,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:48.777761Z",
+      "verifiedAt": "2026-12-07T22:11:39.300057Z",
       "observationDigest": "bae3e405fe89a861a17d6bbb6ad369086246877803e0ec438ac640033d607e7b"
-    },
-    {
-      "domain": "losleonesdegranada.com",
-      "listingSourceId": "ls_01m6k2vabhe1strnqq2jczqcch",
-      "partyId": "pty_01m6k2vab1evet1getwjxjzpa9",
-      "locations": 0,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:48.771985Z",
-      "observationDigest": "e126dcc7831e535730168b27043018bd01c68c64787c3a3c0f1e7fa9520c02d4"
-    },
-    {
-      "domain": "nuevasoportunidades.es",
-      "listingSourceId": "ls_01m6k5sdbxebevye0g6ysd7s7x",
-      "partyId": "pty_01m6k5sdbhe2tv1rhcvw60f159",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:49.004609Z",
-      "observationDigest": "ec7b2e2ef503c4364c3f39987e1196d5ec3b0837542a4cf039a05007765bf64b"
-    },
-    {
-      "domain": "artemanz.com",
-      "listingSourceId": "ls_01m6k8fc50ehw9j5c9khbbc826",
-      "partyId": "pty_01m6k8fc4kejq9s1wgb8c0f80m",
-      "locations": 2,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:49.090946Z",
-      "observationDigest": "57b6465e48e8f7bee6a9fe8cbc9dcf64049fc140a8e0ca0310e6d722d47d7810"
-    },
-    {
-      "domain": "gallaecialibros.com",
-      "listingSourceId": "ls_01m6k8fgjje72rebyyhcaahr8c",
-      "partyId": "pty_01m6k8fgj1exz9mf2bvg9kcza8",
-      "locations": 1,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:49.098242Z",
-      "observationDigest": "cebab69d8d10371add2e8bdfa4d48eae7f657204243e581aafa4af2a714d9147"
-    },
-    {
-      "domain": "cortesanticuario.com",
-      "listingSourceId": "ls_01m6ka9k00ew9t0b2gww9px8j2",
-      "partyId": "pty_01m6ka9jzqe82rs49nfg167nwy",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:49.279700Z",
-      "observationDigest": "c0b2854ad646de665debd8efa252d1cf73aaec1a8485dd30b186874d14f3d221"
     },
     {
       "domain": "artejorgejuan.com",
@@ -4082,7 +2228,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:49.404044Z",
+      "verifiedAt": "2026-12-07T22:11:39.480869Z",
       "observationDigest": "4eee071fb73299766f7a8e2ed565c07e7a4bb4a3e37d8a4d0bedfd0aa4b6a784"
     },
     {
@@ -4095,138 +2241,502 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:49.369061Z",
+      "verifiedAt": "2026-12-07T22:11:39.517873Z",
       "observationDigest": "9c40caa464bb783d2ab448dbcd80b3156c4ed6d13fcac04de9d4937a0e2b4805"
     },
     {
-      "domain": "mercaderesdeartes.es",
-      "listingSourceId": "ls_01m6ke9kdgemb9n8fcz0vgz3f6",
-      "partyId": "pty_01m6ke9kczej0v35zgyabhwtgh",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:49.599724Z",
-      "observationDigest": "fb980345dfdd0bea494c727bb5ae62bb636420da7f4906dbf6877008e1850ed1"
-    },
-    {
-      "domain": "lacentral1897.com",
-      "listingSourceId": "ls_01m6kf9yewey292pagb9d7h0ym",
-      "partyId": "pty_01m6kf9ydce7v827hr933nkn0z",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:49.694027Z",
-      "observationDigest": "072ff1da4d8ec905faae49244bf15199b642ae804e35bc33184d0c44fe0404a5"
-    },
-    {
-      "domain": "muebleslluesma.com",
-      "listingSourceId": "ls_01m6kgvbqxe6pvcwhrbwd87adt",
-      "partyId": "pty_01m6kgvbqeedctt4mrrfaxns8q",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:49.717238Z",
-      "observationDigest": "2fc97e3e1ae0366aa640c2b4ff6ec3fa51bd53e71fa34ec4beddec274109f90a"
-    },
-    {
-      "domain": "moldurasycuadrosgarcia.com",
-      "listingSourceId": "ls_01m6kh5352etwbgbzgb5qdthph",
-      "partyId": "pty_01m6kh534gen6957704ha8vc91",
-      "locations": 1,
-      "logo": true,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:49.883421Z",
-      "observationDigest": "c86c584a1f522e4705cabcbc8c4ed515e9498f00e4819d2dce625967513d37a6"
-    },
-    {
-      "domain": "artegacy.com",
-      "listingSourceId": "ls_01m6khqetves1r2snzfcxx7js9",
-      "partyId": "pty_01m6khqet5eghazgnnmqtwcs75",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:49.972207Z",
-      "observationDigest": "41b9fb0e1091c6be7b9effd1d9c5ee3895ce7c51ecc19c1ab5bfb786164d821b"
-    },
-    {
-      "domain": "broncesriopar.es",
-      "listingSourceId": "ls_01m6kj4efaee7amkqkt3x4fwfx",
-      "partyId": "pty_01m6kj4eete4bt48r88fkatbfc",
+      "domain": "original-poster-barcelona.com",
+      "listingSourceId": "ls_01m963jgtnekxsdwxf3sk4kw73",
+      "partyId": "pty_01m963jgtmef7aj8xrmhz8fper",
       "locations": 2,
       "logo": true,
-      "platform": "WOOCOMMERCE",
+      "platform": null,
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:50.048753Z",
-      "observationDigest": "8c5b41d2ce130da5302dc983b126273ce6a00fc0a445b395aa55af0d1b690614"
+      "verifiedAt": "2026-12-07T22:11:39.599462Z",
+      "observationDigest": "4fa96086835c29294ad70f89b475cddae41c9d6448adee03fc5960535b77ce72"
     },
     {
-      "domain": "collectionworld.net",
-      "listingSourceId": "ls_01m6kkc1cvey98srwcwb6edhgj",
-      "partyId": "pty_01m6kkc1cbe3ktaf7etq1fas6b",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:50.170945Z",
-      "observationDigest": "552808f58bd87fba1ead851abac9b7534f229c0b3862dc4a4a5ecca508232321"
-    },
-    {
-      "domain": "vallano.com",
-      "listingSourceId": "ls_01m6kq7g7rev1b2sewwx6hm707",
-      "partyId": "pty_01m6kq7g79e6zts0xaqaqz05kc",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:38:50.308303Z",
-      "observationDigest": "aba869bac79c19f8085628b40b984921d1135ef95679c04cbb6aa9b2d9b1db58"
-    },
-    {
-      "domain": "santimaria.com",
-      "listingSourceId": "ls_01m6krwbb9er88syy86syshynv",
-      "partyId": "pty_01m6krwbaxe71rt9gm2yekf4nn",
+      "domain": "antiguedadeslolaortega.com",
+      "listingSourceId": "ls_01m997qbq0e4tt29gq13gdx2mt",
+      "partyId": "pty_01m997qbpvee2rm9a3e2qt9xs2",
       "locations": 1,
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:50.342701Z",
-      "observationDigest": "179eee951d0f82d43da9bedd9fe2d4d8e7fc9a01464f3d37362d39fe37860cc5"
+      "verifiedAt": "2026-12-07T22:11:39.743930Z",
+      "observationDigest": "2b529c7fcd1a970862282576126e00798c89b46c5f25a53aebc052a66da3c215"
     },
     {
-      "domain": "mestizo.es",
-      "listingSourceId": "ls_01m6ks69gze3ptp9fypy9797a6",
-      "partyId": "pty_01m6ks69gdey2vxj3k7q3d8846",
-      "locations": 2,
+      "domain": "antiguedadeselmuseo.com",
+      "listingSourceId": "ls_01m963cd4deyprthjh8w5sv15p",
+      "partyId": "pty_01m963cd4cerpafgq2kw62q5sd",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.736032Z",
+      "observationDigest": "7b2ac4cc92bf5d3b61cd22b11612fca28561ad44407cfe35b3357fadc2a03e5e"
+    },
+    {
+      "domain": "antiguedadeselduende.com",
+      "listingSourceId": "ls_01m963ceddek4vhp99g8jsxr9w",
+      "partyId": "pty_01m963cedcegh8eb45h1jrd35m",
+      "locations": 1,
+      "logo": true,
+      "platform": "JOOMLA",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.859224Z",
+      "observationDigest": "101312e68ff61ead919f090ec217b8b202c556a11aa3fffc8254c38fceb324d7"
+    },
+    {
+      "domain": "antiguedadescasaelrey.com",
+      "listingSourceId": "ls_01m963cg1rempv8a9tzge1fq5c",
+      "partyId": "pty_01m963cg1ne2jvcdxmd6ckdj2f",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.979911Z",
+      "observationDigest": "881d68974591784df0b74567de3e9243dd54d7526bc3aafc8a1fbf3ecebe86cd"
+    },
+    {
+      "domain": "bassetantiques.com",
+      "listingSourceId": "ls_01m963h10sen3t9zjy7dnz7bkm",
+      "partyId": "pty_01m963h10qeb6s972pd18p8epk",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.976767Z",
+      "observationDigest": "79b1c7b8a9ce5911931746346daa9b34639cc8ba91f050d955e0ea31f72e5e6a"
+    },
+    {
+      "domain": "arcanalibris.com",
+      "listingSourceId": "ls_01m963h299e1bvvc6h1a5qd5qg",
+      "partyId": "pty_01m963h294e3tt0gz1cn5rdvaj",
+      "locations": 1,
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:38:50.491340Z",
-      "observationDigest": "f9a6180f5b91074739fd05d679e9213c58067a933a835a38e007d597587afae0"
+      "verifiedAt": "2026-12-07T22:11:40.166303Z",
+      "observationDigest": "a06778f1432dbb7a3424cf78ab0fec95a880260ff6a26560ca557f228f68227e"
+    },
+    {
+      "domain": "boxoyolibros.com",
+      "listingSourceId": "ls_01m963h40vengtttavaf9mafb8",
+      "partyId": "pty_01m963h40ke038qv0hhg17jcgw",
+      "locations": 1,
+      "logo": true,
+      "platform": "MAGENTO",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:40.231885Z",
+      "observationDigest": "ca30c81fd610bed88c8867497c1225b335f9ac548b7afbcc35fcd2c1caec2da9"
+    },
+    {
+      "domain": "antiguedadesperez.es",
+      "listingSourceId": "ls_01m963h57jevwtff0pm01w09yw",
+      "partyId": "pty_01m963h57hex2t5b44kyd8fmrg",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:40.278248Z",
+      "observationDigest": "9546aa60a2cc80cf1d438c2b71252fc07e481b60182bd2675305680c8f1b600c"
+    },
+    {
+      "domain": "antiquearts.es",
+      "listingSourceId": "ls_01m963h6tbeex87bpwm33kg360",
+      "partyId": "pty_01m963h6taetkvng189rvaeavp",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:40.417678Z",
+      "observationDigest": "6c15dc83c11093e5bc3ad09dc4feff332dde0a61e0af42b993a6e2478276849c"
+    },
+    {
+      "domain": "eliche.es",
+      "listingSourceId": "ls_01m963nn6rewtt0gsj5abzjj7m",
+      "partyId": "pty_01m963nn6qextakfmsexrc8jgj",
+      "locations": 1,
+      "logo": false,
+      "platform": "WEBNODE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:40.479446Z",
+      "observationDigest": "5330e50c8ff920911855c881d16b2bc67dd63b6fe82a8fc39e1f35407bc6013a"
+    },
+    {
+      "domain": "franciscoescuderoanticuarios.com",
+      "listingSourceId": "ls_01m963npmsenbt9vf1n6hc33b7",
+      "partyId": "pty_01m963npmre0mb0gjb4ptm8907",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:40.481697Z",
+      "observationDigest": "297923ea778692763dd0480263fe13ae48d49f8e89ef0d71af014695d5e8cfeb"
+    },
+    {
+      "domain": "heirloom-valencia.com",
+      "listingSourceId": "ls_01m963nqraecpr47tdy11q50nc",
+      "partyId": "pty_01m963nqr8e7wth8xntt6sx7cs",
+      "locations": 1,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:40.661167Z",
+      "observationDigest": "951c7332e499d91d2d2b1b54c61a084e4563a2c2f71b4fc2062757abd3a70e1b"
+    },
+    {
+      "domain": "jfernandezantic.es",
+      "listingSourceId": "ls_01m963nrwfedhazgk2c7ch1nk1",
+      "partyId": "pty_01m963nrwee0b9r1b8fy5xe0yg",
+      "locations": 1,
+      "logo": false,
+      "platform": "IONOS_MYWEBSITE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:40.726907Z",
+      "observationDigest": "75eec35727bb339c7c84365667861dca57eb10366a1f72757500dd183bebfec9"
+    },
+    {
+      "domain": "tesorosliterarios.com",
+      "listingSourceId": "ls_01m963p5wgecat5pek37ghder5",
+      "partyId": "pty_01m963p5wgecat5pek33p3awrq",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:40.691111Z",
+      "observationDigest": "bf718e31527db30ba3459bc8e25034d2df9bb461aba2565b260b1be13ed4d07c"
+    },
+    {
+      "domain": "vtraquevnum.com",
+      "listingSourceId": "ls_01m963p6sqen1acx9hq06j2azk",
+      "partyId": "pty_01m963p6spe6jr4341xr5e9wx3",
+      "locations": 1,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:40.922644Z",
+      "observationDigest": "c3d31b9f308e673bb08c075021e378de3cca488b33196b659739ebf74674bf41"
+    },
+    {
+      "domain": "orbisantiqueprints.com",
+      "listingSourceId": "ls_01m963p8jre7ttg51ay0fzc7cp",
+      "partyId": "pty_01m963p8jqebnvpec13f2605fs",
+      "locations": 1,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:40.963752Z",
+      "observationDigest": "f2d8dc8b1e6bda697133d4127a2f14af8c8b3a21532bdd1ca493ff4bfa4fbb9a"
+    },
+    {
+      "domain": "elrincondeviriato.com",
+      "listingSourceId": "ls_01m963kc46epn87yvkffky4dye",
+      "partyId": "pty_01m963kc45exrrpemnetmcfnf4",
+      "locations": 1,
+      "logo": false,
+      "platform": "GOOGLE_SITES",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:40.957816Z",
+      "observationDigest": "fa18877bba11ff8ac60de38ec1041dd9df73a2336c171bdf16adf643698ff3d5"
+    },
+    {
+      "domain": "arshistorica.es",
+      "listingSourceId": "ls_01m963zeftegk821zevqwjwf6n",
+      "partyId": "pty_01m963zefseq68d88bczmp5wdj",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:41.221878Z",
+      "observationDigest": "82bfbb5915f5ee6d1278fd546a3fc56b73f9007e4474bdea174d03d76797be16"
+    },
+    {
+      "domain": "arandatres.onlinewebshop.net",
+      "listingSourceId": "ls_01m963zfq4ecwb7fdj15g8yvnr",
+      "partyId": "pty_01m963zfq3e1a807vhw0m519tr",
+      "locations": 1,
+      "logo": false,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:41.242373Z",
+      "observationDigest": "bf4dfa7b81518a3fa844f27b1893d49b2ead2ae7106b227f34f1ce419085a6c3"
+    },
+    {
+      "domain": "librosromo.com",
+      "listingSourceId": "ls_01m9644kk2efzt7dj49mg2y7hd",
+      "partyId": "pty_01m9644kk1ep499e6v98hxge6r",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:41.217545Z",
+      "observationDigest": "e405893f55aa039b0486784ab87f7efae49d8bc586c23842dce4f9926587d49a"
+    },
+    {
+      "domain": "eulaliarestauradora.com",
+      "listingSourceId": "ls_01m964bbd1ea7af8kx425f8286",
+      "partyId": "pty_01m964bbd0erm8bcpsty015edt",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:41.467223Z",
+      "observationDigest": "6c67f21fcf47d57ad14deb71361a75991b5c598a71c8ef860b1affc9ebf11668"
+    },
+    {
+      "domain": "filateliapuertadetoledo.es",
+      "listingSourceId": "ls_01m96n1ykxej7sqeftmxygycyz",
+      "partyId": "pty_01m96n1ykvearvn94nz10hbjqt",
+      "locations": 1,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:41.487031Z",
+      "observationDigest": "211c6f9d4530744ebb8c2bb73da307908320ae4d77ef837356e1193f8e9229a9"
+    },
+    {
+      "domain": "vicuscoin.com",
+      "listingSourceId": "ls_01m98gv95ce6gb8r6ssffdn920",
+      "partyId": "pty_01m98gv956eng9dw79xezhs3q5",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:41.495236Z",
+      "observationDigest": "cbb015d7d25a102e8dda7f6892d7413ce6ee6f1cfe49f4ae2eae9664cf5c62df"
+    },
+    {
+      "domain": "grabadosantiguoslanzarote.com",
+      "listingSourceId": "ls_01m98gw1dme958gbq3by2814bh",
+      "partyId": "pty_01m98gw1dde1y9r0vrcp340fn4",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:41.715292Z",
+      "observationDigest": "75b5cc7b6319caa6f274b6aa94f6344631810e507806eee89a152fadb4cb0196"
+    },
+    {
+      "domain": "numismaticaogando.com",
+      "listingSourceId": "ls_01m98gw2q8e1w8dasf87rghc34",
+      "partyId": "pty_01m98gw2q3emnt3dz6xg8w0nbs",
+      "locations": 2,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:41.761619Z",
+      "observationDigest": "470501d04aee7931e5b521c7c46522507af12f0eb171d1c5204f84de7c59edf5"
+    },
+    {
+      "domain": "grabadoslaurenceshand.com",
+      "listingSourceId": "ls_01m98gw41reg0vc2gcmjnwqzb2",
+      "partyId": "pty_01m98gw41pecca8facm0h748nr",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:41.703029Z",
+      "observationDigest": "49938320862f1a1065427e54242678babe21ae1c08037bb0ca20b4900940fd08"
+    },
+    {
+      "domain": "intariamilitaria.com",
+      "listingSourceId": "ls_01m98h2majedt8wr2584d7exvf",
+      "partyId": "pty_01m98h2mahehbt7kmg6khbpg90",
+      "locations": 1,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:41.952230Z",
+      "observationDigest": "35368de3e5a07004283ddee66555e615e95f1aeac5a3ba74e2936a4845f6851d"
+    },
+    {
+      "domain": "original-militaria.com",
+      "listingSourceId": "ls_01m98h6290eypsb1vepvfj17a1",
+      "partyId": "pty_01m98h628xejrvezw4waxw45k0",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:41.922667Z",
+      "observationDigest": "e7c615cffd7fe063f51d5567ade9c5c5a8b311a6386257bf804ed9ee9ad309c8"
+    },
+    {
+      "domain": "dorian-menorca.com",
+      "listingSourceId": "ls_01m98h9zqae9pr4zrz9thf8622",
+      "partyId": "pty_01m98h9zq6eyntxfcqz8hb49az",
+      "locations": 1,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:41.979787Z",
+      "observationDigest": "7078ace6cfedd35068f38ee690cd56b644e59bb5334ab3db6bc0b97346f34108"
+    },
+    {
+      "domain": "watches83.com",
+      "listingSourceId": "ls_01m98ha0k1efnr052902hymm05",
+      "partyId": "pty_01m98ha0jze2z834tyc67xkrqz",
+      "locations": 2,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:42.223013Z",
+      "observationDigest": "db06a5cdc780aafc5cba4e786ebf4fdb386086ef1e794bfaa83e2dc1739bfde2"
+    },
+    {
+      "domain": "realesdea8.com",
+      "listingSourceId": "ls_01m98hegprerr8zdxp9e9007nd",
+      "partyId": "pty_01m98hegpqe6t8nce9g4n9an3f",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:42.206611Z",
+      "observationDigest": "5dbde5b1ef71febc822f35207f0bdbb5208f6c54f7625138aeee8bfecc1a45ad"
+    },
+    {
+      "domain": "argentumsun.com",
+      "listingSourceId": "ls_01m98hv4rye2d9f64are6fchrm",
+      "partyId": "pty_01m98hv4rwevwa6gwxexzvb7t5",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:42.234580Z",
+      "observationDigest": "b441a5780006c4bfa6d55c1c5890165ad8fcdda1d2e23e40e1d88c371500257e"
+    },
+    {
+      "domain": "mobleantic.com",
+      "listingSourceId": "ls_01m98hv5wne5es3gvtax35gf50",
+      "partyId": "pty_01m98hv5wmenav2t6vbhtbmqkm",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:42.436717Z",
+      "observationDigest": "98f099dc223cec70c2a0fb7ede14adbf50fe7198856303a7f3589bbcc57004c4"
+    },
+    {
+      "domain": "populartsevilla.com",
+      "listingSourceId": "ls_01m98qbjbteen92yd5bxvwd3zq",
+      "partyId": "pty_01m98qbjbrebmbg6d8c2p4hc54",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:42.449687Z",
+      "observationDigest": "70701d0657b825b47b4605cface2c58e532dcaf9c9eedb1b05ed094bdec3d02d"
+    },
+    {
+      "domain": "artfecit.com",
+      "listingSourceId": "ls_01m98qep06es18cm9bwv604j4x",
+      "partyId": "pty_01m98qep04e61ss0t4nqe2y11k",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:42.460636Z",
+      "observationDigest": "2e67b87b94e4903f8e99db457dff881dba464e903a7113a7795808527995ce02"
+    },
+    {
+      "domain": "postalesantiguas.com",
+      "listingSourceId": "ls_01m98r3tmyep3tjgj4d7b6qyrx",
+      "partyId": "pty_01m98r3tmxe9svfk06xsyjj1dn",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:42.683059Z",
+      "observationDigest": "7e00c1e1b83067da499e97aba54fc714d4fb995e7d171e70b95cf3769f0e69c9"
+    },
+    {
+      "domain": "coleccionsigloxx.com",
+      "listingSourceId": "ls_01m98y7vvje3ev531hvm6fztd2",
+      "partyId": "pty_01m98y7vvbe5xt740bqdp25rhp",
+      "locations": 1,
+      "logo": false,
+      "platform": "BLOGGER",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:42.641385Z",
+      "observationDigest": "fc476ef1a0fb0ef5cbf17fc0b6849e93f2920df47e18f8ddf8e47aa7c632340b"
     }
   ]
 }
