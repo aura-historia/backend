@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SchemaOrgType {
     Product,
+    CollectionPage,
+    SearchResultsPage,
 }
 
 impl SchemaOrgType {
@@ -16,6 +18,8 @@ impl SchemaOrgType {
     fn term(self) -> &'static str {
         match self {
             Self::Product => "Product",
+            Self::CollectionPage => "CollectionPage",
+            Self::SearchResultsPage => "SearchResultsPage",
         }
     }
 }
