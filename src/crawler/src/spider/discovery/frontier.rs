@@ -575,9 +575,9 @@ pub(super) struct FoundLinks {
     demoted_seeds: Arc<Mutex<HashSet<CaseInsensitiveString>>>,
     /// Set while the crawl walks from the root ([`Self::walking_from_root`]).
     walking_from_root: Arc<AtomicBool>,
-    /// The followed redirects whose target the crawl has yet to deliver, by that target: each is
-    /// judged as the target is ([`Self::judge_redirect`]).
-    awaiting_targets: Arc<Mutex<HashMap<CaseInsensitiveString, Vec<JudgedPage>>>>,
+    /// The followed redirects the crawl judges by what their target led to
+    /// ([`Self::judge_redirect`]).
+    redirects: Arc<Mutex<JudgedRedirects>>,
 }
 
 /// A delivered page the crawl judged: its URL shape, whether it led to a new product page,
@@ -589,6 +589,96 @@ struct JudgedPage {
     productive: bool,
     from_root_walk: bool,
     demoted: bool,
+}
+
+/// A followed redirect the crawl judges under its own shape by what its target led to
+/// ([`FoundLinks::judge_redirect`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct JudgedRedirect {
+    /// The redirecting URL, as a judged page that has yet to learn whether it was productive.
+    page: JudgedPage,
+    led_to: RedirectLead,
+}
+
+/// What a followed redirect led the crawl to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RedirectLead {
+    /// A target the product pattern takes, `new` when it is a new product page.
+    ProductPage { new: bool },
+    /// A page the crawl had delivered before, whose links it had found.
+    DeliveredPage,
+    /// A page the crawl has yet to deliver.
+    Awaited,
+    /// The page at this place among the judged pages: the redirect is judged however the crawl
+    /// finally judges that page, which a later link of the page, such as a redirect it links to
+    /// a new product page, can still credit.
+    JudgedPage(usize),
+    /// A page the crawl delivered without judging it, such as an error.
+    UnjudgedPage,
+}
+
+/// The followed redirects a crawl judges, and the targets they wait for.
+#[derive(Debug, Default)]
+struct JudgedRedirects {
+    judged: Vec<JudgedRedirect>,
+    /// The targets the crawl has yet to deliver, each with the places of the redirects that led
+    /// to it among the judged ones.
+    awaiting: HashMap<CaseInsensitiveString, Vec<usize>>,
+}
+
+impl JudgedRedirects {
+    /// Starts judging the redirecting URL `page` and returns its place.
+    fn open(&mut self, page: JudgedPage) -> usize {
+        self.judged.push(JudgedRedirect {
+            page,
+            led_to: RedirectLead::Awaited,
+        });
+        self.judged.len() - 1
+    }
+
+    /// The places of the redirects that wait for `target`, which no longer waits for them.
+    fn take_awaiting(&mut self, target: &str) -> Vec<usize> {
+        self.awaiting
+            .remove(&CaseInsensitiveString::from(target))
+            .unwrap_or_default()
+    }
+
+    /// Lets the `redirects` wait for `target`, as many targets as the crawl remembers links.
+    fn wait_for(&mut self, target: &str, redirects: Vec<usize>) {
+        let target = CaseInsensitiveString::from(target);
+        if self.awaiting.len() < MAX_FOUND_LINKS || self.awaiting.contains_key(&target) {
+            self.awaiting.entry(target).or_default().extend(redirects);
+        }
+    }
+
+    /// Records that the `redirects` led to `led_to`.
+    fn lead(&mut self, redirects: &[usize], led_to: RedirectLead) {
+        for &redirect in redirects {
+            if let Some(redirect) = self.judged.get_mut(redirect) {
+                redirect.led_to = led_to;
+            }
+        }
+    }
+
+    /// The redirects judged by what they led to, given the judged `pages`: those that led to a
+    /// page the crawl has yet to deliver or did not judge are not judged.
+    fn judged_pages<'a>(
+        &'a self,
+        pages: &'a [Option<JudgedPage>],
+    ) -> impl Iterator<Item = JudgedPage> + 'a {
+        self.judged.iter().filter_map(|redirect| {
+            let productive = match redirect.led_to {
+                RedirectLead::ProductPage { new } => new,
+                RedirectLead::DeliveredPage => false,
+                RedirectLead::JudgedPage(page) => pages.get(page)?.as_ref()?.productive,
+                RedirectLead::Awaited | RedirectLead::UnjudgedPage => return None,
+            };
+            Some(JudgedPage {
+                productive,
+                ..redirect.page.clone()
+            })
+        })
+    }
 }
 
 /// What the pages a crawl judged led to, by URL shape, uncut: all of them, those it visited from
@@ -650,7 +740,7 @@ impl FoundLinks {
             judged: Arc::default(),
             demoted_seeds: Arc::default(),
             walking_from_root: Arc::default(),
-            awaiting_targets: Arc::default(),
+            redirects: Arc::default(),
         }
     }
 
@@ -849,8 +939,13 @@ impl FoundLinks {
             return JudgedYields::default();
         }
         let judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
+        let redirects = self
+            .redirects
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let mut yields = JudgedYields::default();
-        for page in judged.iter().flatten() {
+        let redirect_pages: Vec<JudgedPage> = redirects.judged_pages(&judged).collect();
+        for page in judged.iter().flatten().chain(&redirect_pages) {
             yields.all.record(page.shape.clone(), page.productive);
             if !page.from_root_walk {
                 yields.frontier.record(page.shape.clone(), page.productive);
@@ -917,42 +1012,17 @@ impl FoundLinks {
         }
     }
 
-    /// Judges the redirects that waited on the page fetched as `page_url` as the page at
-    /// `judged_page` was judged, or not at all when the crawl did not judge the page. A page that
+    /// Lets the redirects that waited on the page fetched as `page_url` be judged as the page at
+    /// `judged_page` is, or not at all when the crawl did not judge the page. A page that
     /// redirects passes them on to its own target instead ([`Self::judge_redirect`]).
     fn settle_redirects_to(&self, page_url: &Url, judged_page: Option<usize>) {
-        let Some(redirects) = self.take_awaiting(page_url.as_str()) else {
-            return;
-        };
-        let target = judged_page.and_then(|judged_page| {
-            self.judged
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get(judged_page)
-                .cloned()
-                .flatten()
-        });
-        if let Some(target) = target {
-            self.push_judged(redirects, target.productive);
-        }
-    }
-
-    fn take_awaiting(&self, page_url: &str) -> Option<Vec<JudgedPage>> {
-        self.awaiting_targets
+        let mut redirects = self
+            .redirects
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&CaseInsensitiveString::from(page_url))
-    }
-
-    fn push_judged(&self, pages: Vec<JudgedPage>, productive: bool) {
-        self.judged
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend(
-                pages
-                    .into_iter()
-                    .map(|page| Some(JudgedPage { productive, ..page })),
-            );
+            .unwrap_or_else(PoisonError::into_inner);
+        let waiting = redirects.take_awaiting(page_url.as_str());
+        let led_to = judged_page.map_or(RedirectLead::UnjudgedPage, RedirectLead::JudgedPage);
+        redirects.lead(&waiting, led_to);
     }
 
     /// Whether the crawl judges the page fetched as `page_url` and answered with `status_code` by
@@ -1058,45 +1128,46 @@ impl FoundLinks {
     /// redirect to it, such as its sort variants, and only their own shape lets the crawl tell
     /// them apart. A target the product pattern takes is productive when it is a new product
     /// page, and a page the crawl already delivered is not, as the crawl found its links; the
-    /// others wait until the crawl delivers their target ([`Self::settle_redirects_to`]).
+    /// others wait until the crawl delivers their target ([`Self::settle_redirects_to`]) and are
+    /// then judged however the crawl finally judges it.
     fn judge_redirect(&self, page_url: &str, target: &CrawledUrl, remembered: &Remembered) {
         let Ok(redirecting) = Url::parse(page_url) else {
             return;
         };
-        let mut redirects = self.take_awaiting(redirecting.as_str()).unwrap_or_default();
-        if self.judges_url(&redirecting) {
-            redirects.push(self.unjudged_page(&redirecting));
-        }
-        if redirects.is_empty() || remembered.recording_stopped {
-            return;
-        }
         let target = target.as_url();
-        if self.order.takes_product(target) {
-            if !remembered.uncounted_product {
-                let productive = remembered
+        let led_to = if self.order.takes_product(target) {
+            (!remembered.uncounted_product).then(|| RedirectLead::ProductPage {
+                new: remembered
                     .first_found
                     .iter()
-                    .any(|(link, product)| *product && self.is_new_product(link));
-                self.push_judged(redirects, productive);
-            }
+                    .any(|(link, product)| *product && self.is_new_product(link)),
+            })
         } else if self
             .delivered
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .contains(&CaseInsensitiveString::from(target.as_str()))
         {
-            self.push_judged(redirects, false);
+            Some(RedirectLead::DeliveredPage)
         } else {
-            let mut awaiting = self
-                .awaiting_targets
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            if awaiting.len() < MAX_FOUND_LINKS {
-                awaiting
-                    .entry(CaseInsensitiveString::from(target.as_str()))
-                    .or_default()
-                    .extend(redirects);
-            }
+            Some(RedirectLead::Awaited)
+        };
+        let unjudged = self
+            .judges_url(&redirecting)
+            .then(|| self.unjudged_page(&redirecting));
+        let mut redirects = self
+            .redirects
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut leading = redirects.take_awaiting(redirecting.as_str());
+        if remembered.recording_stopped {
+            return;
+        }
+        leading.extend(unjudged.map(|page| redirects.open(page)));
+        match led_to {
+            Some(RedirectLead::Awaited) => redirects.wait_for(target.as_str(), leading),
+            Some(led_to) => redirects.lead(&leading, led_to),
+            None => redirects.lead(&leading, RedirectLead::UnjudgedPage),
         }
     }
 
@@ -2075,6 +2146,31 @@ mod tests {
             [
                 ("/category/{n}/".to_owned(), 2, 1),
                 ("/index.php/?cat".to_owned(), 2, 1)
+            ]
+        );
+    }
+
+    /// A listing page the crawl credits only once a short URL it links redirects to a new
+    /// product page credits the redirect that led to it too.
+    #[test]
+    fn should_judge_a_redirect_by_its_target_as_the_crawl_finally_judges_the_target() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        follow_redirect(&found, "/index.php?cat=1", "/category/1/");
+        found.record_delivered("https://shop.example/category/1/");
+        found.record(
+            "https://shop.example/category/1/",
+            200,
+            b"",
+            &page_links(&["/p/7", "/product/stored-1/"]),
+        );
+        follow_redirect(&found, "/p/7", "/product/new-7/");
+
+        assert_eq!(
+            judged_shapes(&found),
+            [
+                ("/category/{n}/".to_owned(), 1, 1),
+                ("/index.php/?cat".to_owned(), 1, 1),
+                ("/p/{n}/".to_owned(), 1, 1)
             ]
         );
     }
