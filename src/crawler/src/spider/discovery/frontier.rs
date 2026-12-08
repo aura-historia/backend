@@ -1158,9 +1158,11 @@ impl FoundLinks {
         } else {
             Some(RedirectLead::Awaited)
         };
-        let unjudged = self
-            .judges_url(&redirecting)
-            .then(|| self.unjudged_page(&redirecting));
+        // A redirect to a page of its own shape, such as its spelling with a trailing slash, is
+        // that page, which the crawl judges itself.
+        let unjudged = (self.judges_url(&redirecting)
+            && url_shape(&redirecting) != url_shape(target))
+        .then(|| self.unjudged_page(&redirecting));
         let mut redirects = self
             .redirects
             .lock()
@@ -2207,6 +2209,32 @@ mod tests {
                 ("/index.php/?cat".to_owned(), 1, 1)
             ]
         );
+    }
+
+    /// A shop that answers a listing page's spelling without its trailing slash with a redirect
+    /// to the slashed one: the redirect is the page itself, under the same shape, and judging
+    /// it too would count the page twice or as unproductive.
+    #[test]
+    fn should_not_judge_a_redirect_to_a_page_of_its_own_shape() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        follow_redirect(&found, "/category/1", "/category/1/");
+        found.record_delivered("https://shop.example/category/1/");
+        found.record(
+            "https://shop.example/category/1/",
+            200,
+            b"",
+            &page_links(&["/product/new-1/"]),
+        );
+        found.record_delivered("https://shop.example/category/2/");
+        found.record(
+            "https://shop.example/category/2/",
+            200,
+            b"",
+            &page_links(&["/product/new-2/"]),
+        );
+        follow_redirect(&found, "/category/2", "/category/2/");
+
+        assert_eq!(judged_shapes(&found), [("/category/{n}/".to_owned(), 2, 2)]);
     }
 
     #[test]
