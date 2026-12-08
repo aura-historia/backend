@@ -1,4 +1,6 @@
 mod batching;
+#[cfg(test)]
+mod requirement_benchmark;
 
 use classifier_model::{
     BinaryClassificationQuestion, ClassificationError, ClassificationOperation,

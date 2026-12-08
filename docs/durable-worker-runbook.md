@@ -514,6 +514,39 @@ Provider variability can affect schema and reverse-order disagreement, so repeat
 the controlled benchmark when reviewing interference. Approval remains a human release
 decision; the runner never turns batching on.
 
+### Saved-search requirement checks
+
+Two opt-in tests measure [requirement checks](events/flow.md#periodic-saved-filter-matching) with live
+providers; ordinary validation never calls them. First the
+[preparation run](../src/search-filter-translation-llm/tests/benchmark_intent_preparation.rs)
+prepares every fixture group with the production translator and records its requirements,
+failure category and duration; then the
+[check benchmark](../src/search-filter-service/src/product_match_evaluator/requirement_benchmark.rs)
+classifies every case twice through the production request builder, with the prepared
+translation alone (`baseline`, the behaviour without checks) and with its requirements
+(`checks`). A case whose checks arm sends the baseline request is classified once. Prepare
+again whenever the preparation prompt or model changes; repeat a preparation to see how stable
+its requirements are.
+
+```sh
+AURA_BENCH_ALLOW_PROVIDER=1 AURA_BENCH_ANTHROPIC_API_KEY=... \
+AURA_BENCH_FIXTURES=/path/a.json,/path/b.json AURA_BENCH_PREPARED=/path/prepared.json \
+cargo test --locked -p search-filter-translation-llm --test benchmark_intent_preparation -- --ignored --exact prepare_benchmark_intents
+
+AURA_BENCH_ALLOW_PROVIDER=1 AURA_BENCH_CLOUDFLARE_ACCOUNT_ID=... AURA_BENCH_CLOUDFLARE_API_TOKEN=... \
+AURA_BENCH_FIXTURES=/path/a.json,/path/b.json AURA_BENCH_PREPARED=/path/prepared.json \
+AURA_BENCH_ARMS=baseline,checks AURA_BENCH_MAX_CALLS=750 AURA_BENCH_REPORT=/path/report.json \
+cargo test --locked -p search-filter-service --lib -- --ignored --exact product_match_evaluator::requirement_benchmark::saved_search_requirement_checks_benchmark
+```
+
+Fixtures use the [quality-gate manifest](#saved-search-batching-quality-gate) format; groups
+are keyed `dataset_revision/id` in the preparation file. The check benchmark refuses to start when its
+requests would exceed `AURA_BENCH_MAX_CALLS`, and `AURA_BENCH_CONCURRENCY` (default 4) bounds
+them. The report keeps every case's `should_show` and requirement scores, sent images and the
+deployed decision, and summarises both arms over threshold grids for cases where every arm
+resolved with all requested images. Labelled production candidates may be benchmarked
+locally, but they, their preparations and their reports stay out of the repository.
+
 ## Notification recovery limits
 
 Delivery intent/lease state lives in PostgreSQL. Commit the claim before SES; retry
