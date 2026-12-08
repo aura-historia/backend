@@ -403,6 +403,24 @@ outcomes, categories and counts, never intent or requirement text.
 An invalid stored translation fails only that filter's matching
 (`search_filter.periodic_match.invalid_intent_translation`); the owner can still edit it, the
 next write clears it, and setting `intent_translation` to NULL lets the next run retranslate it.
+`SEARCH_FILTER_MATCH_SHOULD_SHOW_THRESHOLD_BPS` applies only to filters without applicable
+requirement checks; the thresholds of filters with checks are fixed in the evaluator and change
+only with a new benchmark.
+
+Releases before requirement checks (#3288) read only preparations without `requirements` and
+fail every other filter closed. Right after redeploying such a release, remove the key from the
+filters and from the snapshots of an unfinished run, in one transaction:
+
+```sql
+UPDATE search_filters SET intent_translation = intent_translation - 'requirements'
+WHERE intent_translation ? 'requirements';
+UPDATE search_filter_matching_run_filters
+SET snapshot = snapshot #- '{intent_translation,requirements}'
+WHERE NOT terminal AND snapshot->'intent_translation' ? 'requirements';
+```
+
+Neither table has triggers, and neither statement changes `version` or `updated`. Deploying a
+release with requirement checks again prepares those filters once more, as legacy preparations.
 
 The API's search-filter previews use the same Workers AI account. A classifier outage or rate
 limit also fails previews with `503 SEARCH_FILTER_TEMPORARILY_UNAVAILABLE`, logged by the API as

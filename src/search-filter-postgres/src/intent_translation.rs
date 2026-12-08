@@ -26,8 +26,23 @@ use time::OffsetDateTime;
 struct IntentTranslationJson {
     source_fingerprint: String,
     english: Option<EnglishIntentJson>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present_requirements",
+        skip_serializing_if = "Option::is_none"
+    )]
     requirements: Option<Vec<MatchRequirementJson>>,
+}
+
+/// A present `requirements` key must hold a list. `null` would read as a legacy preparation that
+/// the backfill never selects, because the backfill tests only whether the key exists.
+fn present_requirements<'de, D>(
+    deserializer: D,
+) -> Result<Option<Vec<MatchRequirementJson>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Vec::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -421,7 +436,7 @@ mod tests {
     #[test]
     fn should_fail_closed_on_invalid_persisted_translations() {
         let valid = intent_translation_to_json(&translation());
-        let mutations: [fn(&mut serde_json::Value); 14] = [
+        let mutations: [fn(&mut serde_json::Value); 15] = [
             |json| json["source_fingerprint"] = "abc".into(),
             |json| json["source_fingerprint"] = "G".repeat(64).into(),
             |json| json["source_fingerprint"] = "A".repeat(64).into(),
@@ -435,6 +450,7 @@ mod tests {
             |json| json["requirements"][0]["satisfied_when"] = "x".repeat(601).into(),
             |json| json["requirements"][0]["note"] = "ok".into(),
             |json| json["requirements"] = "none".into(),
+            |json| json["requirements"] = serde_json::Value::Null,
             |json| {
                 let first = json["requirements"][0].clone();
                 json["requirements"] = serde_json::Value::Array(vec![first; 6]);

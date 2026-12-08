@@ -40,7 +40,9 @@ use product_listing_service::ports::{
     ProductListingSearchReadError, ProductListingSearchReader,
 };
 
-use search_filter_core::{PriceMatchValuation, SearchFilterProductListingMatch};
+use search_filter_core::{
+    PriceMatchValuation, SearchFilterProductListingMatch, SearchIntentTranslationError,
+};
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
 use time::{Duration, OffsetDateTime};
@@ -1391,12 +1393,19 @@ fn filter_embedding(filter: &PeriodicSearchFilterCandidate) -> Result<&[f32], Fi
         .ok_or(FilterOutcome::InvalidPersistedState)
 }
 
+/// The log reason of a persisted translation that does not fit its filter.
+fn invalid_translation_reason(error: &SearchIntentTranslationError) -> &'static str {
+    match error {
+        SearchIntentTranslationError::ShapeMismatch => "shape_mismatch",
+        SearchIntentTranslationError::RequirementWithoutSource => "requirement_without_source",
+    }
+}
+
 /// Fails closed on an invalid persisted translation; a stale one falls back to the original.
 fn match_intent(filter: &PeriodicSearchFilterCandidate) -> Option<MatchIntent<'_>> {
     let resolved = match &filter.intent_translation {
-        Ok(translation) => {
-            MatchIntent::resolve(&filter.search, translation.as_ref()).map_err(|_| "shape_mismatch")
-        }
+        Ok(translation) => MatchIntent::resolve(&filter.search, translation.as_ref())
+            .map_err(|error| invalid_translation_reason(&error)),
         Err(error) => Err(error.reason),
     };
     resolved
@@ -1561,6 +1570,7 @@ fn match_write_error(error: SearchFilterMatchWriteError) -> RunPeriodicSearchFil
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::ports::{
         ExistingSearchFilterMatchReadError, PeriodicSearchFilterMatchingRunLease,
         PeriodicSearchFilterProgressLockOutcome, SearchFilterMatchPersistOutcome,
@@ -3702,6 +3712,18 @@ mod tests {
         assert_eq!(
             Some("invalid product search continuation cursor".to_owned()),
             source_message(&invalid_cursor)
+        );
+    }
+
+    #[test]
+    fn should_name_each_invalid_translation_reason() {
+        assert_eq!(
+            "shape_mismatch",
+            invalid_translation_reason(&SearchIntentTranslationError::ShapeMismatch)
+        );
+        assert_eq!(
+            "requirement_without_source",
+            invalid_translation_reason(&SearchIntentTranslationError::RequirementWithoutSource)
         );
     }
 }

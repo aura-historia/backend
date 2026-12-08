@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 /// Bound on one translation with its requirements, which typically takes 2–4 seconds. Writes and
 /// previews keep a user waiting, and a backfill must not let a slow provider hold up the run it
 /// precedes; a translation cut off here leaves the filter without its English intent and checks.
-pub(crate) const SEARCH_INTENT_TRANSLATION_DEADLINE: Duration = Duration::from_secs(10);
+pub const SEARCH_INTENT_TRANSLATION_DEADLINE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TranslationTrigger {

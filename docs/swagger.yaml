@@ -4728,6 +4728,12 @@ paths:
         exactly as written. Until a translation is available, for example when the translator fails while saving,
         matching uses the text as written.
 
+
+        With the translation, the filter's hard requirements are prepared: attributes that every `productQuery`
+        alternative names and requirements or exclusions in `enhancedSearchDescription`. A listing matches only when
+        it meets each of them; wishes and preferences are not requirements, and those of `enhancedSearchDescription`
+        apply only where the tier allows it. The requirements are internal and never returned.
+
         "
       operationId: createUserSearchFilter
       tags:
@@ -4921,7 +4927,8 @@ paths:
         that cannot be fetched within a short interactive budget is left out of the evidence, as a failed fetch is.
         The classifier receives an English translation of `productQuery` and `enhancedSearchDescription`, as
         scheduled matching does, translated for the preview because the criteria are unsaved; when translation
-        is unavailable it receives the text as written.
+        is unavailable it receives the text as written. Hard requirements are prepared and checked one by one as in
+        scheduled matching.
 
 
         The preview classifies at most sixteen of the most relevant candidates and stops as soon as four match.
@@ -28400,7 +28407,7 @@ components:
             - $ref: "#/components/schemas/AdminWindowCountsData"
         intentTranslation:
           type: object
-          description: Active saved searches with a non-blank text query or an enhanced description whose English intent translation is missing.
+          description: Active saved searches with a non-blank text query or an enhanced description whose English intent translation is missing or was made before match requirements existed.
           required: [pending, failed]
           properties:
             pending: { type: integer, format: int64, minimum: 0 }

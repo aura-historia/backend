@@ -230,10 +230,7 @@ where
                 response: None,
                 scores: Scores::default(),
                 prompt_version: MATCH_PROMPT_VERSION,
-                threshold: applied_should_show_threshold(
-                    metadata.requirement_count,
-                    should_show_threshold,
-                ),
+                configured_threshold: should_show_threshold,
                 decision: &decision,
                 duration_millis,
             });
@@ -265,7 +262,7 @@ where
                 response,
                 scores,
                 prompt_version: result.prompt_version,
-                threshold,
+                configured_threshold: should_show_threshold,
                 decision: &decision,
                 duration_millis: response.map_or(elapsed_millis, |response| {
                     response.diagnostics.duration_millis.max(elapsed_millis)
@@ -386,7 +383,7 @@ struct MatchEvaluationDiagnostic<'a> {
     response: Option<&'a ClassificationResponse>,
     scores: Scores,
     prompt_version: &'static str,
-    threshold: f64,
+    configured_threshold: Probability,
     decision: &'a ProductListingMatchEvaluationOutcome,
 
     duration_millis: u64,
@@ -400,7 +397,7 @@ fn log_match_evaluation(event: MatchEvaluationDiagnostic<'_>) {
         response,
         scores,
         prompt_version,
-        threshold,
+        configured_threshold,
         decision,
         duration_millis,
     } = event;
@@ -441,7 +438,9 @@ fn log_match_evaluation(event: MatchEvaluationDiagnostic<'_>) {
             .and_then(|diagnostics| diagnostics.image_omission_reason)
             .map(classifier_model::ImageOmissionReason::as_str),
         shouldShowScore = scores.should_show.map(Probability::get),
-        configuredThreshold = threshold,
+        configuredThreshold = configured_threshold.get(),
+        shouldShowThreshold =
+            applied_should_show_threshold(request.requirement_count, configured_threshold),
         requirementCount = request.requirement_count,
         minRequirementScore = scores
             .requirements
@@ -1401,6 +1400,7 @@ pub(crate) mod tests {
         classifier: ScoredClassifier,
         translation: Option<&SearchIntentTranslation>,
         search: &ProductListingSearch,
+        evidence_policy: MatchingEvidencePolicy,
     ) -> ProductListingMatchEvaluationOutcome {
         let product = product().unwrap();
         let mut results = evaluate_product_matches(
@@ -1409,7 +1409,7 @@ pub(crate) mod tests {
                 key: (),
                 product: &product,
                 intent: MatchIntent::resolve(search, translation).unwrap(),
-                evidence_policy: MatchingEvidencePolicy::EnhancedTextAndFourImages,
+                evidence_policy,
                 correlation_id: None,
             }],
             NonZeroUsize::MIN,
@@ -1425,6 +1425,7 @@ pub(crate) mod tests {
         let (search, translation) = search_with_requirements();
         for (case, should_show, requirements, matched) in [
             ("all requirements hold", 0.55, vec![0.9, 0.5], true),
+            ("should_show at its threshold", 0.5, vec![0.9, 0.9], true),
             ("one requirement fails", 0.99, vec![0.9, 0.49], false),
             ("should_show too low", 0.49, vec![0.9, 0.9], false),
         ] {
@@ -1435,6 +1436,7 @@ pub(crate) mod tests {
                 },
                 Some(&translation),
                 &search,
+                MatchingEvidencePolicy::EnhancedTextAndFourImages,
             )
             .await;
 
@@ -1464,6 +1466,7 @@ pub(crate) mod tests {
                 },
                 None,
                 &search,
+                MatchingEvidencePolicy::EnhancedTextAndFourImages,
             )
             .await;
 
@@ -1485,6 +1488,7 @@ pub(crate) mod tests {
             },
             Some(&translation),
             &search,
+            MatchingEvidencePolicy::EnhancedTextAndFourImages,
         )
         .await;
 
@@ -1493,6 +1497,62 @@ pub(crate) mod tests {
             ProductListingMatchEvaluationOutcome::RetryableFailure(
                 ClassificationError::InvalidResponse
             )
+        ));
+    }
+
+    #[tokio::test]
+    async fn should_keep_the_configured_threshold_when_no_requirement_applies_under_the_policy() {
+        let search = ProductListingSearch::new(Language::En, money::Currency::Eur)
+            .with_product_listing_query("Madonna painting".try_into().unwrap())
+            .with_enhanced_search_description("Oil on canvas or wood".try_into().unwrap());
+        let translation = SearchIntentTranslation::already_english(
+            &search,
+            MatchRequirements::new(vec![requirement(
+                RequirementOrigin::EnhancedDescription,
+                RequirementEvidence::Stated,
+            )])
+            .unwrap(),
+        )
+        .unwrap();
+        for (should_show, matched) in [(0.69, false), (0.7, true)] {
+            let outcome = decide_with(
+                ScoredClassifier {
+                    should_show,
+                    requirements: vec![0.9],
+                },
+                Some(&translation),
+                &search,
+                MatchingEvidencePolicy::TextOnly,
+            )
+            .await;
+
+            assert_eq!(
+                matched,
+                matches!(outcome, ProductListingMatchEvaluationOutcome::Matched),
+                "{should_show}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_reject_a_current_preparation_whose_requirement_names_a_missing_description() {
+        let search = ProductListingSearch::new(Language::En, money::Currency::Eur)
+            .with_product_listing_query("Madonna oil painting".try_into().unwrap());
+        let misfit = SearchIntentTranslation::rehydrate(
+            search_filter_core::SearchIntentFingerprint::of(&search),
+            None,
+            Some(
+                MatchRequirements::new(vec![requirement(
+                    RequirementOrigin::EnhancedDescription,
+                    RequirementEvidence::Stated,
+                )])
+                .unwrap(),
+            ),
+        );
+
+        assert!(matches!(
+            MatchIntent::resolve(&search, Some(&misfit)),
+            Err(SearchIntentTranslationError::RequirementWithoutSource)
         ));
     }
 }

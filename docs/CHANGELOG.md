@@ -2,6 +2,12 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-08 — Saved-search matching checks hard requirements one by one (#3288)
+
+- Scheduled saved-search matching and `POST /v1/me/search-filters/preview` now check a filter's hard requirements one by one: each attribute that every `productQuery` alternative names, such as a material, technique or subject, and each requirement or exclusion in `enhancedSearchDescription`, such as "oil on canvas or wood" or "not silver-plated". A listing matches only when it fits the filter and meets every requirement. A material, technique, support, maker, period or size must be stated or shown by the listing; originality, the absence of damage and exclusions fail only when the listing contradicts them. Wishes and preferences are never requirements, and requirements of `enhancedSearchDescription` apply only where the user's tier allows the enhanced description. Previews and runs may therefore show fewer listings that fit the subject but not a stated requirement.
+- Request and response shapes are unchanged. The requirements are internal: they are never returned or shown, and the filter keeps, returns and edits its text exactly as written. They are prepared with the English translation when the filter is saved; existing filters gain them over the following scheduled runs and are matched as before until then.
+- The admin saved-search overview's `intentTranslation` also counts active saved searches whose translation was made before requirements existed, until a scheduled run prepares them again.
+
 ## 2026-12-06 — Administrator read access to every user's search filters (#3263)
 
 - **New endpoint:** `GET /v1/admin/search-filters` (`adminSearchSearchFilters`) lists the search filters of all users in the representation of `GET /v1/me/search-filters/{userSearchFilterId}`, with `userId` naming each owner. Optional `userId` and `state` filters narrow the list; `sort` is `created` or `updated` (default) and `order` `asc` or `desc` (default). Pages use keyset pagination: `size` is clamped to 1–100 (default 21), and the opaque `searchAfter` cursor is omitted on the final page and bound to the filters, sort and order that returned it. No total is returned.

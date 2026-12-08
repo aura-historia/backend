@@ -374,8 +374,8 @@ subject, never the bare item type) and each requirement or exclusion of the enha
 description, which applies only under a policy that permits the enhanced intent. Each is an
 English yes/no question with what satisfies and what contradicts it, and a strictness:
 `STATED` requirements need support in the listing, `NOT_CONTRADICTED` ones (originality,
-absence of damage, exclusions) fail only on contradiction. The evaluator composes each
-check's instructions, so prepared text cannot change its strictness, and asks one
+absence of damage, exclusions) fail only on contradiction. The evaluator wraps each prepared
+question and its conditions in its own strictness sentence for the class, and asks one
 `should_show` question plus one question per applicable requirement in the same request.
 Without requirements, `should_show >= SEARCH_FILTER_MATCH_SHOULD_SHOW_THRESHOLD_BPS / 10000`
 accepts an alert (default 0.7, inclusive); wrong alerts cluster between 0.5 and 0.8, while
@@ -400,8 +400,8 @@ prepares active filters that lack one, or whose preparation predates requirement
 version guard that advances neither version nor `updated`; an older preparation keeps serving
 its translation until then. Retrieval keeps using the authored text. Previews prepare their
 unsaved intent the same way. Decisions log `intentSource` (`ENGLISH_TRANSLATION` or
-`ORIGINAL`) and the requirement count, lowest requirement score and failed-requirement count,
-never requirement text; prompt versions changed with the pivot and with requirement checks, so
+`ORIGINAL`), the configured and the applied `should_show` threshold and the requirement count,
+lowest requirement score and failed-requirement count, never requirement text; prompt versions changed with the pivot and with requirement checks, so
 scores across those changes are not comparable.
 
 Text candidates from one saved filter may share one model request with a single canonical
