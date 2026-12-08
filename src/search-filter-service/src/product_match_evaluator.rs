@@ -536,7 +536,8 @@ fn match_questions(
     .collect()
 }
 
-/// The strictness sentence is the application's, so a prepared requirement cannot weaken it.
+/// The strictness sentence for the requirement's class is the application's; the prepared
+/// question and conditions are inserted around it.
 fn requirement_instructions(requirement: &MatchRequirement) -> String {
     let question = requirement.question().as_ref();
     let satisfied = requirement.satisfied_when().as_ref();
@@ -1532,27 +1533,5 @@ pub(crate) mod tests {
                 "{should_show}"
             );
         }
-    }
-
-    #[test]
-    fn should_reject_a_current_preparation_whose_requirement_names_a_missing_description() {
-        let search = ProductListingSearch::new(Language::En, money::Currency::Eur)
-            .with_product_listing_query("Madonna oil painting".try_into().unwrap());
-        let misfit = SearchIntentTranslation::rehydrate(
-            search_filter_core::SearchIntentFingerprint::of(&search),
-            None,
-            Some(
-                MatchRequirements::new(vec![requirement(
-                    RequirementOrigin::EnhancedDescription,
-                    RequirementEvidence::Stated,
-                )])
-                .unwrap(),
-            ),
-        );
-
-        assert!(matches!(
-            MatchIntent::resolve(&search, Some(&misfit)),
-            Err(SearchIntentTranslationError::RequirementWithoutSource)
-        ));
     }
 }

@@ -285,9 +285,10 @@ impl SearchIntentTranslationStore for SqlxSearchIntentTranslationStore {
     ) -> Result<SearchIntentTranslationRecordOutcome, SearchIntentTranslationStoreError> {
         // Internal state: neither `version` nor `updated` advances, so a frozen run stays valid.
         // Only a filter still without a translation, or with one prepared before requirements
-        // existed, is written; a concurrent write of the current preparation wins.
+        // existed, is written; a concurrent write of the current preparation wins. Success
+        // forgets an earlier failed attempt, so a later need to prepare again is not a failure.
         let result = sqlx::query(
-            "UPDATE search_filters SET intent_translation = $3 WHERE user_search_filter_id = $1 AND version = $2 AND (intent_translation IS NULL OR NOT intent_translation ? 'requirements')",
+            "UPDATE search_filters SET intent_translation = $3, intent_translation_attempted = NULL WHERE user_search_filter_id = $1 AND version = $2 AND (intent_translation IS NULL OR NOT intent_translation ? 'requirements')",
         )
         .bind(search_filter_id.into_uuid())
         .bind(expected_version)

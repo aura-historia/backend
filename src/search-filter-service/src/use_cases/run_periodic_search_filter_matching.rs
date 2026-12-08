@@ -3228,9 +3228,29 @@ mod tests {
             )),
             Some(search_filter_core::MatchRequirements::none()),
         );
+        assert!(filter.search.enhanced_search_description.is_none());
+        let text = |value: &str| search_filter_core::MatchRequirementText::try_from(value).unwrap();
+        let requirement_without_its_description =
+            search_filter_core::SearchIntentTranslation::rehydrate(
+                search_filter_core::SearchIntentFingerprint::of(&filter.search),
+                None,
+                Some(
+                    search_filter_core::MatchRequirements::new(vec![
+                        search_filter_core::MatchRequirement::new(
+                            search_filter_core::RequirementOrigin::EnhancedDescription,
+                            search_filter_core::RequirementEvidence::Stated,
+                            text("Is the painting on canvas?"),
+                            text("The listing states canvas."),
+                            text("The listing names copper."),
+                        ),
+                    ])
+                    .unwrap(),
+                ),
+            );
         for translation in [
             Err(crate::ports::InvalidPersistedIntentTranslation { reason: "schema" }),
             Ok(Some(mismatched)),
+            Ok(Some(requirement_without_its_description)),
         ] {
             filter.intent_translation = translation;
 
@@ -3712,18 +3732,6 @@ mod tests {
         assert_eq!(
             Some("invalid product search continuation cursor".to_owned()),
             source_message(&invalid_cursor)
-        );
-    }
-
-    #[test]
-    fn should_name_each_invalid_translation_reason() {
-        assert_eq!(
-            "shape_mismatch",
-            invalid_translation_reason(&SearchIntentTranslationError::ShapeMismatch)
-        );
-        assert_eq!(
-            "requirement_without_source",
-            invalid_translation_reason(&SearchIntentTranslationError::RequirementWithoutSource)
         );
     }
 }

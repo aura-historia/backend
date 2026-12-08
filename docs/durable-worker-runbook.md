@@ -409,17 +409,21 @@ only with a new benchmark.
 
 Releases before requirement checks (#3288) read only preparations without `requirements` and
 fail every other filter closed. Right after redeploying such a release, remove the key from the
-filters and from the snapshots of an unfinished run, in one transaction:
+filters and from the snapshots of an unfinished run:
 
 ```sql
+BEGIN;
 UPDATE search_filters SET intent_translation = intent_translation - 'requirements'
 WHERE intent_translation ? 'requirements';
 UPDATE search_filter_matching_run_filters
 SET snapshot = snapshot #- '{intent_translation,requirements}'
 WHERE NOT terminal AND snapshot->'intent_translation' ? 'requirements';
+COMMIT;
 ```
 
-Neither table has triggers, and neither statement changes `version` or `updated`. Deploying a
+Until then the older worker logs `search_filter.periodic_match.invalid_intent_translation`
+(reason `schema`) for those filters and leaves them unfinished, so a resumed run matches them
+afterwards. Neither table has triggers, and neither statement changes `version` or `updated`. Deploying a
 release with requirement checks again prepares those filters once more, as legacy preparations.
 
 The API's search-filter previews use the same Workers AI account. A classifier outage or rate

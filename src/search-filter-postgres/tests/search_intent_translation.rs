@@ -377,3 +377,47 @@ async fn should_offer_failed_filters_after_untried_ones_and_once_per_run() {
         page(run_started + Duration::hours(1)).await
     );
 }
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_forget_a_failed_attempt_once_a_preparation_is_recorded() {
+    let pool = get_postgres_client().await;
+    let unit = SqlxUnitOfWork::new(pool.clone());
+    let user_id = seed_user(&pool, "intent-translation-recovered@example.test").await;
+    let search = german_search("Kerzenleuchter");
+    let recovered = filter(user_id, search.clone(), None);
+    insert(&unit, &recovered).await;
+    let store = SqlxSearchIntentTranslationStore::new(pool.clone());
+    store
+        .record_failed_attempt(recovered.id(), OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    let version: i64 =
+        sqlx::query_scalar("SELECT version FROM search_filters WHERE user_search_filter_id = $1")
+            .bind(recovered.id().into_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+    assert_eq!(
+        SearchIntentTranslationRecordOutcome::Recorded,
+        store
+            .record(
+                recovered.id(),
+                version,
+                &translation_of(&search, "candlestick")
+            )
+            .await
+            .unwrap()
+    );
+
+    // A later need to prepare it again, such as a preparation from before requirements, is
+    // then pending, not failed.
+    let attempted: Option<OffsetDateTime> = sqlx::query_scalar(
+        "SELECT intent_translation_attempted FROM search_filters WHERE user_search_filter_id = $1",
+    )
+    .bind(recovered.id().into_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(None, attempted);
+}
