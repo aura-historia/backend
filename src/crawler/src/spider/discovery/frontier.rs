@@ -591,12 +591,20 @@ struct JudgedPage {
     demoted: bool,
 }
 
+/// Most distinct URLs that redirect to one page whose redirects the crawl judges: a shop
+/// spells one page under a few sort and page-size variants, but one that turns the crawler away
+/// to its home, login or block page redirects every URL there, and those redirects say nothing
+/// of the pages their URLs name.
+const MAX_REDIRECTS_TO_ONE_PAGE: usize = 100;
+
 /// A followed redirect the crawl judges under its own shape by what its target led to
 /// ([`FoundLinks::judge_redirect`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct JudgedRedirect {
     /// The redirecting URL, as a judged page that has yet to learn whether it was productive.
     page: JudgedPage,
+    /// The page the redirect, or the chain it starts, ends on.
+    target: CaseInsensitiveString,
     led_to: RedirectLead,
 }
 
@@ -624,6 +632,8 @@ struct JudgedRedirects {
     /// The targets the crawl has yet to deliver, each with the places of the redirects that led
     /// to it among the judged ones.
     awaiting: HashMap<CaseInsensitiveString, Vec<usize>>,
+    /// How many followed redirects led to each target, judged or not.
+    redirects_to: HashMap<CaseInsensitiveString, usize>,
 }
 
 impl JudgedRedirects {
@@ -631,9 +641,31 @@ impl JudgedRedirects {
     fn open(&mut self, page: JudgedPage) -> usize {
         self.judged.push(JudgedRedirect {
             page,
+            target: CaseInsensitiveString::default(),
             led_to: RedirectLead::Awaited,
         });
         self.judged.len() - 1
+    }
+
+    /// Counts a followed redirect to `target`, and has the `redirects` end on it.
+    fn redirect_to(&mut self, target: &str, redirects: &[usize]) {
+        let target = CaseInsensitiveString::from(target);
+        for &redirect in redirects {
+            if let Some(redirect) = self.judged.get_mut(redirect) {
+                redirect.target = target.clone();
+            }
+        }
+        if self.redirects_to.len() < MAX_FOUND_LINKS || self.redirects_to.contains_key(&target) {
+            *self.redirects_to.entry(target).or_default() += 1;
+        }
+    }
+
+    /// Whether more URLs than a shop spells one page under redirect to `target`
+    /// ([`MAX_REDIRECTS_TO_ONE_PAGE`]).
+    fn turns_away(&self, target: &CaseInsensitiveString) -> bool {
+        self.redirects_to
+            .get(target)
+            .is_some_and(|redirects| *redirects > MAX_REDIRECTS_TO_ONE_PAGE)
     }
 
     /// The places of the redirects that wait for `target`, which no longer waits for them.
@@ -661,12 +693,16 @@ impl JudgedRedirects {
     }
 
     /// The redirects judged by what they led to, given the judged `pages`: those that led to a
-    /// page the crawl has yet to deliver or did not judge are not judged.
+    /// page the crawl has yet to deliver or did not judge, or that [turns the crawler
+    /// away](Self::turns_away), are not judged.
     fn judged_pages<'a>(
         &'a self,
         pages: &'a [Option<JudgedPage>],
     ) -> impl Iterator<Item = JudgedPage> + 'a {
         self.judged.iter().filter_map(|redirect| {
+            if self.turns_away(&redirect.target) {
+                return None;
+            }
             let productive = match redirect.led_to {
                 RedirectLead::ProductPage { new } => new,
                 RedirectLead::FoundPage => false,
@@ -1172,6 +1208,7 @@ impl FoundLinks {
             return;
         }
         leading.extend(unjudged.map(|page| redirects.open(page)));
+        redirects.redirect_to(target.as_str(), &leading);
         match led_to {
             Some(RedirectLead::Awaited) => redirects.wait_for(target.as_str(), leading),
             Some(led_to) => redirects.lead(&leading, led_to),
@@ -2235,6 +2272,27 @@ mod tests {
         follow_redirect(&found, "/category/2", "/category/2/");
 
         assert_eq!(judged_shapes(&found), [("/category/{n}/".to_owned(), 2, 2)]);
+    }
+
+    /// A shop that turns the crawler away by redirecting every URL to its home page: the
+    /// redirects say nothing of the pages their URLs name, and judged they would demote the
+    /// shop's listing pages.
+    #[test]
+    fn should_not_judge_the_redirects_to_a_page_more_urls_redirect_to_than_a_shop_spells_one_page()
+    {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        found.record_delivered("https://shop.example/");
+        found.record(
+            "https://shop.example/",
+            200,
+            b"",
+            &page_links(&["/product/stored-1/"]),
+        );
+        for index in 0..=MAX_REDIRECTS_TO_ONE_PAGE {
+            follow_redirect(&found, &format!("/category/{index}/?page=2"), "/");
+        }
+
+        assert_eq!(judged_shapes(&found), [("/".to_owned(), 1, 0)]);
     }
 
     #[test]
