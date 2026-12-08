@@ -3098,6 +3098,7 @@ mod tests {
         search_filter_core::SearchIntentTranslation::english(
             search,
             crate::intent_translation::tests::english_of(search),
+            search_filter_core::MatchRequirements::none(),
         )
         .unwrap()
     }
@@ -3215,6 +3216,7 @@ mod tests {
                 Vec::new(),
                 None,
             )),
+            Some(search_filter_core::MatchRequirements::none()),
         );
         for translation in [
             Err(crate::ports::InvalidPersistedIntentTranslation { reason: "schema" }),

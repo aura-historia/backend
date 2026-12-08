@@ -9,23 +9,35 @@ use localization::Language;
 use product_listing_core::product_listing_search::ProductListingSearch;
 use product_listing_service::ports::ProductListingSearchFilterMatchSource;
 use search_filter_core::{
-    EnglishSearchIntent, MatchingEvidencePolicy, SearchIntentTranslation,
-    SearchIntentTranslationError,
+    EnglishSearchIntent, MatchRequirement, MatchingEvidencePolicy, RequirementEvidence,
+    SearchIntentTranslation, SearchIntentTranslationError,
 };
 use std::{num::NonZeroUsize, time::Instant};
 
-pub(crate) const MATCH_PROMPT_VERSION: &str = "saved-search-match-v3";
+pub(crate) const MATCH_PROMPT_VERSION: &str = "saved-search-match-v4";
 
 const SHOULD_SHOW_QUESTION: &str = "should_show";
 
+const SHOULD_SHOW_INSTRUCTIONS: &str = "Should this listing be shown as a saved-search match? Show it only when it is the kind of item the base queries ask for and every explicit requirement in the enhanced instructions is supported by the listing; a preference mismatch alone does not mean it should be hidden.";
+
+/// Questions in one request interact: asking about requirements lowers `should_show`, so a
+/// decision with requirement checks uses its own calibrated `should_show` threshold.
+/// See `docs/events/flow.md` and the benchmark in `docs/durable-worker-runbook.md`.
+const SHOULD_SHOW_THRESHOLD_WITH_REQUIREMENTS: f64 = 0.5;
+
+/// Every requirement check must reach this score for a match.
+const REQUIREMENT_THRESHOLD: f64 = 0.5;
+
 /// The intent one candidate is classified against: the English translation of the user's
-/// semantic text while it is current, otherwise the text as typed.
+/// semantic text while it is current, otherwise the text as typed, and the hard requirements
+/// prepared with a current translation.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct MatchIntent<'a> {
     search: &'a ProductListingSearch,
     english: Option<&'a EnglishSearchIntent>,
     /// The text's language was detected: English, or translated into English.
     detected_english: bool,
+    requirements: &'a [MatchRequirement],
 }
 
 impl<'a> MatchIntent<'a> {
@@ -34,25 +46,41 @@ impl<'a> MatchIntent<'a> {
             search,
             english: None,
             detected_english: false,
+            requirements: &[],
         }
     }
 
-    /// A stale translation falls back to the original text; a current translation that does
-    /// not mirror the source is invalid state.
+    /// A stale translation falls back to the original text without requirements; a current
+    /// translation that does not fit the source is invalid state.
     pub(crate) fn resolve(
         search: &'a ProductListingSearch,
         translation: Option<&'a SearchIntentTranslation>,
     ) -> Result<Self, SearchIntentTranslationError> {
-        let english = match translation {
-            Some(translation) => translation.english_for(search)?,
-            None => None,
+        let (english, requirements) = match translation {
+            Some(translation) => (
+                translation.english_for(search)?,
+                translation.requirements_for(search)?,
+            ),
+            None => (None, &[][..]),
         };
         Ok(Self {
             search,
             english,
             detected_english: translation
                 .is_some_and(|translation| translation.is_current_for(search)),
+            requirements,
         })
+    }
+
+    /// The requirements checked under `policy`: those of the enhanced description only where
+    /// its intent is permitted.
+    fn requirements_under(
+        &self,
+        policy: MatchingEvidencePolicy,
+    ) -> impl Iterator<Item = &'a MatchRequirement> {
+        self.requirements
+            .iter()
+            .filter(move |requirement| requirement.applies_under(policy))
     }
 
     pub(crate) fn search(&self) -> &'a ProductListingSearch {
@@ -170,6 +198,7 @@ where
         .zip(intent_sources)
         .map(|(request, intent_source)| RequestMetadata {
             requested_image_count: request.image_urls.len(),
+            requirement_count: request.questions.len().saturating_sub(1),
             correlation_id: request.correlation_id.clone(),
             evidence_policy: request.state["evaluation_context"]["evidence_policy"]
                 .as_str()
@@ -197,9 +226,12 @@ where
                 model: classifier.model_name(),
                 request: metadata,
                 response: None,
-                should_show: None,
+                scores: Scores::default(),
                 prompt_version: MATCH_PROMPT_VERSION,
-                threshold: should_show_threshold,
+                threshold: applied_should_show_threshold(
+                    metadata.requirement_count,
+                    should_show_threshold,
+                ),
                 decision: &decision,
                 duration_millis,
             });
@@ -221,15 +253,17 @@ where
         .map(|((key, result), metadata)| {
             let elapsed_millis = duration_millis(batch_started.elapsed());
             let response = result.result.as_ref().ok();
-            let (decision, should_show) = decide(&result.result, should_show_threshold);
+            let threshold =
+                applied_should_show_threshold(metadata.requirement_count, should_show_threshold);
+            let (decision, scores) = decide(&result.result, metadata.requirement_count, threshold);
             log_match_evaluation(MatchEvaluationDiagnostic {
                 provider: classifier.provider_name(),
                 model: classifier.model_name(),
                 request: &metadata,
                 response,
-                should_show,
+                scores,
                 prompt_version: result.prompt_version,
-                threshold: should_show_threshold,
+                threshold,
                 decision: &decision,
                 duration_millis: response.map_or(elapsed_millis, |response| {
                     response.diagnostics.duration_millis.max(elapsed_millis)
@@ -243,45 +277,84 @@ where
         .collect()
 }
 
-/// The outcome of one classification and the `should_show` score it was decided on, also when
-/// the response is otherwise unusable.
+/// The `should_show` threshold of a request: the configured one without requirement checks.
+fn applied_should_show_threshold(requirement_count: usize, configured: Probability) -> f64 {
+    if requirement_count == 0 {
+        configured.get()
+    } else {
+        SHOULD_SHOW_THRESHOLD_WITH_REQUIREMENTS
+    }
+}
+
+/// The scores one decision used, for its log; empty when the classification failed.
+#[derive(Debug, Default)]
+struct Scores {
+    should_show: Option<Probability>,
+    requirements: Vec<Probability>,
+}
+
+/// The outcome of one classification and the scores it was decided on, also `should_show`
+/// when the response is otherwise unusable. A match needs `should_show` at the threshold and
+/// every requirement check at [`REQUIREMENT_THRESHOLD`].
 fn decide(
     result: &Result<ClassificationResponse, ClassificationError>,
-    should_show_threshold: Probability,
-) -> (ProductListingMatchEvaluationOutcome, Option<Probability>) {
+    requirement_count: usize,
+    should_show_threshold: f64,
+) -> (ProductListingMatchEvaluationOutcome, Scores) {
     let response = match result {
         Ok(response) => response,
-        Err(error) => return (evaluation_failure(error.clone()), None),
+        Err(error) => return (evaluation_failure(error.clone()), Scores::default()),
     };
-    match match_scores(response) {
-        Ok(should_show) => {
-            let decision = if should_show.get() >= should_show_threshold.get() {
+    match match_scores(response, requirement_count) {
+        Ok(scores) => {
+            let matched = scores
+                .should_show
+                .is_some_and(|score| score.get() >= should_show_threshold)
+                && scores
+                    .requirements
+                    .iter()
+                    .all(|score| score.get() >= REQUIREMENT_THRESHOLD);
+            let decision = if matched {
                 ProductListingMatchEvaluationOutcome::Matched
             } else {
                 ProductListingMatchEvaluationOutcome::Rejected
             };
-            (decision, Some(should_show))
+            (decision, scores)
         }
         Err(error) => (
             evaluation_failure(error),
-            response
-                .answers
-                .get(&question_id(SHOULD_SHOW_QUESTION))
-                .copied(),
+            Scores {
+                should_show: response
+                    .answers
+                    .get(&question_id(SHOULD_SHOW_QUESTION))
+                    .copied(),
+                requirements: Vec::new(),
+            },
         ),
     }
 }
 
-fn match_scores(response: &ClassificationResponse) -> Result<Probability, ClassificationError> {
-    if response.answers.len() != 1 {
+/// Exactly the `should_show` answer and one answer per requirement question.
+fn match_scores(
+    response: &ClassificationResponse,
+    requirement_count: usize,
+) -> Result<Scores, ClassificationError> {
+    if response.answers.len() != requirement_count + 1 {
         return Err(ClassificationError::InvalidResponse);
     }
-    let should_show = response
-        .answers
-        .get(&question_id(SHOULD_SHOW_QUESTION))
-        .copied()
-        .ok_or(ClassificationError::InvalidResponse)?;
-    Ok(should_show)
+    let answer = |id: &QuestionId| {
+        response
+            .answers
+            .get(id)
+            .copied()
+            .ok_or(ClassificationError::InvalidResponse)
+    };
+    Ok(Scores {
+        should_show: Some(answer(&question_id(SHOULD_SHOW_QUESTION))?),
+        requirements: (0..requirement_count)
+            .map(|index| answer(&requirement_question_id(index)))
+            .collect::<Result<_, _>>()?,
+    })
 }
 
 fn evaluation_failure(error: ClassificationError) -> ProductListingMatchEvaluationOutcome {
@@ -298,6 +371,7 @@ fn duration_millis(duration: std::time::Duration) -> u64 {
 
 struct RequestMetadata {
     requested_image_count: usize,
+    requirement_count: usize,
     correlation_id: Option<String>,
     evidence_policy: String,
     intent_source: IntentSource,
@@ -308,9 +382,9 @@ struct MatchEvaluationDiagnostic<'a> {
     model: &'static str,
     request: &'a RequestMetadata,
     response: Option<&'a ClassificationResponse>,
-    should_show: Option<Probability>,
+    scores: Scores,
     prompt_version: &'static str,
-    threshold: Probability,
+    threshold: f64,
     decision: &'a ProductListingMatchEvaluationOutcome,
 
     duration_millis: u64,
@@ -322,7 +396,7 @@ fn log_match_evaluation(event: MatchEvaluationDiagnostic<'_>) {
         model,
         request,
         response,
-        should_show,
+        scores,
         prompt_version,
         threshold,
         decision,
@@ -364,8 +438,23 @@ fn log_match_evaluation(event: MatchEvaluationDiagnostic<'_>) {
         imageOmissionReason = diagnostics
             .and_then(|diagnostics| diagnostics.image_omission_reason)
             .map(classifier_model::ImageOmissionReason::as_str),
-        shouldShowScore = should_show.map(Probability::get),
-        configuredThreshold = threshold.get(),
+        shouldShowScore = scores.should_show.map(Probability::get),
+        configuredThreshold = threshold,
+        requirementCount = request.requirement_count,
+        minRequirementScore = scores
+            .requirements
+            .iter()
+            .map(|score| score.get())
+            .reduce(f64::min),
+        failedRequirementCount = (scores.requirements.len() == request.requirement_count
+            && request.requirement_count > 0)
+            .then(|| {
+                scores
+                    .requirements
+                    .iter()
+                    .filter(|score| score.get() < REQUIREMENT_THRESHOLD)
+                    .count()
+            }),
         failureCategory = error.map(ClassificationError::category),
         retryCategory = error.map(ClassificationError::retry_category),
         finalDecision = decision,
@@ -409,15 +498,13 @@ fn product_match_request(
                 ]
             },
         }),
-        questions: vec![
-            BinaryClassificationQuestion {
-                id: question_id(SHOULD_SHOW_QUESTION),
-                instructions: "Should this listing be shown as a saved-search match? Show it only when it is the kind of item the base queries ask for and every explicit requirement in the enhanced instructions is supported by the listing; a preference mismatch alone does not mean it should be hidden.".to_owned(),
-            },
-        ],
+        questions: match_questions(intent, evidence_policy),
         image_urls: {
             let mut seen = std::collections::HashSet::new();
-            product.image.iter().chain(product.images.iter())
+            product
+                .image
+                .iter()
+                .chain(product.images.iter())
                 .map(|image| image.url().clone())
                 .filter(|url| seen.insert(url.as_str().to_owned()))
                 .take(evidence_policy.image_limit())
@@ -425,6 +512,49 @@ fn product_match_request(
         },
         options: ClassificationOptions::default(),
     }
+}
+
+/// `should_show` and one question per requirement that applies under `evidence_policy`.
+fn match_questions(
+    intent: MatchIntent<'_>,
+    evidence_policy: MatchingEvidencePolicy,
+) -> Vec<BinaryClassificationQuestion> {
+    std::iter::once(BinaryClassificationQuestion {
+        id: question_id(SHOULD_SHOW_QUESTION),
+        instructions: SHOULD_SHOW_INSTRUCTIONS.to_owned(),
+    })
+    .chain(
+        intent
+            .requirements_under(evidence_policy)
+            .enumerate()
+            .map(|(index, requirement)| BinaryClassificationQuestion {
+                id: requirement_question_id(index),
+                instructions: requirement_instructions(requirement),
+            }),
+    )
+    .collect()
+}
+
+/// The strictness sentence is the application's, so a prepared requirement cannot weaken it.
+fn requirement_instructions(requirement: &MatchRequirement) -> String {
+    let question = requirement.question().as_ref();
+    let satisfied = requirement.satisfied_when().as_ref();
+    let contradicted = requirement.contradicted_when().as_ref();
+    let evidence = match requirement.evidence() {
+        RequirementEvidence::Stated => format!(
+            "Answer yes only when the title, description or images support it. It is met when: {satisfied} It is violated when: {contradicted} Answer no when it is violated, and also when the listing neither states nor shows it."
+        ),
+        RequirementEvidence::NotContradicted => format!(
+            "Answer no only when the title, description or images contradict it. It is violated when: {contradicted} It is met when: {satisfied} Answer yes when it is met, and also when the listing does not mention it."
+        ),
+    };
+    format!(
+        "{question} {evidence} The listing may be written in any language; equivalent terms and common dealer abbreviations count."
+    )
+}
+
+fn requirement_question_id(index: usize) -> QuestionId {
+    question_id(&format!("requirement_{}", index + 1))
 }
 
 fn question_id(value: &str) -> QuestionId {
@@ -472,6 +602,7 @@ pub(crate) mod tests {
     use product_listing_service::ports::{
         ListingSourceSummary, ProductListingSearchFilterMatchSourceEventKind,
     };
+    use search_filter_core::{MatchRequirementText, MatchRequirements, RequirementOrigin};
     use std::collections::BTreeMap;
     use url::Url;
 
@@ -606,6 +737,7 @@ pub(crate) mod tests {
                 vec!["gold cufflinks".try_into().unwrap()],
                 Some("Gold cufflinks with a red stone".try_into().unwrap()),
             ),
+            MatchRequirements::none(),
         )
         .unwrap()
     }
@@ -642,7 +774,8 @@ pub(crate) mod tests {
         let mut edited = search.clone();
         edited.product_listing_query = vec!["Manschettenknöpfe Silber".try_into().unwrap()];
         let stale = english_translation(&search);
-        let already_english = SearchIntentTranslation::already_english(&search);
+        let already_english =
+            SearchIntentTranslation::already_english(&search, MatchRequirements::none()).unwrap();
         for (case, search, translation, english_intent) in [
             ("current translation", &search, Some(&current), true),
             ("no translation", &search, None, false),
@@ -744,7 +877,10 @@ pub(crate) mod tests {
             &product,
             MatchIntent::resolve(
                 &search,
-                Some(&SearchIntentTranslation::already_english(&search)),
+                Some(
+                    &SearchIntentTranslation::already_english(&search, MatchRequirements::none())
+                        .unwrap(),
+                ),
             )
             .unwrap(),
             MatchingEvidencePolicy::TextOnly,
@@ -765,6 +901,7 @@ pub(crate) mod tests {
         let invalid = SearchIntentTranslation::rehydrate(
             search_filter_core::SearchIntentFingerprint::of(&search),
             Some(EnglishSearchIntent::new(Vec::new(), None)),
+            None,
         );
 
         assert!(MatchIntent::resolve(&search, Some(&invalid)).is_err());
@@ -1116,6 +1253,244 @@ pub(crate) mod tests {
         assert!(matches!(
             results[2].outcome,
             ProductListingMatchEvaluationOutcome::Matched
+        ));
+    }
+
+    fn requirement(origin: RequirementOrigin, evidence: RequirementEvidence) -> MatchRequirement {
+        let text = |value: &str| MatchRequirementText::try_from(value).unwrap();
+        MatchRequirement::new(
+            origin,
+            evidence,
+            text("Is the painting on canvas or wood?"),
+            text("The listing states oil on canvas, panel or wood."),
+            text("The listing names copper, paper or glass."),
+        )
+    }
+
+    /// A Madonna search whose base queries require oil and whose description requires the support.
+    fn search_with_requirements() -> (ProductListingSearch, SearchIntentTranslation) {
+        let search = ProductListingSearch::new(Language::En, money::Currency::Eur)
+            .with_product_listing_query("Madonna oil painting".try_into().unwrap())
+            .with_enhanced_search_description("Oil on canvas or wood".try_into().unwrap());
+        let translation = SearchIntentTranslation::already_english(
+            &search,
+            MatchRequirements::new(vec![
+                requirement(RequirementOrigin::BaseQueries, RequirementEvidence::Stated),
+                requirement(
+                    RequirementOrigin::EnhancedDescription,
+                    RequirementEvidence::NotContradicted,
+                ),
+            ])
+            .unwrap(),
+        )
+        .unwrap();
+        (search, translation)
+    }
+
+    #[test]
+    fn should_ask_each_requirement_permitted_by_the_evidence_policy() {
+        let (search, translation) = search_with_requirements();
+        let intent = MatchIntent::resolve(&search, Some(&translation)).unwrap();
+        let product = product().unwrap();
+
+        for (policy, expected) in [
+            (
+                MatchingEvidencePolicy::TextOnly,
+                vec![SHOULD_SHOW_QUESTION, "requirement_1"],
+            ),
+            (
+                MatchingEvidencePolicy::TextAndOneImage,
+                vec![SHOULD_SHOW_QUESTION, "requirement_1"],
+            ),
+            (
+                MatchingEvidencePolicy::EnhancedTextAndFourImages,
+                vec![SHOULD_SHOW_QUESTION, "requirement_1", "requirement_2"],
+            ),
+        ] {
+            let request = product_match_request(&product, intent, policy);
+
+            assert_eq!(
+                expected,
+                request
+                    .questions
+                    .iter()
+                    .map(|question| question.id.as_str())
+                    .collect::<Vec<_>>(),
+                "{policy:?}"
+            );
+            assert_eq!(SHOULD_SHOW_INSTRUCTIONS, request.questions[0].instructions);
+        }
+        let request = product_match_request(
+            &product,
+            intent,
+            MatchingEvidencePolicy::EnhancedTextAndFourImages,
+        );
+        let stated = &request.questions[1].instructions;
+        assert!(stated.starts_with("Is the painting on canvas or wood? Answer yes only when"));
+        assert!(stated.contains("also when the listing neither states nor shows it."));
+        assert!(
+            stated.contains("It is met when: The listing states oil on canvas, panel or wood.")
+        );
+        assert!(stated.contains("It is violated when: The listing names copper, paper or glass."));
+        let not_contradicted = &request.questions[2].instructions;
+        assert!(not_contradicted.contains("Answer no only when"));
+        assert!(not_contradicted.contains("also when the listing does not mention it."));
+        assert!(not_contradicted.ends_with("common dealer abbreviations count."));
+    }
+
+    #[test]
+    fn should_check_no_requirements_without_a_current_preparation() {
+        let (search, translation) = search_with_requirements();
+        let mut edited = search.clone();
+        edited.enhanced_search_description = Some("Oil on copper".try_into().unwrap());
+        let legacy = SearchIntentTranslation::rehydrate(
+            search_filter_core::SearchIntentFingerprint::of(&search),
+            None,
+            None,
+        );
+        let product = product().unwrap();
+
+        for (case, search, translation) in [
+            ("stale", &edited, Some(&translation)),
+            ("legacy", &search, Some(&legacy)),
+            ("none", &search, None),
+        ] {
+            let intent = MatchIntent::resolve(search, translation).unwrap();
+            let request = product_match_request(
+                &product,
+                intent,
+                MatchingEvidencePolicy::EnhancedTextAndFourImages,
+            );
+
+            assert_eq!(1, request.questions.len(), "{case}");
+        }
+    }
+
+    /// Answers `should_show` and each requirement question from the scores it was built with.
+    struct ScoredClassifier {
+        should_show: f64,
+        requirements: Vec<f64>,
+    }
+
+    #[async_trait::async_trait]
+    impl ClassifierModel for ScoredClassifier {
+        async fn classify(
+            &self,
+            request: ClassificationRequest,
+        ) -> Result<ClassificationResponse, ClassificationError> {
+            let mut answers = BTreeMap::from([(
+                question_id(SHOULD_SHOW_QUESTION),
+                Probability::new(self.should_show)?,
+            )]);
+            for (index, score) in self.requirements.iter().enumerate() {
+                if index + 1 < request.questions.len() {
+                    answers.insert(requirement_question_id(index), Probability::new(*score)?);
+                }
+            }
+            Ok(ClassificationResponse {
+                answers,
+                usage: Default::default(),
+                diagnostics: Default::default(),
+            })
+        }
+    }
+
+    async fn decide_with(
+        classifier: ScoredClassifier,
+        translation: Option<&SearchIntentTranslation>,
+        search: &ProductListingSearch,
+    ) -> ProductListingMatchEvaluationOutcome {
+        let product = product().unwrap();
+        let mut results = evaluate_product_matches(
+            &classifier,
+            vec![ProductListingMatchEvaluationRequest {
+                key: (),
+                product: &product,
+                intent: MatchIntent::resolve(search, translation).unwrap(),
+                evidence_policy: MatchingEvidencePolicy::EnhancedTextAndFourImages,
+                correlation_id: None,
+            }],
+            NonZeroUsize::MIN,
+            NonZeroUsize::MIN,
+            Probability::new(0.7).unwrap(),
+        )
+        .await;
+        results.remove(0).outcome
+    }
+
+    #[tokio::test]
+    async fn should_match_only_when_every_requirement_holds_at_the_requirement_threshold() {
+        let (search, translation) = search_with_requirements();
+        for (case, should_show, requirements, matched) in [
+            ("all requirements hold", 0.55, vec![0.9, 0.5], true),
+            ("one requirement fails", 0.99, vec![0.9, 0.49], false),
+            ("should_show too low", 0.49, vec![0.9, 0.9], false),
+        ] {
+            let outcome = decide_with(
+                ScoredClassifier {
+                    should_show,
+                    requirements,
+                },
+                Some(&translation),
+                &search,
+            )
+            .await;
+
+            assert_eq!(
+                matched,
+                matches!(outcome, ProductListingMatchEvaluationOutcome::Matched),
+                "{case}"
+            );
+            assert!(
+                !matches!(
+                    outcome,
+                    ProductListingMatchEvaluationOutcome::RetryableFailure(_)
+                ),
+                "{case}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn should_keep_the_configured_threshold_without_requirements() {
+        let (search, _) = search_with_requirements();
+        for (should_show, matched) in [(0.69, false), (0.7, true)] {
+            let outcome = decide_with(
+                ScoredClassifier {
+                    should_show,
+                    requirements: Vec::new(),
+                },
+                None,
+                &search,
+            )
+            .await;
+
+            assert_eq!(
+                matched,
+                matches!(outcome, ProductListingMatchEvaluationOutcome::Matched)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn should_leave_a_candidate_unresolved_when_a_requirement_answer_is_missing() {
+        let (search, translation) = search_with_requirements();
+
+        let outcome = decide_with(
+            ScoredClassifier {
+                should_show: 0.9,
+                requirements: vec![0.9],
+            },
+            Some(&translation),
+            &search,
+        )
+        .await;
+
+        assert!(matches!(
+            outcome,
+            ProductListingMatchEvaluationOutcome::RetryableFailure(
+                ClassificationError::InvalidResponse
+            )
         ));
     }
 }

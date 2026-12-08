@@ -1,6 +1,8 @@
 //! Translates the semantic intent of active filters that have no translation yet: filters saved
-//! while the translator failed, and filters saved before translations existed. Periodic matching
-//! runs it first, so the run it is about to freeze already classifies the English intent.
+//! while the translator failed, and filters saved before translations existed. Translations
+//! prepared before match requirements existed are prepared again. Periodic matching runs it
+//! first, so the run it is about to freeze already classifies the English intent and checks its
+//! requirements.
 
 use crate::intent_translation::{TranslationTrigger, translate_search_intent};
 use crate::ports::{

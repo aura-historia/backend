@@ -4,8 +4,8 @@ use money::Currency;
 use platform_postgres::SqlxUnitOfWork;
 use product_listing_core::product_listing_search::ProductListingSearch;
 use search_filter_core::{
-    EnglishSearchIntent, MatchingEvidencePolicy, NewSearchFilter, SearchFilter,
-    SearchIntentTranslation, search_filter_state::SearchFilterState,
+    EnglishSearchIntent, MatchRequirements, MatchingEvidencePolicy, NewSearchFilter, SearchFilter,
+    SearchIntentFingerprint, SearchIntentTranslation, search_filter_state::SearchFilterState,
     user_search_filter_id::UserSearchFilterId,
 };
 use search_filter_postgres::{
@@ -34,6 +34,7 @@ fn translation_of(search: &ProductListingSearch, english: &str) -> SearchIntentT
     SearchIntentTranslation::english(
         search,
         EnglishSearchIntent::new(vec![english.try_into().unwrap()], None),
+        MatchRequirements::none(),
     )
     .unwrap()
 }
@@ -216,7 +217,17 @@ async fn should_backfill_untranslated_semantic_filters_behind_a_version_guard() 
     let translated = filter(
         user_id,
         search.clone(),
-        Some(SearchIntentTranslation::already_english(&search)),
+        Some(SearchIntentTranslation::already_english(&search, MatchRequirements::none()).unwrap()),
+    );
+    // Prepared before requirements existed: prepared again.
+    let legacy = filter(
+        user_id,
+        search.clone(),
+        Some(SearchIntentTranslation::rehydrate(
+            SearchIntentFingerprint::of(&search),
+            None,
+            None,
+        )),
     );
     let structured_only = filter(
         user_id,
@@ -225,7 +236,13 @@ async fn should_backfill_untranslated_semantic_filters_behind_a_version_guard() 
     );
     let mut inactive = filter(user_id, search.clone(), None);
     inactive.change_state(SearchFilterState::InactiveByUser);
-    for filter in [&untranslated, &translated, &structured_only, &inactive] {
+    for filter in [
+        &untranslated,
+        &translated,
+        &legacy,
+        &structured_only,
+        &inactive,
+    ] {
         insert(&unit, filter).await;
     }
     let store = SqlxSearchIntentTranslationStore::new(pool.clone());
@@ -237,12 +254,14 @@ async fn should_backfill_untranslated_semantic_filters_behind_a_version_guard() 
         })
         .await
         .unwrap();
-    assert_eq!(
-        vec![untranslated.id()],
-        page.iter()
-            .map(|item| item.search_filter_id)
-            .collect::<Vec<_>>()
-    );
+    let mut offered = page
+        .iter()
+        .map(|item| item.search_filter_id)
+        .collect::<Vec<_>>();
+    offered.sort_by_key(ToString::to_string);
+    let mut expected = vec![untranslated.id(), legacy.id()];
+    expected.sort_by_key(ToString::to_string);
+    assert_eq!(expected, offered);
     let (version, updated): (i64, OffsetDateTime) = sqlx::query_as(
         "SELECT version, updated FROM search_filters WHERE user_search_filter_id = $1",
     )
@@ -275,6 +294,26 @@ async fn should_backfill_untranslated_semantic_filters_behind_a_version_guard() 
     .await
     .unwrap();
     assert_eq!((version, updated), after);
+    let prepared = translation_of(&search, "candlestick");
+    for (filter, outcome) in [
+        (&legacy, SearchIntentTranslationRecordOutcome::Recorded),
+        (
+            &translated,
+            SearchIntentTranslationRecordOutcome::FilterChanged,
+        ),
+    ] {
+        let version: i64 = sqlx::query_scalar(
+            "SELECT version FROM search_filters WHERE user_search_filter_id = $1",
+        )
+        .bind(filter.id().into_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            outcome,
+            store.record(filter.id(), version, &prepared).await.unwrap()
+        );
+    }
     assert!(
         store
             .find_untranslated_page(UntranslatedSearchIntentPageRequest {

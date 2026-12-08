@@ -389,14 +389,17 @@ current response terms may already reflect a change. Never generate a canonical 
 availability event to force discovery, or reset saved destination snapshots after an
 address/preference change. See [shipping search](shipping.md#shipping-search-and-saved-destinations).
 
-Saved-filter writes, previews and each run's translation backfill translate semantic intent
-with the listing-title translator's Anthropic key (`ANTHROPIC_API_KEY`). An outage never fails a
-write or a run: affected filters match their text as written (`intentSource=ORIGINAL`) and the
-next run translates them. Each run attempts at most 500 translations, never-attempted filters
-first and failed ones after them; follow
+Saved-filter writes, previews and each run's translation backfill prepare semantic intent, its
+English translation and its [requirement checks](events/flow.md#periodic-saved-filter-matching), with
+the listing-title translator's Anthropic key (`ANTHROPIC_API_KEY`). An outage never fails a
+write or a run: affected filters match their text as written (`intentSource=ORIGINAL`) without
+requirement checks and the next run prepares them. A preparation stored before requirement
+checks keeps its translation until the backfill replaces it. Each run attempts at most 500
+preparations, never-attempted filters first and failed ones after them; follow
 the `search_filter.intent_translation_backfill.completed` counts and `SEARCH_INTENT_TRANSLATION`
-outcomes. A run that resumes an unfinished window keeps its frozen filters, so translations made
-before it apply from the next window. Logs carry only outcomes and categories, never intent text.
+outcomes with their `requirementCount`. A run that resumes an unfinished window keeps its
+frozen filters, so preparations made before it apply from the next window. Logs carry only
+outcomes, categories and counts, never intent or requirement text.
 An invalid stored translation fails only that filter's matching
 (`search_filter.periodic_match.invalid_intent_translation`); the owner can still edit it, the
 next write clears it, and setting `intent_translation` to NULL lets the next run retranslate it.
@@ -417,8 +420,8 @@ historical mail.
 Search-filter previews in the API always send single candidates; they share only the model,
 threshold and Workers AI token with the matcher.
 The default, 1, is the singleton fallback switch. Larger values enable budgeted shared
-text requests for one filter, with one independently keyed `should_show` question per
-listing. Fifty candidates can share a request only when every provider question, text,
+text requests for one filter, with an independently keyed question set per listing:
+`should_show` and the filter's requirement checks. Fifty candidates can share a request only when every provider question, text,
 context and payload budget permits it; actual requests may be smaller. Image-bearing
 batching is disabled. Keep 1 until a human-reviewed multilingual antiques/art benchmark
 establishes acceptable precision/recall, decision and score disagreement, neighbor interference,

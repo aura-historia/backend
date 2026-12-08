@@ -1,4 +1,5 @@
-//! Bounded English translation of a search's semantic intent for matching.
+//! Bounded English translation of a search's semantic intent, with its match requirements, for
+//! matching.
 //!
 //! A translation is an optimisation of matching quality, never a precondition: every failure
 //! yields no translation, and matching then classifies the user's original text. Only metadata
@@ -10,9 +11,10 @@ use product_listing_core::product_listing_search::ProductListingSearch;
 use search_filter_core::SearchIntentTranslation;
 use std::time::{Duration, Instant};
 
-/// Bound on one translation. Writes and previews keep a user waiting, and a backfill must not
-/// let a slow provider hold up the run it precedes.
-pub(crate) const SEARCH_INTENT_TRANSLATION_DEADLINE: Duration = Duration::from_secs(5);
+/// Bound on one translation with its requirements, which typically takes 2–4 seconds. Writes and
+/// previews keep a user waiting, and a backfill must not let a slow provider hold up the run it
+/// precedes; a translation cut off here leaves the filter without its English intent and checks.
+pub(crate) const SEARCH_INTENT_TRANSLATION_DEADLINE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TranslationTrigger {
@@ -70,6 +72,10 @@ where
         trigger = trigger.as_str(),
         outcome,
         failureCategory = failure_category,
+        requirementCount = translation
+            .as_ref()
+            .and_then(SearchIntentTranslation::requirements)
+            .map(|requirements| requirements.as_slice().len()),
         durationMs = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         "Completed saved-search intent translation."
     );
@@ -81,7 +87,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::ports::SearchIntentTranslatorError;
     use application::error::static_error;
-    use search_filter_core::EnglishSearchIntent;
+    use search_filter_core::{EnglishSearchIntent, MatchRequirements};
     use std::sync::Mutex;
 
     /// Translates every query to `english <query>`; failure and staleness are opt-in.
@@ -138,14 +144,23 @@ pub(crate) mod tests {
                 });
             }
             if self.already_english {
-                return Ok(SearchIntentTranslation::already_english(search));
+                return Ok(SearchIntentTranslation::already_english(
+                    search,
+                    MatchRequirements::none(),
+                )
+                .unwrap());
             }
             let mut source = search.clone();
             if self.translate_other_text {
                 source.enhanced_search_description = Some("other text".try_into().unwrap());
                 source.product_listing_query.clear();
             }
-            Ok(SearchIntentTranslation::english(&source, english_of(&source)).unwrap())
+            Ok(SearchIntentTranslation::english(
+                &source,
+                english_of(&source),
+                MatchRequirements::none(),
+            )
+            .unwrap())
         }
     }
 

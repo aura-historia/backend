@@ -133,6 +133,7 @@ fn intent_translation(
         search_filter_core::SearchIntentTranslation::english(
             search,
             search_filter_core::EnglishSearchIntent::new(queries, description),
+            search_filter_core::MatchRequirements::none(),
         )
         .expect("translation mirrors the authored queries and description"),
     )
@@ -358,8 +359,9 @@ fn measured_score(response: &ClassificationResponse, baseline: bool) -> Option<f
     {
         return None;
     }
-    match_scores(&response)
+    match_scores(&response, 0)
         .ok()
+        .and_then(|scores| scores.should_show)
         .map(classifier_model::Probability::get)
 }
 
