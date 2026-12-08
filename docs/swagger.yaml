@@ -13485,7 +13485,7 @@ paths:
   /v1/listing-sources:
     get:
       summary: Search public ListingSources
-      description: Anonymous, literal partial-name search and browse of every persisted ListingSource, optionally narrowed by `type`, `country` and `subdivision`; filters combine with each other and with `query`. Browsing is alphabetical; text matches keep their ranking. Optional valid credentials never widen the public representation; invalid supplied credentials are rejected. Query values are NFC/Unicode-whitespace canonicalized. One scalar and punctuation-only input return a terminal empty collection.
+      description: Anonymous, literal partial-name search and browse of every persisted ListingSource, optionally narrowed by `type`, `country`, `subdivision` and `ingested`; filters combine with each other and with `query`. Browsing is alphabetical; text matches keep their ranking. Every page carries the exact `total` of matching sources. Optional valid credentials never widen the public representation; invalid supplied credentials are rejected. Query values are NFC/Unicode-whitespace canonicalized. One scalar and punctuation-only input return a terminal empty collection with `total` 0.
       operationId: searchPublicListingSources
       tags:
         - ListingSources
@@ -13499,7 +13499,7 @@ paths:
           schema:
             type: string
             maxLength: 256
-          description: Optional contiguous literal text. Only `type` may be repeated; `query`, `country`, `subdivision`, `size` and `searchAfter` are accepted once. Unknown or repeated parameters return 400.
+          description: Optional contiguous literal text. Only `type` may be repeated; `query`, `country`, `subdivision`, `ingested`, `size` and `searchAfter` are accepted once. Unknown or repeated parameters return 400.
         - name: type
           in: query
           style: form
@@ -13524,6 +13524,12 @@ paths:
           schema:
             type: string
           example: DE-BY
+        - name: ingested
+          in: query
+          description: With `true`, only sources Aura Historia monitors, those with at least one ingestion method configured, whether or not they have listings right now; with `false`, only sources without one. Omitted matches both. Values other than `true` and `false` return `400 BAD_QUERY_PARAMETER_VALUE`. The public overview still counts sources with at least one live listing, so its figure can be lower than the `total` of `ingested=true`.
+          schema:
+            type: boolean
+          example: true
         - name: size
           in: query
           schema:
@@ -29712,6 +29718,7 @@ components:
       required:
         - items
         - size
+        - total
       properties:
         items:
           type: array
@@ -29722,6 +29729,11 @@ components:
           minimum: 0
           maximum: 50
           description: Number of items returned in the current page.
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Exact number of sources matching `query` and the filters on all pages together, the number a client gets by following `searchAfter` to the end. Every page of a result carries it, counted when the page is read.
         searchAfter:
           type: string
           description: Opaque continuation, omitted on a terminal page.

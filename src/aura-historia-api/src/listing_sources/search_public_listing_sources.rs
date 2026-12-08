@@ -136,6 +136,7 @@ fn parse_request(raw_query: Option<&str>) -> Result<SearchPublicListingSourcesRe
     let mut types = Vec::new();
     let mut country = None;
     let mut subdivision = None;
+    let mut ingested = None;
     let mut size = None;
     let mut search_after = None;
     for (field, value) in url::form_urlencoded::parse(raw_query.as_bytes()) {
@@ -147,6 +148,7 @@ fn parse_request(raw_query: Option<&str>) -> Result<SearchPublicListingSourcesRe
             "query" => ("query", &mut query),
             "country" => ("country", &mut country),
             "subdivision" => ("subdivision", &mut subdivision),
+            "ingested" => ("ingested", &mut ingested),
             "size" => ("size", &mut size),
             "searchAfter" => ("searchAfter", &mut search_after),
             _ => return Err(bad_query("query", "Unknown query parameter.")),
@@ -161,6 +163,7 @@ fn parse_request(raw_query: Option<&str>) -> Result<SearchPublicListingSourcesRe
         types,
         country,
         subdivision,
+        ingested: ingested.as_deref().map(parse_ingested).transpose()?,
         size: parse_page_size(size.as_deref())?,
         search_after,
     })
@@ -177,6 +180,14 @@ fn parse_type(value: &str) -> Result<ListingSourceTypeData, ApiError> {
                 "Type must be DEALER, AUCTION_HOUSE, MARKETPLACE or AUCTION_PLATFORM.",
             )
         })
+}
+
+fn parse_ingested(value: &str) -> Result<bool, ApiError> {
+    match value {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(bad_query("ingested", "Ingested must be true or false.")),
+    }
 }
 
 fn input_error(error: SourceSearchInputError) -> ApiError {
@@ -355,6 +366,7 @@ mod tests {
                 items: vec![],
                 page_size: request.page_size(),
                 continuation: None,
+                total: 0,
             })
         }
     }
@@ -469,8 +481,36 @@ mod tests {
     }
 
     #[test]
+    fn should_parse_the_ingestion_filter() -> Result<(), ApiError> {
+        use listing_source_service::use_cases::queries::search_public_listing_sources::PublicListingSourceIngestion;
+
+        for (query, ingestion) in [
+            (
+                "ingested=true",
+                Some(PublicListingSourceIngestion::Ingested),
+            ),
+            (
+                "ingested=false",
+                Some(PublicListingSourceIngestion::NotIngested),
+            ),
+            ("query=mu", None),
+        ] {
+            assert_eq!(
+                ingestion,
+                parse_request(Some(query))?.filter().ingestion(),
+                "{query}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn should_reject_invalid_filters_on_their_field() {
         for (query, field) in [
+            ("ingested=TRUE", "ingested"),
+            ("ingested=1", "ingested"),
+            ("ingested=", "ingested"),
+            ("ingested=true&ingested=true", "ingested"),
             ("type=dealer", "type"),
             ("type=SELLER", "type"),
             ("country=de", "country"),

@@ -127,6 +127,7 @@ mod tests {
             .structured_content
             .unwrap();
         assert_eq!(1, browse["size"]);
+        assert_eq!(2, browse["total"]);
         let cursor = browse["searchAfter"].as_str().unwrap();
         let next = call(
             &registry,
@@ -163,7 +164,7 @@ mod tests {
         .await
         .structured_content
         .unwrap();
-        assert_eq!(json!({"items":[],"size":0}), insufficient);
+        assert_eq!(json!({"items":[],"size":0,"total":0}), insufficient);
         let search = call(
             &registry,
             "searchPublicListingSources",
@@ -686,6 +687,7 @@ mod tests {
                         )
                         .unwrap()
                     }),
+                    total: 2,
                 })
             }
         }

@@ -304,6 +304,7 @@ async fn should_page_all_public_listing_source_search_results_without_duplicates
             json!(body["items"].as_array().map_or(0, Vec::len)),
             body["size"]
         );
+        assert_eq!(json!(expected_ids.len()), body["total"]);
         search_after = body["searchAfter"].as_str().map(str::to_owned);
         if search_after.is_none() {
             break;

@@ -17,7 +17,7 @@ pub(super) fn operations(
     let search = OperationDefinition::new(
         "searchPublicListingSources",
         "Search listing sources",
-        "Search the providers whose listings Aura Historia indexes (dealers, auction houses, marketplaces and auction platforms) by name, and narrow them by type and by the country or subdivision where they are located. Without a query it browses all providers alphabetically; a query too short to match returns no results. Each provider has its type and, when known, its country and subdivision. Returns 1 to 50 providers per page (default 21); pass the returned searchAfter unchanged, with the same query, filters and size, to get the next page.",
+        "Search the providers whose listings Aura Historia indexes (dealers, auction houses, marketplaces and auction platforms) by name, and narrow them by type, by the country or subdivision where they are located and, with ingested true, to the providers Aura Historia monitors. Without a query it browses all providers alphabetically; a query too short to match returns no results. Each provider has its type and, when known, its country and subdivision. Returns 1 to 50 providers per page (default 21) and total, the exact number of matching providers on all pages; pass the returned searchAfter unchanged, with the same query, filters and size, to get the next page.",
         read_policy(),
         move |input: SearchPublicListingSourcesData, invocation| {
             let search = services.search.clone();

@@ -11,8 +11,9 @@ use listing_source_service::{
     use_cases::queries::{
         public_listing_source::PublicListingSourceSummary,
         search_public_listing_sources::{
-            PublicListingSourceSearchFilter, PublicListingSourceSearchPage,
-            PublicListingSourceSearchPosition, SearchPublicListingSourcesRequest,
+            PublicListingSourceIngestion, PublicListingSourceSearchFilter,
+            PublicListingSourceSearchPage, PublicListingSourceSearchPosition,
+            SearchPublicListingSourcesRequest,
         },
     },
 };
@@ -24,7 +25,7 @@ const STATEMENT_TIMEOUT: &str = "150ms";
 // Each query first selects the `page` CTE (`listing_source_id`, `match_tier`, `name_search`):
 // the ranked source IDs of one page, continuing with [`push_page_scope`]. It then builds the cards
 // of just that page with [`CARDS_OF_PAGE`], so a text match on thousands of sources locates only
-// the sources it returns.
+// the sources it returns. The total counts the same CTE without continuation, order and limit.
 
 /// Every source at match tier zero.
 const BROWSE_SQL: &str = "WITH page AS (SELECT s.listing_source_id, 0::smallint AS match_tier, s.name_search FROM listing_sources s";
@@ -101,19 +102,30 @@ impl PublicListingSourceSearchReader for SqlxPublicListingSourceSearchReader<'_>
         set_statement_timeout(self.connection).await?;
 
         let Some(matching) = matching(self.connection, request).await? else {
-            return page(Vec::new(), request.page_size());
+            return page(Vec::new(), request.page_size(), 0);
         };
 
-        page(
-            fetch(
-                self.connection,
-                page_query(request, &matching),
-                request.filter(),
-            )
-            .await?,
-            request.page_size(),
+        let rows = fetch(
+            self.connection,
+            page_query(request, &matching),
+            request.filter(),
         )
+        .await?;
+        let total = match total_without_counting(request, &rows) {
+            Some(total) => total,
+            None => count(self.connection, request.filter(), &matching).await?,
+        };
+        page(rows, request.page_size(), total)
     }
+}
+
+/// The total when the page is the whole result: the first page with no source beyond it.
+fn total_without_counting(
+    request: &SearchPublicListingSourcesRequest,
+    rows: &[PublicListingSourceSearchRow],
+) -> Option<u64> {
+    (request.continuation().is_none() && rows.len() <= usize::from(request.page_size()))
+        .then(|| rows.len() as u64)
 }
 
 /// How a request matches sources: every source when browsing, otherwise its normalized text as a
@@ -181,6 +193,24 @@ async fn fetch(
         .fetch_all(connection)
         .await
         .map_err(temporary)
+}
+
+/// Counts every source the request matches, on all pages together. Planned like [`fetch`].
+async fn count(
+    connection: &mut sqlx::PgConnection,
+    filter: &PublicListingSourceSearchFilter,
+    matching: &Matching,
+) -> Result<u64, PublicListingSourceSearchReadError> {
+    let mut builder = open_page(matching);
+    push_page_scope(&mut builder, filter);
+    builder.push(") SELECT count(*) FROM page");
+    let total = builder
+        .build_query_scalar::<i64>()
+        .persistent(filter.is_unrestricted())
+        .fetch_one(connection)
+        .await
+        .map_err(temporary)?;
+    u64::try_from(total).map_err(invalid)
 }
 
 /// One page of the matching sources after the request's continuation, with their cards.
@@ -266,7 +296,21 @@ fn push_page_scope(builder: &mut QueryBuilder<Postgres>, filter: &PublicListingS
     if let Some(subdivision) = filter.subdivision() {
         push_located_in(builder, "subdivision", subdivision.as_str());
     }
+    match filter.ingestion() {
+        None => {}
+        Some(PublicListingSourceIngestion::Ingested) => {
+            builder.push(" AND EXISTS").push(INGESTION_METHOD_OF_SOURCE);
+        }
+        Some(PublicListingSourceIngestion::NotIngested) => {
+            builder
+                .push(" AND NOT EXISTS")
+                .push(INGESTION_METHOD_OF_SOURCE);
+        }
+    }
 }
+
+/// Any ingestion method configured for the source `s`.
+const INGESTION_METHOD_OF_SOURCE: &str = " (SELECT 1 FROM listing_source_ingestion_methods configured WHERE configured.listing_source_id = s.listing_source_id)";
 
 /// Matches the derived `fact` of [`source_location`]: the submitted value, otherwise the resolved
 /// one.
@@ -324,6 +368,7 @@ fn push_text_cursor(
 fn page(
     rows: Vec<PublicListingSourceSearchRow>,
     page_size: u8,
+    total: u64,
 ) -> Result<PublicListingSourceSearchPage, PublicListingSourceSearchReadError> {
     let mut rows = rows
         .into_iter()
@@ -342,6 +387,7 @@ fn page(
     Ok(PublicListingSourceSearchPage {
         items,
         next_position,
+        total,
     })
 }
 
@@ -698,6 +744,7 @@ mod tests {
                 [ListingSourceType::Dealer],
                 Some(CountryCode::DEU),
                 Some(subdivision("DE-BY")),
+                None,
             )
             .unwrap_or_else(|error| panic!("valid test filter: {error}"))
         };
@@ -714,8 +761,9 @@ mod tests {
             assert_eq!(None, second.continuation, "{query:?}");
         }
 
-        let in_germany = PublicListingSourceSearchFilter::new([], Some(CountryCode::DEU), None)
-            .unwrap_or_else(|error| panic!("valid test filter: {error}"));
+        let in_germany =
+            PublicListingSourceSearchFilter::new([], Some(CountryCode::DEU), None, None)
+                .unwrap_or_else(|error| panic!("valid test filter: {error}"));
         let germany = search(&pool, filtered_request(None, in_germany, 50, None)).await;
         assert_eq!(
             vec!["alpha", "bravo", "charlie", "delta", "hotel"],
@@ -746,6 +794,70 @@ mod tests {
         for unlocated in ["echo", "foxtrot", "golf", "india"] {
             assert_eq!((dealer, None, None), location(unlocated), "{unlocated}");
         }
+    }
+
+    #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+    async fn should_count_every_match_on_every_page_and_filter_by_ingestion() {
+        let pool = get_postgres_client().await;
+        let operator = uuid::Uuid::now_v7();
+        insert_party(&pool, operator, "count-operator", "Antique Count Operator").await;
+        for (slug, name, methods) in [
+            ("alpha", "Alpha Antiques", &["WEB_CRAWL"][..]),
+            ("bravo", "Bravo Antiques", &[]),
+            ("charlie", "Charlie Antiques", &["SHOPIFY", "WEB_CRAWL"]),
+            ("delta", "Delta Antiques", &["PARTNER_API"]),
+            ("echo", "Echo Antiques", &[]),
+        ] {
+            let id = uuid::Uuid::now_v7();
+            insert_source(&pool, id, slug, name, operator).await;
+            for method in methods {
+                insert_ingestion_method(&pool, id, method).await;
+            }
+        }
+        let ingestion = |ingestion| {
+            PublicListingSourceSearchFilter::new([], None, None, ingestion)
+                .unwrap_or_else(|error| panic!("valid test filter: {error}"))
+        };
+
+        for query in [None, Some("an"), Some("antiques")] {
+            for (filter, expected) in [
+                (
+                    ingestion(None),
+                    vec!["alpha", "bravo", "charlie", "delta", "echo"],
+                ),
+                (
+                    ingestion(Some(PublicListingSourceIngestion::Ingested)),
+                    vec!["alpha", "charlie", "delta"],
+                ),
+                (
+                    ingestion(Some(PublicListingSourceIngestion::NotIngested)),
+                    vec!["bravo", "echo"],
+                ),
+            ] {
+                let mut continuation = None;
+                let mut seen = Vec::new();
+                loop {
+                    let result = search(
+                        &pool,
+                        filtered_request(query, filter.clone(), 2, continuation),
+                    )
+                    .await;
+                    assert_eq!(expected.len() as u64, result.total, "{query:?} {filter:?}");
+                    seen.extend(slugs(&result).into_iter().map(str::to_owned));
+                    continuation = result.continuation;
+                    if continuation.is_none() {
+                        break;
+                    }
+                }
+                assert_eq!(expected, seen, "{query:?} {filter:?}");
+
+                let whole = search(&pool, filtered_request(query, filter.clone(), 50, None)).await;
+                assert_eq!(expected.len() as u64, whole.total, "{query:?} {filter:?}");
+            }
+        }
+
+        let unmatched = search(&pool, request(Some("zz"), 2, None)).await;
+        assert_eq!(0, unmatched.total);
     }
 
     const PERFORMANCE_SOURCE_COUNTS: [i64; 3] = [1_000, 10_000, 100_000];
@@ -821,7 +933,7 @@ mod tests {
         pool: &sqlx::PgPool,
         scenario: PerformanceScenario,
     ) -> Vec<PerformanceTimingResult> {
-        sqlx::query("TRUNCATE TABLE listing_source_location_defaults, party_locations, listing_sources, parties RESTART IDENTITY CASCADE")
+        sqlx::query("TRUNCATE TABLE listing_source_location_defaults, party_locations, listing_sources, parties, shipping_validity_changes RESTART IDENTITY CASCADE")
             .execute(pool)
             .await
             .unwrap_or_else(|error| panic!("reset performance scenario: {error}"));
@@ -834,6 +946,7 @@ mod tests {
             "party_locations",
             "listing_source_location_defaults",
             "listing_sources",
+            "listing_source_ingestion_methods",
         ] {
             sqlx::query(sqlx::AssertSqlSafe(format!("ANALYZE {table}")))
                 .execute(pool)
@@ -922,7 +1035,7 @@ mod tests {
             (
                 "slug-lookup",
                 performance_statement_name("public_listing_source_slug_lookup", scenario),
-                "'performance-source-000000'".to_owned(),
+                "'performance-source-000009'".to_owned(),
             ),
         ];
         capture_plan_mode(connection, scenario, "force_custom_plan", &cases).await;
@@ -944,17 +1057,28 @@ mod tests {
                 [ListingSourceType::Dealer],
                 Some(CountryCode::DEU),
                 Some(subdivision("DE-BY")),
+                None,
             )
             .unwrap_or_else(|error| panic!("valid performance filter: {error}"))
         };
         let in_austria = || {
-            PublicListingSourceSearchFilter::new([], Some(CountryCode::AUT), None)
+            PublicListingSourceSearchFilter::new([], Some(CountryCode::AUT), None, None)
                 .unwrap_or_else(|error| panic!("valid performance filter: {error}"))
+        };
+        let ingested = |country| {
+            PublicListingSourceSearchFilter::new(
+                [],
+                country,
+                None,
+                Some(PublicListingSourceIngestion::Ingested),
+            )
+            .unwrap_or_else(|error| panic!("valid performance filter: {error}"))
         };
         let nowhere = || {
             PublicListingSourceSearchFilter::new(
                 [ListingSourceType::AuctionHouse],
                 Some(CountryCode::JPN),
+                None,
                 None,
             )
             .unwrap_or_else(|error| panic!("valid performance filter: {error}"))
@@ -984,6 +1108,18 @@ mod tests {
             (
                 "browse-without-matches",
                 measure_search_handler(pool, None, nowhere(), false).await,
+            ),
+            (
+                "browse-ingested",
+                measure_search_handler(pool, None, ingested(None), true).await,
+            ),
+            (
+                "browse-ingested-country",
+                measure_search_handler(pool, None, ingested(Some(CountryCode::DEU)), true).await,
+            ),
+            (
+                "contains-ingested",
+                measure_search_handler(pool, Some("auction"), ingested(None), true).await,
             ),
             (
                 "contains-type-country-subdivision",
@@ -1060,14 +1196,14 @@ mod tests {
             .execute(
                 &performance_operation_context(),
                 GetPublicListingSourceBySlugRequest {
-                    slug_id: ListingSourceSlugId::raw("performance-source-000000")
+                    slug_id: ListingSourceSlugId::raw("performance-source-000009")
                         .unwrap_or_else(|error| panic!("valid performance slug: {error}")),
                 },
             )
             .await
             .unwrap_or_else(|error| panic!("timed public slug lookup: {error}"));
             assert_eq!(
-                "performance-source-000000",
+                "performance-source-000009",
                 profile.source.listing_source_slug_id.as_ref()
             );
             if sample_index >= PERFORMANCE_WARMUP_SAMPLE_COUNT {
@@ -1077,7 +1213,7 @@ mod tests {
         summarize_timing(samples)
     }
 
-    /// Performance sources have no location default, so no PartyLocation is ever read.
+    /// The timed slug has no location default, so no PartyLocation is ever read.
     struct NoPublicLocations;
 
     impl PublicPartyLocationReaderFactory<platform_postgres::SqlxTransaction> for NoPublicLocations {
@@ -1095,7 +1231,7 @@ mod tests {
             &mut self,
             _location_id: party_core::party_location_id::PartyLocationId,
         ) -> Result<Option<PublicPartyLocation>, DiscoverPartyLocationsError> {
-            unreachable!("performance sources have no location default")
+            unreachable!("the timed performance source has no location default")
         }
     }
 
@@ -1155,6 +1291,14 @@ mod tests {
         .execute(pool)
         .await
         .unwrap_or_else(|error| panic!("seed performance location defaults: {error}"));
+        // Two in three sources are ingested.
+        sqlx::query(
+            "INSERT INTO listing_source_ingestion_methods (listing_source_id, ingestion_method) SELECT ('00000000-0000-7001-8000-' || lpad(source_index::text, 12, '0'))::uuid, 'WEB_CRAWL' FROM generate_series(0, $1) AS source_index WHERE source_index % 3 <> 2",
+        )
+        .bind(scenario.source_count - 1)
+        .execute(pool)
+        .await
+        .unwrap_or_else(|error| panic!("seed performance ingestion methods: {error}"));
     }
 
     async fn performance_cursor(pool: &sqlx::PgPool, query: &'static str) -> PerformanceCursor {
@@ -1495,6 +1639,17 @@ mod tests {
             .iter()
             .map(|item| item.listing_source_slug_id.as_ref())
             .collect()
+    }
+
+    async fn insert_ingestion_method(pool: &sqlx::PgPool, source_id: uuid::Uuid, method: &str) {
+        sqlx::query(
+            "INSERT INTO listing_source_ingestion_methods (listing_source_id, ingestion_method) VALUES ($1, $2)",
+        )
+        .bind(source_id)
+        .bind(method)
+        .execute(pool)
+        .await
+        .unwrap_or_else(|error| panic!("insert test ingestion method: {error}"));
     }
 
     async fn insert_source(
