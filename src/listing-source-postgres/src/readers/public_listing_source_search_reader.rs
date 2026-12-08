@@ -100,28 +100,50 @@ impl PublicListingSourceSearchReader for SqlxPublicListingSourceSearchReader<'_>
     ) -> Result<PublicListingSourceSearchPage, PublicListingSourceSearchReadError> {
         set_statement_timeout(self.connection).await?;
 
-        let builder = if request.query().is_browse() {
-            browse(request)
-        } else {
-            let normalized_query = normalize_query(
-                self.connection,
-                request.query().canonical_text().unwrap_or_default(),
-            )
-            .await?;
-            if normalized_query.is_empty() {
-                return page(Vec::new(), request.page_size());
-            } else if has_three_consecutive_alphanumeric(&normalized_query) {
-                contains(request, &normalized_query)
-            } else {
-                prefix(request, &normalized_query)
-            }
+        let Some(matching) = matching(self.connection, request).await? else {
+            return page(Vec::new(), request.page_size());
         };
 
         page(
-            fetch(self.connection, builder, request.filter()).await?,
+            fetch(
+                self.connection,
+                page_query(request, &matching),
+                request.filter(),
+            )
+            .await?,
             request.page_size(),
         )
     }
+}
+
+/// How a request matches sources: every source when browsing, otherwise its normalized text as a
+/// name prefix or, from three consecutive alphanumeric characters, anywhere in the name.
+enum Matching {
+    Browse,
+    Prefix(String),
+    Contains(String),
+}
+
+/// `None` when the text normalizes to nothing, so it can match no source.
+async fn matching(
+    connection: &mut sqlx::PgConnection,
+    request: &SearchPublicListingSourcesRequest,
+) -> Result<Option<Matching>, PublicListingSourceSearchReadError> {
+    if request.query().is_browse() {
+        return Ok(Some(Matching::Browse));
+    }
+    let normalized_query = normalize_query(
+        connection,
+        request.query().canonical_text().unwrap_or_default(),
+    )
+    .await?;
+    Ok(if normalized_query.is_empty() {
+        None
+    } else if has_three_consecutive_alphanumeric(&normalized_query) {
+        Some(Matching::Contains(normalized_query))
+    } else {
+        Some(Matching::Prefix(normalized_query))
+    })
 }
 
 async fn set_statement_timeout(
@@ -161,51 +183,54 @@ async fn fetch(
         .map_err(temporary)
 }
 
-fn browse(request: &SearchPublicListingSourcesRequest) -> QueryBuilder<Postgres> {
-    let mut builder = QueryBuilder::<Postgres>::new(BROWSE_SQL);
+/// One page of the matching sources after the request's continuation, with their cards.
+fn page_query(
+    request: &SearchPublicListingSourcesRequest,
+    matching: &Matching,
+) -> QueryBuilder<Postgres> {
+    let mut builder = open_page(matching);
     push_page_scope(&mut builder, request.filter());
-    if let Some(continuation) = request.continuation() {
-        let position = continuation.position();
-        builder.push(" AND (s.name_search COLLATE \"C\" > ");
-        builder.push_bind(position.name_search());
-        builder.push(" COLLATE \"C\" OR (s.name_search COLLATE \"C\" = ");
-        builder.push_bind(position.name_search());
-        builder.push(" COLLATE \"C\" AND s.listing_source_id > ");
-        builder.push_bind(position.listing_source_id().into_uuid());
-        builder.push("))");
+    if let Matching::Browse = matching {
+        push_browse_cursor(&mut builder, request);
+        builder.push(BROWSE_ORDER);
+    } else {
+        push_text_cursor(&mut builder, request);
+        builder.push(RANKED_ORDER);
     }
-    builder.push(BROWSE_ORDER);
     builder.push_bind(i64::from(request.page_size()) + 1);
     builder.push(CARDS_OF_PAGE);
     builder
 }
 
-fn prefix(request: &SearchPublicListingSourcesRequest, query: &str) -> QueryBuilder<Postgres> {
-    let prefix_pattern = format!("{}%", escaped_like(query));
-    let mut builder = QueryBuilder::<Postgres>::new("WITH input AS (SELECT ");
-    builder
-        .push_bind(query)
-        .push("::text AS query, ")
-        .push_bind(prefix_pattern)
-        .push(PREFIX_SQL_AFTER_INPUT);
-    push_ranked_scope(&mut builder, request);
-    builder
-}
-
-fn contains(request: &SearchPublicListingSourcesRequest, query: &str) -> QueryBuilder<Postgres> {
-    let escaped = escaped_like(query);
-    let prefix_pattern = format!("{escaped}%");
-    let contains_pattern = format!("%{escaped}%");
-    let mut builder = QueryBuilder::<Postgres>::new("WITH input AS (SELECT ");
-    builder
-        .push_bind(query)
-        .push("::text AS query, ")
-        .push_bind(prefix_pattern)
-        .push("::text AS prefix_pattern, ")
-        .push_bind(contains_pattern)
-        .push(CONTAINS_SQL_AFTER_INPUT);
-    push_ranked_scope(&mut builder, request);
-    builder
+/// Opens the `page` CTE on the sources `s` that `matching` selects, ready for their scope.
+fn open_page(matching: &Matching) -> QueryBuilder<Postgres> {
+    match matching {
+        Matching::Browse => QueryBuilder::<Postgres>::new(BROWSE_SQL),
+        Matching::Prefix(query) => {
+            let prefix_pattern = format!("{}%", escaped_like(query));
+            let mut builder = QueryBuilder::<Postgres>::new("WITH input AS (SELECT ");
+            builder
+                .push_bind(query.as_str())
+                .push("::text AS query, ")
+                .push_bind(prefix_pattern)
+                .push(PREFIX_SQL_AFTER_INPUT);
+            builder
+        }
+        Matching::Contains(query) => {
+            let escaped = escaped_like(query);
+            let prefix_pattern = format!("{escaped}%");
+            let contains_pattern = format!("%{escaped}%");
+            let mut builder = QueryBuilder::<Postgres>::new("WITH input AS (SELECT ");
+            builder
+                .push_bind(query.as_str())
+                .push("::text AS query, ")
+                .push_bind(prefix_pattern)
+                .push("::text AS prefix_pattern, ")
+                .push_bind(contains_pattern)
+                .push(CONTAINS_SQL_AFTER_INPUT);
+            builder
+        }
+    }
 }
 
 /// Applies the filter to the sources `s` of the page. Only a location filter locates them, with an
@@ -256,15 +281,21 @@ fn push_located_in(builder: &mut QueryBuilder<Postgres>, fact: &'static str, cod
         .push("))");
 }
 
-fn push_ranked_scope(
+fn push_browse_cursor(
     builder: &mut QueryBuilder<Postgres>,
     request: &SearchPublicListingSourcesRequest,
 ) {
-    push_page_scope(builder, request.filter());
-    push_text_cursor(builder, request);
-    builder.push(RANKED_ORDER);
-    builder.push_bind(i64::from(request.page_size()) + 1);
-    builder.push(CARDS_OF_PAGE);
+    let Some(continuation) = request.continuation() else {
+        return;
+    };
+    let position = continuation.position();
+    builder.push(" AND (s.name_search COLLATE \"C\" > ");
+    builder.push_bind(position.name_search());
+    builder.push(" COLLATE \"C\" OR (s.name_search COLLATE \"C\" = ");
+    builder.push_bind(position.name_search());
+    builder.push(" COLLATE \"C\" AND s.listing_source_id > ");
+    builder.push_bind(position.listing_source_id().into_uuid());
+    builder.push("))");
 }
 
 fn push_text_cursor(
