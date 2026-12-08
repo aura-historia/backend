@@ -415,22 +415,38 @@ fn sort_by_priority(urls: &mut [RankedUrl]) {
 }
 
 /// The next batch of seeds with its priority: at most `limit` of the `candidates` of the highest
-/// priority among them, in their order, and of the unproductive tier at most
-/// [`MAX_UNPRODUCTIVE_BATCH_URLS`]. Spider visits a batch in no order of its own, so a batch
+/// priority among them, in their order. Spider visits a batch in no order of its own, so a batch
 /// that mixed priorities would spend the crawl on query variants as much as on pages; one
-/// priority per batch visits each before the next.
-fn next_batch(candidates: Vec<RankedUrl>, limit: usize) -> Option<(FrontierPriority, Vec<String>)> {
+/// priority per batch visits each before the next. A batch of the unproductive tier holds at most
+/// [`MAX_UNPRODUCTIVE_BATCH_URLS`], those whose shape the crawl has not `confirmed` unproductive
+/// first: a crawl that leaves the tier completes only once it confirmed each of its shapes.
+fn next_batch(
+    candidates: Vec<RankedUrl>,
+    limit: usize,
+    confirmed: impl FnOnce() -> ShapeYields,
+) -> Option<(FrontierPriority, Vec<String>)> {
     let highest = candidates.iter().map(|(priority, _)| *priority).min()?;
-    let limit = match highest {
-        FrontierPriority::Unproductive => limit.min(MAX_UNPRODUCTIVE_BATCH_URLS),
-        FrontierPriority::Page | FrontierPriority::QueryVariant(_) => limit,
-    };
-    let batch = candidates
+    let of_highest = candidates
         .into_iter()
         .filter(|(priority, _)| *priority == highest)
-        .take(limit)
-        .map(|(_, url)| url)
-        .collect();
+        .map(|(_, url)| url);
+    let batch = match highest {
+        FrontierPriority::Page | FrontierPriority::QueryVariant(_) => {
+            of_highest.take(limit).collect()
+        }
+        FrontierPriority::Unproductive => {
+            let confirmed = confirmed();
+            let (confirmed, unconfirmed): (Vec<String>, Vec<String>) =
+                of_highest.partition(|url| {
+                    Url::parse(url).is_ok_and(|url| confirmed.is_unproductive(&url_shape(&url)))
+                });
+            unconfirmed
+                .into_iter()
+                .chain(confirmed)
+                .take(limit.min(MAX_UNPRODUCTIVE_BATCH_URLS))
+                .collect()
+        }
+    };
     Some((highest, batch))
 }
 
@@ -672,7 +688,10 @@ impl FoundLinks {
         limit: usize,
     ) -> Vec<String> {
         self.walking_from_root.store(false, Ordering::Relaxed);
-        let Some((priority, batch)) = next_batch(self.unvisited_ranked(carried, visited), limit)
+        let Some((priority, batch)) =
+            next_batch(self.unvisited_ranked(carried, visited), limit, || {
+                self.judged_yields().demoted
+            })
         else {
             return Vec::new();
         };
@@ -2086,6 +2105,47 @@ mod tests {
             pagination_visited.left_only_unproductive_urls(),
             "{pagination_visited:?}"
         );
+    }
+
+    /// A crawl completes only once it confirmed each shape it leaves unproductive itself, so the
+    /// tier hands out the URLs of shapes it has not confirmed yet first: a shape at the tail of a
+    /// large trap is reached in the same crawl.
+    #[test]
+    fn should_hand_out_the_unproductive_urls_of_shapes_the_crawl_has_not_confirmed_first() {
+        let order = || order_demoting(&["/map/{x}/{n}/{x}/", "/print/{n}/"]);
+        let mut tier: Vec<String> = (1..=300)
+            .map(|item| url(&format!("/map/a-1/{item}/page-2/")).to_string())
+            .collect();
+        tier.extend((1..=60).map(|item| url(&format!("/print/{item}/")).to_string()));
+        let carried = FrontierSeeds::split(tier, &order(), MAX_SEED_URLS);
+        let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
+        let mut visited = HashSet::new();
+        let mut visit = || {
+            let skip = |link: &CaseInsensitiveString| {
+                link.inner().contains("/product/") || visited.contains(link)
+            };
+            let batch = found.next_batch(&carried, skip, MAX_SEED_URLS);
+            for page in &batch {
+                found.record_delivered(page);
+                found.record(page, 200, b"", &page_links(&["/product/stored-1/"]));
+                visited.insert(CaseInsensitiveString::from(page.as_str()));
+            }
+            batch
+        };
+
+        let first = visit();
+        assert!(first.iter().all(|page| page.contains("/map/")), "{first:?}");
+        let second = visit();
+
+        assert_eq!(
+            second[..60],
+            (1..=60)
+                .map(|item| url(&format!("/print/{item}/")).to_string())
+                .collect::<Vec<_>>()
+        );
+        let discovery = found.frontier(&carried, &stored_product_pages());
+        assert_eq!(discovery.unproductive, 160, "{discovery:?}");
+        assert!(discovery.left_only_unproductive_urls(), "{discovery:?}");
     }
 
     /// A crawl rarely finishes its unproductive tier: handed out in small batches, a listing page a
