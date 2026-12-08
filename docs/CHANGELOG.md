@@ -2,6 +2,13 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-08 — Totals and a monitored-provider filter for the public provider search (#3291)
+
+- **Additive:** every response of `GET /v1/listing-sources` (`searchPublicListingSources`) carries a required `total`: the exact number of sources matching `query` and the filters on all pages together, the number a client gets by following `searchAfter` to the end while sources do not change. Each page counts it from the same snapshot as its items, so it can change between pages while sources change; it is 0 for input too short to match.
+- **New filter:** `ingested=true` returns only the sources Aura Historia monitors, those with at least one ingestion method configured, whether or not they have listings right now; `ingested=false` returns only sources without one. It combines with `query`, `type`, `country` and `subdivision` and applies to `items` and `total`. Other values or a repeated `ingested` return `400 BAD_QUERY_PARAMETER_VALUE` with `source.field` `ingested`. A `searchAfter` is bound to it like to the other filters; continuations of searches without it stay valid.
+- `GET /v1/overview` is unchanged: it still counts sources with at least one live listing. It and the `total` of `ingested=true` count different things and can differ either way.
+- **MCP:** `searchPublicListingSources` accepts `ingested` and returns `total`. [`mcp-tools.json`](mcp-tools.json) is updated; no tool was renamed or removed.
+
 ## 2026-12-08 — Saved-search matching checks hard requirements one by one (#3288)
 
 - Scheduled saved-search matching and `POST /v1/me/search-filters/preview` now check a filter's hard requirements one by one: each attribute that every `productQuery` alternative names, such as a material, technique or subject, and each requirement or exclusion in `enhancedSearchDescription`, such as "oil on canvas or wood" or "not silver-plated". A listing matches only when it fits the filter and meets every requirement. A material, technique, support, maker, period or size must be stated or shown by the listing; originality, the absence of damage and exclusions fail only when the listing contradicts them. Wishes and preferences are never requirements, and requirements of `enhancedSearchDescription` apply only where the user's tier allows the enhanced description. Previews and runs may therefore leave out listings that fit the subject but not a stated requirement. Because the overall fit is judged together with these checks, its bar is recalibrated for filters with requirements, so they may also include a few listings that were narrowly left out before.

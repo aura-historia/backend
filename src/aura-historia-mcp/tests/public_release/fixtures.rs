@@ -271,6 +271,7 @@ impl SearchPublicListingSourcesUseCase for Fixture {
             items: vec![public_source()],
             page_size: request.page_size(),
             continuation: None,
+            total: 1,
         })
     }
 }

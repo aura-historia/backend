@@ -25,6 +25,7 @@ pub const MAX_PUBLIC_LISTING_SOURCE_SEARCH_POSITION_NAME_UTF8_BYTES: usize = 2_0
 const CURSOR_NAMESPACE: &[u8] = b"public-listing-source-search";
 const SORT_IDENTITY: &[u8] = b"match_tier:name_search:C:listing_source_id";
 const FILTER_IDENTITY: &[u8] = b"filter:types:country:subdivision";
+const INGESTION_FILTER_IDENTITY: &[u8] = b"filter:ingestion";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicListingSourceSearchQuery {
@@ -109,22 +110,45 @@ pub enum PublicListingSourceSearchQueryError {
     NonWhitespaceControlCharacter,
 }
 
-/// Restricts a public search to sources of some types and to where sources are located. A source
-/// is located by its location default, as in the administrator search (`docs/geography.md`); a
-/// source without one never matches a country or subdivision.
+/// Restricts a public search to sources of some types, to where sources are located and to whether
+/// Aura Historia ingests them. A source is located by its location default, as in the
+/// administrator search (`docs/geography.md`); a source without one never matches a country or
+/// subdivision.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PublicListingSourceSearchFilter {
     types: Vec<ListingSourceType>,
     country: Option<CountryCode>,
     subdivision: Option<SubdivisionCode>,
+    ingestion: Option<PublicListingSourceIngestion>,
+}
+
+/// Whether a source has an ingestion method configured, the public meaning of a monitored source.
+/// It does not depend on whether the source has listings right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PublicListingSourceIngestion {
+    /// At least one ingestion method is configured.
+    Ingested,
+    /// No ingestion method is configured.
+    NotIngested,
+}
+
+impl PublicListingSourceIngestion {
+    fn binding_identity(self) -> &'static [u8] {
+        match self {
+            Self::Ingested => b"ingested",
+            Self::NotIngested => b"not-ingested",
+        }
+    }
 }
 
 impl PublicListingSourceSearchFilter {
-    /// No types match every type. A subdivision given with a country must belong to it.
+    /// No types match every type. A subdivision given with a country must belong to it. No
+    /// ingestion matches sources whether or not they are ingested.
     pub fn new(
         types: impl IntoIterator<Item = ListingSourceType>,
         country: Option<CountryCode>,
         subdivision: Option<SubdivisionCode>,
+        ingestion: Option<PublicListingSourceIngestion>,
     ) -> Result<Self, PublicListingSourceSearchFilterError> {
         if let (Some(country), Some(subdivision)) = (country, subdivision)
             && subdivision.country() != country
@@ -138,6 +162,7 @@ impl PublicListingSourceSearchFilter {
             types,
             country,
             subdivision,
+            ingestion,
         })
     }
 
@@ -154,6 +179,10 @@ impl PublicListingSourceSearchFilter {
         self.subdivision
     }
 
+    pub const fn ingestion(&self) -> Option<PublicListingSourceIngestion> {
+        self.ingestion
+    }
+
     /// Whether only located sources can match.
     pub const fn requires_location(&self) -> bool {
         self.country.is_some() || self.subdivision.is_some()
@@ -161,7 +190,7 @@ impl PublicListingSourceSearchFilter {
 
     /// Whether every source matches.
     pub fn is_unrestricted(&self) -> bool {
-        self.types.is_empty() && !self.requires_location()
+        self.types.is_empty() && !self.requires_location() && self.ingestion.is_none()
     }
 }
 
@@ -332,6 +361,8 @@ pub enum SearchPublicListingSourcesRequestError {
 pub struct PublicListingSourceSearchPage {
     pub items: Vec<PublicListingSourceSummary>,
     pub next_position: Option<PublicListingSourceSearchPosition>,
+    /// Exact number of sources the query and filter match on all pages together.
+    pub total: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -339,6 +370,9 @@ pub struct SearchPublicListingSourcesResult {
     pub items: Vec<PublicListingSourceSummary>,
     pub page_size: u8,
     pub continuation: Option<PublicListingSourceSearchContinuation>,
+    /// Exact number of sources the query and filter match on all pages together, read from the
+    /// same snapshot as the page; it can change between pages while sources change.
+    pub total: u64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -418,6 +452,7 @@ where
                 items: vec![],
                 page_size: request.page_size,
                 continuation: None,
+                total: 0,
             });
         }
 
@@ -437,6 +472,7 @@ where
             continuation: page.next_position.map(|position| {
                 PublicListingSourceSearchContinuation::new(request.binding(), position)
             }),
+            total: page.total,
         })
     }
 }
@@ -533,7 +569,8 @@ fn query_binding(
     );
     write_binding_part(&mut hasher, SORT_IDENTITY);
     write_binding_part(&mut hasher, &[page_size]);
-    // An unrestricted search keeps the binding it had before filters existed, so continuations
+    // An unrestricted search keeps the binding it had before filters existed, and a search
+    // without an ingestion filter the one it had before that filter existed, so continuations
     // issued before then stay valid.
     if !filter.is_unrestricted() {
         write_binding_part(&mut hasher, FILTER_IDENTITY);
@@ -560,6 +597,10 @@ fn query_binding(
                 .unwrap_or_default()
                 .as_bytes(),
         );
+        if let Some(ingestion) = filter.ingestion() {
+            write_binding_part(&mut hasher, INGESTION_FILTER_IDENTITY);
+            write_binding_part(&mut hasher, ingestion.binding_identity());
+        }
     }
     hasher.finalize().into()
 }
@@ -773,6 +814,7 @@ mod tests {
                         "source".to_owned(),
                         ListingSourceId::new(),
                     )?),
+                    total: 34,
                 },
                 failure,
             },
@@ -881,6 +923,7 @@ mod tests {
             types.iter().copied(),
             Some(CountryCode::DEU),
             Some(SubdivisionCode::new("DE-BY")?),
+            None,
         )?)
     }
 
@@ -892,11 +935,16 @@ mod tests {
             PublicListingSourceSearchFilter::new(
                 [],
                 Some(CountryCode::AUT),
-                Some(SubdivisionCode::new("DE-BY")?)
+                Some(SubdivisionCode::new("DE-BY")?),
+                None
             )
         );
-        let subdivision_only =
-            PublicListingSourceSearchFilter::new([], None, Some(SubdivisionCode::new("DE-BY")?))?;
+        let subdivision_only = PublicListingSourceSearchFilter::new(
+            [],
+            None,
+            Some(SubdivisionCode::new("DE-BY")?),
+            None,
+        )?;
         assert!(subdivision_only.requires_location());
         Ok(())
     }
@@ -939,6 +987,63 @@ mod tests {
     }
 
     #[test]
+    fn should_keep_the_binding_of_filtered_searches_from_before_the_ingestion_filter_existed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let binding = query_binding(
+            &query(None)?,
+            &bavarian(&[ListingSourceType::Dealer, ListingSourceType::AuctionHouse])?,
+            21,
+        );
+
+        assert_eq!(
+            "fdd056ee36c652b93a56fe7cf70648d75e2d9f4acc2fd918679f9194a54918b2",
+            binding
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn should_bind_continuations_to_the_ingestion_filter() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let ingestion = |ingestion| PublicListingSourceSearchFilter::new([], None, None, ingestion);
+        let ingested = ingestion(Some(PublicListingSourceIngestion::Ingested))?;
+        assert!(!ingested.is_unrestricted());
+        let position =
+            PublicListingSourceSearchPosition::new(0, "source".to_owned(), ListingSourceId::new())?;
+        let initial =
+            SearchPublicListingSourcesRequest::new(query(None)?, ingested.clone(), 21, None)?;
+        let continuation = PublicListingSourceSearchContinuation::new(initial.binding(), position);
+
+        assert!(
+            SearchPublicListingSourcesRequest::new(
+                query(None)?,
+                ingested,
+                21,
+                Some(continuation.clone())
+            )
+            .is_ok()
+        );
+        for other in [
+            ingestion(None)?,
+            ingestion(Some(PublicListingSourceIngestion::NotIngested))?,
+        ] {
+            assert!(matches!(
+                SearchPublicListingSourcesRequest::new(
+                    query(None)?,
+                    other,
+                    21,
+                    Some(continuation.clone())
+                ),
+                Err(SearchPublicListingSourcesRequestError::ContinuationBindingMismatch)
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn should_bind_continuations_to_the_filter() -> Result<(), Box<dyn std::error::Error>> {
         let position =
             PublicListingSourceSearchPosition::new(0, "source".to_owned(), ListingSourceId::new())?;
@@ -960,7 +1065,7 @@ mod tests {
         for other in [
             PublicListingSourceSearchFilter::default(),
             bavarian(&[ListingSourceType::Dealer])?,
-            PublicListingSourceSearchFilter::new(dealers, Some(CountryCode::DEU), None)?,
+            PublicListingSourceSearchFilter::new(dealers, Some(CountryCode::DEU), None, None)?,
         ] {
             assert!(matches!(
                 SearchPublicListingSourcesRequest::new(
@@ -1006,6 +1111,7 @@ mod tests {
 
         assert_eq!(1, result.items.len());
         assert!(result.continuation.is_some());
+        assert_eq!(34, result.total);
         let state = lock(&state);
         assert_eq!(1, state.begins);
         assert_eq!(1, state.bindings);
@@ -1026,6 +1132,7 @@ mod tests {
 
         assert!(result.items.is_empty());
         assert!(result.continuation.is_none());
+        assert_eq!(0, result.total);
         let state = lock(&state);
         assert_eq!(0, state.begins);
         assert_eq!(0, state.bindings);

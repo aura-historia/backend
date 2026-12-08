@@ -176,17 +176,19 @@ fn should_expose_exact_public_source_fields_and_omit_absent_images_and_urls() {
             items: vec![source],
             page_size: 21,
             continuation: None,
+            total: 34,
         },
         None,
     ));
-    assert_eq!(json!({"items":[detail],"size":1}), collection);
+    assert_eq!(json!({"items":[detail],"size":1,"total":34}), collection);
     assert_eq!(
-        json!({"items":[],"size":0}),
+        json!({"items":[],"size":0,"total":0}),
         output(PublicListingSourceSearchCollectionData::new(
             SearchPublicListingSourcesResult {
                 items: vec![],
                 page_size: 21,
-                continuation: None
+                continuation: None,
+                total: 0
             },
             None
         ))

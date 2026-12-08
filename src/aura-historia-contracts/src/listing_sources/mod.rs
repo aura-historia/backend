@@ -13,10 +13,11 @@ use listing_source_service::use_cases::queries::{
         PublicListingSourceLocation, PublicListingSourceProfile, PublicListingSourceSummary,
     },
     search_public_listing_sources::{
-        DEFAULT_PUBLIC_LISTING_SOURCE_SEARCH_PAGE_SIZE, PublicListingSourceSearchFilter,
-        PublicListingSourceSearchFilterError, PublicListingSourceSearchQuery,
-        PublicListingSourceSearchQueryError, SearchPublicListingSourcesRequest,
-        SearchPublicListingSourcesRequestError, SearchPublicListingSourcesResult,
+        DEFAULT_PUBLIC_LISTING_SOURCE_SEARCH_PAGE_SIZE, PublicListingSourceIngestion,
+        PublicListingSourceSearchFilter, PublicListingSourceSearchFilterError,
+        PublicListingSourceSearchQuery, PublicListingSourceSearchQueryError,
+        SearchPublicListingSourcesRequest, SearchPublicListingSourcesRequestError,
+        SearchPublicListingSourcesResult,
     },
 };
 use party_core::party_name::PartyName;
@@ -40,6 +41,9 @@ pub struct SearchPublicListingSourcesData {
     /// Only providers located in this subdivision, an ISO 3166-2 code such as `DE-BY`. It must belong to `country` when both are given.
     #[serde(default)]
     pub subdivision: Option<String>,
+    /// `true` for only the providers Aura Historia monitors, those with an ingestion method configured, whether or not they have listings right now; `false` for only those without one. Omitted includes both.
+    #[serde(default)]
+    pub ingested: Option<bool>,
     /// Number of providers per page, from 1 to 50 (default 21); continuations are bound to the query, filters and page size.
     #[serde(default = "default_size")]
     pub size: u8,
@@ -135,10 +139,18 @@ impl TryFrom<SearchPublicListingSourcesData> for SearchPublicListingSourcesReque
             .map(SubdivisionCode::new)
             .transpose()
             .map_err(SourceSearchInputError::Subdivision)?;
+        let ingestion = data.ingested.map(|ingested| {
+            if ingested {
+                PublicListingSourceIngestion::Ingested
+            } else {
+                PublicListingSourceIngestion::NotIngested
+            }
+        });
         let filter = PublicListingSourceSearchFilter::new(
             data.types.into_iter().map(Into::into),
             country,
             subdivision,
+            ingestion,
         )
         .map_err(SourceSearchInputError::Filter)?;
         let continuation = data
@@ -300,6 +312,9 @@ pub struct PublicListingSourceSearchCollectionData {
     items: Vec<PublicListingSourceData>,
     #[schemars(range(max = u64::MAX))]
     size: u64,
+    /// Exact number of providers matching the query and filters on all pages together, counted with this page; it can change between pages while providers change.
+    #[schemars(range(max = u64::MAX))]
+    total: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     search_after: Option<String>,
 }
@@ -310,6 +325,7 @@ impl PublicListingSourceSearchCollectionData {
         Self {
             size: items.len() as u64,
             items,
+            total: result.total,
             search_after,
         }
     }
