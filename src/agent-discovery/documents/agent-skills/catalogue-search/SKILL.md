@@ -29,6 +29,7 @@ Use either interface; both return the same catalogue data and need no credential
 | Browse auctions and their lots | `listAuctions`, `getAuction`, `getAuctionCatalogue` | `GET /v1/auctions`, `GET /v1/auctions/{auctionId}`, `GET /v1/auctions/{auctionId}/product-listings` |
 | Find sources | `searchPublicListingSources`, `getPublicListingSourceBySlug` | `GET /v1/listing-sources`, `GET /v1/listing-sources/by-slug/{listingSourceSlugId}` |
 | Find seller locations | none; REST only | `GET /v1/party-locations` |
+| Count monitored sources by country and subdivision | `getPublicListingSourceCoverage` | `GET /v1/listing-sources/coverage` |
 | Read catalogue statistics | `getPublicOverview` | `GET /v1/overview` |
 
 `language` selects the language of localized text and of search matching (default `en`);

@@ -65,7 +65,8 @@ pub struct AdminSearchFilterLanguageCount {
     pub filters: u64,
 }
 
-/// Active saved searches with text to match whose English intent translation is missing.
+/// Active saved searches with text to match whose English intent translation is missing or was
+/// made before match requirements existed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct AdminIntentTranslationCounts {
     pub pending: u64,

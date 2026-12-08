@@ -27,9 +27,10 @@ impl SearchIntentTranslatorError {
 }
 
 /// Translates a search's semantic intent, its base product queries and enhanced description,
-/// into English for matching. The source language is detected from the text, never taken from
-/// the search's UI language; English text yields [`SearchIntentTranslation::already_english`].
-/// Callers only pass searches with semantic intent.
+/// into English for matching, and prepares the hard requirements matching checks one by one.
+/// The source language is detected from the text, never taken from the search's UI language;
+/// English text yields [`SearchIntentTranslation::already_english`]. Every translation carries
+/// its requirements, possibly none. Callers only pass searches with semantic intent.
 #[async_trait::async_trait]
 pub trait SearchIntentTranslator: Send + Sync {
     async fn translate(

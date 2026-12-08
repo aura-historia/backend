@@ -1,23 +1,30 @@
-use super::{errors, read_policy};
+use super::{anonymous_context, errors, read_policy};
 use crate::{InvocationContext, OperationDefinition, OperationError, RegistryError};
 use application::error::static_error;
 use aura_historia_contracts::listing_sources::{
     GetPublicListingSourceBySlugData, PublicListingSourceProfileData,
     PublicListingSourceSearchCollectionData, SearchPublicListingSourcesData,
-    cursor::encode_continuation,
+    coverage::PublicListingSourceCoverageData, cursor::encode_continuation,
 };
 use aura_historia_runtime::{PublicListingSourceReadBudget, PublicListingSources};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use std::future::Future;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CoverageArguments {}
 
 pub(super) fn operations(
     services: PublicListingSources,
     budget: PublicListingSourceReadBudget,
 ) -> Result<Vec<OperationDefinition>, RegistryError> {
     let detail_budget = budget.clone();
+    let coverage_budget = budget.clone();
     let search = OperationDefinition::new(
         "searchPublicListingSources",
         "Search listing sources",
-        "Search the providers whose listings Aura Historia indexes (dealers, auction houses, marketplaces and auction platforms) by name, and narrow them by type and by the country or subdivision where they are located. Without a query it browses all providers alphabetically; a query too short to match returns no results. Each provider has its type and, when known, its country and subdivision. Returns 1 to 50 providers per page (default 21); pass the returned searchAfter unchanged, with the same query, filters and size, to get the next page.",
+        "Search the providers whose listings Aura Historia indexes (dealers, auction houses, marketplaces and auction platforms) by name, and narrow them by type, by the country or subdivision where they are located and, with ingested true, to the providers Aura Historia monitors (false: only those it does not). Without a query it browses all providers alphabetically; a query too short to match returns no results. Each provider has its type and, when known, its country and subdivision. Returns 1 to 50 providers per page (default 21) and total, the exact number of matching providers on all pages; pass the returned searchAfter unchanged, with the same query, filters and size, to get the next page.",
         read_policy(),
         move |input: SearchPublicListingSourcesData, invocation| {
             let search = services.search.clone();
@@ -69,7 +76,24 @@ pub(super) fn operations(
             }
         },
     )?;
-    Ok(vec![search, detail])
+    let coverage = OperationDefinition::new(
+        "getPublicListingSourceCoverage",
+        "Get listing source coverage",
+        "Count the providers Aura Historia monitors (those searchPublicListingSources returns with ingested true) by type and by where they are located: in total, per country (ISO 3166-1 alpha-2) and, within each country, per subdivision (ISO 3166-2), each with the providers whose location is not known at that level. Every type is present, zeros included, and only countries and subdivisions with at least one provider are listed. Each count equals the total of searchPublicListingSources with ingested true and the same type, country and, for a subdivision, subdivision, as of asOf; a provider whose location gives a subdivision but no country counts as without country. Takes no arguments.",
+        read_policy(),
+        move |_: CoverageArguments, invocation| {
+            let get = services.coverage.clone();
+            let budget = coverage_budget.clone();
+            async move {
+                let context = anonymous_context(&invocation);
+                let result = execute(&budget, &invocation, get.execute(&context))
+                    .await?
+                    .map_err(errors::coverage)?;
+                Ok(PublicListingSourceCoverageData::from(&result))
+            }
+        },
+    )?;
+    Ok(vec![search, detail, coverage])
 }
 
 async fn execute<T>(

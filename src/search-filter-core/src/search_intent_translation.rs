@@ -1,10 +1,13 @@
-//! Internal English translation of the semantic intent a user typed into a saved search.
+//! Internal English translation of the semantic intent a user typed into a saved search, and the
+//! hard requirements prepared from it.
 //!
 //! Matching classifies non-English intent against its English translation, which the classifier
-//! enforces more reliably. The user's own text stays the only version anyone sees or edits; a
-//! translation is matching state, like the filter's embedding, and is used only while its source
-//! fingerprint still matches the text it was made from.
+//! enforces more reliably, and checks each hard requirement on its own. The user's own text stays
+//! the only version anyone sees or edits; a translation is matching state, like the filter's
+//! embedding, and is used only while its source fingerprint still matches the text it was made
+//! from.
 
+use crate::match_requirement::{MatchRequirement, MatchRequirements};
 use domain_primitives::query::text_query::TextQuery;
 use product_listing_core::product_listing_search::{
     EnhancedSearchDescription, ProductListingSearch,
@@ -93,34 +96,46 @@ impl EnglishSearchIntent {
 pub enum SearchIntentTranslationError {
     #[error("translated search intent does not mirror the source's queries and description")]
     ShapeMismatch,
+    #[error("a match requirement names an enhanced description the source does not have")]
+    RequirementWithoutSource,
 }
 
 /// A translation of one exact source intent. `english` is absent when the source is English
-/// already; the marker keeps such filters from being translated again.
+/// already; the marker keeps such filters from being translated again. `requirements` is absent
+/// only for translations prepared before requirements existed, which are prepared again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchIntentTranslation {
     source: SearchIntentFingerprint,
     english: Option<EnglishSearchIntent>,
+    requirements: Option<MatchRequirements>,
 }
 
 impl SearchIntentTranslation {
-    pub fn already_english(search: &ProductListingSearch) -> Self {
-        Self {
+    pub fn already_english(
+        search: &ProductListingSearch,
+        requirements: MatchRequirements,
+    ) -> Result<Self, SearchIntentTranslationError> {
+        fit_requirements(search, &requirements)?;
+        Ok(Self {
             source: SearchIntentFingerprint::of(search),
             english: None,
-        }
+            requirements: Some(requirements),
+        })
     }
 
     pub fn english(
         search: &ProductListingSearch,
         english: EnglishSearchIntent,
+        requirements: MatchRequirements,
     ) -> Result<Self, SearchIntentTranslationError> {
         if !english.mirrors(search) {
             return Err(SearchIntentTranslationError::ShapeMismatch);
         }
+        fit_requirements(search, &requirements)?;
         Ok(Self {
             source: SearchIntentFingerprint::of(search),
             english: Some(english),
+            requirements: Some(requirements),
         })
     }
 
@@ -128,8 +143,13 @@ impl SearchIntentTranslation {
     pub fn rehydrate(
         source: SearchIntentFingerprint,
         english: Option<EnglishSearchIntent>,
+        requirements: Option<MatchRequirements>,
     ) -> Self {
-        Self { source, english }
+        Self {
+            source,
+            english,
+            requirements,
+        }
     }
 
     pub fn source(&self) -> SearchIntentFingerprint {
@@ -138,6 +158,11 @@ impl SearchIntentTranslation {
 
     pub fn english_intent(&self) -> Option<&EnglishSearchIntent> {
         self.english.as_ref()
+    }
+
+    /// `None` for a translation prepared before requirements existed.
+    pub fn requirements(&self) -> Option<&MatchRequirements> {
+        self.requirements.as_ref()
     }
 
     pub fn is_current_for(&self, search: &ProductListingSearch) -> bool {
@@ -160,11 +185,48 @@ impl SearchIntentTranslation {
             english => Ok(english.as_ref()),
         }
     }
+
+    /// The requirements to check when classifying `search`: none for a stale translation or one
+    /// prepared before requirements existed; a current one made for other text is invalid state.
+    pub fn requirements_for(
+        &self,
+        search: &ProductListingSearch,
+    ) -> Result<&[MatchRequirement], SearchIntentTranslationError> {
+        if !self.is_current_for(search) {
+            return Ok(&[]);
+        }
+        match &self.requirements {
+            Some(requirements) => {
+                fit_requirements(search, requirements)?;
+                Ok(requirements.as_slice())
+            }
+            None => Ok(&[]),
+        }
+    }
+
+    /// Current for `search`, with an English intent and requirements that fit it.
+    pub fn is_usable_for(&self, search: &ProductListingSearch) -> bool {
+        self.is_current_for(search)
+            && self.english_for(search).is_ok()
+            && self.requirements_for(search).is_ok()
+    }
+}
+
+fn fit_requirements(
+    search: &ProductListingSearch,
+    requirements: &MatchRequirements,
+) -> Result<(), SearchIntentTranslationError> {
+    if requirements.fit(search.enhanced_search_description.is_some()) {
+        Ok(())
+    } else {
+        Err(SearchIntentTranslationError::RequirementWithoutSource)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::match_requirement::{MatchRequirementText, RequirementEvidence, RequirementOrigin};
     use localization::Language;
     use money::Currency;
 
@@ -221,9 +283,12 @@ mod tests {
     #[test]
     fn should_use_a_current_english_translation() {
         let source = search(&["Manschettenknöpfe Gold"], Some("mit rotem Stein"));
-        let translation =
-            SearchIntentTranslation::english(&source, english(&["gold cufflinks"], Some("red")))
-                .unwrap();
+        let translation = SearchIntentTranslation::english(
+            &source,
+            english(&["gold cufflinks"], Some("red")),
+            MatchRequirements::none(),
+        )
+        .unwrap();
 
         let used = translation.english_for(&source).unwrap();
 
@@ -236,8 +301,12 @@ mod tests {
     #[test]
     fn should_never_use_a_stale_translation() {
         let source = search(&["Manschettenknöpfe Gold"], None);
-        let translation =
-            SearchIntentTranslation::english(&source, english(&["gold cufflinks"], None)).unwrap();
+        let translation = SearchIntentTranslation::english(
+            &source,
+            english(&["gold cufflinks"], None),
+            MatchRequirements::none(),
+        )
+        .unwrap();
         let edited = search(&["Manschettenknöpfe Silber"], None);
 
         assert!(!translation.is_current_for(&edited));
@@ -247,7 +316,8 @@ mod tests {
     #[test]
     fn should_classify_english_text_as_typed() {
         let source = search(&["gold cufflinks"], None);
-        let translation = SearchIntentTranslation::already_english(&source);
+        let translation =
+            SearchIntentTranslation::already_english(&source, MatchRequirements::none()).unwrap();
 
         assert!(translation.is_current_for(&source));
         assert_eq!(Ok(None), translation.english_for(&source));
@@ -263,16 +333,89 @@ mod tests {
         ] {
             assert_eq!(
                 Err(SearchIntentTranslationError::ShapeMismatch),
-                SearchIntentTranslation::english(&source, mismatched.clone())
+                SearchIntentTranslation::english(
+                    &source,
+                    mismatched.clone(),
+                    MatchRequirements::none()
+                )
             );
             let persisted = SearchIntentTranslation::rehydrate(
                 SearchIntentFingerprint::of(&source),
                 Some(mismatched),
+                Some(MatchRequirements::none()),
             );
             assert_eq!(
                 Err(SearchIntentTranslationError::ShapeMismatch),
                 persisted.english_for(&source)
             );
         }
+    }
+
+    fn requirements(origin: RequirementOrigin) -> MatchRequirements {
+        let text = |value: &str| MatchRequirementText::try_from(value).unwrap();
+        MatchRequirements::new(vec![MatchRequirement::new(
+            origin,
+            RequirementEvidence::Stated,
+            text("Is the painting on canvas or wood?"),
+            text("It states canvas, panel or wood."),
+            text("It states copper, paper or glass."),
+        )])
+        .unwrap()
+    }
+
+    #[test]
+    fn should_check_current_requirements_only() {
+        let source = search(&["Madonna Ölgemälde"], Some("auf Leinwand oder Holz"));
+        let translation = SearchIntentTranslation::already_english(
+            &source,
+            requirements(RequirementOrigin::EnhancedDescription),
+        )
+        .unwrap();
+        let edited = search(&["Madonna Ölgemälde"], Some("auf Kupfer"));
+        let legacy =
+            SearchIntentTranslation::rehydrate(SearchIntentFingerprint::of(&source), None, None);
+
+        assert_eq!(1, translation.requirements_for(&source).unwrap().len());
+        assert_eq!(Ok(&[][..]), translation.requirements_for(&edited));
+        assert_eq!(Ok(&[][..]), legacy.requirements_for(&source));
+        assert_eq!(None, legacy.requirements());
+        assert!(translation.is_usable_for(&source));
+        assert!(!translation.is_usable_for(&edited));
+    }
+
+    #[test]
+    fn should_reject_requirements_of_a_description_the_source_does_not_have() {
+        let source = search(&["Madonna Ölgemälde"], None);
+        let requirements = requirements(RequirementOrigin::EnhancedDescription);
+
+        assert_eq!(
+            Err(SearchIntentTranslationError::RequirementWithoutSource),
+            SearchIntentTranslation::already_english(&source, requirements.clone())
+        );
+        assert_eq!(
+            Err(SearchIntentTranslationError::RequirementWithoutSource),
+            SearchIntentTranslation::english(
+                &source,
+                english(&["Madonna oil painting"], None),
+                requirements.clone()
+            )
+        );
+        let persisted = SearchIntentTranslation::rehydrate(
+            SearchIntentFingerprint::of(&source),
+            None,
+            Some(requirements),
+        );
+        assert_eq!(
+            Err(SearchIntentTranslationError::RequirementWithoutSource),
+            persisted.requirements_for(&source)
+        );
+        assert!(!persisted.is_usable_for(&source));
+        assert!(
+            SearchIntentTranslation::already_english(
+                &source,
+                self::requirements(RequirementOrigin::BaseQueries)
+            )
+            .is_ok()
+        );
     }
 }

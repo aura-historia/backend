@@ -6,7 +6,9 @@
     {"query": "a", "size": 21},
     {"query": "museum", "size": 50},
     {"type": ["DEALER", "AUCTION_HOUSE"], "country": "DE", "subdivision": "DE-BY"},
-    {"type": [], "subdivision": "AT-9"}
+    {"type": [], "subdivision": "AT-9"},
+    {"ingested": true},
+    {"query": "museum", "ingested": false, "country": "DE"}
   ],
   "invalidSourceSearchShapes": [
     {"size": "21"},
@@ -16,6 +18,7 @@
     {"searchAfter": {}},
     {"type": "DEALER"},
     {"type": ["dealer"]},
+    {"ingested": "true"},
     {"grants": []}
   ],
   "locationInputs": [

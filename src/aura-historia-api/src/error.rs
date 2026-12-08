@@ -18,6 +18,7 @@ use listing_source_service::use_cases::commands::delete_listing_source::DeleteLi
 use listing_source_service::use_cases::commands::update_listing_source::UpdateListingSourceError;
 use listing_source_service::use_cases::queries::get_listing_source::GetListingSourceError;
 use listing_source_service::use_cases::queries::get_public_listing_source_by_slug::GetPublicListingSourceBySlugError;
+use listing_source_service::use_cases::queries::get_public_listing_source_coverage::GetPublicListingSourceCoverageError;
 use listing_source_service::use_cases::queries::search_listing_sources::SearchListingSourcesError;
 use listing_source_service::use_cases::queries::search_public_listing_sources::SearchPublicListingSourcesError;
 use notification_service::use_cases::commands::delete_notification::DeleteNotificationError;
@@ -1377,6 +1378,23 @@ impl From<SearchPublicListingSourcesError> for ApiError {
             | SearchPublicListingSourcesError::Internal { .. } => {
                 ApiError::internal_server_error(LISTING_SOURCE_INTERNAL_ERROR)
                     .with_detail("Public listing source search failed internally.")
+            }
+        }
+    }
+}
+
+impl From<GetPublicListingSourceCoverageError> for ApiError {
+    fn from(error: GetPublicListingSourceCoverageError) -> Self {
+        match error {
+            GetPublicListingSourceCoverageError::TemporarilyUnavailable { .. }
+            | GetPublicListingSourceCoverageError::BeginTransaction { .. }
+            | GetPublicListingSourceCoverageError::CommitTransaction { .. } => {
+                ApiError::service_unavailable(LISTING_SOURCE_TEMPORARILY_UNAVAILABLE)
+                    .with_detail("Public listing source coverage is temporarily unavailable.")
+            }
+            GetPublicListingSourceCoverageError::InvalidReadModel { .. } => {
+                ApiError::internal_server_error(LISTING_SOURCE_INTERNAL_ERROR)
+                    .with_detail("Public listing source coverage failed internally.")
             }
         }
     }

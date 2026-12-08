@@ -2,6 +2,7 @@ pub mod create_listing_source;
 pub mod delete_listing_source;
 pub mod get_listing_source;
 pub mod get_listing_source_by_slug;
+pub mod get_public_listing_source_coverage;
 pub mod list_my_listing_sources;
 pub mod location_default;
 pub mod put_ingestion_configuration;

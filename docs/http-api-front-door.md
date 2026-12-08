@@ -133,7 +133,7 @@ remain uncached. Application cache approval and edge policy must agree.
 
 | Approved GET representation | Shared TTL |
 | --- | ---: |
-| Listing-source collection and by-slug detail | 300 s |
+| Listing-source collection, by-slug detail and coverage | 300 s |
 | Auction collection, detail and auction product-listings | 60 s |
 | Product-listing collection | 60 s |
 | Product-listing ID/by-slug detail | 120 s |
@@ -151,7 +151,7 @@ The custom policy has zero minimum/default TTL, keys on `Authorization`, `Origin
 forwarded but not keyed: never add cookie-dependent data to a shared representation.
 OPTIONS is not cached; no stale-while-revalidate or positive stale-on-error window exists.
 
-Only reviewed discovery path behaviors, including the exact `/v1/overview` and
+Only reviewed discovery path behaviors, including the exact `/v1/overview`, `/v1/listing-sources/coverage` and
 `/.well-known/api-catalog` paths and `/v1/site-discovery/*`, whose routes are all exact anonymous
 documents, use this policy; generic `/v1/*` and default behaviors use `CachingDisabled`. Wildcard
 expansion requires route/cache review and tests. Do not add token-derived keys, cookie

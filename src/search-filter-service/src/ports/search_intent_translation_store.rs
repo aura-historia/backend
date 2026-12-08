@@ -5,7 +5,8 @@ use search_filter_core::user_search_filter_id::UserSearchFilterId;
 use std::sync::Arc;
 use time::OffsetDateTime;
 
-/// An active filter with semantic intent and no stored translation.
+/// An active filter with semantic intent and no stored translation, or one prepared before
+/// match requirements existed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UntranslatedSearchIntent {
     pub search_filter_id: UserSearchFilterId,
@@ -47,8 +48,9 @@ pub enum SearchIntentTranslationStoreError {
     },
 }
 
-/// Translations for filters saved while the translator failed, and for filters saved before
-/// translations existed. A recorded translation is internal matching state: it neither advances
+/// Translations for filters saved while the translator failed, for filters saved before
+/// translations existed, and again for translations prepared before match requirements existed.
+/// A recorded translation is internal matching state: it neither advances
 /// the filter's version nor its `updated` time, so a frozen periodic run stays valid.
 #[async_trait::async_trait]
 pub trait SearchIntentTranslationStore: Send + Sync {
@@ -57,7 +59,8 @@ pub trait SearchIntentTranslationStore: Send + Sync {
         request: UntranslatedSearchIntentPageRequest,
     ) -> Result<Vec<UntranslatedSearchIntent>, SearchIntentTranslationStoreError>;
 
-    /// Stores `translation` only while the filter is still at `expected_version`.
+    /// Stores `translation` only while the filter is still at `expected_version` and still has
+    /// no translation, or one prepared before match requirements existed.
     async fn record(
         &self,
         search_filter_id: UserSearchFilterId,

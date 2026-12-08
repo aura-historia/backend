@@ -49,11 +49,23 @@ const _: () = assert!(
         * 2
         <= REQUEST_TIMEOUT.as_millis()
 );
-// A search-filter preview waits for the query embedding, one search and the classifier in
-// turn; together they must leave time for the PostgreSQL reads, presentation and response.
+// A search-filter preview waits for the query embedding and the intent preparation together,
+// then for one search and the classifier in turn; together they must leave time for the
+// PostgreSQL reads, presentation and response.
 const SEARCH_FILTER_PREVIEW_HEADROOM: Duration = Duration::from_secs(2);
+const fn longer(first: Duration, second: Duration) -> Duration {
+    if first.as_millis() >= second.as_millis() {
+        first
+    } else {
+        second
+    }
+}
 const _: () = assert!(
-    embedding::SEARCH_QUERY_EMBEDDING_DEADLINE.as_millis()
+    longer(
+        embedding::SEARCH_QUERY_EMBEDDING_DEADLINE,
+        search_filter_service::SEARCH_INTENT_TRANSLATION_DEADLINE
+    )
+    .as_millis()
         + aura_historia_runtime::PRODUCT_LISTING_OPENSEARCH_TIMEOUT.as_millis()
         + search_filter_service::use_cases::SEARCH_FILTER_MATCH_PREVIEW_CLASSIFICATION_DEADLINE
             .as_millis()
