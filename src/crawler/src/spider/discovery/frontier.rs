@@ -689,9 +689,8 @@ impl FoundLinks {
     /// neither delivered nor `visited` counts, each once, at most `limit` of the highest
     /// [priority](FrontierPriority), the carried frontier first; of the unproductive tier fewer,
     /// those of shapes the crawl has not confirmed unproductive first ([`next_batch`]). A page
-    /// arrives in the spelling
-    /// the crawler stores, which differs from the link Spider counts visited when the link
-    /// carried parameters that do not identify the page. A batch of unproductive URLs is
+    /// arrives in the spelling the crawler stores, which differs from the link Spider counts
+    /// visited when the link carried parameters that do not identify the page. A batch of unproductive URLs is
     /// remembered, so the crawl tells the pages it visits from them.
     pub(super) fn next_batch(
         &self,
