@@ -726,3 +726,6 @@ Net additions per frame fell from 30 (round 29, niche queries) to 19 (rounds 30 
 ### Open items
 - Ingestion is configured on 76 UK and 814 French listing sources by someone else (none in Italy); none was touched.
 - Nothing is committed by this campaign.
+
+### Ceiling reading after the stop (capture-recapture on the last six search frames, 2026-12-06)
+Share of the genuine dealers that the search frames of rounds 31 to 36 surfaced that were already live when they were found (known live / known live + newly added; 95% Wilson interval): **UK 87% (80 of 92, 79-92%), France 91% (52 of 57, 81-96%), Italy 94% (63 of 67, 86-98%)**. Dividing the live counts by these shares gives implied totals of about **UK 1,580 (1,490-1,740), France 970 (920-1,090), Italy 570 (545-620)**, so roughly 200, 90 and 35 reachable dealers are still unlisted (about 300 in all, plausibly 170-650). The frames are all search-based and therefore not independent of each other, so the shares are optimistic; dealers that no search surfaces (platform-only sellers, sites without indexed stock) are outside every estimate, as the 45% UK reading of round 18 showed. The deferred pools (UK 992, France 474, Italy 191) are separate: the earlier re-check recovered 3-12% of a deferred pool, which would be about 30-100 UK, 15-55 French and 5-25 Italian dealers from 2027-01-11 if that rate holds.

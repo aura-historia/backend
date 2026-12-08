@@ -1,28 +1,28 @@
 {
-  "run": "2026-11-25-removal-refresh",
-  "verifiedAt": "2026-11-25T08:37:43.838632Z",
+  "run": "2026-12-07-BE-full-r4",
+  "verifiedAt": "2026-12-07T22:11:39.986145Z",
   "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-11-25T08:37:43.838632Z",
-  "dealersCheckedThisRun": 173,
+  "fullVerifiedAt": "2026-12-07T22:11:39.986145Z",
+  "dealersCheckedThisRun": 181,
   "dealersReused": 0,
   "counts": {
-    "parties": 172,
-    "listingSources": 173,
-    "locations": 227,
-    "logos": 108,
-    "identifiedPlatforms": 111,
-    "deliveryProfiles": 91,
-    "emptyIngestionMethods": 173,
+    "parties": 180,
+    "listingSources": 181,
+    "locations": 208,
+    "logos": 101,
+    "identifiedPlatforms": 116,
+    "deliveryProfiles": 85,
+    "emptyIngestionMethods": 181,
     "ingestionConfigured": 0,
-    "excluded": 69,
-    "deferred": 353
+    "excluded": 583,
+    "deferred": 158
   },
   "environmentCounts": {
-    "parties": 4428,
-    "listingSources": 4465
+    "parties": 6669,
+    "listingSources": 6738
   },
-  "paidDataSpendUsd": 0.0,
+  "paidDataSpendUsd": 1.12,
   "checks": [
     "Live managed Party contacts and ownership match reviewed evidence",
     "Location/default/profile readbacks dated individually; unchanged observations may reuse prior checks",
@@ -41,34 +41,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:26.701886Z",
+      "verifiedAt": "2026-12-07T22:11:25.573110Z",
       "observationDigest": "daecdd73531f5e26bc6e440f3aa5d7411d3dbfeb0a75758c4403297e266cf755"
-    },
-    {
-      "domain": "yesteryear.be",
-      "listingSourceId": "ls_01m6gppb16edrbv9mke14yctjw",
-      "partyId": "pty_01m6gppb0xe27a7rjy3pyphqay",
-      "locations": 1,
-      "logo": true,
-      "platform": "JOUWWEB",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:26.752561Z",
-      "observationDigest": "a08ea13d90c262602a5942c18f1583cea04beaf40f20a73c802e5b69605159f3"
-    },
-    {
-      "domain": "wauw.be",
-      "listingSourceId": "ls_01m6gppd23ex2v5f7vtqv7c209",
-      "partyId": "pty_01m6gppd1ve89a7q1eqapxdrn4",
-      "locations": 1,
-      "logo": true,
-      "platform": "LIGHTSPEED",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:26.755527Z",
-      "observationDigest": "cff1202c89ec9348902aa2c395af4f653151e153989c6a41d39a7429c619c5c1"
     },
     {
       "domain": "antefact.be",
@@ -80,7 +54,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:27.036445Z",
+      "verifiedAt": "2026-12-07T22:11:25.617803Z",
       "observationDigest": "875cc316187ec268d6501a5864e91a68e931122732c73b6552828830a5046f4a"
     },
     {
@@ -93,34 +67,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:27.085845Z",
+      "verifiedAt": "2026-12-07T22:11:25.607929Z",
       "observationDigest": "b62587dc9bfc1b778d34e05b3e9539122cf7af6d4f142c24629c503d868c6378"
     },
     {
-      "domain": "mga-gallery.com",
-      "listingSourceId": "ls_01m6gq1f3memfa9n0n8g41mwpw",
-      "partyId": "pty_01m6gq1f1dep1944q70mryepgy",
-      "locations": 2,
+      "domain": "legide.be",
+      "listingSourceId": "ls_01m961q559eq89kepkqehfsfe1",
+      "partyId": "pty_01m961q556e10asbqtvxxgtkdr",
+      "locations": 1,
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:27.137001Z",
-      "observationDigest": "d1bacb06c52770d00d282cb775633fb7abd5201bf11f400bee63f95ec6fe8162"
-    },
-    {
-      "domain": "michellambrecht.be",
-      "listingSourceId": "ls_01m6gq1hg0ehjbzsxn2bj5a2xp",
-      "partyId": "pty_01m6gq1hfpe6xr2tr76c99q0jd",
-      "locations": 1,
-      "logo": false,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:27.324782Z",
-      "observationDigest": "d38564aa89ab6ea343192f9b1f0dbca1a2eb3e24a993cad3134d8d49b37a1fda"
+      "verifiedAt": "2026-12-07T22:11:25.829174Z",
+      "observationDigest": "cebb331c7fae8c77f85e1fe62dd8faac21b981a6180ec67945cf798235899eac"
     },
     {
       "domain": "alainhens.com",
@@ -132,21 +93,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:27.399130Z",
+      "verifiedAt": "2026-12-07T22:11:25.877506Z",
       "observationDigest": "dec28ab97210cea7272607814217ce24a24eac746b5491a98623bf02c2f1189c"
-    },
-    {
-      "domain": "lucdecruyenaere.com",
-      "listingSourceId": "ls_01m6h25jrwejha8bzpdx3z78kt",
-      "partyId": "pty_01m6h25jrce6f8z7bbw40cf6rg",
-      "locations": 2,
-      "logo": true,
-      "platform": "WIX",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:27.405389Z",
-      "observationDigest": "2ed40a9bdff25561fd00aa429b8f778eb8fa707267d055dd1136b1152dab8675"
     },
     {
       "domain": "cmjewels.be",
@@ -158,34 +106,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:27.624867Z",
+      "verifiedAt": "2026-12-07T22:11:25.897484Z",
       "observationDigest": "0f13e85dd7421243d0713b5c0097edeec34f7a1a36fb3b9dc34a8d60288bc185"
-    },
-    {
-      "domain": "the-good-stuff-factory.be",
-      "listingSourceId": "ls_01m6gqd6hwe1rs76xnq6wnqqvk",
-      "partyId": "pty_01m6gqd6heejv93z7trwqd9fpr",
-      "locations": 1,
-      "logo": false,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:27.609473Z",
-      "observationDigest": "dc3b29216acd988e6359b4598380c52fda13f7eef044180737f2cc5a34eae4ce"
-    },
-    {
-      "domain": "cava-tienen.be",
-      "listingSourceId": "ls_01m6gqd8kte1jv5d7qdpkxjcaa",
-      "partyId": "pty_01m6gqd8k9e9xs6jabj4a7yyvz",
-      "locations": 2,
-      "logo": false,
-      "platform": "ECWID",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:27.709604Z",
-      "observationDigest": "002ad0501fe5cc8ce71a2cbc8d7a3d4a11993dc53166a7de22fde4093ac33b82"
     },
     {
       "domain": "tezzvintage.be",
@@ -197,21 +119,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:27.933899Z",
+      "verifiedAt": "2026-12-07T22:11:26.074107Z",
       "observationDigest": "ccc620b062bcb9f77bf47ddc4305314d092f55e48417d61f79ed81580a601f03"
     },
     {
-      "domain": "feel-gooddesign.be",
-      "listingSourceId": "ls_01m6gqdd62egs83fw995cbxrkr",
-      "partyId": "pty_01m6gqdd5ke5t8r1p46k9kpt9n",
+      "domain": "antiquites-walesa.be",
+      "listingSourceId": "ls_01m9620y7aeecbjy1xkdaa7wx8",
+      "partyId": "pty_01m9620y72e8y8kgtmr5pgaj3e",
       "locations": 1,
       "logo": true,
       "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
+      "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:27.900685Z",
-      "observationDigest": "d7f7890f1b52dd041a52401de2a156fdaee3047eb1eb8adee4c5cbe7aa1ba37c"
+      "verifiedAt": "2026-12-07T22:11:26.116749Z",
+      "observationDigest": "f6c104d67222e1a64932d7ebda77599a979e639ce84488e11a9936ee5ad39d75"
     },
     {
       "domain": "fyndvintage.com",
@@ -223,7 +145,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:28.033794Z",
+      "verifiedAt": "2026-12-07T22:11:26.133091Z",
       "observationDigest": "5377e73d8ec1640326c7c3ced28ef2afa5274587dd6f569dddbc828ee754f535"
     },
     {
@@ -236,7 +158,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:28.226981Z",
+      "verifiedAt": "2026-12-07T22:11:26.364555Z",
       "observationDigest": "d81e7df6e83be008bf92456205f988906cffcbce7247765a53933af77e781178"
     },
     {
@@ -249,8 +171,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:28.132428Z",
+      "verifiedAt": "2026-12-07T22:11:26.351313Z",
       "observationDigest": "18a1f175b4c4c8086fd9643c07ff8f5d12af3827a1cb769e543abc08ca93f850"
+    },
+    {
+      "domain": "vertuoshop.com",
+      "listingSourceId": "ls_01m996yzw3eqkvhb4me5yhtpz1",
+      "partyId": "pty_01m996yzvye83te62ztjdg13vg",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:26.350908Z",
+      "observationDigest": "9993c36905485541bf435eb26ba95f42f6743d86a2464dea37965dd0a1b62843"
     },
     {
       "domain": "studioloe.be",
@@ -262,34 +197,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:28.309970Z",
+      "verifiedAt": "2026-12-07T22:11:26.618544Z",
       "observationDigest": "0b9e8197b17fb0401abe6a8130fb90e5bbf8012b834a2e24bea77476b11cc52b"
-    },
-    {
-      "domain": "vintiques.biz",
-      "listingSourceId": "ls_01m6grd6vheb3v4bdmh3zt6g7z",
-      "partyId": "pty_01m6grd6v4e2hvre951hse0p70",
-      "locations": 1,
-      "logo": true,
-      "platform": "WIX",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:28.434409Z",
-      "observationDigest": "830b33be8d9815732ad306634f50bbdac686605209e04ca243a15f2139774f03"
-    },
-    {
-      "domain": "lentrepotdanvers.be",
-      "listingSourceId": "ls_01m6grd94hexba0tj9azs4dd0g",
-      "partyId": "pty_01m6grd942ekb88rda3cenccey",
-      "locations": 2,
-      "logo": true,
-      "platform": "JOUWWEB",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:28.540603Z",
-      "observationDigest": "047fd63ff83515c1c2d5a92b8292a18631230744fdf76a62a2dd1e486c78fbf2"
     },
     {
       "domain": "3bcshop.com",
@@ -301,7 +210,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:28.597031Z",
+      "verifiedAt": "2026-12-07T22:11:26.601919Z",
       "observationDigest": "bd0abedde0ef19e70bbbbdcda35bf7a7b8ca9180a48af2d92ae451e24ad3a295"
     },
     {
@@ -314,21 +223,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:28.730709Z",
+      "verifiedAt": "2026-12-07T22:11:26.617623Z",
       "observationDigest": "741a475f9134a75f5d26ab7da0a492b4569c1f197865bcef7f645a84587c2e6b"
-    },
-    {
-      "domain": "antwerpstudio.com",
-      "listingSourceId": "ls_01m6grm4jcew1t5kmcq98nxj9k",
-      "partyId": "pty_01m6grm4hwejhbp463rge8b4ef",
-      "locations": 1,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:28.840348Z",
-      "observationDigest": "e0cf372e215778385148d18bcf284f60fc0187d2c34c5b6fd8fac86f6fa673d0"
     },
     {
       "domain": "antiek-vanmullem.be",
@@ -340,7 +236,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:28.931810Z",
+      "verifiedAt": "2026-12-07T22:11:26.884132Z",
       "observationDigest": "c234281412fa78c404d9768cca625a68d0f546bc477e0dae9d4342bc2fc408b5"
     },
     {
@@ -353,34 +249,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:29.042750Z",
+      "verifiedAt": "2026-12-07T22:11:26.896477Z",
       "observationDigest": "b5440c4bde6d2d0507bbb0e086009e72801f53f950dcf563da2d0f4509f44f55"
-    },
-    {
-      "domain": "vintage-design.be",
-      "listingSourceId": "ls_01m6h25q3rex2b9a6jjkgh8zvh",
-      "partyId": "pty_01m6h25q3cec29rs06npg2aq97",
-      "locations": 1,
-      "logo": true,
-      "platform": "EVERWEB",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:29.055946Z",
-      "observationDigest": "1ffcdf0831bb1455ba9dcd228730f0f7e8d9dff8e5664b35f2ba41535beedf1a"
-    },
-    {
-      "domain": "denilleantiques.be",
-      "listingSourceId": "ls_01m6gs3417ehmvv021130gqem9",
-      "partyId": "pty_01m6gs340me4r99njyq3m8cwyt",
-      "locations": 1,
-      "logo": true,
-      "platform": "DUDA",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:29.224618Z",
-      "observationDigest": "65017d34e27cf883f5608d3b642768fa4ec83be169c8f1ae8e1b2f14e683e90c"
     },
     {
       "domain": "dvgallery.be",
@@ -392,7 +262,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:29.353376Z",
+      "verifiedAt": "2026-12-07T22:11:26.854402Z",
       "observationDigest": "2684defc189c0b2018280f1989e2d5070878dfe3e9ed0c0827ce143665451213"
     },
     {
@@ -405,7 +275,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:29.363566Z",
+      "verifiedAt": "2026-12-07T22:11:27.094202Z",
       "observationDigest": "73ff95599a349cffb27018be2e229422ef6e9ef21a64dc40aac8c4fc5ba6fceb"
     },
     {
@@ -418,7 +288,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:29.477653Z",
+      "verifiedAt": "2026-12-07T22:11:27.084157Z",
       "observationDigest": "d1e3c1ef620a68416551cfda7b6a31c751c84aa0d4687ff034e2a11bcf776c2b"
     },
     {
@@ -431,21 +301,34 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:29.653792Z",
+      "verifiedAt": "2026-12-07T22:11:27.138777Z",
       "observationDigest": "4eed358a60f93e9608e9e535aa51a629ddb1fb40e6bf2bbc1383c47f8788c4c1"
     },
     {
-      "domain": "arnauddespa.com",
-      "listingSourceId": "ls_01m6h25rrcek5tzz8x21se1qyn",
-      "partyId": "pty_01m6h25rqxezztm9r6q9ndskfy",
+      "domain": "costermans-antiques.com",
+      "listingSourceId": "ls_01m963dphdeq8tmmccjvyhys92",
+      "partyId": "pty_01m963dphae5mahhd3fd8c1av6",
       "locations": 1,
-      "logo": true,
-      "platform": "WORDPRESS",
+      "logo": false,
+      "platform": "MASTERART",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:29.613164Z",
-      "observationDigest": "a0ce8da764360a9b5c16464d4cdac7c644b4d1a0f219f2195ad283f3c09dc1f7"
+      "verifiedAt": "2026-12-07T22:11:27.291976Z",
+      "observationDigest": "ba33177001505de7f700bea7e819cf99d1fe77dc12a7f9eb7d94f1823fe850a3"
+    },
+    {
+      "domain": "af-fineart.com",
+      "listingSourceId": "ls_01m962104fenybannyfwegs1mg",
+      "partyId": "pty_01m9621048ewabk8rqx75gd7c4",
+      "locations": 1,
+      "logo": true,
+      "platform": "WIX",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:27.358768Z",
+      "observationDigest": "e9b73066ebf8974d306ae66967a829fc48ac58ef45320b34a7eb489690c6237f"
     },
     {
       "domain": "dreesarcheo.com",
@@ -457,7 +340,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:29.745879Z",
+      "verifiedAt": "2026-12-07T22:11:27.369906Z",
       "observationDigest": "c9de0e3739772a6ce33a985f19b8ca3b67efdbc20a3c66377cbe1556bb9c0ff0"
     },
     {
@@ -470,7 +353,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:29.925458Z",
+      "verifiedAt": "2026-12-07T22:11:27.660732Z",
       "observationDigest": "087e606cd393d053c3b0f2e74953440131281bd152c5eda19c5d331a3d615c6b"
     },
     {
@@ -483,8 +366,47 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:29.963067Z",
+      "verifiedAt": "2026-12-07T22:11:27.663796Z",
       "observationDigest": "ec518f2fff5410f956af8d9f5c008c5be6e625e905b799773d3f3b2365b7b9db"
+    },
+    {
+      "domain": "darschot.com",
+      "listingSourceId": "ls_01m9628k32e7y82f0nbhha76wm",
+      "partyId": "pty_01m9628k2ye6xrqy8bfj5egn2q",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:27.635454Z",
+      "observationDigest": "5f9a23cb24294ed4339bff1ec54efe90d76170c12f65e3141bc696e47268ec36"
+    },
+    {
+      "domain": "victorwernergallery.com",
+      "listingSourceId": "ls_01m96mkzkbef0twd8ebqdkytqz",
+      "partyId": "pty_01m96mkzkae5dvnfrfk699nv4w",
+      "locations": 1,
+      "logo": false,
+      "platform": "ARTLOGIC",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:27.842978Z",
+      "observationDigest": "e7a10aaf8dddad8cf12ea669a76357b5e9e5a818d3b950ab9b9a7877885cdbb0"
+    },
+    {
+      "domain": "artimobrussels.com",
+      "listingSourceId": "ls_01m9620wqpeqr8y54bvd7sc7ce",
+      "partyId": "pty_01m9620wqne02tagsmjgeaf340",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:27.873421Z",
+      "observationDigest": "665466af8181a299411b1f03263b67e715bc015e12de2b2d3d57f72474270a34"
     },
     {
       "domain": "deibardiart.com",
@@ -496,7 +418,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:30.005194Z",
+      "verifiedAt": "2026-12-07T22:11:27.870242Z",
       "observationDigest": "d5dd1b41b5f41fa2ac8e4b599629f96800ac5e88c8dd0e4725a6a3dfdb0ad78e"
     },
     {
@@ -509,7 +431,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:30.183819Z",
+      "verifiedAt": "2026-12-07T22:11:28.038544Z",
       "observationDigest": "543dc43935f9a78b3ed7dd173951758290e88c26ab98118add1343066d6895ac"
     },
     {
@@ -522,21 +444,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:30.229256Z",
+      "verifiedAt": "2026-12-07T22:11:28.064355Z",
       "observationDigest": "4c9081a9d8b4453a8b9c154661aed068af6f1a0cb8b303659a32cda30e5c41b7"
     },
     {
-      "domain": "giselecroes.com",
-      "listingSourceId": "ls_01m6gt4jm4egcb266h49pypwke",
-      "partyId": "pty_01m6gt4jkfe8ebem78x0bkbjbn",
+      "domain": "didierclaes.com",
+      "listingSourceId": "ls_01m9628m2aewxr49wqq2gzqkz8",
+      "partyId": "pty_01m9628m23eprbjkv79vxcd1qc",
       "locations": 1,
       "logo": true,
-      "platform": null,
+      "platform": "SQUARESPACE",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:30.270926Z",
-      "observationDigest": "fea8fedd6398dfb019bcdaaf7811417d27d946093e154a70ff806b957c1ab8d2"
+      "verifiedAt": "2026-12-07T22:11:28.072291Z",
+      "observationDigest": "96312ec0ae8dbe43c96bbd12da67c2880b34190a0aceebd62280a64771c3ea4e"
     },
     {
       "domain": "oscardevos.be",
@@ -548,7 +470,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:30.439610Z",
+      "verifiedAt": "2026-12-07T22:11:28.264017Z",
       "observationDigest": "b62643ff8893bb92b499e8395988e2197d01a9d821d4c81c52e623be7ef52f5f"
     },
     {
@@ -561,7 +483,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:30.529709Z",
+      "verifiedAt": "2026-12-07T22:11:28.334819Z",
       "observationDigest": "de13352d370b90d0def273ae195f1ec61c84177eb5aba478fb35b6306221d3d6"
     },
     {
@@ -574,7 +496,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:30.531783Z",
+      "verifiedAt": "2026-12-07T22:11:28.304746Z",
       "observationDigest": "c1d4aa8666f2870fc3fe2402517d358e68e0020b0a304e4fc17caabaadee17aa"
     },
     {
@@ -587,21 +509,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:30.752080Z",
+      "verifiedAt": "2026-12-07T22:11:28.518470Z",
       "observationDigest": "0d613b3de34f475d2fc7ff15bce3c771f8961a1c03c7c049df01047f4d1d9353"
-    },
-    {
-      "domain": "patrickderomgallery.com",
-      "listingSourceId": "ls_01m6kkyhrgee09x53dzr6b12fb",
-      "partyId": "pty_01m6kkyhqzeb09721cpqc10xve",
-      "locations": 1,
-      "logo": true,
-      "platform": "ARTLOGIC",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:30.795905Z",
-      "observationDigest": "f223d3d73002e0ddafb58052d29e06916c2b0b6eae27fe57c767b6b3c42807c5"
     },
     {
       "domain": "epoquefinejewels.com",
@@ -613,7 +522,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:30.797933Z",
+      "verifiedAt": "2026-12-07T22:11:28.521528Z",
       "observationDigest": "cab6719fb6cad80328cb46c28adc991e180773a34e3e03898572e8a5107f6a19"
     },
     {
@@ -626,7 +535,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:31.011713Z",
+      "verifiedAt": "2026-12-07T22:11:28.546208Z",
       "observationDigest": "199055c79c7ef1741b861a504ad0d1c681d410f59fa2e6b631eb47ef29d70e9e"
     },
     {
@@ -639,7 +548,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:31.064725Z",
+      "verifiedAt": "2026-12-07T22:11:28.720683Z",
       "observationDigest": "910a754cfb45f11daeb0e946c81e02b282593c7ae6fd81857deba670a69bb560"
     },
     {
@@ -652,21 +561,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:31.062896Z",
+      "verifiedAt": "2026-12-07T22:11:28.723548Z",
       "observationDigest": "3ca6b9fa6e9d4cfbcf6aa4f6a905055f61ae04cdec42e84d860c9294654a0968"
-    },
-    {
-      "domain": "hubertybreyne.com",
-      "listingSourceId": "ls_01m6gxfnhsekp9qrwn5zw8cgzq",
-      "partyId": "pty_01m6gxfnh6enqr49jsvw5dr3m0",
-      "locations": 1,
-      "logo": true,
-      "platform": "CURATOR_STUDIO",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:31.312633Z",
-      "observationDigest": "9902f2d108a9552a31522c45a9a51933267be2adb4827c714b34ea7bffd72927"
     },
     {
       "domain": "galerielamy.com",
@@ -678,34 +574,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:31.326987Z",
+      "verifiedAt": "2026-12-07T22:11:28.751905Z",
       "observationDigest": "7730892998cfbef49ba8668442149f04526cb7170e23556198360fe239d2a45c"
-    },
-    {
-      "domain": "lemairesa.com",
-      "listingSourceId": "ls_01m6gxq9sxevpvdd5zs7rq39k1",
-      "partyId": "pty_01m6gxq9sce6hbgm9afczbhpg8",
-      "locations": 2,
-      "logo": false,
-      "platform": null,
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:31.365554Z",
-      "observationDigest": "f79e182859b8b3f78deff04745b3a58e23e66c3f10d0f54725677dd2d190da62"
-    },
-    {
-      "domain": "francismaerefinearts.be",
-      "listingSourceId": "ls_01m6gxqbrtewbrm4smbxnewfhs",
-      "partyId": "pty_01m6gxqbrde33rm3r2f8hmnqee",
-      "locations": 3,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:31.650844Z",
-      "observationDigest": "f0b63af0da5502be3ee61928d6c9f5cf82113e98e3aed7ebd3b5ec79f68c237d"
     },
     {
       "domain": "janmullerantiques.com",
@@ -717,7 +587,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:31.587770Z",
+      "verifiedAt": "2026-12-07T22:11:28.931494Z",
       "observationDigest": "bc2e628e0a474de5803a764dca7b09d4921e87e443558ea32ba776481c5dec3f"
     },
     {
@@ -730,7 +600,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:31.653612Z",
+      "verifiedAt": "2026-12-07T22:11:28.973395Z",
       "observationDigest": "53a6ff9434c6e60e5f81ab239ff8093d42d919bacb0bb09e8b9e75481f065f45"
     },
     {
@@ -743,8 +613,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:31.835849Z",
+      "verifiedAt": "2026-12-07T22:11:28.956620Z",
       "observationDigest": "df8d576409e17c116b745b205dea723b684ecc104d4edacc34925f482ad043cb"
+    },
+    {
+      "domain": "pelgrimsdebigard.com",
+      "listingSourceId": "ls_01m9625yc3e35v4fbywtyhxpf9",
+      "partyId": "pty_01m9625yc2ecrrnnz18y37hj7c",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:29.130202Z",
+      "observationDigest": "79a14a2e9f9b38ece257e3c1a01fb1738edeb3ff1a14856bc9d5fb43ba0086d5"
     },
     {
       "domain": "watteeu.be",
@@ -756,21 +639,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:31.955890Z",
+      "verifiedAt": "2026-12-07T22:11:29.187476Z",
       "observationDigest": "7bcc8725143379291db44f4df4058827e5651dca76d0d816a1053438b4c864af"
-    },
-    {
-      "domain": "vrouyr.com",
-      "listingSourceId": "ls_01m6gytnz6e1k872hkv74rcj0x",
-      "partyId": "pty_01m6gytnyteatvm9ffjf5w577n",
-      "locations": 2,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:32.008382Z",
-      "observationDigest": "49b9a4da5d401cbed2361093fb57385b502cb8711d55ab55e4babc69bfc7d54c"
     },
     {
       "domain": "vanhoenacker.eu",
@@ -782,21 +652,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:32.110118Z",
+      "verifiedAt": "2026-12-07T22:11:29.172150Z",
       "observationDigest": "47d772c2ae390a2c68b4efec3ab257d3f4bfb1e3614e94d58bb77f67e08658bd"
-    },
-    {
-      "domain": "axel-vervoordt.com",
-      "listingSourceId": "ls_01m6gytt01ejeb05thnn9zqq58",
-      "partyId": "pty_01m6gytszrexcswav0hxed0vfq",
-      "locations": 2,
-      "logo": false,
-      "platform": null,
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:32.277983Z",
-      "observationDigest": "315caa1bce6334e7913fb1c77e8963205a1f545afac4931bcfcde0c7559e4667"
     },
     {
       "domain": "ronnyvandevelde.com",
@@ -808,7 +665,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:32.282954Z",
+      "verifiedAt": "2026-12-07T22:11:29.331463Z",
       "observationDigest": "f44d4ca3486c90bbbfa8d88770bf038a2884df697e132abb7c1c4aa3379faecc"
     },
     {
@@ -821,7 +678,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:32.388168Z",
+      "verifiedAt": "2026-12-07T22:11:29.399165Z",
       "observationDigest": "e5013da58820a91746848010c4b99e62b69b62a761fabdc05b8fdadf4751d6af"
     },
     {
@@ -834,7 +691,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:32.610222Z",
+      "verifiedAt": "2026-12-07T22:11:29.435292Z",
       "observationDigest": "bd980af61e935a362066efe2f93e29ef61996cfa4c9ed8808ff79d50b1e00532"
     },
     {
@@ -847,21 +704,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:32.656478Z",
+      "verifiedAt": "2026-12-07T22:11:29.611242Z",
       "observationDigest": "1bf90e15fdf600d070e70671c8ef18e9d40e7f629dcabb17f84e55f73fa99079"
-    },
-    {
-      "domain": "antiekvanseermarcel.jouwweb.be",
-      "listingSourceId": "ls_01m6gzrnapecsbb2z5mf12jvs1",
-      "partyId": "pty_01m6gzrna4eb8s1bq576fs40v1",
-      "locations": 1,
-      "logo": false,
-      "platform": "JOUWWEB",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:32.666906Z",
-      "observationDigest": "6de1e2825a1c90aa1505c80412e01a06929feb3247ced0f4c6939bfedd37b7e6"
     },
     {
       "domain": "doomen.be",
@@ -873,7 +717,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:32.936167Z",
+      "verifiedAt": "2026-12-07T22:11:29.672208Z",
       "observationDigest": "fc67794a10187ee6d1eaba962a6f96aa11821e20ea4661700fc9787d72cdd1a9"
     },
     {
@@ -886,21 +730,34 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:32.904961Z",
+      "verifiedAt": "2026-12-07T22:11:29.650012Z",
       "observationDigest": "dacb8dc4ea9f11fd9bb0342c525b2bac6a0531f53db2cf3be9b75c8712e3174e"
     },
     {
-      "domain": "rsudhainaut.be",
-      "listingSourceId": "ls_01m6h1tagfetk8crc0g9nhf19t",
-      "partyId": "pty_01m6h1tag0er5t438t39h3dmy9",
-      "locations": 3,
+      "domain": "ysembart-antiques.be",
+      "listingSourceId": "ls_01m96260yve708p56nvyah338m",
+      "partyId": "pty_01m96260yqe96skfxscz3630sb",
+      "locations": 1,
       "logo": true,
-      "platform": "WOOCOMMERCE",
+      "platform": "WEBADOR",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:32.979765Z",
-      "observationDigest": "2f3ddf62351faea1673932e3797dafe721986ec6ed9ed12ece9880356964618d"
+      "verifiedAt": "2026-12-07T22:11:29.801949Z",
+      "observationDigest": "56dc2ce037aa1c1f0d4b006248e3954eeccc30ee3749d91fdf4e8fee9a24b8eb"
+    },
+    {
+      "domain": "antiquitesetart.com",
+      "listingSourceId": "ls_01m961pzcweg49maekkbyxwb74",
+      "partyId": "pty_01m961pzcsebxrhrdfh4jqr7w0",
+      "locations": 1,
+      "logo": false,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:29.888898Z",
+      "observationDigest": "ab02f613905c0647bf7bcec00df2c27b381715cced00f9b6fab634bc5d45131e"
     },
     {
       "domain": "leopoldantiques.eu",
@@ -912,7 +769,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:33.152495Z",
+      "verifiedAt": "2026-12-07T22:11:29.863516Z",
       "observationDigest": "d6f1dd0495e8752bdbfca0b1d0c048aa6df3eb1e74fbe92a00e5beb59b469014"
     },
     {
@@ -925,34 +782,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:33.246424Z",
+      "verifiedAt": "2026-12-07T22:11:30.044018Z",
       "observationDigest": "7b001019d36f6189e2d7721c1ff07ce0a8e8d3551204f34899844f337663d54d"
-    },
-    {
-      "domain": "auguste-antiquites.com",
-      "listingSourceId": "ls_01m6h2th59e4yt4gjr662bfmc8",
-      "partyId": "pty_01m6h2th4necgajgfmzazh7e1v",
-      "locations": 1,
-      "logo": false,
-      "platform": null,
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:33.248640Z",
-      "observationDigest": "3d98549444de95e810c3c7240768bf886e053aaa7801978ee613706541d650e0"
-    },
-    {
-      "domain": "amorphous.be",
-      "listingSourceId": "ls_01m6h381wzeqzt6xdxvmf2wy6m",
-      "partyId": "pty_01m6h381wmew38qt988xwqzs0p",
-      "locations": 2,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:33.479158Z",
-      "observationDigest": "cf1243407ae15283b3389f081a4bdd98eae0296f332b8a3d05b7a0976193a02b"
     },
     {
       "domain": "adesso-antiques.be",
@@ -964,47 +795,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:33.512175Z",
+      "verifiedAt": "2026-12-07T22:11:30.071682Z",
       "observationDigest": "a05758389b26a2b94c5e0ef4099886ccf5740dd75075aba47dd19e6d159ea8ce"
-    },
-    {
-      "domain": "michelangelo-antiques.be",
-      "listingSourceId": "ls_01m6h385pzeekr94h2brhpzcfb",
-      "partyId": "pty_01m6h385phegvt6z8c7x1t40r2",
-      "locations": 1,
-      "logo": false,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:33.554166Z",
-      "observationDigest": "e5baa42e790dcc2093d820cd32aee22c0799a7cb6b27fd2749754d2914b0f4ab"
-    },
-    {
-      "domain": "bdr84.be",
-      "listingSourceId": "ls_01m6h38839ey38w954mm3zksne",
-      "partyId": "pty_01m6h3882vehzty9qdp2bsbt16",
-      "locations": 1,
-      "logo": false,
-      "platform": "ECWID",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:33.775862Z",
-      "observationDigest": "11c2017dec83f421e4a21000d3c165a03749e2da1639c51574de3b25942b81a4"
-    },
-    {
-      "domain": "conceptliving.be",
-      "listingSourceId": "ls_01m6h3jw9keq8aea4wkgeqdttz",
-      "partyId": "pty_01m6h3jw97ekk8vyq4n95ty9az",
-      "locations": 2,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:33.859952Z",
-      "observationDigest": "ea9b75317cec2bd9d5b197db36c1cb8a95c3da7e6cf3976314401ff3d858fe85"
     },
     {
       "domain": "ateliertroef.be",
@@ -1016,34 +808,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:33.870279Z",
+      "verifiedAt": "2026-12-07T22:11:30.131407Z",
       "observationDigest": "88b8b8ad92ca411a777ec4e278db7db42a3178300d29d46a20847ecef4552939"
-    },
-    {
-      "domain": "papago.be",
-      "listingSourceId": "ls_01m6h3k18pekvspajj7p0apsef",
-      "partyId": "pty_01m6h3k189e0xbj9xjm3vvg36j",
-      "locations": 1,
-      "logo": false,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:34.099304Z",
-      "observationDigest": "24c86244c7a6c2aafbc1a687956df101da7c3609a28dc43abade9722882b0db2"
-    },
-    {
-      "domain": "konavintagedesign.be",
-      "listingSourceId": "ls_01m6h49yscenr9970pkksczfxt",
-      "partyId": "pty_01m6h49yrze1v9d2gyfn9465jk",
-      "locations": 2,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:34.165341Z",
-      "observationDigest": "a4ea1375a30b7f6d52f9a17848aff94df69333d316f6339e3351265ca9b333ab"
     },
     {
       "domain": "upretro.be",
@@ -1055,7 +821,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:34.192930Z",
+      "verifiedAt": "2026-12-07T22:11:30.272687Z",
       "observationDigest": "574ac8bd851e0d2b100f3889419c211d0957bf107235742b3f929720047c70d9"
     },
     {
@@ -1068,7 +834,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:34.408704Z",
+      "verifiedAt": "2026-12-07T22:11:30.304941Z",
       "observationDigest": "bfa6073bc774ca9b8d25d253da09819d564136028269f864ba59bab04810a109"
     },
     {
@@ -1081,21 +847,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:34.516071Z",
+      "verifiedAt": "2026-12-07T22:11:30.407707Z",
       "observationDigest": "fd8ba3b43fdfc9c461904f4bcb164d6b03d115e85b17b896375d470d4ee0ec79"
     },
     {
-      "domain": "au-temps-jadis.be",
-      "listingSourceId": "ls_01m6h51cwzepya70zgcgb3gg3q",
-      "partyId": "pty_01m6h51cwdee99jvaps32m4h6q",
-      "locations": 2,
+      "domain": "antiekdeeenhoorn.be",
+      "listingSourceId": "ls_01m961q0vwe56sqx6mpyy9pe62",
+      "partyId": "pty_01m961q0vref3txstxd7qxs48w",
+      "locations": 1,
       "logo": true,
-      "platform": "JIMDO",
+      "platform": null,
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:34.503174Z",
-      "observationDigest": "b39578132fa40cbb063567ca1bbac3f9e02440a581af43bfd298e5766dca7f14"
+      "verifiedAt": "2026-12-07T22:11:30.474306Z",
+      "observationDigest": "5a0730b7fc9f0cf656cb81d4889f25abc2c89045e977d5986dc969bc4e32d387"
     },
     {
       "domain": "meteorgallery.com",
@@ -1107,7 +873,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:34.725940Z",
+      "verifiedAt": "2026-12-07T22:11:30.563770Z",
       "observationDigest": "0d33c67f0602401136a71cee0bdaac19864a113b133de50076d0d46856f4a166"
     },
     {
@@ -1120,7 +886,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:34.818299Z",
+      "verifiedAt": "2026-12-07T22:11:30.676350Z",
       "observationDigest": "ee8e9f01ab5d882770c0c50d94eac152d14d4d6485a169e06237ec00c033ef6f"
     },
     {
@@ -1133,7 +899,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:34.780057Z",
+      "verifiedAt": "2026-12-07T22:11:30.688054Z",
       "observationDigest": "91f85ae54346ab01b10a6ea483f9b5165e00e2f6921d39864b3d35451d35ab38"
     },
     {
@@ -1146,21 +912,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:35.045399Z",
+      "verifiedAt": "2026-12-07T22:11:30.800994Z",
       "observationDigest": "4841dc3c03604048fd67d308c192534487cb096c4302904e23d586a3d7ce6f70"
-    },
-    {
-      "domain": "trocleuven.com",
-      "listingSourceId": "ls_01m6h671yhernrhrr0xmmtyzts",
-      "partyId": "pty_01m6h671y8ex1abekrferbmxp2",
-      "locations": 1,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:35.098359Z",
-      "observationDigest": "735a9a1ee1c4111256c66f646c4235318c34fa9d310a3bb77dc8e48520931f9d"
     },
     {
       "domain": "ysengrimus.be",
@@ -1172,7 +925,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:35.100823Z",
+      "verifiedAt": "2026-12-07T22:11:30.873788Z",
       "observationDigest": "8d42b941e974e9f42414ac68e26d7f460dcb6011585fb2210146b67e646287fd"
     },
     {
@@ -1185,7 +938,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:35.376314Z",
+      "verifiedAt": "2026-12-07T22:11:30.915497Z",
       "observationDigest": "f4e98e3b30485107f6fdbc65963ee1333bbcf491e08d9432b7ad0fcb2e7731d1"
     },
     {
@@ -1198,21 +951,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:35.371214Z",
+      "verifiedAt": "2026-12-07T22:11:31.015366Z",
       "observationDigest": "eb3669e7a25d4b3345bc6f285f86bac954a542f0b4497477bd175bc1f3cc16fa"
-    },
-    {
-      "domain": "saint-martin-bookshop.com",
-      "listingSourceId": "ls_01m6hb7vz6ej1sxy13x9y1h8mm",
-      "partyId": "pty_01m6hb7vynekevzgf4vmw9b5ck",
-      "locations": 2,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:35.478116Z",
-      "observationDigest": "5baa83e37e821b6e43a17e94c809bf19bd9ee20bb2e0777cba0828ea3c11b8fc"
     },
     {
       "domain": "bertnordin.art",
@@ -1224,7 +964,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:35.646710Z",
+      "verifiedAt": "2026-12-07T22:11:31.093182Z",
       "observationDigest": "535bd6449ac56a46a66ce455c47580e11d1a40c9771e5e34dfbee281ff4e8fc0"
     },
     {
@@ -1237,21 +977,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:35.703524Z",
+      "verifiedAt": "2026-12-07T22:11:31.172893Z",
       "observationDigest": "4cfac008f77f056f97bd19a29c2cf7e0729cad5ffb3eb89efc4e90c0395284dc"
-    },
-    {
-      "domain": "collectors-gallery.com",
-      "listingSourceId": "ls_01m6hc786ce4ksjbwz82ych2sf",
-      "partyId": "pty_01m6hc785ee9t8pf5vbk4kd02e",
-      "locations": 1,
-      "logo": true,
-      "platform": "SQUARESPACE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:35.799963Z",
-      "observationDigest": "2ca0d59714c04dcc2167b9872058cd47abcbcb37a2cd3f07cd116fa681c940dd"
     },
     {
       "domain": "deulinantiques.com",
@@ -1263,7 +990,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:35.915512Z",
+      "verifiedAt": "2026-12-07T22:11:31.220026Z",
       "observationDigest": "103e13ad56aebe8ab49e97a899d22c3aa0ea585ed4e204a3061c4b8a0e2641be"
     },
     {
@@ -1276,86 +1003,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:35.981208Z",
+      "verifiedAt": "2026-12-07T22:11:31.295181Z",
       "observationDigest": "06846eeec422349cd84e2762ff639db8c34adce6145279d717f241f503707b53"
     },
     {
-      "domain": "dedriegallery.com",
-      "listingSourceId": "ls_01m6hcgappetrrchdf67m7vy07",
-      "partyId": "pty_01m6hcgapae1y83yft4t91t95d",
-      "locations": 2,
-      "logo": true,
-      "platform": "ARTCLOUD",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:36.119357Z",
-      "observationDigest": "ce9fd69e92266dbb21272e69d6d739e4a165421548d288564ef045178a3f6c91"
-    },
-    {
-      "domain": "marie-cecilefrancois.be",
-      "listingSourceId": "ls_01m6hctsnaecj8pa94kvnb94mf",
-      "partyId": "pty_01m6hctsn0e969zn6hnbz2kwdn",
+      "domain": "lanczgallery.be",
+      "listingSourceId": "ls_01m96mbpxyef0b14k8af2vqcrk",
+      "partyId": "pty_01m96mbpx5ev29b5dgnrkzfdx2",
       "locations": 1,
       "logo": false,
-      "platform": "WIX",
+      "platform": null,
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:36.193254Z",
-      "observationDigest": "5de5d4084f5d7e05a6d9d68d36ad76c80258eb6addb7b6b6ce115c7dd2a3a767"
-    },
-    {
-      "domain": "bronzes-animalia.com",
-      "listingSourceId": "ls_01m6hctv6gejw8r6395kngrzk1",
-      "partyId": "pty_01m6hctv62e3mbmzwtta88ntw9",
-      "locations": 1,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:36.258681Z",
-      "observationDigest": "04abe8f75e973461c4e6b596f416d7b8f111391bc7fd4859f8e8833041b93123"
-    },
-    {
-      "domain": "lexantiqua.be",
-      "listingSourceId": "ls_01m6hd71jne69rr4gam0y42t4t",
-      "partyId": "pty_01m6hd71j8e40b1yvb7f7psstt",
-      "locations": 1,
-      "logo": true,
-      "platform": "JOUWWEB",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:36.445241Z",
-      "observationDigest": "d3b7ba5c40a7ac267fcc15a1503d867a41b8c57110d7b3c7a8b750fbb188705e"
-    },
-    {
-      "domain": "libertas.be",
-      "listingSourceId": "ls_01m6hdnrs8egjaav3p5e72n9cp",
-      "partyId": "pty_01m6hdnrrne5evnbjq5kvanc77",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:36.471244Z",
-      "observationDigest": "d18a7554cd18949f3221e32fcecfe93fb2af7875cb02ec1981e85ebaad212f23"
-    },
-    {
-      "domain": "nf-art.be",
-      "listingSourceId": "ls_01m6hdntg7ewevj35tjhn6n8cf",
-      "partyId": "pty_01m6hdntfqep2r5dt9tyyh02xk",
-      "locations": 2,
-      "logo": false,
-      "platform": "WORDPRESS",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:36.578929Z",
-      "observationDigest": "dad129e16dba48134805b14edb6df8da4468b908451f5b617a5cf3978fb4aa99"
+      "verifiedAt": "2026-12-07T22:11:31.375659Z",
+      "observationDigest": "7e8e07264122aa292453f7ed3d4e57fcae813079d616ef3be739becefe01b84b"
     },
     {
       "domain": "paulinesjewellerybox.com",
@@ -1367,8 +1029,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:36.766955Z",
+      "verifiedAt": "2026-12-07T22:11:31.454825Z",
       "observationDigest": "80ae1674eb2a0feace3cc2af4ede3ae505558b87e0e5a2d3da3f7a43b27d6a81"
+    },
+    {
+      "domain": "remarkablepaintings.be",
+      "listingSourceId": "ls_01m9625z6je4qsd2z3f04eg1c3",
+      "partyId": "pty_01m9625z6eeh28thhqy59e24n9",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:31.503419Z",
+      "observationDigest": "1b705b1a6cf3f04f14807966333bcf6445eb27daf4e16c6782ece24f6c48a61b"
     },
     {
       "domain": "galerieuzal.com",
@@ -1380,60 +1055,60 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:36.795181Z",
+      "verifiedAt": "2026-12-07T22:11:31.606426Z",
       "observationDigest": "f3100d2f4b2079a66f536b63458b62b73be1f459f6fc5d960fa8abfde753033f"
     },
     {
-      "domain": "pascalevilain.be",
-      "listingSourceId": "ls_01m6hexrqxecxrcsmgkg38bqgb",
-      "partyId": "pty_01m6hexrqce2zasqcyqrn9nvd5",
-      "locations": 1,
+      "domain": "mfj-gallery.be",
+      "listingSourceId": "ls_01m96578taefettah5tt9fa2ek",
+      "partyId": "pty_01m96578t8e8sb0g1vsmqfyb8a",
+      "locations": 2,
       "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:36.872527Z",
-      "observationDigest": "cb11cd124f7df50f53e2d8cfc14e4b8cabd5c549aae8093046d9b6b4e644042f"
-    },
-    {
-      "domain": "galerieframing.eu",
-      "listingSourceId": "ls_01m6hf9nb6en69k0bftsb6kkde",
-      "partyId": "pty_01m6hf9napea184b0egjp2j7cx",
-      "locations": 1,
-      "logo": false,
-      "platform": "SQUARESPACE",
+      "platform": "WIX",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:36.995535Z",
-      "observationDigest": "5c5fa8b6e7003ab58f141b0f05645bcf814610c3a421e589123fbe15b083aeb1"
+      "verifiedAt": "2026-12-07T22:11:31.702098Z",
+      "observationDigest": "85980155e433a38436bcfd1ed363f449d5bb05ec9d5472ce44946e8e5aa0500a"
     },
     {
-      "domain": "old-boy.be",
-      "listingSourceId": "ls_01m6hg0rtjezasadga7nkkwvdh",
-      "partyId": "pty_01m6hg0rt5erbbhp4479eks3hq",
-      "locations": 2,
-      "logo": false,
-      "platform": "WORDPRESS",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:37.116664Z",
-      "observationDigest": "f2d3a1bf275c41fed17e03dea90220059a8e7b455d1d589262384460a03f43bb"
-    },
-    {
-      "domain": "la-ramon.com",
-      "listingSourceId": "ls_01m6hg0vvpecr8ehk80yskwa4g",
-      "partyId": "pty_01m6hg0vv4e2f9zebb0541p4nx",
+      "domain": "valentinasafarian.com",
+      "listingSourceId": "ls_01m962602yeqg9asqdvb4fwyh6",
+      "partyId": "pty_01m962602we1jrepwbezpyjv2g",
       "locations": 1,
       "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:37.167201Z",
-      "observationDigest": "316d8faf78877d26eed92cf93de7b6a79977d70146028dcd7d230e0bf0b3c1c4"
+      "verifiedAt": "2026-12-07T22:11:31.727120Z",
+      "observationDigest": "3a20cf5e085dc9420a94132c83c8caa08072490b71569ba4775b867996118702"
+    },
+    {
+      "domain": "fonfoneata.be",
+      "listingSourceId": "ls_01m9628p3tegdb4c9xcdqqacg1",
+      "partyId": "pty_01m9628p3nes084d410y1eczfa",
+      "locations": 1,
+      "logo": false,
+      "platform": "SHOPIFY",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:31.824513Z",
+      "observationDigest": "6309645a9ebf1171e538cc1dc651553d568fa0ec6dc602bc437a8ab20832abcc"
+    },
+    {
+      "domain": "ewardruyter.com",
+      "listingSourceId": "ls_01m9628mxfe1zb0jn68myes8s2",
+      "partyId": "pty_01m9628mxeet78n9v7savepzrd",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:31.905333Z",
+      "observationDigest": "09274ac8f6b7325228bcdd58ea92e0a0556aa8b8a30548b9d5cf9a3a344c9ac1"
     },
     {
       "domain": "studioduin.net",
@@ -1445,21 +1120,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:37.363943Z",
+      "verifiedAt": "2026-12-07T22:11:32.007050Z",
       "observationDigest": "d5ee0018bf89d1e839034bb5c3debf5fb091c1ca2b68efe899f2839db910b83b"
     },
     {
-      "domain": "2ndvision.be",
-      "listingSourceId": "ls_01m6hgbnyteh2srkvf1xyr68j0",
-      "partyId": "pty_01m6hgbny8efyswvmkrgepdjd0",
-      "locations": 0,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
+      "domain": "galeriepignolet.com",
+      "listingSourceId": "ls_01m9628q24evfa98ha1vg3j7kn",
+      "partyId": "pty_01m9628q23esgrf4x1b63t8y7j",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:37.343823Z",
-      "observationDigest": "9206d7925150e20bfb4b796592b9588db7ae34d9c466a04da9cb6f17de5f6234"
+      "verifiedAt": "2026-12-07T22:11:32.032689Z",
+      "observationDigest": "5a1fd210e06687c5d961240cf2ea39bcd679dd470f2aac0d0db4b066a2e32e0a"
     },
     {
       "domain": "porcelaine-de-tournai.com",
@@ -1471,21 +1146,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:37.493361Z",
+      "verifiedAt": "2026-12-07T22:11:32.164467Z",
       "observationDigest": "af16363b950f4057244ce2c7fe6d157f1aeaf902f447c76bb81e16daf4ff81f7"
-    },
-    {
-      "domain": "stevesantiques.be",
-      "listingSourceId": "ls_01m6hgkhjkexj9xgdfthp9bjyv",
-      "partyId": "pty_01m6hgkhj8ey3vwrqwjwt8b3z8",
-      "locations": 1,
-      "logo": false,
-      "platform": "JOUWWEB",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:37.672731Z",
-      "observationDigest": "e61966033f2060cc85787ad90a51e4667f1fadced715f3b0132da8aec43c29bd"
     },
     {
       "domain": "vintage-addict.com",
@@ -1497,7 +1159,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:37.728942Z",
+      "verifiedAt": "2026-12-07T22:11:32.310749Z",
       "observationDigest": "4a88b034db274da8bc9d59138b043fddbfaa9e2b5ccfb32f0c28df4acad0c209"
     },
     {
@@ -1510,8 +1172,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:37.815168Z",
+      "verifiedAt": "2026-12-07T22:11:32.286555Z",
       "observationDigest": "0399267a08f42c5fe01be95377421966446f68403bfa7db811f1d723c9b0584e"
+    },
+    {
+      "domain": "mathiasantiek.be",
+      "listingSourceId": "ls_01m961q8qjezwa9a1q5r7psrdw",
+      "partyId": "pty_01m961q8qhe199hfenbbn454ch",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:32.405021Z",
+      "observationDigest": "571c89ae0f0d1e5f7f8447d94c40d048766fb4036948c71a38114ef4dac99069"
     },
     {
       "domain": "guyart.com",
@@ -1523,7 +1198,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:37.952996Z",
+      "verifiedAt": "2026-12-07T22:11:32.516224Z",
       "observationDigest": "5127f6b740274af282fecea4e7f85e662c748f9ac42129c28e36f33c3566ff3f"
     },
     {
@@ -1536,7 +1211,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:38.017861Z",
+      "verifiedAt": "2026-12-07T22:11:32.523252Z",
       "observationDigest": "b0d6d417fa3a2eaf393e23214266603ecd7f9f453a420bc7a0d0c4227f5fc8a6"
     },
     {
@@ -1549,21 +1224,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:38.142212Z",
+      "verifiedAt": "2026-12-07T22:11:32.673477Z",
       "observationDigest": "b76bf476bddc6b6f70db3ad02f10d6896f43d5f107a9936b6f8505cc544a0b8b"
-    },
-    {
-      "domain": "deconamic.com",
-      "listingSourceId": "ls_01m6hhdvjhex7t6gye8yhpvp71",
-      "partyId": "pty_01m6hhdvgyezxrp4jx5ksq3gjb",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:38.281146Z",
-      "observationDigest": "18fa204015b7d2de743a3301fe6b42f890625f803b8e95e39c765d408d6daf61"
     },
     {
       "domain": "decock-antiques.com",
@@ -1575,7 +1237,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:38.293879Z",
+      "verifiedAt": "2026-12-07T22:11:32.758941Z",
       "observationDigest": "1ada50c9b069a77a83b275ee2137a88b88a532f86dd69dd15cd21faea00f9562"
     },
     {
@@ -1588,7 +1250,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:38.465591Z",
+      "verifiedAt": "2026-12-07T22:11:32.841106Z",
       "observationDigest": "f69fc9355fd9f1aba71180047bc80b9954fc309a347ce5a8f149f92c0eb03dcb"
     },
     {
@@ -1601,21 +1263,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:38.646010Z",
+      "verifiedAt": "2026-12-07T22:11:32.965681Z",
       "observationDigest": "ec50d298fa599cb8a119351e18bc9235ad5d730b18a60dcdfe953aabc098f197"
     },
     {
-      "domain": "artandconsult.be",
-      "listingSourceId": "ls_01m6hksbtkemzbsmqcff4djp7w",
-      "partyId": "pty_01m6hksbt2ea2brv4623vz0kdr",
-      "locations": 3,
+      "domain": "collectique-gallery.com",
+      "listingSourceId": "ls_01m963dqenetw9trdaac2g2xhc",
+      "partyId": "pty_01m963dqeme27b2sjj55zdnzjw",
+      "locations": 1,
       "logo": true,
-      "platform": "WEBHERO",
+      "platform": "WORDPRESS",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:38.664129Z",
-      "observationDigest": "7fc1c61337e5c7d7a9ba7b33739f8d890535645a14472c3fad8076c4affac4e0"
+      "verifiedAt": "2026-12-07T22:11:32.977902Z",
+      "observationDigest": "cf3bacdf5e85fddf802b601c8ebe878c81d5eb2ab46ba2d57359fbd2024ff888"
     },
     {
       "domain": "daelmans.be",
@@ -1627,7 +1289,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:38.840904Z",
+      "verifiedAt": "2026-12-07T22:11:33.260235Z",
       "observationDigest": "84cef34e40944bee2f12e10cab17e6a14285ae682e4c80d91720ead91e8bc83e"
     },
     {
@@ -1640,7 +1302,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:38.968524Z",
+      "verifiedAt": "2026-12-07T22:11:33.307899Z",
       "observationDigest": "aa6bb78e19ef216b6c58c1be0e1888e5259a132a5d93baf2ec674ccc1eb9b5ca"
     },
     {
@@ -1653,7 +1315,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:38.937757Z",
+      "verifiedAt": "2026-12-07T22:11:33.226127Z",
       "observationDigest": "f670a913d910124f477e488d6e10bc4443fc6ed6e523c9a3906a0aaab0fc364b"
     },
     {
@@ -1666,7 +1328,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:39.129661Z",
+      "verifiedAt": "2026-12-07T22:11:33.500036Z",
       "observationDigest": "9ae253a42ba76720c01bcc4659b08b4adc33fc812e02a732081f9f465934a00f"
     },
     {
@@ -1679,34 +1341,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:39.211727Z",
+      "verifiedAt": "2026-12-07T22:11:33.533021Z",
       "observationDigest": "e677b1a39076fef16f38a742ad79f783cdbc0351e052d14ac06f40b84fb7767b"
     },
     {
-      "domain": "amdesigns.com",
-      "listingSourceId": "ls_01m6hqdq85exd990ag4nv58770",
-      "partyId": "pty_01m6hqdq7re3g9nwta3p8ezatt",
-      "locations": 3,
-      "logo": true,
-      "platform": "SHOPIFY",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:39.357007Z",
-      "observationDigest": "ebdc22f9f9a8853d8ca391994100cb6f29e5fecb318be8efce80284d0cc76631"
-    },
-    {
-      "domain": "anresto.com",
-      "listingSourceId": "ls_01m6hqdsvrec08zm34thv2c99z",
-      "partyId": "pty_01m6hqdsv7egx8sm5a80deccwc",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
+      "domain": "galeriedesmineurs.be",
+      "listingSourceId": "ls_01m96596yqetxt38d1zmzmrjhj",
+      "partyId": "pty_01m96596ype74s19m1aaz26t75",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:39.441188Z",
-      "observationDigest": "ed9df4e1040396f1073c148460595ff503a565dec996e1ca45b932f74f0510c1"
+      "verifiedAt": "2026-12-07T22:11:33.519463Z",
+      "observationDigest": "6fa3fb0feb391b67fcfede69218a465cc316fa3851d6b682c8cc35da7d38e788"
     },
     {
       "domain": "amfora-antiques.com",
@@ -1718,21 +1367,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:39.566559Z",
+      "verifiedAt": "2026-12-07T22:11:33.797670Z",
       "observationDigest": "44673d72168ff8f7c60cabbeab88654d6a38ddff80fa84d34df19e8113417f14"
-    },
-    {
-      "domain": "amberantiques.be",
-      "listingSourceId": "ls_01m6hqdyneekmvfnn6vzn0syxt",
-      "partyId": "pty_01m6hqdymweke8hnjtn8qjfcfj",
-      "locations": 2,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:39.668990Z",
-      "observationDigest": "c3497e1494d000f1d1e8b720281703dc0d5f23d092ff46c183dd06e4899fcfed"
     },
     {
       "domain": "rodenbachantiques.com",
@@ -1744,7 +1380,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:39.755122Z",
+      "verifiedAt": "2026-12-07T22:11:33.786061Z",
       "observationDigest": "c5700bc42bd31d65e2b60590f2a353f0d2929c3c4c5da50b0cacb6c7e01817a1"
     },
     {
@@ -1757,7 +1393,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:39.851306Z",
+      "verifiedAt": "2026-12-07T22:11:33.757433Z",
       "observationDigest": "7c3726466def7a6b098e1b5cba6b142347e5e4080f6cc1915689f4cdc4cf5a00"
     },
     {
@@ -1770,7 +1406,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:39.945081Z",
+      "verifiedAt": "2026-12-07T22:11:33.980373Z",
       "observationDigest": "44886aa1e1e8f8fe7b2eb9cd0d491935c0abb5a89d150b50f2e47d85df07228b"
     },
     {
@@ -1783,21 +1419,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:40.019682Z",
+      "verifiedAt": "2026-12-07T22:11:34.004318Z",
       "observationDigest": "91649bb7f31fe74b8bafdc12ecea25a7bb9e62b1b19aca930da6e1a9fbf7740b"
-    },
-    {
-      "domain": "ateliernightlight.com",
-      "listingSourceId": "ls_01m6k3h1saemj9eg6nphekaw5g",
-      "partyId": "pty_01m6k3h1rxed18n4jtdg6ps3w4",
-      "locations": 1,
-      "logo": true,
-      "platform": "WEBHERO",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:40.146658Z",
-      "observationDigest": "433e41b224aca266f4758b23c13f7962284100469d7b014547c23f84aed9d25b"
     },
     {
       "domain": "cbantiques.be",
@@ -1809,7 +1432,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:40.232413Z",
+      "verifiedAt": "2026-12-07T22:11:34.063132Z",
       "observationDigest": "15c33492dbf2d29e257c15b7579aa1e415d4cc7ae9632277c4d9ef2f1f0499c5"
     },
     {
@@ -1822,7 +1445,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:40.325564Z",
+      "verifiedAt": "2026-12-07T22:11:34.230720Z",
       "observationDigest": "cf96ef387c635688fc5d6f331b055f4e1a5ec08cac50e81688271e2a0929ddcb"
     },
     {
@@ -1835,47 +1458,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:40.458058Z",
+      "verifiedAt": "2026-12-07T22:11:34.260252Z",
       "observationDigest": "c3efc293a22a7a540ab61cc64cb59662d4d240d30de0050a5066e3d98787c2c9"
     },
     {
-      "domain": "colonialwarehouse.be",
-      "listingSourceId": "ls_01m6hrnwa8exj828hnphdtrsw7",
-      "partyId": "pty_01m6hrnwa0eb3axwst3tkjssgj",
-      "locations": 3,
-      "logo": false,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:40.636177Z",
-      "observationDigest": "a660047b8778783af1caacf8e5aa129e5d84a3d30a57f704d23226390e4177e5"
-    },
-    {
-      "domain": "didierabbeloos.be",
-      "listingSourceId": "ls_01m6hs77rfe9barhcv92nj01zb",
-      "partyId": "pty_01m6hs77r2ehgb666460hbj90v",
-      "locations": 2,
-      "logo": false,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:40.647515Z",
-      "observationDigest": "47c60edf115a43e30085ce05101a6b287a86008e5c318c7d7cb60971d6dc247d"
-    },
-    {
-      "domain": "deknockantiques.com",
-      "listingSourceId": "ls_01m6k666m2etqsrgdwhw5ghhhf",
-      "partyId": "pty_01m6k666kqevnt3cy1n6negby6",
+      "domain": "cartellino.be",
+      "listingSourceId": "ls_01m9628gvve07s7ycwn41f4y9p",
+      "partyId": "pty_01m9628gvte0g8xh6kgk4wp4b7",
       "locations": 1,
       "logo": true,
-      "platform": "WORDPRESS",
+      "platform": null,
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:40.719033Z",
-      "observationDigest": "7b2ab357f1dedb297929d5bd392377f28152ad51c4a5705a15b4195e16c03d10"
+      "verifiedAt": "2026-12-07T22:11:34.280511Z",
+      "observationDigest": "ba017bc77ec16df70e951599515aab2219be4a8d4053b30246249c0460ccc51e"
     },
     {
       "domain": "frankvanlaer.be",
@@ -1887,7 +1484,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:40.874414Z",
+      "verifiedAt": "2026-12-07T22:11:34.460648Z",
       "observationDigest": "53a6fc989a96112d1168f9fe6e0c32c555d1ad8eb40723137614079dec7ebcfb"
     },
     {
@@ -1900,7 +1497,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:40.925765Z",
+      "verifiedAt": "2026-12-07T22:11:34.511791Z",
       "observationDigest": "36e5bc63ac59fcea1be12fc5a0bb98bdfdc9e3ba487be21e6df4121508c8ef36"
     },
     {
@@ -1913,7 +1510,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:41.026705Z",
+      "verifiedAt": "2026-12-07T22:11:34.530439Z",
       "observationDigest": "ad224c28b9e909633b857132a6675cad0193ba8408ce51f44fb57fd0a87d6bd8"
     },
     {
@@ -1926,7 +1523,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:41.067643Z",
+      "verifiedAt": "2026-12-07T22:11:34.622136Z",
       "observationDigest": "666bf05fb32377b78101e9ee0196f43b2275aced67815aef381fdc272f925a5d"
     },
     {
@@ -1939,7 +1536,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:41.267151Z",
+      "verifiedAt": "2026-12-07T22:11:34.750125Z",
       "observationDigest": "0fdca5fb2e5e459892f75d64f2006ea7b5859c1629ecb199c1d4e697309188a7"
     },
     {
@@ -1952,8 +1549,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:41.311892Z",
+      "verifiedAt": "2026-12-07T22:11:34.738478Z",
       "observationDigest": "9aa346f39d344f5a0eda2d2cf48000ee418173dd09085013301efb0588568d07"
+    },
+    {
+      "domain": "antiquepriem.com",
+      "listingSourceId": "ls_01m961pxtpezy9st5v9nxmrdvg",
+      "partyId": "pty_01m961pxsze59v5q5jea0sz2dm",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:34.853722Z",
+      "observationDigest": "77143e810cbe250c151099fc9164e57b42807ed5f43c162351d748585c02e9c3"
     },
     {
       "domain": "masset-antiquites.com",
@@ -1965,7 +1575,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:41.410533Z",
+      "verifiedAt": "2026-12-07T22:11:34.975252Z",
       "observationDigest": "eca13cc1a55e0db02ca6093e9f40887776565db2c29eb2b5874b7f5e4e467cf7"
     },
     {
@@ -1978,7 +1588,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:41.600022Z",
+      "verifiedAt": "2026-12-07T22:11:34.991489Z",
       "observationDigest": "7140f36c51547e1fa16e179b87f1fb4cf533a71659723f7a08f14f1b1238fa40"
     },
     {
@@ -1991,34 +1601,8 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:41.595923Z",
+      "verifiedAt": "2026-12-07T22:11:35.068795Z",
       "observationDigest": "836b5276fd90b93120a2c1ca1bc8aa8d23ab4f4e69d95471d41f186279d85801"
-    },
-    {
-      "domain": "nataliehaegeman-interiors.be",
-      "listingSourceId": "ls_01m6jvt953e8dt6wm3h1s5f3dr",
-      "partyId": "pty_01m6jvt94ke988qrd4rz6kzzwy",
-      "locations": 1,
-      "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:41.713655Z",
-      "observationDigest": "2ae83b16076c2e1e15074684c4296a4b201df2beb9b17895bf9766377ed24056"
-    },
-    {
-      "domain": "monvidemaison.be",
-      "listingSourceId": "ls_01m6jvtb9qegxs791xmgxnnpse",
-      "partyId": "pty_01m6jvtb9aej9tt253xqtdma8b",
-      "locations": 1,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:41.850574Z",
-      "observationDigest": "053ccc31b3f9c83ebd5e20205c9beeaf9531582bc741522f3e22246c312f9618"
     },
     {
       "domain": "ornamenta.be",
@@ -2030,7 +1614,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:41.852587Z",
+      "verifiedAt": "2026-12-07T22:11:35.171379Z",
       "observationDigest": "c3686b7080a05318b33d63969cfb96ef66060c97be1130d0481fb63c0b68bb7b"
     },
     {
@@ -2043,7 +1627,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:41.989212Z",
+      "verifiedAt": "2026-12-07T22:11:35.187421Z",
       "observationDigest": "8cf38b3c91502690333dc7d526892794b8a900fbcbfa75d0ee98f6c827db33f2"
     },
     {
@@ -2056,21 +1640,21 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:42.093399Z",
+      "verifiedAt": "2026-12-07T22:11:35.270168Z",
       "observationDigest": "4c0ad245845c538596971223a037289245a76996930aae7d9218d1078e3712d6"
     },
     {
-      "domain": "pajgallery.com",
-      "listingSourceId": "ls_01m6k5m0pwed89x1kmhs2nj0zt",
-      "partyId": "pty_01m6k5m0pdeqdasfwkrkyhaj1h",
+      "domain": "pauldegrande.com",
+      "listingSourceId": "ls_01m961q6ctebybmjgfqzsp238m",
+      "partyId": "pty_01m961q6ckeq8t2kxaggv7gncd",
       "locations": 1,
       "logo": true,
-      "platform": "WIX",
-      "deliveryProfile": true,
+      "platform": "SQUARESPACE",
+      "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:42.145022Z",
-      "observationDigest": "1f3579cd17e8a7ddfbb7b2107b1caad1424ed196085392414ddcf7aef892c1f0"
+      "verifiedAt": "2026-12-07T22:11:35.368396Z",
+      "observationDigest": "1e411dd4ab2c97af6421cdf1568fa5525bb0e6f469f72f79e2ae26571a7f0c83"
     },
     {
       "domain": "robinkowalski.be",
@@ -2082,34 +1666,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:42.280059Z",
+      "verifiedAt": "2026-12-07T22:11:35.425761Z",
       "observationDigest": "9bd98a1ea95ed099688ec8eb75bdc46cee932ed41eec3afc3905bda9ec0758b5"
-    },
-    {
-      "domain": "galeriestanislas.com",
-      "listingSourceId": "ls_01m6jydjyae84aytyej3v6ata2",
-      "partyId": "pty_01m6jydjxxe0289z2f7jczbdzv",
-      "locations": 2,
-      "logo": true,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:42.457037Z",
-      "observationDigest": "102043145015473c9ab1e4edb455bd5d4356445aad04f50470b4ae65f4802f6c"
-    },
-    {
-      "domain": "thomasserruys.com",
-      "listingSourceId": "ls_01m6jzanhqesgskxbyj2y1xywd",
-      "partyId": "pty_01m6jzanh5eaarq63ywc30zkjy",
-      "locations": 1,
-      "logo": false,
-      "platform": "SQUARESPACE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:42.418575Z",
-      "observationDigest": "fb5a0f1066c7f942a0342e700b0966c07ef82a597045fdba12195866f4350468"
     },
     {
       "domain": "antiek-tijdloos.be",
@@ -2121,7 +1679,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:42.522368Z",
+      "verifiedAt": "2026-12-07T22:11:35.534152Z",
       "observationDigest": "5d83ac3b0f5398833ba7a819e872aa5b259668fe75a693a7c206d327b4df3027"
     },
     {
@@ -2134,34 +1692,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:42.731024Z",
+      "verifiedAt": "2026-12-07T22:11:35.629549Z",
       "observationDigest": "f3f8dc42a79a00ca6141d2390432f645a2417df00f0a06c84eaed4dadace90a1"
-    },
-    {
-      "domain": "bel-arte.com",
-      "listingSourceId": "ls_01m6k0dtjpe3qshh4w3xvpxmty",
-      "partyId": "pty_01m6k0dtj4e2781gnzsts81x5e",
-      "locations": 2,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:42.784246Z",
-      "observationDigest": "3b5fb68ac122666c0e759744af8eea992a308033152ef016e1ffc2cbd253dc06"
-    },
-    {
-      "domain": "brocetdeco.be",
-      "listingSourceId": "ls_01m6k0dx3jesere63qb4rw5x8v",
-      "partyId": "pty_01m6k0dx34exaad42qfwfgd7zy",
-      "locations": 1,
-      "logo": false,
-      "platform": "PRESTASHOP",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:42.837756Z",
-      "observationDigest": "158555b7cdc61943e0208817e08dc10c04fa133c88ffa9073a9f1ca8f298cd66"
     },
     {
       "domain": "ianpanne.com",
@@ -2173,21 +1705,8 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:43.057658Z",
+      "verifiedAt": "2026-12-07T22:11:35.660653Z",
       "observationDigest": "255308b3df24adfc2343c46b5f9ca5ee4ca4e9f47f3e81b82eaaa6f2143d1d7c"
-    },
-    {
-      "domain": "vintitch.com",
-      "listingSourceId": "ls_01m6k413gmeshay8092fxkwr2s",
-      "partyId": "pty_01m6k413g4e6ar627s8bshhqp0",
-      "locations": 2,
-      "logo": true,
-      "platform": "WORDPRESS",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-11-25T08:37:43.173170Z",
-      "observationDigest": "047ce07b9de93f538bc0f10b5f733ba808169baa0b7c8e9fe86dcfdfd649fbf3"
     },
     {
       "domain": "lilagem.com",
@@ -2199,21 +1718,86 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:43.175751Z",
+      "verifiedAt": "2026-12-07T22:11:35.766803Z",
       "observationDigest": "af535ff9d60d068e76f32382fcd3ead0af49dfcf914b986559010518a13c6ffc"
     },
     {
-      "domain": "art-tribal.fr",
-      "listingSourceId": "ls_01m6k6wwpre9ps7yfnnxdh02tm",
-      "partyId": "pty_01m6k6wwpbeetrchvyfwg3ymac",
-      "locations": 1,
+      "domain": "cierecamier.com",
+      "listingSourceId": "ls_01m9628hsrejg987hm0nqafc19",
+      "partyId": "pty_01m9628hspezva4czbn8j7ayq4",
+      "locations": 2,
       "logo": false,
-      "platform": "ASP_NET_WEB_FORMS",
+      "platform": "WIX",
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:43.375914Z",
-      "observationDigest": "5476f6cd5265409c9f8a8e95f0a8bc0b60f7afc1c06dcb2b721e4bc2a8ac59a5"
+      "verifiedAt": "2026-12-07T22:11:35.903479Z",
+      "observationDigest": "3c9f2351436c8847043a33fa7381ffa4621a0f767a0f22ad0e77a9f8bc38c3f0"
+    },
+    {
+      "domain": "dritsh.com",
+      "listingSourceId": "ls_01m9628r40e8y92tb24tbmkp85",
+      "partyId": "pty_01m9628r3teeevxraw65par5yc",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:35.907225Z",
+      "observationDigest": "fbbc6a3c011b60ab34d3a7715dca95a5009364e091888c1074f4466fc30b4310"
+    },
+    {
+      "domain": "pascalkarpwatchesexpertise.com",
+      "listingSourceId": "ls_01m961q7dqeg18fh582jpp55dg",
+      "partyId": "pty_01m961q7dnew4t8erk56mmay4d",
+      "locations": 1,
+      "logo": false,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:36.004401Z",
+      "observationDigest": "8262977624c2161e0caabbf8f3514f5d02d3012459b15a6df3be20f72ec362e9"
+    },
+    {
+      "domain": "chastelainandbutes.com",
+      "listingSourceId": "ls_01m963dmryerbtpe7v3x9dy640",
+      "partyId": "pty_01m963dmrxe7nt1tajv92v6qf3",
+      "locations": 1,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:36.147348Z",
+      "observationDigest": "a40079a9a0d7ce1d6e59aa045775d5a6c0262398329c0562055b089c4104085e"
+    },
+    {
+      "domain": "leroiderome.be",
+      "listingSourceId": "ls_01m961q3x3e9996a7p0bt39cpj",
+      "partyId": "pty_01m961q3x2e1xs2w5pbmp0rfkb",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:36.148181Z",
+      "observationDigest": "6b82bdcc4a62efa2f28731e11254d3858f4776305a25771390714b29b251aa67"
+    },
+    {
+      "domain": "didiermotte.be",
+      "listingSourceId": "ls_01m962gq55e0n8yvdt1v2dkz9p",
+      "partyId": "pty_01m962gq4xe7j9mqn529b934kq",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:36.210577Z",
+      "observationDigest": "c9785d857b51450ab9a03be2f13fbcbdbb86c705f396454e2e2721222372dd5b"
     },
     {
       "domain": "terrana.art",
@@ -2225,21 +1809,21 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:43.501182Z",
+      "verifiedAt": "2026-12-07T22:11:36.399139Z",
       "observationDigest": "f6867a9aea768866f974909c29aab5e807be1e66091d503002abbf8e29ad9e33"
     },
     {
-      "domain": "nikipholie.eu",
-      "listingSourceId": "ls_01m6k7kfmve99a41ca1w3k2h6d",
-      "partyId": "pty_01m6k7kfm9ekm8nxf9h5n43d2d",
+      "domain": "johangoyvaerts.be",
+      "listingSourceId": "ls_01m96mbrnne7wb7bjyjatx0gf1",
+      "partyId": "pty_01m96mbrngeq2rafr83mww1mkr",
       "locations": 1,
       "logo": true,
-      "platform": "WOOCOMMERCE",
-      "deliveryProfile": true,
+      "platform": "SQUARESPACE",
+      "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:43.504287Z",
-      "observationDigest": "3ad503fdd367cc227187489e76ce3c2f77375a9f6523ea775d3586f19f881523"
+      "verifiedAt": "2026-12-07T22:11:36.365139Z",
+      "observationDigest": "8287aa5714b3e89c7910b8208a12ab438b74b984b8767b5f3d7d1a0e21e9e8b6"
     },
     {
       "domain": "callewaert-vanlangendonck.com",
@@ -2251,34 +1835,554 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:43.653860Z",
+      "verifiedAt": "2026-12-07T22:11:36.415508Z",
       "observationDigest": "6cb3ab99a7eeecb7def683a8f28c9a0324549451f4a81df3e99612bfd43498a0"
     },
     {
-      "domain": "ibashogallery.com",
-      "listingSourceId": "ls_01m6krcp88ecesnsw6nbpkzgh1",
-      "partyId": "pty_01m6krcp7tes9r1h49248245vs",
-      "locations": 2,
+      "domain": "axso.be",
+      "listingSourceId": "ls_01m96380vvewws6x8tsmqjsj2d",
+      "partyId": "pty_01m96380vre3ctjx4vf6jw76cx",
+      "locations": 1,
       "logo": true,
-      "platform": "ARTLOGIC",
+      "platform": "WORDPRESS",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:43.828223Z",
-      "observationDigest": "69dc75ad03cf4c960adfa8bc38179ebf5ead95185f2db6a237637e31301a1d06"
+      "verifiedAt": "2026-12-07T22:11:36.561418Z",
+      "observationDigest": "7c2ac4b88fd314a1a3e5358a83acae17cdc8c81a0e7d43ade1db9d9a659c2351"
     },
     {
-      "domain": "aleordesign.com",
-      "listingSourceId": "ls_01m6kg1kysew1anwpajdt32pbw",
-      "partyId": "pty_01m6kg1ky8e2c8hsk7qgaxkypg",
+      "domain": "antiek-atelier.com",
+      "listingSourceId": "ls_01m96381rqet2tnyk3jp4r22w5",
+      "partyId": "pty_01m96381rpecgsjqhk9ta3zjr4",
       "locations": 1,
       "logo": false,
-      "platform": "DRUPAL",
+      "platform": "JIMDO",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:36.629416Z",
+      "observationDigest": "378cde2d1c10360f5f85fda8117ef8a27b4666a694578f6d519b7044093aae33"
+    },
+    {
+      "domain": "brokantiek.be",
+      "listingSourceId": "ls_01m96382weee0a1qzyc5c19qad",
+      "partyId": "pty_01m96382wdey6s31vvaxe3n7yc",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:36.640060Z",
+      "observationDigest": "25fd0f80e787f7790a4692b617bc0621dc5b2adc691120242f08dfe807e5172f"
+    },
+    {
+      "domain": "buyafricanantiques.com",
+      "listingSourceId": "ls_01m963knd1epfv3nd42fdtdczh",
+      "partyId": "pty_01m963kncyegf983j7vkrk9zgm",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:36.839350Z",
+      "observationDigest": "389136e1dabed80784094cbae32aaf22b36928fcdfdb65dd6e6162844330371b"
+    },
+    {
+      "domain": "chamarande.eu",
+      "listingSourceId": "ls_01m963kpvae5hancmr6rya20ct",
+      "partyId": "pty_01m963kpv9enxvevrj3gzs3cwx",
+      "locations": 1,
+      "logo": false,
+      "platform": "MASTERART",
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-25T08:37:43.777071Z",
-      "observationDigest": "0c4bc00d1f6d3b6af411095b38f4c08c8b9047913ad7e4612b9493858c42e383"
+      "verifiedAt": "2026-12-07T22:11:36.866242Z",
+      "observationDigest": "fc69a8164d6294bf1ed5b770b6f646c058f8a8ad3d9903417244c568835fcca7"
+    },
+    {
+      "domain": "earlybirdgallery.com",
+      "listingSourceId": "ls_01m963kqy0ed4a1cyq92whmw4a",
+      "partyId": "pty_01m963kqxze95sf6v83maqv5tg",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:36.914389Z",
+      "observationDigest": "468ad85d90b96fb37621ff8b29158dcb3150c340680d24b176fd8b095061c936"
+    },
+    {
+      "domain": "fleurdecoin.eu",
+      "listingSourceId": "ls_01m963ksddeh49qz56ezjgy6jr",
+      "partyId": "pty_01m963ksdcecvazjawvvh8zawk",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.040518Z",
+      "observationDigest": "0c3bf8096586cc70ffcdf1145d4c29076a083490c886e1c5ee841f8f8349ec5f"
+    },
+    {
+      "domain": "jacobnorden.be",
+      "listingSourceId": "ls_01m963kthpe1evc40b4gq7rqqj",
+      "partyId": "pty_01m963kthne6wbq9v16n5e1zv9",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.101568Z",
+      "observationDigest": "a49a4e2d2c8901e19cc029c7750fcd3d2f6e621de6f06ab44c91896d3343635f"
+    },
+    {
+      "domain": "librairiephilippeluiggi.com",
+      "listingSourceId": "ls_01m963yfnvesat0aa8agsa732q",
+      "partyId": "pty_01m963yfnte9z9yx9c7gf65440",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.121288Z",
+      "observationDigest": "fd1ded3b3fc71f0dba38d0906d90573d4b2808a4de080e68bf353d9509b59c9a"
+    },
+    {
+      "domain": "mamaisondepapier.be",
+      "listingSourceId": "ls_01m963yh17e00s1m1h3zx0wh2f",
+      "partyId": "pty_01m963yh16erevm2wrqth3kmxe",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.270049Z",
+      "observationDigest": "18a5da26494743faca493cc23b38f9adebff4c858807c747c19b1141b2b56435"
+    },
+    {
+      "domain": "mv-antiek-brocante.com",
+      "listingSourceId": "ls_01m963yj6pek6rtf5jexznqg9f",
+      "partyId": "pty_01m963yj6nesnah7tnsez8jxnr",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.349680Z",
+      "observationDigest": "b2365681fc76430bad2713279a5ff19c454f68cd939ad1aaef449e2306b80eef"
+    },
+    {
+      "domain": "passe-passion.com",
+      "listingSourceId": "ls_01m963ykjheqbvf83vmnpmnx3z",
+      "partyId": "pty_01m963ykjfe9t8whwhh56fk2et",
+      "locations": 1,
+      "logo": true,
+      "platform": "DUDA",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.362869Z",
+      "observationDigest": "75a6be23f3478995c977c8efb113a93dbdf7c4f191566087dca645b3055acaff"
+    },
+    {
+      "domain": "phenixantiques.be",
+      "listingSourceId": "ls_01m963ynexesw9baw464yr06ge",
+      "partyId": "pty_01m963ynewe9mt8c6r2rs2j83k",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.521439Z",
+      "observationDigest": "89333927e3ed410938ef83032b83435dcae14c89e1bc3b003c69ec1d7c454c0a"
+    },
+    {
+      "domain": "philippelange.shop",
+      "listingSourceId": "ls_01m963ypjte52ssx7kbqg4pgm3",
+      "partyId": "pty_01m963ypjsethtdexhh4m5rxey",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.590352Z",
+      "observationDigest": "9993f578828788204bb74d6e861e4016ee6e8375b7738cbc1b69aaea9525ca5e"
+    },
+    {
+      "domain": "reliek.be",
+      "listingSourceId": "ls_01m963yqx0ew6rw8qjgx89wg7j",
+      "partyId": "pty_01m963yqwze1za6fhmr17w6wwz",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.653493Z",
+      "observationDigest": "dae6c0ffa8919358e56c1ce2a2d1fa664f0758069fc8ebd123ebc293184d8448"
+    },
+    {
+      "domain": "st-john.be",
+      "listingSourceId": "ls_01m963ysfkem9asnepjme0wjh1",
+      "partyId": "pty_01m963ysfjeyx9e669110agzsj",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.760153Z",
+      "observationDigest": "0c71ddfd7696789f4c3498c463ee54efb52d9af02a53acf559fb03e33046a7a0"
+    },
+    {
+      "domain": "moraantiques.com",
+      "listingSourceId": "ls_01m963ytj8ez8tj52kd665gmms",
+      "partyId": "pty_01m963ytj7e0ds6qbw40d22xwn",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.862975Z",
+      "observationDigest": "77a999fd00567c025f18ff3a89c98a3b8d7e7718f898f06d6286ef76a77f6c3d"
+    },
+    {
+      "domain": "wildwesttreasures.org",
+      "listingSourceId": "ls_01m963ymtmecpa9s5ke5889pxa",
+      "partyId": "pty_01m963ymtkev6axn855e6c8yap",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:37.886721Z",
+      "observationDigest": "8bd3766fba5938f6736b3f26bff741799fd3c774d6e5176aa07d31fdf081b379"
+    },
+    {
+      "domain": "10gallery.be",
+      "listingSourceId": "ls_01m963ypc0e45sxsv51sds7sc4",
+      "partyId": "pty_01m963ypbze2ybme1b18pnhn3t",
+      "locations": 1,
+      "logo": false,
+      "platform": "JOOMLA",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.022818Z",
+      "observationDigest": "fa63218df9fa020d371220ef01abc295598c81e0c7e194b04f7a8f0946c8360d"
+    },
+    {
+      "domain": "tanchelmus.be",
+      "listingSourceId": "ls_01m963yqkje2brzqh67xk85fv4",
+      "partyId": "pty_01m963yqkheytrcpm0a9wm42he",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.153239Z",
+      "observationDigest": "bf996235c0297acbf5487914706111c851c4460a036d53b347930a9a58bd8c35"
+    },
+    {
+      "domain": "topsantiek.be",
+      "listingSourceId": "ls_01m9640thxe7da3jy3baznp3wy",
+      "partyId": "pty_01m9640thwe26v106wmkhpzzds",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.156510Z",
+      "observationDigest": "6dcee9c15417c0cac9807b7aaabc5d6772039e282373255acbf1e826871e35dd"
+    },
+    {
+      "domain": "dewit.be",
+      "listingSourceId": "ls_01m9642tb3eqrvawzaz6dd5rzm",
+      "partyId": "pty_01m9642tb1en68rek3bv2mx2yd",
+      "locations": 1,
+      "logo": true,
+      "platform": "MASTERART",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.245630Z",
+      "observationDigest": "70433acc2f7a3bf36db6ce5b7717e5879d399735a1a8e9c3ed44ab21f85959af"
+    },
+    {
+      "domain": "dokidoc.com",
+      "listingSourceId": "ls_01m9642vm2eyav138waye0d4zr",
+      "partyId": "pty_01m9642vm1e47sk3avma11p43s",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.383529Z",
+      "observationDigest": "e4697fab89e0edb1518b88c24b4e11d451ff864f33da91b72192d706380d7381"
+    },
+    {
+      "domain": "joaquinpecci.net",
+      "listingSourceId": "ls_01m9642wwqe7xtdh6z129pm0bb",
+      "partyId": "pty_01m9642wwpehqrfwdt2wvh2124",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.384302Z",
+      "observationDigest": "7e47d83c6982e24d526bfcc71d6e5d5e6771fabfd424bf15e027bc290dc223fb"
+    },
+    {
+      "domain": "antiek.be",
+      "listingSourceId": "ls_01m9647djheszabbrjdbmt77vt",
+      "partyId": "pty_01m9647djgesbrac5nnesj756b",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.478143Z",
+      "observationDigest": "66c43346729eaf38f535934e740429ff48f5c6a7b8eaf15fd720faa37e83e0b7"
+    },
+    {
+      "domain": "polyedre.be",
+      "listingSourceId": "ls_01m964f1vtecjr6npmm4xzqwtm",
+      "partyId": "pty_01m964f1vse4v9w2c63nbgsaaj",
+      "locations": 1,
+      "logo": false,
+      "platform": "JOOMLA",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.623421Z",
+      "observationDigest": "4df8aef1daa842d0e0d03c621683e8996d753f0dee62eff5997d6476b934dfce"
+    },
+    {
+      "domain": "unforget.eu",
+      "listingSourceId": "ls_01m964f32yecet0t2gnqedy46m",
+      "partyId": "pty_01m964f32xe1nbsh44xh9gxv73",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.672929Z",
+      "observationDigest": "5c450a1275faa34912f30274e1f9ce70a188fd7e82242a07670e3cff7b4b8b6a"
+    },
+    {
+      "domain": "militaria-belgium.be",
+      "listingSourceId": "ls_01m964f4rhe8pt0yam9afmbhgx",
+      "partyId": "pty_01m964f4rgee1rzc12s3hxcmjy",
+      "locations": 1,
+      "logo": false,
+      "platform": "JIMDO",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.801361Z",
+      "observationDigest": "e98df2b72035d72a4b142c06f8521414a3244a36cb724911e1169db5322a3fa2"
+    },
+    {
+      "domain": "laemontantiquites.be",
+      "listingSourceId": "ls_01m96met27ef8at863g5qdtkky",
+      "partyId": "pty_01m96met24em2a9vyyn4besxv7",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.896478Z",
+      "observationDigest": "6781ea0d7c98d781b0b9f385b76e2618bdc6fb1fd3c20695e644765916105807"
+    },
+    {
+      "domain": "mangbetu.net",
+      "listingSourceId": "ls_01m96mevdreckshn01w5kjg85n",
+      "partyId": "pty_01m96mevdme8sbxr23a9x9npak",
+      "locations": 1,
+      "logo": false,
+      "platform": "TOWEB",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:38.920330Z",
+      "observationDigest": "5d87e90a3b14479717273c304f2f081090cacfaf2e118f33af79761fa015300b"
+    },
+    {
+      "domain": "philantiek.be",
+      "listingSourceId": "ls_01m981x0zyedrvs3q3pegwss0b",
+      "partyId": "pty_01m981x0zpeyvahf1wy2nhvpn0",
+      "locations": 1,
+      "logo": true,
+      "platform": "JOUWWEB",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.061887Z",
+      "observationDigest": "fa49adf021d01f08d1e8cda94c71c7ccf38c4e128ead9556046a6877c2774a69"
+    },
+    {
+      "domain": "lampatr.com",
+      "listingSourceId": "ls_01m98grng9eyxtvjhvev8d2skj",
+      "partyId": "pty_01m98grng5eyx83grmstshnyx7",
+      "locations": 2,
+      "logo": true,
+      "platform": "WIX",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.155316Z",
+      "observationDigest": "76bba8207ff0cc3cbd9ed1e68016f8f4c8d2c2286476205cac83309ca7a583bf"
+    },
+    {
+      "domain": "tribalart.be",
+      "listingSourceId": "ls_01m98htcxpe7tvvve0322p6fdf",
+      "partyId": "pty_01m98htcxke3trzehzjjn6ttv0",
+      "locations": 1,
+      "logo": false,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.179584Z",
+      "observationDigest": "f47b2160b41bf39240a4289b6fa130a67e5a2095b3822c2630827c619717da03"
+    },
+    {
+      "domain": "classixx.store",
+      "listingSourceId": "ls_01m98q748ze53ab1gtz2s12pfc",
+      "partyId": "pty_01m98q748we16spxayd33rpseh",
+      "locations": 1,
+      "logo": true,
+      "platform": "WEBNODE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.319139Z",
+      "observationDigest": "ddaefd1cd1f4cf16c2bd9376ae18fef3e3300802c704f02a6431b73938bef76a"
+    },
+    {
+      "domain": "les-40-voleuses.com",
+      "listingSourceId": "ls_01m98q75g1ea19dwwer45skr9n",
+      "partyId": "pty_01m98q75fzey8sn4r08gxk9h47",
+      "locations": 2,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.463578Z",
+      "observationDigest": "cf0d8ebecbae41ec52189ce9f426bb958eb91c0fbd1e267c4badb6c5c3e8aca9"
+    },
+    {
+      "domain": "vintagejewelrysouls.be",
+      "listingSourceId": "ls_01m98q76srevr9typ1ayvrmwss",
+      "partyId": "pty_01m98q76sne52afa60bwqqt0f7",
+      "locations": 1,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.445763Z",
+      "observationDigest": "bf54e16684c98d6c0b4f0feeae0b689e9181e65c311c8eb4dec40839128d18e6"
+    },
+    {
+      "domain": "gielsmilitaria.com",
+      "listingSourceId": "ls_01m98qcg5feshtqg9zsd93hjre",
+      "partyId": "pty_01m98qcg5de9g84ea9r2wcpdpd",
+      "locations": 1,
+      "logo": true,
+      "platform": "OPENCART",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.583590Z",
+      "observationDigest": "8354dac47d4f71fb8def1ee5a48ce0f8d6bd25eece1a65f0bff79914c5e16c76"
+    },
+    {
+      "domain": "militaria-antiques.com",
+      "listingSourceId": "ls_01m98qch9xedh8eeycxp616erw",
+      "partyId": "pty_01m98qch9we6wszzf90bzg215j",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.668014Z",
+      "observationDigest": "b2a53b1b3da39a8e563b8dd788883d085301233124f90e8385c19e1e27ba99e4"
+    },
+    {
+      "domain": "debeekkant.be",
+      "listingSourceId": "ls_01m98qrynder7acjzdbreg02by",
+      "partyId": "pty_01m98qrynaew19dtxa36wck6bh",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.717914Z",
+      "observationDigest": "8fba51400b38864a42288e1f8ddbf35932261e6fca2f951ba34de69516e7c70f"
+    },
+    {
+      "domain": "wolfganghistorica.com",
+      "listingSourceId": "ls_01m98seaarerra3ktfj13f1s5p",
+      "partyId": "pty_01m98seaamekerx7cwkpfh37q7",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.836931Z",
+      "observationDigest": "76521734973e80a8ea5a68bd1f289d8b8306a531dfe3b602d9ab2c691175c955"
+    },
+    {
+      "domain": "hethuisvanmijnmoeder.be",
+      "listingSourceId": "ls_01m98y7jrqehb8b2p8j9m5p58y",
+      "partyId": "pty_01m98y7jrkezbapp4y1591nv7n",
+      "locations": 1,
+      "logo": true,
+      "platform": "NIMBU",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.937225Z",
+      "observationDigest": "4eeaabcc4dc2dfdc88a0268d9b6275775d34c339e852bd0de2fbf7b2b740b663"
+    },
+    {
+      "domain": "edgedmilitaria.com",
+      "listingSourceId": "ls_01m997y70rek1860b9y7z4berg",
+      "partyId": "pty_01m997y70jecgvt8vr3dbeqsn9",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-07T22:11:39.962753Z",
+      "observationDigest": "21207798cb517d2dcca215184cad1b09ac1585e8d8bac69c663c2e384325d0d7"
     }
   ]
 }
