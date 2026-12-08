@@ -605,8 +605,8 @@ struct JudgedRedirect {
 enum RedirectLead {
     /// A target the product pattern takes, `new` when it is a new product page.
     ProductPage { new: bool },
-    /// A page the crawl had delivered before, whose links it had found.
-    DeliveredPage,
+    /// A page the crawl had found before, linked or delivered: the redirect led it nowhere new.
+    FoundPage,
     /// A page the crawl has yet to deliver.
     Awaited,
     /// The page at this place among the judged pages: the redirect is judged however the crawl
@@ -669,7 +669,7 @@ impl JudgedRedirects {
         self.judged.iter().filter_map(|redirect| {
             let productive = match redirect.led_to {
                 RedirectLead::ProductPage { new } => new,
-                RedirectLead::DeliveredPage => false,
+                RedirectLead::FoundPage => false,
                 RedirectLead::JudgedPage(page) => pages.get(page)?.as_ref()?.productive,
                 RedirectLead::Awaited | RedirectLead::UnjudgedPage => return None,
             };
@@ -707,6 +707,8 @@ struct Remembered {
     /// Whether a link the product pattern takes went uncounted, beyond the most links the crawl
     /// counts, so it may have been a new product page.
     uncounted_product: bool,
+    /// Whether any link went uncounted, so the crawl cannot tell whether it found it first.
+    uncounted: bool,
     /// Whether the crawl had stopped recording links, so none of them was.
     recording_stopped: bool,
 }
@@ -1126,10 +1128,11 @@ impl FoundLinks {
     /// Judges the URL `page_url`, which redirects to `target`, and the redirects that waited on
     /// it, by what `target` leads to: a shop can link the same page under endlessly many URLs that
     /// redirect to it, such as its sort variants, and only their own shape lets the crawl tell
-    /// them apart. A target the product pattern takes is productive when it is a new product
-    /// page, and a page the crawl already delivered is not, as the crawl found its links; the
-    /// others wait until the crawl delivers their target ([`Self::settle_redirects_to`]) and are
-    /// then judged however the crawl finally judges it.
+    /// them apart. As a page is credited only for a product page it found first, a redirect is
+    /// credited only for a target it led the crawl to first: a target the product pattern takes
+    /// is productive when it is a new product page, a page the crawl had already found or
+    /// delivered is not, and a page the redirect found first waits until the crawl delivers it
+    /// ([`Self::settle_redirects_to`]), then is judged however the crawl finally judges it.
     fn judge_redirect(&self, page_url: &str, target: &CrawledUrl, remembered: &Remembered) {
         let Ok(redirecting) = Url::parse(page_url) else {
             return;
@@ -1142,13 +1145,16 @@ impl FoundLinks {
                     .iter()
                     .any(|(link, product)| *product && self.is_new_product(link)),
             })
-        } else if self
-            .delivered
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(&CaseInsensitiveString::from(target.as_str()))
+        } else if remembered.uncounted {
+            None
+        } else if remembered.first_found.is_empty()
+            || self
+                .delivered
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .contains(&CaseInsensitiveString::from(target.as_str()))
         {
-            Some(RedirectLead::DeliveredPage)
+            Some(RedirectLead::FoundPage)
         } else {
             Some(RedirectLead::Awaited)
         };
@@ -1205,7 +1211,10 @@ impl FoundLinks {
                     remembered.first_found.push((link, product));
                 }
                 LinkRecord::Known => {}
-                LinkRecord::Uncounted { product } => remembered.uncounted_product |= product,
+                LinkRecord::Uncounted { product } => {
+                    remembered.uncounted_product |= product;
+                    remembered.uncounted = true;
+                }
             }
         }
         remembered
@@ -2171,6 +2180,31 @@ mod tests {
                 ("/category/{n}/".to_owned(), 1, 1),
                 ("/index.php/?cat".to_owned(), 1, 1),
                 ("/p/{n}/".to_owned(), 1, 1)
+            ]
+        );
+    }
+
+    /// As a page is credited only for a product page it found first, only the redirect that led
+    /// the crawl to a page first is judged by it: the others led to a page already found.
+    #[test]
+    fn should_judge_only_the_redirect_that_found_its_target_first_by_the_target() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        follow_redirect(&found, "/index.php?cat=1", "/category/1/");
+        follow_redirect(&found, "/cat.php?id=1", "/category/1/");
+        found.record_delivered("https://shop.example/category/1/");
+        found.record(
+            "https://shop.example/category/1/",
+            200,
+            b"",
+            &page_links(&["/product/new-1/"]),
+        );
+
+        assert_eq!(
+            judged_shapes(&found),
+            [
+                ("/cat.php/?id".to_owned(), 1, 0),
+                ("/category/{n}/".to_owned(), 1, 1),
+                ("/index.php/?cat".to_owned(), 1, 1)
             ]
         );
     }
