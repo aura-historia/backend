@@ -30,6 +30,11 @@ use crate::spider::utils::url::CrawledUrl;
 /// in memory.
 pub const MAX_SEED_URLS: usize = 20_000;
 
+/// Most URLs one batch of the [unproductive tier](FrontierPriority::Unproductive) holds. A crawl
+/// rarely finishes the tier, so the pages of other shapes its pages link are visited after the
+/// batch that found them, before the rest of the tier.
+const MAX_UNPRODUCTIVE_BATCH_URLS: usize = 100;
+
 /// Most URLs a crawl leaves for the next ones, which bounds a ListingSource's stored frontier: a
 /// crawl seeds them in batches of at most [`MAX_SEED_URLS`] by [priority](FrontierPriority).
 pub const MAX_FRONTIER_URLS: usize = 100_000;
@@ -410,11 +415,16 @@ fn sort_by_priority(urls: &mut [RankedUrl]) {
 }
 
 /// The next batch of seeds with its priority: at most `limit` of the `candidates` of the highest
-/// priority among them, in their order. Spider visits a batch in no order of its own, so a batch
+/// priority among them, in their order, and of the unproductive tier at most
+/// [`MAX_UNPRODUCTIVE_BATCH_URLS`]. Spider visits a batch in no order of its own, so a batch
 /// that mixed priorities would spend the crawl on query variants as much as on pages; one
 /// priority per batch visits each before the next.
 fn next_batch(candidates: Vec<RankedUrl>, limit: usize) -> Option<(FrontierPriority, Vec<String>)> {
     let highest = candidates.iter().map(|(priority, _)| *priority).min()?;
+    let limit = match highest {
+        FrontierPriority::Unproductive => limit.min(MAX_UNPRODUCTIVE_BATCH_URLS),
+        FrontierPriority::Page | FrontierPriority::QueryVariant(_) => limit,
+    };
     let batch = candidates
         .into_iter()
         .filter(|(priority, _)| *priority == highest)
@@ -2076,6 +2086,32 @@ mod tests {
             pagination_visited.left_only_unproductive_urls(),
             "{pagination_visited:?}"
         );
+    }
+
+    /// A crawl rarely finishes its unproductive tier: handed out in small batches, a listing page a
+    /// trap page links is visited after the batch that found it, not after the whole tier, so it
+    /// does not keep the crawl from completing.
+    #[test]
+    fn should_hand_out_the_unproductive_tier_in_batches_after_which_the_pages_it_links_come_first()
+    {
+        let order = || order_demoting(&["/map/{x}/{n}/{x}/"]);
+        let tier: Vec<String> = (1..=300)
+            .map(|item| url(&format!("/map/a-1/{item}/page-2/")).to_string())
+            .collect();
+        let carried = FrontierSeeds::split(tier, &order(), MAX_SEED_URLS);
+        let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
+
+        let first = found.next_batch(&carried, |_| false, MAX_SEED_URLS);
+        assert_eq!(first.len(), MAX_UNPRODUCTIVE_BATCH_URLS);
+        found.record_delivered(&first[0]);
+        found.record(&first[0], 200, b"", &page_links(&["/map/c-3/page-1/"]));
+        let visited: HashSet<CaseInsensitiveString> = first
+            .iter()
+            .map(|page| CaseInsensitiveString::from(page.as_str()))
+            .collect();
+
+        let second = found.next_batch(&carried, |link| visited.contains(link), MAX_SEED_URLS);
+        assert_eq!(second, spellings(&["/map/c-3/page-1/"]));
     }
 
     /// An art dealer whose artist pages are each a shape of their own: a demoted shape whose page

@@ -5349,14 +5349,29 @@ mod tests {
         }
     }
 
+    /// A budget too short for a [`trap_site`]'s trap.
+    const TRAP_BUDGET: Duration = Duration::from_millis(5_000);
+
+    /// What a [`trap_site`]'s trap pages link besides the trap.
+    #[derive(Clone, Copy)]
+    enum TrapReveals {
+        Nothing,
+        /// Their seventh pages link a listing page, `/map/c-3/page-1/`, with a product no crawl
+        /// found yet.
+        AListing,
+    }
+
     /// A shop like gillmark.com: a listing page with an item opened on top, `/map/a-1/7/page-2/`,
     /// links the same item on the other pages, so the trap's URLs outnumber what a crawl can visit.
-    fn trap_site(links: TrapLinks) -> impl Fn(&str, usize) -> SiteResponse + Send + Sync + 'static {
+    fn trap_site(
+        links: TrapLinks,
+        reveals: TrapReveals,
+    ) -> impl Fn(&str, usize) -> SiteResponse + Send + Sync + 'static {
         let suffix = links.suffix();
         move |target: &str, _previous: usize| {
             let trap_page = |path: &str| {
                 let mut segments = path.trim_matches('/').split('/');
-                let (Some(_), Some(category), Some(item), Some(_), None) = (
+                let (Some(_), Some(category), Some(item), Some(page), None) = (
                     segments.next(),
                     segments.next(),
                     segments.next(),
@@ -5365,11 +5380,16 @@ mod tests {
                 ) else {
                     return None;
                 };
+                let listing = match (reveals, page) {
+                    (TrapReveals::AListing, "page-7") => r#"<a href="/map/c-3/page-1/">c</a>"#,
+                    _ => "",
+                };
                 Some(
                     (1..=20)
                         .map(|page| {
                             format!(r#"<a href="/map/{category}/{item}/page-{page}{suffix}">p</a>"#)
                         })
+                        .chain(std::iter::once(listing.to_owned()))
                         .collect::<String>(),
                 )
             };
@@ -5381,7 +5401,12 @@ mod tests {
                         r#"<a href="/product/p-1/">1</a><a href="/map/b-2/9/page-1{suffix}">open</a>"#
                     ),
                 ),
-                "/product/p-1/" => SiteResponse::Html("200 OK", "<p>product</p>".to_string()),
+                "/map/c-3/page-1/" => {
+                    SiteResponse::Html("200 OK", r#"<a href="/product/p-2/">2</a>"#.to_string())
+                }
+                "/product/p-1/" | "/product/p-2/" => {
+                    SiteResponse::Html("200 OK", "<p>product</p>".to_string())
+                }
                 path if !path.ends_with('/') && trap_page(path).is_some() => {
                     SiteResponse::Redirect(Box::leak(format!("{path}/").into_boxed_str()))
                 }
@@ -5394,17 +5419,19 @@ mod tests {
     }
 
     /// Continues a frontier of trap pages and one listing page on a [`trap_site`] that links its
-    /// trap pages as `links` says, within a budget too short for the trap, with the
-    /// ListingSource's `shape_yields`.
+    /// trap pages as `links` says and `reveals` what they reveal, within a `budget` too short for
+    /// the trap, with the ListingSource's `shape_yields`.
     async fn continue_trap_frontier(
         links: TrapLinks,
+        reveals: TrapReveals,
+        budget: Duration,
         shape_yields: ShapeYields,
     ) -> (HashSet<String>, CrawlDiagnostics, CrawlDiscovery) {
-        let site = TestSite::spawn(Arc::new(trap_site(links))).await;
+        let site = TestSite::spawn(Arc::new(trap_site(links, reveals))).await;
         let config = CrawlerConfig {
             concurrency_limit: 1,
             max_pages_per_crawl: 50_000,
-            max_crawl_duration: Duration::from_millis(5_000),
+            max_crawl_duration: budget,
             ..test_config()
         };
         let spider = SpiderImpl::with_transport(config, site.transport(&["example.com"]));
@@ -5458,6 +5485,8 @@ mod tests {
 
         let (delivered, diagnostics, discovery) = continue_trap_frontier(
             TrapLinks::Slashed,
+            TrapReveals::Nothing,
+            TRAP_BUDGET,
             [(trap.clone(), unproductive)].into_iter().collect(),
         )
         .await;
@@ -5506,6 +5535,8 @@ mod tests {
 
         let (_, diagnostics, discovery) = continue_trap_frontier(
             TrapLinks::RedirectedToSlash,
+            TrapReveals::Nothing,
+            TRAP_BUDGET,
             [("/map/{x}/{n}/{x}/".to_owned(), unproductive)]
                 .into_iter()
                 .collect(),
@@ -5520,12 +5551,46 @@ mod tests {
         assert!(discovery.frontier.is_empty(), "{discovery:?}");
     }
 
+    /// A trap page reveals a listing page the crawl has not visited: the crawl visits it and its
+    /// product between two batches of the unproductive tier and still completes once it ran out of
+    /// time in the tier. The budget lets the crawl finish one batch of the tier after the one of
+    /// the carried trap pages, and not the whole tier their links make.
+    #[tokio::test]
+    async fn should_visit_a_listing_page_a_trap_page_reveals_and_complete_in_the_unproductive_shape()
+     {
+        let unproductive = ShapeYield {
+            pages: 500,
+            productive_pages: 0,
+        };
+
+        let (delivered, diagnostics, discovery) = continue_trap_frontier(
+            TrapLinks::Slashed,
+            TrapReveals::AListing,
+            TRAP_BUDGET * 2,
+            [("/map/{x}/{n}/{x}/".to_owned(), unproductive)]
+                .into_iter()
+                .collect(),
+        )
+        .await;
+
+        assert!(delivered.contains("http://example.com/map/c-3/page-1/"));
+        assert!(delivered.contains("http://example.com/product/p-2/"));
+        assert!(diagnostics.ran_out_of_time, "{diagnostics:?}");
+        assert_eq!(diagnostics.completion, CrawlCompletion::Completed);
+        assert!(discovery.frontier.is_empty(), "{discovery:?}");
+    }
+
     /// The same crawl without evidence against the trap visits its pages like any other and is
     /// cut short, carrying the trap over.
     #[tokio::test]
     async fn should_carry_over_a_trap_whose_shape_no_crawl_judged_yet() {
-        let (_, diagnostics, discovery) =
-            continue_trap_frontier(TrapLinks::Slashed, ShapeYields::default()).await;
+        let (_, diagnostics, discovery) = continue_trap_frontier(
+            TrapLinks::Slashed,
+            TrapReveals::Nothing,
+            TRAP_BUDGET,
+            ShapeYields::default(),
+        )
+        .await;
 
         assert_eq!(
             diagnostics.completion,
