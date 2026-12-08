@@ -16,8 +16,8 @@ use platform_postgres::SqlxTransaction;
 use time::{OffsetDateTime, UtcOffset};
 
 /// Bounds the count of every monitored source, which reads each source once with its location
-/// default: about 85 ms at p95 for 100,000 sources on local PostgreSQL 16, within the public
-/// read budget's request timeout.
+/// default, within the public read budget's request timeout. The opt-in search performance
+/// harness times it (about 75 ms at p95 for 100,000 sources on local PostgreSQL 16).
 const STATEMENT_TIMEOUT: &str = "300ms";
 
 /// Fixes the snapshot, so its time is the time the counts describe.

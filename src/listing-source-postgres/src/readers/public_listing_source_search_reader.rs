@@ -483,6 +483,9 @@ mod tests {
             GetPublicListingSourceBySlugHandler, GetPublicListingSourceBySlugRequest,
             GetPublicListingSourceBySlugUseCase,
         },
+        get_public_listing_source_coverage::{
+            GetPublicListingSourceCoverageHandler, GetPublicListingSourceCoverageUseCase,
+        },
         search_public_listing_sources::{
             PublicListingSourceSearchContinuation, PublicListingSourceSearchQuery,
             SearchPublicListingSourcesHandler, SearchPublicListingSourcesRequest,
@@ -1186,6 +1189,7 @@ mod tests {
                 measure_search_handler(pool, Some("mu"), nowhere(), false).await,
             ),
             ("slug", measure_slug_handler(pool).await),
+            ("coverage", measure_coverage_handler(pool).await),
         ] {
             assert!(
                 timing.p95 <= PERFORMANCE_P95_TARGET,
@@ -1262,6 +1266,25 @@ mod tests {
                 "performance-source-000009",
                 profile.source.listing_source_slug_id.as_ref()
             );
+            if sample_index >= PERFORMANCE_WARMUP_SAMPLE_COUNT {
+                samples.push(started.elapsed());
+            }
+        }
+        summarize_timing(samples)
+    }
+
+    async fn measure_coverage_handler(pool: &sqlx::PgPool) -> PerformanceTiming {
+        let mut samples = Vec::with_capacity(PERFORMANCE_TIMING_SAMPLE_COUNT);
+        for sample_index in 0..(PERFORMANCE_WARMUP_SAMPLE_COUNT + PERFORMANCE_TIMING_SAMPLE_COUNT) {
+            let started = Instant::now();
+            let coverage = GetPublicListingSourceCoverageHandler::new(
+                SqlxUnitOfWork::new(pool.clone()),
+                crate::SqlxPublicListingSourceCoverageReaderFactory::new(),
+            )
+            .execute(&performance_operation_context())
+            .await
+            .unwrap_or_else(|error| panic!("timed public coverage: {error}"));
+            assert!(coverage.total().dealers + coverage.total().auction_houses > 0);
             if sample_index >= PERFORMANCE_WARMUP_SAMPLE_COUNT {
                 samples.push(started.elapsed());
             }
