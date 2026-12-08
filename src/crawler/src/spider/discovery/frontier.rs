@@ -1017,9 +1017,8 @@ impl FoundLinks {
     /// where Spider resolves it, against the page's [link base](link_base), so a relative link on
     /// a page whose `<base>` names the shop's root is recorded as the page Spider requests. The
     /// page's [frames and refresh target](page_sources), which Spider does not extract, are
-    /// recorded as its links
-    /// too. A page the crawl [judges](Self::judges) is recorded with whether it led to a new
-    /// product page.
+    /// recorded as its links too. A page the crawl [judges](Self::judges) is recorded with
+    /// whether it led to a new product page.
     pub(super) fn record<'a>(
         &self,
         page_url: &str,
@@ -1031,11 +1030,11 @@ impl FoundLinks {
             return;
         };
         let base = link_base(&page_url, html);
-        let frames = page_sources(html);
+        let sources = page_sources(html);
         let stored: Vec<String> = page_links
             .into_iter()
             .map(|link| link.inner().as_str())
-            .chain(frames.iter().map(String::as_str))
+            .chain(sources.iter().map(String::as_str))
             .filter_map(|link| self.stored_spelling(&base, link))
             .collect();
         let judged_page = self
@@ -2495,6 +2494,42 @@ mod tests {
         assert_eq!(discovery.frontier, [url("/shop/page/503/")]);
         assert_eq!(discovery.unproductive, 0, "{discovery:?}");
         assert!(!discovery.left_only_unproductive_urls());
+    }
+
+    /// antiquariatkurz.de: a continuation whose unproductive tier holds the sort variants of
+    /// keyword pages, which redirect to the keyword pages, confirms their shape from the
+    /// redirects it visits from the tier and leaves only unproductive URLs.
+    #[test]
+    fn should_confirm_a_demoted_shape_from_the_redirects_the_crawl_visits_from_its_tier() {
+        let order = || order_demoting(&["/keyword/{n}/?sort"]);
+        let tier: Vec<String> = (1..=70)
+            .map(|keyword| url(&format!("/keyword/{keyword}/?sort=year")).to_string())
+            .collect();
+        let carried = FrontierSeeds::split(tier, &order(), MAX_SEED_URLS);
+        let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
+        found.record(
+            "https://shop.example/",
+            200,
+            b"",
+            &page_links(&["/product/stored-1/"]),
+        );
+        let products = |link: &CaseInsensitiveString| link.inner().contains("/product/");
+        let batch = found.next_batch(&carried, products, 60);
+        assert_eq!(batch.len(), 60);
+        for variant in &batch {
+            let variant = Url::parse(variant).unwrap();
+            let keyword = variant.path();
+            let query = variant.query().unwrap();
+            follow_redirect(&found, &format!("{keyword}?{query}"), keyword);
+            let keyword = url(keyword).to_string();
+            found.record_delivered(&keyword);
+            found.record(&keyword, 200, b"", &page_links(&["/product/stored-1/"]));
+        }
+
+        let discovery = found.frontier(&carried, &stored_product_pages());
+
+        assert_eq!(discovery.unproductive, 10, "{discovery:?}");
+        assert!(discovery.left_only_unproductive_urls(), "{discovery:?}");
     }
 
     /// A continuation that ran out of time before it reached its unproductive tier knows of the
