@@ -333,6 +333,7 @@ impl GetPublicListingSourceCoverageUseCase for Fixture {
                 location: PublicListingSourceCoverageLocation::Country(geo::CountryCode::DEU),
                 sources: 3,
             }],
+            [],
         ))
     }
 }

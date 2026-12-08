@@ -1,3 +1,4 @@
+use listing_source_core::{EstimatedEligibleByType, ListingSourceType};
 use listing_source_service::use_cases::queries::get_public_listing_source_coverage::{
     ListingSourceCountsByType, PublicListingSourceCountryCoverage, PublicListingSourceCoverage,
     PublicListingSourceSubdivisionCoverage,
@@ -7,8 +8,9 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 /// Providers Aura Historia monitors, those with at least one ingestion method configured, by type
-/// and by where they are located. The countries plus `withoutCountry` add up to `total`, and
-/// within each country its subdivisions plus `withoutSubdivision` add up to its `sources`.
+/// and by where they are located, next to each country's estimated number of eligible providers.
+/// The countries plus `withoutCountry` add up to `total`, and within each country its
+/// subdivisions plus `withoutSubdivision` add up to its `sources`.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicListingSourceCoverageData {
@@ -20,7 +22,7 @@ pub struct PublicListingSourceCoverageData {
     total: ListingSourceCountsByTypeData,
     /// Monitored providers whose location default gives no country.
     without_country: ListingSourceCountsByTypeData,
-    /// Countries with at least one monitored provider, ordered by country code.
+    /// Countries with at least one monitored provider or an estimate, ordered by country code.
     by_country: Vec<PublicListingSourceCountryCoverageData>,
 }
 
@@ -36,6 +38,18 @@ pub struct PublicListingSourceCountryCoverageData {
     without_subdivision: ListingSourceCountsByTypeData,
     /// Subdivisions with at least one monitored provider, ordered by subdivision code.
     by_subdivision: Vec<PublicListingSourceSubdivisionCoverageData>,
+    /// Estimated number of eligible providers in the country per type; omitted when no type is
+    /// estimated. A monitored count can exceed its estimate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    estimated_eligible: Option<EstimatedEligibleByTypeData>,
+    /// UTC time the country's estimates last changed; present exactly when `estimatedEligible`
+    /// is.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    #[schemars(schema_with = "crate::wire::schema::datetime")]
+    estimated_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -62,6 +76,36 @@ pub struct ListingSourceCountsByTypeData {
     auction_platforms: u64,
 }
 
+/// Estimated eligible providers per type; a type that is not estimated is omitted.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EstimatedEligibleByTypeData {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = listing_source_core::EstimatedEligible::MAX))]
+    dealers: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = listing_source_core::EstimatedEligible::MAX))]
+    auction_houses: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = listing_source_core::EstimatedEligible::MAX))]
+    marketplaces: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(max = listing_source_core::EstimatedEligible::MAX))]
+    auction_platforms: Option<u32>,
+}
+
+impl From<EstimatedEligibleByType> for EstimatedEligibleByTypeData {
+    fn from(value: EstimatedEligibleByType) -> Self {
+        let estimate = |listing_source_type| value.get(listing_source_type).map(|e| e.get());
+        Self {
+            dealers: estimate(ListingSourceType::Dealer),
+            auction_houses: estimate(ListingSourceType::AuctionHouse),
+            marketplaces: estimate(ListingSourceType::Marketplace),
+            auction_platforms: estimate(ListingSourceType::AuctionPlatform),
+        }
+    }
+}
+
 impl From<&PublicListingSourceCoverage> for PublicListingSourceCoverageData {
     fn from(value: &PublicListingSourceCoverage) -> Self {
         Self {
@@ -80,6 +124,10 @@ impl From<&PublicListingSourceCountryCoverage> for PublicListingSourceCountryCov
             sources: value.sources().into(),
             without_subdivision: value.without_subdivision().into(),
             by_subdivision: value.by_subdivision().iter().map(Into::into).collect(),
+            estimated_eligible: value
+                .estimate()
+                .map(|estimate| estimate.estimated_eligible.into()),
+            estimated_at: value.estimate().map(|estimate| estimate.estimated_at),
         }
     }
 }

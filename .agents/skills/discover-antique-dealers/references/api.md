@@ -127,3 +127,21 @@ Delivery availability and pricing are independent: a price quote does not make a
 offer confirmation-dependent, and delivery available on inquiry does not by itself
 assert an on-request price. Zones are ordered: a more specific advertised exception
 can precede a broader zone. Earlier unresolved geography blocks later positive matches.
+
+### Coverage estimates
+
+- `GET /v1/admin/listing-source-estimates` lists every country's estimates with `note` and
+  `estimatedAt` (needs `listing-sources:read`).
+- `PUT /v1/admin/listing-source-estimates/{country}` with
+  `{"estimatedEligible":{"dealers":1500},"note":"…"}` sets or replaces the country's estimates
+  and note whole; a type omitted or `null` becomes unestimated, so resend the current value of
+  any other type. Values are whole numbers from 0 to 1,000,000; `estimatedAt` is set by the
+  server on every PUT. The response is the stored estimate; read it back.
+- `DELETE /v1/admin/listing-source-estimates/{country}` removes the country's estimates and
+  `DELETE /v1/admin/listing-source-estimates/{country}/DEALER` only the dealer estimate.
+  Writes need `listing-sources:write`. A PUT is safe to repeat after an uncertain response.
+
+```sh
+python3 .agents/skills/discover-antique-dealers/scripts/api.py request GET /v1/admin/listing-source-estimates
+python3 .agents/skills/discover-antique-dealers/scripts/api.py request PUT /v1/admin/listing-source-estimates/GB --body /tmp/aura-dealer-discovery/gb-estimate.json
+```

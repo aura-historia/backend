@@ -13593,6 +13593,12 @@ paths:
         Credentials are neither required nor evaluated, and any `Authorization` header makes the
         response private. The route accepts no query parameters; a nonempty query string returns
         `400 BAD_QUERY_PARAMETER_VALUE`.
+
+        Each country also carries `estimatedEligible`, the estimated number of eligible sources
+        per type that administrators maintain, and `estimatedAt`, read in the same snapshot. A
+        country with an estimate is listed even without a monitored source, with zero counts.
+        Clients compute the share covered themselves; a count can exceed its estimate when the
+        estimate was low. The administrators' note on an estimate is never public.
       operationId: getPublicListingSourceCoverage
       tags:
         - ListingSources
@@ -14095,6 +14101,211 @@ paths:
           $ref: "#/components/responses/AdminOverviewInternalError"
         "503":
           $ref: "#/components/responses/AdminOverviewTemporarilyUnavailable"
+  /v1/admin/listing-source-estimates:
+    get:
+      summary: List coverage estimates as admin
+      description: |
+        Delegated Aura access tokens require `listing-sources:read`; missing scope returns `403 FORBIDDEN`.
+        Every country's estimated number of eligible ListingSources per type, with the
+        administrators' `note` and the time of the last change, ordered by country code. The public
+        coverage (`getPublicListingSourceCoverage`) shows the same estimates without the note.
+        Responses are `no-store`.
+      operationId: adminListListingSourceCoverageEstimates
+      tags:
+        - ListingSources
+      security:
+        - BearerAuth: []
+        - AccessTokenAuth: []
+      responses:
+        "200":
+          description: Every country's estimates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingSourceCoverageEstimateCollectionData"
+        "401":
+          description: Unauthorized - missing or invalid bearer credentials.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "403":
+          description: Forbidden - this endpoint requires the ADMIN role, and delegated Aura access tokens the scope named above.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "500":
+          description: Invalid persisted estimate or internal failure.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "503":
+          description: Coverage estimates are temporarily unavailable.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /v1/admin/listing-source-estimates/{country}:
+    parameters:
+      - name: country
+        in: path
+        required: true
+        description: Uppercase ISO 3166-1 alpha-2 country code.
+        schema: { type: string, pattern: "^[A-Z]{2}$" }
+        example: GB
+    put:
+      summary: Set a country's coverage estimates as admin
+      description: |
+        Delegated Aura access tokens require `listing-sources:write`; missing scope returns `403 FORBIDDEN`.
+        Sets or replaces the country's estimates and note whole: a type that is omitted or `null` is
+        not estimated afterwards, and at least one type must be estimated. The server sets
+        `estimatedAt` to the time of this request, also when the values are unchanged, so a
+        repeated PUT restates the estimate. The last request wins. Responses are `no-store`.
+      operationId: adminPutListingSourceCoverageEstimate
+      tags:
+        - ListingSources
+      security:
+        - BearerAuth: []
+        - AccessTokenAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PutListingSourceCoverageEstimateData"
+      responses:
+        "200":
+          description: The country's stored estimates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingSourceCoverageEstimateData"
+        "400":
+          description: Invalid `country` (`BAD_PATH_PARAMETER_VALUE`), or a malformed body, an estimate outside 0 to 1000000, no estimated type or an invalid note (`BAD_BODY_VALUE`).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "401":
+          description: Unauthorized - missing or invalid bearer credentials.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "403":
+          description: Forbidden - this endpoint requires the ADMIN role, and delegated Aura access tokens the scope named above.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "500":
+          description: Invalid persisted estimate or internal failure.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "503":
+          description: Coverage estimates are temporarily unavailable.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+    delete:
+      summary: Remove a country's coverage estimates as admin
+      description: |
+        Delegated Aura access tokens require `listing-sources:write`; missing scope returns `403 FORBIDDEN`.
+        Removes every estimate of the country and its note. The public coverage lists the country
+        again only while it has a monitored source. Responses are `no-store`.
+      operationId: adminDeleteListingSourceCoverageEstimate
+      tags:
+        - ListingSources
+      security:
+        - BearerAuth: []
+        - AccessTokenAuth: []
+      responses:
+        "204":
+          description: The country's estimates were removed.
+        "400":
+          description: Invalid `country` (`BAD_PATH_PARAMETER_VALUE`).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "401":
+          description: Unauthorized - missing or invalid bearer credentials.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "403":
+          description: Forbidden - this endpoint requires the ADMIN role, and delegated Aura access tokens the scope named above.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "404":
+          description: The country has no estimate (`LISTING_SOURCE_COVERAGE_ESTIMATE_NOT_FOUND`).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "500":
+          description: Invalid persisted estimate or internal failure.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "503":
+          description: Coverage estimates are temporarily unavailable.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+  /v1/admin/listing-source-estimates/{country}/{listingSourceType}:
+    delete:
+      summary: Remove one type's coverage estimate as admin
+      description: |
+        Delegated Aura access tokens require `listing-sources:write`; missing scope returns `403 FORBIDDEN`.
+        Removes the estimate of one ListingSource type and keeps the others and the note, setting
+        `estimatedAt` to the time of this request. Removing the last estimated type removes the
+        country's estimates and note entirely. Responses are `no-store`.
+      operationId: adminDeleteListingSourceCoverageEstimateType
+      tags:
+        - ListingSources
+      security:
+        - BearerAuth: []
+        - AccessTokenAuth: []
+      parameters:
+        - name: country
+          in: path
+          required: true
+          description: Uppercase ISO 3166-1 alpha-2 country code.
+          schema: { type: string, pattern: "^[A-Z]{2}$" }
+          example: GB
+        - name: listingSourceType
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/ListingSourceType" }
+      responses:
+        "204":
+          description: The type's estimate was removed.
+        "400":
+          description: Invalid `country` or `listingSourceType` (`BAD_PATH_PARAMETER_VALUE`).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "401":
+          description: Unauthorized - missing or invalid bearer credentials.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "403":
+          description: Forbidden - this endpoint requires the ADMIN role, and delegated Aura access tokens the scope named above.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "404":
+          description: The country does not estimate this type (`LISTING_SOURCE_COVERAGE_ESTIMATE_NOT_FOUND`).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "500":
+          description: Invalid persisted estimate or internal failure.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "503":
+          description: Coverage estimates are temporarily unavailable.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
   /v1/admin/listing-sources/overview:
     get:
       summary: Get the administrator ListingSource overview
@@ -29808,7 +30019,7 @@ components:
             - $ref: "#/components/schemas/ListingSourceCountsByTypeData"
         byCountry:
           type: array
-          description: Countries with at least one monitored source, ordered by country code.
+          description: Countries with at least one monitored source or an estimate, ordered by country code.
           items:
             $ref: "#/components/schemas/PublicListingSourceCountryCoverageData"
     PublicListingSourceCountryCoverageData:
@@ -29831,6 +30042,15 @@ components:
           description: Subdivisions of the country with at least one monitored source, ordered by subdivision code.
           items:
             $ref: "#/components/schemas/PublicListingSourceSubdivisionCoverageData"
+        estimatedEligible:
+          description: Estimated number of eligible sources in the country per type; omitted when no type is estimated.
+          allOf:
+            - $ref: "#/components/schemas/EstimatedEligibleByTypeData"
+        estimatedAt:
+          type: string
+          format: date-time
+          description: UTC time the country's estimates last changed; present exactly when `estimatedEligible` is.
+          example: "2026-12-08T12:00:00.123456Z"
     PublicListingSourceSubdivisionCoverageData:
       type: object
       required: [subdivision, sources]
@@ -29851,6 +30071,64 @@ components:
         auctionHouses: { type: integer, format: int64, minimum: 0 }
         marketplaces: { type: integer, format: int64, minimum: 0 }
         auctionPlatforms: { type: integer, format: int64, minimum: 0 }
+    EstimatedEligibleByTypeData:
+      type: object
+      description: Estimated eligible sources per ListingSource type; a type that is not estimated is omitted.
+      properties:
+        dealers: { type: integer, minimum: 0, maximum: 1000000 }
+        auctionHouses: { type: integer, minimum: 0, maximum: 1000000 }
+        marketplaces: { type: integer, minimum: 0, maximum: 1000000 }
+        auctionPlatforms: { type: integer, minimum: 0, maximum: 1000000 }
+      example: { dealers: 1500 }
+    PutListingSourceCoverageEstimateData:
+      type: object
+      additionalProperties: false
+      required: [estimatedEligible, note]
+      properties:
+        estimatedEligible:
+          type: object
+          additionalProperties: false
+          description: Estimates per type; omit a type or send `null` to leave it unestimated. At least one type must be estimated.
+          properties:
+            dealers: { type: [integer, "null"], minimum: 0, maximum: 1000000 }
+            auctionHouses: { type: [integer, "null"], minimum: 0, maximum: 1000000 }
+            marketplaces: { type: [integer, "null"], minimum: 0, maximum: 1000000 }
+            auctionPlatforms: { type: [integer, "null"], minimum: 0, maximum: 1000000 }
+        note:
+          type: string
+          minLength: 1
+          description: Basis and sources of the estimates, for administrators only. Trimmed; nonblank, at most 4,000 UTF-8 bytes, without control characters other than tab and line breaks.
+      example:
+        estimatedEligible: { dealers: 1500 }
+        note: BADA and LAPADA member directories plus regional fair exhibitor lists, deduplicated.
+    ListingSourceCoverageEstimateData:
+      type: object
+      required: [country, estimatedEligible, note, estimatedAt]
+      properties:
+        country:
+          type: string
+          pattern: "^[A-Z]{2}$"
+          example: GB
+        estimatedEligible:
+          description: At least one type is present.
+          allOf:
+            - $ref: "#/components/schemas/EstimatedEligibleByTypeData"
+        note:
+          type: string
+          description: Administrators' basis and sources; never public.
+        estimatedAt:
+          type: string
+          format: date-time
+          description: UTC time of the last change to the country's estimates.
+    ListingSourceCoverageEstimateCollectionData:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Every country's estimates, ordered by country code.
+          items:
+            $ref: "#/components/schemas/ListingSourceCoverageEstimateData"
     PlatformTechnology:
       type: string
       minLength: 1

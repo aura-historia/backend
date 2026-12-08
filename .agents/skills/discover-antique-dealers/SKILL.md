@@ -207,6 +207,29 @@ Regenerate the table with `scripts/build_postal_subdivisions.py` (its docstring 
 GeoNames downloads), rerun `test_subdivisions.py` and update the release in
 `docs/geography.md`.
 
+## Market estimate
+
+The public coverage map colours each country by monitored dealers divided by the estimated
+number of dealers that would qualify under this skill. The country's agent owns that
+estimate: whenever a run changes your view of the country's ceiling, and at least at the end
+of every run that adds dealers, write it through the admin API so the map updates without a
+deploy ([API notes](references/api.md#coverage-estimates)).
+
+- Estimate eligible dealers only: independent businesses that pass the qualification above,
+  whether or not they are onboarded yet. Not all antique shops, not excluded auction or
+  contemporary-art businesses. Leave the other types unset; never estimate them from dealer
+  research.
+- Send one whole number, your best estimate. Keep a range, the yield measurements and the
+  pools still unreviewed in the country notes, and summarize the basis and main sources in
+  the API `note` (at most 4,000 bytes; never credentials or private contact data). The note
+  is administrative and never public; the number is.
+- `PUT` replaces the country's estimates and note whole. Read the current estimate first and
+  keep any other type's value. If the live dealer estimate or note differs from your last
+  write, an administrator corrected it: do not overwrite it without new evidence, and record
+  the difference in the country notes.
+- A count above the estimate is valid; raise the estimate when research shows the ceiling
+  was low rather than to match the count.
+
 Read back every created resource and selected defaults. Validate the ledger with
 `scripts/api.py audit`, update the index's run summary, frontier and lessons, and report
 added/excluded/deferred counts, enrichment gaps and actual paid-tool spend. Configuring

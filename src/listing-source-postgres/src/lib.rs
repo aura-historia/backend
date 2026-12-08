@@ -1,8 +1,10 @@
+mod coverage_estimate;
 mod persisted_referral;
 mod readers;
 mod repositories;
 mod repository_factory;
 
+pub use coverage_estimate::SqlxListingSourceCoverageEstimateFactory;
 pub use readers::{
     SqlxListingSourceReaders, SqlxListingSourceSearchReaderFactory,
     SqlxPublicListingSourceCoverageReaderFactory, SqlxPublicListingSourceDetailsReaderFactory,

@@ -1706,6 +1706,33 @@ async fn test_state(
         Arc::clone(&public_listing_sources.coverage),
         PublicListingSourceReadBudget::new(4, std::time::Duration::from_millis(500)),
     );
+    let coverage_estimates_state = {
+        use listing_source_service::use_cases::coverage_estimates::*;
+        let admin = || {
+            CheckUserAdminHandler::new(
+                unit_of_work.clone(),
+                user_postgres::SqlxUserAdminReaderFactory::new(),
+            )
+        };
+        aura_historia_api::state::CoverageEstimatesState {
+            list: Arc::new(ListCoverageEstimatesHandler::new(
+                unit_of_work.clone(),
+                listing_source_postgres::SqlxListingSourceCoverageEstimateFactory,
+                admin(),
+            )),
+            replace: Arc::new(ReplaceCoverageEstimateHandler::new(
+                unit_of_work.clone(),
+                listing_source_postgres::SqlxListingSourceCoverageEstimateFactory,
+                admin(),
+            )),
+            remove: Arc::new(RemoveCoverageEstimateHandler::new(
+                unit_of_work.clone(),
+                listing_source_postgres::SqlxListingSourceCoverageEstimateFactory,
+                admin(),
+            )),
+            authenticator: Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
+        }
+    };
     let parties_state = PartiesState::new(
         Arc::new(create_party),
         Arc::new(get_party),
@@ -2151,6 +2178,7 @@ async fn test_state(
         ))
         .with_partnerships(partnerships_state)
         .with_listing_sources(listing_sources_state)
+        .with_coverage_estimates(coverage_estimates_state)
         .with_newsletter(NewsletterState::new(
             Arc::new(SuccessfulNewsletterRequest),
             Arc::new(SuccessfulNewsletterConfirmation),
