@@ -56,6 +56,14 @@ impl KnownPages {
         self.spellings.keys()
     }
 
+    /// Whether `link` is one of the [spellings](Self::spellings) or names the crawl root: the
+    /// links Spider counts visited without a fetch of the crawl's own, or under more spellings
+    /// than the one it fetched.
+    pub(super) fn spells_known_page_or_root(&self, link: &CaseInsensitiveString) -> bool {
+        self.spellings.contains_key(link)
+            || Url::parse(link.inner()).is_ok_and(|url| root_page(&url) == self.root)
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.spellings.is_empty()
     }

@@ -1602,9 +1602,9 @@ struct CrawlBounds {
     link_discovery_duration: Duration,
     /// Links marked visited before the crawl, which Spider counts as pages.
     known_links: usize,
-    /// The fetches the walk from the root began and dropped when its time ran out, which Spider
-    /// [forgot](forget_unfetched_links) to fetch them again: the shop was asked for them, so they
-    /// count against the page budget.
+    /// The links the walk from the root took and dropped unanswered when its time ran out, which
+    /// Spider [forgot](forget_unfetched_links) to fetch them again: the walk may have requested
+    /// them, so they count against the page budget.
     dropped_fetches: usize,
     /// Most URLs one batch of seeds hands Spider.
     max_seed_urls: usize,
@@ -1666,8 +1666,9 @@ struct CrawlRelay {
 /// The crawl runs in up to three phases on one `Website`, so each skips every
 /// link an earlier one visited. Link discovery from the root runs first, for its
 /// share of the budget when there are frontier seeds. The frontier seeds, with the
-/// links the first phase found but did not reach, follow for the rest of the
-/// budget ([`crawl_frontier`]), unless the first phase failed at the root or was stopped. The crawl's
+/// links the first phase found but did not reach, those it was fetching when its time ran out
+/// included ([`forget_unfetched_links`]), follow for the rest of the budget
+/// ([`crawl_frontier`]), unless the first phase failed at the root or was stopped. The crawl's
 /// completion is judged then; only a crawl that completed turns to the sitemap
 /// seeds with the time and pages it has left, without recording what they link,
 /// so they never make a crawl truncated. The filter task tells, once it has
@@ -1687,15 +1688,15 @@ async fn run_library_crawl(
     seeds: CrawlSeedUrls,
     relay: CrawlRelay,
     mut root_judgement: RootJudgement,
+    known_pages: Arc<KnownPageAnswers>,
 ) -> LibraryOutcome {
     let started = tokio::time::Instant::now();
     website.with_on_link_find_callback(Some(Arc::new(move |link, html| {
         (link_decoder.decode(link), html)
     })));
     website.with_crawl_timeout(Some(bounds.link_discovery_duration));
-    let visited_before_walk: HashSet<CaseInsensitiveString> =
-        website.get_links().into_iter().collect();
     let mut stopped = crawl_until_stopped(&mut website, &relay.stop).await;
+    let walk_answers = relay.directives.take_walk_answers();
     let root_outcome = library_outcome(&website);
 
     let max_crawl_duration = bounds.max_crawl_duration;
@@ -1711,10 +1712,8 @@ async fn run_library_crawl(
             Some(RootVerdict::Refused) => {}
             Some(RootVerdict::Accepted) => {
                 root_accepted = true;
-                let walk_answers = relay.directives.take_walk_answers();
                 bounds.dropped_fetches =
-                    forget_unfetched_links(&mut website, visited_before_walk, &walk_answers).await;
-                drop(walk_answers);
+                    forget_unfetched_links(&mut website, known_pages.known(), walk_answers).await;
                 stopped =
                     crawl_frontier(&mut website, &seeds.frontier, &relay, &bounds, remaining).await;
             }
@@ -1838,20 +1837,20 @@ async fn wait_for_relay(relay: &CrawlRelay, remaining: Duration) -> bool {
 /// Spider counts a link visited once it takes it to fetch, and a crawl that runs out of time drops
 /// the fetches it began: the walk from the root leaves the links it was fetching visited, though
 /// Spider never answered them, so the frontier would skip them and leave them for the next crawl.
-/// Spider forgets them here, and fetches them with the frontier. The links visited before the
-/// walk, the known pages, stay visited, as do those Spider answered on it. Returns how many it
-/// forgot.
+/// Spider forgets them here, and fetches them with the frontier. The `known` pages and the root
+/// stay visited, as do the links Spider answered on the walk (`walk_answers`). Returns how many
+/// it forgot.
 async fn forget_unfetched_links(
     website: &mut Website,
-    visited_before_walk: HashSet<CaseInsensitiveString>,
-    walk_answers: &HashSet<CaseInsensitiveString>,
+    known: &KnownPages,
+    walk_answers: HashSet<CaseInsensitiveString>,
 ) -> usize {
     let visited = website.size();
     let fetched: Vec<CaseInsensitiveString> = website
         .drain_links()
-        .filter(|link| visited_before_walk.contains(link) || walk_answers.contains(link))
+        .filter(|link| known.spells_known_page_or_root(link) || walk_answers.contains(link))
         .collect();
-    drop(visited_before_walk);
+    drop(walk_answers);
     for link in &fetched {
         website.insert_link(link).await;
     }
@@ -2398,6 +2397,7 @@ impl SpiderImpl {
         let crawl_directives = directive_hook.clone();
         let frontier_seeds = Arc::new(frontier_seeds);
         let crawl_frontier_seeds = Arc::clone(&frontier_seeds);
+        let crawl_known_pages = Arc::clone(&known_pages);
         let sitemap_rate_limit = sitemap_listing.rate_limit;
         // A rate-limit answer to a sitemap request, or the crawler's shutdown while the crawl read
         // the sitemaps, stops the crawl before Spider starts.
@@ -2424,6 +2424,7 @@ impl SpiderImpl {
                             stop: crawl_stop,
                         },
                         root_judgement,
+                        crawl_known_pages,
                     )
                     .await
                 }
@@ -2681,7 +2682,6 @@ async fn relay_library_pages(
                 Err(_) => continue,
             },
         };
-        filter.page_directives.record_answered(page.get_url());
         if filter.known_pages.answered(page.get_url()) {
             filter.page_directives.forget(&page);
             continue;
@@ -2889,8 +2889,8 @@ impl JudgedDirectives {
     }
 
     /// Records that Spider answered `page_url`, while the crawl walks from the root. Spider asks
-    /// the hook about every page it fetched, the known pages' answers included; the relay records
-    /// the pages it receives too, for a page Spider delivered without asking.
+    /// the hook about every page it broadcasts, the root and the known pages' answers included,
+    /// before it broadcasts the page.
     fn record_answered(&self, page_url: &str) {
         if let Some(answers) = self
             .walk_answers
@@ -5476,7 +5476,7 @@ mod tests {
             delay_millis: u64::try_from(delay.as_millis()).unwrap(),
             concurrency_limit: 1,
             // The walk takes two delays, a second take of the known link a third.
-            max_crawl_duration: delay * 13 / 5,
+            max_crawl_duration: delay * 29 / 10,
             ..test_config()
         };
         let spider = SpiderImpl::with_transport(config, site.transport(&["example.com"]));
@@ -5919,9 +5919,9 @@ mod tests {
             .iter()
             .filter(|(_, target, ..)| target == "/slow")
             .count()
-            - 1;
+            .saturating_sub(1);
         // The root and the hanging page the walk dropped took two pages of the budget; the seed
-        // phase, which takes the hanging page again with the seeds, the other two.
+        // phase, which may take the hanging page again with the seeds, the other two.
         assert_eq!(seeds_fetched + hanging_taken_again, 2, "{requests:?}");
         assert_eq!(diagnostics.completion, CrawlCompletion::PageBudgetReached);
         // The seeds it did not fetch, and the hanging page, which never answers.
