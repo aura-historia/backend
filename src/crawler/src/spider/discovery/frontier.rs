@@ -883,7 +883,8 @@ impl FoundLinks {
     /// `html`, written as the page writes them: Spider reports them unresolved. Each is resolved
     /// where Spider resolves it, against the page's [link base](link_base), so a relative link on
     /// a page whose `<base>` names the shop's root is recorded as the page Spider requests. The
-    /// page's [frames](page_sources), which Spider does not extract, are recorded as its links
+    /// page's [frames and refresh target](page_sources), which Spider does not extract, are
+    /// recorded as its links
     /// too. A page the crawl [judges](Self::judges) is recorded with whether it led to a new
     /// product page.
     pub(super) fn record<'a>(

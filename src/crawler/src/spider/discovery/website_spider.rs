@@ -5046,6 +5046,45 @@ mod tests {
         assert_eq!(crawl.diagnostics.failure_kind, None);
     }
 
+    /// stamplove.co.kr: the root is only a meta refresh to the shop's start page, which links
+    /// the products.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn should_crawl_a_shop_whose_root_refreshes_to_its_start_page() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            "/" => SiteResponse::Html(
+                "200 OK",
+                r#"<meta http-equiv="refresh" content="1;url=main/main.php">
+                   <!--<html><body><a href="main1.html">1</a></body></html> -->"#
+                    .to_string(),
+            ),
+            "/main/main.php" => SiteResponse::Html(
+                "200 OK",
+                r#"<a href="/products/1">1</a><a href="/products/2">2</a>"#.to_string(),
+            ),
+            "/products/1" | "/products/2" => {
+                SiteResponse::Html("200 OK", "<p>page</p>".to_string())
+            }
+            _ => SiteResponse::Html("404 Not Found", String::new()),
+        }))
+        .await;
+        let spider = SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
+
+        let crawl = run_sitemap_crawl(&spider, Some("/products/"), CrawlSeeds::default()).await;
+        site.finish().await;
+
+        assert_eq!(
+            crawl.delivered(PageOrigin::Fetched),
+            HashSet::from([
+                "http://example.com/",
+                "http://example.com/main/main.php",
+                "http://example.com/products/1",
+                "http://example.com/products/2",
+            ])
+        );
+        assert_eq!(crawl.diagnostics.completion, CrawlCompletion::Completed);
+        assert_eq!(crawl.diagnostics.failure_kind, None);
+    }
+
     /// A frontier page that redirects contributes only its target, which the relay records
     /// before it releases the page; the crawl that chose its next batch at the release would
     /// otherwise end with the target left behind. The race is narrow, so the crawl runs often.

@@ -3,16 +3,20 @@
 //! (`docs/crawler/scheduling-and-retries.md#discovery-coverage`).
 //!
 //! Spider extracts only anchors, so a shop built as a `<frameset>` offers it no link at all: its
-//! navigation and catalogue are the frames' documents. The crawler reads `<frame src>` and
-//! `<iframe src>` itself and records them with the page's links, so the same follow rules admit
-//! them and the crawl's frontier reaches them.
+//! navigation and catalogue are the frames' documents. Nor does a shop whose root only refreshes
+//! to its start page with a `<meta http-equiv="refresh">`. The crawler reads `<frame src>`,
+//! `<iframe src>` and the refresh target itself and records them with the page's links, so the
+//! same follow rules admit them and the crawl's frontier reaches them.
 //!
 //! The relay reads every page Spider fetches and must keep up with it, and most shop pages carry
 //! an `<iframe>` (a tag manager's, a video's), so the page is not parsed into a document: each
 //! frame tag is read on its own, in one pass over the bytes.
 
-/// The tag names read, in lower case.
+/// The frame tag names read, in lower case.
 const FRAME_TAGS: [&[u8]; 2] = [b"frame", b"iframe"];
+
+/// The tag that may refresh the page to another document, in lower case.
+const META_TAG: &[u8] = b"meta";
 
 /// The elements whose content is text, not tags, in lower case: a frame tag written in a script
 /// (a product description as a JSON string, a `document.write`) or a title is no frame of the
@@ -21,7 +25,8 @@ const RAW_TEXT_TAGS: [&[u8]; 5] = [b"script", b"style", b"textarea", b"title", b
 
 /// The documents `html` has a browser load that Spider does not extract, in document order, as
 /// the page writes them: entities stay encoded, as in the anchors Spider reports, and are decoded
-/// once where the links are resolved. They are the `src` of every `<frame>` and `<iframe>` tag.
+/// once where the links are resolved. They are the `src` of every `<frame>` and `<iframe>` tag
+/// and the [target](refresh_target) of every `<meta http-equiv="refresh">` tag.
 /// Tags in comments and in the text of scripts, styles, titles and text areas are none of them,
 /// and a tag the body ends inside of is dropped, as a browser drops it.
 pub(super) fn page_sources(html: &[u8]) -> Vec<String> {
@@ -37,15 +42,56 @@ pub(super) fn page_sources(html: &[u8]) -> Vec<String> {
             rest = at_end_tag(&rest[element.len()..], element);
             continue;
         }
-        let Some(name) = FRAME_TAGS.iter().find(|name| starts_tag(rest, name)) else {
+        let frame = FRAME_TAGS.iter().find(|name| starts_tag(rest, name));
+        let Some(name) = frame.or_else(|| starts_tag(rest, META_TAG).then_some(&META_TAG)) else {
             continue;
         };
         let (attributes, tag_len) = tag_attributes(&rest[name.len()..]);
-        let src = attributes.and_then(|attributes| attribute(&attributes, b"src"));
-        sources.extend(src.filter(|src| !src.trim().is_empty()));
+        let source = attributes.and_then(|attributes| match frame {
+            Some(_) => attribute(&attributes, b"src"),
+            None => attribute(&attributes, b"http-equiv")
+                .filter(|equiv| equiv.trim().eq_ignore_ascii_case("refresh"))
+                .and_then(|_| attribute(&attributes, b"content"))
+                .and_then(|content| refresh_target(&content).map(str::to_owned)),
+        });
+        sources.extend(source.filter(|source| !source.trim().is_empty()));
         rest = &rest[(name.len() + tag_len).min(rest.len())..];
     }
     sources
+}
+
+/// The URL a refresh whose `content` is `<delay>; url=<target>` loads, as the HTML standard
+/// parses it: a delay, then `;` or `,`, then the target, optionally after `url=` and quoted.
+/// A refresh without a target reloads the page itself, which names no other document.
+fn refresh_target(content: &str) -> Option<&str> {
+    let rest = content.trim_start();
+    let delay = rest
+        .find(|char: char| !(char.is_ascii_digit() || char == '.'))
+        .unwrap_or(rest.len());
+    let rest = &rest[delay..];
+    if delay == 0
+        || !(rest.is_empty()
+            || rest.starts_with([';', ','])
+            || rest.starts_with(char::is_whitespace))
+    {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let rest = rest.strip_prefix([';', ',']).unwrap_or(rest).trim_start();
+    let rest = rest
+        .get(..3)
+        .filter(|name| name.eq_ignore_ascii_case("url"))
+        .and_then(|_| rest[3..].trim_start().strip_prefix('='))
+        .map_or(rest, str::trim_start);
+    let target = match rest.chars().next() {
+        Some(quote @ ('"' | '\'')) => {
+            let quoted = &rest[1..];
+            quoted.find(quote).map_or(quoted, |end| &quoted[..end])
+        }
+        _ => rest,
+    }
+    .trim();
+    (!target.is_empty()).then_some(target)
 }
 
 /// What follows the first `end` in `bytes`; nothing when there is none.
@@ -202,6 +248,53 @@ mod tests {
             <style>/* <frame src=s> */</style><iframe src="/katalog.htm"></iframe>"#;
 
         assert_eq!(page_sources(html), ["/katalog.htm"]);
+    }
+
+    /// stamplove.co.kr: the root page is only a meta refresh to the shop's start page.
+    #[test]
+    fn should_read_the_target_of_a_meta_refresh() {
+        let html = br#"<meta http-equiv="refresh" content="1;url=main/main.php">
+            <!--<html><head><title>x</title></head><body><a href="main1.html">1</a></body></html> -->"#;
+
+        assert_eq!(page_sources(html), ["main/main.php"]);
+    }
+
+    #[test]
+    fn should_read_a_refresh_target_however_its_content_is_written() {
+        for (content, target) in [
+            ("0; URL='/a?x=1&amp;y=2'", "/a?x=1&amp;y=2"),
+            ("5,url=/b", "/b"),
+            ("0;/c", "/c"),
+            (" 3 ; url = \"/d\" ", "/d"),
+            ("0.5;Url=/e ", "/e"),
+            ("0; urlaub.html", "urlaub.html"),
+        ] {
+            let quote = if content.contains('\'') { '"' } else { '\'' };
+            let html = format!(r#"<META HTTP-EQUIV="Refresh" CONTENT={quote}{content}{quote}>"#);
+
+            assert_eq!(page_sources(html.as_bytes()), [target], "{content}");
+        }
+    }
+
+    #[test]
+    fn should_read_no_refresh_target_from_a_refresh_of_the_page_itself_or_another_meta_tag() {
+        for html in [
+            &b"<meta http-equiv=\"refresh\" content=\"390\">"[..],
+            b"<meta http-equiv=\"refresh\" content=\"0; url=\">",
+            b"<meta http-equiv=\"refresh\" content=\"url=/a\">",
+            b"<meta http-equiv=\"refresh\">",
+            b"<meta http-equiv=\"Content-Type\" content=\"0;url=/a\">",
+            b"<meta name=\"refresh\" content=\"0;url=/a\">",
+            b"<!-- <meta http-equiv=\"refresh\" content=\"0;url=/a\"> -->",
+            b"<script>'<meta http-equiv=\"refresh\" content=\"0;url=/a\">'</script>",
+            b"<metadata http-equiv=\"refresh\" content=\"0;url=/a\">",
+        ] {
+            assert!(
+                page_sources(html).is_empty(),
+                "{}",
+                String::from_utf8_lossy(html)
+            );
+        }
     }
 
     #[test]
