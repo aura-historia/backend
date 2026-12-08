@@ -23,7 +23,7 @@ impl ScraperServiceImpl {
         let required = page
             .product_url_pattern
             .is_some_and(|pattern| pattern.requires_product_markup());
-        if captured || !required || describes_one_product(page.html) {
+        if captured || !required || describes_one_product(page.html, page.url) {
             return Ok(());
         }
         self.rule_no_product_page_best_effort(page.listing_source_id, page.requested_url)

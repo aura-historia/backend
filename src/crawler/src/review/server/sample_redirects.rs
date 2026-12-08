@@ -69,7 +69,7 @@ impl ReviewServer {
                 let fetch = SampleFetch {
                     url: &url,
                     final_url: &fetched.final_url,
-                    describes_one_product: describes_one_product(&fetched.html),
+                    describes_one_product: describes_one_product(&fetched.html, &fetched.final_url),
                     rows: rows.as_ref(),
                 };
                 if let Err(error) = server

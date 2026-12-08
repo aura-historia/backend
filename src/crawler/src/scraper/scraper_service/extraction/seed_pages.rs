@@ -102,7 +102,7 @@ impl ScraperServiceImpl {
                     // Under a pattern that requires product markup, a page without it is no
                     // product page however its URL looks (`docs/crawler/extraction-and-review.md#product-markup-requirement`).
                     if product_url_pattern.is_some_and(ProductUrlPattern::requires_product_markup)
-                        && !describes_one_product(&sample.html)
+                        && !describes_one_product(&sample.html, &sample.final_url)
                     {
                         debug!(
                             sample_url = %sample_url,

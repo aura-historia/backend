@@ -195,7 +195,7 @@ impl ReviewServer {
         let (projected, links) = tokio::task::spawn_blocking(move || {
             let _live_job = live_job;
             (
-                ProjectedHtml::of(&html, view),
+                ProjectedHtml::of(&html, &final_url, view),
                 page_links(&html, &final_url, links_offset),
             )
         })

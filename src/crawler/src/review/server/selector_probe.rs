@@ -186,9 +186,10 @@ impl ReviewServer {
             Ok(Ok(fetched)) => fetched,
         };
         let html = fetched.html;
+        let final_url = fetched.final_url.clone();
         let probes = std::sync::Arc::clone(selectors);
         let probed = tokio::task::spawn_blocking(move || {
-            let product = describes_one_product(&html);
+            let product = describes_one_product(&html, &final_url);
             let results = probe(&scraper::Html::parse_document(&html), &probes);
             (results, product)
         })

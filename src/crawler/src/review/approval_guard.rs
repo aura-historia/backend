@@ -549,7 +549,7 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::ProductMarkupNotShown { fetched } => write!(
                 formatter,
-                "the pattern requires product markup, and none of the {fetched} sample URL(s) it takes that the console fetched describes one schema.org Product in its structured data, so the scraper might keep none of the shop's pages; write the pattern for the product URLs alone without requires_product_markup, or label the source URL_PATTERN_APPROACH_NOT_APPLICABLE when its product pages share their URL shape with other pages and carry no product markup"
+                "the pattern requires product markup, and none of the {fetched} sample URL(s) it takes that the console fetched describes one schema.org Product in its structured data as the page's own, so the scraper might keep none of the shop's pages; write the pattern for the product URLs alone without requires_product_markup, or label the source URL_PATTERN_APPROACH_NOT_APPLICABLE when its product pages share their URL shape with other pages and carry no product markup"
             ),
             Self::NoPatternNeedsHuman => write!(
                 formatter,

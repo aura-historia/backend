@@ -9,6 +9,7 @@ use crate::scraper::css_selector::rule::{
     JsonLdProductProperty, SchemaOrgType, is_schema_org_type_iri, json_ld_product_value,
     top_level_nodes,
 };
+use regex::Regex;
 use schemars::JsonSchema;
 use scraper::{ElementRef, Html, Selector};
 use serde::{Deserialize, Serialize};
@@ -30,27 +31,27 @@ pub struct JsonLdProductIds {
     pub sku: Option<String>,
 }
 
-/// Whether `html` describes exactly one schema.org `Product` as a top-level item of its JSON-LD or
-/// of its microdata, and no more than one in either, as the page's own product. A JSON-LD item is
-/// top-level as a script's node, a member of a top-level array or of a top-level node's `@graph`,
-/// with `@type` naming schema.org's `Product` as a string or in an array under the node's active
-/// context, as [`top_level_nodes`] reads it; nodes naming the same `url`, or else the same `@id`,
-/// describe one product, as when a theme and a plugin both mark the page up. A microdata item is
-/// top-level when no other item contains it, and its `itemtype` names schema.org's own `Product`
-/// IRI. A product nested in another item, such as a list or a page, does not count, and a page that
-/// lists several products top-level, such as a category page marking each product card, is no
-/// product page. A script that is not valid JSON shows nothing.
+/// Whether `html`, fetched from `page_url`, describes exactly one schema.org `Product` as a
+/// top-level item of its JSON-LD or of its microdata, and no more than one in either, as the page's
+/// own product. A JSON-LD item is top-level as a script's node, a member of a top-level array or of
+/// a top-level node's `@graph`, with `@type` naming schema.org's `Product` as a string or in an
+/// array under the node's active context, as [`top_level_nodes`] reads it; nodes naming the same
+/// `url`, or else the same `@id`, describe one product, as when a theme and a plugin both mark the
+/// page up. A microdata item is top-level when no other item contains it, and its `itemtype` names
+/// schema.org's own `Product` IRI. A product nested in another item, such as a list or a page, does
+/// not count, and a page that lists several products top-level, such as a category page marking
+/// each product card, is no product page. A script that is not valid JSON shows nothing.
 ///
 /// Two signs make a page with one product no product page, since a category page that lists one
 /// item, or that carries one `Product` for search results, describes one too: the page declares
 /// itself a list of things, a top-level schema.org `CollectionPage` or `SearchResultsPage` in
 /// either format; or the product's `url`, in JSON-LD or as its microdata `url` property, names
-/// another page of the site than the address the page declares as its own, its
-/// [canonical or `og:url`](declared_address), told apart by the last segment of the path, so a
-/// product reached under a category path still describes the product of its canonical address. A
-/// page that declares no address, or the site's root, a product `url` on another host and one at
-/// the root say nothing either way.
-pub fn describes_one_product(html: &str) -> bool {
+/// another page of the site than every address of the page: `page_url`, its canonical links and
+/// its `og:url`. Pages are told apart by the [slug](page_slug) of the last path segment, so a
+/// product reached under a category path, or whose URL adds a variant's number, still describes the
+/// product of its page. Addresses at the root, and a product `url` on another host or at the root,
+/// say nothing either way.
+pub fn describes_one_product(html: &str, page_url: &Url) -> bool {
     let document = Html::parse_document(html);
     let json_ld = json_ld_markup(&document);
     let microdata = microdata_markup(&document);
@@ -62,6 +63,7 @@ pub fn describes_one_product(html: &str) -> bool {
         && !microdata.declares_listing_page
         && !names_another_page(
             &document,
+            page_url,
             json_ld.product_urls.iter().chain(&microdata.product_urls),
         )
 }
@@ -212,6 +214,10 @@ enum MicrodataScope {
     Outside,
     /// Among the properties of a top-level `Product`, outside any item nested in it.
     Product,
+    /// Inside the element of a property of a top-level `Product` that is no item, such as a
+    /// `brand` holding a link to the brand's page: a `url` there is the shop's markup of something
+    /// else, not the product's own page.
+    ProductProperty,
     /// Inside an item that is no top-level `Product`, or nested in one.
     Nested,
 }
@@ -234,6 +240,7 @@ fn microdata_markup(document: &Html) -> PageMarkup {
         let item_types = element
             .filter(|element| element.attr("itemscope").is_some())
             .map(|item| item.attr("itemtype").unwrap_or_default());
+        let property = element.is_some_and(|element| element.attr("itemprop").is_some());
         let inner = match (scope, item_types) {
             (MicrodataScope::Outside, Some(types)) if names_type(types, SchemaOrgType::Product) => {
                 markup.products += 1;
@@ -246,6 +253,7 @@ fn microdata_markup(document: &Html) -> PageMarkup {
                 MicrodataScope::Nested
             }
             (_, Some(_)) => MicrodataScope::Nested,
+            (MicrodataScope::Product, None) if property => MicrodataScope::ProductProperty,
             (scope, None) => scope,
         };
         pending.extend(node.children().map(|child| (child, inner)));
@@ -283,49 +291,49 @@ static OG_URL: LazyLock<Selector> = LazyLock::new(|| {
     Selector::parse("meta[property='og:url'][content]").unwrap_or_else(|error| panic!("{error}"))
 });
 
-/// The address a page declares as its own: its first `rel=canonical` link, or else its `og:url`,
-/// as an absolute `http` or `https` URL; `None` when it declares neither.
-fn declared_address(document: &Html) -> Option<Url> {
-    let canonical = document
+/// The slugs of the page's addresses: `page_url`, each `rel=canonical` link and each `og:url`, the
+/// last two resolved against `page_url`; an address at the root has none.
+fn page_slugs(document: &Html, page_url: &Url) -> BTreeSet<String> {
+    let canonicals = document
         .select(&CANONICAL)
-        .find(|link| {
+        .filter(|link| {
             link.attr("rel").is_some_and(|rel| {
                 rel.split_ascii_whitespace()
                     .any(|name| name.eq_ignore_ascii_case("canonical"))
             })
         })
-        .and_then(|link| link.attr("href"));
-    let og_url = || {
-        document
-            .select(&OG_URL)
-            .next()
-            .and_then(|meta| meta.attr("content"))
-    };
-    let address = Url::parse(canonical.or_else(og_url)?.trim()).ok()?;
-    matches!(address.scheme(), "http" | "https").then_some(address)
+        .filter_map(|link| link.attr("href"));
+    let og_urls = document
+        .select(&OG_URL)
+        .filter_map(|meta| meta.attr("content"));
+    canonicals
+        .chain(og_urls)
+        .filter_map(|address| page_url.join(address.trim()).ok())
+        .chain([page_url.clone()])
+        .filter_map(|address| page_slug(&address))
+        .collect()
 }
 
-/// Whether one of the `product_urls` names another page of the site than the page's
-/// [declared address](declared_address): the same host, with or without `www.`, and another last
-/// path segment, compared without case. A page without a declared address, or at the root, and a
-/// product URL on another host or at the root, say nothing.
+/// Whether one of the `product_urls` names another page of the site than every address of the
+/// page ([`page_slugs`]): on `page_url`'s host, with or without `www.`, with a slug no address of
+/// the page has. A product URL on another host or at the root says nothing, and so does a page whose
+/// addresses are all at the root.
 fn names_another_page<'a>(
     document: &Html,
+    page_url: &Url,
     product_urls: impl IntoIterator<Item = &'a String>,
 ) -> bool {
-    let Some(page) = declared_address(document) else {
+    let mut product_slugs = product_urls
+        .into_iter()
+        .filter_map(|product_url| page_url.join(product_url.trim()).ok())
+        .filter(|product| site(product) == site(page_url))
+        .filter_map(|product| page_slug(&product))
+        .peekable();
+    if product_slugs.peek().is_none() {
         return false;
-    };
-    let Some(page_segment) = last_segment(&page) else {
-        return false;
-    };
-    product_urls.into_iter().any(|product_url| {
-        page.join(product_url.trim())
-            .ok()
-            .filter(|product| site(product) == site(&page))
-            .and_then(|product| last_segment(&product))
-            .is_some_and(|segment| segment != page_segment)
-    })
+    }
+    let page_slugs = page_slugs(document, page_url);
+    !page_slugs.is_empty() && product_slugs.any(|slug| !page_slugs.contains(&slug))
 }
 
 /// A URL's host without a leading `www.`.
@@ -334,11 +342,54 @@ fn site(url: &Url) -> Option<&str> {
         .map(|host| host.strip_prefix("www.").unwrap_or(host))
 }
 
-/// The last non-empty segment of a URL's path, in lower case; `None` at the root.
-fn last_segment(url: &Url) -> Option<String> {
-    url.path_segments()?
-        .rfind(|segment| !segment.is_empty())
-        .map(str::to_lowercase)
+/// The slug a URL's page goes by: the last non-empty segment of its path, percent-decoded and in
+/// lower case, without a file extension such as `.html` and without the numeric ids shops join to
+/// it, as PrestaShop's `1-1-chair.html` for the default variant of `1-chair.html`; `None` at the
+/// root. A segment of ids alone is its own slug.
+fn page_slug(url: &Url) -> Option<String> {
+    let segment = url.path_segments()?.rfind(|segment| !segment.is_empty())?;
+    let decoded = percent_decoded(segment).to_lowercase();
+    let stem = PAGE_EXTENSION.replace(&decoded, "");
+    let slug = JOINED_IDS.replace_all(&stem, "");
+    Some(if slug.is_empty() {
+        stem.into_owned()
+    } else {
+        slug.into_owned()
+    })
+}
+
+static PAGE_EXTENSION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\.(?:html?|php|aspx?|jsp)$").unwrap_or_else(|error| panic!("{error}"))
+});
+static JOINED_IDS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:\d+[-_])+|(?:[-_]\d+)+$").unwrap_or_else(|error| panic!("{error}"))
+});
+
+/// `text` with each `%XX` escape replaced by its byte, read as UTF-8 with any invalid sequence
+/// replaced; an escape that is not two hex digits stays as written.
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let escaped = (bytes[index] == b'%')
+            .then(|| bytes.get(index + 1..index + 3))
+            .flatten()
+            .filter(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match escaped {
+            Some(byte) => {
+                decoded.push(byte);
+                index += 3;
+            }
+            None => {
+                decoded.push(bytes[index]);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
 }
 
 #[cfg(test)]
@@ -347,6 +398,15 @@ mod tests {
 
     fn page(head: &str, body: &str) -> String {
         format!("<!doctype html><html><head>{head}</head><body>{body}</body></html>")
+    }
+
+    fn url(address: &str) -> Url {
+        Url::parse(address).unwrap_or_else(|error| panic!("{address}: {error}"))
+    }
+
+    /// Whether `html`, fetched from a product URL of the shop, describes one product.
+    fn describes(html: &str) -> bool {
+        describes_one_product(html, &url("https://shop.example/armoire/"))
     }
 
     fn json_ld(json: &str) -> String {
@@ -393,7 +453,7 @@ mod tests {
         r#"{"@context": "https://example.com/vocab", "@graph": [{"@context": null, "@type": "Product"}]}"#
     )]
     fn should_find_one_product_in_json_ld(#[case] json: &str) {
-        assert!(describes_one_product(&json_ld(json)), "{json}");
+        assert!(describes(&json_ld(json)), "{json}");
     }
 
     /// A page whose one item is typed `iri`, once in microdata and once in JSON-LD.
@@ -415,7 +475,7 @@ mod tests {
     #[case::scheme_and_host_in_another_case("HTTPS://WWW.Schema.Org/Product/")]
     fn should_find_one_product_when_its_type_is_schema_orgs_product_iri(#[case] iri: &str) {
         for (markup, html) in items_typed(iri) {
-            assert!(describes_one_product(&html), "{markup} {iri}");
+            assert!(describes(&html), "{markup} {iri}");
         }
     }
 
@@ -438,7 +498,7 @@ mod tests {
     #[case::without_scheme("schema.org/Product")]
     fn should_find_no_product_when_its_type_is_an_iri_outside_schema_org(#[case] iri: &str) {
         for (markup, html) in items_typed(iri) {
-            assert!(!describes_one_product(&html), "{markup} {iri}");
+            assert!(!describes(&html), "{markup} {iri}");
         }
     }
 
@@ -469,7 +529,7 @@ mod tests {
     fn should_find_no_product_when_its_context_maps_product_to_another_vocabulary(
         #[case] json: &str,
     ) {
-        assert!(!describes_one_product(&json_ld(json)), "{json}");
+        assert!(!describes(&json_ld(json)), "{json}");
     }
 
     /// A type IRI names schema.org's `Product` whatever the context.
@@ -478,7 +538,7 @@ mod tests {
         let json =
             r#"{"@context": "https://example.com/vocab", "@type": "https://schema.org/Product"}"#;
 
-        assert!(describes_one_product(&json_ld(json)), "{json}");
+        assert!(describes(&json_ld(json)), "{json}");
     }
 
     #[test]
@@ -488,7 +548,7 @@ mod tests {
             "",
         );
 
-        assert!(describes_one_product(&html));
+        assert!(describes(&html));
     }
 
     #[rstest::rstest]
@@ -501,7 +561,7 @@ mod tests {
         r#"<div itemscope itemtype="https://schema.org/Product"><div itemprop="offers" itemscope itemtype="https://schema.org/Offer"></div></div>"#
     )]
     fn should_find_one_product_in_microdata(#[case] body: &str) {
-        assert!(describes_one_product(&page("", body)), "{body}");
+        assert!(describes(&page("", body)), "{body}");
     }
 
     /// An item contains every element below it, however many plain elements lie between them.
@@ -519,8 +579,8 @@ mod tests {
             )
         };
 
-        assert!(describes_one_product(&wrapped("class=\"page\"")));
-        assert!(!describes_one_product(&wrapped(
+        assert!(describes(&wrapped("class=\"page\"")));
+        assert!(!describes(&wrapped(
             "itemscope itemtype=\"https://schema.org/WebPage\""
         )));
     }
@@ -535,7 +595,7 @@ mod tests {
         r##"{"@graph": [{"@type": "Product", "@id": "#product"}, {"@type": "Product", "@id": "#product"}]}"##
     )]
     fn should_count_nodes_of_the_same_product_once(#[case] json: &str) {
-        assert!(describes_one_product(&json_ld(json)), "{json}");
+        assert!(describes(&json_ld(json)), "{json}");
     }
 
     #[test]
@@ -545,7 +605,7 @@ mod tests {
             r#"<div itemscope itemtype="https://schema.org/Product"></div>"#,
         );
 
-        assert!(describes_one_product(&html));
+        assert!(describes(&html));
     }
 
     /// Without a schema.org `Product`, with only a product nested in another item, or with several
@@ -599,7 +659,7 @@ mod tests {
         ""
     ))]
     fn should_find_no_product_page(#[case] html: String) {
-        assert!(!describes_one_product(&html), "{html}");
+        assert!(!describes(&html), "{html}");
     }
 
     /// A malformed script shows nothing, so a valid one next to it still decides.
@@ -610,129 +670,246 @@ mod tests {
             "",
         );
 
-        assert!(describes_one_product(&html));
+        assert!(describes(&html));
     }
 
     fn canonical(address: &str) -> String {
         format!(r#"<link rel="canonical" href="{address}">"#)
     }
 
-    fn json_ld_product_at(address: &str, product_url: &str) -> String {
-        page(
+    /// A page fetched from `page_url` whose head holds `head` and whose JSON-LD `Product` names
+    /// `product_url`.
+    fn product_named(page_url: &str, head: &str, product_url: &str) -> (String, Url) {
+        let html = page(
             &format!(
-                r#"{}<script type="application/ld+json">{{"@type": "Product", "url": "{product_url}"}}</script>"#,
-                canonical(address)
+                r#"{head}<script type="application/ld+json">{{"@type": "Product", "url": "{product_url}"}}</script>"#
             ),
             "<h1>Chair</h1>",
-        )
+        );
+        (html, url(page_url))
     }
 
     /// A category page that lists one item, or carries one `Product` for search results, is no
     /// product page when its markup says so: it declares itself a list, or its product's `url`
-    /// names another page of the site than the page's own address.
+    /// names another page of the site than every address of the page.
     #[rstest::rstest]
-    #[case::json_ld_product_of_another_page(json_ld_product_at(
+    #[case::woocommerce_category_without_canonical(product_named(
         "https://shop.example/mobilier/",
+        "",
         "https://shop.example/armoire-parisienne/"
     ))]
-    #[case::relative_url_of_another_page(json_ld_product_at(
+    #[case::canonical_category(product_named(
+        "https://shop.example/mobilier/?orderby=price",
+        &canonical("https://shop.example/mobilier/"),
+        "https://shop.example/armoire-parisienne/"
+    ))]
+    #[case::relative_url_of_another_page(product_named(
         "https://shop.example/mobilier/",
+        "",
         "/mobilier/armoire-parisienne"
     ))]
-    #[case::other_page_on_the_www_host(json_ld_product_at(
+    #[case::relative_canonical(product_named(
+        "https://shop.example/mobilier/",
+        &canonical("/mobilier/"),
+        "https://shop.example/armoire/"
+    ))]
+    #[case::other_page_on_the_www_host(product_named(
         "https://www.shop.example/mobilier",
+        "",
         "https://shop.example/armoire-parisienne"
     ))]
-    #[case::og_url_when_no_canonical(page(
-        r#"<meta property="og:url" content="https://shop.example/mobilier/"><script type="application/ld+json">{"@type": "Product", "url": "https://shop.example/armoire/"}</script>"#,
-        ""
+    #[case::og_url_and_canonical_of_the_category(product_named(
+        "https://shop.example/mobilier/",
+        r#"<link rel="canonical" href="https://shop.example/mobilier/"><meta property="og:url" content="https://shop.example/">"#,
+        "https://shop.example/armoire/"
     ))]
-    #[case::microdata_card_of_another_page(page(
-        &canonical("https://shop.example/mobilier/"),
-        r#"<div itemscope itemtype="https://schema.org/Product"><a itemprop="url" href="/armoire/">Armoire</a></div>"#
+    #[case::microdata_card_of_another_page((
+        page(
+            "",
+            r#"<div itemscope itemtype="https://schema.org/Product"><a itemprop="url" href="/armoire/">Armoire</a></div>"#
+        ),
+        url("https://shop.example/mobilier/")
     ))]
-    #[case::microdata_url_as_meta(page(
-        &canonical("https://shop.example/mobilier/"),
-        r#"<div itemscope itemtype="https://schema.org/Product"><meta itemprop="name url" content="https://shop.example/armoire/"></div>"#
+    #[case::microdata_url_as_meta((
+        page(
+            "",
+            r#"<div itemscope itemtype="https://schema.org/Product"><meta itemprop="name url" content="https://shop.example/armoire/"></div>"#
+        ),
+        url("https://shop.example/mobilier/")
     ))]
-    #[case::collection_page_in_graph(json_ld(
-        r#"{"@context": "https://schema.org", "@graph": [{"@type": "CollectionPage", "name": "Mobilier"}, {"@type": "Product", "name": "Armoire"}]}"#
+    #[case::collection_page_in_graph((
+        json_ld(
+            r#"{"@context": "https://schema.org", "@graph": [{"@type": "CollectionPage", "name": "Mobilier"}, {"@type": "Product", "name": "Armoire"}]}"#
+        ),
+        url("https://shop.example/mobilier/")
     ))]
-    #[case::collection_page_in_a_type_array(page(
-        r#"<script type="application/ld+json">{"@type": ["WebPage", "CollectionPage"]}</script><script type="application/ld+json">{"@type": "Product"}</script>"#,
-        ""
+    #[case::collection_page_in_a_type_array((
+        page(
+            r#"<script type="application/ld+json">{"@type": ["WebPage", "CollectionPage"]}</script><script type="application/ld+json">{"@type": "Product"}</script>"#,
+            ""
+        ),
+        url("https://shop.example/mobilier/")
     ))]
-    #[case::search_results_page(json_ld(
-        r#"[{"@type": "SearchResultsPage"}, {"@type": "Product", "offers": {"@type": "AggregateOffer", "lowPrice": "40", "highPrice": "900"}}]"#
+    #[case::collection_page_by_a_schema_org_prefix((
+        page(
+            r#"<script type="application/ld+json">{"@context": {"s": "https://schema.org/"}, "@type": "s:CollectionPage"}</script><script type="application/ld+json">{"@type": "Product"}</script>"#,
+            ""
+        ),
+        url("https://shop.example/mobilier/")
     ))]
-    #[case::microdata_collection_page_beside_a_json_ld_product(page(
-        r#"<script type="application/ld+json">{"@type": "Product"}</script>"#,
-        r#"<div itemscope itemtype="https://schema.org/CollectionPage"><h1>Mobilier</h1></div>"#
+    #[case::search_results_page((
+        json_ld(
+            r#"[{"@type": "SearchResultsPage"}, {"@type": "Product", "offers": {"@type": "AggregateOffer", "lowPrice": "40", "highPrice": "900"}}]"#
+        ),
+        url("https://shop.example/recherche")
     ))]
-    fn should_find_no_product_page_when_the_markup_shows_a_listing_page(#[case] html: String) {
-        assert!(!describes_one_product(&html), "{html}");
+    #[case::microdata_collection_page_beside_a_json_ld_product((
+        page(
+            r#"<script type="application/ld+json">{"@type": "Product"}</script>"#,
+            r#"<div itemscope itemtype="https://schema.org/CollectionPage"><h1>Mobilier</h1></div>"#
+        ),
+        url("https://shop.example/mobilier/")
+    ))]
+    fn should_find_no_product_page_when_the_markup_shows_a_listing_page(
+        #[case] fetched: (String, Url),
+    ) {
+        let (html, page_url) = fetched;
+
+        assert!(
+            !describes_one_product(&html, &page_url),
+            "{page_url} {html}"
+        );
     }
 
-    /// The page's product keeps counting wherever its `url` says nothing against the page's own
-    /// address.
+    /// A microdata `Product` nested in a page-level item is no top-level product, whatever the
+    /// item's type.
+    #[test]
+    fn should_count_no_microdata_product_nested_in_a_collection_page() {
+        let html = page(
+            "",
+            r#"<body itemscope itemtype="https://schema.org/CollectionPage"><div itemprop="mainEntity" itemscope itemtype="https://schema.org/Product"></div></body>"#,
+        );
+
+        assert!(!describes(&html));
+    }
+
+    /// The page's product keeps counting wherever its `url` names the page under one of its
+    /// addresses, or says nothing about it.
     #[rstest::rstest]
-    #[case::same_address(json_ld_product_at(
+    #[case::same_address(product_named(
         "https://shop.example/armoire/",
+        "",
         "https://shop.example/armoire/"
     ))]
-    #[case::trailing_slash_and_case(json_ld_product_at(
+    #[case::trailing_slash_and_case(product_named(
         "https://shop.example/Armoire",
+        "",
         "https://shop.example/armoire/"
     ))]
-    #[case::query_and_fragment(json_ld_product_at(
+    #[case::case_of_a_non_ascii_slug(product_named(
+        "https://shop.example/%C3%84rmel/",
+        "",
+        "https://shop.example/ärmel"
+    ))]
+    #[case::query_and_fragment(product_named(
         "https://shop.example/armoire/",
+        "",
         "https://shop.example/armoire/?variant=1#product"
     ))]
-    #[case::reached_under_a_category_path(json_ld_product_at(
-        "https://shop.example/products/vase",
-        "https://shop.example/collections/vases/products/vase"
+    #[case::shopify_product_reached_under_a_collection(product_named(
+        "https://shop.example/collections/vases/products/vase",
+        &canonical("https://shop.example/products/vase"),
+        "https://shop.example/products/vase"
     ))]
-    #[case::relative_url(json_ld_product_at("https://shop.example/armoire/", "/armoire/"))]
-    #[case::fragment_only(json_ld_product_at("https://shop.example/armoire/", "#product"))]
-    #[case::another_host(json_ld_product_at(
+    #[case::prestashop_default_combination(product_named(
+        "https://shop.example/men/1-hummingbird-printed-t-shirt.html",
+        &canonical("https://shop.example/men/1-hummingbird-printed-t-shirt.html"),
+        "https://shop.example/men/1-1-hummingbird-printed-t-shirt.html#/1-size-s/8-color-white"
+    ))]
+    #[case::variant_number_after_the_slug(product_named(
+        "https://shop.example/kommode_123",
+        "",
+        "https://shop.example/kommode_123_456"
+    ))]
+    #[case::canonical_of_the_page_where_the_fetch_was_moved(product_named(
+        "https://shop.example/old-path/",
+        &canonical("https://shop.example/armoire/"),
+        "https://shop.example/armoire/"
+    ))]
+    #[case::one_of_two_canonicals(product_named(
+        "https://shop.example/p?id=7",
+        r#"<link rel="canonical" href="https://shop.example/"><link rel="canonical" href="https://shop.example/armoire/">"#,
+        "https://shop.example/armoire/"
+    ))]
+    #[case::relative_url(product_named("https://shop.example/armoire/", "", "/armoire/"))]
+    #[case::fragment_only(product_named("https://shop.example/armoire/", "", "#product"))]
+    #[case::another_host(product_named(
         "https://shop.example/armoire/",
+        "",
         "https://marketplace.example/item/123"
     ))]
-    #[case::product_url_at_the_root(json_ld_product_at(
+    #[case::product_url_at_the_root(product_named(
         "https://shop.example/armoire/",
+        "",
         "https://shop.example/"
     ))]
-    #[case::declared_address_at_the_root(json_ld_product_at(
-        "https://shop.example/",
+    #[case::every_address_at_the_root(product_named(
+        "https://shop.example/?p=12",
+        &canonical("https://shop.example/"),
         "https://shop.example/armoire/"
     ))]
-    #[case::relative_declared_address(json_ld_product_at(
-        "/mobilier/",
-        "https://shop.example/armoire/"
+    #[case::microdata_url_of_the_page((
+        page(
+            "",
+            r#"<div itemscope itemtype="https://schema.org/Product"><a itemprop="url" href="/armoire/">Armoire</a></div>"#
+        ),
+        url("https://shop.example/armoire/")
     ))]
-    #[case::no_declared_address(json_ld(
-        r#"{"@type": "Product", "url": "https://shop.example/armoire/"}"#
+    #[case::url_of_a_nested_offer((
+        page(
+            "",
+            r#"<div itemscope itemtype="https://schema.org/Product"><div itemprop="offers" itemscope itemtype="https://schema.org/Offer"><a itemprop="url" href="/panier/">Buy</a></div></div>"#
+        ),
+        url("https://shop.example/armoire/")
     ))]
-    #[case::microdata_url_of_the_page(page(
-        &canonical("https://shop.example/armoire/"),
-        r#"<div itemscope itemtype="https://schema.org/Product"><a itemprop="url" href="/armoire/">Armoire</a></div>"#
+    #[case::link_inside_another_property((
+        page(
+            "",
+            r#"<div itemscope itemtype="https://schema.org/Product"><span itemprop="brand"><a itemprop="url" href="/marke/thonet/">Thonet</a></span></div>"#
+        ),
+        url("https://shop.example/armoire/")
     ))]
-    #[case::url_of_a_nested_offer(page(
-        &canonical("https://shop.example/armoire/"),
-        r#"<div itemscope itemtype="https://schema.org/Product"><div itemprop="offers" itemscope itemtype="https://schema.org/Offer"><a itemprop="url" href="/panier/">Buy</a></div></div>"#
+    #[case::collection_page_nested_in_the_product((
+        json_ld(r#"{"@type": "Product", "isRelatedTo": {"@type": "CollectionPage"}}"#),
+        url("https://shop.example/armoire/")
     ))]
-    #[case::collection_page_nested_in_the_product(json_ld(
-        r#"{"@type": "Product", "isRelatedTo": {"@type": "CollectionPage"}}"#
+    #[case::collection_page_of_another_vocabulary((
+        page(
+            r#"<script type="application/ld+json">{"@context": {"@vocab": "https://example.com/ns#"}, "@type": "CollectionPage"}</script><script type="application/ld+json">{"@type": "Product"}</script>"#,
+            ""
+        ),
+        url("https://shop.example/armoire/")
     ))]
-    #[case::collection_page_of_another_vocabulary(page(
-        r#"<script type="application/ld+json">{"@context": {"@vocab": "https://example.com/ns#"}, "@type": "CollectionPage"}</script><script type="application/ld+json">{"@type": "Product"}</script>"#,
-        ""
+    #[case::item_page((
+        json_ld(
+            r#"{"@context": "https://schema.org", "@graph": [{"@type": ["WebPage", "ItemPage"]}, {"@type": "Product"}]}"#
+        ),
+        url("https://shop.example/armoire/")
     ))]
-    #[case::item_page(json_ld(
-        r#"{"@context": "https://schema.org", "@graph": [{"@type": ["WebPage", "ItemPage"]}, {"@type": "Product"}]}"#
-    ))]
-    fn should_find_the_page_product_when_its_markup_names_no_other_page(#[case] html: String) {
-        assert!(describes_one_product(&html), "{html}");
+    fn should_find_the_page_product_when_its_markup_names_no_other_page(
+        #[case] fetched: (String, Url),
+    ) {
+        let (html, page_url) = fetched;
+
+        assert!(describes_one_product(&html, &page_url), "{page_url} {html}");
+    }
+
+    #[rstest::rstest]
+    #[case::percent_escapes("caf%C3%A9-%c3%a9", "café-é")]
+    #[case::invalid_escapes("50%-off%zz%+5", "50%-off%zz%+5")]
+    #[case::truncated_escape("chair%C", "chair%C")]
+    fn should_decode_percent_escapes(#[case] text: &str, #[case] decoded: &str) {
+        assert_eq!(percent_decoded(text), decoded);
     }
 
     fn fixture(name: &str) -> String {
@@ -743,24 +920,69 @@ mod tests {
             .unwrap_or_else(|error| panic!("read fixture {}: {error}", path.display()))
     }
 
-    /// Real shop pages: product pages marked up in JSON-LD, a WooCommerce or Yoast `@graph`, a
-    /// Shopify page whose theme and app both describe the product, or microdata, show their
-    /// product; product pages without structured product markup show none.
+    /// Real shop pages, fetched from their product URLs: product pages marked up in JSON-LD, a
+    /// WooCommerce or Yoast `@graph`, a Shopify page whose theme and app both describe the product,
+    /// or microdata, show their product; product pages without structured product markup show none.
     #[rstest::rstest]
-    #[case::woocommerce_graph("antik-und-stil_available.html", true)]
-    #[case::item_page_graph("georgianantiques_available.html", true)]
-    #[case::shopify_theme_and_app("hickmet_poa.html", true)]
-    #[case::shopify_product_group("nicholaswells_available.html", true)]
-    #[case::single_node("proantic_available.html", true)]
-    #[case::website_and_product("chairish_available.html", true)]
-    #[case::microdata("weitze_available.html", true)]
-    #[case::yoast_graph_without_product("collingeantiques_listed.html", false)]
-    #[case::sold_page_without_product("collingeantiques_sold.html", false)]
-    #[case::no_structured_data("lot-tissimo_listed.html", false)]
+    #[case::woocommerce_graph(
+        "antik-und-stil_available.html",
+        "https://antik-und-stil.com/produkt/runder-esstisch-mit-marmorplatte-biedermeier-ca-1850-antik-stil/",
+        true
+    )]
+    #[case::item_page_graph(
+        "georgianantiques_available.html",
+        "https://www.georgianantiques.net/product/pair-of-mid-victorian-figured-mahogany-three-drawer-jewellery-drawers/",
+        true
+    )]
+    #[case::shopify_theme_and_app(
+        "hickmet_poa.html",
+        "https://hickmet.com/collections/bronze/products/demetre-chiparus-venetian-lady-9685",
+        true
+    )]
+    #[case::shopify_product_group(
+        "nicholaswells_available.html",
+        "https://nicholaswells.com/products/borghese-vase",
+        true
+    )]
+    #[case::single_node(
+        "proantic_available.html",
+        "https://www.proantic.com/1186805-vue-de-gdsank-danzig-ecole-hollandaise-1672-monogramme.html",
+        true
+    )]
+    #[case::website_and_product(
+        "chairish_available.html",
+        "https://www.chairish.com/product/26206792/tall-pair-of-palm-beach-style-palm-tree-candle-holders",
+        true
+    )]
+    #[case::microdata(
+        "weitze_available.html",
+        "https://www.weitze.net/militaria/00/Reichswehr_Wehrmacht_Paar_Schulterknoepfe_fuer_einen_Soldaten_der_6_Kompanie__405500.html",
+        true
+    )]
+    #[case::yoast_graph_without_product(
+        "collingeantiques_listed.html",
+        "https://www.collingeantiques.com/product/walnut-dumb-waiter-c-1880/",
+        false
+    )]
+    #[case::sold_page_without_product(
+        "collingeantiques_sold.html",
+        "https://www.collingeantiques.com/product/18th-c-dresser-base/",
+        false
+    )]
+    #[case::no_structured_data(
+        "lot-tissimo_listed.html",
+        "https://www.lot-tissimo.com/de-de/auction-catalogues/kunstauktionshaus-leipzig/catalogue-id-leipzig10033/lot-a2850590-e73c-4cce-9386-b3fd00b49bfd",
+        false
+    )]
     fn should_read_the_product_markup_of_real_shop_pages(
         #[case] name: &str,
+        #[case] page_url: &str,
         #[case] product: bool,
     ) {
-        assert_eq!(describes_one_product(&fixture(name)), product, "{name}");
+        assert_eq!(
+            describes_one_product(&fixture(name), &url(page_url)),
+            product,
+            "{name}"
+        );
     }
 }

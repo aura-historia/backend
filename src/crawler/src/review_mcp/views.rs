@@ -420,7 +420,9 @@ pub struct PageProjectionView {
     pub review_page_id: Option<String>,
     pub url: String,
     pub final_url: String,
-    /// Whether the page's JSON-LD or microdata describes exactly one schema.org `Product`. A hint,
+    /// Whether the page's JSON-LD or microdata describes exactly one schema.org `Product` as the
+    /// page's own, as
+    /// [`describes_one_product`](crate::review::product_markup::describes_one_product) decides it. A hint,
     /// never proof: the projection strips this markup with the scripts.
     pub describes_one_product: bool,
     /// The `productID` and `sku` of the page's top-level JSON-LD `Product`, null for one the page
