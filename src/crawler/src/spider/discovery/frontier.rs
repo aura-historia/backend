@@ -611,8 +611,6 @@ struct JudgedRedirect {
 /// What a followed redirect led the crawl to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RedirectLead {
-    /// A target the product pattern takes, `new` when it is a new product page.
-    ProductPage { new: bool },
     /// A page the crawl had found before, linked or delivered: the redirect led it nowhere new.
     FoundPage,
     /// A page the crawl has yet to deliver.
@@ -704,7 +702,6 @@ impl JudgedRedirects {
                 return None;
             }
             let productive = match redirect.led_to {
-                RedirectLead::ProductPage { new } => new,
                 RedirectLead::FoundPage => false,
                 RedirectLead::JudgedPage(page) => pages.get(page)?.as_ref()?.productive,
                 RedirectLead::Awaited | RedirectLead::UnjudgedPage => return None,
@@ -1164,23 +1161,19 @@ impl FoundLinks {
     /// it, by what `target` leads to: a shop can link the same page under endlessly many URLs that
     /// redirect to it, such as its sort variants, and only their own shape lets the crawl tell
     /// them apart. As a page is credited only for a product page it found first, a redirect is
-    /// credited only for a target it led the crawl to first: a target the product pattern takes
-    /// is productive when it is a new product page, a page the crawl had already found or
-    /// delivered is not, and a page the redirect found first waits until the crawl delivers it
-    /// ([`Self::settle_redirects_to`]), then is judged however the crawl finally judges it.
+    /// credited only for a target it led the crawl to first: a page the crawl had already found
+    /// or delivered is unproductive, and a page the redirect found first waits until the crawl
+    /// delivers it ([`Self::settle_redirects_to`]), then is judged however the crawl finally
+    /// judges it. A redirect to a product page is not judged.
     fn judge_redirect(&self, page_url: &str, target: &CrawledUrl, remembered: &Remembered) {
         let Ok(redirecting) = Url::parse(page_url) else {
             return;
         };
         let target = target.as_url();
-        let led_to = if self.order.takes_product(target) {
-            (!remembered.uncounted_product).then(|| RedirectLead::ProductPage {
-                new: remembered
-                    .first_found
-                    .iter()
-                    .any(|(link, product)| *product && self.is_new_product(link)),
-            })
-        } else if remembered.uncounted {
+        // A redirect to a product page stands for that one product, as an alias the shop links
+        // it under: the page that linked the alias is credited for it instead.
+        let to_product = self.order.takes_product(target);
+        let led_to = if to_product || remembered.uncounted {
             None
         } else if remembered.first_found.is_empty()
             || self
@@ -1196,6 +1189,7 @@ impl FoundLinks {
         // A redirect to a page of its own shape, such as its spelling with a trailing slash, is
         // that page, which the crawl judges itself.
         let unjudged = (self.judges_url(&redirecting)
+            && !to_product
             && url_shape(&redirecting) != url_shape(target))
         .then(|| self.unjudged_page(&redirecting));
         let mut redirects = self
@@ -2124,14 +2118,7 @@ mod tests {
         let target = found.redirect_target(url("/product/new-7/")).unwrap();
         found.record_redirect_target("https://shop.example/p/7", &target);
 
-        assert_eq!(
-            judged_shapes(&found),
-            [
-                ("/list/{x}/".to_owned(), 1, 1),
-                ("/p/{n}/".to_owned(), 1, 1)
-            ],
-            "the short URL leads to the new product page too"
-        );
+        assert_eq!(judged_shapes(&found), [("/list/{x}/".to_owned(), 1, 1)]);
     }
 
     /// Records the page fetched as `page` redirecting to `target`, as the relay does.
@@ -2216,8 +2203,7 @@ mod tests {
             judged_shapes(&found),
             [
                 ("/category/{n}/".to_owned(), 1, 1),
-                ("/index.php/?cat".to_owned(), 1, 1),
-                ("/p/{n}/".to_owned(), 1, 1)
+                ("/index.php/?cat".to_owned(), 1, 1)
             ]
         );
     }
@@ -2292,6 +2278,22 @@ mod tests {
         }
 
         assert_eq!(judged_shapes(&found), [("/".to_owned(), 1, 0)]);
+    }
+
+    /// A shop that links its products through aliases that redirect to the product page: an
+    /// alias stands for one product, which in a grown catalogue is nearly always stored, so
+    /// judging the aliases would demote the ones that lead to its new products too.
+    #[test]
+    fn should_not_judge_a_redirect_to_a_product_page() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        let aliases: Vec<String> = (1..=60).map(|id| format!("/item.php?id={id}")).collect();
+        let links: Vec<&str> = aliases.iter().map(String::as_str).collect();
+        found.record("https://shop.example/list/", 200, b"", &page_links(&links));
+        for alias in &aliases {
+            follow_redirect(&found, alias, "/product/stored-1/");
+        }
+
+        assert_eq!(judged_shapes(&found), [("/list/".to_owned(), 1, 0)]);
     }
 
     #[test]
