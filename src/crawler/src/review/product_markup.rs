@@ -6,7 +6,8 @@
 //! (`docs/crawler/extraction-and-review.md#product-markup-requirement`).
 
 use crate::scraper::css_selector::rule::{
-    JsonLdProductProperty, is_schema_org_product_iri, json_ld_product_value, top_level_products,
+    JsonLdProductProperty, SchemaOrgType, is_schema_org_type_iri, json_ld_product_value,
+    top_level_nodes,
 };
 use schemars::JsonSchema;
 use scraper::{ElementRef, Html, Selector};
@@ -32,7 +33,7 @@ pub struct JsonLdProductIds {
 /// of its microdata, and no more than one in either. A JSON-LD item is top-level as a script's
 /// node, a member of a top-level array or of a top-level node's `@graph`, with `@type` naming
 /// schema.org's `Product` as a string or in an array under the node's active context, as
-/// [`top_level_products`] reads it; nodes naming the same `url`, or else the same `@id`, describe
+/// [`top_level_nodes`] reads it; nodes naming the same `url`, or else the same `@id`, describe
 /// one product, as when a theme and a plugin both mark the page up. A microdata item is
 /// top-level when no other item contains it, and its `itemtype` names schema.org's own `Product`
 /// IRI. A product nested in another item, such as a list or a page, does not count, and a page that
@@ -53,7 +54,7 @@ fn json_ld_products(document: &Html) -> usize {
         .collect();
     let mut nodes = Vec::new();
     for value in &scripts {
-        nodes.extend(top_level_products(value));
+        nodes.extend(top_level_nodes(value, SchemaOrgType::Product));
     }
     let identified: BTreeSet<String> = nodes.iter().filter_map(|node| identity(node)).collect();
     let anonymous = nodes.iter().filter(|node| identity(node).is_none()).count();
@@ -102,7 +103,7 @@ pub(crate) fn json_ld_product_reference(document: &Html) -> JsonLdProductReferen
     json_ld_scripts(document)
         .filter_map(|script| serde_json::from_str::<Value>(script.trim()).ok())
         .find_map(|json| {
-            top_level_products(&json)
+            top_level_nodes(&json, SchemaOrgType::Product)
                 .first()
                 .map(|node| reference_of(node))
         })
@@ -172,7 +173,7 @@ fn microdata_products(document: &Html) -> usize {
                 .is_some_and(|types| {
                     types
                         .split_ascii_whitespace()
-                        .any(is_schema_org_product_iri)
+                        .any(|name| is_schema_org_type_iri(name, SchemaOrgType::Product))
                 })
         {
             products += 1;

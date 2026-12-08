@@ -5,9 +5,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-mod schema_org_product;
+mod schema_org_type;
 
-pub(crate) use schema_org_product::{is_product_iri, top_level_products};
+pub(crate) use schema_org_type::{SchemaOrgType, is_schema_org_type_iri, top_level_nodes};
 
 /// How deep the search follows nested objects, `@graph` entries and offers, so a hostile
 /// document cannot make extraction recurse without bound.
@@ -233,7 +233,7 @@ pub(in crate::scraper::css_selector) fn product_value(
     property: JsonLdProductProperty,
 ) -> Option<String> {
     let document: Value = serde_json::from_str(json.trim()).ok()?;
-    top_level_products(&document)
+    top_level_nodes(&document, SchemaOrgType::Product)
         .into_iter()
         .find_map(|product| product.get(property.key()).and_then(scalar))
 }
