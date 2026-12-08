@@ -206,6 +206,7 @@ fn arm_result(
                 "should_show": scores.should_show.map(Probability::get),
                 "requirements": scores.requirements.iter().map(|score| score.get()).collect::<Vec<_>>(),
                 "sent_images": response.diagnostics.sent_image_count,
+                "duration_ms": response.diagnostics.duration_millis,
                 "image_omission": response.diagnostics.image_omission_reason.map(|reason| reason.as_str()),
                 "deployed_match": matches!(decision, super::ProductListingMatchEvaluationOutcome::Matched),
             }),
