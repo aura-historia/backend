@@ -638,15 +638,19 @@ struct JudgedRedirects {
 }
 
 impl JudgedRedirects {
-    /// Starts judging the redirecting URL `page` and returns its place.
-    fn open(&mut self, page: JudgedPage) -> usize {
+    /// Starts judging the redirecting URL `page` and returns its place, unless the crawl judges
+    /// as many redirects as it remembers links.
+    fn open(&mut self, page: JudgedPage) -> Option<usize> {
+        if self.judged.len() >= MAX_FOUND_LINKS {
+            return None;
+        }
         self.judged.push(JudgedRedirect {
             page,
             target: CaseInsensitiveString::default(),
             ends_on_own_shape: false,
             led_to: RedirectLead::Awaited,
         });
-        self.judged.len() - 1
+        Some(self.judged.len() - 1)
     }
 
     /// Counts a followed redirect to `target`, and has the `redirects` end on it.
@@ -1206,7 +1210,7 @@ impl FoundLinks {
         if remembered.recording_stopped {
             return;
         }
-        leading.extend(unjudged.map(|page| redirects.open(page)));
+        leading.extend(unjudged.and_then(|page| redirects.open(page)));
         redirects.redirect_to(target, &leading);
         match led_to {
             Some(RedirectLead::Awaited) => redirects.wait_for(target.as_str(), leading),
@@ -2279,9 +2283,20 @@ mod tests {
             b"",
             &page_links(&["/product/stored-1/"]),
         );
-        for index in 0..=MAX_REDIRECTS_TO_ONE_PAGE {
+        for index in 1..=MAX_REDIRECTS_TO_ONE_PAGE {
             follow_redirect(&found, &format!("/category/{index}/?page=2"), "/");
         }
+        let pages = u32::try_from(MAX_REDIRECTS_TO_ONE_PAGE).unwrap();
+        assert_eq!(
+            judged_shapes(&found),
+            [
+                ("/".to_owned(), 1, 0),
+                ("/category/{n}/?page".to_owned(), pages, 0)
+            ],
+            "a shop may spell one page under as many URLs"
+        );
+
+        follow_redirect(&found, "/category/0/?page=2", "/");
 
         assert_eq!(judged_shapes(&found), [("/".to_owned(), 1, 0)]);
     }
