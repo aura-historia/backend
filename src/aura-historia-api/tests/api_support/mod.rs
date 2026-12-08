@@ -1703,6 +1703,7 @@ async fn test_state(
     .with_public_reads(
         Arc::clone(&public_listing_sources.search),
         Arc::clone(&public_listing_sources.get_by_slug),
+        Arc::clone(&public_listing_sources.coverage),
         PublicListingSourceReadBudget::new(4, std::time::Duration::from_millis(500)),
     );
     let parties_state = PartiesState::new(

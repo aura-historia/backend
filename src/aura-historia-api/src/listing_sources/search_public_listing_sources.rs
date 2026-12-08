@@ -278,6 +278,10 @@ mod tests {
             GetPublicListingSourceBySlugError, GetPublicListingSourceBySlugRequest,
             GetPublicListingSourceBySlugUseCase,
         },
+        get_public_listing_source_coverage::{
+            GetPublicListingSourceCoverageError, GetPublicListingSourceCoverageUseCase,
+            PublicListingSourceCoverage,
+        },
         search_listing_sources::{
             SearchListingSourcesError, SearchListingSourcesRequest, SearchListingSourcesResult,
             SearchListingSourcesUseCase,
@@ -350,6 +354,18 @@ mod tests {
             _: SearchListingSourcesRequest,
         ) -> Result<SearchListingSourcesResult, SearchListingSourcesError> {
             Err(SearchListingSourcesError::Forbidden)
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl GetPublicListingSourceCoverageUseCase for Unused {
+        async fn execute(
+            &self,
+            _: &OperationContext,
+        ) -> Result<PublicListingSourceCoverage, GetPublicListingSourceCoverageError> {
+            Err(GetPublicListingSourceCoverageError::InvalidReadModel {
+                source: application::error::static_error("unused"),
+            })
         }
     }
 
@@ -442,6 +458,7 @@ mod tests {
         .with_public_reads(
             Arc::new(FakePublicSearch),
             Arc::new(FakePublicBySlug),
+            Arc::new(Unused),
             PublicListingSourceReadBudget::new(2, Duration::from_secs(1)),
         );
         Router::new()

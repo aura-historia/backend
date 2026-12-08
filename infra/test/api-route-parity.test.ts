@@ -5,6 +5,7 @@ import { axumInternalRouteKeys, axumRouteKeys, swaggerRouteKeys } from "./api-ro
 const SELECTIVE_CACHE_GET_ROUTE_KEYS = [
   "GET /v1/listing-sources",
   "GET /v1/listing-sources/by-slug/{}",
+  "GET /v1/listing-sources/coverage",
   "GET /v1/auctions",
   "GET /v1/auctions/{}",
   "GET /v1/auctions/{}/product-listings",

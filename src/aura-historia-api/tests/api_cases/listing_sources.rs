@@ -126,6 +126,57 @@ async fn should_expose_public_collection_and_exact_slug_detail_anonymously() {
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
+async fn should_count_public_coverage_like_the_monitored_collection_anonymously() {
+    seed_listing_source_for_search("Coverage Dealer", "Coverage Operator", "WEB_CRAWL", None).await;
+    seed_listing_source_for_search(
+        "Second Coverage Dealer",
+        "Coverage Operator",
+        "SHOPIFY",
+        None,
+    )
+    .await;
+    let client = reqwest::Client::new();
+
+    let coverage_response = client
+        .get(format!(
+            "{}/v1/listing-sources/coverage",
+            AURA_API.base_url()
+        ))
+        .send()
+        .await
+        .unwrap_or_else(|error| panic!("get public ListingSource coverage: {error}"));
+    assert_eq!(
+        Some("public, max-age=0, s-maxage=300, stale-if-error=0"),
+        coverage_response
+            .headers()
+            .get(reqwest::header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok())
+    );
+    let (status, coverage) = json_response(coverage_response).await;
+    let (_, monitored_dealers) = json_response(
+        client
+            .get(format!(
+                "{}/v1/listing-sources?ingested=true&type=DEALER",
+                AURA_API.base_url()
+            ))
+            .send()
+            .await
+            .unwrap_or_else(|error| panic!("get monitored ListingSources: {error}")),
+    )
+    .await;
+
+    assert_eq!(reqwest::StatusCode::OK, status);
+    assert_eq!(monitored_dealers["total"], coverage["total"]["dealers"]);
+    assert_eq!(
+        json!({"dealers": 2, "auctionHouses": 0, "marketplaces": 0, "auctionPlatforms": 0}),
+        coverage["total"]
+    );
+    assert_eq!(coverage["total"], coverage["withoutCountry"]);
+    assert_eq!(json!([]), coverage["byCountry"]);
+    assert!(coverage["asOf"].as_str().is_some());
+}
+
+#[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
 async fn should_locate_public_slug_detail_at_its_active_default_site() {
     let (listing_source_id, party_id, slug_id) = seed_listing_source_for_search(
         "Located Public Dealer",

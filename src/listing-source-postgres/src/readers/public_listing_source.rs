@@ -55,7 +55,17 @@ macro_rules! public_card_joins {
     };
 }
 
-pub(super) use {public_card_columns, public_card_joins, source_location};
+/// Subquery for `EXISTS` or `NOT EXISTS` on any ingestion method configured for the source `s`:
+/// with one, Aura Historia monitors the source, whether or not it has listings right now.
+macro_rules! ingestion_method_of_source {
+    () => {
+        " (SELECT 1 FROM listing_source_ingestion_methods configured WHERE configured.listing_source_id = s.listing_source_id)"
+    };
+}
+
+pub(super) use {
+    ingestion_method_of_source, public_card_columns, public_card_joins, source_location,
+};
 
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct PublicListingSourceRow {
@@ -134,7 +144,7 @@ pub(super) fn map_public_listing_source(
 
 /// Location facts are stored and derived in the current reference release, like the
 /// administrator `country` filter reads them.
-fn map_location(
+pub(super) fn map_location(
     country: Option<&str>,
     subdivision: Option<&str>,
 ) -> Result<(Option<CountryCode>, Option<SubdivisionCode>), PublicListingSourceMappingError> {

@@ -2,6 +2,13 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-08 — Public provider coverage for the coverage map (#3292)
+
+- **New endpoint:** `GET /v1/listing-sources/coverage` (`getPublicListingSourceCoverage`) counts the providers Aura Historia monitors, those with at least one ingestion method configured, by type: `total`, `byCountry` (ISO 3166-1 alpha-2, ordered by code) with `withoutCountry`, and within each country `bySubdivision` (ISO 3166-2, ordered by code) with `withoutSubdivision`. Every count names all four types, zeros included; only countries and subdivisions with a monitored provider are listed. The countries plus `withoutCountry` add up to `total`, and each country's subdivisions plus `withoutSubdivision` add up to its `sources`.
+- Each request counts the current providers from one snapshot at `asOf`. Providers are located exactly as the `country` and `subdivision` filters of `GET /v1/listing-sources` locate them, so at `asOf` every count equals the `total` of that search with `ingested=true` and the same `type`, `country` and, for a subdivision, `subdivision`. A provider whose location gives a subdivision but no country counts under `withoutCountry`.
+- **Access:** anonymous; credentials are not evaluated. Anonymous responses are shared at the edge for five minutes (`public, max-age=0, s-maxage=300, stale-if-error=0`); any `Authorization` header and every error use `private, no-store`. A nonempty query string returns `400 BAD_QUERY_PARAMETER_VALUE`; a temporary failure, a timeout or public source reads at capacity return `503 LISTING_SOURCE_TEMPORARILY_UNAVAILABLE`.
+- **MCP:** new public tool `getPublicListingSourceCoverage` with no arguments returns the same representation. [`mcp-tools.json`](mcp-tools.json) is updated.
+
 ## 2026-12-08 — Totals and a monitored-provider filter for the public provider search (#3291)
 
 - **Additive:** every response of `GET /v1/listing-sources` (`searchPublicListingSources`) carries a required `total`: the exact number of sources matching `query` and the filters on all pages together, the number a client gets by following `searchAfter` to the end while sources do not change. Each page counts it from the same snapshot as its items, so it can change between pages while sources change; it is 0 for input too short to match.

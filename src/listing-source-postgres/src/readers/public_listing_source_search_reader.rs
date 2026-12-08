@@ -1,6 +1,6 @@
 use super::public_listing_source::{
-    PublicListingSourceRow, map_public_listing_source, public_card_columns, public_card_joins,
-    source_location,
+    PublicListingSourceRow, ingestion_method_of_source, map_public_listing_source,
+    public_card_columns, public_card_joins, source_location,
 };
 use application::error::box_error;
 use listing_source_service::{
@@ -48,6 +48,7 @@ const CARDS_OF_PAGE: &str = concat!(
     " ORDER BY page.match_tier ASC, page.name_search COLLATE \"C\" ASC, page.listing_source_id ASC"
 );
 const SOURCE_LOCATION: &str = source_location!();
+const INGESTION_METHOD_OF_SOURCE: &str = ingestion_method_of_source!();
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SqlxPublicListingSourceSearchReaderFactory;
@@ -323,9 +324,6 @@ fn push_page_scope(builder: &mut QueryBuilder<Postgres>, filter: &PublicListingS
     }
 }
 
-/// Any ingestion method configured for the source `s`.
-const INGESTION_METHOD_OF_SOURCE: &str = " (SELECT 1 FROM listing_source_ingestion_methods configured WHERE configured.listing_source_id = s.listing_source_id)";
-
 /// Matches the derived `fact` of [`source_location`]: the submitted value, otherwise the resolved
 /// one.
 fn push_located_in(builder: &mut QueryBuilder<Postgres>, fact: &'static str, code: &'static str) {
@@ -484,6 +482,9 @@ mod tests {
         get_public_listing_source_by_slug::{
             GetPublicListingSourceBySlugHandler, GetPublicListingSourceBySlugRequest,
             GetPublicListingSourceBySlugUseCase,
+        },
+        get_public_listing_source_coverage::{
+            GetPublicListingSourceCoverageHandler, GetPublicListingSourceCoverageUseCase,
         },
         search_public_listing_sources::{
             PublicListingSourceSearchContinuation, PublicListingSourceSearchQuery,
@@ -1188,6 +1189,7 @@ mod tests {
                 measure_search_handler(pool, Some("mu"), nowhere(), false).await,
             ),
             ("slug", measure_slug_handler(pool).await),
+            ("coverage", measure_coverage_handler(pool).await),
         ] {
             assert!(
                 timing.p95 <= PERFORMANCE_P95_TARGET,
@@ -1264,6 +1266,25 @@ mod tests {
                 "performance-source-000009",
                 profile.source.listing_source_slug_id.as_ref()
             );
+            if sample_index >= PERFORMANCE_WARMUP_SAMPLE_COUNT {
+                samples.push(started.elapsed());
+            }
+        }
+        summarize_timing(samples)
+    }
+
+    async fn measure_coverage_handler(pool: &sqlx::PgPool) -> PerformanceTiming {
+        let mut samples = Vec::with_capacity(PERFORMANCE_TIMING_SAMPLE_COUNT);
+        for sample_index in 0..(PERFORMANCE_WARMUP_SAMPLE_COUNT + PERFORMANCE_TIMING_SAMPLE_COUNT) {
+            let started = Instant::now();
+            let coverage = GetPublicListingSourceCoverageHandler::new(
+                SqlxUnitOfWork::new(pool.clone()),
+                crate::SqlxPublicListingSourceCoverageReaderFactory::new(),
+            )
+            .execute(&performance_operation_context())
+            .await
+            .unwrap_or_else(|error| panic!("timed public coverage: {error}"));
+            assert!(coverage.total().dealers + coverage.total().auction_houses > 0);
             if sample_index >= PERFORMANCE_WARMUP_SAMPLE_COUNT {
                 samples.push(started.elapsed());
             }

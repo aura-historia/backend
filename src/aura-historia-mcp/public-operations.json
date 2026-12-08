@@ -51,6 +51,12 @@
       "delegatedContext": true
     },
     {
+      "name": "getPublicListingSourceCoverage",
+      "operationId": "getPublicListingSourceCoverage",
+      "family": "public_discovery",
+      "delegatedContext": false
+    },
+    {
       "name": "getPublicOverview",
       "operationId": "getPublicOverview",
       "family": "public_discovery",
