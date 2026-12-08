@@ -78,14 +78,20 @@ struct Scored {
     sent_image_count: Option<usize>,
 }
 
-fn required_text<'a>(value: &'a Value, name: &str) -> &'a str {
+pub(in crate::product_match_evaluator) fn required_text<'a>(
+    value: &'a Value,
+    name: &str,
+) -> &'a str {
     value[name]
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| panic!("missing fixture field: {name}"))
 }
 
-fn nullable_text<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
+pub(in crate::product_match_evaluator) fn nullable_text<'a>(
+    value: &'a Value,
+    name: &str,
+) -> Option<&'a str> {
     match &value[name] {
         Value::Null => None,
         Value::String(text) => Some(text),
@@ -132,7 +138,7 @@ fn intent_translation(
     )
 }
 
-fn fixture_product(
+pub(in crate::product_match_evaluator) fn fixture_product(
     case: &Value,
     language: Language,
 ) -> product_listing_service::ports::ProductListingSearchFilterMatchSource {
@@ -171,6 +177,42 @@ fn fixture_product(
     product
 }
 
+/// A fixture group's complete authored intent and its resolved evidence policy.
+pub(in crate::product_match_evaluator) fn fixture_search(
+    group: &Value,
+) -> (ProductListingSearch, MatchingEvidencePolicy) {
+    let code = required_text(group, "language");
+    let language = Language::from_code(code).expect("canonical ISO language code");
+    let mut search = ProductListingSearch::new(language, money::Currency::Eur);
+    for query in group["base_queries"].as_array().expect("base queries") {
+        let authored = query.as_str().expect("query string");
+        let query: domain_primitives::query::text_query::TextQuery<1> =
+            authored.try_into().expect("valid base query");
+        assert!(
+            authored == query.as_ref(),
+            "fixture base query would be truncated"
+        );
+        search = search.with_product_listing_query(query);
+    }
+    if let Some(enhanced) = nullable_text(group, "enhanced_description") {
+        let description: product_listing_core::product_listing_search::EnhancedSearchDescription =
+            enhanced.try_into().expect("valid enhanced instructions");
+        // Benchmark comparisons require the complete authored fixture intent.
+        assert!(
+            enhanced == description.as_ref(),
+            "fixture enhanced instructions would be normalized or truncated"
+        );
+        search = search.with_enhanced_search_description(description);
+    }
+    assert!(
+        !search.product_listing_query.is_empty() || search.enhanced_search_description.is_some()
+    );
+    let policy = MatchingEvidencePolicy::from_code(required_text(group, "evidence_policy"))
+        .expect("resolved evidence policy");
+    assert!(search.enhanced_search_description.is_none() || policy.permits_enhanced_intent());
+    (search, policy)
+}
+
 fn fixtures(manifest: &Value) -> Vec<Vec<Fixture>> {
     // The initial schema comparison can use the existing hard cases. The larger
     // multilingual coverage gate applies before evaluating shared requests.
@@ -192,37 +234,9 @@ fn fixtures(manifest: &Value) -> Vec<Vec<Fixture>> {
     let mut negatives = 0;
     let mut groups = Vec::new();
     for group in manifest["groups"].as_array().expect("fixture groups") {
-        let code = required_text(group, "language");
-        let language = Language::from_code(code).expect("canonical ISO language code");
-        languages.insert(code);
-        let mut search = ProductListingSearch::new(language, money::Currency::Eur);
-        for query in group["base_queries"].as_array().expect("base queries") {
-            let authored = query.as_str().expect("query string");
-            let query: domain_primitives::query::text_query::TextQuery<1> =
-                authored.try_into().expect("valid base query");
-            assert!(
-                authored == query.as_ref(),
-                "fixture base query would be truncated"
-            );
-            search = search.with_product_listing_query(query);
-        }
-        if let Some(enhanced) = nullable_text(group, "enhanced_description") {
-            let description: product_listing_core::product_listing_search::EnhancedSearchDescription =
-                enhanced.try_into().expect("valid enhanced instructions");
-            // Benchmark comparisons require the complete authored fixture intent.
-            assert!(
-                enhanced == description.as_ref(),
-                "fixture enhanced instructions would be normalized or truncated"
-            );
-            search = search.with_enhanced_search_description(description);
-        }
-        assert!(
-            !search.product_listing_query.is_empty()
-                || search.enhanced_search_description.is_some()
-        );
-        let policy = MatchingEvidencePolicy::from_code(required_text(group, "evidence_policy"))
-            .expect("resolved evidence policy");
-        assert!(search.enhanced_search_description.is_none() || policy.permits_enhanced_intent());
+        languages.insert(required_text(group, "language"));
+        let (search, policy) = fixture_search(group);
+        let language = search.language;
         let translation = intent_translation(group, &search);
         let intent = MatchIntent::resolve(&search, translation.as_ref())
             .expect("fixture translation mirrors the authored intent");
