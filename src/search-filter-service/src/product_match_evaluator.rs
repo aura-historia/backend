@@ -219,73 +219,57 @@ where
         .zip(results)
         .zip(request_metadata)
         .map(|((key, result), metadata)| {
-            let prompt_version = result.prompt_version;
-            let outcome = match result.result {
-                Ok(response) => match match_scores(&response) {
-                    Ok(should_show) => {
-                        let decision = if should_show.get() >= should_show_threshold.get() {
-                            ProductListingMatchEvaluationOutcome::Matched
-                        } else {
-                            ProductListingMatchEvaluationOutcome::Rejected
-                        };
-                        log_match_evaluation(MatchEvaluationDiagnostic {
-                            provider: classifier.provider_name(),
-                            model: classifier.model_name(),
-                            request: &metadata,
-                            response: Some(&response),
-                            should_show: Some(should_show),
-                            prompt_version,
-                            threshold: should_show_threshold,
-                            decision: &decision,
-                            duration_millis: response
-                                .diagnostics
-                                .duration_millis
-                                .max(duration_millis(batch_started.elapsed())),
-                        });
-                        decision
-                    }
-                    Err(error) => {
-                        let should_show = response
-                            .answers
-                            .get(&question_id(SHOULD_SHOW_QUESTION))
-                            .copied();
-                        let decision = evaluation_failure(error.clone());
-                        log_match_evaluation(MatchEvaluationDiagnostic {
-                            provider: classifier.provider_name(),
-                            model: classifier.model_name(),
-                            request: &metadata,
-                            response: Some(&response),
-                            should_show,
-                            prompt_version,
-                            threshold: should_show_threshold,
-                            decision: &decision,
-                            duration_millis: response
-                                .diagnostics
-                                .duration_millis
-                                .max(duration_millis(batch_started.elapsed())),
-                        });
-                        decision
-                    }
-                },
-                Err(error) => {
-                    let decision = evaluation_failure(error.clone());
-                    log_match_evaluation(MatchEvaluationDiagnostic {
-                        provider: classifier.provider_name(),
-                        model: classifier.model_name(),
-                        request: &metadata,
-                        response: None,
-                        should_show: None,
-                        prompt_version,
-                        threshold: should_show_threshold,
-                        decision: &decision,
-                        duration_millis: duration_millis(batch_started.elapsed()),
-                    });
-                    decision
-                }
-            };
-            ProductListingMatchEvaluationResult { key, outcome }
+            let elapsed_millis = duration_millis(batch_started.elapsed());
+            let response = result.result.as_ref().ok();
+            let (decision, should_show) = decide(&result.result, should_show_threshold);
+            log_match_evaluation(MatchEvaluationDiagnostic {
+                provider: classifier.provider_name(),
+                model: classifier.model_name(),
+                request: &metadata,
+                response,
+                should_show,
+                prompt_version: result.prompt_version,
+                threshold: should_show_threshold,
+                decision: &decision,
+                duration_millis: response.map_or(elapsed_millis, |response| {
+                    response.diagnostics.duration_millis.max(elapsed_millis)
+                }),
+            });
+            ProductListingMatchEvaluationResult {
+                key,
+                outcome: decision,
+            }
         })
         .collect()
+}
+
+/// The outcome of one classification and the `should_show` score it was decided on, also when
+/// the response is otherwise unusable.
+fn decide(
+    result: &Result<ClassificationResponse, ClassificationError>,
+    should_show_threshold: Probability,
+) -> (ProductListingMatchEvaluationOutcome, Option<Probability>) {
+    let response = match result {
+        Ok(response) => response,
+        Err(error) => return (evaluation_failure(error.clone()), None),
+    };
+    match match_scores(response) {
+        Ok(should_show) => {
+            let decision = if should_show.get() >= should_show_threshold.get() {
+                ProductListingMatchEvaluationOutcome::Matched
+            } else {
+                ProductListingMatchEvaluationOutcome::Rejected
+            };
+            (decision, Some(should_show))
+        }
+        Err(error) => (
+            evaluation_failure(error),
+            response
+                .answers
+                .get(&question_id(SHOULD_SHOW_QUESTION))
+                .copied(),
+        ),
+    }
 }
 
 fn match_scores(response: &ClassificationResponse) -> Result<Probability, ClassificationError> {
