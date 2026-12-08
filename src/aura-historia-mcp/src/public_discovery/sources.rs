@@ -79,7 +79,7 @@ pub(super) fn operations(
     let coverage = OperationDefinition::new(
         "getPublicListingSourceCoverage",
         "Get listing source coverage",
-        "Count the providers Aura Historia monitors (those searchPublicListingSources returns with ingested true) by type and by where they are located: in total, per country (ISO 3166-1 alpha-2) and, within each country, per subdivision (ISO 3166-2), each with the providers whose location is not known at that level. Every type is present, zeros included, and only countries and subdivisions with at least one provider are listed. Each count equals the total of searchPublicListingSources with ingested true and the same type, country and subdivision, as of asOf. Takes no arguments.",
+        "Count the providers Aura Historia monitors (those searchPublicListingSources returns with ingested true) by type and by where they are located: in total, per country (ISO 3166-1 alpha-2) and, within each country, per subdivision (ISO 3166-2), each with the providers whose location is not known at that level. Every type is present, zeros included, and only countries and subdivisions with at least one provider are listed. Each count equals the total of searchPublicListingSources with ingested true and the same type, country and, for a subdivision, subdivision, as of asOf; a provider whose location gives a subdivision but no country counts as without country. Takes no arguments.",
         read_policy(),
         move |_: CoverageArguments, invocation| {
             let get = services.coverage.clone();
