@@ -3,7 +3,7 @@
 //! `prefix:Product`.
 
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// A schema.org type the crawler reads from a page's structured data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,100 +30,107 @@ impl SchemaOrgType {
 /// markup check counts them, so both see the same products.
 pub(crate) fn top_level_nodes(value: &Value, kind: SchemaOrgType) -> Vec<&Map<String, Value>> {
     let mut nodes = Vec::new();
-    collect_top_level_nodes(value, kind, &ActiveContext::initial(), &mut nodes);
+    collect_top_level_nodes(value, &ActiveContext::initial(kind), &mut nodes);
     nodes
 }
 
-/// Collects the nodes of `kind` of a JSON-LD value at its top level: the value itself, the members
-/// of an array and the members of a node's `@graph`, never a node's other properties. A node's own
-/// `@context` applies to its `@type` and its `@graph`, on top of the `context` it inherits.
+/// Collects the nodes of the context's type in a JSON-LD value at its top level: the value itself,
+/// the members of an array and the members of a node's `@graph`, never a node's other properties.
+/// A node's own `@context` applies to its `@type` and its `@graph`, on top of the `context` it
+/// inherits; a node without one shares the inherited context, so a long `@graph` costs no copy of
+/// it per member.
 fn collect_top_level_nodes<'a>(
     value: &'a Value,
-    kind: SchemaOrgType,
     context: &ActiveContext,
     nodes: &mut Vec<&'a Map<String, Value>>,
 ) {
     match value {
         Value::Array(members) => {
             for member in members {
-                collect_top_level_nodes(member, kind, context, nodes);
+                collect_top_level_nodes(member, context, nodes);
             }
         }
         Value::Object(node) => {
-            let context = node
-                .get("@context")
-                .map_or_else(|| context.clone(), |local| context.with(local));
+            let local;
+            let context = match node.get("@context") {
+                Some(definitions) => {
+                    local = context.with(definitions);
+                    &local
+                }
+                None => context,
+            };
             if node
                 .get("@type")
-                .is_some_and(|types| context.names_type_in(types, kind.term()))
+                .is_some_and(|types| context.names_type_in(types))
             {
                 nodes.push(node);
             }
             if let Some(graph) = node.get("@graph") {
-                collect_top_level_nodes(graph, kind, &context, nodes);
+                collect_top_level_nodes(graph, context, nodes);
             }
         }
         _ => {}
     }
 }
 
-/// What a JSON-LD node's `@context` makes of a type name such as `Product` and `prefix:Product`,
-/// read without fetching anything: whether a bare term is schema.org's term of the same name, and
-/// which prefixes are bound to schema.org's vocabulary. A node without any context counts the bare
-/// term, as pages that omit the context mean schema.org; a context it cannot read, such as another
-/// remote context, counts neither, so a node of another vocabulary never counts.
+/// How many prefixes bound to schema.org's vocabulary a context keeps. Pages bind one or two; a
+/// page that binds more is hostile, and keeping them all would make every nested context copy
+/// them. A prefix past the limit names nothing.
+const MAX_SCHEMA_ORG_PREFIXES: usize = 16;
+
+/// What a JSON-LD node's `@context` makes of one schema.org type's name, such as `Product` and
+/// `prefix:Product`, read without fetching anything: whether the bare term is schema.org's type,
+/// and which prefixes are bound to schema.org's vocabulary. A node without any context counts the
+/// bare term, as pages that omit the context mean schema.org; a context it cannot read, such as
+/// another remote context, counts neither, so a node of another vocabulary never counts.
 #[derive(Clone, Debug)]
 struct ActiveContext {
-    /// Whether a bare term the context does not define is schema.org's: its vocabulary.
-    schema_org_vocabulary: bool,
-    /// The terms the context defines, each with whether it names schema.org's term of the same
-    /// name.
-    defined_terms: BTreeMap<String, bool>,
+    kind: SchemaOrgType,
+    bare_term: bool,
     schema_org_prefixes: BTreeSet<String>,
 }
 
 impl ActiveContext {
-    fn initial() -> Self {
+    fn initial(kind: SchemaOrgType) -> Self {
         Self {
-            schema_org_vocabulary: true,
-            defined_terms: BTreeMap::new(),
+            kind,
+            bare_term: true,
             schema_org_prefixes: BTreeSet::new(),
         }
     }
 
-    fn unreadable() -> Self {
+    fn unreadable(kind: SchemaOrgType) -> Self {
         Self {
-            schema_org_vocabulary: false,
-            defined_terms: BTreeMap::new(),
+            kind,
+            bare_term: false,
             schema_org_prefixes: BTreeSet::new(),
         }
     }
 
     /// This context with `context` processed on top of it: `null` resets it, schema.org's own
-    /// context makes bare terms and `schema:` terms schema.org's, an array applies each entry in
-    /// order, and an object applies its `@vocab`, which replaces earlier term definitions, then its
-    /// prefix and term definitions.
+    /// context makes the type's bare term and `schema:` term schema.org's, an array applies each
+    /// entry in order, and an object applies its `@vocab`, its prefix definitions and a definition
+    /// of the type's term.
     fn with(&self, context: &Value) -> Self {
         match context {
-            Value::Null => Self::initial(),
+            Value::Null => Self::initial(self.kind),
             Value::String(iri) if is_schema_org_context(iri) => Self {
-                schema_org_vocabulary: true,
-                defined_terms: BTreeMap::new(),
+                kind: self.kind,
+                bare_term: true,
                 schema_org_prefixes: BTreeSet::from(["schema".to_owned()]),
             },
             Value::Array(contexts) => contexts
                 .iter()
                 .fold(self.clone(), |active, context| active.with(context)),
             Value::Object(definitions) => self.with_definitions(definitions),
-            _ => Self::unreadable(),
+            _ => Self::unreadable(self.kind),
         }
     }
 
     fn with_definitions(&self, definitions: &Map<String, Value>) -> Self {
         let mut active = self.clone();
         if let Some(vocab) = definitions.get("@vocab") {
-            active.schema_org_vocabulary = vocab.as_str().is_some_and(is_schema_org_vocabulary);
-            active.defined_terms.clear();
+            active.bare_term = vocab.as_str().is_some_and(is_schema_org_vocabulary);
         }
         for (term, definition) in definitions
             .iter()
@@ -133,12 +140,12 @@ impl ActiveContext {
                 Value::Object(expanded) => expanded.get("@id").and_then(Value::as_str),
                 other => other.as_str(),
             };
-            active.defined_terms.insert(
-                term.clone(),
-                iri.is_some_and(|iri| self.names_type(iri, term)),
-            );
-            if iri.is_some_and(is_schema_org_vocabulary) {
-                active.schema_org_prefixes.insert(term.clone());
+            if term == self.kind.term() {
+                active.bare_term = iri.is_some_and(|iri| self.names_type(iri));
+            } else if iri.is_some_and(is_schema_org_vocabulary) {
+                if active.schema_org_prefixes.len() < MAX_SCHEMA_ORG_PREFIXES {
+                    active.schema_org_prefixes.insert(term.clone());
+                }
             } else {
                 active.schema_org_prefixes.remove(term);
             }
@@ -146,31 +153,27 @@ impl ActiveContext {
         active
     }
 
-    /// Whether a node's `@type`, a name or an array of names, includes schema.org's `term`.
-    fn names_type_in(&self, types: &Value, term: &str) -> bool {
+    /// Whether a node's `@type`, a name or an array of names, includes the context's type.
+    fn names_type_in(&self, types: &Value) -> bool {
         match types {
-            Value::String(name) => self.names_type(name, term),
-            Value::Array(names) => names.iter().any(|name| {
-                name.as_str()
-                    .is_some_and(|name| self.names_type(name, term))
-            }),
+            Value::String(name) => self.names_type(name),
+            Value::Array(names) => names
+                .iter()
+                .any(|name| name.as_str().is_some_and(|name| self.names_type(name))),
             _ => false,
         }
     }
 
-    /// schema.org's `term`: its IRI, or the bare term or a compact `prefix:term` this context maps
-    /// to it.
-    fn names_type(&self, name: &str, term: &str) -> bool {
+    /// The context's type in schema.org's vocabulary: its IRI, or the bare term or a compact
+    /// `prefix:term` this context maps to it.
+    fn names_type(&self, name: &str) -> bool {
         let name = name.trim();
-        if is_schema_org_iri(name, term) {
+        let term = self.kind.term();
+        if is_schema_org_type_iri(name, self.kind) {
             return true;
         }
         if name == term {
-            return self
-                .defined_terms
-                .get(term)
-                .copied()
-                .unwrap_or(self.schema_org_vocabulary);
+            return self.bare_term;
         }
         name.split_once(':').is_some_and(|(prefix, local)| {
             local == term && self.schema_org_prefixes.contains(prefix)
@@ -217,4 +220,87 @@ fn schema_org_path(iri: &str) -> Option<&str> {
     let schema_org =
         host.eq_ignore_ascii_case("schema.org") || host.eq_ignore_ascii_case("www.schema.org");
     (web && schema_org).then_some(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn count(document: &Value, kind: SchemaOrgType) -> usize {
+        top_level_nodes(document, kind).len()
+    }
+
+    /// The listing page types resolve under a node's context as `Product` does.
+    #[rstest::rstest]
+    #[case::bare(json!({"@type": "CollectionPage"}), 1)]
+    #[case::iri(json!({"@type": "http://schema.org/CollectionPage/"}), 1)]
+    #[case::schema_org_prefix(json!({"@context": "https://schema.org", "@type": "schema:CollectionPage"}), 1)]
+    #[case::own_prefix(json!({"@context": {"s": "https://schema.org/"}, "@type": "s:CollectionPage"}), 1)]
+    #[case::term_definition(json!({"@context": {"CollectionPage": "https://schema.org/CollectionPage"}, "@type": "CollectionPage"}), 1)]
+    #[case::other_vocabulary(json!({"@context": {"@vocab": "https://example.com/"}, "@type": "CollectionPage"}), 0)]
+    #[case::term_of_another_vocabulary(json!({"@context": {"CollectionPage": "https://example.com/List"}, "@type": "CollectionPage"}), 0)]
+    #[case::another_type(json!({"@type": "WebPage"}), 0)]
+    fn should_resolve_a_listing_page_type_under_its_context(
+        #[case] document: Value,
+        #[case] expected: usize,
+    ) {
+        assert_eq!(count(&document, SchemaOrgType::CollectionPage), expected);
+    }
+
+    /// A type's term defined for another type changes nothing for it: the context of `Product`
+    /// reads only `Product`'s definition.
+    #[test]
+    fn should_read_each_type_by_its_own_term_definition() {
+        let document = json!({
+            "@context": {"Product": "https://example.com/Product"},
+            "@graph": [{"@type": "Product"}, {"@type": "CollectionPage"}]
+        });
+
+        assert_eq!(count(&document, SchemaOrgType::Product), 0);
+        assert_eq!(count(&document, SchemaOrgType::CollectionPage), 1);
+    }
+
+    /// A page binds one or two prefixes to schema.org; a prefix past the limit names nothing.
+    #[test]
+    fn should_keep_a_bounded_number_of_schema_org_prefixes() {
+        let mut context = Map::new();
+        for index in 0..=MAX_SCHEMA_ORG_PREFIXES {
+            context.insert(format!("p{index:02}"), json!("https://schema.org/"));
+        }
+        let document = json!({"@context": context, "@graph": [
+            {"@type": "p00:Product"},
+            {"@type": format!("p{MAX_SCHEMA_ORG_PREFIXES:02}:Product")}
+        ]});
+
+        assert_eq!(count(&document, SchemaOrgType::Product), 1);
+    }
+
+    /// A shop controls its markup: a large context shared by a long `@graph`, with a context of
+    /// its own on every member, stays cheap to read.
+    #[test]
+    fn should_read_a_large_context_over_a_long_graph_in_linear_time() {
+        let mut context = Map::new();
+        for index in 0..20_000 {
+            context.insert(
+                format!("t{index}"),
+                json!(format!("http://other.example/t{index}")),
+            );
+            context.insert(format!("s{index}"), json!("https://schema.org/"));
+        }
+        let members: Vec<Value> = (0..20_000)
+            .map(|index| json!({"@context": {"x": "https://schema.org/"}, "@type": if index == 0 { "https://schema.org/Product" } else { "Thing" }}))
+            .collect();
+        let document = json!({"@context": context, "@graph": members});
+        let started = std::time::Instant::now();
+
+        let products = count(&document, SchemaOrgType::Product);
+
+        assert_eq!(products, 1);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
+    }
 }

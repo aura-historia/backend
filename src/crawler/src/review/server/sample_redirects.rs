@@ -56,7 +56,7 @@ impl ReviewServer {
                         review_id,
                         &url,
                         &fetched.final_url,
-                        describes_one_product(&fetched.html),
+                        describes_one_product(&fetched.html, &fetched.final_url),
                     )
                     .await
                 {

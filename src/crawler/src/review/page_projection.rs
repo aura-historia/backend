@@ -76,7 +76,7 @@ pub struct PageProjection {
     /// readable content with whole texts.
     pub projection: String,
     /// Whether the page's JSON-LD or microdata describes exactly one top-level schema.org
-    /// `Product`, as [`describes_one_product`] decides it. Information only.
+    /// `Product` as the page's own, as [`describes_one_product`] decides it. Information only.
     pub describes_one_product: bool,
     /// The identifiers of the page's JSON-LD `Product` that a `json_ld_product` rule reads,
     /// which the projection strips with the scripts.
@@ -260,7 +260,7 @@ pub struct ProjectedHtml {
 impl ProjectedHtml {
     /// Projects `html` in `view`. Parsing a shop's page costs more than its size on deeply nested
     /// markup, so callers on the async runtime run this on a blocking thread.
-    pub fn of(html: &str, view: PageView) -> Self {
+    pub fn of(html: &str, page_url: &Url, view: PageView) -> Self {
         Self {
             view,
             projection: match view {
@@ -268,7 +268,7 @@ impl ProjectedHtml {
                 PageView::Markdown => html_to_agent_page_markdown(html),
                 PageView::Fields => field_candidates(html),
             },
-            describes_one_product: describes_one_product(html),
+            describes_one_product: describes_one_product(html, page_url),
             json_ld_product_ids: json_ld_product_ids(html),
         }
     }
@@ -391,6 +391,12 @@ mod tests {
         );
     }
 
+    fn project(html: &str, view: PageView) -> ProjectedHtml {
+        let page_url =
+            Url::parse("https://shop.example/oak-chair/").unwrap_or_else(|error| panic!("{error}"));
+        ProjectedHtml::of(html, &page_url, view)
+    }
+
     #[test]
     fn should_outline_the_page_and_report_its_product_markup() {
         let html = r#"<!doctype html><html><head>
@@ -398,7 +404,7 @@ mod tests {
             </head><body><nav>Menu</nav><h1 class="product-title">Oak chair</h1>
             <span class="price">£120</span></body></html>"#;
 
-        let projected = ProjectedHtml::of(html, PageView::Outline);
+        let projected = project(html, PageView::Outline);
 
         assert_eq!(projected.projection, html_to_agent_page_outline(html));
         assert!(
@@ -418,12 +424,12 @@ mod tests {
             {"@type":"Product","productID":"9441317814427","sku":"R-1"}</script></head>
             <body><h1>Ring</h1></body></html>"#;
 
-        let ids = ProjectedHtml::of(html, PageView::Outline).json_ld_product_ids;
+        let ids = project(html, PageView::Outline).json_ld_product_ids;
 
         assert_eq!(ids.product_id.as_deref(), Some("9441317814427"));
         assert_eq!(ids.sku.as_deref(), Some("R-1"));
         assert_eq!(
-            ProjectedHtml::of("<html><body><h1>Ring</h1></body></html>", PageView::Outline)
+            project("<html><body><h1>Ring</h1></body></html>", PageView::Outline)
                 .json_ld_product_ids,
             JsonLdProductIds::default()
         );
@@ -431,7 +437,7 @@ mod tests {
 
     #[test]
     fn should_report_no_product_markup_on_a_page_without_structured_data() {
-        let projected = ProjectedHtml::of(
+        let projected = project(
             "<html><body><h1>Our journal</h1></body></html>",
             PageView::Outline,
         );
@@ -445,8 +451,8 @@ mod tests {
         let html = r#"<html><head><script type="application/ld+json">{"@type":"Product","name":"Oak chair","sku":"C-1"}</script></head>
             <body><nav>Menu</nav><h1 class="product-title">Oak chair</h1><span class="price">£120</span></body></html>"#;
 
-        let markdown = ProjectedHtml::of(html, PageView::Markdown);
-        let outline = ProjectedHtml::of(html, PageView::Outline);
+        let markdown = project(html, PageView::Markdown);
+        let outline = project(html, PageView::Outline);
 
         assert_eq!(markdown.view, PageView::Markdown);
         assert_eq!(markdown.projection, "# Oak chair\n£120\n");
