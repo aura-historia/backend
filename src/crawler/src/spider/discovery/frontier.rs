@@ -605,6 +605,9 @@ struct JudgedRedirect {
     page: JudgedPage,
     /// The page the redirect, or the chain it starts, ends on.
     target: CaseInsensitiveString,
+    /// Whether that page has the redirecting URL's own shape: the redirect leads to a page the
+    /// crawl judges itself.
+    ends_on_own_shape: bool,
     led_to: RedirectLead,
 }
 
@@ -640,17 +643,20 @@ impl JudgedRedirects {
         self.judged.push(JudgedRedirect {
             page,
             target: CaseInsensitiveString::default(),
+            ends_on_own_shape: false,
             led_to: RedirectLead::Awaited,
         });
         self.judged.len() - 1
     }
 
     /// Counts a followed redirect to `target`, and has the `redirects` end on it.
-    fn redirect_to(&mut self, target: &str, redirects: &[usize]) {
-        let target = CaseInsensitiveString::from(target);
+    fn redirect_to(&mut self, target: &Url, redirects: &[usize]) {
+        let shape = url_shape(target);
+        let target = CaseInsensitiveString::from(target.as_str());
         for &redirect in redirects {
             if let Some(redirect) = self.judged.get_mut(redirect) {
                 redirect.target = target.clone();
+                redirect.ends_on_own_shape = redirect.page.shape == shape;
             }
         }
         if self.redirects_to.len() < MAX_FOUND_LINKS || self.redirects_to.contains_key(&target) {
@@ -698,7 +704,7 @@ impl JudgedRedirects {
         pages: &'a [Option<JudgedPage>],
     ) -> impl Iterator<Item = JudgedPage> + 'a {
         self.judged.iter().filter_map(|redirect| {
-            if self.turns_away(&redirect.target) {
+            if redirect.ends_on_own_shape || self.turns_away(&redirect.target) {
                 return None;
             }
             let productive = match redirect.led_to {
@@ -1201,7 +1207,7 @@ impl FoundLinks {
             return;
         }
         leading.extend(unjudged.map(|page| redirects.open(page)));
-        redirects.redirect_to(target.as_str(), &leading);
+        redirects.redirect_to(target, &leading);
         match led_to {
             Some(RedirectLead::Awaited) => redirects.wait_for(target.as_str(), leading),
             Some(led_to) => redirects.lead(&leading, led_to),
@@ -2294,6 +2300,31 @@ mod tests {
         }
 
         assert_eq!(judged_shapes(&found), [("/list/".to_owned(), 1, 0)]);
+    }
+
+    /// A chain that ends on a page of the first URL's own shape, such as a consent page that
+    /// returns to the URL that redirected to it, leads to that page, which the crawl judges
+    /// itself.
+    #[test]
+    fn should_not_judge_a_redirect_whose_chain_ends_on_a_page_of_its_own_shape() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        follow_redirect(&found, "/category/1", "/category.php?id=1");
+        follow_redirect(&found, "/category.php?id=1", "/category/1/");
+        found.record_delivered("https://shop.example/category/1/");
+        found.record(
+            "https://shop.example/category/1/",
+            200,
+            b"",
+            &page_links(&["/product/new-1/"]),
+        );
+
+        assert_eq!(
+            judged_shapes(&found),
+            [
+                ("/category.php/?id".to_owned(), 1, 1),
+                ("/category/{n}/".to_owned(), 1, 1)
+            ]
+        );
     }
 
     #[test]
