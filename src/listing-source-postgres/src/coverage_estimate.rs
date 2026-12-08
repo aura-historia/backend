@@ -31,12 +31,13 @@ const FIND_FOR_UPDATE_SQL: &str = concat!(
     " FROM listing_source_coverage_estimates WHERE country_code = $1 FOR UPDATE"
 );
 
-/// Stamps the estimate with the time of this change, whether or not its values changed: a
-/// replacement restates the estimate.
+/// Stamps the estimate with the time of this change only when an estimated value changes:
+/// `estimated_at` is public, the note is not, so restating the same values or editing only the
+/// note keeps it.
 const REPLACE_SQL: &str = concat!(
-    "INSERT INTO listing_source_coverage_estimates (",
+    "INSERT INTO listing_source_coverage_estimates AS stored (",
     columns!(),
-    ") VALUES ($1, $2, $3, $4, $5, $6, statement_timestamp()) ON CONFLICT (country_code) DO UPDATE SET dealers = EXCLUDED.dealers, auction_houses = EXCLUDED.auction_houses, marketplaces = EXCLUDED.marketplaces, auction_platforms = EXCLUDED.auction_platforms, note = EXCLUDED.note, estimated_at = EXCLUDED.estimated_at RETURNING ",
+    ") VALUES ($1, $2, $3, $4, $5, $6, statement_timestamp()) ON CONFLICT (country_code) DO UPDATE SET dealers = EXCLUDED.dealers, auction_houses = EXCLUDED.auction_houses, marketplaces = EXCLUDED.marketplaces, auction_platforms = EXCLUDED.auction_platforms, note = EXCLUDED.note, estimated_at = CASE WHEN (stored.dealers, stored.auction_houses, stored.marketplaces, stored.auction_platforms) IS DISTINCT FROM (EXCLUDED.dealers, EXCLUDED.auction_houses, EXCLUDED.marketplaces, EXCLUDED.auction_platforms) THEN EXCLUDED.estimated_at ELSE stored.estimated_at END RETURNING ",
     columns!()
 );
 

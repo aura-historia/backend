@@ -608,6 +608,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn should_require_read_to_list_and_write_to_change_for_delegated_tokens() {
+        let state = seeded(&[estimate(
+            CountryCode::NLD,
+            &[(ListingSourceType::Dealer, 400)],
+        )]);
+        let delegated = |capability| {
+            context(Principal::DelegatedUser {
+                user_id: UserId::new(),
+                capabilities: std::collections::BTreeSet::from([capability]),
+            })
+        };
+        let read = delegated(CredentialCapability::ListingSourcesRead);
+        let write = delegated(CredentialCapability::ListingSourcesWrite);
+        let list =
+            ListCoverageEstimatesHandler::new(Uow(Arc::clone(&state)), Estimates, Admin::Yes);
+        let replace =
+            ReplaceCoverageEstimateHandler::new(Uow(Arc::clone(&state)), Estimates, Admin::Yes);
+        let remove =
+            RemoveCoverageEstimateHandler::new(Uow(Arc::clone(&state)), Estimates, Admin::Yes);
+        let command = || ReplaceCoverageEstimateCommand {
+            estimate: estimate(CountryCode::NLD, &[(ListingSourceType::Dealer, 500)]),
+        };
+
+        assert!(list.execute(&read).await.is_ok());
+        assert!(matches!(
+            list.execute(&write).await,
+            Err(CoverageEstimateError::Forbidden)
+        ));
+        assert!(matches!(
+            replace.execute(&read, command()).await,
+            Err(CoverageEstimateError::Forbidden)
+        ));
+        assert!(matches!(
+            remove
+                .execute(&read, CoverageEstimateRemoval::Country(CountryCode::NLD))
+                .await,
+            Err(CoverageEstimateError::Forbidden)
+        ));
+        assert!(replace.execute(&write, command()).await.is_ok());
+        assert!(
+            remove
+                .execute(&write, CoverageEstimateRemoval::Country(CountryCode::NLD))
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
     async fn should_remove_a_whole_country_estimate() {
         let state = seeded(&[estimate(
             CountryCode::CHE,

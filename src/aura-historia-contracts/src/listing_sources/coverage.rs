@@ -41,9 +41,10 @@ pub struct PublicListingSourceCountryCoverageData {
     /// Estimated number of eligible providers in the country per type; omitted when no type is
     /// estimated. A monitored count can exceed its estimate.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "EstimatedEligibleByTypeData")]
     estimated_eligible: Option<EstimatedEligibleByTypeData>,
-    /// UTC time the country's estimates last changed; present exactly when `estimatedEligible`
-    /// is.
+    /// UTC time an estimated value of the country last changed; present exactly when
+    /// `estimatedEligible` is.
     #[serde(
         skip_serializing_if = "Option::is_none",
         with = "time::serde::rfc3339::option"
@@ -81,16 +82,16 @@ pub struct ListingSourceCountsByTypeData {
 #[serde(rename_all = "camelCase")]
 pub struct EstimatedEligibleByTypeData {
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(range(max = listing_source_core::EstimatedEligible::MAX))]
+    #[schemars(with = "u32", range(max = listing_source_core::EstimatedEligible::MAX))]
     dealers: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(range(max = listing_source_core::EstimatedEligible::MAX))]
+    #[schemars(with = "u32", range(max = listing_source_core::EstimatedEligible::MAX))]
     auction_houses: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(range(max = listing_source_core::EstimatedEligible::MAX))]
+    #[schemars(with = "u32", range(max = listing_source_core::EstimatedEligible::MAX))]
     marketplaces: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(range(max = listing_source_core::EstimatedEligible::MAX))]
+    #[schemars(with = "u32", range(max = listing_source_core::EstimatedEligible::MAX))]
     auction_platforms: Option<u32>,
 }
 

@@ -109,7 +109,7 @@ pub struct ListingSourceCoverageEstimateData {
     /// At least one type is present.
     estimated_eligible: EstimatedEligibleByTypeData,
     note: String,
-    /// UTC time of the last change to the country's estimates.
+    /// UTC time an estimated value of the country last changed; a note-only change keeps it.
     #[serde(with = "time::serde::rfc3339")]
     #[schemars(schema_with = "crate::wire::schema::datetime")]
     estimated_at: OffsetDateTime,

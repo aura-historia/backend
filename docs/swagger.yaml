@@ -13594,11 +13594,12 @@ paths:
         response private. The route accepts no query parameters; a nonempty query string returns
         `400 BAD_QUERY_PARAMETER_VALUE`.
 
-        Each country also carries `estimatedEligible`, the estimated number of eligible sources
-        per type that administrators maintain, and `estimatedAt`, read in the same snapshot. A
-        country with an estimate is listed even without a monitored source, with zero counts.
-        Clients compute the share covered themselves; a count can exceed its estimate when the
-        estimate was low. The administrators' note on an estimate is never public.
+        A country with an estimate also carries `estimatedEligible`, the estimated number of
+        eligible sources per type that administrators maintain, and `estimatedAt`, read in the
+        same snapshot; both are omitted for a country without one. A country with an estimate is
+        listed even without a monitored source, with zero counts. Clients compute the share
+        covered themselves: a count can exceed its estimate when the estimate was low, and an
+        estimate of 0 has no share. The administrators' note on an estimate is never public.
       operationId: getPublicListingSourceCoverage
       tags:
         - ListingSources
@@ -14157,8 +14158,9 @@ paths:
         Delegated Aura access tokens require `listing-sources:write`; missing scope returns `403 FORBIDDEN`.
         Sets or replaces the country's estimates and note whole: a type that is omitted or `null` is
         not estimated afterwards, and at least one type must be estimated. The server sets
-        `estimatedAt` to the time of this request, also when the values are unchanged, so a
-        repeated PUT restates the estimate. The last request wins. Responses are `no-store`.
+        `estimatedAt` to the time of this request when the country had no estimate or an
+        estimated value changes; repeating the same values or changing only the note keeps it, so
+        a repeated PUT is safe. The last request wins. Responses are `no-store`.
       operationId: adminPutListingSourceCoverageEstimate
       tags:
         - ListingSources
@@ -30049,7 +30051,7 @@ components:
         estimatedAt:
           type: string
           format: date-time
-          description: UTC time the country's estimates last changed; present exactly when `estimatedEligible` is.
+          description: UTC time an estimated value of the country last changed; present exactly when `estimatedEligible` is.
           example: "2026-12-08T12:00:00.123456Z"
     PublicListingSourceSubdivisionCoverageData:
       type: object
@@ -30090,10 +30092,10 @@ components:
           additionalProperties: false
           description: Estimates per type; omit a type or send `null` to leave it unestimated. At least one type must be estimated.
           properties:
-            dealers: { type: [integer, "null"], minimum: 0, maximum: 1000000 }
-            auctionHouses: { type: [integer, "null"], minimum: 0, maximum: 1000000 }
-            marketplaces: { type: [integer, "null"], minimum: 0, maximum: 1000000 }
-            auctionPlatforms: { type: [integer, "null"], minimum: 0, maximum: 1000000 }
+            dealers: { type: integer, nullable: true, minimum: 0, maximum: 1000000 }
+            auctionHouses: { type: integer, nullable: true, minimum: 0, maximum: 1000000 }
+            marketplaces: { type: integer, nullable: true, minimum: 0, maximum: 1000000 }
+            auctionPlatforms: { type: integer, nullable: true, minimum: 0, maximum: 1000000 }
         note:
           type: string
           minLength: 1
@@ -30119,7 +30121,7 @@ components:
         estimatedAt:
           type: string
           format: date-time
-          description: UTC time of the last change to the country's estimates.
+          description: UTC time an estimated value of the country last changed; a note-only change keeps it.
     ListingSourceCoverageEstimateCollectionData:
       type: object
       required: [items]

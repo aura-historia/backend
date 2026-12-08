@@ -19,7 +19,7 @@ use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_post
 const BUSINESS_SCHEMA: Postgres = Postgres::new("migrations");
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_replace_whole_estimates_and_stamp_each_change() {
+async fn should_replace_whole_estimates_and_stamp_each_change_of_a_value() {
     let pool = get_postgres_client().await;
     let first = estimate(
         CountryCode::GBR,
@@ -49,6 +49,20 @@ async fn should_replace_whole_estimates_and_stamp_each_change() {
     assert!(replaced.estimated_at > inserted.estimated_at);
     assert_eq!(time::UtcOffset::UTC, replaced.estimated_at.offset());
     assert_eq!(vec![replaced], list(&pool).await);
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_keep_the_stamp_when_values_are_restated_or_only_the_note_changes() {
+    let pool = get_postgres_client().await;
+    let types = [(ListingSourceType::Dealer, 200)];
+    let first = replace(&pool, &estimate(CountryCode::CHE, &types, "First basis")).await;
+
+    let restated = replace(&pool, &estimate(CountryCode::CHE, &types, "First basis")).await;
+    let renoted = replace(&pool, &estimate(CountryCode::CHE, &types, "Revised basis")).await;
+
+    assert_eq!(first, restated);
+    assert_eq!(first.estimated_at, renoted.estimated_at);
+    assert_eq!("Revised basis", renoted.note.as_str());
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]

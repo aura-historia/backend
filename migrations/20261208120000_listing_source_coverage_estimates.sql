@@ -1,6 +1,7 @@
 -- Estimated number of eligible ListingSources per country and type, the ceiling the public
 -- coverage map compares its monitored count with. Administrators and the dealer-discovery agent
--- maintain them through the admin API; `estimated_at` is the time of the last change. A NULL
+-- maintain them through the admin API; `estimated_at` is the time an estimated value last
+-- changed (a note-only edit keeps it). A NULL
 -- type column is not estimated, and a country keeps a row only while at least one type is.
 -- `note` explains the basis and sources and is never public.
 CREATE TABLE listing_source_coverage_estimates (

@@ -26,8 +26,9 @@ pub trait ListingSourceCoverageEstimateRepository: Send {
         country: CountryCode,
     ) -> Result<Option<ListingSourceCoverageEstimate>, CoverageEstimatePersistenceError>;
 
-    /// Inserts the country's estimate or replaces it whole, and stamps it with the time of
-    /// this change.
+    /// Inserts the country's estimate or replaces it whole. It is stamped with the time of
+    /// this change when it is new or an estimated value changed; a change of the note alone
+    /// keeps the stamp.
     async fn replace(
         &mut self,
         estimate: &ListingSourceCoverageEstimate,

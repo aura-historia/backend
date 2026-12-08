@@ -37,7 +37,7 @@ impl From<CoverageEstimateError> for ApiError {
             }
             CoverageEstimateError::NotFound => {
                 Self::not_found(LISTING_SOURCE_COVERAGE_ESTIMATE_NOT_FOUND)
-                    .with_detail("No coverage estimate exists for this country and type.")
+                    .with_detail("The coverage estimate to remove does not exist.")
             }
             CoverageEstimateError::TemporarilyUnavailable { .. }
             | CoverageEstimateError::Transaction(_) => {

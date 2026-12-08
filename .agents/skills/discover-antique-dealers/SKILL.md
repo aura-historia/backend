@@ -223,10 +223,14 @@ deploy ([API notes](references/api.md#coverage-estimates)).
   pools still unreviewed in the country notes, and summarize the basis and main sources in
   the API `note` (at most 4,000 bytes; never credentials or private contact data). The note
   is administrative and never public; the number is.
-- `PUT` replaces the country's estimates and note whole. Read the current estimate first and
-  keep any other type's value. If the live dealer estimate or note differs from your last
-  write, an administrator corrected it: do not overwrite it without new evidence, and record
-  the difference in the country notes.
+- `PUT` replaces the country's estimates and the one shared note whole. Read the current
+  estimate first, keep any other type's value, and keep the parts of the note that explain
+  other types. If the live dealer estimate or note differs from your last write, an
+  administrator corrected it: do not overwrite it without new evidence, and record the
+  difference in the country notes. There is no revision check: the last PUT wins, so read
+  right before writing.
+- `estimatedAt` is public and moves only when an estimated value changes; restating the same
+  number or editing only the note keeps it.
 - A count above the estimate is valid; raise the estimate when research shows the ceiling
   was low rather than to match the count.
 
