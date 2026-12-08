@@ -18,6 +18,11 @@ const FRAME_TAGS: [&[u8]; 2] = [b"frame", b"iframe"];
 /// The tag that may refresh the page to another document, in lower case.
 const META_TAG: &[u8] = b"meta";
 
+/// Longest delay, in seconds, of a refresh whose target is where the page leads: a page that
+/// forwards does so at once or within seconds, while one that refreshes later ends an idle
+/// session or reloads a stale page.
+const MAX_REFRESH_DELAY_SECS: u64 = 60;
+
 /// The elements whose content is text, not tags, in lower case: a frame tag written in a script
 /// (a product description as a JSON string, a `document.write`) or a title is no frame of the
 /// page. `<noscript>` is markup to a crawler, which runs no script.
@@ -26,11 +31,13 @@ const RAW_TEXT_TAGS: [&[u8]; 5] = [b"script", b"style", b"textarea", b"title", b
 /// The documents `html` has a browser load that Spider does not extract, in document order, as
 /// the page writes them: entities stay encoded, as in the anchors Spider reports, and are decoded
 /// once where the links are resolved. They are the `src` of every `<frame>` and `<iframe>` tag
-/// and the [target](refresh_target) of every `<meta http-equiv="refresh">` tag.
+/// and the target of its first `<meta http-equiv="refresh">` tag, the one a browser follows,
+/// when it [forwards](MAX_REFRESH_DELAY_SECS) to another document.
 /// Tags in comments and in the text of scripts, styles, titles and text areas are none of them,
 /// and a tag the body ends inside of is dropped, as a browser drops it.
 pub(super) fn page_sources(html: &[u8]) -> Vec<String> {
     let mut sources = Vec::new();
+    let mut refreshed = false;
     let mut rest = html;
     while let Some(open) = rest.iter().position(|byte| *byte == b'<') {
         rest = &rest[open + 1..];
@@ -49,10 +56,15 @@ pub(super) fn page_sources(html: &[u8]) -> Vec<String> {
         let (attributes, tag_len) = tag_attributes(&rest[name.len()..]);
         let source = attributes.and_then(|attributes| match frame {
             Some(_) => attribute(&attributes, b"src"),
-            None => attribute(&attributes, b"http-equiv")
-                .filter(|equiv| equiv.trim().eq_ignore_ascii_case("refresh"))
-                .and_then(|_| attribute(&attributes, b"content"))
-                .and_then(|content| refresh_target(&content).map(str::to_owned)),
+            None if refreshed => None,
+            None => {
+                let content = attribute(&attributes, b"http-equiv")
+                    .filter(|equiv| equiv.eq_ignore_ascii_case("refresh"))
+                    .and(attribute(&attributes, b"content"))?;
+                let refresh = Refresh::parse(&content)?;
+                refreshed = true;
+                refresh.forwarding_target().map(str::to_owned)
+            }
         });
         sources.extend(source.filter(|source| !source.trim().is_empty()));
         rest = &rest[(name.len() + tag_len).min(rest.len())..];
@@ -60,38 +72,64 @@ pub(super) fn page_sources(html: &[u8]) -> Vec<String> {
     sources
 }
 
-/// The URL a refresh whose `content` is `<delay>; url=<target>` loads, as the HTML standard
-/// parses it: a delay, then `;` or `,`, then the target, optionally after `url=` and quoted.
-/// A refresh without a target reloads the page itself, which names no other document.
-fn refresh_target(content: &str) -> Option<&str> {
-    let rest = content.trim_start();
-    let delay = rest
-        .find(|char: char| !(char.is_ascii_digit() || char == '.'))
-        .unwrap_or(rest.len());
-    let rest = &rest[delay..];
-    if delay == 0
-        || !(rest.is_empty()
+/// A page's refresh: after how many whole seconds it loads which document, none when it
+/// reloads itself.
+struct Refresh<'a> {
+    delay_secs: u64,
+    target: Option<&'a str>,
+}
+
+impl<'a> Refresh<'a> {
+    /// The refresh whose `content` is `<delay>; url=<target>`, as the HTML standard parses it: a
+    /// delay, then ASCII whitespace, `;` or `,`, then the target, optionally after `url=` and
+    /// quoted; none when the content starts with no delay.
+    fn parse(content: &'a str) -> Option<Self> {
+        let rest = content.trim_ascii_start();
+        let delay = rest
+            .find(|char: char| !(char.is_ascii_digit() || char == '.'))
+            .unwrap_or(rest.len());
+        let (delay, rest) = rest.split_at(delay);
+        let separated = rest.is_empty()
             || rest.starts_with([';', ','])
-            || rest.starts_with(char::is_whitespace))
-    {
-        return None;
-    }
-    let rest = rest.trim_start();
-    let rest = rest.strip_prefix([';', ',']).unwrap_or(rest).trim_start();
-    let rest = rest
-        .get(..3)
-        .filter(|name| name.eq_ignore_ascii_case("url"))
-        .and_then(|_| rest[3..].trim_start().strip_prefix('='))
-        .map_or(rest, str::trim_start);
-    let target = match rest.chars().next() {
-        Some(quote @ ('"' | '\'')) => {
-            let quoted = &rest[1..];
-            quoted.find(quote).map_or(quoted, |end| &quoted[..end])
+            || rest.starts_with(|char: char| char.is_ascii_whitespace());
+        if delay.is_empty() || !separated {
+            return None;
         }
-        _ => rest,
+        let whole_secs = delay.split('.').next().unwrap_or_default();
+        let delay_secs = match whole_secs {
+            "" => 0,
+            secs => secs.parse().unwrap_or(u64::MAX),
+        };
+        let rest = rest.trim_ascii_start();
+        let rest = rest
+            .strip_prefix([';', ','])
+            .unwrap_or(rest)
+            .trim_ascii_start();
+        let rest = rest
+            .get(..3)
+            .filter(|name| name.eq_ignore_ascii_case("url"))
+            .and_then(|_| rest[3..].trim_ascii_start().strip_prefix('='))
+            .map_or(rest, str::trim_ascii_start);
+        let target = match rest.chars().next() {
+            Some(quote @ ('"' | '\'')) => {
+                let quoted = &rest[1..];
+                quoted.find(quote).map_or(quoted, |end| &quoted[..end])
+            }
+            _ => rest,
+        }
+        .trim_ascii();
+        Some(Self {
+            delay_secs,
+            target: (!target.is_empty()).then_some(target),
+        })
     }
-    .trim();
-    (!target.is_empty()).then_some(target)
+
+    /// The document the refresh forwards to: its target, unless it waits too long to be where
+    /// the page leads ([`MAX_REFRESH_DELAY_SECS`]).
+    fn forwarding_target(&self) -> Option<&'a str> {
+        self.target
+            .filter(|_| self.delay_secs <= MAX_REFRESH_DELAY_SECS)
+    }
 }
 
 /// What follows the first `end` in `bytes`; nothing when there is none.
@@ -294,6 +332,40 @@ mod tests {
                 "{}",
                 String::from_utf8_lossy(html)
             );
+        }
+    }
+
+    /// A browser follows a page's first refresh only.
+    #[test]
+    fn should_read_the_first_refresh_target_of_a_page_only() {
+        let html = br#"<meta http-equiv="refresh" content="0;url=/first">
+            <frame src="/frame"><meta http-equiv="refresh" content="0;url=/second">"#;
+
+        assert_eq!(page_sources(html), ["/first", "/frame"]);
+    }
+
+    /// A page that refreshes after a while ends an idle session or reloads a stale page: it
+    /// names no document the page leads to.
+    #[test]
+    fn should_read_no_refresh_target_of_a_page_that_refreshes_after_a_while() {
+        for content in ["1800;url=/logout", "61; url=/", "300.5;url=/"] {
+            let html = format!(r#"<meta http-equiv="refresh" content="{content}">"#);
+
+            assert!(page_sources(html.as_bytes()).is_empty(), "{content}");
+        }
+        let html = br#"<meta http-equiv="refresh" content="60;url=/start">"#;
+        assert_eq!(page_sources(html), ["/start"]);
+    }
+
+    /// The HTML standard separates the delay and the target by ASCII whitespace only, and names
+    /// the pragma exactly.
+    #[test]
+    fn should_read_no_refresh_target_the_standard_does_not_read() {
+        for html in [
+            "<meta http-equiv=\"refresh\" content=\"0\u{a0}url=/a\">",
+            "<meta http-equiv=\" refresh\" content=\"0;url=/a\">",
+        ] {
+            assert!(page_sources(html.as_bytes()).is_empty(), "{html}");
         }
     }
 
