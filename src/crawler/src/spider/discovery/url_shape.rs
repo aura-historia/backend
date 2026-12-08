@@ -133,6 +133,11 @@ impl ShapeYields {
             .is_some_and(|yields| yields.is_unproductive())
     }
 
+    /// How many pages of `shape` were judged.
+    pub(crate) fn judged_pages(&self, shape: &str) -> u32 {
+        self.shapes.get(shape).map_or(0, |yields| yields.pages)
+    }
+
     /// Records one visited page of `shape` and whether it led to a new product page; a shape
     /// [too long](MAX_SHAPE_BYTES) is not counted.
     pub(crate) fn record(&mut self, shape: String, productive: bool) {

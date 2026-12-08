@@ -439,15 +439,15 @@ fn next_batch(
             of_highest.take(limit).collect()
         }
         FrontierPriority::Unproductive => {
-            let confirmed = confirmed();
+            let judged = confirmed();
             let (confirmed, unconfirmed): (Vec<ShapedUrl>, Vec<ShapedUrl>) = of_highest
                 .map(|url| {
                     let shape =
                         Url::parse(&url).map_or_else(|_| String::new(), |url| url_shape(&url));
                     (shape, url)
                 })
-                .partition(|(shape, _)| confirmed.is_unproductive(shape));
-            interleave_by_shape(unconfirmed)
+                .partition(|(shape, _)| judged.is_unproductive(shape));
+            interleave_by_shape(unconfirmed, |shape| judged.judged_pages(shape))
                 .chain(confirmed.into_iter().map(|(_, url)| url))
                 .take(limit)
                 .collect()
@@ -459,18 +459,25 @@ fn next_batch(
 /// A URL's [shape](url_shape) and the URL; a URL that does not parse has the empty shape.
 type ShapedUrl = (String, String);
 
-/// The `urls`, each with its shape, one of each shape in turn, each shape's in their order: a
-/// batch of them gives each shape an equal share, however many URLs a busier one has.
-fn interleave_by_shape(urls: Vec<ShapedUrl>) -> impl Iterator<Item = String> {
-    let mut shapes: Vec<VecDeque<String>> = Vec::new();
+/// The `urls`, each with its shape, one of each shape in turn, each shape's in their order, the
+/// shapes with the fewest `judged_pages` first: a batch of them gives each shape an equal share,
+/// however many URLs a busier one has, and one that holds fewer URLs than there are shapes goes to
+/// the shapes the crawl has judged least, not to the same ones each time.
+fn interleave_by_shape(
+    urls: Vec<ShapedUrl>,
+    judged_pages: impl Fn(&str) -> u32,
+) -> impl Iterator<Item = String> {
+    let mut shapes: Vec<(String, VecDeque<String>)> = Vec::new();
     let mut shape_index: HashMap<String, usize> = HashMap::new();
     for (shape, url) in urls {
-        let index = *shape_index.entry(shape).or_insert_with(|| {
-            shapes.push(VecDeque::new());
+        let index = *shape_index.entry(shape.clone()).or_insert_with(|| {
+            shapes.push((shape, VecDeque::new()));
             shapes.len() - 1
         });
-        shapes[index].push_back(url);
+        shapes[index].1.push_back(url);
     }
+    shapes.sort_by_cached_key(|(shape, _)| judged_pages(shape));
+    let mut shapes: Vec<VecDeque<String>> = shapes.into_iter().map(|(_, urls)| urls).collect();
     let mut next = 0;
     std::iter::from_fn(move || {
         while !shapes.is_empty() {
@@ -2729,6 +2736,39 @@ mod tests {
         let discovery = found.frontier(&carried, &stored_product_pages());
         assert_eq!(discovery.unproductive, 200, "{discovery:?}");
         assert!(discovery.left_only_unproductive_urls(), "{discovery:?}");
+    }
+
+    /// A trap of more shapes than a batch holds: the next batch starts with the shapes the crawl
+    /// judged fewest pages of, so a shape the last batch had no room for is not left waiting
+    /// behind the ones it served.
+    #[test]
+    fn should_start_each_unproductive_batch_with_the_shapes_the_crawl_judged_fewest_pages_of() {
+        let order = || order_demoting(&["/map/{x}/{n}/{x}/", "/plate/{n}/", "/atlas/{n}/"]);
+        let tier: Vec<String> = ["/map/a-1/{}/page-2/", "/plate/{}/", "/atlas/{}/"]
+            .iter()
+            .flat_map(|path| (1..=3).map(move |item| url(&path.replace("{}", &item.to_string()))))
+            .map(|url| url.to_string())
+            .collect();
+        let carried = FrontierSeeds::split(tier, &order(), MAX_SEED_URLS);
+        let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
+        let first = found.next_batch(&carried, |_| false, 2);
+        for page in &first {
+            found.record_delivered(page);
+            found.record(page, 200, b"", &page_links(&["/product/stored-1/"]));
+        }
+        let visited: HashSet<CaseInsensitiveString> = first
+            .iter()
+            .map(|page| CaseInsensitiveString::from(page.as_str()))
+            .collect();
+
+        let skip = |link: &CaseInsensitiveString| {
+            link.inner().contains("/product/") || visited.contains(link)
+        };
+
+        let second = found.next_batch(&carried, skip, 2);
+
+        assert_eq!(first, spellings(&["/map/a-1/1/page-2/", "/plate/1/"]));
+        assert_eq!(second[0], url("/atlas/1/").to_string());
     }
 
     /// A bookshop whose author and keyword pages each come in several sort and page-size
