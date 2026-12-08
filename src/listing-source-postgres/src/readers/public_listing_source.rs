@@ -144,7 +144,7 @@ pub(super) fn map_public_listing_source(
 
 /// Location facts are stored and derived in the current reference release, like the
 /// administrator `country` filter reads them.
-fn map_location(
+pub(super) fn map_location(
     country: Option<&str>,
     subdivision: Option<&str>,
 ) -> Result<(Option<CountryCode>, Option<SubdivisionCode>), PublicListingSourceMappingError> {

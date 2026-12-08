@@ -1,4 +1,4 @@
-//! Public source reads with optional delegated context, and the anonymous overview.
+//! Public source reads with optional delegated context, and the anonymous coverage and overview.
 mod errors;
 mod sources;
 
@@ -278,6 +278,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn should_count_monitored_listing_source_coverage_anonymously() {
+        let fixture = Arc::new(Fixture::default());
+        let registry = fixture.registry(PublicListingSourceReadBudget::default());
+        let result = call(&registry, "getPublicListingSourceCoverage", json!({}))
+            .await
+            .structured_content
+            .unwrap();
+        let by_type = |dealers, auction_houses| json!({"dealers":dealers,"auctionHouses":auction_houses,"marketplaces":0,"auctionPlatforms":0});
+        assert_eq!(
+            json!({
+                "asOf":"2026-12-08T12:34:56.789Z",
+                "total":by_type(2, 1),
+                "withoutCountry":by_type(0, 1),
+                "byCountry":[{
+                    "country":"DE",
+                    "sources":by_type(2, 0),
+                    "withoutSubdivision":by_type(0, 0),
+                    "bySubdivision":[{"subdivision":"DE-BY","sources":by_type(2, 0)}]
+                }]
+            }),
+            result
+        );
+        invalid(
+            &registry,
+            "getPublicListingSourceCoverage",
+            json!({"country":"DE"}),
+        )
+        .await;
+        let requests = fixture.requests.lock().unwrap();
+        let Request::Coverage(context) = &requests[0] else {
+            panic!("coverage request")
+        };
+        assert_eq!(Principal::Anonymous, context.principal);
+        assert_eq!("discovery-correlation", context.correlation_id.as_str());
+    }
+
+    #[tokio::test]
     async fn should_share_non_queuing_source_budget_and_release_it_after_timeout() {
         let fixture = Arc::new(Fixture {
             outcome: Outcome::Pending,
@@ -292,6 +329,7 @@ mod tests {
                 "getPublicListingSourceBySlug",
                 json!({"listingSourceSlugId":"museum-source"}),
             ),
+            ("getPublicListingSourceCoverage", json!({})),
         ] {
             let error = registry
                 .get(name)
@@ -309,6 +347,7 @@ mod tests {
                 "getPublicListingSourceBySlug",
                 json!({"listingSourceSlugId":"museum-source"}),
             ),
+            ("getPublicListingSourceCoverage", json!({})),
         ] {
             let error = registry
                 .get(name)
@@ -358,13 +397,14 @@ mod tests {
         assert!(fixture.requests.lock().unwrap().is_empty());
     }
 
-    fn operation_arguments() -> [(&'static str, Value); 3] {
+    fn operation_arguments() -> [(&'static str, Value); 4] {
         [
             ("searchPublicListingSources", json!({})),
             (
                 "getPublicListingSourceBySlug",
                 json!({"listingSourceSlugId":"museum-source"}),
             ),
+            ("getPublicListingSourceCoverage", json!({})),
             ("getPublicOverview", json!({})),
         ]
     }
@@ -419,7 +459,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_preserve_source_context_and_keep_overview_anonymous() {
+    async fn should_preserve_source_context_and_keep_coverage_and_overview_anonymous() {
         let fixture = Arc::new(Fixture::default());
         let registry = fixture.registry(PublicListingSourceReadBudget::default());
         for (name, arguments) in operation_arguments() {
@@ -437,7 +477,9 @@ mod tests {
                 Request::Search(context, _) | Request::Detail(context, _) => {
                     assert_eq!(Principal::System, context.principal);
                 }
-                Request::Overview(context) => assert_eq!(Principal::Anonymous, context.principal),
+                Request::Overview(context) | Request::Coverage(context) => {
+                    assert_eq!(Principal::Anonymous, context.principal)
+                }
             }
         }
     }
@@ -452,6 +494,11 @@ mod tests {
                 get_public_listing_source_by_slug::{
                     GetPublicListingSourceBySlugError, GetPublicListingSourceBySlugRequest,
                     GetPublicListingSourceBySlugResult, GetPublicListingSourceBySlugUseCase,
+                },
+                get_public_listing_source_coverage::{
+                    GetPublicListingSourceCoverageError, GetPublicListingSourceCoverageUseCase,
+                    PublicListingSourceCoverage, PublicListingSourceCoverageGroup,
+                    PublicListingSourceCoverageLocation,
                 },
                 public_listing_source::{
                     PublicListingSourceOperatorSummary, PublicListingSourceProfile,
@@ -487,6 +534,7 @@ mod tests {
             Search(OperationContext, SearchPublicListingSourcesRequest),
             Detail(OperationContext, GetPublicListingSourceBySlugRequest),
             Overview(OperationContext),
+            Coverage(OperationContext),
         }
 
         #[derive(Default)]
@@ -502,6 +550,7 @@ mod tests {
                         PublicListingSources {
                             search: self.clone(),
                             get_by_slug: self.clone(),
+                            coverage: self.clone(),
                         },
                         budget,
                         PublicOverview { get: self.clone() },
@@ -610,6 +659,48 @@ mod tests {
                         languages: 5,
                         new_objects_last_7_days: 89,
                     }),
+                }
+            }
+        }
+
+        #[async_trait::async_trait]
+        impl GetPublicListingSourceCoverageUseCase for Fixture {
+            async fn execute(
+                &self,
+                context: &OperationContext,
+            ) -> Result<PublicListingSourceCoverage, GetPublicListingSourceCoverageError>
+            {
+                self.record(Request::Coverage(context.clone()));
+                match self.outcome {
+                    Outcome::Pending => std::future::pending().await,
+                    Outcome::Unavailable => Err(
+                        GetPublicListingSourceCoverageError::TemporarilyUnavailable {
+                            source: static_error("private provider detail"),
+                        },
+                    ),
+                    Outcome::Internal => {
+                        Err(GetPublicListingSourceCoverageError::InvalidReadModel {
+                            source: static_error("private provider detail"),
+                        })
+                    }
+                    Outcome::Success | Outcome::Missing => Ok(PublicListingSourceCoverage::tally(
+                        time::macros::datetime!(2026-12-08 12:34:56.789 UTC),
+                        [
+                            PublicListingSourceCoverageGroup {
+                                listing_source_type: listing_source_core::ListingSourceType::Dealer,
+                                location: PublicListingSourceCoverageLocation::Subdivision(
+                                    geo::SubdivisionCode::new("DE-BY").unwrap(),
+                                ),
+                                sources: 2,
+                            },
+                            PublicListingSourceCoverageGroup {
+                                listing_source_type:
+                                    listing_source_core::ListingSourceType::AuctionHouse,
+                                location: PublicListingSourceCoverageLocation::Unlocated,
+                                sources: 1,
+                            },
+                        ],
+                    )),
                 }
             }
         }

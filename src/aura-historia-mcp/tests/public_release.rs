@@ -67,6 +67,7 @@ fn inputs() -> Vec<(&'static str, Value)> {
             "getPublicListingSourceBySlug",
             json!({"listingSourceSlugId":"source"}),
         ),
+        ("getPublicListingSourceCoverage", json!({})),
         ("getPublicOverview", json!({})),
     ]
 }
@@ -94,6 +95,7 @@ fn minimal_inputs() -> Vec<(&'static str, Value)> {
             "getPublicListingSourceBySlug",
             json!({"listingSourceSlugId":"source"}),
         ),
+        ("getPublicListingSourceCoverage", json!({})),
         ("getPublicOverview", json!({})),
     ]
 }
@@ -162,7 +164,7 @@ async fn should_publish_exactly_the_selected_operations_with_shared_schemas_and_
     let tools = list["result"]["tools"].as_array().unwrap();
     let manifest = manifest();
     let operations = manifest["operations"].as_array().unwrap();
-    assert_eq!(11, tools.len());
+    assert_eq!(12, tools.len());
     assert_eq!(
         10,
         operations
@@ -177,7 +179,7 @@ async fn should_publish_exactly_the_selected_operations_with_shared_schemas_and_
         assert_eq!(tool["name"], operation["name"]);
         assert_eq!(tool["name"], operation["operationId"]);
         assert_eq!(
-            name != "getPublicOverview",
+            !matches!(name, "getPublicOverview" | "getPublicListingSourceCoverage"),
             operation["delegatedContext"].as_bool().unwrap()
         );
         if matches!(

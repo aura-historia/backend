@@ -1,4 +1,5 @@
 //! Public source search and detail contracts. Management fields have a separate owner.
+pub mod coverage;
 pub mod cursor;
 pub mod location_default;
 

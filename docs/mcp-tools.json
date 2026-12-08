@@ -10454,6 +10454,149 @@
   {
     "_meta": {
       "aura.historia/access": "public",
+      "aura.historia/operationId": "getPublicListingSourceCoverage",
+      "aura.historia/requiredScopes": []
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Count the providers Aura Historia monitors (those searchPublicListingSources returns with ingested true) by type and by where they are located: in total, per country (ISO 3166-1 alpha-2) and, within each country, per subdivision (ISO 3166-2), each with the providers whose location is not known at that level. Every type is present, zeros included, and only countries and subdivisions with at least one provider are listed. Each count equals the total of searchPublicListingSources with ingested true and the same type, country and subdivision, as of asOf. Takes no arguments.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "title": "CoverageArguments",
+      "type": "object"
+    },
+    "name": "getPublicListingSourceCoverage",
+    "outputSchema": {
+      "$defs": {
+        "ListingSourceCountsByTypeData": {
+          "description": "Providers per type; every provider has exactly one type, and every type is present.",
+          "properties": {
+            "auctionHouses": {
+              "format": "uint64",
+              "maximum": 18446744073709551615,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "auctionPlatforms": {
+              "format": "uint64",
+              "maximum": 18446744073709551615,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "dealers": {
+              "format": "uint64",
+              "maximum": 18446744073709551615,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "marketplaces": {
+              "format": "uint64",
+              "maximum": 18446744073709551615,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "dealers",
+            "auctionHouses",
+            "marketplaces",
+            "auctionPlatforms"
+          ],
+          "type": "object"
+        },
+        "PublicListingSourceCountryCoverageData": {
+          "properties": {
+            "bySubdivision": {
+              "description": "Subdivisions with at least one monitored provider, ordered by subdivision code.",
+              "items": {
+                "$ref": "#/$defs/PublicListingSourceSubdivisionCoverageData"
+              },
+              "type": "array"
+            },
+            "country": {
+              "description": "Uppercase ISO 3166-1 alpha-2 country code.",
+              "pattern": "^[A-Z]{2}$",
+              "type": "string"
+            },
+            "sources": {
+              "$ref": "#/$defs/ListingSourceCountsByTypeData",
+              "description": "Monitored providers located in the country."
+            },
+            "withoutSubdivision": {
+              "$ref": "#/$defs/ListingSourceCountsByTypeData",
+              "description": "Monitored providers in the country whose location default gives no subdivision."
+            }
+          },
+          "required": [
+            "country",
+            "sources",
+            "withoutSubdivision",
+            "bySubdivision"
+          ],
+          "type": "object"
+        },
+        "PublicListingSourceSubdivisionCoverageData": {
+          "properties": {
+            "sources": {
+              "$ref": "#/$defs/ListingSourceCountsByTypeData",
+              "description": "Monitored providers located in the subdivision."
+            },
+            "subdivision": {
+              "description": "ISO 3166-2 subdivision code of the country.",
+              "pattern": "^[A-Z]{2}-[A-Z0-9]{1,3}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "subdivision",
+            "sources"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Providers Aura Historia monitors, those with at least one ingestion method configured, by type\nand by where they are located. The countries plus `withoutCountry` add up to `total`, and\nwithin each country its subdivisions plus `withoutSubdivision` add up to its `sources`.",
+      "properties": {
+        "asOf": {
+          "description": "UTC database time at which every count was taken.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "byCountry": {
+          "description": "Countries with at least one monitored provider, ordered by country code.",
+          "items": {
+            "$ref": "#/$defs/PublicListingSourceCountryCoverageData"
+          },
+          "type": "array"
+        },
+        "total": {
+          "$ref": "#/$defs/ListingSourceCountsByTypeData",
+          "description": "Every monitored provider."
+        },
+        "withoutCountry": {
+          "$ref": "#/$defs/ListingSourceCountsByTypeData",
+          "description": "Monitored providers whose location default gives no country."
+        }
+      },
+      "required": [
+        "asOf",
+        "total",
+        "withoutCountry",
+        "byCountry"
+      ],
+      "title": "PublicListingSourceCoverageData",
+      "type": "object"
+    },
+    "title": "Get listing source coverage"
+  },
+  {
+    "_meta": {
+      "aura.historia/access": "public",
       "aura.historia/operationId": "getPublicOverview",
       "aura.historia/requiredScopes": []
     },

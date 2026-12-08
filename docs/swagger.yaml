@@ -13573,6 +13573,56 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/ApiError" }
+  /v1/listing-sources/coverage:
+    get:
+      summary: Get public ListingSource coverage
+      description: |
+        Anonymous counts of the sources Aura Historia monitors, those with at least one ingestion
+        method configured, by type and by where they are located, for a coverage map. Each request
+        counts the current sources from one PostgreSQL snapshot taken at `asOf`; including the
+        5-minute shared edge cache, figures are normally at most about five minutes old.
+
+        A source is located exactly as the `country` and `subdivision` filters of
+        `searchPublicListingSources` locate it, so at `asOf` every count equals the `total` of
+        `GET /v1/listing-sources?ingested=true` with that `type` and `country`, and for a
+        subdivision with that `type`, `country` and `subdivision`. A source whose location default
+        gives a subdivision but no country counts under `withoutCountry`, as no `country` filter
+        matches it. The public overview counts sources with at least one live listing instead, so
+        it and this total can differ either way.
+
+        Credentials are neither required nor evaluated, and any `Authorization` header makes the
+        response private. The route accepts no query parameters; a nonempty query string returns
+        `400 BAD_QUERY_PARAMETER_VALUE`.
+      operationId: getPublicListingSourceCoverage
+      tags:
+        - ListingSources
+      security: []
+      responses:
+        "200":
+          description: Anonymous successful 200 responses without Authorization use `public, max-age=0, s-maxage=300, stale-if-error=0`; any request with Authorization and all errors use `private, no-store`.
+          headers:
+            Cache-Control:
+              schema: { type: string }
+              example: public, max-age=0, s-maxage=300, stale-if-error=0
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicListingSourceCoverageData"
+        "400":
+          description: Nonempty query string. Cache-Control is no-store.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "500":
+          description: Invalid persisted public read model. Cache-Control is no-store.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
+        "503":
+          description: Temporary public-read failure, a timeout, or public source reads at capacity (with `Retry-After`). Cache-Control is no-store.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/ApiError" }
   /v1/listing-sources/by-slug/{listingSourceSlugId}:
     get:
       summary: Get a public ListingSource by immutable slug
@@ -29737,6 +29787,70 @@ components:
         searchAfter:
           type: string
           description: Opaque continuation, omitted on a terminal page.
+    PublicListingSourceCoverageData:
+      type: object
+      description: |
+        Monitored sources by type and location at `asOf`. The countries' `sources` plus
+        `withoutCountry` add up to `total`; within each country its subdivisions' `sources` plus
+        `withoutSubdivision` add up to the country's `sources`.
+      required: [asOf, total, withoutCountry, byCountry]
+      properties:
+        asOf:
+          type: string
+          format: date-time
+          description: UTC database time of the snapshot every count was taken from.
+          example: "2026-12-08T12:00:00.123456Z"
+        total:
+          $ref: "#/components/schemas/ListingSourceCountsByTypeData"
+        withoutCountry:
+          description: Monitored sources whose location default gives no country, including those without a location default.
+          allOf:
+            - $ref: "#/components/schemas/ListingSourceCountsByTypeData"
+        byCountry:
+          type: array
+          description: Countries with at least one monitored source, ordered by country code.
+          items:
+            $ref: "#/components/schemas/PublicListingSourceCountryCoverageData"
+    PublicListingSourceCountryCoverageData:
+      type: object
+      required: [country, sources, withoutSubdivision, bySubdivision]
+      properties:
+        country:
+          type: string
+          pattern: "^[A-Z]{2}$"
+          description: ISO 3166-1 alpha-2 country code.
+          example: DE
+        sources:
+          $ref: "#/components/schemas/ListingSourceCountsByTypeData"
+        withoutSubdivision:
+          description: Monitored sources in the country whose location default gives no subdivision.
+          allOf:
+            - $ref: "#/components/schemas/ListingSourceCountsByTypeData"
+        bySubdivision:
+          type: array
+          description: Subdivisions of the country with at least one monitored source, ordered by subdivision code.
+          items:
+            $ref: "#/components/schemas/PublicListingSourceSubdivisionCoverageData"
+    PublicListingSourceSubdivisionCoverageData:
+      type: object
+      required: [subdivision, sources]
+      properties:
+        subdivision:
+          type: string
+          pattern: "^[A-Z]{2}-[A-Z0-9]{1,3}$"
+          description: ISO 3166-2 subdivision code.
+          example: DE-BY
+        sources:
+          $ref: "#/components/schemas/ListingSourceCountsByTypeData"
+    ListingSourceCountsByTypeData:
+      type: object
+      description: Sources per ListingSource type; every type is present, zeros included.
+      required: [dealers, auctionHouses, marketplaces, auctionPlatforms]
+      properties:
+        dealers: { type: integer, format: int64, minimum: 0 }
+        auctionHouses: { type: integer, format: int64, minimum: 0 }
+        marketplaces: { type: integer, format: int64, minimum: 0 }
+        auctionPlatforms: { type: integer, format: int64, minimum: 0 }
     PlatformTechnology:
       type: string
       minLength: 1
