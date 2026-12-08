@@ -19,7 +19,7 @@ use url::Url;
 
 use super::known_pages::{KnownPage, KnownPageAnswers, KnownPages};
 use super::page_base::link_base;
-use super::page_frames::frame_sources;
+use super::page_sources::page_sources;
 use super::redirects::is_redirect;
 use super::robots::CrawlRobots;
 use super::url_shape::{ShapeYields, url_shape};
@@ -883,7 +883,7 @@ impl FoundLinks {
     /// `html`, written as the page writes them: Spider reports them unresolved. Each is resolved
     /// where Spider resolves it, against the page's [link base](link_base), so a relative link on
     /// a page whose `<base>` names the shop's root is recorded as the page Spider requests. The
-    /// page's [frames](frame_sources), which Spider does not extract, are recorded as its links
+    /// page's [frames](page_sources), which Spider does not extract, are recorded as its links
     /// too. A page the crawl [judges](Self::judges) is recorded with whether it led to a new
     /// product page.
     pub(super) fn record<'a>(
@@ -897,7 +897,7 @@ impl FoundLinks {
             return;
         };
         let base = link_base(&page_url, html);
-        let frames = frame_sources(html);
+        let frames = page_sources(html);
         let stored: Vec<String> = page_links
             .into_iter()
             .map(|link| link.inner().as_str())

@@ -1,4 +1,5 @@
-//! The frames of a fetched page, whose documents the crawler follows like the page's links
+//! The documents a fetched page has a browser load that Spider does not extract, which the
+//! crawler follows like the page's links
 //! (`docs/crawler/scheduling-and-retries.md#discovery-coverage`).
 //!
 //! Spider extracts only anchors, so a shop built as a `<frameset>` offers it no link at all: its
@@ -18,11 +19,12 @@ const FRAME_TAGS: [&[u8]; 2] = [b"frame", b"iframe"];
 /// page. `<noscript>` is markup to a crawler, which runs no script.
 const RAW_TEXT_TAGS: [&[u8]; 5] = [b"script", b"style", b"textarea", b"title", b"xmp"];
 
-/// The `src` of every `<frame>` and `<iframe>` tag of `html`, in document order, as the page
-/// writes them: entities stay encoded, as in the anchors Spider reports, and are decoded once
-/// where the links are resolved. Tags in comments and in the text of scripts, styles, titles and
-/// text areas are no frames, and a tag the body ends inside of is dropped, as a browser drops it.
-pub(super) fn frame_sources(html: &[u8]) -> Vec<String> {
+/// The documents `html` has a browser load that Spider does not extract, in document order, as
+/// the page writes them: entities stay encoded, as in the anchors Spider reports, and are decoded
+/// once where the links are resolved. They are the `src` of every `<frame>` and `<iframe>` tag.
+/// Tags in comments and in the text of scripts, styles, titles and text areas are none of them,
+/// and a tag the body ends inside of is dropped, as a browser drops it.
+pub(super) fn page_sources(html: &[u8]) -> Vec<String> {
     let mut sources = Vec::new();
     let mut rest = html;
     while let Some(open) = rest.iter().position(|byte| *byte == b'<') {
@@ -38,7 +40,8 @@ pub(super) fn frame_sources(html: &[u8]) -> Vec<String> {
         let Some(name) = FRAME_TAGS.iter().find(|name| starts_tag(rest, name)) else {
             continue;
         };
-        let (src, tag_len) = src_attribute(&rest[name.len()..]);
+        let (attributes, tag_len) = tag_attributes(&rest[name.len()..]);
+        let src = attributes.and_then(|attributes| attribute(&attributes, b"src"));
         sources.extend(src.filter(|src| !src.trim().is_empty()));
         rest = &rest[(name.len() + tag_len).min(rest.len())..];
     }
@@ -75,11 +78,22 @@ fn starts_tag(bytes: &[u8], name: &[u8]) -> bool {
         && (matches!(bytes[name.len()], b'>' | b'/') || bytes[name.len()].is_ascii_whitespace())
 }
 
-/// The `src` value of the attributes that follow a tag's name, and how many bytes the tag has
-/// left up to its end, the first `>` outside a quoted value; `None` for a tag `attributes` ends
-/// inside of.
-fn src_attribute(attributes: &[u8]) -> (Option<String>, usize) {
-    let mut src = None;
+/// An attribute of a tag: its name and its value, as the page writes them.
+type Attribute<'a> = (&'a [u8], &'a [u8]);
+
+/// The value of the first attribute named `name` in any letter case among `attributes`.
+fn attribute(attributes: &[Attribute<'_>], name: &[u8]) -> Option<String> {
+    attributes
+        .iter()
+        .find(|(attribute, _)| attribute.eq_ignore_ascii_case(name))
+        .map(|(_, value)| String::from_utf8_lossy(value).into_owned())
+}
+
+/// The names and values of the attributes that follow a tag's name, and how many bytes the tag
+/// has left up to its end, the first `>` outside a quoted value; `None` for a tag `attributes`
+/// ends inside of.
+fn tag_attributes(attributes: &[u8]) -> (Option<Vec<Attribute<'_>>>, usize) {
+    let mut values = Vec::new();
     let mut at = 0;
     loop {
         while at < attributes.len()
@@ -91,7 +105,7 @@ fn src_attribute(attributes: &[u8]) -> (Option<String>, usize) {
             return (None, at);
         }
         if attributes[at] == b'>' {
-            return (src, at + 1);
+            return (Some(values), at + 1);
         }
         let name_start = at;
         // A name may start with `=`, which then is part of it.
@@ -136,9 +150,7 @@ fn src_attribute(attributes: &[u8]) -> (Option<String>, usize) {
                 &attributes[start..at]
             }
         };
-        if src.is_none() && name.eq_ignore_ascii_case(b"src") {
-            src = Some(String::from_utf8_lossy(value).into_owned());
-        }
+        values.push((name, value));
     }
 }
 
@@ -154,7 +166,7 @@ mod tests {
             <NOFRAMES>Your browser does not support frames.</NOFRAMES></FRAMESET></HTML>"#;
 
         assert_eq!(
-            frame_sources(html),
+            page_sources(html),
             ["left_index.html", "body_index.html", " footer_index.html "]
         );
     }
@@ -167,7 +179,7 @@ mod tests {
             <IFRAME title="a > b" SRC="/shop/catalogue.htm"></IFRAME></body></html>"#;
 
         assert_eq!(
-            frame_sources(html),
+            page_sources(html),
             [
                 "https://www.googletagmanager.com/ns.html?id=GTM-X&amp;l=d",
                 "/shop/catalogue.htm"
@@ -179,7 +191,7 @@ mod tests {
     fn should_read_the_first_source_however_the_attributes_are_spaced() {
         let html = b"<FRAME SRC = \"a\" src=b><frame\n=\tSRC=c><frame/src=d><frame a='x'src=e>";
 
-        assert_eq!(frame_sources(html), ["a", "c", "d", "e"]);
+        assert_eq!(page_sources(html), ["a", "c", "d", "e"]);
     }
 
     #[test]
@@ -189,7 +201,7 @@ mod tests {
               document.write('<iframe src="/cgi-bin/count.pl?p=' + escape(location.href) + '">');</SCRIPT>
             <style>/* <frame src=s> */</style><iframe src="/katalog.htm"></iframe>"#;
 
-        assert_eq!(frame_sources(html), ["/katalog.htm"]);
+        assert_eq!(page_sources(html), ["/katalog.htm"]);
     }
 
     #[test]
@@ -207,7 +219,7 @@ mod tests {
             b"",
         ] {
             assert!(
-                frame_sources(html).is_empty(),
+                page_sources(html).is_empty(),
                 "{}",
                 String::from_utf8_lossy(html)
             );
