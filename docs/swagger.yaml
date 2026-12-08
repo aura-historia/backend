@@ -13526,7 +13526,7 @@ paths:
           example: DE-BY
         - name: ingested
           in: query
-          description: With `true`, only sources Aura Historia monitors, those with at least one ingestion method configured, whether or not they have listings right now; with `false`, only sources without one. Omitted matches both. Values other than `true` and `false` return `400 BAD_QUERY_PARAMETER_VALUE`. The public overview still counts sources with at least one live listing, so its figure can be lower than the `total` of `ingested=true`.
+          description: With `true`, only sources Aura Historia monitors, those with at least one ingestion method configured, whether or not they have listings right now; with `false`, only sources without one. Omitted matches both. Values other than `true` and `false` return `400 BAD_QUERY_PARAMETER_VALUE`. The public overview counts sources with at least one live listing instead, so it and the `total` of `ingested=true` can differ either way.
           schema:
             type: boolean
           example: true
@@ -29733,7 +29733,7 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Exact number of sources matching `query` and the filters on all pages together, the number a client gets by following `searchAfter` to the end. Every page of a result carries it, counted when the page is read.
+          description: Exact number of sources matching `query` and the filters on all pages together, the number a client gets by following `searchAfter` to the end while sources do not change. Every page carries it, counted from the same snapshot as its items, so it can change between pages while sources change.
         searchAfter:
           type: string
           description: Opaque continuation, omitted on a terminal page.

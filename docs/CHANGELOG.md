@@ -4,9 +4,9 @@ Only document REST API contract and user-visible behavior changes here. No inter
 
 ## 2026-12-08 — Totals and a monitored-provider filter for the public provider search (#3291)
 
-- **Additive:** every response of `GET /v1/listing-sources` (`searchPublicListingSources`) carries a required `total`: the exact number of sources matching `query` and the filters on all pages together, the number a client gets by following `searchAfter` to the end. It is the same on every page of a result, counted when the page is read, and 0 for input too short to match.
+- **Additive:** every response of `GET /v1/listing-sources` (`searchPublicListingSources`) carries a required `total`: the exact number of sources matching `query` and the filters on all pages together, the number a client gets by following `searchAfter` to the end while sources do not change. Each page counts it from the same snapshot as its items, so it can change between pages while sources change; it is 0 for input too short to match.
 - **New filter:** `ingested=true` returns only the sources Aura Historia monitors, those with at least one ingestion method configured, whether or not they have listings right now; `ingested=false` returns only sources without one. It combines with `query`, `type`, `country` and `subdivision` and applies to `items` and `total`. Other values or a repeated `ingested` return `400 BAD_QUERY_PARAMETER_VALUE` with `source.field` `ingested`. A `searchAfter` is bound to it like to the other filters; continuations of searches without it stay valid.
-- `GET /v1/overview` is unchanged: it still counts sources with at least one live listing, so its figure can be lower than the `total` of `ingested=true`.
+- `GET /v1/overview` is unchanged: it still counts sources with at least one live listing. It and the `total` of `ingested=true` count different things and can differ either way.
 - **MCP:** `searchPublicListingSources` accepts `ingested` and returns `total`. [`mcp-tools.json`](mcp-tools.json) is updated; no tool was renamed or removed.
 
 ## 2026-12-08 — Saved-search matching checks hard requirements one by one (#3288)

@@ -21583,7 +21583,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Search the providers whose listings Aura Historia indexes (dealers, auction houses, marketplaces and auction platforms) by name, and narrow them by type, by the country or subdivision where they are located and, with ingested true, to the providers Aura Historia monitors. Without a query it browses all providers alphabetically; a query too short to match returns no results. Each provider has its type and, when known, its country and subdivision. Returns 1 to 50 providers per page (default 21) and total, the exact number of matching providers on all pages; pass the returned searchAfter unchanged, with the same query, filters and size, to get the next page. Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address.",
+    "description": "Search the providers whose listings Aura Historia indexes (dealers, auction houses, marketplaces and auction platforms) by name, and narrow them by type, by the country or subdivision where they are located and, with ingested true, to the providers Aura Historia monitors (false: only those it does not). Without a query it browses all providers alphabetically; a query too short to match returns no results. Each provider has its type and, when known, its country and subdivision. Returns 1 to 50 providers per page (default 21) and total, the exact number of matching providers on all pages; pass the returned searchAfter unchanged, with the same query, filters and size, to get the next page. Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address.",
     "inputSchema": {
       "$defs": {
         "ListingSourceTypeData": {
@@ -21838,7 +21838,7 @@
           "type": "integer"
         },
         "total": {
-          "description": "Exact number of providers matching the query and filters on all pages together; the same on every page.",
+          "description": "Exact number of providers matching the query and filters on all pages together, counted with this page; it can change between pages while providers change.",
           "format": "uint64",
           "maximum": 18446744073709551615,
           "minimum": 0,

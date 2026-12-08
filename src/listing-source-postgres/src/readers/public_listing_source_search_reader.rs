@@ -99,6 +99,7 @@ impl PublicListingSourceSearchReader for SqlxPublicListingSourceSearchReader<'_>
         &mut self,
         request: &SearchPublicListingSourcesRequest,
     ) -> Result<PublicListingSourceSearchPage, PublicListingSourceSearchReadError> {
+        read_one_snapshot(self.connection).await?;
         set_statement_timeout(self.connection).await?;
 
         let Some(matching) = matching(self.connection, request).await? else {
@@ -158,6 +159,19 @@ async fn matching(
     })
 }
 
+/// Reads the page and its total from one snapshot, so a response never contradicts itself while
+/// sources change. It must be the first statement of the service-owned read transaction.
+async fn read_one_snapshot(
+    connection: &mut sqlx::PgConnection,
+) -> Result<(), PublicListingSourceSearchReadError> {
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(connection)
+        .await
+        .map_err(temporary)?;
+    Ok(())
+}
+
+/// Bounds each statement, the page and the count each on their own.
 async fn set_statement_timeout(
     connection: &mut sqlx::PgConnection,
 ) -> Result<(), PublicListingSourceSearchReadError> {
@@ -752,23 +766,27 @@ mod tests {
         for query in [None, Some("lo"), Some("antiques")] {
             let first = search(&pool, filtered_request(query, bavarian_dealers(), 2, None)).await;
             assert_eq!(vec!["alpha", "bravo"], slugs(&first), "{query:?}");
+            assert_eq!(3, first.total, "{query:?}");
             let second = search(
                 &pool,
                 filtered_request(query, bavarian_dealers(), 2, first.continuation),
             )
             .await;
             assert_eq!(vec!["hotel"], slugs(&second), "{query:?}");
+            assert_eq!(3, second.total, "{query:?}");
             assert_eq!(None, second.continuation, "{query:?}");
         }
 
         let in_germany =
             PublicListingSourceSearchFilter::new([], Some(CountryCode::DEU), None, None)
                 .unwrap_or_else(|error| panic!("valid test filter: {error}"));
-        let germany = search(&pool, filtered_request(None, in_germany, 50, None)).await;
+        let germany = search(&pool, filtered_request(None, in_germany.clone(), 50, None)).await;
         assert_eq!(
             vec!["alpha", "bravo", "charlie", "delta", "hotel"],
             slugs(&germany)
         );
+        let germany_paged = search(&pool, filtered_request(None, in_germany, 2, None)).await;
+        assert_eq!(5, germany_paged.total);
 
         let all = search(&pool, request(None, 50, None)).await;
         let location = |slug: &str| {
@@ -794,6 +812,36 @@ mod tests {
         for unlocated in ["echo", "foxtrot", "golf", "india"] {
             assert_eq!((dealer, None, None), location(unlocated), "{unlocated}");
         }
+    }
+
+    #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+    async fn should_read_the_page_and_its_total_from_one_read_only_snapshot() {
+        use application::transaction::{Transaction, UnitOfWork};
+
+        let pool = get_postgres_client().await;
+        let mut tx = SqlxUnitOfWork::new(pool.clone())
+            .begin()
+            .await
+            .unwrap_or_else(|error| panic!("begin test transaction: {error}"));
+        SqlxPublicListingSourceSearchReaderFactory::new()
+            .in_transaction(&mut tx)
+            .search(&request(None, 2, None))
+            .await
+            .unwrap_or_else(|error| panic!("search public sources: {error}"));
+        let (isolation, read_only) = sqlx::query_as::<_, (String, String)>(
+            "SELECT current_setting('transaction_isolation'), current_setting('transaction_read_only')",
+        )
+        .fetch_one(tx.connection())
+        .await
+        .unwrap_or_else(|error| panic!("read transaction settings: {error}"));
+        tx.commit()
+            .await
+            .unwrap_or_else(|error| panic!("commit test transaction: {error}"));
+
+        assert_eq!(
+            ("repeatable read", "on"),
+            (isolation.as_str(), read_only.as_str())
+        );
     }
 
     #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
@@ -1031,6 +1079,16 @@ mod tests {
                     sql_literal(&contains_cursor.name_search),
                     contains_cursor.listing_source_id
                 ),
+            ),
+            (
+                "prefix-count",
+                performance_statement_name("public_listing_source_prefix_count", scenario),
+                "'mu', 'mu%'".to_owned(),
+            ),
+            (
+                "contains-count",
+                performance_statement_name("public_listing_source_contains_count", scenario),
+                "'auction', 'auction%', '%auction%'".to_owned(),
             ),
             (
                 "slug-lookup",
@@ -1385,6 +1443,20 @@ mod tests {
             &performance_statement_name("public_listing_source_contains_later", scenario),
             "text, text, text, smallint, text, uuid, bigint",
             &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} WHERE TRUE AND (b.match_tier > $4 OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" > $5 COLLATE \"C\") OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" = $5 COLLATE \"C\" AND s.listing_source_id > $6)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $7{CARDS_OF_PAGE}"),
+        )
+        .await;
+        prepare_performance_query(
+            connection,
+            &performance_statement_name("public_listing_source_prefix_count", scenario),
+            "text, text",
+            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} WHERE TRUE) SELECT count(*) FROM page"),
+        )
+        .await;
+        prepare_performance_query(
+            connection,
+            &performance_statement_name("public_listing_source_contains_count", scenario),
+            "text, text, text",
+            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} WHERE TRUE) SELECT count(*) FROM page"),
         )
         .await;
         prepare_performance_query(

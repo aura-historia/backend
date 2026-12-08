@@ -370,8 +370,8 @@ pub struct SearchPublicListingSourcesResult {
     pub items: Vec<PublicListingSourceSummary>,
     pub page_size: u8,
     pub continuation: Option<PublicListingSourceSearchContinuation>,
-    /// Exact number of sources the query and filter match on all pages together, the same on
-    /// every page.
+    /// Exact number of sources the query and filter match on all pages together, read from the
+    /// same snapshot as the page; it can change between pages while sources change.
     pub total: u64,
 }
 

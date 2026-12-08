@@ -312,7 +312,7 @@ pub struct PublicListingSourceSearchCollectionData {
     items: Vec<PublicListingSourceData>,
     #[schemars(range(max = u64::MAX))]
     size: u64,
-    /// Exact number of providers matching the query and filters on all pages together; the same on every page.
+    /// Exact number of providers matching the query and filters on all pages together, counted with this page; it can change between pages while providers change.
     #[schemars(range(max = u64::MAX))]
     total: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
