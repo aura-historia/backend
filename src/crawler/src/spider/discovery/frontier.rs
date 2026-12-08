@@ -426,6 +426,7 @@ fn next_batch(
     confirmed: impl FnOnce() -> ShapeYields,
 ) -> Option<(FrontierPriority, Vec<String>)> {
     let highest = candidates.iter().map(|(priority, _)| *priority).min()?;
+    let limit = batch_limit(highest, limit);
     let of_highest = candidates
         .into_iter()
         .filter(|(priority, _)| *priority == highest)
@@ -443,11 +444,19 @@ fn next_batch(
             unconfirmed
                 .into_iter()
                 .chain(confirmed)
-                .take(limit.min(MAX_UNPRODUCTIVE_BATCH_URLS))
+                .take(limit)
                 .collect()
         }
     };
     Some((highest, batch))
+}
+
+/// Most URLs of `priority` one batch holds, within `limit`.
+fn batch_limit(priority: FrontierPriority, limit: usize) -> usize {
+    match priority {
+        FrontierPriority::Page | FrontierPriority::QueryVariant(_) => limit,
+        FrontierPriority::Unproductive => limit.min(MAX_UNPRODUCTIVE_BATCH_URLS),
+    }
 }
 
 /// The stored frontier a crawl continues, in the spelling Spider requests it, by
@@ -460,13 +469,14 @@ pub(super) struct FrontierSeeds {
 }
 
 impl FrontierSeeds {
-    /// `frontier`, longest-waiting first, whose first batch of seeds holds at most `seed_limit`.
+    /// `frontier`, longest-waiting first, whose first batch of seeds holds at most `seed_limit`
+    /// ([of the unproductive tier](batch_limit) fewer).
     fn split(frontier: Vec<String>, order: &FrontierOrder, seed_limit: usize) -> Self {
         let ranked = order.ranked(frontier);
         let first_batch = ranked.first().map_or(0, |(highest, _)| {
             ranked
                 .iter()
-                .take(seed_limit)
+                .take(batch_limit(*highest, seed_limit))
                 .take_while(|(priority, _)| priority == highest)
                 .count()
         });
@@ -2104,6 +2114,23 @@ mod tests {
         assert!(
             pagination_visited.left_only_unproductive_urls(),
             "{pagination_visited:?}"
+        );
+    }
+
+    /// A stored frontier of only unproductive URLs is seeded in a batch of the tier's size, the
+    /// rest deferred.
+    #[test]
+    fn should_seed_a_frontier_of_unproductive_urls_in_a_batch_of_the_tier_size() {
+        let tier: Vec<String> = (1..=300)
+            .map(|item| url(&format!("/map/a-1/{item}/page-2/")).to_string())
+            .collect();
+
+        let seeds =
+            FrontierSeeds::split(tier, &order_demoting(&["/map/{x}/{n}/{x}/"]), MAX_SEED_URLS);
+
+        assert_eq!(
+            (seeds.seeded().len(), seeds.deferred_count()),
+            (MAX_UNPRODUCTIVE_BATCH_URLS, 200)
         );
     }
 
