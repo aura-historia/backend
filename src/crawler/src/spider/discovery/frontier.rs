@@ -913,9 +913,15 @@ impl FoundLinks {
     /// or a redirect, which the product pattern does not take, in a crawl that knows the stored
     /// product pages and has a pattern, before it turned to the sitemap seeds.
     fn judges(&self, page_url: &Url, status_code: u16) -> bool {
+        (200..300).contains(&status_code) && self.judges_url(page_url)
+    }
+
+    /// Whether the crawl judges what the URL `page_url` leads to, whatever the shop answered it
+    /// with: it is no product page, and the crawl knows the stored product pages, has a pattern
+    /// and has not turned to the sitemap seeds.
+    fn judges_url(&self, page_url: &Url) -> bool {
         self.stored_products.is_some()
             && self.order.product_pattern.is_some()
-            && (200..300).contains(&status_code)
             && !self.recording_stopped.load(Ordering::Relaxed)
             && !self.order.takes_product(page_url)
     }
@@ -923,19 +929,27 @@ impl FoundLinks {
     /// Starts judging the page fetched as `page_url`, as unproductive until a new product page it
     /// leads to credits it, and returns its place among the judged pages.
     fn open_judgement(&self, page_url: &Url) -> usize {
+        let page = self.unjudged_page(page_url);
+        let mut judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
+        judged.push(Some(page));
+        judged.len() - 1
+    }
+
+    /// The page fetched as `page_url` as the crawl starts judging it: unproductive, visited on
+    /// the walk from the root while the crawl walks it, and from the URLs of unproductive shapes
+    /// when it is one of their batch's seeds.
+    fn unjudged_page(&self, page_url: &Url) -> JudgedPage {
         let demoted = self
             .demoted_seeds
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .contains(&CaseInsensitiveString::from(page_url.as_str()));
-        let mut judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
-        judged.push(Some(JudgedPage {
+        JudgedPage {
             shape: url_shape(page_url),
             productive: false,
             from_root_walk: self.walking_from_root.load(Ordering::Relaxed),
             demoted,
-        }));
-        judged.len() - 1
+        }
     }
 
     /// Judges the page at `judged_page` by the links it led the crawl to first: productive when

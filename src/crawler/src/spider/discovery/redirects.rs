@@ -20,6 +20,11 @@ use crate::network::policy::{location_text, validate_public_http_url};
 /// Redirects one page may be the end of a chain of, as many as the crawl root's own chain.
 pub(super) const MAX_REDIRECT_HOPS: usize = 5;
 
+/// Whether a page answered with `status` redirects to the target its `Location` names.
+pub(super) const fn is_redirect(status: u16) -> bool {
+    matches!(status, 301 | 302 | 303 | 307 | 308)
+}
+
 /// What the relay learned from a delivered page about redirects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RedirectAnswer {
@@ -56,7 +61,7 @@ impl RedirectFollower {
         headers: Option<&HeaderMap>,
         found: &FoundLinks,
     ) -> RedirectAnswer {
-        if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+        if !is_redirect(status) {
             return RedirectAnswer::NotARedirect;
         }
         let Some(target) = self.target(page_url, headers, found) else {
