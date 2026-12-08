@@ -11,7 +11,7 @@
 use regex::{Regex, RegexSet};
 use serde::{Deserialize, Serialize};
 use spider::CaseInsensitiveString;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -420,7 +420,9 @@ fn sort_by_priority(urls: &mut [RankedUrl]) {
 /// that mixed priorities would spend the crawl on query variants as much as on pages; one
 /// priority per batch visits each before the next. A batch of the unproductive tier holds at most
 /// [`MAX_UNPRODUCTIVE_BATCH_URLS`], those whose shape the crawl has not `confirmed` unproductive
-/// first: a crawl that leaves the tier completes only once it confirmed each of its shapes.
+/// first, [shared among those shapes](interleave_by_shape): a crawl that leaves the tier
+/// completes only once it confirmed each of its shapes, so the pages it visits from the tier go to
+/// every shape it has yet to confirm, not to the busiest one.
 fn next_batch(
     candidates: Vec<RankedUrl>,
     limit: usize,
@@ -438,18 +440,49 @@ fn next_batch(
         }
         FrontierPriority::Unproductive => {
             let confirmed = confirmed();
-            let (confirmed, unconfirmed): (Vec<String>, Vec<String>) =
-                of_highest.partition(|url| {
-                    Url::parse(url).is_ok_and(|url| confirmed.is_unproductive(&url_shape(&url)))
-                });
-            unconfirmed
-                .into_iter()
-                .chain(confirmed)
+            let (confirmed, unconfirmed): (Vec<ShapedUrl>, Vec<ShapedUrl>) = of_highest
+                .map(|url| {
+                    let shape =
+                        Url::parse(&url).map_or_else(|_| String::new(), |url| url_shape(&url));
+                    (shape, url)
+                })
+                .partition(|(shape, _)| confirmed.is_unproductive(shape));
+            interleave_by_shape(unconfirmed)
+                .chain(confirmed.into_iter().map(|(_, url)| url))
                 .take(limit)
                 .collect()
         }
     };
     Some((highest, batch))
+}
+
+/// A URL's [shape](url_shape) and the URL; a URL that does not parse has the empty shape.
+type ShapedUrl = (String, String);
+
+/// The `urls`, each with its shape, one of each shape in turn, each shape's in their order: a
+/// batch of them gives each shape an equal share, however many URLs a busier one has.
+fn interleave_by_shape(urls: Vec<ShapedUrl>) -> impl Iterator<Item = String> {
+    let mut shapes: Vec<VecDeque<String>> = Vec::new();
+    let mut shape_index: HashMap<String, usize> = HashMap::new();
+    for (shape, url) in urls {
+        let index = *shape_index.entry(shape).or_insert_with(|| {
+            shapes.push(VecDeque::new());
+            shapes.len() - 1
+        });
+        shapes[index].push_back(url);
+    }
+    let mut next = 0;
+    std::iter::from_fn(move || {
+        while !shapes.is_empty() {
+            next %= shapes.len();
+            if let Some(url) = shapes[next].pop_front() {
+                next += 1;
+                return Some(url);
+            }
+            shapes.remove(next);
+        }
+        None
+    })
 }
 
 /// Most URLs of `priority` one batch holds, within `limit`.
@@ -2655,15 +2688,15 @@ mod tests {
     }
 
     /// A crawl completes only once it confirmed each shape it leaves unproductive itself, so the
-    /// tier hands out the URLs of shapes it has not confirmed yet first: a shape at the tail of a
-    /// large trap is reached in the same crawl.
+    /// tier hands out the URLs of shapes it has not confirmed yet first: the atlas pages the map
+    /// pages of a trap link are visited before the rest of the maps, whose shape the crawl
+    /// confirmed, and are reached in the same crawl.
     #[test]
     fn should_hand_out_the_unproductive_urls_of_shapes_the_crawl_has_not_confirmed_first() {
-        let order = || order_demoting(&["/map/{x}/{n}/{x}/", "/print/{n}/"]);
-        let mut tier: Vec<String> = (1..=300)
+        let order = || order_demoting(&["/map/{x}/{n}/{x}/", "/atlas/{n}/"]);
+        let tier: Vec<String> = (1..=300)
             .map(|item| url(&format!("/map/a-1/{item}/page-2/")).to_string())
             .collect();
-        tier.extend((1..=60).map(|item| url(&format!("/print/{item}/")).to_string()));
         let carried = FrontierSeeds::split(tier, &order(), MAX_SEED_URLS);
         let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
         let mut visited = HashSet::new();
@@ -2673,8 +2706,13 @@ mod tests {
             };
             let batch = found.next_batch(&carried, skip, MAX_SEED_URLS);
             for page in &batch {
+                let mut links = vec!["/product/stored-1/".to_owned()];
+                if let Some(map) = page.strip_prefix("https://shop.example/map/a-1/") {
+                    links.push(format!("/atlas/{}", map.replace("page-2/", "")));
+                }
+                let links: Vec<&str> = links.iter().map(String::as_str).collect();
                 found.record_delivered(page);
-                found.record(page, 200, b"", &page_links(&["/product/stored-1/"]));
+                found.record(page, 200, b"", &page_links(&links));
                 visited.insert(CaseInsensitiveString::from(page.as_str()));
             }
             batch
@@ -2684,14 +2722,44 @@ mod tests {
         assert!(first.iter().all(|page| page.contains("/map/")), "{first:?}");
         let second = visit();
 
-        assert_eq!(
-            second[..60],
-            (1..=60)
-                .map(|item| url(&format!("/print/{item}/")).to_string())
-                .collect::<Vec<_>>()
+        assert!(
+            second.iter().all(|page| page.contains("/atlas/")),
+            "{second:?}"
         );
         let discovery = found.frontier(&carried, &stored_product_pages());
-        assert_eq!(discovery.unproductive, 160, "{discovery:?}");
+        assert_eq!(discovery.unproductive, 200, "{discovery:?}");
+        assert!(discovery.left_only_unproductive_urls(), "{discovery:?}");
+    }
+
+    /// A bookshop whose author and keyword pages each come in several sort and page-size
+    /// variants (antiquariatkurz.de): the tier holds one busy shape and smaller ones behind it.
+    /// Each batch shares its URLs among the shapes the crawl has not confirmed yet, so the crawl
+    /// confirms every shape in the pages each needs instead of spending them on the busiest one.
+    #[test]
+    fn should_share_each_unproductive_batch_among_the_shapes_the_crawl_has_not_confirmed() {
+        let order = || order_demoting(&["/map/{x}/{n}/{x}/", "/plate/{n}/", "/atlas/{n}/"]);
+        let mut tier: Vec<String> = (1..=300)
+            .map(|item| url(&format!("/map/a-1/{item}/page-2/")).to_string())
+            .collect();
+        tier.extend((1..=60).map(|item| url(&format!("/plate/{item}/")).to_string()));
+        tier.extend((1..=60).map(|item| url(&format!("/atlas/{item}/")).to_string()));
+        let carried = FrontierSeeds::split(tier, &order(), MAX_SEED_URLS);
+        let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
+        let mut visited = HashSet::new();
+        for _ in 0..2 {
+            let skip = |link: &CaseInsensitiveString| {
+                link.inner().contains("/product/") || visited.contains(link)
+            };
+            for page in found.next_batch(&carried, skip, MAX_SEED_URLS) {
+                found.record_delivered(&page);
+                found.record(&page, 200, b"", &page_links(&["/product/stored-1/"]));
+                visited.insert(CaseInsensitiveString::from(page.as_str()));
+            }
+        }
+
+        let discovery = found.frontier(&carried, &stored_product_pages());
+
+        assert_eq!(discovery.unproductive, 220, "{discovery:?}");
         assert!(discovery.left_only_unproductive_urls(), "{discovery:?}");
     }
 
