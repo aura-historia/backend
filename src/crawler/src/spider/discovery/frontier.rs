@@ -527,7 +527,9 @@ impl FrontierSeeds {
         }
     }
 
-    /// The crawl's first batch of seeds: the longest-waiting URLs of the highest priority.
+    /// The longest-waiting URLs of the highest priority, as many as the crawl's first batch of
+    /// seeds holds. A batch of the unproductive tier [shares its URLs among their
+    /// shapes](interleave_by_shape), so it may hold other URLs of the tier, never more.
     pub(super) fn seeded(&self) -> impl ExactSizeIterator<Item = &String> {
         self.ranked[..self.first_batch].iter().map(|(_, url)| url)
     }
@@ -2738,6 +2740,34 @@ mod tests {
         assert!(discovery.left_only_unproductive_urls(), "{discovery:?}");
     }
 
+    #[test]
+    fn should_interleave_the_urls_of_each_shape_in_turn_the_least_judged_shapes_first() {
+        let urls = || -> Vec<ShapedUrl> {
+            [
+                ("a", "a1"),
+                ("a", "a2"),
+                ("a", "a3"),
+                ("b", "b1"),
+                ("c", "c1"),
+                ("c", "c2"),
+            ]
+            .into_iter()
+            .map(|(shape, url)| (shape.to_owned(), url.to_owned()))
+            .collect()
+        };
+        let judged = |shape: &str| match shape {
+            "a" => 2,
+            "b" => 1,
+            _ => 0,
+        };
+
+        let unjudged: Vec<String> = interleave_by_shape(urls(), |_| 0).collect();
+        let least_judged_first: Vec<String> = interleave_by_shape(urls(), judged).collect();
+
+        assert_eq!(unjudged, ["a1", "b1", "c1", "a2", "c2", "a3"]);
+        assert_eq!(least_judged_first, ["c1", "b1", "a1", "c2", "a2", "a3"]);
+    }
+
     /// A trap of more shapes than a batch holds: the next batch starts with the shapes the crawl
     /// judged fewest pages of, so a shape the last batch had no room for is not left waiting
     /// behind the ones it served.
@@ -2771,10 +2801,10 @@ mod tests {
         assert_eq!(second[0], url("/atlas/1/").to_string());
     }
 
-    /// A bookshop whose author and keyword pages each come in several sort and page-size
-    /// variants (antiquariatkurz.de): the tier holds one busy shape and smaller ones behind it.
-    /// Each batch shares its URLs among the shapes the crawl has not confirmed yet, so the crawl
-    /// confirms every shape in the pages each needs instead of spending them on the busiest one.
+    /// A trap of one busy shape and smaller ones behind it, as a bookshop's author pages and their
+    /// sort and page-size variants (antiquariatkurz.de): each batch shares its URLs among the
+    /// shapes the crawl has not confirmed yet, so the crawl confirms every shape in the pages each
+    /// needs instead of spending them on the busiest one.
     #[test]
     fn should_share_each_unproductive_batch_among_the_shapes_the_crawl_has_not_confirmed() {
         let order = || order_demoting(&["/map/{x}/{n}/{x}/", "/plate/{n}/", "/atlas/{n}/"]);
