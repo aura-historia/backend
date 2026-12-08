@@ -1,6 +1,6 @@
 use super::public_listing_source::{
-    PublicListingSourceRow, map_public_listing_source, public_card_columns, public_card_joins,
-    source_location,
+    PublicListingSourceRow, ingestion_method_of_source, map_public_listing_source,
+    public_card_columns, public_card_joins, source_location,
 };
 use application::error::box_error;
 use listing_source_service::{
@@ -48,6 +48,7 @@ const CARDS_OF_PAGE: &str = concat!(
     " ORDER BY page.match_tier ASC, page.name_search COLLATE \"C\" ASC, page.listing_source_id ASC"
 );
 const SOURCE_LOCATION: &str = source_location!();
+const INGESTION_METHOD_OF_SOURCE: &str = ingestion_method_of_source!();
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SqlxPublicListingSourceSearchReaderFactory;
@@ -322,9 +323,6 @@ fn push_page_scope(builder: &mut QueryBuilder<Postgres>, filter: &PublicListingS
         }
     }
 }
-
-/// Any ingestion method configured for the source `s`.
-const INGESTION_METHOD_OF_SOURCE: &str = " (SELECT 1 FROM listing_source_ingestion_methods configured WHERE configured.listing_source_id = s.listing_source_id)";
 
 /// Matches the derived `fact` of [`source_location`]: the submitted value, otherwise the resolved
 /// one.
