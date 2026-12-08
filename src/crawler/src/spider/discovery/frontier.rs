@@ -20,6 +20,7 @@ use url::Url;
 use super::known_pages::{KnownPage, KnownPageAnswers, KnownPages};
 use super::page_base::link_base;
 use super::page_frames::frame_sources;
+use super::redirects::is_redirect;
 use super::robots::CrawlRobots;
 use super::url_shape::{ShapeYields, url_shape};
 use super::website_spider::{CrawlBudgetScale, CrawlPace};
@@ -574,6 +575,9 @@ pub(super) struct FoundLinks {
     demoted_seeds: Arc<Mutex<HashSet<CaseInsensitiveString>>>,
     /// Set while the crawl walks from the root ([`Self::walking_from_root`]).
     walking_from_root: Arc<AtomicBool>,
+    /// The followed redirects whose target the crawl has yet to deliver, by that target: each is
+    /// judged as the target is ([`Self::judge_redirect`]).
+    awaiting_targets: Arc<Mutex<HashMap<CaseInsensitiveString, Vec<JudgedPage>>>>,
 }
 
 /// A delivered page the crawl judged: its URL shape, whether it led to a new product page,
@@ -646,6 +650,7 @@ impl FoundLinks {
             judged: Arc::default(),
             demoted_seeds: Arc::default(),
             walking_from_root: Arc::default(),
+            awaiting_targets: Arc::default(),
         }
     }
 
@@ -906,6 +911,47 @@ impl FoundLinks {
         if let Some(judged_page) = judged_page {
             self.close_judgement(judged_page, &remembered);
         }
+        if !is_redirect(status_code) {
+            self.settle_redirects_to(&page_url, judged_page);
+        }
+    }
+
+    /// Judges the redirects that waited on the page fetched as `page_url` as the page at
+    /// `judged_page` was judged, or not at all when the crawl did not judge the page. A page that
+    /// redirects passes them on to its own target instead ([`Self::judge_redirect`]).
+    fn settle_redirects_to(&self, page_url: &Url, judged_page: Option<usize>) {
+        let Some(redirects) = self.take_awaiting(page_url.as_str()) else {
+            return;
+        };
+        let target = judged_page.and_then(|judged_page| {
+            self.judged
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(judged_page)
+                .cloned()
+                .flatten()
+        });
+        if let Some(target) = target {
+            self.push_judged(redirects, target.productive);
+        }
+    }
+
+    fn take_awaiting(&self, page_url: &str) -> Option<Vec<JudgedPage>> {
+        self.awaiting_targets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&CaseInsensitiveString::from(page_url))
+    }
+
+    fn push_judged(&self, pages: Vec<JudgedPage>, productive: bool) {
+        self.judged
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(
+                pages
+                    .into_iter()
+                    .map(|page| Some(JudgedPage { productive, ..page })),
+            );
     }
 
     /// Whether the crawl judges the page fetched as `page_url` and answered with `status_code` by
@@ -1002,6 +1048,54 @@ impl FoundLinks {
             && !remembered.recording_stopped
         {
             self.close_judgement(linked_on, &remembered);
+        }
+        self.judge_redirect(page_url, target, &remembered);
+    }
+
+    /// Judges the URL `page_url`, which redirects to `target`, and the redirects that waited on
+    /// it, by what `target` leads to: a shop can link the same page under endlessly many URLs that
+    /// redirect to it, such as its sort variants, and only their own shape lets the crawl tell
+    /// them apart. A target the product pattern takes is productive when it is a new product
+    /// page, and a page the crawl already delivered is not, as the crawl found its links; the
+    /// others wait until the crawl delivers their target ([`Self::settle_redirects_to`]).
+    fn judge_redirect(&self, page_url: &str, target: &CrawledUrl, remembered: &Remembered) {
+        let Ok(redirecting) = Url::parse(page_url) else {
+            return;
+        };
+        let mut redirects = self.take_awaiting(redirecting.as_str()).unwrap_or_default();
+        if self.judges_url(&redirecting) {
+            redirects.push(self.unjudged_page(&redirecting));
+        }
+        if redirects.is_empty() || remembered.recording_stopped {
+            return;
+        }
+        let target = target.as_url();
+        if self.order.takes_product(target) {
+            if !remembered.uncounted_product {
+                let productive = remembered
+                    .first_found
+                    .iter()
+                    .any(|(link, product)| *product && self.is_new_product(link));
+                self.push_judged(redirects, productive);
+            }
+        } else if self
+            .delivered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&CaseInsensitiveString::from(target.as_str()))
+        {
+            self.push_judged(redirects, false);
+        } else {
+            let mut awaiting = self
+                .awaiting_targets
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if awaiting.len() < MAX_FOUND_LINKS {
+                awaiting
+                    .entry(CaseInsensitiveString::from(target.as_str()))
+                    .or_default()
+                    .extend(redirects);
+            }
         }
     }
 
@@ -1911,7 +2005,118 @@ mod tests {
         let target = found.redirect_target(url("/product/new-7/")).unwrap();
         found.record_redirect_target("https://shop.example/p/7", &target);
 
-        assert_eq!(judged_shapes(&found), [("/list/{x}/".to_owned(), 1, 1)]);
+        assert_eq!(
+            judged_shapes(&found),
+            [
+                ("/list/{x}/".to_owned(), 1, 1),
+                ("/p/{n}/".to_owned(), 1, 1)
+            ],
+            "the short URL leads to the new product page too"
+        );
+    }
+
+    /// Records the page fetched as `page` redirecting to `target`, as the relay does.
+    fn follow_redirect(found: &FoundLinks, page: &str, target: &str) {
+        let page = format!("https://shop.example{page}");
+        found.record_delivered(&page);
+        found.record(&page, 302, b"", &[]);
+        let target = found.redirect_target(url(target)).unwrap();
+        found.record_redirect_target(&page, &target);
+    }
+
+    /// antiquariatkurz.de: every sort and page-size variant of a keyword page redirects to the
+    /// keyword page, which the crawl already visited.
+    #[test]
+    fn should_judge_a_redirect_to_a_page_the_crawl_delivered_by_its_own_shape_as_unproductive() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        found.record_delivered("https://shop.example/keyword/1/");
+        found.record(
+            "https://shop.example/keyword/1/",
+            200,
+            b"",
+            &page_links(&["/product/stored-1/", "/keyword/1/?sort=year"]),
+        );
+        follow_redirect(&found, "/keyword/1/?sort=year", "/keyword/1/");
+
+        assert_eq!(
+            judged_shapes(&found),
+            [
+                ("/keyword/{n}/".to_owned(), 1, 0),
+                ("/keyword/{n}/?sort".to_owned(), 1, 0)
+            ]
+        );
+    }
+
+    /// A shop that links its listing pages through URLs of an older scheme, which redirect to
+    /// them: a redirect leads to what its target leads to.
+    #[test]
+    fn should_judge_a_redirect_as_the_page_it_leads_to_once_the_crawl_delivers_that_page() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        follow_redirect(&found, "/index.php?cat=1", "/category/1/");
+        follow_redirect(&found, "/index.php?cat=2", "/category/2/");
+        found.record_delivered("https://shop.example/category/1/");
+        found.record(
+            "https://shop.example/category/1/",
+            200,
+            b"",
+            &page_links(&["/product/new-1/"]),
+        );
+        found.record_delivered("https://shop.example/category/2/");
+        found.record(
+            "https://shop.example/category/2/",
+            200,
+            b"",
+            &page_links(&["/product/stored-1/"]),
+        );
+
+        assert_eq!(
+            judged_shapes(&found),
+            [
+                ("/category/{n}/".to_owned(), 2, 1),
+                ("/index.php/?cat".to_owned(), 2, 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn should_judge_each_redirect_of_a_chain_as_the_page_it_ends_on() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        follow_redirect(&found, "/old/1", "/older/1");
+        follow_redirect(&found, "/older/1", "/category/1/");
+        found.record_delivered("https://shop.example/category/1/");
+        found.record(
+            "https://shop.example/category/1/",
+            200,
+            b"",
+            &page_links(&["/product/new-1/"]),
+        );
+
+        assert_eq!(
+            judged_shapes(&found),
+            [
+                ("/category/{n}/".to_owned(), 1, 1),
+                ("/old/{n}/".to_owned(), 1, 1),
+                ("/older/{n}/".to_owned(), 1, 1)
+            ]
+        );
+    }
+
+    /// A redirect the crawl ended before following, or whose target answered with an error,
+    /// led nowhere the crawl could tell.
+    #[test]
+    fn should_not_judge_a_redirect_whose_target_the_crawl_did_not_judge() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        follow_redirect(&found, "/old/1", "/category/1/");
+        follow_redirect(&found, "/old/2", "/category/2/");
+        found.record_delivered("https://shop.example/category/2/");
+        found.record(
+            "https://shop.example/category/2/",
+            404,
+            b"",
+            &page_links(&["/product/new-2/"]),
+        );
+
+        assert_eq!(judged_shapes(&found), []);
     }
 
     /// Spelled with letters only, `index` names a listing page of a shape of its own.
