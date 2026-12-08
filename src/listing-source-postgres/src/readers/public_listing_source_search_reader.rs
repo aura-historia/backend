@@ -125,7 +125,7 @@ fn total_without_counting(
     rows: &[PublicListingSourceSearchRow],
 ) -> Option<u64> {
     (request.continuation().is_none() && rows.len() <= usize::from(request.page_size()))
-        .then(|| rows.len() as u64)
+        .then_some(rows.len() as u64)
 }
 
 /// How a request matches sources: every source when browsing, otherwise its normalized text as a
