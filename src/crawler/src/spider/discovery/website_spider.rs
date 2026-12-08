@@ -1682,6 +1682,8 @@ async fn run_library_crawl(
         (link_decoder.decode(link), html)
     })));
     website.with_crawl_timeout(Some(bounds.link_discovery_duration));
+    let visited_before_walk: HashSet<CaseInsensitiveString> =
+        website.get_links().into_iter().collect();
     let mut stopped = crawl_until_stopped(&mut website, &relay.stop).await;
     let root_outcome = library_outcome(&website);
 
@@ -1698,8 +1700,13 @@ async fn run_library_crawl(
             Some(RootVerdict::Refused) => {}
             Some(RootVerdict::Accepted) => {
                 root_accepted = true;
-                stopped =
-                    crawl_frontier(&mut website, &seeds.frontier, &relay, &bounds, remaining).await;
+                stopped = wait_for_relay(&relay, remaining()).await;
+                if !stopped {
+                    forget_unfetched_links(&mut website, &visited_before_walk, &relay.found).await;
+                    stopped =
+                        crawl_frontier(&mut website, &seeds.frontier, &relay, &bounds, remaining)
+                            .await;
+                }
             }
         }
     }
@@ -1815,6 +1822,31 @@ async fn wait_for_relay(relay: &CrawlRelay, remaining: Duration) -> bool {
         () = &mut stop => true,
         () = &mut relayed => false,
         () = tokio::time::sleep(remaining.min(RELAY_WAIT_LIMIT)) => false,
+    }
+}
+
+/// Spider counts a link visited once it takes it to fetch, and a crawl that runs out of time drops
+/// the fetches it began: the walk from the root leaves the links it was fetching visited, though
+/// no page answered them, so the frontier would skip them and leave them for the next crawl.
+/// Spider forgets them here, once the relay relayed the walk's pages, and fetches them with the
+/// frontier. The links visited before the walk, the known pages, stay visited.
+async fn forget_unfetched_links(
+    website: &mut Website,
+    visited_before_walk: &HashSet<CaseInsensitiveString>,
+    found: &FoundLinks,
+) {
+    let visited = website.get_links();
+    let unfetched = found.unanswered(
+        visited
+            .iter()
+            .filter(|link| !visited_before_walk.contains(*link)),
+    );
+    if unfetched.is_empty() {
+        return;
+    }
+    website.drain_links().for_each(drop);
+    for link in visited.iter().filter(|link| !unfetched.contains(*link)) {
+        website.insert_link(link).await;
     }
 }
 
@@ -2717,6 +2749,7 @@ async fn relay_library_pages(
         if directives.forbids_following() {
             diagnostics.nofollow_pages += 1;
         }
+        filter.found_links.record_answered(page.get_url());
         if is_page {
             filter.found_links.record_delivered(page.get_url());
             if !directives.forbids_following() {
@@ -5326,6 +5359,48 @@ mod tests {
                 .filter(|(_, target, ..)| target == "/product/1")
                 .count(),
             1
+        );
+        assert_eq!(diagnostics.completion, CrawlCompletion::Completed);
+        assert!(discovery.frontier.is_empty(), "{discovery:?}");
+    }
+
+    /// Spider counts a link visited once it takes it to fetch: the walk from the root that runs
+    /// out of its time while it fetches a page leaves that page unfetched, and the crawl fetches
+    /// it with its frontier rather than leave it, cut short, for the next crawl.
+    #[tokio::test]
+    async fn should_fetch_with_the_frontier_a_page_the_walk_ran_out_of_time_fetching() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            "/" => SiteResponse::Html("200 OK", r#"<a href="/slow/">slow</a>"#.to_string()),
+            "/slow/" => SiteResponse::SlowHtml(
+                Duration::from_millis(1_500),
+                "200 OK",
+                "<p>slow</p>".to_string(),
+            ),
+            "/carried/" => SiteResponse::Html("200 OK", "<p>carried</p>".to_string()),
+            _ => SiteResponse::Html("404 Not Found", String::new()),
+        }))
+        .await;
+        let config = CrawlerConfig {
+            concurrency_limit: 1,
+            max_crawl_duration: Duration::from_millis(4_000),
+            ..test_config()
+        };
+        let spider = SpiderImpl::with_transport(config, site.transport(&["example.com"]));
+        let seeds = CrawlSeeds {
+            frontier: vec![example("/carried/")],
+            ..CrawlSeeds::default()
+        };
+
+        let (delivered, diagnostics, discovery) = run_seeded_crawl(&spider, seeds).await;
+        site.finish().await;
+
+        assert!(
+            delivered.contains("http://example.com/carried/"),
+            "{delivered:?}"
+        );
+        assert!(
+            delivered.contains("http://example.com/slow/"),
+            "{delivered:?}"
         );
         assert_eq!(diagnostics.completion, CrawlCompletion::Completed);
         assert!(discovery.frontier.is_empty(), "{discovery:?}");

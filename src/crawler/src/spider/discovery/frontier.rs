@@ -558,6 +558,8 @@ pub(super) struct FoundLinks {
     /// The pages Spider delivered. Spider counts a link visited once it starts
     /// the fetch, also when its crawl ended before the page arrived.
     delivered: Arc<Mutex<HashSet<CaseInsensitiveString>>>,
+    /// The pages Spider answered, delivered or not, as it requested them.
+    answered: Arc<Mutex<HashSet<CaseInsensitiveString>>>,
     /// Set once the crawl turns to the sitemap seeds ([`Self::stop_recording`]).
     recording_stopped: Arc<AtomicBool>,
     /// The product pages the ListingSource stores, when the crawl knows them and so judges what
@@ -640,6 +642,7 @@ impl FoundLinks {
             order: Arc::new(order),
             links: Arc::new(Mutex::new(RecordedLinks::new(max_links))),
             delivered: Arc::default(),
+            answered: Arc::default(),
             recording_stopped: Arc::default(),
             stored_products,
             carried_products: Arc::default(),
@@ -673,6 +676,28 @@ impl FoundLinks {
     pub(super) fn walking_from_root(self) -> Self {
         self.walking_from_root.store(true, Ordering::Relaxed);
         self
+    }
+
+    /// Records that Spider answered `page_url`, whether or not the crawl delivers the page.
+    pub(super) fn record_answered(&self, page_url: &str) {
+        let mut answered = self.answered.lock().unwrap_or_else(PoisonError::into_inner);
+        if answered.len() < MAX_FOUND_LINKS {
+            answered.insert(CaseInsensitiveString::from(page_url));
+        }
+    }
+
+    /// Of the `links` Spider counts visited, those it never [answered](Self::record_answered):
+    /// the fetches a crawl that ran out of time dropped.
+    pub(super) fn unanswered<'a>(
+        &self,
+        links: impl IntoIterator<Item = &'a CaseInsensitiveString>,
+    ) -> HashSet<CaseInsensitiveString> {
+        let answered = self.answered.lock().unwrap_or_else(PoisonError::into_inner);
+        links
+            .into_iter()
+            .filter(|link| !answered.contains(*link))
+            .cloned()
+            .collect()
     }
 
     pub(super) fn record_delivered(&self, page_url: &str) {
