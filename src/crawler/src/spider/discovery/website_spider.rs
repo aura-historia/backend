@@ -1738,8 +1738,8 @@ async fn run_library_crawl(
 }
 
 /// Crawls the frontier the crawl continues, with the links it found but did not reach, one batch of
-/// at most `max_seed_urls` URLs of one [priority](super::frontier::FrontierPriority) after another
-/// while it has time and pages left: the seeds first, then the rest and what the batches led to,
+/// at most `max_seed_urls` URLs of one [priority](super::frontier::FrontierPriority), of the
+/// unproductive tier far fewer, after another while it has time and pages left: the seeds first, then the rest and what the batches led to,
 /// so pages are visited before query variants and a frontier larger than one batch is not left
 /// unvisited by a crawl that still has budget. Spider follows no link meanwhile, so it fetches only
 /// the batches; the links their pages found join the next one. It ends once a batch fetched
