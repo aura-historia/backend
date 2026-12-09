@@ -1,12 +1,16 @@
 //! What one scraper scheduler pass did: its totals and the per-domain breakdown, logged on
-//! `crawler.scraper.pass_completed` so a pass that scraped nothing for a shop says why.
+//! `crawler.scraper.pass_completed` so a pass that scraped nothing for a shop says why, and each
+//! batch on `crawler.scraper.batch_finished`, so every ListingSource's throughput can be read
+//! even when the pass's breakdown leaves it out.
 
-use super::{DeferralReason, ScrapeBatchOutcome};
+use super::{DeferralReason, ScheduledScrapeBatchOutcome, ScrapeBatchOutcome};
 use crate::scraper::candidate_service::ScraperCandidate;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 pub(crate) const PASS_COMPLETED_EVENT: &str = "crawler.scraper.pass_completed";
+pub(crate) const BATCH_FINISHED_EVENT: &str = "crawler.scraper.batch_finished";
 
 /// What one ListingSource's scraper batch of the pass did, by candidate URL.
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -63,22 +67,22 @@ impl PassTotals {
             return;
         };
         self.total += candidates.len();
-        self.observe_batch(
-            &first.crawl_host,
-            &first.listing_source_name,
-            &ScrapeBatchOutcome::deferred_batch(reason, candidates.len()),
-        );
+        self.observe_batch(&ScheduledScrapeBatchOutcome {
+            listing_source_id: first.listing_source_id,
+            listing_source_name: first.listing_source_name.clone(),
+            domain: first.crawl_host.clone(),
+            outcome: ScrapeBatchOutcome::deferred_batch(reason, candidates.len()),
+            elapsed: Duration::ZERO,
+        });
     }
 
-    /// Adds the outcome of a ListingSource's batch to the totals and the per-domain breakdown.
-    pub(super) fn observe_batch(
-        &mut self,
-        domain: &str,
-        listing_source_name: &str,
-        outcome: &ScrapeBatchOutcome,
-    ) {
+    /// Logs a ListingSource's batch and adds its outcome to the totals and the per-domain
+    /// breakdown.
+    pub(super) fn observe_batch(&mut self, batch: &ScheduledScrapeBatchOutcome) {
+        log_batch_finished(batch);
+        let outcome = &batch.outcome;
         self.summary
-            .observe_batch(domain, listing_source_name, outcome);
+            .observe_batch(&batch.domain, &batch.listing_source_name, outcome);
         self.succeeded += outcome.succeeded;
         self.failed += outcome.failed;
         self.awaiting_schema_review += outcome.awaiting_schema_review;
@@ -90,6 +94,30 @@ impl PassTotals {
             self.deferred_batches += 1;
         }
     }
+}
+
+/// Logs one ListingSource's batch with what it did and how long it ran, one record per batch, so
+/// the pages each source scraped and the URLs it deferred can be summed over passes
+/// (`docs/crawler/operations.md#outcome-events`).
+fn log_batch_finished(batch: &ScheduledScrapeBatchOutcome) {
+    let outcome = &batch.outcome;
+    tracing::info!(
+        event = BATCH_FINISHED_EVENT,
+        listing_source_id = %batch.listing_source_id,
+        listing_source_name = %batch.listing_source_name,
+        domain = %batch.domain,
+        processed_urls = outcome.processed_urls(),
+        scraped_pages = outcome.scraped_pages.total(),
+        succeeded = outcome.succeeded,
+        failed = outcome.failed,
+        awaiting_schema_review = outcome.awaiting_schema_review,
+        skipped = outcome.skipped,
+        unchanged = outcome.scraped_pages.unchanged,
+        deferred_urls = outcome.deferred_urls,
+        deferred_reasons = %PassSummary::reasons_json(&outcome.deferred_reasons),
+        elapsed_ms = u64::try_from(batch.elapsed.as_millis()).unwrap_or(u64::MAX),
+        "Scraper batch finished"
+    );
 }
 
 #[derive(Debug, Default)]
