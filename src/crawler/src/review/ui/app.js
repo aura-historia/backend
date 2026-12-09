@@ -777,11 +777,11 @@ function sourcesCardHtml(o) {
         steps.push(funnelStepHtml('Reachable', reachParts(reach), reach.total, 'antique shops'),
             funnelStepHtml('Live', livenessParts(liveness, o.freshness.stale_after_days), liveness.total, 'reachable shops'));
     }
-    const unqualifiedLive = o.stages.scraping - liveness.live;
+    const otherLive = o.stages.scraping - liveness.live;
     const notes = [
         reach.total ? '<strong>Reachable:</strong> no label blocks the shop and it has a crawl root. <strong>Live:</strong> its product pages are found and scraped without failures, so its listings come in.'
             : 'No source is qualified as an antique shop yet, so none counts as reachable or live.',
-        unqualifiedLive > 0 ? `${escapeHtml(pluralize(unqualifiedLive, 'more source is', 'more sources are'))} live without a qualification as an antique shop.` : ''
+        otherLive > 0 ? `${escapeHtml(pluralize(otherLive, 'more source is', 'more sources are'))} live without being a reachable antique shop: scraped before a qualification or without a crawl root.` : ''
     ].filter(Boolean).join(' ');
     const labels = reach.blocking_labels.map(({label, sources}) =>
         [BLOCKING_LABEL_NAMES[label] || sourceLabelName(label), sources, `#sources&reach=blocked_by_label&label=${encodeURIComponent(label)}`, `Label ${label}`]);
