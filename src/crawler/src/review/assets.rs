@@ -379,6 +379,48 @@ mod tests {
         }
     }
 
+    /// The names in the `table` of app.js, a one-statement object literal.
+    fn table_keys(table: &str) -> Vec<&'static str> {
+        let entries = APP_JS
+            .split_once(&format!("const {table} = {{"))
+            .and_then(|(_, rest)| rest.split_once("};"))
+            .map(|(entries, _)| entries)
+            .unwrap_or_else(|| panic!("app.js must define {table}"));
+        entries
+            .split(": '")
+            .filter_map(|before| {
+                before
+                    .rsplit(|character: char| character != '_' && !character.is_alphanumeric())
+                    .next()
+            })
+            .filter(|key| !key.is_empty())
+            .collect()
+    }
+
+    /// The Overview links to the stages and reaches the source list accepts and names every
+    /// label that can block a source, so no link or chip shows a raw value.
+    #[test]
+    fn should_name_every_stage_reach_and_blocking_label_the_overview_links_to() {
+        use crate::review::model::{QueryValue, SourceReach, SourceStage};
+        let sorted = |mut names: Vec<&'static str>| {
+            names.sort_unstable();
+            names
+        };
+
+        assert_eq!(
+            sorted(table_keys("SOURCE_STAGE_NAMES")),
+            sorted(SourceStage::VALUES.iter().map(|(name, _)| *name).collect())
+        );
+        assert_eq!(
+            sorted(table_keys("SOURCE_REACH_NAMES")),
+            sorted(SourceReach::VALUES.iter().map(|(name, _)| *name).collect())
+        );
+        assert_eq!(
+            sorted(table_keys("BLOCKING_LABEL_NAMES")),
+            sorted(SourceLabel::ALL.map(SourceLabel::as_str).to_vec())
+        );
+    }
+
     #[test]
     fn should_show_an_unknown_failure_kind_as_persisted() {
         assert!(
