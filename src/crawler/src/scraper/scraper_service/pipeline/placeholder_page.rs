@@ -7,25 +7,20 @@
 //! authoring](crate::scraper::scraper_service::service::ScraperServiceImpl::keep_placeholder_page_out_of_authoring)
 //! (`docs/crawler/extraction-and-review.md#placeholder-pages`).
 
-use crate::review::product_markup::describes_one_product;
+use crate::review::product_markup::marks_up_one_product;
 use crate::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crate::scraper::css_selector::rule::{ExtractionError, ExtractionKind, ExtractionRule};
 use scraper::Html;
-use url::Url;
 
 /// Whether `html` is a placeholder of the product template the cached `schemas` describe: at least
-/// one schema is cached, the page describes no product by its structured data, and on the page
+/// one schema is cached, the page marks up no product in its structured data, and on the page
 /// every schema's title rule, a text rule, finds its element only empty while its price, estimate
 /// and state rules read nothing. Fails closed: a schema without a title rule or with an attribute or
 /// structured-data title rule, a title element the page lacks, and any price or availability make it
 /// no placeholder: an empty title is no reason to skip schema work while the schema reads another
 /// value of the item.
-pub(crate) fn is_placeholder_page(
-    html: &str,
-    page_url: &Url,
-    schemas: &[ProductCssSelectorSchema],
-) -> bool {
-    if schemas.is_empty() || describes_one_product(html, page_url) {
+pub(crate) fn is_placeholder_page(html: &str, schemas: &[ProductCssSelectorSchema]) -> bool {
+    if schemas.is_empty() || marks_up_one_product(html) {
         return false;
     }
     let document = Html::parse_document(html);
@@ -103,19 +98,16 @@ mod tests {
         )
     }
 
-    fn is_placeholder(html: &str, schemas: &[ProductCssSelectorSchema]) -> bool {
-        let page_url = Url::parse("https://tresor.example/produkt/158157/")
-            .unwrap_or_else(|error| panic!("{error}"));
-        is_placeholder_page(html, &page_url, schemas)
-    }
-
     /// tresor's `/produkt/158157/`: the template's title and price elements are empty.
     const PLACEHOLDER: &str =
         "<h1 class=\"product_title entry-title\"><br /></h1><p class=\"price\"></p>";
 
     #[test]
     fn should_read_the_unfilled_product_template_as_a_placeholder() {
-        assert!(is_placeholder(&page(PLACEHOLDER), &[woocommerce_schema()]));
+        assert!(is_placeholder_page(
+            &page(PLACEHOLDER),
+            &[woocommerce_schema()]
+        ));
     }
 
     #[rstest::rstest]
@@ -141,7 +133,10 @@ mod tests {
     fn should_not_read_a_page_that_names_or_prices_a_product_or_has_another_template_as_a_placeholder(
         #[case] summary: &str,
     ) {
-        assert!(!is_placeholder(&page(summary), &[woocommerce_schema()]));
+        assert!(!is_placeholder_page(
+            &page(summary),
+            &[woocommerce_schema()]
+        ));
     }
 
     #[test]
@@ -151,7 +146,19 @@ mod tests {
             "\"@type\":\"Product\",\"name\":\"Kupferstich Frankfurt\"",
         );
 
-        assert!(!is_placeholder(&html, &[woocommerce_schema()]));
+        assert!(!is_placeholder_page(&html, &[woocommerce_schema()]));
+    }
+
+    /// A page that marks up one product is no placeholder, even when the product's markup would
+    /// not pass for the page's own: a removal needs no doubt about the markup.
+    #[test]
+    fn should_not_read_a_page_marking_up_a_product_of_another_url_as_a_placeholder() {
+        let html = page(PLACEHOLDER).replace(
+            "\"@type\":\"WebPage\"",
+            "\"@type\":\"Product\",\"url\":\"https://tresor.example/produkt/158158/\"",
+        );
+
+        assert!(!is_placeholder_page(&html, &[woocommerce_schema()]));
     }
 
     /// Without a cached schema, or with one it cannot judge by, nothing says what the template
@@ -173,7 +180,7 @@ mod tests {
         };
 
         for schemas in [vec![], vec![without_title], vec![attribute_title]] {
-            assert!(!is_placeholder(&page(PLACEHOLDER), &schemas));
+            assert!(!is_placeholder_page(&page(PLACEHOLDER), &schemas));
         }
     }
 
@@ -186,7 +193,7 @@ mod tests {
             ..woocommerce_schema()
         };
 
-        assert!(!is_placeholder(
+        assert!(!is_placeholder_page(
             &page(PLACEHOLDER),
             &[woocommerce_schema(), gallery]
         ));

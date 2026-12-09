@@ -31,41 +31,40 @@ pub struct JsonLdProductIds {
     pub sku: Option<String>,
 }
 
-/// Whether `html`, fetched from `page_url`, describes exactly one schema.org `Product` as a
-/// top-level item of its JSON-LD or of its microdata, and no more than one in either, as the page's
-/// own product. A JSON-LD item is top-level as a script's node, a member of a top-level array or of
-/// a top-level node's `@graph`, with `@type` naming schema.org's `Product` as a string or in an
-/// array under the node's active context, as [`top_level_nodes`] reads it; nodes naming the same
-/// `url`, or else the same `@id`, describe one product, as when a theme and a plugin both mark the
-/// page up. A microdata item is top-level when no other item contains it, and its `itemtype` names
-/// schema.org's own `Product` IRI. A product nested in another item, such as a list or a page, does
-/// not count, and a page that lists several products top-level, such as a category page marking
-/// each product card, is no product page. A script that is not valid JSON shows nothing.
-///
-/// Two signs make a page with one product no product page, since a category page that lists one
-/// item, or that carries one `Product` for search results, describes one too: the page declares
-/// itself a list of things, a top-level schema.org `CollectionPage` or `SearchResultsPage` in
-/// either format; or the product's `url`, in JSON-LD or as its microdata `url` property, names
-/// another page of the site than every address of the page: `page_url`, its canonical links and
-/// its `og:url`. Pages are told apart by the [slug](page_slug) of the last path segment, so a
-/// product reached under a category path, or whose URL adds a variant's number, still describes the
-/// product of its page. Addresses at the root, and a product `url` on another host or at the root,
-/// say nothing either way.
+/// Whether `html` marks up exactly one schema.org `Product` as a top-level item of its JSON-LD or
+/// of its microdata, and no more than one in either. A JSON-LD item is top-level as a script's
+/// node, a member of a top-level array or of a top-level node's `@graph`, with `@type` naming
+/// schema.org's `Product` as a string or in an array under the node's active context, as
+/// [`top_level_nodes`] reads it; nodes naming the same `url`, or else the same `@id`, describe one
+/// product, as when a theme and a plugin both mark the page up. A microdata item is top-level when
+/// no other item contains it, and its `itemtype` names schema.org's own `Product` IRI. A product
+/// nested in another item, such as a list or a page, does not count, and a page that lists several
+/// products top-level, such as a category page marking each product card, marks up none. A script
+/// that is not valid JSON shows nothing. The count alone, without [`describes_one_product`]'s
+/// signs of a listing page: what a page that still marks up its product shows, so the crawler
+/// takes no removal from it.
+pub(crate) fn marks_up_one_product(html: &str) -> bool {
+    ProductMarkup::of(&Html::parse_document(html)).marks_up_one_product()
+}
+
+/// Whether `html`, fetched from `page_url`, describes exactly one schema.org `Product` as the
+/// page's own: it [marks up one product](marks_up_one_product), and no sign makes it a listing page
+/// that marks up one item, as a category page that lists one item, or carries one `Product` for
+/// search results, does. The page declares itself a list of things, a top-level schema.org
+/// `CollectionPage` or `SearchResultsPage` in either format; or the product's `url`, in JSON-LD or
+/// as its microdata `url` property, names another page of the site than every address of the page:
+/// `page_url`, and its canonical links and `og:url` on the same site. A format whose product gives
+/// no `url`, or one naming the page, keeps the page, so a theme's microdata card of a related
+/// product does not outvote the page's JSON-LD. Pages are told apart by the [keys](page_keys) of
+/// the last path segment, so a product reached under a category path, or whose URL adds its id or
+/// its variant's number, still describes the product of its page. Addresses at the root, and a
+/// product `url` on another host or at the root, say nothing either way.
 pub fn describes_one_product(html: &str, page_url: &Url) -> bool {
     let document = Html::parse_document(html);
-    let json_ld = json_ld_markup(&document);
-    let microdata = microdata_markup(&document);
-    let one_product = (json_ld.products == 1 || microdata.products == 1)
-        && json_ld.products <= 1
-        && microdata.products <= 1;
-    one_product
-        && !json_ld.declares_listing_page
-        && !microdata.declares_listing_page
-        && !names_another_page(
-            &document,
-            page_url,
-            json_ld.product_urls.iter().chain(&microdata.product_urls),
-        )
+    let markup = ProductMarkup::of(&document);
+    markup.marks_up_one_product()
+        && !markup.declares_listing_page()
+        && !markup.names_another_page(&document, page_url)
 }
 
 /// The page types that declare a page a list of things rather than one thing's page.
@@ -74,6 +73,48 @@ const LISTING_PAGE_TYPES: [SchemaOrgType; 2] = [
     SchemaOrgType::SearchResultsPage,
 ];
 
+/// What a page's structured data says about its products, in each format.
+struct ProductMarkup {
+    json_ld: PageMarkup,
+    microdata: PageMarkup,
+}
+
+impl ProductMarkup {
+    fn of(document: &Html) -> Self {
+        Self {
+            json_ld: json_ld_markup(document),
+            microdata: microdata_markup(document),
+        }
+    }
+
+    fn formats(&self) -> [&PageMarkup; 2] {
+        [&self.json_ld, &self.microdata]
+    }
+
+    fn marks_up_one_product(&self) -> bool {
+        self.formats().iter().any(|format| format.products == 1)
+            && self.formats().iter().all(|format| format.products <= 1)
+    }
+
+    fn declares_listing_page(&self) -> bool {
+        self.formats()
+            .iter()
+            .any(|format| format.declares_listing_page)
+    }
+
+    /// Whether every format that marks up the product gives it a `url` that names another page of
+    /// the site than every address of the page ([`page_keys`]).
+    fn names_another_page(&self, document: &Html, page_url: &Url) -> bool {
+        let page_keys = page_keys(document, page_url);
+        !page_keys.is_empty()
+            && self
+                .formats()
+                .iter()
+                .filter(|format| format.products > 0)
+                .all(|format| format.names_another_page(page_url, &page_keys))
+    }
+}
+
 /// What one format of a page's structured data says: how many distinct products it describes at
 /// its top level, the `url`s it gives them, and whether it declares the page a list of things.
 #[derive(Debug, Default)]
@@ -81,6 +122,20 @@ struct PageMarkup {
     products: usize,
     product_urls: Vec<String>,
     declares_listing_page: bool,
+}
+
+impl PageMarkup {
+    /// Whether one of the format's product URLs on `page_url`'s site, with or without `www.`,
+    /// shares no key with the page's addresses. A product URL on another host or at the root says
+    /// nothing.
+    fn names_another_page(&self, page_url: &Url, page_keys: &BTreeSet<String>) -> bool {
+        self.product_urls
+            .iter()
+            .filter_map(|product_url| page_url.join(product_url.trim()).ok())
+            .filter(|product| site(product) == site(page_url))
+            .map(|product| url_keys(&product))
+            .any(|keys| !keys.is_empty() && keys.is_disjoint(page_keys))
+    }
 }
 
 /// The page's top-level JSON-LD: one product per `url`, or else per `@id`, and one per node naming
@@ -101,12 +156,21 @@ fn json_ld_markup(document: &Html) -> PageMarkup {
     let anonymous = nodes.iter().filter(|node| identity(node).is_none()).count();
     PageMarkup {
         products: identified.len() + anonymous,
-        product_urls: nodes
+        product_urls: nodes.iter().flat_map(|node| json_ld_urls(node)).collect(),
+        declares_listing_page,
+    }
+}
+
+/// A JSON-LD node's `url`: a string, or each string of an array.
+fn json_ld_urls(node: &Map<String, Value>) -> Vec<String> {
+    match node.get("url") {
+        Some(Value::String(url)) => vec![url.clone()],
+        Some(Value::Array(urls)) => urls
             .iter()
-            .filter_map(|node| node.get("url").and_then(Value::as_str))
+            .filter_map(Value::as_str)
             .map(str::to_owned)
             .collect(),
-        declares_listing_page,
+        _ => Vec::new(),
     }
 }
 
@@ -214,10 +278,10 @@ enum MicrodataScope {
     Outside,
     /// Among the properties of a top-level `Product`, outside any item nested in it.
     Product,
-    /// Inside the element of a property of a top-level `Product` that is no item, such as a
-    /// `brand` holding a link to the brand's page: a `url` there is the shop's markup of something
-    /// else, not the product's own page.
-    ProductProperty,
+    /// Inside the element of a property of a top-level `Product` that names another thing but is
+    /// no item, such as a `brand` holding a link to the brand's page: a `url` there is the shop's
+    /// markup of that thing, not of the product's own page.
+    OtherThing,
     /// Inside an item that is no top-level `Product`, or nested in one.
     Nested,
 }
@@ -240,7 +304,7 @@ fn microdata_markup(document: &Html) -> PageMarkup {
         let item_types = element
             .filter(|element| element.attr("itemscope").is_some())
             .map(|item| item.attr("itemtype").unwrap_or_default());
-        let property = element.is_some_and(|element| element.attr("itemprop").is_some());
+        let other_thing = element.is_some_and(names_another_thing);
         let inner = match (scope, item_types) {
             (MicrodataScope::Outside, Some(types)) if names_type(types, SchemaOrgType::Product) => {
                 markup.products += 1;
@@ -253,12 +317,38 @@ fn microdata_markup(document: &Html) -> PageMarkup {
                 MicrodataScope::Nested
             }
             (_, Some(_)) => MicrodataScope::Nested,
-            (MicrodataScope::Product, None) if property => MicrodataScope::ProductProperty,
+            (MicrodataScope::Product, None) if other_thing => MicrodataScope::OtherThing,
             (scope, None) => scope,
         };
         pending.extend(node.children().map(|child| (child, inner)));
     }
     markup
+}
+
+/// The properties of a `Product` whose value is another thing, with a page of its own.
+const OTHER_THING_PROPERTIES: [&str; 13] = [
+    "brand",
+    "manufacturer",
+    "seller",
+    "offers",
+    "review",
+    "aggregateRating",
+    "isRelatedTo",
+    "isSimilarTo",
+    "isAccessoryOrSparePartFor",
+    "isConsumableFor",
+    "model",
+    "author",
+    "publisher",
+];
+
+/// Whether `element` is a property naming another thing than the product, by its `itemprop`.
+fn names_another_thing(element: ElementRef<'_>) -> bool {
+    element.attr("itemprop").is_some_and(|names| {
+        names
+            .split_ascii_whitespace()
+            .any(|name| OTHER_THING_PROPERTIES.contains(&name))
+    })
 }
 
 /// Whether a microdata `itemtype`, a list of IRIs, names schema.org's `kind`.
@@ -291,9 +381,9 @@ static OG_URL: LazyLock<Selector> = LazyLock::new(|| {
     Selector::parse("meta[property='og:url'][content]").unwrap_or_else(|error| panic!("{error}"))
 });
 
-/// The slugs of the page's addresses: `page_url`, each `rel=canonical` link and each `og:url`, the
-/// last two resolved against `page_url`; an address at the root has none.
-fn page_slugs(document: &Html, page_url: &Url) -> BTreeSet<String> {
+/// The keys of the page's addresses: `page_url`, and each `rel=canonical` link and `og:url`,
+/// resolved against `page_url`, on its site; an address at the root has none.
+fn page_keys(document: &Html, page_url: &Url) -> BTreeSet<String> {
     let canonicals = document
         .select(&CANONICAL)
         .filter(|link| {
@@ -309,31 +399,10 @@ fn page_slugs(document: &Html, page_url: &Url) -> BTreeSet<String> {
     canonicals
         .chain(og_urls)
         .filter_map(|address| page_url.join(address.trim()).ok())
+        .filter(|address| site(address) == site(page_url))
         .chain([page_url.clone()])
-        .filter_map(|address| page_slug(&address))
+        .flat_map(|address| url_keys(&address))
         .collect()
-}
-
-/// Whether one of the `product_urls` names another page of the site than every address of the
-/// page ([`page_slugs`]): on `page_url`'s host, with or without `www.`, with a slug no address of
-/// the page has. A product URL on another host or at the root says nothing, and so does a page whose
-/// addresses are all at the root.
-fn names_another_page<'a>(
-    document: &Html,
-    page_url: &Url,
-    product_urls: impl IntoIterator<Item = &'a String>,
-) -> bool {
-    let mut product_slugs = product_urls
-        .into_iter()
-        .filter_map(|product_url| page_url.join(product_url.trim()).ok())
-        .filter(|product| site(product) == site(page_url))
-        .filter_map(|product| page_slug(&product))
-        .peekable();
-    if product_slugs.peek().is_none() {
-        return false;
-    }
-    let page_slugs = page_slugs(document, page_url);
-    !page_slugs.is_empty() && product_slugs.any(|slug| !page_slugs.contains(&slug))
 }
 
 /// A URL's host without a leading `www.`.
@@ -342,28 +411,61 @@ fn site(url: &Url) -> Option<&str> {
         .map(|host| host.strip_prefix("www.").unwrap_or(host))
 }
 
-/// The slug a URL's page goes by: the last non-empty segment of its path, percent-decoded and in
-/// lower case, without a file extension such as `.html` and without the numeric ids shops join to
-/// it, as PrestaShop's `1-1-chair.html` for the default variant of `1-chair.html`; `None` at the
-/// root. A segment of ids alone is its own slug.
-fn page_slug(url: &Url) -> Option<String> {
-    let segment = url.path_segments()?.rfind(|segment| !segment.is_empty())?;
-    let decoded = percent_decoded(segment).to_lowercase();
-    let stem = PAGE_EXTENSION.replace(&decoded, "");
-    let slug = JOINED_IDS.replace_all(&stem, "");
-    Some(if slug.is_empty() {
-        stem.into_owned()
+/// The keys a URL's page goes by, read from the last segment of its path that names a page:
+/// percent-decoded, in lower case, `+` read as a space, without a file extension such as `.html`,
+/// and past an `index` or `default` file. The segment's slug is one key: the segment without the
+/// numeric ids shops join to it, as PrestaShop's `1-1-chair` for the default variant of `1-chair`,
+/// or the whole segment when it holds ids alone. Each id of at least three digits is another key,
+/// so `/l/12345` and `/l/12345-vase` name one page. A number that reads as a year from 1000 to
+/// 2099, as in `chair-1900`, is part of the slug, not an id. None at the root.
+fn url_keys(url: &Url) -> BTreeSet<String> {
+    let Some(stem) = url.path_segments().and_then(|segments| {
+        segments
+            .rev()
+            .map(|segment| {
+                let decoded = percent_decoded(segment).to_lowercase().replace('+', " ");
+                PAGE_EXTENSION.replace(&decoded, "").into_owned()
+            })
+            .find(|stem| !stem.is_empty() && stem != "index" && stem != "default")
+    }) else {
+        return BTreeSet::new();
+    };
+    let slug = if IDS_ONLY.is_match(&stem) {
+        stem.clone()
     } else {
-        slug.into_owned()
-    })
+        let without_ids = JOINED_IDS.replace_all(&stem, "");
+        if without_ids.is_empty() {
+            stem.clone()
+        } else {
+            without_ids.into_owned()
+        }
+    };
+    let ids = JOINED_IDS
+        .find_iter(&stem)
+        .flat_map(|joined| joined.as_str().split(['-', '_']))
+        .chain(
+            IDS_ONLY
+                .is_match(&stem)
+                .then(|| stem.split(['-', '_']))
+                .into_iter()
+                .flatten(),
+        )
+        .filter(|id| id.len() >= 3)
+        .map(str::to_owned);
+    std::iter::once(slug).chain(ids).collect()
 }
 
 static PAGE_EXTENSION: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\.(?:html?|php|aspx?|jsp)$").unwrap_or_else(|error| panic!("{error}"))
+    Regex::new(r"\.(?:s?html?|php\d?|aspx?|jsp|cfm)$").unwrap_or_else(|error| panic!("{error}"))
 });
+/// A number a shop joins to a slug as an id: any number of digits but four that read as a year
+/// from 1000 to 2099.
+const ID: &str = r"(?:\d{1,3}|\d{5,}|0\d{3}|2[1-9]\d{2}|[3-9]\d{3})";
 static JOINED_IDS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:\d+[-_])+|(?:[-_]\d+)+$").unwrap_or_else(|error| panic!("{error}"))
+    Regex::new(&format!(r"^(?:{ID}[-_])+|(?:[-_]{ID})+$")).unwrap_or_else(|error| panic!("{error}"))
 });
+static IDS_ONLY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[\d_-]+$").unwrap_or_else(|error| panic!("{error}")));
 
 /// `text` with each `%XX` escape replaced by its byte, read as UTF-8 with any invalid sequence
 /// replaced; an escape that is not two hex digits stays as written.
@@ -770,6 +872,34 @@ mod tests {
         ),
         url("https://shop.example/mobilier/")
     ))]
+    #[case::microdata_card_whose_title_links_the_item((
+        page(
+            "",
+            r#"<article itemscope itemtype="http://schema.org/Product"><h2 itemprop="name"><a href="/armoire/" itemprop="url" content="https://shop.example/armoire/">Armoire</a></h2><div itemprop="offers" itemscope itemtype="http://schema.org/Offer"><span itemprop="price">100</span></div></article>"#
+        ),
+        url("https://shop.example/mobilier/")
+    ))]
+    #[case::item_named_after_the_category_and_a_year(product_named(
+        "https://shop.example/stuhl/",
+        "",
+        "https://shop.example/stuhl-1900/"
+    ))]
+    #[case::canonical_on_another_site(product_named(
+        "https://shop.example/mobilier/",
+        &canonical("https://other.example/armoire/"),
+        "https://shop.example/armoire/"
+    ))]
+    #[case::json_ld_url_array((
+        json_ld(r#"{"@type": "Product", "url": ["https://shop.example/armoire/"]}"#),
+        url("https://shop.example/mobilier/")
+    ))]
+    #[case::json_ld_and_microdata_of_the_same_item((
+        page(
+            r#"<script type="application/ld+json">{"@type": "Product", "url": "https://shop.example/armoire/"}</script>"#,
+            r#"<div itemscope itemtype="https://schema.org/Product"><a itemprop="url" href="/armoire/">Armoire</a></div>"#
+        ),
+        url("https://shop.example/mobilier/")
+    ))]
     fn should_find_no_product_page_when_the_markup_shows_a_listing_page(
         #[case] fetched: (String, Url),
     ) {
@@ -896,12 +1026,70 @@ mod tests {
         ),
         url("https://shop.example/armoire/")
     ))]
+    #[case::only_a_relative_canonical_names_the_product(product_named(
+        "https://shop.example/p?id=7",
+        &canonical("/armoire/"),
+        "https://shop.example/armoire/"
+    ))]
+    #[case::only_og_url_names_the_product(product_named(
+        "https://shop.example/p?id=7",
+        r#"<meta property="og:url" content="https://shop.example/armoire/">"#,
+        "/armoire/"
+    ))]
+    #[case::a_related_microdata_card_beside_the_json_ld_product((
+        page(
+            r#"<script type="application/ld+json">{"@type": "Product", "url": "https://shop.example/armoire/"}</script>"#,
+            r#"<div itemscope itemtype="https://schema.org/Product"><a itemprop="url" href="/commode/">Commode</a></div>"#
+        ),
+        url("https://shop.example/armoire/")
+    ))]
+    #[case::ids_with_a_variant_number(product_named(
+        "https://shop.example/p/10001",
+        "",
+        "https://shop.example/p/10001-1"
+    ))]
+    #[case::product_url_by_its_id(product_named(
+        "https://shop.example/l/12345-vase-rot",
+        "",
+        "https://shop.example/l/12345"
+    ))]
+    #[case::plus_and_space(product_named(
+        "https://shop.example/vase+rot",
+        "",
+        "https://shop.example/vase%20rot"
+    ))]
+    #[case::index_file(product_named(
+        "https://shop.example/shop/vase/index.html",
+        "",
+        "https://shop.example/shop/vase/"
+    ))]
+    #[case::shtml_extension(product_named(
+        "https://shop.example/vase.shtml",
+        "",
+        "https://shop.example/vase"
+    ))]
     fn should_find_the_page_product_when_its_markup_names_no_other_page(
         #[case] fetched: (String, Url),
     ) {
         let (html, page_url) = fetched;
 
         assert!(describes_one_product(&html, &page_url), "{page_url} {html}");
+    }
+
+    #[rstest::rstest]
+    #[case::plain_slug("https://shop.example/mobilier/", &["mobilier"])]
+    #[case::prestashop_ids("https://shop.example/men/1-1-hummingbird-printed-t-shirt.html", &["hummingbird-printed-t-shirt"])]
+    #[case::year_is_part_of_the_slug("https://shop.example/stuhl-1900/", &["stuhl-1900"])]
+    #[case::ids_before_and_after("https://shop.example/12345-vase_678", &["12345", "678", "vase"])]
+    #[case::ids_alone("https://shop.example/p/123-456", &["123", "123-456", "456"])]
+    #[case::decoded_and_lowercased("https://shop.example/%C3%84rmel-Bluse", &["ärmel-bluse"])]
+    #[case::past_an_index_file("https://shop.example/vase/index.php", &["vase"])]
+    #[case::root("https://shop.example/", &[])]
+    #[case::root_index_file("https://shop.example/index.php?route=product/product&product_id=42", &[])]
+    fn should_read_the_keys_a_page_goes_by(#[case] address: &str, #[case] keys: &[&str]) {
+        let expected: BTreeSet<String> = keys.iter().map(|key| (*key).to_owned()).collect();
+
+        assert_eq!(url_keys(&url(address)), expected);
     }
 
     #[rstest::rstest]
