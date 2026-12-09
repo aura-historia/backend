@@ -11,9 +11,12 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from api import read_ledger
-from inventory import POLICY_EVIDENCE
+from inventory import LEGACY_REFERENCE, policy_evidence
 from onboard import onboard
 import verify
+
+
+LEGACY = {"reference": LEGACY_REFERENCE, "scope": "ADVERTISED_INVENTORY", "granularity": "SITE"}
 
 
 def observation(domain, status):
@@ -43,11 +46,11 @@ class StatefulApi:
         self.sources = {"ls_owner": self.source(owner["url"], owner["domain"], "pty_owner", "SHOPWARE")}
         self.defaults = {"/v1/admin/listing-sources/ls_owner/location-default": {
             "revision": 3, "eligibility": "ACTIVE", "assignment": {
-                "partyLocationId": "ploc_owner", "advertisedInventory": POLICY_EVIDENCE}}}
+                "partyLocationId": "ploc_owner", "advertisedInventory": LEGACY}}}
 
     @staticmethod
     def source(url, name, party, platform):
-        return {"url": url, "name": name, "operator": {"partyId": party},
+        return {"url": url, "name": name, "operator": {"partyId": party}, "listingSourceType": "DEALER",
                 "platformTechnology": platform, "ingestionMethods": []}
 
     def request(self, method, path, body=None):
@@ -75,7 +78,16 @@ class StatefulApi:
             if self.fail_after_source:
                 raise RuntimeError("Fixture lost response after source creation")
             return {"listingSourceId": "ls_second", "partyId": party}
+        if method == "POST" and route.startswith("/v1/parties/") and route.endswith("/locations"):
+            location_id = "ploc_" + str(len(self.locations))
+            self.locations[location_id] = {"id": location_id, "partyId": route.split("/")[3],
+                                           "lifecycle": "ACTIVE", **copy.deepcopy(body)}
+            return {"id": location_id}
         if route.endswith("/location-default"):
+            if method == "PATCH":
+                stored = self.defaults[route]
+                stored["assignment"]["advertisedInventory"] = body["advertisedInventory"]
+                stored["revision"] += 1
             if method == "PUT":
                 assignment = {key: body[key] for key in
                               ("partyLocationId", "businessAssociation", "advertisedInventory") if key in body}
@@ -128,7 +140,8 @@ class OperatorReuseTest(unittest.TestCase):
 
     def run_onboard(self, dry=False, row=None):
         with redirect_stdout(io.StringIO()):
-            onboard(self.api, self.ledger, row or self.row, [], dry)
+            onboard(self.api, self.ledger, row or self.row,
+                    self.api.collection("/v1/admin/listing-sources"), dry)
 
     def test_should_create_second_source_without_duplicate_party_or_location(self):
         self.run_onboard()
@@ -142,19 +155,52 @@ class OperatorReuseTest(unittest.TestCase):
         self.assertEqual(["POST", "PUT"], [r[0] for r in self.api.writes()])
         self.assertEqual({"type": "EXISTING", "partyId": "pty_owner"},
                          self.api.writes()[0][2]["operator"])
-        self.assertEqual(POLICY_EVIDENCE, self.api.writes()[1][2]["advertisedInventory"])
+        self.assertEqual(policy_evidence("SITE"), self.api.writes()[1][2]["advertisedInventory"])
 
-    def test_should_not_infer_inventory_when_operator_has_several_locations(self):
+    def test_should_assert_country_inventory_when_operator_sites_share_only_the_country(self):
         self.api.locations["ploc_other"] = self.api.locations["ploc_owner"] | {"id": "ploc_other"}
         self.run_onboard()
+        self.assertEqual(policy_evidence("COUNTRY"), self.api.writes()[1][2]["advertisedInventory"])
+
+    def test_should_not_infer_inventory_when_operator_sites_span_countries(self):
+        other = copy.deepcopy(self.api.locations["ploc_owner"]) | {"id": "ploc_other"}
+        other["geography"]["country"] = "AT"
+        self.api.locations["ploc_other"] = other
+        self.run_onboard()
         self.assertNotIn("advertisedInventory", self.api.writes()[1][2])
+
+    def test_should_coarsen_sibling_inventory_when_onboarding_adds_a_location(self):
+        showroom = copy.deepcopy(self.row["facts"]["locations"]["value"][0]) | {
+            "label": "Showroom", "roles": ["BUSINESS_PREMISES"]}
+        self.row["facts"]["locations"]["value"].append(showroom)
+        self.save()
+        self.run_onboard()
+        second = self.api.defaults["/v1/admin/listing-sources/ls_second/location-default"]["assignment"]
+        owner = self.api.defaults["/v1/admin/listing-sources/ls_owner/location-default"]["assignment"]
+        self.assertEqual("ploc_1", second["partyLocationId"])
+        self.assertEqual(policy_evidence("COUNTRY"), second["advertisedInventory"])
+        self.assertEqual(policy_evidence("COUNTRY"), owner["advertisedInventory"])
+
+    def test_should_select_a_stock_site_instead_of_a_correspondence_address(self):
+        self.row.pop("existingOperator")
+        for key, value in [("operatorName", "Another dealer"), ("email", "other@example.org"),
+                           ("phone", "+49305678")]:
+            self.row["facts"][key]["value"] = value
+        mailbox = copy.deepcopy(self.row["facts"]["locations"]["value"][0]) | {
+            "label": "Mailbox", "roles": ["CORRESPONDENCE"]}
+        self.row["facts"]["locations"]["value"].insert(0, mailbox)
+        self.save()
+        self.run_onboard()
+        assignment = self.api.defaults["/v1/admin/listing-sources/ls_second/location-default"]["assignment"]
+        self.assertEqual("ploc_2", assignment["partyLocationId"])
+        self.assertEqual(policy_evidence("SITE"), assignment["advertisedInventory"])
 
     def test_should_keep_explicit_inventory_evidence(self):
         self.row["inventoryEvidence"] = "https://second.example.org/visit-our-showroom"
         self.save()
         self.run_onboard()
-        self.assertEqual({"reference": self.row["inventoryEvidence"], "scope": "ADVERTISED_INVENTORY"},
-                         self.api.writes()[1][2]["advertisedInventory"])
+        self.assertEqual({"reference": self.row["inventoryEvidence"], "scope": "ADVERTISED_INVENTORY",
+                          "granularity": "SITE"}, self.api.writes()[1][2]["advertisedInventory"])
 
     def test_should_leave_api_and_ledger_unchanged_during_dry_run(self):
         before = self.ledger.read_bytes()

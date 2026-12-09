@@ -81,11 +81,15 @@ buying data subscriptions or changing backend runtime code.
   best-effort location (owner ruling 2026-11-28); never invent a street, postcode or town, and never defer a
   qualified dealer only for a missing address or shipping terms.
   Retain address/country/postal assertions without guessing coordinates. Associate
-  source business geography explicitly. Advertised inventory needs first-party evidence
-  (`inventoryEvidence`), except under the single-location dealer policy: when the
-  operator Party has exactly one active location, onboarding asserts inventory there
-  with the policy reference (see [API notes](references/api.md)). Record
-  `inventoryEvidence` only for explicit stock statements.
+  source business geography explicitly. Record every site that can hold stock (premises,
+  warehouse, showroom) as its own location with accurate roles, and a PO box or mail-only
+  address as `CORRESPONDENCE` only: listing geography depends on it. Onboarding applies the
+  [dealer inventory policy](../../../docs/geography.md#listingsource-location-defaults-2000)
+  itself: one site that can hold stock gets inventory there, several sites in one subdivision
+  or country get inventory at that region (no map point), sites in several countries get
+  none. Record `inventoryEvidence` only for an explicit first-party statement that the stock
+  is at the default site (for example "all items are in our showroom"); it overrides the
+  policy at site level.
 - Preserve shipping geography, exclusions, item restrictions, thresholds and collection
   separately. Unknown is not prohibited. Partial observations need partial coverage.
   Currency selectors do not establish delivery coverage. Do not generalize furniture-
@@ -180,15 +184,20 @@ Onboarding still creates sources with empty ingestion, but the owner may enable 
 afterwards, so the verifier records each dealer's live `ingestionMethods` (and counts
 `emptyIngestionMethods` / `ingestionConfigured`) instead of requiring an empty list.
 
-The [inventory reconciler](scripts/inventory.py) applies the single-location dealer
-policy to every listing source, including ones not created through this ledger. It is
-read-only by default; `--apply` writes, `--source` and `--limit` bound a run. Rerun it
-after adding or retiring locations: it removes policy assertions that no longer apply and
-never changes first-party inventory evidence.
+Onboarding selects a default site that can hold stock (business premises first) and writes
+the policy's inventory assertion with it. When it adds a location to an existing operator,
+it also reconciles the operator's other sources, whose granularity may change. The
+[inventory reconciler](scripts/inventory.py) applies the same policy to every listing
+source, including ones not created through this ledger. Run it with `--party` after adding,
+retiring or correcting a location outside onboarding (enrichment, admin edits). It adds,
+coarsens, refines or removes only policy assertions, moves a non-partner default off a
+correspondence-only site, and never changes first-party inventory evidence. It is read-only
+by default; `--apply` writes, `--source`, `--party` and `--limit` bound a run. Each write
+re-derives geography for all of the source's listings, so pace bulk runs.
 
 ```sh
-python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credential-file FILE
-python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credential-file FILE --apply
+python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credential-file FILE --party PARTY
+python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credential-file FILE --party PARTY --apply
 ```
 
 Onboarding adds the top-level ISO 3166-2 subdivision that a location's postal code derives

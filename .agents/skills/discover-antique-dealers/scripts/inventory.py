@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Reconcile the single-location dealer inventory policy on source location defaults.
+"""Reconcile the dealer inventory policy on source location defaults (docs/geography.md).
 
-A DEALER source whose operator Party has exactly one active location, and whose active
-default selects that location, also asserts advertised inventory there. The assertion
-carries POLICY_REFERENCE so it stays distinguishable from first-party inventory evidence.
-Only policy assertions are ever removed; explicit evidence is never changed.
-A location whose only role is CORRESPONDENCE (PO box, mail address) establishes no stock: the policy never asserts
-inventory there (owner decision 2026-11-28).
+A DEALER source asserts advertised inventory from its operator Party's active locations that can
+hold stock: every location except one whose only role is CORRESPONDENCE (PO box, mail address;
+owner decision 2026-11-28). One such site gets inventory at SITE granularity; several sites that
+share a subdivision get SUBDIVISION, several in one country COUNTRY (#3189). Sites in several
+countries, or none that can hold stock, get no policy assertion. The source's default must select
+a site that can hold stock; a default on a correspondence-only site is moved to one.
+
+Assertions carry POLICY_REFERENCE so they stay distinguishable from first-party inventory
+evidence. LEGACY_REFERENCE assertions remain current where the policy asserts SITE. Only policy
+assertions are ever changed; explicit evidence and partner-managed selections are never touched.
 """
 
 import argparse
@@ -19,8 +23,9 @@ from urllib.parse import urlencode
 
 from api import AuraApi
 
-POLICY_REFERENCE = "aura-historia:policy/single-location-dealer-inventory/v1"
-POLICY_EVIDENCE = {"reference": POLICY_REFERENCE, "scope": "ADVERTISED_INVENTORY"}
+POLICY_REFERENCE = "aura-historia:policy/dealer-inventory/v2"
+LEGACY_REFERENCE = "aura-historia:policy/single-location-dealer-inventory/v1"
+SITE, SUBDIVISION, COUNTRY = "SITE", "SUBDIVISION", "COUNTRY"
 
 
 def read(api, path, attempts=4):
@@ -35,75 +40,111 @@ def read(api, path, attempts=4):
 
 
 def active_locations(api, party_id):
-    """Active locations of a Party as (id, roles) pairs."""
+    """Active locations of a Party as {id, roles, country, subdivision} in API order."""
     found, after = [], None
     while True:
         params = {"limit": 100} | ({"after": after} if after else {})
         page = read(api, "/v1/parties/" + party_id + "/locations?" + urlencode(params))
-        found.extend((item["id"], tuple(item.get("roles") or ())) for item in page["items"]
-                     if item["lifecycle"] == "ACTIVE")
+        for item in page["items"]:
+            if item["lifecycle"] == "ACTIVE":
+                geography = item.get("geography") or {}
+                found.append({"id": item["id"], "roles": tuple(item.get("roles") or ()),
+                              "country": geography.get("country"),
+                              "subdivision": geography.get("subdivision")})
         after = page.get("next")
         if not after:
             return found
 
 
-def active_location_ids(api, party_id):
-    return [location_id for location_id, _ in active_locations(api, party_id)]
+def can_hold_stock(location):
+    return tuple(location["roles"]) != ("CORRESPONDENCE",)
 
 
-def mail_only_ids(locations):
-    """Ids of locations whose only role is CORRESPONDENCE."""
-    return {location_id for location_id, roles in locations if tuple(roles) == ("CORRESPONDENCE",)}
-
-
-def qualifies(source_type, location_ids, default, mail_only=()):
-    assignment = default.get("assignment")
-    return (source_type == "DEALER" and len(location_ids) == 1 and assignment is not None
-            and assignment["partyLocationId"] == location_ids[0]
-            and location_ids[0] not in mail_only
-            and default.get("eligibility") == "ACTIVE")
-
-
-def decide(source_type, location_ids, default, mail_only=()):
-    """Return (action, reason); action is SET, CLEAR or None."""
-    assignment = default.get("assignment")
-    inventory = (assignment or {}).get("advertisedInventory")
-    eligible = qualifies(source_type, location_ids, default, mail_only)
-    if inventory and inventory["reference"] != POLICY_REFERENCE:
-        return None, "EXPLICIT_EVIDENCE"
-    if inventory:
-        if eligible:
-            return None, "POLICY_CURRENT"
-        if default.get("eligibility") != "ACTIVE":
-            return None, "POLICY_ON_RETIRED_REFERENCE"
-        return "CLEAR", "POLICY_NO_LONGER_APPLIES"
-    if eligible:
-        return "SET", "SINGLE_LOCATION_DEALER"
+def policy_granularity(source_type, locations):
+    """Return (granularity, reason) the policy asserts; granularity is None when it asserts none."""
     if source_type != "DEALER":
         return None, "NOT_DEALER"
+    if not locations:
+        return None, "NO_ACTIVE_LOCATION"
+    stock = [location for location in locations if can_hold_stock(location)]
+    if not stock:
+        return None, "CORRESPONDENCE_ONLY_LOCATIONS"
+    if len(stock) == 1:
+        return SITE, "SINGLE_STOCK_SITE"
+    countries = {location["country"] for location in stock}
+    if None in countries:
+        return None, "STOCK_SITE_WITHOUT_COUNTRY"
+    if len(countries) > 1:
+        return None, "SEVERAL_COUNTRIES"
+    subdivisions = {location["subdivision"] for location in stock}
+    if None not in subdivisions and len(subdivisions) == 1:
+        return SUBDIVISION, "SHARED_SUBDIVISION"
+    return COUNTRY, "SHARED_COUNTRY"
+
+
+def default_site(locations):
+    """Site a default should select: the first business premises that can hold stock, else the
+    first site that can hold stock, else None."""
+    stock = [location for location in locations if can_hold_stock(location)]
+    premises = [location for location in stock if "BUSINESS_PREMISES" in location["roles"]]
+    return (premises or stock or [None])[0]
+
+
+def policy_evidence(granularity):
+    return {"reference": POLICY_REFERENCE, "scope": "ADVERTISED_INVENTORY", "granularity": granularity}
+
+
+def is_policy(inventory):
+    return bool(inventory) and inventory["reference"] in (POLICY_REFERENCE, LEGACY_REFERENCE)
+
+
+def asserts(inventory, granularity):
+    """Whether a policy assertion already states the policy's current granularity."""
+    current = inventory.get("granularity", SITE)
+    if inventory["reference"] == LEGACY_REFERENCE:
+        return granularity == SITE and current == SITE
+    return current == granularity
+
+
+def decide(source_type, locations, default, partner=False):
+    """Return (action, reason); action is SET, CLEAR, MOVE or None."""
+    assignment = default.get("assignment")
+    inventory = (assignment or {}).get("advertisedInventory")
+    if inventory and not is_policy(inventory):
+        return None, "EXPLICIT_EVIDENCE"
     if assignment is None:
         return None, "NO_DEFAULT"
     if default.get("eligibility") != "ACTIVE":
-        return None, "RETIRED_DEFAULT"
-    if not location_ids:
-        return None, "NO_ACTIVE_LOCATION"
-    if len(location_ids) > 1:
-        return None, "MULTIPLE_LOCATIONS"
-    if location_ids[0] in mail_only:
-        return None, "CORRESPONDENCE_ONLY_LOCATION"
-    return None, "DEFAULT_SELECTS_OTHER_LOCATION"
+        return None, "POLICY_ON_RETIRED_REFERENCE" if inventory else "RETIRED_DEFAULT"
+    granularity, reason = policy_granularity(source_type, locations)
+    if granularity is None:
+        return ("CLEAR", "POLICY_NO_LONGER_APPLIES") if inventory else (None, reason)
+    selected = next((l for l in locations if l["id"] == assignment["partyLocationId"]), None)
+    if selected is None:
+        return None, "DEFAULT_SELECTS_UNKNOWN_LOCATION"
+    if not can_hold_stock(selected):
+        return (None, "PARTNER_DEFAULT_ON_CORRESPONDENCE") if partner else ("MOVE", reason)
+    if inventory and asserts(inventory, granularity):
+        return None, "POLICY_CURRENT"
+    return "SET", reason
 
 
-def expected_inventory_reference(api, row, ids):
-    """Inventory reference a managed dealer's selected default must carry, or None."""
+def expected_inventory(api, row, ids):
+    """Advertised inventory a managed dealer's selected default must carry, or None."""
     if row.get("inventoryEvidence"):
-        return row["inventoryEvidence"]
-    selected = ids.get("partyLocationIds", [])[:1]
-    active = active_locations(api, ids["partyId"])
-    if selected and [location_id for location_id, _ in active] == selected \
-            and selected[0] not in mail_only_ids(active):
-        return POLICY_REFERENCE
-    return None
+        return {"reference": row["inventoryEvidence"], "scope": "ADVERTISED_INVENTORY", "granularity": SITE}
+    granularity, _ = policy_granularity("DEALER", active_locations(api, ids["partyId"]))
+    return policy_evidence(granularity) if granularity else None
+
+
+def same_inventory(current, expected):
+    """Compare assertions, treating a legacy SITE policy assertion as the current one."""
+    if current is None or expected is None:
+        return current is expected
+    if current["reference"] == LEGACY_REFERENCE and expected["reference"] == POLICY_REFERENCE:
+        return asserts(current, expected["granularity"])
+    return (current["reference"], current.get("granularity", SITE)) \
+        == (expected["reference"], expected.get("granularity", SITE))
 
 
 def default_path(source_id):
@@ -114,20 +155,66 @@ def inspect(api, source, party_locations):
     source_id = source["listingSourceId"]
     default = read(api, default_path(source_id))
     locations = party_locations(source["operator"]["partyId"])
-    ids = [location_id for location_id, _ in locations]
-    action, reason = decide(source["listingSourceType"], ids, default, mail_only_ids(locations))
-    return {"listingSourceId": source_id, "action": action, "reason": reason,
-            "revision": default["revision"], "activeLocations": len(ids)}
+    action, reason = decide(source["listingSourceType"], locations, default,
+                            partner=bool(source["operator"].get("partner")))
+    granularity, _ = policy_granularity(source["listingSourceType"], locations)
+    assignment = default.get("assignment") or {}
+    plan = {"listingSourceId": source_id, "action": action, "reason": reason,
+            "revision": default["revision"], "activeLocations": len(locations),
+            "granularity": granularity if action in ("SET", "MOVE") else None}
+    if action == "MOVE":
+        plan["partyLocationId"] = default_site(locations)["id"]
+        plan["businessAssociation"] = assignment.get("businessAssociation")
+    return plan
 
 
 def apply(api, plan):
     path = default_path(plan["listingSourceId"])
-    evidence = POLICY_EVIDENCE if plan["action"] == "SET" else None
-    api.request("PATCH", path, {"expectedRevision": plan["revision"], "advertisedInventory": evidence})
+    evidence = policy_evidence(plan["granularity"]) if plan["action"] in ("SET", "MOVE") else None
+    if plan["action"] == "MOVE":
+        body = {"expectedRevision": plan["revision"], "partyLocationId": plan["partyLocationId"],
+                "advertisedInventory": evidence}
+        if plan.get("businessAssociation"):
+            body["businessAssociation"] = plan["businessAssociation"]
+        api.request("PUT", path, body)
+    else:
+        api.request("PATCH", path, {"expectedRevision": plan["revision"], "advertisedInventory": evidence})
     current = read(api, path)
-    inventory = (current.get("assignment") or {}).get("advertisedInventory")
-    if inventory != evidence:
+    assignment = current.get("assignment") or {}
+    if plan["action"] == "MOVE" and assignment.get("partyLocationId") != plan["partyLocationId"]:
+        raise ValueError("Location default readback differs")
+    if not same_inventory(assignment.get("advertisedInventory"), evidence):
         raise ValueError("Advertised inventory readback differs")
+
+
+def reconcile(api, sources, party_locations, apply_changes, limit=None, workers=2, log=print):
+    """Plan every source and, when asked, write pending changes; returns (plans, written, failures)."""
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        plans = list(executor.map(lambda s: inspect(api, s, party_locations), sources))
+    pending = [p for p in plans if p["action"]]
+    written, failures = Counter(), 0
+    if apply_changes:
+        for plan in pending[:limit]:
+            try:
+                apply(api, plan)
+                written[plan["action"]] += 1
+                log(plan["action"], plan["listingSourceId"], plan["granularity"] or "", flush=True)
+            except (RuntimeError, ValueError) as error:
+                failures += 1
+                log("STOP", plan["listingSourceId"], error, flush=True)
+                if "HTTP 401" in str(error) or "HTTP 403" in str(error):
+                    break
+    return plans, written, failures
+
+
+def cached_locations(api):
+    cache = {}
+
+    def party_locations(party_id):
+        if party_id not in cache:
+            cache[party_id] = active_locations(api, party_id)
+        return cache[party_id]
+    return party_locations
 
 
 def main():
@@ -136,6 +223,7 @@ def main():
     parser.add_argument("--credential-file")
     parser.add_argument("--apply", action="store_true", help="Write changes; default is a read-only plan")
     parser.add_argument("--source", action="append", help="Restrict to listing source IDs; repeatable")
+    parser.add_argument("--party", action="append", help="Restrict to operator Party IDs; repeatable")
     parser.add_argument("--limit", type=int, help="Maximum number of writes in this run")
     parser.add_argument("--workers", type=int, default=2, help="Concurrent read workers")
     args = parser.parse_args()
@@ -143,33 +231,14 @@ def main():
     sources = api.collection("/v1/admin/listing-sources")
     if args.source:
         sources = [s for s in sources if s["listingSourceId"] in set(args.source)]
-    cache = {}
-
-    def party_locations(party_id):
-        if party_id not in cache:
-            cache[party_id] = active_locations(api, party_id)
-        return cache[party_id]
-
-    with ThreadPoolExecutor(max_workers=args.workers) as executor:
-        plans = list(executor.map(lambda s: inspect(api, s, party_locations), sources))
-    pending = [p for p in plans if p["action"]]
-    written, failures = Counter(), 0
-    if args.apply:
-        for plan in pending[:args.limit]:
-            try:
-                apply(api, plan)
-                written[plan["action"]] += 1
-                print(plan["action"], plan["listingSourceId"], flush=True)
-            except (RuntimeError, ValueError) as error:
-                failures += 1
-                print("STOP", plan["listingSourceId"], error, flush=True)
-                if "HTTP 401" in str(error) or "HTTP 403" in str(error):
-                    break
+    if args.party:
+        sources = [s for s in sources if s["operator"]["partyId"] in set(args.party)]
+    plans, written, failures = reconcile(api, sources, cached_locations(api), args.apply,
+                                         args.limit, args.workers)
+    pending = Counter(p["action"] + ":" + (p["granularity"] or "-") for p in plans if p["action"])
     print(json.dumps({"listingSources": len(plans),
                       "byReason": dict(Counter(p["reason"] for p in plans)),
-                      "byActiveLocations": dict(Counter(min(p["activeLocations"], 2) for p in plans)),
-                      "pending": dict(Counter(p["action"] for p in pending)),
-                      "written": dict(written), "failures": failures}))
+                      "pending": dict(pending), "written": dict(written), "failures": failures}))
     return bool(failures)
 
 

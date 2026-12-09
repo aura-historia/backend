@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 from api import AuraApi, PRODUCTION, read_ledger
-from inventory import expected_inventory_reference
+from inventory import can_hold_stock, expected_inventory, same_inventory
 from postal_subdivisions import reconciled_geography
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -74,15 +74,21 @@ def check_location(api, row, ids, index):
             and len(location["roles"]) == len(expected["roles"]), "Location roles differ")
 
 
-def check_location_default(current, ids, inventory_reference):
+def check_location_default(current, row, ids, inventory):
+    """The default selects a reviewed location, one that can hold stock when any can, and carries
+    the expected inventory assertion (the dealer inventory policy may move or coarsen it)."""
     expected = ids.get("partyLocationIds", [])
     assignment = current.get("assignment")
     if not expected:
         require(assignment is None, "Unexpected business location default")
         return
-    require(assignment and assignment["partyLocationId"] == expected[0]
+    require(assignment and assignment["partyLocationId"] in expected
             and current["eligibility"] == "ACTIVE", "Business location default differs")
-    require((assignment.get("advertisedInventory") or {}).get("reference") == inventory_reference,
+    reviewed = value(row, "locations", [])
+    selected = reviewed[expected.index(assignment["partyLocationId"])]
+    require(can_hold_stock(selected) or not any(map(can_hold_stock, reviewed)),
+            "Location default selects a correspondence-only site; run the inventory reconciler")
+    require(same_inventory(assignment.get("advertisedInventory"), inventory),
             "Advertised inventory assertion differs")
 
 
@@ -139,7 +145,7 @@ def verify_dealer(api, row):
         check_location(api, row, ids, index)
     check_location_default(api.request("GET", "/v1/admin/listing-sources/"
                                       + ids["listingSourceId"] + "/location-default"),
-                           ids, expected_inventory_reference(api, row, ids))
+                           row, ids, expected_inventory(api, row, ids))
     default = api.request("GET", "/v1/listing-sources/" + ids["listingSourceId"] + "/shipping-default")
     require(bool(ids.get("shippingProfileId")) == bool(value(row, "shippingTerms")),
             "Delivery observation and profile presence differ")
