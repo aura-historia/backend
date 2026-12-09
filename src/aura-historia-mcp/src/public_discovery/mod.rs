@@ -292,6 +292,13 @@ mod tests {
                 "total":by_type(2, 1),
                 "withoutCountry":by_type(0, 1),
                 "byCountry":[{
+                    "country":"CH",
+                    "sources":by_type(0, 0),
+                    "withoutSubdivision":by_type(0, 0),
+                    "bySubdivision":[],
+                    "estimatedEligible":{"dealers":200},
+                    "estimatedAt":"2026-12-01T09:00:00Z"
+                }, {
                     "country":"DE",
                     "sources":by_type(2, 0),
                     "withoutSubdivision":by_type(0, 0),
@@ -497,8 +504,8 @@ mod tests {
                 },
                 get_public_listing_source_coverage::{
                     GetPublicListingSourceCoverageError, GetPublicListingSourceCoverageUseCase,
-                    PublicListingSourceCoverage, PublicListingSourceCoverageGroup,
-                    PublicListingSourceCoverageLocation,
+                    PublicListingSourceCoverage, PublicListingSourceCoverageEstimate,
+                    PublicListingSourceCoverageGroup, PublicListingSourceCoverageLocation,
                 },
                 public_listing_source::{
                     PublicListingSourceOperatorSummary, PublicListingSourceProfile,
@@ -700,6 +707,15 @@ mod tests {
                                 sources: 1,
                             },
                         ],
+                        [PublicListingSourceCoverageEstimate {
+                            country: geo::CountryCode::CHE,
+                            estimated_eligible:
+                                listing_source_core::EstimatedEligibleByType::default().with(
+                                    listing_source_core::ListingSourceType::Dealer,
+                                    Some(listing_source_core::EstimatedEligible::new(200).unwrap()),
+                                ),
+                            estimated_at: time::macros::datetime!(2026-12-01 09:00 UTC),
+                        }],
                     )),
                 }
             }

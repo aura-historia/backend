@@ -211,6 +211,8 @@ pub(crate) const PRODUCT_LISTING_INGESTION_PAYLOAD_TOO_LARGE: ApiErrorCode =
     ApiErrorCode("PRODUCT_LISTING_INGESTION_PAYLOAD_TOO_LARGE");
 pub(crate) const FORBIDDEN: ApiErrorCode = ApiErrorCode("FORBIDDEN");
 pub(crate) const INVALID_OBJECT_ID: ApiErrorCode = ApiErrorCode("INVALID_OBJECT_ID");
+pub(crate) const LISTING_SOURCE_COVERAGE_ESTIMATE_NOT_FOUND: ApiErrorCode =
+    ApiErrorCode("LISTING_SOURCE_COVERAGE_ESTIMATE_NOT_FOUND");
 pub(crate) const LISTING_SOURCE_INTERNAL_ERROR: ApiErrorCode =
     ApiErrorCode("LISTING_SOURCE_INTERNAL_ERROR");
 pub(crate) const LISTING_SOURCE_NOT_FOUND: ApiErrorCode = ApiErrorCode("LISTING_SOURCE_NOT_FOUND");

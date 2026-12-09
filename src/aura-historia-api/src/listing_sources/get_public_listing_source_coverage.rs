@@ -127,8 +127,8 @@ mod tests {
         },
         get_public_listing_source_coverage::{
             GetPublicListingSourceCoverageError, GetPublicListingSourceCoverageUseCase,
-            PublicListingSourceCoverage, PublicListingSourceCoverageGroup,
-            PublicListingSourceCoverageLocation,
+            PublicListingSourceCoverage, PublicListingSourceCoverageEstimate,
+            PublicListingSourceCoverageGroup, PublicListingSourceCoverageLocation,
         },
         search_listing_sources::{
             SearchListingSourcesError, SearchListingSourcesRequest, SearchListingSourcesResult,
@@ -308,7 +308,29 @@ mod tests {
                     sources: 2,
                 },
             ],
+            [
+                estimate(CountryCode::DEU, ListingSourceType::Dealer, 2_000),
+                estimate(CountryCode::CHE, ListingSourceType::AuctionHouse, 0),
+            ],
         )
+    }
+
+    fn estimate(
+        country: CountryCode,
+        listing_source_type: ListingSourceType,
+        value: u64,
+    ) -> PublicListingSourceCoverageEstimate {
+        PublicListingSourceCoverageEstimate {
+            country,
+            estimated_eligible: listing_source_core::EstimatedEligibleByType::default().with(
+                listing_source_type,
+                Some(
+                    listing_source_core::EstimatedEligible::new(value)
+                        .unwrap_or_else(|error| panic!("valid test estimate: {error}")),
+                ),
+            ),
+            estimated_at: datetime!(2026-12-01 09:00 UTC),
+        }
     }
 
     fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -396,13 +418,22 @@ mod tests {
                 "total": {"dealers": 3, "auctionHouses": 1, "marketplaces": 2, "auctionPlatforms": 0},
                 "withoutCountry": {"dealers": 0, "auctionHouses": 0, "marketplaces": 2, "auctionPlatforms": 0},
                 "byCountry": [{
+                    "country": "CH",
+                    "sources": {"dealers": 0, "auctionHouses": 0, "marketplaces": 0, "auctionPlatforms": 0},
+                    "withoutSubdivision": {"dealers": 0, "auctionHouses": 0, "marketplaces": 0, "auctionPlatforms": 0},
+                    "bySubdivision": [],
+                    "estimatedEligible": {"auctionHouses": 0},
+                    "estimatedAt": "2026-12-01T09:00:00Z"
+                }, {
                     "country": "DE",
                     "sources": {"dealers": 3, "auctionHouses": 1, "marketplaces": 0, "auctionPlatforms": 0},
                     "withoutSubdivision": {"dealers": 0, "auctionHouses": 1, "marketplaces": 0, "auctionPlatforms": 0},
                     "bySubdivision": [{
                         "subdivision": "DE-BY",
                         "sources": {"dealers": 3, "auctionHouses": 0, "marketplaces": 0, "auctionPlatforms": 0}
-                    }]
+                    }],
+                    "estimatedEligible": {"dealers": 2000},
+                    "estimatedAt": "2026-12-01T09:00:00Z"
                 }]
             }),
             body(response).await

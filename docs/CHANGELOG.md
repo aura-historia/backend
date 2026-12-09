@@ -2,6 +2,13 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-08 — Estimated eligible providers per country in the public coverage (#3295)
+
+- **Additive:** each `byCountry` entry of `GET /v1/listing-sources/coverage` (`getPublicListingSourceCoverage`) can carry `estimatedEligible`, Aura Historia's estimate of how many eligible providers the country has per type (`dealers`, `auctionHouses`, `marketplaces`, `auctionPlatforms`), and `estimatedAt`, when an estimated value of the country last changed. A type that is not estimated is omitted, and both members are omitted for a country without any estimate. The estimates are read in the same snapshot as the counts; the response and its caching are otherwise unchanged. There is no ratio: a monitored count can exceed its estimate, and an estimate of 0 is valid.
+- **Changed:** a country with an estimate but no monitored provider is now listed in `byCountry`, with zero counts. `total`, `withoutCountry` and the sums are unchanged.
+- **New admin endpoints:** `GET /v1/admin/listing-source-estimates` lists every country's estimates with an administrative `note` and `estimatedAt`; `PUT /v1/admin/listing-source-estimates/{country}` sets or replaces a country's estimates and note whole, and the server sets `estimatedAt` when an estimated value changes (repeating the same values or editing only the note keeps it); `DELETE /v1/admin/listing-source-estimates/{country}` removes a country's estimates and `DELETE /v1/admin/listing-source-estimates/{country}/{listingSourceType}` one type's, which also updates `estimatedAt`. They need an administrator with `listing-sources:read` (GET) or `listing-sources:write` (PUT, DELETE) and answer `no-store`. The `note` is never public.
+- **MCP:** `getPublicListingSourceCoverage` returns the new members. [`mcp-tools.json`](mcp-tools.json) is updated; no tool was renamed or removed. The admin endpoints are REST only, like the other administrator operations.
+
 ## 2026-12-08 — Public provider coverage for the coverage map (#3292)
 
 - **New endpoint:** `GET /v1/listing-sources/coverage` (`getPublicListingSourceCoverage`) counts the providers Aura Historia monitors, those with at least one ingestion method configured, by type: `total`, `byCountry` (ISO 3166-1 alpha-2, ordered by code) with `withoutCountry`, and within each country `bySubdivision` (ISO 3166-2, ordered by code) with `withoutSubdivision`. Every count names all four types, zeros included; only countries and subdivisions with a monitored provider are listed. The countries plus `withoutCountry` add up to `total`, and each country's subdivisions plus `withoutSubdivision` add up to its `sources`.

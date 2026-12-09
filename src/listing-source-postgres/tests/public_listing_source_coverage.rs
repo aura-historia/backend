@@ -173,6 +173,72 @@ async fn should_count_monitored_sources_where_the_ingested_search_filters_find_t
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_list_estimated_countries_next_to_their_counts() {
+    let pool = get_postgres_client().await;
+    let operator = uuid::Uuid::now_v7();
+    insert_party(&pool, operator, "estimate-operator").await;
+    let austria = insert_location(&pool, operator, Some("AT"), None, "ACTIVE").await;
+    let source = uuid::Uuid::now_v7();
+    insert_source(&pool, source, "austrian-dealer", "DEALER", operator).await;
+    select_location(&pool, source, operator, austria, true).await;
+    insert_ingestion_method(&pool, source, "WEB_CRAWL").await;
+    for (country, dealers, auction_houses) in [("AT", Some(300), None), ("CH", Some(200), Some(0))]
+    {
+        sqlx::query("INSERT INTO listing_source_coverage_estimates (country_code, dealers, auction_houses, note, estimated_at) VALUES ($1, $2, $3, 'Directory count', '2026-12-01T10:00:00Z')")
+            .bind(country)
+            .bind(dealers)
+            .bind(auction_houses)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("insert test estimate: {error}"));
+    }
+
+    let coverage = coverage(&pool).await;
+
+    let estimated_at = time::macros::datetime!(2026-12-01 10:00 UTC);
+    let countries = coverage
+        .by_country()
+        .iter()
+        .map(|country| {
+            let estimate = country
+                .estimate()
+                .unwrap_or_else(|| panic!("{:?} is estimated", country.country()));
+            (
+                country.country().alpha2(),
+                country.sources(),
+                ListingSourceType::iter()
+                    .map(|source_type| {
+                        estimate
+                            .estimated_eligible
+                            .get(source_type)
+                            .map(|value| value.get())
+                    })
+                    .collect::<Vec<_>>(),
+                estimate.estimated_at,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        vec![
+            (
+                "AT",
+                counts(1, 0, 0, 0),
+                vec![Some(300), None, None, None],
+                estimated_at
+            ),
+            (
+                "CH",
+                counts(0, 0, 0, 0),
+                vec![Some(200), Some(0), None, None],
+                estimated_at
+            ),
+        ],
+        countries
+    );
+    assert_eq!(counts(1, 0, 0, 0), coverage.total());
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_count_from_one_read_only_snapshot_at_its_time() {
     let pool = get_postgres_client().await;
     let before: time::OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")

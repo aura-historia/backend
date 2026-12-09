@@ -4,7 +4,7 @@ use application::{
     transaction::{Transaction, TransactionError, UnitOfWork},
 };
 use geo::{CountryCode, SubdivisionCode};
-use listing_source_core::ListingSourceType;
+use listing_source_core::{EstimatedEligibleByType, ListingSourceType};
 use std::collections::BTreeMap;
 use time::OffsetDateTime;
 
@@ -52,10 +52,19 @@ pub struct PublicListingSourceCoverageGroup {
     pub sources: u64,
 }
 
+/// A country's estimated number of eligible sources per type, as the public sees it: without
+/// the administrators' note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PublicListingSourceCoverageEstimate {
+    pub country: CountryCode,
+    pub estimated_eligible: EstimatedEligibleByType,
+    pub estimated_at: OffsetDateTime,
+}
+
 /// Monitored ListingSources, those with at least one ingestion method configured, counted by
-/// type and by where they are located at `as_of`. The counts add up by construction: the
-/// countries plus `without_country` make `total`, and within each country its subdivisions plus
-/// `without_subdivision` make its `sources`.
+/// type and by where they are located at `as_of`, next to each country's estimate. The counts
+/// add up by construction: the countries plus `without_country` make `total`, and within each
+/// country its subdivisions plus `without_subdivision` make its `sources`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicListingSourceCoverage {
     as_of: OffsetDateTime,
@@ -70,6 +79,7 @@ pub struct PublicListingSourceCountryCoverage {
     sources: ListingSourceCountsByType,
     without_subdivision: ListingSourceCountsByType,
     by_subdivision: Vec<PublicListingSourceSubdivisionCoverage>,
+    estimate: Option<PublicListingSourceCoverageEstimate>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,11 +89,13 @@ pub struct PublicListingSourceSubdivisionCoverage {
 }
 
 impl PublicListingSourceCoverage {
-    /// Adds up the groups; countries and their subdivisions are ordered by code. Groups may
-    /// repeat a type and location.
+    /// Adds up the groups and attaches each country's estimate; countries and their
+    /// subdivisions are ordered by code. Groups may repeat a type and location. A country with
+    /// an estimate is listed even without a monitored source.
     pub fn tally(
         as_of: OffsetDateTime,
         groups: impl IntoIterator<Item = PublicListingSourceCoverageGroup>,
+        estimates: impl IntoIterator<Item = PublicListingSourceCoverageEstimate>,
     ) -> Self {
         let mut total = ListingSourceCountsByType::default();
         let mut without_country = ListingSourceCountsByType::default();
@@ -104,6 +116,12 @@ impl PublicListingSourceCoverage {
                 .entry(country.alpha2())
                 .or_insert_with(|| PublicListingSourceCountryCoverage::empty(country))
                 .add(group.listing_source_type, subdivision, group.sources);
+        }
+        for estimate in estimates {
+            by_country
+                .entry(estimate.country.alpha2())
+                .or_insert_with(|| PublicListingSourceCountryCoverage::empty(estimate.country))
+                .estimate = Some(estimate);
         }
 
         Self {
@@ -127,7 +145,7 @@ impl PublicListingSourceCoverage {
         self.without_country
     }
 
-    /// Countries with at least one source, ordered by code.
+    /// Countries with at least one source or an estimate, ordered by code.
     pub fn by_country(&self) -> &[PublicListingSourceCountryCoverage] {
         &self.by_country
     }
@@ -140,6 +158,7 @@ impl PublicListingSourceCountryCoverage {
             sources: ListingSourceCountsByType::default(),
             without_subdivision: ListingSourceCountsByType::default(),
             by_subdivision: Vec::new(),
+            estimate: None,
         }
     }
 
@@ -189,6 +208,11 @@ impl PublicListingSourceCountryCoverage {
     /// Subdivisions with at least one source, ordered by code.
     pub fn by_subdivision(&self) -> &[PublicListingSourceSubdivisionCoverage] {
         &self.by_subdivision
+    }
+
+    /// The country's estimated eligible sources; `None` when no type is estimated.
+    pub const fn estimate(&self) -> Option<PublicListingSourceCoverageEstimate> {
+        self.estimate
     }
 }
 
@@ -367,6 +391,7 @@ mod tests {
                 group(AuctionPlatform, Country(CountryCode::AUT), 1),
                 group(Dealer, Subdivision(subdivision("DE-BY")), 2),
             ],
+            [],
         );
 
         assert_eq!(AS_OF, coverage.as_of());
@@ -411,8 +436,65 @@ mod tests {
     }
 
     #[test]
+    fn should_attach_estimates_and_list_estimated_countries_without_sources() {
+        use listing_source_core::EstimatedEligible;
+        let estimated = |dealers| PublicListingSourceCoverageEstimate {
+            country: CountryCode::CHE,
+            estimated_eligible: EstimatedEligibleByType::default().with(
+                ListingSourceType::Dealer,
+                Some(
+                    EstimatedEligible::new(dealers)
+                        .unwrap_or_else(|error| panic!("valid estimate: {error}")),
+                ),
+            ),
+            estimated_at: AS_OF,
+        };
+        let germany = PublicListingSourceCoverageEstimate {
+            country: CountryCode::DEU,
+            ..estimated(2_000)
+        };
+
+        let coverage = PublicListingSourceCoverage::tally(
+            AS_OF,
+            [group(
+                ListingSourceType::Dealer,
+                PublicListingSourceCoverageLocation::Country(CountryCode::DEU),
+                3,
+            )],
+            [estimated(200), germany],
+        );
+
+        let countries = coverage.by_country();
+        assert_eq!(
+            vec![
+                (
+                    "CH",
+                    ListingSourceCountsByType::default(),
+                    Some(estimated(200))
+                ),
+                ("DE", counts(3, 0, 0, 0), Some(germany)),
+            ],
+            countries
+                .iter()
+                .map(|country| (
+                    country.country().alpha2(),
+                    country.sources(),
+                    country.estimate()
+                ))
+                .collect::<Vec<_>>()
+        );
+        let switzerland = &countries[0];
+        assert_eq!(
+            ListingSourceCountsByType::default(),
+            switzerland.without_subdivision()
+        );
+        assert!(switzerland.by_subdivision().is_empty());
+        assert_eq!(counts(3, 0, 0, 0), coverage.total());
+    }
+
+    #[test]
     fn should_report_zero_for_every_type_without_sources() {
-        let coverage = PublicListingSourceCoverage::tally(AS_OF, []);
+        let coverage = PublicListingSourceCoverage::tally(AS_OF, [], []);
 
         assert_eq!(ListingSourceCountsByType::default(), coverage.total());
         assert_eq!(
@@ -531,6 +613,7 @@ mod tests {
                 PublicListingSourceCoverageLocation::Country(CountryCode::DEU),
                 1,
             )],
+            [],
         )
     }
 

@@ -167,6 +167,7 @@ pub struct AppState {
     pub(crate) party_location_resolutions: Option<PartyLocationResolutionsState>,
     pub(crate) source_location_defaults: Option<SourceLocationDefaultsState>,
     pub(crate) admin_source_location_defaults: Option<SourceLocationDefaultsState>,
+    pub(crate) coverage_estimates: Option<CoverageEstimatesState>,
     pub(crate) users: Option<UsersState>,
     pub(crate) user_addresses: Option<UserAddressesState>,
     pub(crate) address_suggestions: Option<AddressSuggestionsState>,
@@ -227,6 +228,7 @@ impl AppState {
             party_locations: None,
             source_location_defaults: None,
             admin_source_location_defaults: None,
+            coverage_estimates: None,
             party_location_resolutions: None,
             users: None,
             user_addresses: None,
@@ -328,6 +330,11 @@ impl AppState {
         state: SourceLocationDefaultsState,
     ) -> Self {
         self.admin_source_location_defaults = Some(state);
+        self
+    }
+
+    pub fn with_coverage_estimates(mut self, state: CoverageEstimatesState) -> Self {
+        self.coverage_estimates = Some(state);
         self
     }
 
@@ -1358,6 +1365,20 @@ pub struct SourceLocationDefaultsState {
     pub clear: Arc<dyn listing_source_service::use_cases::location_default::ClearLocationDefaultUseCase>,
     pub change: Arc<dyn listing_source_service::use_cases::location_default::ChangeLocationDefaultApplicabilityUseCase>,
     pub get: Arc<dyn listing_source_service::use_cases::location_default::GetLocationDefaultUseCase>,
+    pub authenticator: Arc<dyn TokenAuthenticator>,
+}
+
+#[derive(Clone)]
+pub struct CoverageEstimatesState {
+    pub list: Arc<
+        dyn listing_source_service::use_cases::coverage_estimates::ListCoverageEstimatesUseCase,
+    >,
+    pub replace: Arc<
+        dyn listing_source_service::use_cases::coverage_estimates::ReplaceCoverageEstimateUseCase,
+    >,
+    pub remove: Arc<
+        dyn listing_source_service::use_cases::coverage_estimates::RemoveCoverageEstimateUseCase,
+    >,
     pub authenticator: Arc<dyn TokenAuthenticator>,
 }
 
