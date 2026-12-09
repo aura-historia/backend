@@ -664,7 +664,6 @@ a.count-row:hover .count-label { color: var(--accent); text-decoration: underlin
 .share { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
 .share-value { font-size: var(--fs-stat); font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; }
 .share-label { color: var(--ink-2); font-size: var(--fs-sm); }
-.share-sub { flex-basis: 100%; color: var(--muted); font-size: var(--fs-xs); }
 /* Charts: inline SVG drawn by app.js. One hue per series, thin columns with a rounded data end
    on one axis, hairline grid, the figures in ink; the palette is checked for colour-vision
    deficiency against both surfaces. */
@@ -726,7 +725,6 @@ rect.chart-mark:hover { opacity: 0.8; }
 .funnel { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--s-4) var(--s-3); }
 .funnel-step { display: grid; justify-items: center; align-content: start; gap: var(--s-2); min-width: 0; }
 .funnel-head { text-align: center; }
-.funnel-head h3 { font-size: var(--fs-md); font-weight: 600; }
 .funnel-sub { display: block; color: var(--muted); font-size: var(--fs-xs); }
 .donut { display: block; }
 .donut-part { stroke: var(--surface); stroke-width: 2; }
@@ -735,6 +733,9 @@ rect.chart-mark:hover { opacity: 0.8; }
 .donut-share { fill: var(--ink); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .funnel-legend, .funnel-reasons { display: grid; justify-self: stretch; margin: 0; padding: 0; list-style: none; font-size: var(--fs-xs); }
 .funnel-row { display: flex; align-items: center; gap: 6px; padding: 2px 0; color: var(--ink); }
+/* As in a count list, a row that links ends in a chevron and the others keep its room. */
+.funnel-row::after { content: ""; flex: none; width: 6px; color: var(--muted); text-align: right; }
+a.funnel-row::after { content: "›"; }
 a.funnel-row:hover { text-decoration: none; }
 a.funnel-row:hover .count-label { color: var(--accent); text-decoration: underline; }
 .funnel-row.zero { color: var(--muted); }

@@ -180,7 +180,7 @@ fn source_funnel(row: &PgRow) -> Result<SourceFunnel, sqlx::Error> {
             disqualified: row.try_get("disqualified")?,
             needs_human: row.try_get("qualification_needs_human")?,
             awaiting_qualification: row.try_get("awaiting_qualification")?,
-            out_of_scope: row.try_get("unqualified_out_of_scope")?,
+            not_in_crawl_scope: row.try_get("unqualified_not_in_crawl_scope")?,
         },
         reach: ReachCounts {
             total: qualified,
@@ -307,7 +307,7 @@ fn source_metrics_sql() -> String {
                 COUNT(*) FILTER (WHERE qualification IS NULL AND in_crawl_scope)
                     AS awaiting_qualification,
                 COUNT(*) FILTER (WHERE qualification IS NULL AND NOT in_crawl_scope)
-                    AS unqualified_out_of_scope,
+                    AS unqualified_not_in_crawl_scope,
                 COUNT(*) FILTER (WHERE reach = 'reachable') AS reachable,
                 COUNT(*) FILTER (WHERE reach = 'blocked_by_label') AS blocked_by_label,
                 COUNT(*) FILTER (WHERE reach = 'no_crawl_root') AS no_crawl_root,

@@ -168,8 +168,9 @@ pub struct QualificationCounts {
     /// Without a qualification, in the crawl scope with a crawl root, as the `unqualified`
     /// list counts them.
     pub awaiting_qualification: i64,
-    /// Without a qualification and not in the crawl scope with a crawl root, so none is due.
-    pub out_of_scope: i64,
+    /// Without a qualification and not in the crawl scope with a crawl root, so none is due:
+    /// not admitted by the scope, or admitted without a crawl root.
+    pub not_in_crawl_scope: i64,
 }
 
 /// The qualified ListingSources by their [`SourceReach`](super::SourceReach), as the `reach` list
@@ -491,7 +492,7 @@ mod tests {
                     disqualified: 20,
                     needs_human: 2,
                     awaiting_qualification: 12,
-                    out_of_scope: 26,
+                    not_in_crawl_scope: 26,
                 },
                 reach: ReachCounts {
                     total: 60,
@@ -615,7 +616,7 @@ mod tests {
                 "funnel": {
                     "qualification": {
                         "total": 120, "qualified": 60, "disqualified": 20, "needs_human": 2,
-                        "awaiting_qualification": 12, "out_of_scope": 26
+                        "awaiting_qualification": 12, "not_in_crawl_scope": 26
                     },
                     "reach": {
                         "total": 60, "reachable": 42, "blocked_by_label": 13,

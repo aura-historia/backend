@@ -694,7 +694,7 @@ function qualificationParts(qualification) {
             title: 'Qualified as an art and antiques e-shop'},
         {key: 'funnel-2', name: 'Disqualified', value: qualification.disqualified, href: '#sources&status=disqualified',
             title: 'Not an art and antiques e-shop the crawler may reach'},
-        {key: 'funnel-rest', name: 'Out of scope', value: qualification.out_of_scope,
+        {key: 'funnel-rest', name: 'Out of scope', value: qualification.not_in_crawl_scope,
             title: 'Never classified: the crawl scope does not admit the source with a crawl root, so no qualification is due'},
         {key: 'funnel-4', name: 'Not classified yet', value: qualification.awaiting_qualification, href: '#sources&status=unqualified',
             title: 'In the crawl scope, waiting for its qualification'},
@@ -714,17 +714,23 @@ function reachParts(reach) {
     ];
 }
 
+// What each stage of a crawl-enabled source says, by the stage's name in the lists.
+function crawlEnabledStageTitles(staleAfterDays) {
+    return {
+        scraping: `Its URL pattern finds product pages, it has live product schemas, it needs no attention and a product page was scraped in the last ${staleAfterDays} days: its listings come in`,
+        no_url_pattern: 'No live URL pattern found product pages: undecided, NO_PATTERN, or a pattern that matched none yet',
+        no_product_schema: 'Its URL pattern found product pages, but it has no live product schema',
+        not_scraping: `It needs attention (a failing crawl or scrape, blocked URLs, held removals, identity conflicts or a domain move) or no product page was scraped in the last ${staleAfterDays} days`
+    };
+}
+
 function livenessParts(liveness, staleAfterDays) {
-    const reachable = stage => `#sources&reach=reachable&stage=${stage}`;
+    const titles = crawlEnabledStageTitles(staleAfterDays);
     return [
-        {key: 'funnel-1', name: 'Live', value: liveness.live, href: reachable('scraping'),
-            title: `Its URL pattern finds product pages, it has live product schemas, it needs no attention and a product page was scraped in the last ${staleAfterDays} days: its listings come in`},
-        {key: 'funnel-2', name: 'No URL pattern yet', value: liveness.no_url_pattern, href: reachable('no_url_pattern'),
-            title: 'No live URL pattern found product pages: undecided, NO_PATTERN, or a pattern that matched none yet'},
-        {key: 'funnel-3', name: 'No product schema yet', value: liveness.no_product_schema, href: reachable('no_product_schema'),
-            title: 'Its URL pattern found product pages, but it has no live product schema'},
-        {key: 'funnel-4', name: 'Scrapes failing or stalled', value: liveness.not_scraping, href: reachable('not_scraping'),
-            title: `It needs attention (a failing crawl or scrape, blocked URLs, held removals, identity conflicts or a domain move) or no product page was scraped in the last ${staleAfterDays} days`},
+        {key: 'funnel-1', name: 'Live', value: liveness.live, href: '#sources&reach=reachable&stage=scraping', title: titles.scraping},
+        {key: 'funnel-2', name: 'No URL pattern yet', value: liveness.no_url_pattern, href: '#sources&reach=reachable&stage=no_url_pattern', title: titles.no_url_pattern},
+        {key: 'funnel-3', name: 'No product schema yet', value: liveness.no_product_schema, href: '#sources&reach=reachable&stage=no_product_schema', title: titles.no_product_schema},
+        {key: 'funnel-4', name: 'Scrapes failing or stalled', value: liveness.not_scraping, href: '#sources&reach=reachable&stage=not_scraping', title: titles.not_scraping},
         {key: 'funnel-rest', name: 'Starts next refresh', value: liveness.awaiting_scope_refresh, href: '#sources&reach=reachable&status=disabled',
             title: 'Qualified since the last scope refresh: the next one switches its crawling on'}
     ];
@@ -756,18 +762,36 @@ const BLOCKING_LABEL_NAMES = {
     NOT_AN_ANTIQUE_SHOP: 'Not an antique shop', OTHER: 'Other'
 };
 
-// Why the antique shops of one part of the reach ring are not reachable: `rows` of [name, count,
-// href, title], in two columns under the part's swatch, name and figure.
-function unreachableReasonsHtml(key, name, total, rows) {
+// A breakdown under the rings: `rows` of [name, count, href, title] in two columns, each linked to
+// its list, under a name and the total. `key` is the ring part the rows break down, whose swatch
+// the name takes; a breakdown of no part has none.
+function funnelBreakdownHtml(key, name, total, rows) {
     if (!total) return '';
-    const items = rows.filter(([, count]) => count).map(([reason, count, href, title]) =>
-        `<li title="${escapeHtmlAttr(title)}"><a class="funnel-row" href="${escapeHtmlAttr(href)}"><span class="count-label">${escapeHtml(reason)}</span><span class="count-value">${formatCount(count)}</span></a></li>`).join('');
-    return `<div><div class="failing-urls-title funnel-reasons-title"><span class="swatch seg-${key}"></span>${escapeHtml(name)} · ${formatCount(total)}</div><ul class="funnel-reasons">${items}</ul></div>`;
+    const items = rows.filter(([, count]) => count).map(([row, count, href, title]) =>
+        `<li title="${escapeHtmlAttr(title)}"><a class="funnel-row" href="${escapeHtmlAttr(href)}"><span class="count-label">${escapeHtml(row)}</span><span class="count-value">${formatCount(count)}</span></a></li>`).join('');
+    const swatch = key ? `<span class="swatch seg-${key}"></span>` : '';
+    return `<div><div class="failing-urls-title funnel-reasons-title">${swatch}${escapeHtml(name)} · ${formatCount(total)}</div><ul class="funnel-reasons">${items}</ul></div>`;
+}
+
+// All crawl-enabled sources by the stage they reached, whatever their qualification. The Live ring
+// counts the reachable antique shops only, so this shows while the crawler works a source that is
+// none: every source while the qualification gate is off.
+function crawlEnabledStagesHtml(stages, liveness, staleAfterDays) {
+    const crawlEnabled = stages.scraping + crawlEnabledNotLive(stages);
+    if (crawlEnabled === liveness.total - liveness.awaiting_scope_refresh) return '';
+    const titles = crawlEnabledStageTitles(staleAfterDays);
+    return funnelBreakdownHtml('', 'All crawl-enabled sources, antique shop or not', crawlEnabled, [
+        ['Live', stages.scraping, '#sources&stage=scraping', titles.scraping],
+        ['No URL pattern yet', stages.no_url_pattern, '#sources&stage=no_url_pattern', titles.no_url_pattern],
+        ['No product schema yet', stages.no_product_schema, '#sources&stage=no_product_schema', titles.no_product_schema],
+        ['Scrapes failing or stalled', stages.not_scraping, '#sources&stage=not_scraping', titles.not_scraping]
+    ]);
 }
 
 // All sources narrowed to the antique shops, the reachable and the live ones, each step a ring with
-// its parts linked to their lists; then why antique shops are not reachable: the labels that block
-// them and what the crawl scope withholds.
+// its parts linked to their lists; then why antique shops are not reachable, by the labels that
+// block them and by what the crawl scope withholds, and the stages of all crawl-enabled sources
+// while some are not reachable antique shops.
 function sourcesCardHtml(o) {
     const {qualification, reach, liveness} = o.funnel;
     const aside = headNote(pluralize(qualification.total, 'source', 'sources'));
@@ -777,21 +801,19 @@ function sourcesCardHtml(o) {
         steps.push(funnelStepHtml('Reachable', reachParts(reach), reach.total, 'antique shops'),
             funnelStepHtml('Live', livenessParts(liveness, o.freshness.stale_after_days), liveness.total, 'reachable shops'));
     }
-    const otherLive = o.stages.scraping - liveness.live;
-    const notes = [
-        reach.total ? '<strong>Reachable:</strong> no label blocks the shop and it has a crawl root. <strong>Live:</strong> its product pages are found and scraped without failures, so its listings come in.'
-            : 'No source is qualified as an antique shop yet, so none counts as reachable or live.',
-        otherLive > 0 ? `${escapeHtml(pluralize(otherLive, 'more source is', 'more sources are'))} live without being a reachable antique shop: scraped before a qualification or without a crawl root.` : ''
-    ].filter(Boolean).join(' ');
+    const note = reach.total
+        ? '<strong>Reachable:</strong> no label blocks the shop and it has a crawl root. <strong>Live:</strong> its product pages are found and scraped without failures, so its listings come in.'
+        : 'No source is qualified as an antique shop yet, so there is no reachable or live antique shop to show.';
     const labels = reach.blocking_labels.map(({label, sources}) =>
         [BLOCKING_LABEL_NAMES[label] || sourceLabelName(label), sources, `#sources&reach=blocked_by_label&label=${encodeURIComponent(label)}`, `Label ${label}`]);
     return overviewCard('Sources', aside, `<div class="funnel">${steps.join('')}</div>
-        <p class="small muted">${notes}</p>
-        ${unreachableReasonsHtml('funnel-2', 'Blocked by a label', reach.blocked_by_label, labels)}
-        ${unreachableReasonsHtml('funnel-rest', 'No crawl in scope', reach.no_crawl_root + reach.out_of_scope, [
+        <p class="small muted">${note}</p>
+        ${funnelBreakdownHtml('funnel-2', 'Blocked by a label', reach.blocked_by_label, labels)}
+        ${funnelBreakdownHtml('funnel-rest', 'No crawl in scope', reach.no_crawl_root + reach.out_of_scope, [
             ['No crawl root', reach.no_crawl_root, '#sources&reach=no_crawl_root', 'The crawl scope admits the shop, but it presents no URL, one that names no crawlable host, or a host it shares with another source'],
             ['Crawling switched off', reach.out_of_scope, '#sources&reach=out_of_scope', 'The crawl scope does not admit the shop to crawling']
-        ])}`);
+        ])}
+        ${crawlEnabledStagesHtml(o.stages, liveness, o.freshness.stale_after_days)}`);
 }
 
 function overviewCardsHtml() {
@@ -899,7 +921,8 @@ function pageFreshnessCardHtml(o) {
     const leftOut = pages.pages_of_sources_not_live
         ? `<p class="small muted" title="${escapeHtmlAttr(leftOutTitle)}">Leaves out ${escapeHtml(pluralize(pages.pages_of_sources_not_live, 'product page', 'product pages'))} of the ${escapeHtml(pluralize(notLive, 'crawl-enabled source', 'crawl-enabled sources'))} that ${notLive === 1 ? 'is' : 'are'} not live.</p>`
         : '';
-    if (!pages.total) return overviewCard('Page freshness', aside, `<p class="small muted">No product page of a live source yet.</p>${leftOut}`);
+    const none = o.stages.scraping ? 'No product page of a live source yet.' : 'No source is live, so no product page is counted.';
+    if (!pages.total) return overviewCard('Page freshness', aside, `<p class="small muted">${none}</p>${leftOut}`);
     return overviewCard('Page freshness', aside, freshnessBodyHtml('pages', 'scraped within a day',
         'A page is due for its next scrape a day after its last', pageFreshnessParts(pages, o.freshness.stale_after_days), pages.total) + leftOut);
 }
@@ -1845,8 +1868,15 @@ function sourceConditions(source) {
     return conditions;
 }
 
+// Whether the last scraped page of a source is older than the stale days, so it is not live.
+function scrapeLapsed(source) {
+    const staleAfterDays = overviewCounts?.freshness.stale_after_days ?? 3;
+    return Date.now() - new Date(source.last_successful_scrape).getTime() >= staleAfterDays * 86400000;
+}
+
 // The one status a table shows for a ListingSource: its most severe condition, else whether it
-// scrapes yet.
+// scrapes yet. A source without a condition whose scrapes lapsed stays in the group of the healthy
+// ones, which the attention order keeps in one run, under its own badge.
 function primaryStatus(source) {
     if (source.source_label) {
         const applied = source.source_label;
@@ -1881,6 +1911,8 @@ function primaryStatus(source) {
         return {key: condition.key, text: condition.text, more: `${condition.more}${since}`, title: condition.title};
     }
     if (!source.last_successful_scrape) return {key: 'not_scraped_yet', text: 'Not scraped yet', more: ''};
+    if (scrapeLapsed(source)) return {key: 'healthy', tone: 'warn', text: `No page scraped for ${elapsedTime(source.last_successful_scrape).replace(/ ago$/, '')}`, more: '',
+        title: 'It needs no attention, but its last product page was scraped longer ago than a live source may go without'};
     return {key: 'healthy', text: 'Healthy', more: ''};
 }
 

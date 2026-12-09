@@ -1160,7 +1160,7 @@ async fn should_count_the_sources_and_pending_reviews_of_the_first_page() {
             "funnel": {
                 "qualification": {
                     "total": 4, "qualified": 0, "disqualified": 0, "needs_human": 0,
-                    "awaiting_qualification": 0, "out_of_scope": 4
+                    "awaiting_qualification": 0, "not_in_crawl_scope": 4
                 },
                 "reach": {
                     "total": 0, "reachable": 0, "blocked_by_label": 0, "no_crawl_root": 0,
@@ -2413,7 +2413,7 @@ async fn should_narrow_the_sources_to_the_qualified_reachable_and_live_ones() {
         json!({
             "qualification": {
                 "total": 16, "qualified": 10, "disqualified": 2, "needs_human": 1,
-                "awaiting_qualification": 2, "out_of_scope": 1
+                "awaiting_qualification": 2, "not_in_crawl_scope": 1
             },
             "reach": {
                 "total": 10, "reachable": 5, "blocked_by_label": 3, "no_crawl_root": 1,

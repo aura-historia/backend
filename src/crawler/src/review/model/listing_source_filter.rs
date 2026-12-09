@@ -131,7 +131,9 @@ pub enum SourceReach {
     /// next scope refresh.
     Reachable,
     /// No label, and the scope admits it without a crawl root: it presents no URL, one that
-    /// names no crawlable host, or a host it shares with another source.
+    /// names no crawlable host, or a host it shares with another source. Read from the crawling
+    /// the scope refresh switched on, so a source whose label was cleared or that was qualified
+    /// since the last refresh is [`OutOfScope`](Self::OutOfScope) until the next.
     NoCrawlRoot,
     /// No label, and the scope does not admit it to crawling.
     OutOfScope,

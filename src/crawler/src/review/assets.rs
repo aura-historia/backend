@@ -397,10 +397,10 @@ mod tests {
             .collect()
     }
 
-    /// The Overview links to the stages and reaches the source list accepts and names every
-    /// label that can block a source, so no link or chip shows a raw value.
+    /// The console names every stage and reach the source list accepts and every label that can
+    /// block a source, so no chip or reason shows a raw value.
     #[test]
-    fn should_name_every_stage_reach_and_blocking_label_the_overview_links_to() {
+    fn should_name_every_stage_reach_and_blocking_label() {
         use crate::review::model::{QueryValue, SourceReach, SourceStage};
         let sorted = |mut names: Vec<&'static str>| {
             names.sort_unstable();
@@ -418,6 +418,86 @@ mod tests {
         assert_eq!(
             sorted(table_keys("BLOCKING_LABEL_NAMES")),
             sorted(SourceLabel::ALL.map(SourceLabel::as_str).to_vec())
+        );
+    }
+
+    /// The parameters of every `#sources` link app.js writes out, without a value it fills in
+    /// at run time.
+    fn source_list_links() -> Vec<Vec<(&'static str, &'static str)>> {
+        APP_JS
+            .split("#sources&")
+            .skip(1)
+            .map(|rest| {
+                let end = rest
+                    .find(|character: char| {
+                        !character.is_ascii_alphanumeric() && !"_=&".contains(character)
+                    })
+                    .unwrap_or(rest.len());
+                rest[..end]
+                    .split('&')
+                    .filter_map(|parameter| parameter.split_once('='))
+                    .filter(|(_, value)| !value.is_empty())
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn should_link_only_to_source_lists_the_console_serves() {
+        use crate::review::model::{
+            QueryValue, SortDirection, SourceActivity, SourceReach, SourceSort, SourceStage,
+            SourceStatus,
+        };
+        fn accepts<T: QueryValue>(value: &str) -> bool {
+            T::VALUES.iter().any(|(name, _)| *name == value)
+        }
+
+        for (name, value) in source_list_links().into_iter().flatten() {
+            let accepted = match name {
+                "status" => accepts::<SourceStatus>(value),
+                "reach" => accepts::<SourceReach>(value),
+                "stage" => accepts::<SourceStage>(value),
+                "activity" => accepts::<SourceActivity>(value),
+                "sort" => accepts::<SourceSort>(value),
+                "dir" => accepts::<SortDirection>(value),
+                _ => false,
+            };
+            assert!(accepted, "the source list does not accept {name}={value}");
+        }
+    }
+
+    /// The Live ring counts the reachable antique shops only, so the Overview also links every
+    /// stage of all crawl-enabled sources: with the qualification gate off none is qualified.
+    #[test]
+    fn should_link_each_stage_of_the_reachable_shops_and_of_all_crawl_enabled_sources() {
+        let links = source_list_links();
+
+        for stage in [
+            "scraping",
+            "no_url_pattern",
+            "no_product_schema",
+            "not_scraping",
+        ] {
+            assert!(
+                links.contains(&vec![("reach", "reachable"), ("stage", stage)]),
+                "the Live ring must link the reachable sources in the stage {stage}"
+            );
+            assert!(
+                links.contains(&vec![("stage", stage)]),
+                "the Overview must link all sources in the stage {stage}"
+            );
+        }
+    }
+
+    /// A crawl-enabled source that needs no attention is not live once its last scraped page is
+    /// older than the stale days, so its rows must not call it healthy.
+    #[test]
+    fn should_not_call_a_source_healthy_whose_last_scrape_is_older_than_the_stale_days() {
+        assert!(
+            APP_JS.contains(
+                "if (scrapeLapsed(source)) return {key: 'healthy', tone: 'warn', text: `No page scraped for "
+            ),
+            "primaryStatus must tell a lapsed source from a healthy one"
         );
     }
 
