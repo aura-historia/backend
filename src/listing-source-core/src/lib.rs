@@ -1,3 +1,4 @@
+pub mod coverage_estimate;
 pub mod domain;
 pub mod listing_ingestion_method;
 pub mod listing_source;
@@ -12,6 +13,11 @@ pub mod referral_configuration;
 pub mod sort_listing_source_field;
 pub mod woocommerce_webhook_secret;
 
+pub use coverage_estimate::{
+    CoverageEstimateNote, EmptyCoverageEstimate, EstimatedEligible, EstimatedEligibleByType,
+    InvalidCoverageEstimateNote, InvalidEstimatedEligible, ListingSourceCoverageEstimate,
+    TypeNotEstimated,
+};
 pub use domain::{Domain, InvalidDomain};
 pub use listing_ingestion_method::{InvalidListingIngestionMethod, ListingIngestionMethod};
 pub use listing_source::{

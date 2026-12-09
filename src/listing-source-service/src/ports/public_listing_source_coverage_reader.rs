@@ -18,8 +18,8 @@ pub enum PublicListingSourceCoverageReadError {
 
 #[async_trait::async_trait]
 pub trait PublicListingSourceCoverageReader: Send {
-    /// Counts every monitored source, located like the public search locates it, at one
-    /// database timestamp.
+    /// Counts every monitored source, located like the public search locates it, and reads every
+    /// country's estimate without its note, at one database timestamp.
     async fn read_coverage(
         &mut self,
     ) -> Result<PublicListingSourceCoverage, PublicListingSourceCoverageReadError>;

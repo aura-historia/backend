@@ -81,11 +81,15 @@ buying data subscriptions or changing backend runtime code.
   best-effort location (owner ruling 2026-11-28); never invent a street, postcode or town, and never defer a
   qualified dealer only for a missing address or shipping terms.
   Retain address/country/postal assertions without guessing coordinates. Associate
-  source business geography explicitly. Advertised inventory needs first-party evidence
-  (`inventoryEvidence`), except under the single-location dealer policy: when the
-  operator Party has exactly one active location, onboarding asserts inventory there
-  with the policy reference (see [API notes](references/api.md)). Record
-  `inventoryEvidence` only for explicit stock statements.
+  source business geography explicitly. Record every site that can hold stock (premises,
+  warehouse, showroom) as its own location with accurate roles, and a PO box or mail-only
+  address as `CORRESPONDENCE` only: listing geography depends on it. Onboarding applies the
+  [dealer inventory policy](../../../docs/geography.md#listingsource-location-defaults-2000)
+  itself: one site that can hold stock gets inventory there, several sites in one subdivision
+  or country get inventory at that region (no map point), sites in several countries get
+  none. Record `inventoryEvidence` only for an explicit first-party statement that the stock
+  is at the default site (for example "all items are in our showroom"); it overrides the
+  policy at site level.
 - Preserve shipping geography, exclusions, item restrictions, thresholds and collection
   separately. Unknown is not prohibited. Partial observations need partial coverage.
   Currency selectors do not establish delivery coverage. Do not generalize furniture-
@@ -180,16 +184,25 @@ Onboarding still creates sources with empty ingestion, but the owner may enable 
 afterwards, so the verifier records each dealer's live `ingestionMethods` (and counts
 `emptyIngestionMethods` / `ingestionConfigured`) instead of requiring an empty list.
 
-The [inventory reconciler](scripts/inventory.py) applies the single-location dealer
-policy to every listing source, including ones not created through this ledger. It is
-read-only by default; `--apply` writes, `--source` and `--limit` bound a run. Rerun it
-after adding or retiring locations: it removes policy assertions that no longer apply and
-never changes first-party inventory evidence.
+Onboarding selects a default site that can hold stock (business premises first) and writes
+the policy's inventory assertion with it. When it adds a location to an existing operator,
+it also reconciles the operator's other sources, whose granularity may change. The
+[inventory reconciler](scripts/inventory.py) applies the same policy to every listing
+source, including ones not created through this ledger. Run it with `--party` after adding,
+retiring or correcting a location outside onboarding (enrichment, admin edits). It adds,
+coarsens, refines or removes only policy assertions, moves a non-partner default off a
+correspondence-only site, and never changes first-party inventory evidence. It is read-only
+by default; `--apply` writes, `--source`, `--party` and `--limit` bound a run. Each write
+re-derives geography for all of the source's listings, so pace bulk runs.
 
 ```sh
-python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credential-file FILE
-python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credential-file FILE --apply
+python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credential-file FILE --party PARTY
+python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credential-file FILE --party PARTY --apply
 ```
+
+After a backend release that changes the policy, deploy first (an older API rejects
+`granularity`), then run the reconciler with `--apply` and `verify.py`, which fails for
+dealers whose assertion the new policy would change until then.
 
 Onboarding adds the top-level ISO 3166-2 subdivision that a location's postal code derives
 ([postal_subdivisions.py](scripts/postal_subdivisions.py)); keep the ledger's reviewed
@@ -206,6 +219,33 @@ python3 .agents/skills/discover-antique-dealers/scripts/subdivisions.py --creden
 Regenerate the table with `scripts/build_postal_subdivisions.py` (its docstring lists the
 GeoNames downloads), rerun `test_subdivisions.py` and update the release in
 `docs/geography.md`.
+
+## Market estimate
+
+The public coverage map colours each country by monitored dealers divided by the estimated
+number of dealers that would qualify under this skill. The country's agent owns that
+estimate: whenever a run changes your view of the country's ceiling, and at least at the end
+of every run that adds dealers, write it through the admin API so the map updates without a
+deploy ([API notes](references/api.md#coverage-estimates)).
+
+- Estimate eligible dealers only: independent businesses that pass the qualification above,
+  whether or not they are onboarded yet. Not all antique shops, not excluded auction or
+  contemporary-art businesses. Leave the other types unset; never estimate them from dealer
+  research.
+- Send one whole number, your best estimate. Keep a range, the yield measurements and the
+  pools still unreviewed in the country notes, and summarize the basis and main sources in
+  the API `note` (at most 4,000 bytes; never credentials or private contact data). The note
+  is administrative and never public; the number is.
+- `PUT` replaces the country's estimates and the one shared note whole. Read the current
+  estimate first, keep any other type's value, and keep the parts of the note that explain
+  other types. If the live dealer estimate or note differs from your last write, an
+  administrator corrected it: do not overwrite it without new evidence, and record the
+  difference in the country notes. There is no revision check: the last PUT wins, so read
+  right before writing.
+- `estimatedAt` is public and moves only when an estimated value changes; restating the same
+  number or editing only the note keeps it.
+- A count above the estimate is valid; raise the estimate when research shows the ceiling
+  was low rather than to match the count.
 
 Read back every created resource and selected defaults. Validate the ledger with
 `scripts/api.py audit`, update the index's run summary, frontier and lessons, and report

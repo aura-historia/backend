@@ -10463,7 +10463,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Count the providers Aura Historia monitors (those searchPublicListingSources returns with ingested true) by type and by where they are located: in total, per country (ISO 3166-1 alpha-2) and, within each country, per subdivision (ISO 3166-2), each with the providers whose location is not known at that level. Every type is present, zeros included, and only countries and subdivisions with at least one provider are listed. Each count equals the total of searchPublicListingSources with ingested true and the same type, country and, for a subdivision, subdivision, as of asOf; a provider whose location gives a subdivision but no country counts as without country. Takes no arguments.",
+    "description": "Count the providers Aura Historia monitors (those searchPublicListingSources returns with ingested true) by type and by where they are located: in total, per country (ISO 3166-1 alpha-2) and, within each country, per subdivision (ISO 3166-2), each with the providers whose location is not known at that level. Every type is present, zeros included. A country with an estimate also carries estimatedEligible, Aura Historia's estimate of how many eligible providers of each type it has, with a type omitted while it is not estimated, and estimatedAt; both are omitted for a country without one. A count divided by a nonzero estimate is the share covered and can exceed 1; an estimate of 0 has no share. Only countries with at least one provider or an estimate, and subdivisions with at least one provider, are listed. Each count equals the total of searchPublicListingSources with ingested true and the same type, country and, for a subdivision, subdivision, as of asOf; a provider whose location gives a subdivision but no country counts as without country. Takes no arguments.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -10473,6 +10473,36 @@
     "name": "getPublicListingSourceCoverage",
     "outputSchema": {
       "$defs": {
+        "EstimatedEligibleByTypeData": {
+          "description": "Estimated eligible providers per type; a type that is not estimated is omitted.",
+          "properties": {
+            "auctionHouses": {
+              "format": "uint32",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "auctionPlatforms": {
+              "format": "uint32",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "dealers": {
+              "format": "uint32",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "marketplaces": {
+              "format": "uint32",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
         "ListingSourceCountsByTypeData": {
           "description": "Providers per type; every provider has exactly one type, and every type is present.",
           "properties": {
@@ -10523,6 +10553,15 @@
               "pattern": "^[A-Z]{2}$",
               "type": "string"
             },
+            "estimatedAt": {
+              "description": "UTC time an estimated value of the country last changed; present exactly when\n`estimatedEligible` is.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "estimatedEligible": {
+              "$ref": "#/$defs/EstimatedEligibleByTypeData",
+              "description": "Estimated number of eligible providers in the country per type; omitted when no type is\nestimated. A monitored count can exceed its estimate."
+            },
             "sources": {
               "$ref": "#/$defs/ListingSourceCountsByTypeData",
               "description": "Monitored providers located in the country."
@@ -10560,7 +10599,7 @@
         }
       },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "description": "Providers Aura Historia monitors, those with at least one ingestion method configured, by type\nand by where they are located. The countries plus `withoutCountry` add up to `total`, and\nwithin each country its subdivisions plus `withoutSubdivision` add up to its `sources`.",
+      "description": "Providers Aura Historia monitors, those with at least one ingestion method configured, by type\nand by where they are located, next to each country's estimated number of eligible providers.\nThe countries plus `withoutCountry` add up to `total`, and within each country its\nsubdivisions plus `withoutSubdivision` add up to its `sources`.",
       "properties": {
         "asOf": {
           "description": "UTC database time at which every count was taken.",
@@ -10568,7 +10607,7 @@
           "type": "string"
         },
         "byCountry": {
-          "description": "Countries with at least one monitored provider, ordered by country code.",
+          "description": "Countries with at least one monitored provider or an estimate, ordered by country code.",
           "items": {
             "$ref": "#/$defs/PublicListingSourceCountryCoverageData"
           },

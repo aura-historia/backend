@@ -31,19 +31,39 @@ fn evidence_scope_schema(_: &mut SchemaGenerator) -> Schema {
 fn eligibility_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({"type":["string","null"],"enum":["ACTIVE","RETIRED",null]})
 }
+fn granularity_schema(_: &mut SchemaGenerator) -> Schema {
+    let values = [
+        InventoryGranularity::Site,
+        InventoryGranularity::Subdivision,
+        InventoryGranularity::Country,
+    ]
+    .map(InventoryGranularity::as_str);
+    json_schema!({"type":"string","enum":values})
+}
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EvidenceData {
     pub reference: String,
     #[schemars(schema_with = "evidence_scope_schema")]
     pub scope: String,
+    /// Advertised inventory only; omitted means `SITE`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "granularity_schema")]
+    pub granularity: Option<String>,
 }
 impl EvidenceData {
     pub fn into_core(self) -> Result<SourceLocationEvidence, DefaultInputError> {
-        SourceLocationEvidence::new(
-            self.reference,
-            SourceLocationMeaning::from_code(&self.scope).ok_or(DefaultInputError)?,
-        )
+        let scope = SourceLocationMeaning::from_code(&self.scope).ok_or(DefaultInputError)?;
+        match self.granularity {
+            None => SourceLocationEvidence::new(self.reference, scope),
+            Some(code) if scope == SourceLocationMeaning::AdvertisedInventory => {
+                SourceLocationEvidence::advertised_inventory(
+                    self.reference,
+                    InventoryGranularity::from_code(&code).ok_or(DefaultInputError)?,
+                )
+            }
+            Some(_) => return Err(DefaultInputError),
+        }
         .map_err(|_| DefaultInputError)
     }
 }
@@ -52,6 +72,8 @@ impl From<&SourceLocationEvidence> for EvidenceData {
         Self {
             reference: e.reference().to_owned(),
             scope: e.scope().as_str().to_owned(),
+            granularity: (e.scope() == SourceLocationMeaning::AdvertisedInventory)
+                .then(|| e.granularity().as_str().to_owned()),
         }
     }
 }
@@ -173,5 +195,43 @@ impl From<LocationDefaultView> for DefaultData {
                 SelectedLocationEligibility::Retired => "RETIRED",
             }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_report_granularity_only_for_advertised_inventory() {
+        let business = SourceLocationEvidence::new(
+            "site".to_owned(),
+            SourceLocationMeaning::AssociatedBusiness,
+        )
+        .unwrap();
+        let inventory = SourceLocationEvidence::advertised_inventory(
+            "policy".to_owned(),
+            InventoryGranularity::Country,
+        )
+        .unwrap();
+        let site = SourceLocationEvidence::new(
+            "observed".to_owned(),
+            SourceLocationMeaning::AdvertisedInventory,
+        )
+        .unwrap();
+        assert!(
+            serde_json::to_value(EvidenceData::from(&business))
+                .unwrap()
+                .get("granularity")
+                .is_none()
+        );
+        assert_eq!(
+            "COUNTRY",
+            serde_json::to_value(EvidenceData::from(&inventory)).unwrap()["granularity"]
+        );
+        assert_eq!(
+            "SITE",
+            serde_json::to_value(EvidenceData::from(&site)).unwrap()["granularity"]
+        );
     }
 }

@@ -24,11 +24,39 @@ impl SourceLocationMeaning {
     }
 }
 
+/// How closely advertised inventory is placed at the selected site. A coarser granularity
+/// asserts only that the stock is within the site's subdivision or country, for example when a
+/// dealer keeps stock at several sites there; it never places the stock at the site itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InventoryGranularity {
+    Site,
+    Subdivision,
+    Country,
+}
+impl InventoryGranularity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Site => "SITE",
+            Self::Subdivision => "SUBDIVISION",
+            Self::Country => "COUNTRY",
+        }
+    }
+    pub fn from_code(value: &str) -> Option<Self> {
+        match value {
+            "SITE" => Some(Self::Site),
+            "SUBDIVISION" => Some(Self::Subdivision),
+            "COUNTRY" => Some(Self::Country),
+            _ => None,
+        }
+    }
+}
+
 /// Opaque caller-supplied, source-scoped evidence. No acquisition or confidence inference.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SourceLocationEvidence {
     reference: String,
     scope: SourceLocationMeaning,
+    granularity: InventoryGranularity,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum InvalidSourceLocationAssignment {
@@ -38,9 +66,28 @@ pub enum InvalidSourceLocationAssignment {
     EvidenceScopeMismatch,
 }
 impl SourceLocationEvidence {
+    /// Evidence about the selected site itself.
     pub fn new(
         reference: String,
         scope: SourceLocationMeaning,
+    ) -> Result<Self, InvalidSourceLocationAssignment> {
+        Self::checked(reference, scope, InventoryGranularity::Site)
+    }
+    /// Advertised-inventory evidence at the given granularity of the selected site.
+    pub fn advertised_inventory(
+        reference: String,
+        granularity: InventoryGranularity,
+    ) -> Result<Self, InvalidSourceLocationAssignment> {
+        Self::checked(
+            reference,
+            SourceLocationMeaning::AdvertisedInventory,
+            granularity,
+        )
+    }
+    fn checked(
+        reference: String,
+        scope: SourceLocationMeaning,
+        granularity: InventoryGranularity,
     ) -> Result<Self, InvalidSourceLocationAssignment> {
         if reference.trim().is_empty()
             || reference.len() > 2048
@@ -50,13 +97,21 @@ impl SourceLocationEvidence {
         {
             return Err(InvalidSourceLocationAssignment::InvalidEvidence);
         }
-        Ok(Self { reference, scope })
+        Ok(Self {
+            reference,
+            scope,
+            granularity,
+        })
     }
     pub fn reference(&self) -> &str {
         &self.reference
     }
     pub fn scope(&self) -> SourceLocationMeaning {
         self.scope
+    }
+    /// Always [`InventoryGranularity::Site`] for business association.
+    pub fn granularity(&self) -> InventoryGranularity {
+        self.granularity
     }
 }
 impl std::fmt::Debug for SourceLocationEvidence {
@@ -208,5 +263,37 @@ mod tests {
             !format!("{:?}", evidence(SourceLocationMeaning::AdvertisedInventory))
                 .contains("Caller observation")
         );
+    }
+
+    #[test]
+    fn should_keep_inventory_granularity_apart_from_site_evidence() {
+        let site = evidence(SourceLocationMeaning::AdvertisedInventory);
+        let region = SourceLocationEvidence::advertised_inventory(
+            "Caller observation".to_owned(),
+            InventoryGranularity::Subdivision,
+        )
+        .unwrap();
+        assert_eq!(InventoryGranularity::Site, site.granularity());
+        assert_eq!(InventoryGranularity::Subdivision, region.granularity());
+        assert_eq!(SourceLocationMeaning::AdvertisedInventory, region.scope());
+        assert_ne!(site, region);
+        assert!(
+            SourceLocationEvidence::advertised_inventory(
+                " ".to_owned(),
+                InventoryGranularity::Country
+            )
+            .is_err()
+        );
+        for granularity in [
+            InventoryGranularity::Site,
+            InventoryGranularity::Subdivision,
+            InventoryGranularity::Country,
+        ] {
+            assert_eq!(
+                Some(granularity),
+                InventoryGranularity::from_code(granularity.as_str())
+            );
+        }
+        assert_eq!(None, InventoryGranularity::from_code("site"));
     }
 }

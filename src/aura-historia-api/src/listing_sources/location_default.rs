@@ -211,6 +211,34 @@ mod tests {
                 .into_inner()
         );
     }
+    #[test]
+    fn should_accept_inventory_granularity_only_for_advertised_inventory() {
+        let source = ListingSourceId::new();
+        let id = PartyLocationId::new();
+        let body = serde_json::json!({"expectedRevision":1,"partyLocationId":id,"advertisedInventory":{"reference":"policy","scope":"ADVERTISED_INVENTORY","granularity":"SUBDIVISION"}});
+        let assignment = assign_command(source, &body.to_string())
+            .unwrap()
+            .assignment;
+        assert_eq!(
+            InventoryGranularity::Subdivision,
+            assignment.advertised_inventory().unwrap().granularity()
+        );
+        let changed = change_command(
+            source,
+            r#"{"expectedRevision":2,"advertisedInventory":{"reference":"policy","scope":"ADVERTISED_INVENTORY","granularity":"COUNTRY"}}"#,
+        )
+        .unwrap();
+        let PatchField::Set(evidence) = changed.advertised_inventory else {
+            panic!("inventory set");
+        };
+        assert_eq!(InventoryGranularity::Country, evidence.granularity());
+        for invalid in [
+            serde_json::json!({"expectedRevision":1,"partyLocationId":id,"advertisedInventory":{"reference":"policy","scope":"ADVERTISED_INVENTORY","granularity":"CITY"}}),
+            serde_json::json!({"expectedRevision":1,"partyLocationId":id,"businessAssociation":{"reference":"site","scope":"ASSOCIATED_BUSINESS","granularity":"SITE"}}),
+        ] {
+            assert!(assign_command(source, &invalid.to_string()).is_err());
+        }
+    }
     #[derive(Default)]
     struct Capture {
         calls: Mutex<Vec<&'static str>>,

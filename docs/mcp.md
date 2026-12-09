@@ -260,7 +260,8 @@ read-only, idempotent, nondestructive behavior against Aura's catalogue. Service
 authorization authority. The public manifest describes this subset of the hybrid endpoint;
 protected families have separate, non-overlapping registrations. Newsletter opt-in/confirmation, health/readiness,
 webhooks/simulation and OAuth protocol/control-plane endpoints are explicitly excluded. Public
-seller-location discovery (`GET /v1/party-locations`) is REST-only.
+seller-location discovery (`GET /v1/party-locations`) is REST-only, and so are administrator
+operations such as the `/v1/admin/listing-source-estimates` routes: MCP registers none.
 
 | Tool / source operation ID | Arguments and result |
 | --- | --- |

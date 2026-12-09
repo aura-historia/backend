@@ -86,6 +86,37 @@ async fn geographic_projection_reads_continue_during_unrelated_work_and_retireme
     );
 }
 #[aura_integration_test(services=[SCHEMA], isolated = true)]
+async fn should_project_region_inventory_without_the_site_point_when_asserted_at_subdivision() {
+    let result: TestResult = async {
+        let pool = get_postgres_client().await;
+        let (id, source, _) = fixture(&pool).await?;
+        sqlx::query("UPDATE listing_source_location_defaults SET inventory_evidence=$2 WHERE listing_source_id=$1")
+            .bind(source).bind(json!({"scope":"ADVERTISED_INVENTORY","reference":"aura-historia:policy/dealer-inventory/v2","granularity":"SUBDIVISION"}))
+            .execute(&pool).await?;
+        drain(&pool, 100).await?;
+        let geography = SqlxEffectiveListingGeographyBatchReader::new(pool.clone())
+            .read_many(&[id]).await?.remove(&id).ok_or("projected")?;
+        let inventory = geography.inventory.ok_or("inventory")?;
+        assert_eq!(Some("DE-BY"), inventory.subdivision.as_ref().map(|s| s.as_str()));
+        assert_eq!(Some("DE"), inventory.country.map(|c| c.alpha2()));
+        assert!(inventory.position.is_none());
+        assert!(geography.business.ok_or("business")?.position.is_some());
+        for invalid in [
+            json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"SITE"}),
+            json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"CITY"}),
+            json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":null}),
+        ] {
+            assert!(sqlx::query("UPDATE listing_source_location_defaults SET inventory_evidence=$2 WHERE listing_source_id=$1")
+                .bind(source).bind(invalid).execute(&pool).await.is_err());
+        }
+        assert!(sqlx::query("UPDATE listing_source_location_defaults SET business_evidence=$2 WHERE listing_source_id=$1")
+            .bind(source).bind(json!({"scope":"ASSOCIATED_BUSINESS","reference":"site","granularity":"COUNTRY"}))
+            .execute(&pool).await.is_err());
+        Ok(())
+    }.await;
+    assert!(result.is_ok(), "region inventory projection: {result:?}");
+}
+#[aura_integration_test(services=[SCHEMA], isolated = true)]
 async fn malformed_applicability_and_geography_fail_closed_without_committing_projection() {
     let result: TestResult = async {
         let pool = get_postgres_client().await;

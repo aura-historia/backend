@@ -15,6 +15,10 @@ use std::time::Duration;
 /// need.
 pub const DEFAULT_SHARED_GROUP_BATCHES: NonZeroUsize = NonZeroUsize::new(4).unwrap();
 
+/// The wall-clock budget of one scraper batch unless [`CrawlerCronConfig::scraper_batch_time_budget`]
+/// tunes it.
+pub const DEFAULT_SCRAPER_BATCH_TIME_BUDGET: Duration = Duration::from_mins(5);
+
 #[derive(Clone)]
 pub struct CrawlerCronConfig {
     pub spider_interval: Duration,
@@ -82,7 +86,7 @@ impl Default for CrawlerCronConfig {
             schema_audit_interval: Duration::from_secs(900), // 15 minutes
             scraper_batch_size: None,
             scraper_urls_per_source: 100,
-            scraper_batch_time_budget: Duration::from_secs(5 * 60),
+            scraper_batch_time_budget: DEFAULT_SCRAPER_BATCH_TIME_BUDGET,
             push_batch_size: 25,
             push_queue_capacity: 100,
             push_max_batch_age: Duration::from_secs(5),

@@ -1,11 +1,12 @@
 use super::public_listing_source::{
     PublicListingSourceMappingError, ingestion_method_of_source, map_location, source_location,
 };
+use crate::coverage_estimate::read_public_estimates;
 use application::error::box_error;
 use listing_source_service::{
     ports::{
-        PublicListingSourceCoverageReadError, PublicListingSourceCoverageReader,
-        PublicListingSourceCoverageReaderFactory,
+        CoverageEstimatePersistenceError, PublicListingSourceCoverageReadError,
+        PublicListingSourceCoverageReader, PublicListingSourceCoverageReaderFactory,
     },
     use_cases::queries::get_public_listing_source_coverage::{
         PublicListingSourceCoverage, PublicListingSourceCoverageGroup,
@@ -103,10 +104,21 @@ impl PublicListingSourceCoverageReader for SqlxPublicListingSourceCoverageReader
                     source: box_error(source),
                 },
             )?;
+        let estimates = read_public_estimates(&mut *self.connection)
+            .await
+            .map_err(|error| match error {
+                CoverageEstimatePersistenceError::TemporarilyUnavailable { source } => {
+                    PublicListingSourceCoverageReadError::TemporarilyUnavailable { source }
+                }
+                CoverageEstimatePersistenceError::InvalidPersistedState { source } => {
+                    PublicListingSourceCoverageReadError::InvalidReadModel { source }
+                }
+            })?;
 
         Ok(PublicListingSourceCoverage::tally(
             as_of.to_offset(UtcOffset::UTC),
             groups,
+            estimates,
         ))
     }
 }

@@ -333,6 +333,14 @@ impl GetPublicListingSourceCoverageUseCase for Fixture {
                 location: PublicListingSourceCoverageLocation::Country(geo::CountryCode::DEU),
                 sources: 3,
             }],
+            [PublicListingSourceCoverageEstimate {
+                country: geo::CountryCode::CHE,
+                estimated_eligible: listing_source_core::EstimatedEligibleByType::default().with(
+                    listing_source_core::ListingSourceType::AuctionHouse,
+                    Some(listing_source_core::EstimatedEligible::new(0).unwrap()),
+                ),
+                estimated_at: OffsetDateTime::UNIX_EPOCH,
+            }],
         ))
     }
 }

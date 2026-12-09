@@ -143,7 +143,7 @@ def main():
     parser.add_argument("--credential-file")
     sub = parser.add_subparsers(dest="command", required=True)
     request = sub.add_parser("request")
-    request.add_argument("method", choices=["GET", "POST", "PUT", "PATCH"])
+    request.add_argument("method", choices=["GET", "POST", "PUT", "PATCH", "DELETE"])
     request.add_argument("path")
     request.add_argument("--body", type=Path)
     sub.add_parser("snapshot")
