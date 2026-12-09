@@ -2,6 +2,11 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-09 — Advertised inventory at subdivision or country level (#3189)
+
+- **Additive:** the `advertisedInventory` evidence of `PUT` and `PATCH` `/v1/listing-sources/{listing_source_id}/location-default` and of the admin route `/v1/admin/listing-sources/{listing_source_id}/location-default` accepts an optional `granularity`: `SITE` (the default when omitted), `SUBDIVISION` or `COUNTRY`. A coarser granularity asserts only that the stock is within the selected site's subdivision or country, for example for a dealer with stock at several sites there. `granularity` on `businessAssociation` or an unknown value returns `400`. Responses carry `granularity` on every `advertisedInventory`, `SITE` included.
+- **Changed:** listing `geography` in geographic search results of such a source carries the site's country and, for `SUBDIVISION`, its subdivision, but no `point` or `precision`; these listings match the `countries` filter and, for `SUBDIVISION`, the `subdivisions` filter, but never a radius or distance order. `locationId` then names the source's selected site, not the object's site. Responses keep their shape.
+
 ## 2026-12-08 — Estimated eligible providers per country in the public coverage (#3295)
 
 - **Additive:** each `byCountry` entry of `GET /v1/listing-sources/coverage` (`getPublicListingSourceCoverage`) can carry `estimatedEligible`, Aura Historia's estimate of how many eligible providers the country has per type (`dealers`, `auctionHouses`, `marketplaces`, `auctionPlatforms`), and `estimatedAt`, when an estimated value of the country last changed. A type that is not estimated is omitted, and both members are omitted for a country without any estimate. The estimates are read in the same snapshot as the counts; the response and its caching are otherwise unchanged. There is no ratio: a monitored count can exceed its estimate, and an estimate of 0 is valid.
