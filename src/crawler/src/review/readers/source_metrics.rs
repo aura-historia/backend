@@ -66,10 +66,6 @@ impl ListingSourceOverviewReader {
             .bind(MASS_REMOVAL_HELD_ERROR_KIND)
             .fetch_one(self.pool())
             .await?;
-        let pages_total: i64 = row.try_get("pages_total")?;
-        let pages_never_scraped: i64 = row.try_get("pages_never_scraped")?;
-        let pages_not_scraped_for_a_day: i64 = row.try_get("pages_not_scraped_for_a_day")?;
-        let pages_overdue: i64 = row.try_get("pages_overdue")?;
         let crawl_sources: i64 = row.try_get("crawl_sources")?;
         let never_complete: i64 = row.try_get("never_complete")?;
         let complete_before: i64 = row.try_get("complete_before")?;
@@ -125,15 +121,7 @@ impl ListingSourceOverviewReader {
                 never_complete,
                 last_run_truncated: row.try_get("last_run_truncated")?,
             },
-            pages: PageFreshness {
-                total: pages_total,
-                scraped_within_a_day: pages_total
-                    - pages_never_scraped
-                    - pages_not_scraped_for_a_day,
-                due: pages_not_scraped_for_a_day - pages_overdue,
-                overdue: pages_overdue,
-                never_scraped: pages_never_scraped,
-            },
+            pages: page_freshness(&row)?,
         })
     }
 
@@ -171,6 +159,22 @@ impl ListingSourceOverviewReader {
         }
         Ok(kinds)
     }
+}
+
+/// The page freshness the `pages_*` sums of [`source_metrics_sql`] hold: a page not scraped for a
+/// day is due until it is overdue.
+fn page_freshness(row: &PgRow) -> Result<PageFreshness, sqlx::Error> {
+    let total: i64 = row.try_get("pages_total")?;
+    let never_scraped: i64 = row.try_get("pages_never_scraped")?;
+    let not_scraped_for_a_day: i64 = row.try_get("pages_not_scraped_for_a_day")?;
+    let overdue: i64 = row.try_get("pages_overdue")?;
+    Ok(PageFreshness {
+        total,
+        scraped_within_a_day: total - never_scraped - not_scraped_for_a_day,
+        due: not_scraped_for_a_day - overdue,
+        overdue,
+        never_scraped,
+    })
 }
 
 /// The one row of [`ListingSourceOverviewReader::source_metrics`], aggregated over the ranked
