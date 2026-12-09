@@ -11,7 +11,7 @@ import sys
 from urllib.parse import urlencode, urlsplit
 
 from api import AuraApi, canonical_host, read_ledger
-from inventory import cached_locations, default_site, expected_inventory, reconcile
+from inventory import can_hold_stock, cached_locations, default_site, expected_inventory, reconcile
 from postal_subdivisions import with_derived_subdivision
 from verify import (LEDGER, check_identity, check_location, check_location_default, check_party_fields,
                     check_profile, check_shipping_default, now, require, shipping_terms,
@@ -120,13 +120,12 @@ def create_source(api, ledger, row, ids, sources):
         detail = api.request("GET", path + "/" + ids["listingSourceId"])
         ids["partyId"] = detail["operator"]["partyId"]
         checkpoint(ledger, row, ids, pendingOperation=None)
-    sources.append({"listingSourceId": ids["listingSourceId"], "url": row["url"]})
+    sources.append({"listingSourceId": ids["listingSourceId"], "url": row["url"],
+                    "listingSourceType": "DEALER", "operator": {"partyId": ids["partyId"]}})
 
 
 def ensure_locations(api, ledger, row, ids):
-    """Create the reviewed locations not yet recorded; returns how many were created."""
     known = ids.setdefault("partyLocationIds", [])
-    created_count = 0
     locations = value(row, "locations", [])
     require(len(known) <= len(locations), "Unexpected extra recorded location IDs")
     for index in range(len(known)):
@@ -140,16 +139,16 @@ def ensure_locations(api, ledger, row, ids):
             body = body | {"geography": with_derived_subdivision(body["geography"])}
         created = api.request("POST", path, body)
         known.append(created["id"])
-        created_count += 1
         checkpoint(ledger, row, ids, pendingOperation=None)
         check_location(api, row, ids, index)
-    return created_count
 
 
 def default_location_index(row):
     """Reviewed location the default selects: a site that can hold stock, preferring premises."""
     reviewed = [{"id": index, "roles": tuple(location.get("roles") or ())}
                 for index, location in enumerate(value(row, "locations", []))]
+    if row.get("inventoryEvidence") and reviewed and can_hold_stock(reviewed[0]):
+        return 0
     chosen = default_site(reviewed)
     return chosen["id"] if chosen else 0
 
@@ -163,14 +162,15 @@ def ensure_location_default(api, ledger, row, ids):
         body = {"expectedRevision": current["revision"], "partyLocationId": ids["partyLocationIds"][index],
                 "businessAssociation": {"reference": location["evidence"]["reference"],
                                         "scope": "ASSOCIATED_BUSINESS"}}
-        inventory = expected_inventory(api, row, ids)
+        inventory = expected_inventory(api, row, ids, ids["partyLocationIds"][index])
         if inventory:
             body["advertisedInventory"] = inventory
         checkpoint(ledger, row, ids, pendingOperation={"method": "PUT", "path": path})
         api.request("PUT", path, body)
         checkpoint(ledger, row, ids, pendingOperation=None)
         current = api.request("GET", path)
-    check_location_default(current, row, ids, expected_inventory(api, row, ids))
+    check_location_default(current, row, ids, expected_inventory(
+        api, row, ids, current["assignment"]["partyLocationId"] if current.get("assignment") else None))
     ids["locationDefaultRevision"] = current["revision"]
 
 
@@ -247,9 +247,9 @@ def onboard(api, ledger, row, sources, dry_run):
         require(ids["partyId"] == row["existingOperator"]["partyId"],
                 "Created source did not retain the reviewed existing operator")
     check_identity(api, row, ids)
-    created_locations = ensure_locations(api, ledger, row, ids)
+    ensure_locations(api, ledger, row, ids)
     ensure_location_default(api, ledger, row, ids)
-    if created_locations and row.get("existingOperator"):
+    if row.get("existingOperator"):
         reconcile_sibling_inventory(api, ids, sources)
     ensure_shipping(api, ledger, row, ids)
     verify_dealer(api, row | {"backend": ids})

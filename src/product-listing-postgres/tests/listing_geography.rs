@@ -104,6 +104,7 @@ async fn should_project_region_inventory_without_the_site_point_when_asserted_at
         for invalid in [
             json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"SITE"}),
             json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"CITY"}),
+            json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":null}),
         ] {
             assert!(sqlx::query("UPDATE listing_source_location_defaults SET inventory_evidence=$2 WHERE listing_source_id=$1")
                 .bind(source).bind(invalid).execute(&pool).await.is_err());

@@ -426,4 +426,22 @@ mod tests {
         assert!(g.inventory.is_none());
         assert!(g.business.expect("point-only business").position.is_some());
     }
+
+    #[test]
+    fn should_keep_the_country_when_subdivision_inventory_is_asserted_on_a_site_without_one() {
+        let mut i = input();
+        i.description = GeographicDescription::new_in_release(
+            geo::reference::ReferenceRelease::CURRENT,
+            None,
+            Some(geo::CountryCode::DEU),
+            None,
+            None,
+        )
+        .expect("compatible assertions");
+        i.inventory = Some(InventoryGranularity::Subdivision);
+        let inventory = derive(&i, None).inventory.expect("country remains");
+        assert_eq!(Some(geo::CountryCode::DEU), inventory.country);
+        assert_eq!(None, inventory.subdivision);
+        assert_eq!(None, inventory.position);
+    }
 }

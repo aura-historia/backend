@@ -11,7 +11,7 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from api import read_ledger
-from inventory import LEGACY_REFERENCE, policy_evidence
+from inventory import LEGACY_REFERENCE, expected_inventory, policy_evidence
 from onboard import onboard
 import verify
 
@@ -194,6 +194,50 @@ class OperatorReuseTest(unittest.TestCase):
         assignment = self.api.defaults["/v1/admin/listing-sources/ls_second/location-default"]["assignment"]
         self.assertEqual("ploc_2", assignment["partyLocationId"])
         self.assertEqual(policy_evidence("SITE"), assignment["advertisedInventory"])
+
+    def as_new_operator(self):
+        self.row.pop("existingOperator")
+        for key, value in [("operatorName", "Another dealer"), ("email", "other@example.org"),
+                           ("phone", "+49305678")]:
+            self.row["facts"][key]["value"] = value
+
+    def test_should_record_the_operator_on_a_source_created_in_this_run(self):
+        self.as_new_operator()
+        self.save()
+        created = []
+        with redirect_stdout(io.StringIO()):
+            onboard(self.api, self.ledger, self.row, created, False)
+        self.assertEqual([{"listingSourceId": "ls_second", "url": self.row["url"],
+                           "listingSourceType": "DEALER", "operator": {"partyId": "pty_new"}}], created)
+
+    def test_should_reconcile_siblings_again_when_locations_were_created_by_an_earlier_run(self):
+        self.api.locations["ploc_other"] = self.api.locations["ploc_owner"] | {"id": "ploc_other"}
+        self.run_onboard()
+        owner = self.api.defaults["/v1/admin/listing-sources/ls_owner/location-default"]["assignment"]
+        self.assertEqual(policy_evidence("COUNTRY"), owner["advertisedInventory"])
+        self.assertEqual(["POST", "PUT", "PATCH"], [r[0] for r in self.api.writes()])
+
+    def test_should_keep_the_first_reviewed_site_as_default_for_first_party_inventory_evidence(self):
+        self.as_new_operator()
+        warehouse = copy.deepcopy(self.row["facts"]["locations"]["value"][0]) | {
+            "label": "Warehouse", "roles": ["WAREHOUSE"]}
+        premises = copy.deepcopy(warehouse) | {"label": "Shop", "roles": ["BUSINESS_PREMISES"]}
+        self.row["facts"]["locations"]["value"] = [warehouse, premises]
+        self.row["inventoryEvidence"] = "https://second.example.org/visit-our-showroom"
+        self.save()
+        self.run_onboard()
+        assignment = self.api.defaults["/v1/admin/listing-sources/ls_second/location-default"]["assignment"]
+        self.assertEqual("ploc_1", assignment["partyLocationId"])
+        self.assertEqual(self.row["inventoryEvidence"], assignment["advertisedInventory"]["reference"])
+
+    def test_should_expect_no_inventory_on_a_selected_site_that_cannot_hold_stock(self):
+        self.api.locations["ploc_mail"] = self.api.locations["ploc_owner"] | {
+            "id": "ploc_mail", "roles": ["CORRESPONDENCE"]}
+        ids = {"partyId": "pty_owner"}
+        self.assertIsNone(expected_inventory(self.api, self.row, ids, "ploc_mail"))
+        self.assertEqual(policy_evidence("SITE"), expected_inventory(self.api, self.row, ids, "ploc_owner"))
+        self.row["inventoryEvidence"] = "https://second.example.org/visit-our-showroom"
+        self.assertIsNone(expected_inventory(self.api, self.row, ids, "ploc_mail"))
 
     def test_should_keep_explicit_inventory_evidence(self):
         self.row["inventoryEvidence"] = "https://second.example.org/visit-our-showroom"

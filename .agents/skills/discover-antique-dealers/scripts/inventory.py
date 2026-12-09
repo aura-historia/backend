@@ -129,11 +129,16 @@ def decide(source_type, locations, default, partner=False):
     return "SET", reason
 
 
-def expected_inventory(api, row, ids):
-    """Advertised inventory a managed dealer's selected default must carry, or None."""
+def expected_inventory(api, row, ids, selected_id):
+    """Advertised inventory a managed dealer's selected default must carry, or None. A selected
+    site that cannot hold stock carries none, whatever the operator's other sites are."""
+    locations = active_locations(api, ids["partyId"])
+    selected = next((l for l in locations if l["id"] == selected_id), None)
+    if selected is not None and not can_hold_stock(selected):
+        return None
     if row.get("inventoryEvidence"):
         return {"reference": row["inventoryEvidence"], "scope": "ADVERTISED_INVENTORY", "granularity": SITE}
-    granularity, _ = policy_granularity("DEALER", active_locations(api, ids["partyId"]))
+    granularity, _ = policy_granularity("DEALER", locations)
     return policy_evidence(granularity) if granularity else None
 
 

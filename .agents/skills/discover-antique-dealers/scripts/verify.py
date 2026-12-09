@@ -87,7 +87,7 @@ def check_location_default(current, row, ids, inventory):
     reviewed = value(row, "locations", [])
     selected = reviewed[expected.index(assignment["partyLocationId"])]
     require(can_hold_stock(selected) or not any(map(can_hold_stock, reviewed)),
-            "Location default selects a correspondence-only site; run the inventory reconciler")
+            "Location default selects a correspondence-only site although a stock site exists")
     require(same_inventory(assignment.get("advertisedInventory"), inventory),
             "Advertised inventory assertion differs")
 
@@ -143,9 +143,10 @@ def verify_dealer(api, row):
     require(len(locations) == len(value(row, "locations", [])), "Incomplete location IDs")
     for index in range(len(locations)):
         check_location(api, row, ids, index)
-    check_location_default(api.request("GET", "/v1/admin/listing-sources/"
-                                      + ids["listingSourceId"] + "/location-default"),
-                           row, ids, expected_inventory(api, row, ids))
+    current_default = api.request("GET", "/v1/admin/listing-sources/"
+                                  + ids["listingSourceId"] + "/location-default")
+    selected = (current_default.get("assignment") or {}).get("partyLocationId")
+    check_location_default(current_default, row, ids, expected_inventory(api, row, ids, selected))
     default = api.request("GET", "/v1/listing-sources/" + ids["listingSourceId"] + "/shipping-default")
     require(bool(ids.get("shippingProfileId")) == bool(value(row, "shippingTerms")),
             "Delivery observation and profile presence differ")

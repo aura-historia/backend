@@ -172,7 +172,7 @@ selecting a site that can hold stock. The
 [reconciler](../.agents/skills/discover-antique-dealers/scripts/inventory.py) keeps policy
 assertions current as locations change: it adds, coarsens, refines or removes only policy
 assertions, and moves a default that selects a correspondence-only site to a site that can
-hold stock while keeping its business evidence.
+hold stock, keeping its business evidence, except for a partner's default.
 
 Current unsuspended administrators/internal callers may manage defaults; other users need
 active operator-partnership membership and the exact source grant. Delegated credentials
@@ -323,8 +323,10 @@ The [worker runbook](durable-worker-runbook.md#geographic-resolution-recovery) o
 The backend retains source business association and advertised-inventory applicability
 separately. Public listing `geography` uses eligible advertised inventory, reduced to its
 granularity: a business-only association supplies none. Source-derived basis is labelled
-`SOURCE_DEFAULT_DERIVED`; it never claims individually verified custody. Submitted geography precedes current permitted
-resolution. Missing, retired or wholly unresolved sites supply absence. The public overview's
+`SOURCE_DEFAULT_DERIVED`; it never claims individually verified custody. Submitted geography
+precedes current permitted resolution. Missing, retired or wholly unresolved sites supply
+absence. Granularity limits only listing geography: the source's own location (profile, search
+and coverage below) stays that of its selected site. The public overview's
 `countries` aggregate also reads the business dimension (inventory country, otherwise business
 country) to state where sources are located; it never claims where an object is held.
 The administrator ListingSource `country` filter, the public ListingSource search's

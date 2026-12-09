@@ -430,3 +430,49 @@ impl EffectiveSourceGeographyReader for SqlxEffectiveSourceGeographyReader {
         map_geography(row)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn decoded(
+        value: serde_json::Value,
+    ) -> Result<Option<SourceLocationEvidence>, LocationDefaultError> {
+        decode_evidence(Some(value))
+    }
+
+    #[test]
+    fn should_round_trip_coarse_inventory_and_store_site_by_omission() {
+        let region = SourceLocationEvidence::advertised_inventory(
+            "policy".into(),
+            InventoryGranularity::Country,
+        )
+        .unwrap();
+        let stored = encode_evidence(Some(&region)).unwrap().unwrap();
+        assert_eq!(
+            json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"COUNTRY"}),
+            stored
+        );
+        assert_eq!(Some(region), decoded(stored).unwrap());
+        let site = SourceLocationEvidence::new(
+            "policy".into(),
+            SourceLocationMeaning::AdvertisedInventory,
+        )
+        .unwrap();
+        let stored = encode_evidence(Some(&site)).unwrap().unwrap();
+        assert!(stored.get("granularity").is_none());
+        assert_eq!(Some(site), decoded(stored).unwrap());
+    }
+
+    #[test]
+    fn should_fail_closed_on_a_stored_granularity_that_has_one_representation_or_none() {
+        for invalid in [
+            json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"SITE"}),
+            json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"CITY"}),
+            json!({"scope":"ASSOCIATED_BUSINESS","reference":"site","granularity":"COUNTRY"}),
+        ] {
+            assert!(decoded(invalid.clone()).is_err(), "{invalid}");
+        }
+    }
+}

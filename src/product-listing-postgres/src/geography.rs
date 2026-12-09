@@ -462,3 +462,49 @@ impl EffectiveListingGeographyBatchReader for SqlxEffectiveListingGeographyBatch
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decoded(value: serde_json::Value) -> Result<Option<SourceLocationEvidence>, GeographyError> {
+        decode_evidence(Some(value))
+    }
+
+    #[test]
+    fn should_decode_coarse_inventory_and_site_by_omission() {
+        let region = decoded(json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"SUBDIVISION"}))
+            .unwrap()
+            .unwrap();
+        assert_eq!(InventoryGranularity::Subdivision, region.granularity());
+        let site = decoded(json!({"scope":"ADVERTISED_INVENTORY","reference":"policy"}))
+            .unwrap()
+            .unwrap();
+        assert_eq!(InventoryGranularity::Site, site.granularity());
+    }
+
+    #[test]
+    fn should_fail_closed_on_a_stored_granularity_that_has_one_representation_or_none() {
+        for invalid in [
+            json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"SITE"}),
+            json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"CITY"}),
+            json!({"scope":"ASSOCIATED_BUSINESS","reference":"site","granularity":"COUNTRY"}),
+        ] {
+            assert!(decoded(invalid.clone()).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn should_keep_the_dependency_marker_of_site_inventory_unchanged() {
+        let marker = json!({"inventory": true});
+        assert_eq!(
+            marker,
+            with_inventory_granularity(marker.clone(), Some(InventoryGranularity::Site))
+        );
+        assert_eq!(marker, with_inventory_granularity(marker.clone(), None));
+        assert_eq!(
+            "COUNTRY",
+            with_inventory_granularity(marker, Some(InventoryGranularity::Country))["inventoryGranularity"]
+        );
+    }
+}

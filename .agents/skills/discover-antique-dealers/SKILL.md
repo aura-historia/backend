@@ -200,6 +200,10 @@ python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credentia
 python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credential-file FILE --party PARTY --apply
 ```
 
+After a backend release that changes the policy, deploy first (an older API rejects
+`granularity`), then run the reconciler with `--apply` and `verify.py`, which fails for
+dealers whose assertion the new policy would change until then.
+
 Onboarding adds the top-level ISO 3166-2 subdivision that a location's postal code derives
 ([postal_subdivisions.py](scripts/postal_subdivisions.py)); keep the ledger's reviewed
 geography as observed. The [subdivision reconciler](scripts/subdivisions.py) does the same

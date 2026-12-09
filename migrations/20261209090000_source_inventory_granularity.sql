@@ -11,7 +11,8 @@ ALTER TABLE listing_source_location_defaults
             AND jsonb_typeof(inventory_evidence->'reference') = 'string'
             AND inventory_evidence->>'scope' = 'ADVERTISED_INVENTORY'
             AND (NOT inventory_evidence ? 'granularity'
-                 OR inventory_evidence->>'granularity' IN ('SUBDIVISION','COUNTRY'))
+                 OR (jsonb_typeof(inventory_evidence->'granularity') = 'string'
+                     AND inventory_evidence->>'granularity' IN ('SUBDIVISION','COUNTRY')))
             AND inventory_evidence - 'reference' - 'scope' - 'granularity' = '{}'::jsonb
         )
     );
