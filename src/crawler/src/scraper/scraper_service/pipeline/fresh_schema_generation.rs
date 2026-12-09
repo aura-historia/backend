@@ -156,7 +156,7 @@ impl ScraperServiceImpl {
     ) -> Result<(), ScraperError> {
         let captured = page.captured_identity.is_some()
             || page.expected_last_captured_raw_input_sha256.is_some();
-        if !is_placeholder_page(page.html, page.url, schemas) {
+        if !is_placeholder_page(page.html, schemas) {
             return Ok(());
         }
         if captured {

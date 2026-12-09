@@ -31,7 +31,7 @@ impl ScraperServiceImpl {
         Err(ScraperError::NotProductPage {
             url: page.requested_url.clone(),
             details: "the URL pattern requires product markup and the page's structured data \
-                      describes no single product"
+                      describes no single product as the page's own"
                 .to_owned(),
         })
     }

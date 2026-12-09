@@ -75,7 +75,7 @@ fn collect_top_level_nodes<'a>(
 
 /// How many prefixes bound to schema.org's vocabulary a context keeps. Pages bind one or two; a
 /// page that binds more is hostile, and keeping them all would make every nested context copy
-/// them. A prefix past the limit names nothing.
+/// them. A prefix past the limit, in the order the parsed context lists its keys, names nothing.
 const MAX_SCHEMA_ORG_PREFIXES: usize = 16;
 
 /// What a JSON-LD node's `@context` makes of one schema.org type's name, such as `Product` and

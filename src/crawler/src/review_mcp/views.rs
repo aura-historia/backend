@@ -546,7 +546,7 @@ pub struct SourcePage {
     pub projection: String,
     /// Whether the projection was cut to its bound.
     pub truncated: bool,
-    /// Whether the page's structured data describes exactly one product.
+    /// Whether the page's structured data describes exactly one product as the page's own.
     pub describes_one_product: bool,
     /// The shop's pages this page links, with their texts, which the projection leaves out: the
     /// category, shop and item pages to read next. The page's own content's links come first.
