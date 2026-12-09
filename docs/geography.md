@@ -143,17 +143,36 @@ fallback, automatic site selection or separate default per role. Associated busi
 advertised inventory each need their own scoped evidence on that reference. Legal or shop
 addresses alone do not establish inventory, seller identity, pickup or dispatch.
 
-The API never derives inventory. One operator policy asserts it: a `DEALER` source whose
-operator Party has exactly one active location, selected by the source's active default,
-asserts advertised inventory there with the reference
-`aura-historia:policy/single-location-dealer-inventory/v1`. A dealer with a single address
-almost always sells its stock from there. The assertion is ordinary evidence that is
-written through the default API and labelled `SOURCE_DEFAULT_DERIVED` in public
-geography; it establishes no seller identity, pickup or dispatch. First-party inventory
-evidence takes precedence. The dealer onboarding skill applies the policy and its
-[reconciler](../.agents/skills/discover-antique-dealers/scripts/inventory.py) removes only
-policy assertions once the condition stops holding, for example after a second location is
-added.
+Advertised inventory has a granularity. `SITE` places the stock at the selected site.
+`SUBDIVISION` and `COUNTRY` assert only that the stock is within that site's subdivision or
+country: listing geography then keeps the facts true at that level and never the site's point,
+so such listings match country and subdivision filters but never proximity (#3189).
+
+The API never derives inventory. One operator policy asserts it for `DEALER` sources, with the
+reference `aura-historia:policy/dealer-inventory/v2`. It counts the operator Party's active
+locations that can hold stock, which are all except those whose only role is `CORRESPONDENCE`
+(a PO box or mail address establishes no stock), and requires the source's active default to
+select one of them:
+
+- **One such site:** inventory at `SITE`. A dealer with a single address almost always sells
+  its stock from there.
+- **Several, all in one subdivision:** inventory at `SUBDIVISION`; **all in one country:**
+  at `COUNTRY`. Every site's submitted country (and subdivision) must be known. Which site
+  holds an object is unknown, but every object is within the shared region.
+- **Sites in several countries, or none that can hold stock:** no policy assertion. Only
+  first-party evidence, such as a dealer stating that all stock is at one showroom, can then
+  assert inventory.
+
+`aura-historia:policy/single-location-dealer-inventory/v1` assertions (one active location of
+any role) remain valid where v2 asserts the same `SITE` inventory. A policy assertion is
+ordinary evidence written through the default API and labelled `SOURCE_DEFAULT_DERIVED` in
+public geography; it establishes no seller identity, pickup or dispatch. First-party inventory
+evidence takes precedence. Dealer onboarding applies the policy when it creates the default,
+selecting a site that can hold stock. The
+[reconciler](../.agents/skills/discover-antique-dealers/scripts/inventory.py) keeps policy
+assertions current as locations change: it adds, coarsens, refines or removes only policy
+assertions, and moves a default that selects a correspondence-only site to a site that can
+hold stock while keeping its business evidence.
 
 Current unsuspended administrators/internal callers may manage defaults; other users need
 active operator-partnership membership and the exact source grant. Delegated credentials
@@ -302,9 +321,9 @@ The [worker runbook](durable-worker-runbook.md#geographic-resolution-recovery) o
 ## Effective listing geography (#2003)
 
 The backend retains source business association and advertised-inventory applicability
-separately. Public listing `geography` uses eligible advertised inventory: a business-only
-association supplies none. Source-derived basis is labelled `SOURCE_DEFAULT_DERIVED`; it
-never claims individually verified custody. Submitted geography precedes current permitted
+separately. Public listing `geography` uses eligible advertised inventory, reduced to its
+granularity: a business-only association supplies none. Source-derived basis is labelled
+`SOURCE_DEFAULT_DERIVED`; it never claims individually verified custody. Submitted geography precedes current permitted
 resolution. Missing, retired or wholly unresolved sites supply absence. The public overview's
 `countries` aggregate also reads the business dimension (inventory country, otherwise business
 country) to state where sources are located; it never claims where an object is held.

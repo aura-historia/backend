@@ -1074,3 +1074,80 @@ async fn malformed_persisted_evidence_and_geography_fail_closed() {
         Err(LocationDefaultError::InvalidPersistedState { .. })
     ));
 }
+#[aura_integration_test(services=[BUSINESS_SCHEMA], isolated = true)]
+async fn should_persist_inventory_granularity_and_treat_a_granularity_change_as_a_change() {
+    let pool = get_postgres_client().await;
+    let owner = party(&pool).await;
+    let id = source(&pool, owner).await;
+    let site = location(&pool, owner).await;
+    let assigned = assign(&pool)
+        .execute(&trusted(), command(id, site))
+        .await
+        .unwrap();
+    let at = |granularity| {
+        SourceLocationEvidence::advertised_inventory(
+            "aura-historia:policy/dealer-inventory/v2".into(),
+            granularity,
+        )
+        .unwrap()
+    };
+    let patch = |revision, granularity| ChangeLocationDefaultApplicabilityCommand {
+        source_id: id,
+        expected_revision: revision,
+        business_association: PatchField::Unchanged,
+        advertised_inventory: PatchField::Set(at(granularity)),
+    };
+    let region = change(&pool)
+        .execute(
+            &trusted(),
+            patch(assigned.revision, InventoryGranularity::Subdivision),
+        )
+        .await
+        .unwrap();
+    assert_eq!(region, read(&pool, id).await);
+    assert_eq!(
+        InventoryGranularity::Subdivision,
+        region
+            .assignment
+            .as_ref()
+            .unwrap()
+            .advertised_inventory()
+            .unwrap()
+            .granularity()
+    );
+    let stored: serde_json::Value = sqlx::query_scalar(
+        "SELECT inventory_evidence FROM listing_source_location_defaults WHERE listing_source_id=$1",
+    )
+    .bind(id.into_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!("SUBDIVISION", stored["granularity"]);
+    let signalled = signals(&pool, id).await;
+    let repeated = change(&pool)
+        .execute(
+            &trusted(),
+            patch(region.revision, InventoryGranularity::Subdivision),
+        )
+        .await
+        .unwrap();
+    assert_eq!(region.revision, repeated.revision);
+    assert_eq!(signalled, signals(&pool, id).await);
+    let site_level = change(&pool)
+        .execute(
+            &trusted(),
+            patch(region.revision, InventoryGranularity::Site),
+        )
+        .await
+        .unwrap();
+    assert_ne!(region.revision, site_level.revision);
+    assert_eq!(signalled + 1, signals(&pool, id).await);
+    let stored: serde_json::Value = sqlx::query_scalar(
+        "SELECT inventory_evidence FROM listing_source_location_defaults WHERE listing_source_id=$1",
+    )
+    .bind(id.into_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(stored.get("granularity").is_none());
+}

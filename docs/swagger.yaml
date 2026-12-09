@@ -31379,6 +31379,17 @@ components:
           enum:
           - ASSOCIATED_BUSINESS
           - ADVERTISED_INVENTORY
+        granularity:
+          type: string
+          enum:
+          - SITE
+          - SUBDIVISION
+          - COUNTRY
+          description: ADVERTISED_INVENTORY only; rejected for ASSOCIATED_BUSINESS. SITE (the
+            default when omitted) places the stock at the selected site. SUBDIVISION or COUNTRY
+            asserts only that the stock is within that site's subdivision or country, for a
+            dealer with stock at several sites there; listing geography then carries no point.
+            Responses state it for every inventory assertion.
     SourceLocationDefaultAssignment:
       type: object
       additionalProperties: false
@@ -32196,6 +32207,9 @@ components:
         Public advertised-inventory geography selected by the backend. Distance is to recorded
         evidence, not verified object position or journey distance. Display is rounded to
         0.1 km for premises, 1 km for street and 10 km for locality/representative evidence.
+        When the source asserts inventory only at subdivision or country level, point and
+        precision are absent (and subdivision too at country level), and locationId names the
+        source's selected site rather than the object's site.
       properties:
         locationId: {type: string}
         basis: {type: string, enum: [SOURCE_DEFAULT_DERIVED]}

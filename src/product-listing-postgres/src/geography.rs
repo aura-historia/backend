@@ -5,7 +5,7 @@ use geo::{
     reference::ReferenceRelease,
 };
 use listing_source_core::location_default::{
-    SourceLocationAssignment, SourceLocationEvidence, SourceLocationMeaning,
+    InventoryGranularity, SourceLocationAssignment, SourceLocationEvidence, SourceLocationMeaning,
 };
 use platform_postgres::SqlxTransaction;
 use product_listing_service::geography::*;
@@ -216,17 +216,20 @@ impl TryFrom<InputRow> for GeographyInput {
                 .is_some_and(|a| a.applies_to(SourceLocationMeaning::AssociatedBusiness)),
             inventory: assignment
                 .as_ref()
-                .is_some_and(|a| a.applies_to(SourceLocationMeaning::AdvertisedInventory)),
+                .and_then(SourceLocationAssignment::advertised_inventory)
+                .map(SourceLocationEvidence::granularity),
             description,
             position,
         })
     }
 }
+/// Site granularity is stored by omission (listing-source-postgres owns the write codec).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EvidenceData {
     scope: String,
     reference: String,
+    granularity: Option<String>,
 }
 fn decode_evidence(
     value: Option<serde_json::Value>,
@@ -234,13 +237,35 @@ fn decode_evidence(
     value
         .map(|value| {
             let evidence: EvidenceData = serde_json::from_value(value).map_err(storage)?;
-            SourceLocationEvidence::new(
-                evidence.reference,
-                SourceLocationMeaning::from_code(&evidence.scope).ok_or_else(invalid)?,
-            )
+            let scope = SourceLocationMeaning::from_code(&evidence.scope).ok_or_else(invalid)?;
+            match evidence
+                .granularity
+                .as_deref()
+                .map(InventoryGranularity::from_code)
+            {
+                None => SourceLocationEvidence::new(evidence.reference, scope),
+                Some(Some(granularity))
+                    if granularity != InventoryGranularity::Site
+                        && scope == SourceLocationMeaning::AdvertisedInventory =>
+                {
+                    SourceLocationEvidence::advertised_inventory(evidence.reference, granularity)
+                }
+                Some(_) => return Err(invalid()),
+            }
             .map_err(storage)
         })
         .transpose()
+}
+/// Records a coarser inventory granularity only when present, so markers written before
+/// granularity existed stay equal for site-level inventory.
+fn with_inventory_granularity(
+    mut dependency: serde_json::Value,
+    inventory: Option<InventoryGranularity>,
+) -> serde_json::Value {
+    if let Some(granularity) = inventory.filter(|g| *g != InventoryGranularity::Site) {
+        dependency["inventoryGranularity"] = granularity.as_str().into();
+    }
+    dependency
 }
 #[async_trait::async_trait]
 impl GeographyProjectionStore for Store<'_> {
@@ -351,7 +376,8 @@ impl GeographyProjectionStore for Store<'_> {
         let mut changed = 0;
         for w in writes {
             let i = &w.input;
-            let dependency = json!({"policy":POLICY,"listingVersion":i.listing_version,"listingActive":i.active,"sourceId":i.source_id,"assignmentRevision":i.assignment_revision,"locationId":i.location_id,"locationRevision":i.location_revision,"inputRevision":i.input_revision,"locationActive":i.location_active,"business":i.business,"inventory":i.inventory,"resolution":w.resolution.as_ref().map(|r|json!({"id":r.work.id,"generation":r.work.generation,"guard":r.guard,"inputRevision":r.input_revision,"selection":r.selected_candidate,"policy":geo_service::resolution::POLICY_VERSION}))});
+            let dependency = json!({"policy":POLICY,"listingVersion":i.listing_version,"listingActive":i.active,"sourceId":i.source_id,"assignmentRevision":i.assignment_revision,"locationId":i.location_id,"locationRevision":i.location_revision,"inputRevision":i.input_revision,"locationActive":i.location_active,"business":i.business,"inventory":i.inventory.is_some(),"resolution":w.resolution.as_ref().map(|r|json!({"id":r.work.id,"generation":r.work.generation,"guard":r.guard,"inputRevision":r.input_revision,"selection":r.selected_candidate,"policy":geo_service::resolution::POLICY_VERSION}))});
+            let dependency = with_inventory_granularity(dependency, i.inventory);
             let geography =
                 serde_json::to_value(GeographyData::from(&w.geography)).map_err(storage)?;
             let old:Option<(serde_json::Value,i64,serde_json::Value)>=sqlx::query_as("SELECT geography,geography_version,dependency FROM product_listing_geographies WHERE product_listing_id=$1").bind(i.listing_id.into_uuid()).fetch_optional(&mut *self.connection).await.map_err(storage)?;

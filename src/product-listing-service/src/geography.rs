@@ -7,7 +7,7 @@ use geo::{CountryCode, GeographicDescription, SpatialPosition, SubdivisionCode};
 use geo_service::resolution::{
     ResolutionReader, ResolutionRepositoryFactory, ResolutionSubject, ResolutionView,
 };
-use listing_source_core::ListingSourceId;
+use listing_source_core::{ListingSourceId, location_default::InventoryGranularity};
 use party_core::party_location_id::PartyLocationId;
 use product_listing_core::product_listing_id::ProductListingId;
 use uuid::Uuid;
@@ -44,7 +44,8 @@ pub struct GeographyInput {
     pub input_revision: Option<i64>,
     pub location_active: bool,
     pub business: bool,
-    pub inventory: bool,
+    /// Granularity of applicable advertised inventory, absent when none applies.
+    pub inventory: Option<InventoryGranularity>,
     pub description: Option<GeographicDescription>,
     pub position: Option<SpatialPosition>,
 }
@@ -291,8 +292,27 @@ pub fn derive(
     }
     EffectiveListingGeography {
         business: input.business.then(|| dimension.clone()),
-        inventory: input.inventory.then_some(dimension),
+        inventory: input
+            .inventory
+            .and_then(|granularity| coarsen(dimension, granularity)),
     }
+}
+
+/// Keeps only the facts true at the asserted granularity. A coarser assertion never carries
+/// the site's point, so proximity search cannot place the stock at the site.
+fn coarsen(
+    mut dimension: GeographicDimension,
+    granularity: InventoryGranularity,
+) -> Option<GeographicDimension> {
+    match granularity {
+        InventoryGranularity::Site => return Some(dimension),
+        InventoryGranularity::Subdivision => dimension.position = None,
+        InventoryGranularity::Country => {
+            dimension.position = None;
+            dimension.subdivision = None;
+        }
+    }
+    (dimension.country.is_some() || dimension.subdivision.is_some()).then_some(dimension)
 }
 
 #[async_trait::async_trait]
@@ -322,7 +342,7 @@ mod tests {
             input_revision: Some(1),
             location_active: true,
             business: true,
-            inventory: false,
+            inventory: None,
             description: GeographicDescription::new_in_release(
                 geo::reference::ReferenceRelease::CURRENT,
                 None,
@@ -350,7 +370,7 @@ mod tests {
             Some(geo::CountryCode::DEU),
             g.business.as_ref().and_then(|g| g.country)
         );
-        i.inventory = true;
+        i.inventory = Some(InventoryGranularity::Site);
         let g = derive(&i, None);
         assert_eq!(
             i.position,
@@ -370,5 +390,40 @@ mod tests {
         assert_eq!(EffectiveListingGeography::default(), derive(&i, None));
         i.active = false;
         assert_eq!(EffectiveListingGeography::default(), derive(&i, None));
+    }
+
+    #[test]
+    fn should_drop_the_site_point_when_inventory_is_asserted_at_subdivision() {
+        let mut i = input();
+        i.inventory = Some(InventoryGranularity::Subdivision);
+        let g = derive(&i, None);
+        let inventory = g.inventory.expect("asserted at subdivision");
+        assert_eq!(None, inventory.position);
+        assert_eq!(Some(geo::CountryCode::DEU), inventory.country);
+        assert_eq!(
+            Some("DE-BY"),
+            inventory.subdivision.as_ref().map(|s| s.as_str())
+        );
+        assert_eq!(i.position, g.business.expect("business").position);
+    }
+
+    #[test]
+    fn should_keep_only_the_country_when_inventory_is_asserted_at_country() {
+        let mut i = input();
+        i.inventory = Some(InventoryGranularity::Country);
+        let inventory = derive(&i, None).inventory.expect("asserted at country");
+        assert_eq!(None, inventory.position);
+        assert_eq!(None, inventory.subdivision);
+        assert_eq!(Some(geo::CountryCode::DEU), inventory.country);
+    }
+
+    #[test]
+    fn should_assert_no_inventory_when_the_site_has_no_region_at_the_granularity() {
+        let mut i = input();
+        i.description = None;
+        i.inventory = Some(InventoryGranularity::Country);
+        let g = derive(&i, None);
+        assert!(g.inventory.is_none());
+        assert!(g.business.expect("point-only business").position.is_some());
     }
 }

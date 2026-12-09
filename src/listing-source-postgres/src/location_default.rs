@@ -151,11 +151,15 @@ impl SourceLocationAccess for Access<'_> {
         eligibility(&lifecycle)
     }
 }
+/// Site granularity is stored by omission, so rows written before granularity existed keep
+/// one representation.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EvidenceData {
     reference: String,
     scope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    granularity: Option<String>,
 }
 fn encode_evidence(
     evidence: Option<&SourceLocationEvidence>,
@@ -165,6 +169,8 @@ fn encode_evidence(
             serde_json::to_value(EvidenceData {
                 reference: e.reference().to_owned(),
                 scope: e.scope().as_str().to_owned(),
+                granularity: (e.granularity() != InventoryGranularity::Site)
+                    .then(|| e.granularity().as_str().to_owned()),
             })
             .map_err(|source| LocationDefaultError::Internal {
                 source: box_error(source),
@@ -178,10 +184,21 @@ fn decode_evidence(
     value
         .map(|v| {
             let e: EvidenceData = serde_json::from_value(v).map_err(invalid)?;
-            SourceLocationEvidence::new(
-                e.reference,
-                SourceLocationMeaning::from_code(&e.scope).ok_or_else(corrupt)?,
-            )
+            let scope = SourceLocationMeaning::from_code(&e.scope).ok_or_else(corrupt)?;
+            match e
+                .granularity
+                .as_deref()
+                .map(InventoryGranularity::from_code)
+            {
+                None => SourceLocationEvidence::new(e.reference, scope),
+                Some(Some(granularity))
+                    if granularity != InventoryGranularity::Site
+                        && scope == SourceLocationMeaning::AdvertisedInventory =>
+                {
+                    SourceLocationEvidence::advertised_inventory(e.reference, granularity)
+                }
+                Some(_) => return Err(corrupt()),
+            }
             .map_err(invalid)
         })
         .transpose()
