@@ -41,7 +41,7 @@ pub(crate) fn top_level_nodes(value: &Value, kind: SchemaOrgType) -> Vec<&Map<St
 /// it per member.
 fn collect_top_level_nodes<'a>(
     value: &'a Value,
-    context: &ActiveContext,
+    context: &ActiveContext<'a>,
     nodes: &mut Vec<&'a Map<String, Value>>,
 ) {
     match value {
@@ -84,13 +84,14 @@ const MAX_SCHEMA_ORG_PREFIXES: usize = 16;
 /// bare term, as pages that omit the context mean schema.org; a context it cannot read, such as
 /// another remote context, counts neither, so a node of another vocabulary never counts.
 #[derive(Clone, Debug)]
-struct ActiveContext {
+struct ActiveContext<'a> {
     kind: SchemaOrgType,
     bare_term: bool,
-    schema_org_prefixes: BTreeSet<String>,
+    /// Borrowed from the document, so a copy of the context copies no prefix's text.
+    schema_org_prefixes: BTreeSet<&'a str>,
 }
 
-impl ActiveContext {
+impl<'a> ActiveContext<'a> {
     fn initial(kind: SchemaOrgType) -> Self {
         Self {
             kind,
@@ -111,13 +112,13 @@ impl ActiveContext {
     /// context makes the type's bare term and `schema:` term schema.org's, an array applies each
     /// entry in order, and an object applies its `@vocab`, its prefix definitions and a definition
     /// of the type's term.
-    fn with(&self, context: &Value) -> Self {
+    fn with(&self, context: &'a Value) -> Self {
         match context {
             Value::Null => Self::initial(self.kind),
             Value::String(iri) if is_schema_org_context(iri) => Self {
                 kind: self.kind,
                 bare_term: true,
-                schema_org_prefixes: BTreeSet::from(["schema".to_owned()]),
+                schema_org_prefixes: BTreeSet::from(["schema"]),
             },
             Value::Array(contexts) => contexts
                 .iter()
@@ -127,7 +128,7 @@ impl ActiveContext {
         }
     }
 
-    fn with_definitions(&self, definitions: &Map<String, Value>) -> Self {
+    fn with_definitions(&self, definitions: &'a Map<String, Value>) -> Self {
         let mut active = self.clone();
         if let Some(vocab) = definitions.get("@vocab") {
             active.bare_term = vocab.as_str().is_some_and(is_schema_org_vocabulary);
@@ -144,10 +145,10 @@ impl ActiveContext {
                 active.bare_term = iri.is_some_and(|iri| self.names_type(iri));
             } else if iri.is_some_and(is_schema_org_vocabulary) {
                 if active.schema_org_prefixes.len() < MAX_SCHEMA_ORG_PREFIXES {
-                    active.schema_org_prefixes.insert(term.clone());
+                    active.schema_org_prefixes.insert(term.as_str());
                 }
             } else {
-                active.schema_org_prefixes.remove(term);
+                active.schema_org_prefixes.remove(term.as_str());
             }
         }
         active
@@ -276,8 +277,8 @@ mod tests {
         assert_eq!(count(&document, SchemaOrgType::Product), 1);
     }
 
-    /// A shop controls its markup: a large context shared by a long `@graph`, with a context of
-    /// its own on every member, stays cheap to read.
+    /// A shop controls its markup: a large context with long prefix names, shared by a long
+    /// `@graph` whose members each bring a context of their own, stays cheap to read.
     #[test]
     fn should_read_a_large_context_over_a_long_graph_in_linear_time() {
         let mut context = Map::new();
@@ -286,10 +287,20 @@ mod tests {
                 format!("t{index}"),
                 json!(format!("http://other.example/t{index}")),
             );
-            context.insert(format!("s{index}"), json!("https://schema.org/"));
         }
-        let members: Vec<Value> = (0..20_000)
-            .map(|index| json!({"@context": {"x": "https://schema.org/"}, "@type": if index == 0 { "https://schema.org/Product" } else { "Thing" }}))
+        for index in 0..MAX_SCHEMA_ORG_PREFIXES {
+            context.insert(
+                format!("p{index:02}{}", "x".repeat(60_000)),
+                json!("https://schema.org/"),
+            );
+        }
+        let members: Vec<Value> = (0..150_000)
+            .map(|index| {
+                json!({
+                    "@context": {"a": "b"},
+                    "@type": if index == 0 { "https://schema.org/Product" } else { "Thing" }
+                })
+            })
             .collect();
         let document = json!({"@context": context, "@graph": members});
         let started = std::time::Instant::now();
@@ -298,7 +309,7 @@ mod tests {
 
         assert_eq!(products, 1);
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(5),
+            started.elapsed() < std::time::Duration::from_secs(2),
             "took {:?}",
             started.elapsed()
         );
