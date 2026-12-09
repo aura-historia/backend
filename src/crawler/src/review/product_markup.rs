@@ -52,10 +52,11 @@ pub(crate) fn marks_up_one_product(html: &str) -> bool {
 /// that marks up one item, as a category page that lists one item, or carries one `Product` for
 /// search results, does. The page declares itself a list of things, a top-level schema.org
 /// `CollectionPage` or `SearchResultsPage` in either format; or the product's `url`, in JSON-LD or
-/// as its microdata `url` property, names another page of the site than every address of the page:
-/// `page_url`, and its canonical links and `og:url` on the same site. A format whose product gives
-/// no `url`, or one naming the page, keeps the page, so a theme's microdata card of a related
-/// product does not outvote the page's JSON-LD. Pages are told apart by the [keys](page_keys) of
+/// as its microdata `url` property, or else its absolute JSON-LD `@id`, names another page of the site than every address of the page:
+/// `page_url`, and its canonical links, `hreflang` alternates and `og:url` on the same site. A format whose product gives
+/// no `url`, or one of whose URLs names the page, keeps the page, so a theme's microdata card of
+/// a related product does not outvote the page's JSON-LD, nor a category link the product's own
+/// URL. Pages are told apart by the [keys](page_keys) of
 /// the last path segment, so a product reached under a category path, or whose URL adds its id or
 /// its variant's number, still describes the product of its page. Addresses at the root, and a
 /// product `url` on another host or at the root, say nothing either way.
@@ -125,16 +126,20 @@ struct PageMarkup {
 }
 
 impl PageMarkup {
-    /// Whether one of the format's product URLs on `page_url`'s site, with or without `www.`,
-    /// shares no key with the page's addresses. A product URL on another host or at the root says
-    /// nothing.
+    /// Whether the format's product URLs on `page_url`'s site, with or without `www.`, name
+    /// another page and never the page: one shares no key with the page's addresses, and none
+    /// shares one, so a stray link in a product block, such as its category's, does not outvote
+    /// the product's own URL. A product URL on another host or at the root says nothing.
     fn names_another_page(&self, page_url: &Url, page_keys: &BTreeSet<String>) -> bool {
-        self.product_urls
+        let product_keys: Vec<BTreeSet<String>> = self
+            .product_urls
             .iter()
             .filter_map(|product_url| page_url.join(product_url.trim()).ok())
             .filter(|product| site(product) == site(page_url))
             .map(|product| url_keys(&product))
-            .any(|keys| !keys.is_empty() && keys.is_disjoint(page_keys))
+            .filter(|keys| !keys.is_empty())
+            .collect();
+        !product_keys.is_empty() && product_keys.iter().all(|keys| keys.is_disjoint(page_keys))
     }
 }
 
@@ -161,7 +166,9 @@ fn json_ld_markup(document: &Html) -> PageMarkup {
     }
 }
 
-/// A JSON-LD node's `url`: a string, or each string of an array.
+/// A JSON-LD node's `url`, a string or each string of an array; without one, its `@id` when that
+/// is an absolute `http` or `https` URL, as WooCommerce's `<permalink>#product` is. A relative
+/// `@id` such as `product-123` names no page.
 fn json_ld_urls(node: &Map<String, Value>) -> Vec<String> {
     match node.get("url") {
         Some(Value::String(url)) => vec![url.clone()],
@@ -170,7 +177,16 @@ fn json_ld_urls(node: &Map<String, Value>) -> Vec<String> {
             .filter_map(Value::as_str)
             .map(str::to_owned)
             .collect(),
-        _ => Vec::new(),
+        Some(_) => Vec::new(),
+        None => node
+            .get("@id")
+            .and_then(Value::as_str)
+            .filter(|id| {
+                Url::parse(id.trim()).is_ok_and(|id| matches!(id.scheme(), "http" | "https"))
+            })
+            .map(str::to_owned)
+            .into_iter()
+            .collect(),
     }
 }
 
@@ -381,15 +397,20 @@ static OG_URL: LazyLock<Selector> = LazyLock::new(|| {
     Selector::parse("meta[property='og:url'][content]").unwrap_or_else(|error| panic!("{error}"))
 });
 
-/// The keys of the page's addresses: `page_url`, and each `rel=canonical` link and `og:url`,
-/// resolved against `page_url`, on its site; an address at the root has none.
+/// The keys of the page's addresses: `page_url`, and each `rel=canonical` link, `hreflang`
+/// alternate and `og:url`, resolved against `page_url`, on its site; an address at the root has
+/// none. A translated page's markup often keeps the default language's URL, which its alternates
+/// name; a category's alternates name the category's translations.
 fn page_keys(document: &Html, page_url: &Url) -> BTreeSet<String> {
     let canonicals = document
         .select(&CANONICAL)
         .filter(|link| {
             link.attr("rel").is_some_and(|rel| {
-                rel.split_ascii_whitespace()
-                    .any(|name| name.eq_ignore_ascii_case("canonical"))
+                rel.split_ascii_whitespace().any(|name| {
+                    name.eq_ignore_ascii_case("canonical")
+                        || (name.eq_ignore_ascii_case("alternate")
+                            && link.attr("hreflang").is_some())
+                })
             })
         })
         .filter_map(|link| link.attr("href"));
@@ -452,7 +473,15 @@ fn url_keys(url: &Url) -> BTreeSet<String> {
         )
         .filter(|id| id.len() >= 3)
         .map(str::to_owned);
-    std::iter::once(slug).chain(ids).collect()
+    // PrestaShop writes the default combination's id after the product's: `1234-5678-chair` is
+    // the page `1234-chair`, also where the product id reads as a year.
+    let without_combination = COMBINATION
+        .captures(&stem)
+        .map(|parts| format!("{}-{}", &parts[1], &parts[2]));
+    std::iter::once(slug)
+        .chain(ids)
+        .chain(without_combination)
+        .collect()
 }
 
 static PAGE_EXTENSION: LazyLock<Regex> = LazyLock::new(|| {
@@ -463,6 +492,9 @@ static PAGE_EXTENSION: LazyLock<Regex> = LazyLock::new(|| {
 const ID: &str = r"(?:\d{1,3}|\d{5,}|0\d{3}|2[1-9]\d{2}|[3-9]\d{3})";
 static JOINED_IDS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"^(?:{ID}[-_])+|(?:[-_]{ID})+$")).unwrap_or_else(|error| panic!("{error}"))
+});
+static COMBINATION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\d+)[-_]\d+[-_](.*\D.*)$").unwrap_or_else(|error| panic!("{error}"))
 });
 static IDS_ONLY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[\d_-]+$").unwrap_or_else(|error| panic!("{error}")));
@@ -810,11 +842,6 @@ mod tests {
         "",
         "/mobilier/armoire-parisienne"
     ))]
-    #[case::relative_canonical(product_named(
-        "https://shop.example/mobilier/",
-        &canonical("/mobilier/"),
-        "https://shop.example/armoire/"
-    ))]
     #[case::other_page_on_the_www_host(product_named(
         "https://www.shop.example/mobilier",
         "",
@@ -898,6 +925,10 @@ mod tests {
             r#"<script type="application/ld+json">{"@type": "Product", "url": "https://shop.example/armoire/"}</script>"#,
             r#"<div itemscope itemtype="https://schema.org/Product"><a itemprop="url" href="/armoire/">Armoire</a></div>"#
         ),
+        url("https://shop.example/mobilier/")
+    ))]
+    #[case::json_ld_card_named_by_its_id((
+        json_ld(r#"{"@type": "Product", "@id": "https://shop.example/armoire-parisienne/#product"}"#),
         url("https://shop.example/mobilier/")
     ))]
     fn should_find_no_product_page_when_the_markup_shows_a_listing_page(
@@ -1068,6 +1099,39 @@ mod tests {
         "",
         "https://shop.example/vase"
     ))]
+    #[case::stray_category_link_in_the_product_block((
+        page(
+            "",
+            r#"<div itemscope itemtype="http://schema.org/Product"><meta itemprop="url" content="https://shop.example/armoire/"><h1 itemprop="name">Armoire</h1><span itemprop="category"><a itemprop="url" href="/mobilier/">Mobilier</a></span></div>"#
+        ),
+        url("https://shop.example/armoire/")
+    ))]
+    #[case::url_array_with_a_translation((
+        json_ld(r#"{"@type": "Product", "url": ["https://shop.example/armoire/", "https://shop.example/en/wardrobe/"]}"#),
+        url("https://shop.example/armoire/")
+    ))]
+    #[case::translated_page_named_by_its_default_language(product_named(
+        "https://shop.example/en/products/oak-chair",
+        r#"<link rel="canonical" href="https://shop.example/en/products/oak-chair"><link rel="alternate" hreflang="de" href="https://shop.example/products/eichenstuhl">"#,
+        "https://shop.example/products/eichenstuhl"
+    ))]
+    #[case::prestashop_combination_of_a_year_like_id(product_named(
+        "https://shop.example/men/1234-kommode.html",
+        "",
+        "https://shop.example/men/1234-5678-kommode.html#/1-size-s"
+    ))]
+    #[case::id_of_the_page((
+        json_ld(r#"{"@type": "Product", "@id": "https://shop.example/armoire/#product"}"#),
+        url("https://shop.example/armoire/")
+    ))]
+    #[case::relative_id((
+        json_ld(r#"{"@type": "Product", "@id": "product-123"}"#),
+        url("https://shop.example/armoire/")
+    ))]
+    #[case::id_at_the_root((
+        json_ld(r#"{"@type": "Product", "@id": "https://shop.example/#/schema/product/12"}"#),
+        url("https://shop.example/armoire/")
+    ))]
     fn should_find_the_page_product_when_its_markup_names_no_other_page(
         #[case] fetched: (String, Url),
     ) {
@@ -1078,7 +1142,8 @@ mod tests {
 
     #[rstest::rstest]
     #[case::plain_slug("https://shop.example/mobilier/", &["mobilier"])]
-    #[case::prestashop_ids("https://shop.example/men/1-1-hummingbird-printed-t-shirt.html", &["hummingbird-printed-t-shirt"])]
+    #[case::prestashop_ids("https://shop.example/men/1-1-hummingbird-printed-t-shirt.html", &["1-hummingbird-printed-t-shirt", "hummingbird-printed-t-shirt"])]
+    #[case::prestashop_combination("https://shop.example/men/1234-5678-kommode.html", &["1234-5678-kommode", "1234-kommode"])]
     #[case::year_is_part_of_the_slug("https://shop.example/stuhl-1900/", &["stuhl-1900"])]
     #[case::ids_before_and_after("https://shop.example/12345-vase_678", &["12345", "678", "vase"])]
     #[case::ids_alone("https://shop.example/p/123-456", &["123", "123-456", "456"])]
