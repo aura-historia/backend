@@ -5,9 +5,10 @@
 use super::ListingSourceOverviewReader;
 use super::listing_source_overview::{OVERVIEW_CTES, RANKED_SELECT, order_by};
 use crate::review::model::{
-    AgeDistribution, CRAWL_RUN_HOURS, Coverage, CrawlFreshness, FailureKindCount, FailureKinds,
-    Freshness, HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES, PageFreshness, STALE_AFTER_DAYS,
-    SortDirection, SourceSort, SourceStages, Throughput,
+    AgeDistribution, BlockingLabelCount, CRAWL_RUN_HOURS, Coverage, CrawlFreshness,
+    FailureKindCount, FailureKinds, Freshness, HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES,
+    LivenessCounts, PageFreshness, QualificationCounts, ReachCounts, STALE_AFTER_DAYS,
+    SortDirection, SourceFunnel, SourceLabel, SourceSort, SourceStages, Throughput,
 };
 use crate::review::repository::listing_source_id_from_uuid;
 use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
@@ -49,6 +50,7 @@ pub struct SourceMetrics {
     pub freshness: Freshness,
     pub throughput: Throughput,
     pub stages: SourceStages,
+    pub funnel: SourceFunnel,
     pub coverage: Coverage,
     pub crawls: CrawlFreshness,
     pub pages: PageFreshness,
@@ -57,8 +59,8 @@ pub struct SourceMetrics {
 impl ListingSourceOverviewReader {
     /// The first page's numbers over all ListingSources, in one pass over their product URLs:
     /// how many are in each condition that needs an operator, how much of them is scraped, how
-    /// fresh the crawl-enabled ones and their pages are, the longest idle stale ones and the
-    /// recent work.
+    /// many are qualified, reachable and live, how fresh the crawl-enabled ones and the live
+    /// ones' pages are, the longest idle stale ones and the recent work.
     pub async fn source_metrics(&self) -> Result<SourceMetrics, sqlx::Error> {
         let row = sqlx::query(sqlx::AssertSqlSafe(source_metrics_sql()))
             .bind(None::<uuid::Uuid>)
@@ -109,6 +111,7 @@ impl ListingSourceOverviewReader {
                 awaiting_qualification: row.try_get("stage_awaiting_qualification")?,
                 other: row.try_get("stage_other")?,
             },
+            funnel: source_funnel(&row)?,
             coverage: Coverage {
                 product_urls: row.try_get("coverage_product_urls")?,
                 product_urls_scraped: row.try_get("coverage_product_urls_scraped")?,
@@ -161,6 +164,66 @@ impl ListingSourceOverviewReader {
     }
 }
 
+/// The three steps of the funnel [`source_metrics_sql`] counted.
+fn source_funnel(row: &PgRow) -> Result<SourceFunnel, sqlx::Error> {
+    let qualified: i64 = row.try_get("qualified")?;
+    let reachable: i64 = row.try_get("reachable")?;
+    let blocked_by_label: i64 = row.try_get("blocked_by_label")?;
+    let blocking_labels = blocking_label_counts(
+        row.try_get::<Option<Vec<String>>, _>("blocking_labels")?
+            .unwrap_or_default(),
+    )?;
+    Ok(SourceFunnel {
+        qualification: QualificationCounts {
+            total: row.try_get("sources_total")?,
+            qualified,
+            disqualified: row.try_get("disqualified")?,
+            needs_human: row.try_get("qualification_needs_human")?,
+            awaiting_qualification: row.try_get("awaiting_qualification")?,
+            out_of_scope: row.try_get("unqualified_out_of_scope")?,
+        },
+        reach: ReachCounts {
+            total: qualified,
+            reachable,
+            blocked_by_label,
+            no_crawl_root: row.try_get("no_crawl_root")?,
+            out_of_scope: row.try_get("qualified_out_of_scope")?,
+            blocking_labels,
+        },
+        liveness: LivenessCounts {
+            total: reachable,
+            live: row.try_get("live")?,
+            no_url_pattern: row.try_get("reachable_no_url_pattern")?,
+            no_product_schema: row.try_get("reachable_no_product_schema")?,
+            not_scraping: row.try_get("reachable_not_scraping")?,
+            awaiting_scope_refresh: row.try_get("awaiting_scope_refresh")?,
+        },
+    })
+}
+
+/// How many sources carry each of the persisted `labels`, the most frequent first and equal
+/// counts in the order of the label names; a label this build does not know fails, so the
+/// counts never sum to less than the sources they are read from.
+fn blocking_label_counts(labels: Vec<String>) -> Result<Vec<BlockingLabelCount>, sqlx::Error> {
+    let mut counts: Vec<BlockingLabelCount> = Vec::new();
+    for name in labels {
+        let label = SourceLabel::from_persisted(&name).ok_or_else(|| {
+            sqlx::Error::Decode(format!("invalid persisted source_label `{name}`").into())
+        })?;
+        match counts.iter_mut().find(|count| count.label == label) {
+            Some(count) => count.sources += 1,
+            None => counts.push(BlockingLabelCount { label, sources: 1 }),
+        }
+    }
+    counts.sort_by(|left, right| {
+        right
+            .sources
+            .cmp(&left.sources)
+            .then_with(|| left.label.as_str().cmp(right.label.as_str()))
+    });
+    Ok(counts)
+}
+
 /// The page freshness the `pages_*` sums of [`source_metrics_sql`] hold: a page not scraped for a
 /// day is due until it is overdue.
 fn page_freshness(row: &PgRow) -> Result<PageFreshness, sqlx::Error> {
@@ -174,6 +237,7 @@ fn page_freshness(row: &PgRow) -> Result<PageFreshness, sqlx::Error> {
         due: not_scraped_for_a_day - overdue,
         overdue,
         never_scraped,
+        pages_of_sources_not_live: row.try_get("pages_of_sources_not_live")?,
     })
 }
 
@@ -214,14 +278,16 @@ fn source_metrics_sql() -> String {
                     AS crawls_finished_24h,
                 {THIS_HOUR} AS this_hour,
                 {crawl_runs},
-                COALESCE(SUM(product_urls) FILTER (WHERE crawl_enabled), 0)::BIGINT
+                COALESCE(SUM(product_urls) FILTER (WHERE stage = 'scraping'), 0)::BIGINT
                     AS pages_total,
-                COALESCE(SUM(never_scraped) FILTER (WHERE crawl_enabled), 0)::BIGINT
+                COALESCE(SUM(never_scraped) FILTER (WHERE stage = 'scraping'), 0)::BIGINT
                     AS pages_never_scraped,
-                COALESCE(SUM(not_scraped_for_a_day) FILTER (WHERE crawl_enabled), 0)::BIGINT
+                COALESCE(SUM(not_scraped_for_a_day) FILTER (WHERE stage = 'scraping'), 0)::BIGINT
                     AS pages_not_scraped_for_a_day,
-                COALESCE(SUM(overdue_pages) FILTER (WHERE crawl_enabled), 0)::BIGINT
+                COALESCE(SUM(overdue_pages) FILTER (WHERE stage = 'scraping'), 0)::BIGINT
                     AS pages_overdue,
+                COALESCE(SUM(product_urls) FILTER (WHERE crawl_enabled AND stage <> 'scraping'),
+                         0)::BIGINT AS pages_of_sources_not_live,
                 COUNT(*) FILTER (WHERE crawl_enabled) AS crawl_sources,
                 COUNT(*) AS sources_total,
                 COUNT(*) FILTER (WHERE stage = 'scraping') AS stage_scraping,
@@ -234,6 +300,29 @@ fn source_metrics_sql() -> String {
                 COUNT(*) FILTER (WHERE stage = 'awaiting_qualification')
                     AS stage_awaiting_qualification,
                 COUNT(*) FILTER (WHERE stage = 'other') AS stage_other,
+                COUNT(*) FILTER (WHERE qualification = 'QUALIFIED') AS qualified,
+                COUNT(*) FILTER (WHERE qualification = 'DISQUALIFIED') AS disqualified,
+                COUNT(*) FILTER (WHERE qualification = 'NEEDS_HUMAN')
+                    AS qualification_needs_human,
+                COUNT(*) FILTER (WHERE qualification IS NULL AND in_crawl_scope)
+                    AS awaiting_qualification,
+                COUNT(*) FILTER (WHERE qualification IS NULL AND NOT in_crawl_scope)
+                    AS unqualified_out_of_scope,
+                COUNT(*) FILTER (WHERE reach = 'reachable') AS reachable,
+                COUNT(*) FILTER (WHERE reach = 'blocked_by_label') AS blocked_by_label,
+                COUNT(*) FILTER (WHERE reach = 'no_crawl_root') AS no_crawl_root,
+                COUNT(*) FILTER (WHERE reach = 'out_of_scope') AS qualified_out_of_scope,
+                array_agg(source_label) FILTER (WHERE reach = 'blocked_by_label')
+                    AS blocking_labels,
+                COUNT(*) FILTER (WHERE reach = 'reachable' AND stage = 'scraping') AS live,
+                COUNT(*) FILTER (WHERE reach = 'reachable' AND stage = 'no_url_pattern')
+                    AS reachable_no_url_pattern,
+                COUNT(*) FILTER (WHERE reach = 'reachable' AND stage = 'no_product_schema')
+                    AS reachable_no_product_schema,
+                COUNT(*) FILTER (WHERE reach = 'reachable' AND stage = 'not_scraping')
+                    AS reachable_not_scraping,
+                COUNT(*) FILTER (WHERE reach = 'reachable' AND NOT crawl_enabled)
+                    AS awaiting_scope_refresh,
                 COALESCE(SUM(product_urls), 0)::BIGINT AS coverage_product_urls,
                 COALESCE(SUM(product_urls - never_scraped), 0)::BIGINT
                     AS coverage_product_urls_scraped,
@@ -375,6 +464,43 @@ mod tests {
             u64::try_from(FULL_CRAWL_INTERVAL_DAYS).unwrap_or_default() * 24 * 60 * 60,
             SPIDER_RECRAWL_INTERVAL.as_secs()
         );
+    }
+
+    #[test]
+    fn should_count_the_blocking_labels_most_frequent_first() {
+        let labels = [
+            "LOGIN_REQUIRED",
+            "BOT_PROTECTION",
+            "SHOP_CLOSED",
+            "BOT_PROTECTION",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+
+        let counts = blocking_label_counts(labels).unwrap_or_else(|error| panic!("{error}"));
+
+        assert_eq!(
+            counts,
+            vec![
+                BlockingLabelCount {
+                    label: SourceLabel::BotProtection,
+                    sources: 2
+                },
+                BlockingLabelCount {
+                    label: SourceLabel::LoginRequired,
+                    sources: 1
+                },
+                BlockingLabelCount {
+                    label: SourceLabel::ShopClosed,
+                    sources: 1
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_blocking_label_it_does_not_know() {
+        assert!(blocking_label_counts(vec!["MOVED_AWAY".to_owned()]).is_err());
     }
 
     #[test]
