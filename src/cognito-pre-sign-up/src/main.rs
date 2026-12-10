@@ -45,8 +45,8 @@ async fn main() -> Result<(), Error> {
                 log_invocation_start(COMPONENT, &event.context);
                 let request_id = event.context.request_id.clone();
                 let invocation_started_at = Instant::now();
-                // Every sign-up goes through the handler, native ones too: it refuses a
-                // non-ASCII email whatever the kind of sign-up.
+                // Every sign-up goes through the handler, native ones too: it refuses an
+                // email no account could keep whatever the kind of sign-up.
                 let invocation = timeout(INVOCATION_DEADLINE, async {
                     let resolver = lookup.for_invocation(&request_id);
                     match handler(event, providers.as_ref(), &resolver, linker.as_ref()).await {

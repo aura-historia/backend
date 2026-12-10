@@ -41,6 +41,10 @@ pub enum PreSignUpError {
     /// non-ASCII local part, so the account could receive no email.
     #[error("email address must use only ASCII characters before the @")]
     NonAsciiLocalPart,
+    /// Cognito sends a native account's codes to the address as submitted, which therefore has
+    /// to be the account's form already: a client converts an international domain first.
+    #[error("email address domain must be in punycode form")]
+    UnconvertedDomain,
 }
 
 impl PreSignUpError {
@@ -53,6 +57,7 @@ impl PreSignUpError {
             Self::ExistingAccount => "existing_account",
             Self::InvalidEmail => "invalid_email",
             Self::NonAsciiLocalPart => "non_ascii_local_part",
+            Self::UnconvertedDomain => "unconverted_domain",
         }
     }
 }
@@ -180,11 +185,10 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
     let request_id = event.context.request_id.clone();
     let payload = event.payload;
     // Every kind of sign-up: an account's email never changes after it, so this is the only
-    // place to refuse one. Cognito keeps the address as given; the account keeps its ASCII form.
-    let email = payload
-        .request
-        .user_attributes
-        .get("email")
+    // place to refuse one. Cognito keeps the address as submitted; the account keeps its ASCII
+    // form.
+    let submitted = payload.request.user_attributes.get("email");
+    let email = submitted
         .map(|email| account_email(email))
         .transpose()
         .map_err(|error| match error {
@@ -192,6 +196,13 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
             AsciiAddressError::NonAsciiLocalPart => PreSignUpError::NonAsciiLocalPart,
         })?;
     if !is_external_provider_signup(&payload) {
+        if email
+            .as_ref()
+            .zip(submitted)
+            .is_some_and(|(email, submitted)| email.as_str() != submitted.as_str())
+        {
+            return Err(PreSignUpError::UnconvertedDomain);
+        }
         tracing::info!(
             request_id,
             trigger_kind = "non_external",
@@ -516,7 +527,6 @@ mod tests {
             for attributes in [
                 serde_json::json!({}),
                 serde_json::json!({ "email": "Jane@xn--mller-kva.example" }),
-                serde_json::json!({ "email": "Jane@Müller.example" }),
             ] {
                 let event = event(trigger, None, attributes);
                 let unchanged = event.payload.clone();
@@ -589,6 +599,45 @@ mod tests {
                 .is_empty()
         );
         assert!(calls(&linker).is_empty());
+    }
+
+    /// Cognito sends a native account's codes to the address as submitted.
+    #[tokio::test]
+    async fn native_and_admin_created_sign_ups_must_submit_the_domain_in_punycode() {
+        let resolver = FakeResolver::new(FederatedAccountDecision::AllowNewAccount);
+        let linker = FakeLinker::default();
+        for trigger in ["PreSignUp_SignUp", "PreSignUp_AdminCreateUser"] {
+            for email in [
+                "Jane@Müller.example",
+                "jane@ｅｘａｍｐｌｅ.test",
+                "jane@exa\u{200B}mple.test",
+            ] {
+                let result = handler(
+                    event(trigger, None, serde_json::json!({ "email": email })),
+                    &[policy(
+                        "Google",
+                        ExistingEmailAction::LinkVerified,
+                        Some("Cognito_Subject"),
+                    )],
+                    &resolver,
+                    &linker,
+                )
+                .await;
+
+                assert_eq!(
+                    Err(PreSignUpError::UnconvertedDomain),
+                    result.map(|_| ()),
+                    "{trigger} {email:?}"
+                );
+            }
+        }
+        assert!(
+            resolver
+                .commands
+                .lock()
+                .expect("resolver commands")
+                .is_empty()
+        );
     }
 
     #[tokio::test]

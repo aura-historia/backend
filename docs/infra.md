@@ -198,10 +198,12 @@ confirmation. The endpoints are not part of the public OpenAPI contract.
   backend's transactional emails, cannot address such a local part. An international domain
   passes. The account keeps it in punycode, the form SES sends to and newsletter consent holds:
   registration stores that form, and the account lookup and the link check compare it. Cognito
-  keeps the address as submitted, and the trigger cannot change it, so a client converts the
-  domain before a native sign-up. The trigger runs only when an account or a federated
-  identity is created, so existing accounts keep their email as entered. It then returns early
-  for native and admin-created sign-ups. For a federated sign-up it applies the provider policy,
+  keeps the address as submitted, the trigger cannot change it, and Cognito sends a native
+  account's codes there, so a native or admin-created sign-up must submit the domain in that
+  form already (as the WHATWG URL host parser converts it) and is refused otherwise. The
+  trigger runs only when an account or a federated identity is created, so existing accounts
+  keep their email as entered. It then returns early for native and admin-created sign-ups.
+  For a federated sign-up it applies the provider policy,
   then asks `/internal/cognito/pre-sign-up` whether the email already has an account; the
   host answers only the decision (allow, reject, or link to the persisted Cognito identity
   and canonical email). The trigger performs the link itself with its own Cognito grant,
