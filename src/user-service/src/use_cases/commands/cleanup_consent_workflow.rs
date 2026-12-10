@@ -1,14 +1,20 @@
 use crate::ports::{
     NewsletterConfirmationChallengeError, NewsletterConfirmationChallenges,
     NewsletterConfirmationChallengesFactory, NewsletterConfirmationClock,
+    NewsletterConfirmationRetention,
     consent_workflow_cleanup::{
         ConsentWorkflowCleanup, ConsentWorkflowCleanupError, ConsentWorkflowCleanupFactory,
     },
 };
 use application::error::{BoxError, box_error};
 use application::transaction::{Transaction, TransactionError, UnitOfWork};
+use notification_core::external_email::ExternalEmailOrigin;
+use notification_service::ports::external_email_outbox::{
+    ExternalEmailOutbox, ExternalEmailOutboxError, ExternalEmailOutboxFactory,
+};
 use std::fmt;
 use time::OffsetDateTime;
+use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CleanupConsentWorkflowError {
@@ -44,9 +50,10 @@ pub trait CleanupConsentWorkflowUseCase: Send + Sync {
     ) -> Result<ConsentWorkflowCleanupCounts, CleanupConsentWorkflowError>;
 }
 
-pub struct CleanupConsentWorkflowHandler<U, C, M, K> {
+pub struct CleanupConsentWorkflowHandler<U, C, O, M, K> {
     unit_of_work: U,
     challenges: C,
+    outbox: O,
     maintenance: M,
     clock: K,
 }
@@ -77,11 +84,12 @@ impl fmt::Display for ConsentWorkflowCleanupTarget {
     }
 }
 
-impl<U, C, M, K> CleanupConsentWorkflowHandler<U, C, M, K> {
-    pub fn new(unit_of_work: U, challenges: C, maintenance: M, clock: K) -> Self {
+impl<U, C, O, M, K> CleanupConsentWorkflowHandler<U, C, O, M, K> {
+    pub fn new(unit_of_work: U, challenges: C, outbox: O, maintenance: M, clock: K) -> Self {
         Self {
             unit_of_work,
             challenges,
+            outbox,
             maintenance,
             clock,
         }
@@ -89,10 +97,11 @@ impl<U, C, M, K> CleanupConsentWorkflowHandler<U, C, M, K> {
 }
 
 #[async_trait::async_trait]
-impl<U, C, M, K> CleanupConsentWorkflowUseCase for CleanupConsentWorkflowHandler<U, C, M, K>
+impl<U, C, O, M, K> CleanupConsentWorkflowUseCase for CleanupConsentWorkflowHandler<U, C, O, M, K>
 where
     U: UnitOfWork,
     C: NewsletterConfirmationChallengesFactory<U::Tx>,
+    O: ExternalEmailOutboxFactory<U::Tx>,
     M: ConsentWorkflowCleanupFactory<U::Tx>,
     K: NewsletterConfirmationClock,
 {
@@ -127,10 +136,11 @@ where
     }
 }
 
-impl<U, C, M, K> CleanupConsentWorkflowHandler<U, C, M, K>
+impl<U, C, O, M, K> CleanupConsentWorkflowHandler<U, C, O, M, K>
 where
     U: UnitOfWork,
     C: NewsletterConfirmationChallengesFactory<U::Tx>,
+    O: ExternalEmailOutboxFactory<U::Tx>,
     M: ConsentWorkflowCleanupFactory<U::Tx>,
 {
     /// Deletes one bounded batch of `target` in its own transaction, so a later target's
@@ -172,18 +182,26 @@ where
         let maintenance_failed =
             |error: ConsentWorkflowCleanupError| maintenance_cleanup_error(target, error);
         match target {
-            ConsentWorkflowCleanupTarget::UnconfirmedChallenges => self
-                .challenges
-                .in_transaction(tx)
-                .cleanup_expired(now, batch_size)
+            ConsentWorkflowCleanupTarget::UnconfirmedChallenges => {
+                self.delete_challenges(
+                    tx,
+                    NewsletterConfirmationRetention::ExpiredUnconfirmed,
+                    now,
+                    batch_size,
+                    target,
+                )
                 .await
-                .map_err(challenge_cleanup_error),
-            ConsentWorkflowCleanupTarget::ConfirmedChallenges => self
-                .maintenance
-                .in_transaction(tx)
-                .cleanup_confirmed_challenges(now, batch_size)
+            }
+            ConsentWorkflowCleanupTarget::ConfirmedChallenges => {
+                self.delete_challenges(
+                    tx,
+                    NewsletterConfirmationRetention::ConfirmedPastReplayWindow,
+                    now,
+                    batch_size,
+                    target,
+                )
                 .await
-                .map_err(maintenance_failed),
+            }
             ConsentWorkflowCleanupTarget::CompletedIntents => self
                 .maintenance
                 .in_transaction(tx)
@@ -198,12 +216,69 @@ where
                 .map_err(maintenance_failed),
         }
     }
+
+    /// Deletes one batch of challenges past `retention`, each after erasing its confirmation
+    /// email by origin, so the email's personal data never outlives the challenge. A challenge
+    /// whose email is still being delivered stays, with its email, until a later run.
+    async fn delete_challenges(
+        &self,
+        tx: &mut U::Tx,
+        retention: NewsletterConfirmationRetention,
+        now: OffsetDateTime,
+        batch_size: u16,
+        target: ConsentWorkflowCleanupTarget,
+    ) -> Result<u64, CleanupConsentWorkflowError> {
+        let challenge_failed =
+            |error: NewsletterConfirmationChallengeError| challenge_cleanup_error(target, error);
+        let locked = self
+            .challenges
+            .in_transaction(tx)
+            .lock_past_retention(retention, now, batch_size)
+            .await
+            .map_err(challenge_failed)?;
+        let erased = self.erase_confirmation_emails(tx, &locked, target).await?;
+        if erased.len() < locked.len() {
+            tracing::info!(
+                event = "consent_workflow.cleanup_retained",
+                target = target.label(),
+                reason = "confirmation_email_in_flight",
+                retained = locked.len() - erased.len(),
+            );
+        }
+        self.challenges
+            .in_transaction(tx)
+            .delete(&erased)
+            .await
+            .map_err(challenge_failed)
+    }
+
+    /// Erases the confirmation emails of `challenges` and returns the challenges with no email
+    /// left. One query per challenge, bounded by the cleanup batch size.
+    async fn erase_confirmation_emails(
+        &self,
+        tx: &mut U::Tx,
+        challenges: &[NewsletterConfirmationId],
+        target: ConsentWorkflowCleanupTarget,
+    ) -> Result<Vec<NewsletterConfirmationId>, CleanupConsentWorkflowError> {
+        let mut outbox = self.outbox.in_transaction(tx);
+        let mut erased = Vec::with_capacity(challenges.len());
+        for &id in challenges {
+            let erasure = outbox
+                .erase_origin(ExternalEmailOrigin::NewsletterConfirmation(id))
+                .await
+                .map_err(|error| outbox_cleanup_error(target, error))?;
+            if erasure.in_flight == 0 {
+                erased.push(id);
+            }
+        }
+        Ok(erased)
+    }
 }
 
 fn challenge_cleanup_error(
+    target: ConsentWorkflowCleanupTarget,
     error: NewsletterConfirmationChallengeError,
 ) -> CleanupConsentWorkflowError {
-    let target = ConsentWorkflowCleanupTarget::UnconfirmedChallenges;
     match error {
         NewsletterConfirmationChallengeError::InvalidInput => {
             CleanupConsentWorkflowError::InvalidBatchSize
@@ -211,14 +286,25 @@ fn challenge_cleanup_error(
         NewsletterConfirmationChallengeError::TemporarilyUnavailable { source } => {
             CleanupConsentWorkflowError::TemporarilyUnavailable { target, source }
         }
-        // Expiry cleanup reads no persisted state; should the adapter ever report it, keep that
-        // report as the cause instead of inventing a narrower outcome.
+        // Retention cleanup reads no persisted state; should the adapter ever report it, keep
+        // that report as the cause instead of inventing a narrower outcome.
         error @ NewsletterConfirmationChallengeError::InvalidPersistedState => {
             CleanupConsentWorkflowError::TemporarilyUnavailable {
                 target,
                 source: box_error(error),
             }
         }
+    }
+}
+
+/// Both outbox failures keep the challenge and its email for a later run.
+fn outbox_cleanup_error(
+    target: ConsentWorkflowCleanupTarget,
+    error: ExternalEmailOutboxError,
+) -> CleanupConsentWorkflowError {
+    CleanupConsentWorkflowError::TemporarilyUnavailable {
+        target,
+        source: box_error(error),
     }
 }
 
@@ -241,14 +327,16 @@ mod tests {
     use super::*;
     use crate::ports::{
         NewNewsletterConfirmationChallenge, NewsletterConfirmationChallenge,
-        NewsletterConfirmationIssueOutcome, NewsletterConfirmationSendStatus,
+        NewsletterConfirmationIssueOutcome,
     };
     use application::error::static_error;
+    use notification_service::ports::external_email_outbox::{
+        ExternalEmailEnqueueOutcome, ExternalEmailErasure, ExternalEmailRequest,
+    };
     use serde_email::Email;
     use std::sync::{Arc, Mutex};
     use user_core::marketing_consent_sync_intent_id::MarketingConsentSyncIntentId;
     use user_core::newsletter_confirmation::NewsletterConfirmationTokenDigest;
-    use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
     use user_core::user_id::UserId;
 
     /// In execution order: the index of a target equals the commits made before it runs.
@@ -264,36 +352,56 @@ mod tests {
         Unavailable,
         BatchRejected,
         CommitRejected,
+        EraseRejected,
     }
 
+    #[derive(Default)]
     struct State {
-        failing: ConsentWorkflowCleanupTarget,
-        failure: Failure,
+        failing: Option<(ConsentWorkflowCleanupTarget, Failure)>,
         commits: usize,
+        /// The challenges each retention locks.
+        locked: Vec<NewsletterConfirmationId>,
+        /// The challenges whose confirmation email is still being delivered.
+        in_flight: Vec<NewsletterConfirmationId>,
+        /// The outbox and challenge calls in order.
+        calls: Vec<String>,
     }
 
     #[derive(Clone)]
     struct Fake(Arc<Mutex<State>>);
     struct FakeTx(Arc<Mutex<State>>);
-    struct FakeChallenges(Arc<Mutex<State>>);
     struct FakeMaintenance(Arc<Mutex<State>>);
 
     impl Fake {
+        fn new(state: State) -> Self {
+            Self(Arc::new(Mutex::new(state)))
+        }
+
         fn failing(failing: ConsentWorkflowCleanupTarget, failure: Failure) -> Self {
-            Self(Arc::new(Mutex::new(State {
-                failing,
-                failure,
-                commits: 0,
-            })))
+            Self::new(State {
+                failing: Some((failing, failure)),
+                locked: vec![NewsletterConfirmationId::new()],
+                ..State::default()
+            })
         }
 
         fn commits(&self) -> usize {
             self.0.lock().unwrap().commits
         }
+
+        fn calls(&self) -> Vec<String> {
+            self.0.lock().unwrap().calls.clone()
+        }
     }
 
-    fn handler(fake: &Fake) -> CleanupConsentWorkflowHandler<Fake, Fake, Fake, Fake> {
-        CleanupConsentWorkflowHandler::new(fake.clone(), fake.clone(), fake.clone(), fake.clone())
+    fn handler(fake: &Fake) -> CleanupConsentWorkflowHandler<Fake, Fake, Fake, Fake, Fake> {
+        CleanupConsentWorkflowHandler::new(
+            fake.clone(),
+            fake.clone(),
+            fake.clone(),
+            fake.clone(),
+            fake.clone(),
+        )
     }
 
     /// Returns `Some(failure)` when `target` is the configured failing target.
@@ -302,7 +410,22 @@ mod tests {
         target: ConsentWorkflowCleanupTarget,
     ) -> Option<Failure> {
         let state = state.lock().unwrap();
-        (state.failing == target).then_some(state.failure)
+        state
+            .failing
+            .and_then(|(failing, failure)| (failing == target).then_some(failure))
+    }
+
+    fn retention_target(
+        retention: NewsletterConfirmationRetention,
+    ) -> ConsentWorkflowCleanupTarget {
+        match retention {
+            NewsletterConfirmationRetention::ExpiredUnconfirmed => {
+                ConsentWorkflowCleanupTarget::UnconfirmedChallenges
+            }
+            NewsletterConfirmationRetention::ConfirmedPastReplayWindow => {
+                ConsentWorkflowCleanupTarget::ConfirmedChallenges
+            }
+        }
     }
 
     fn maintenance_result(
@@ -310,7 +433,7 @@ mod tests {
         target: ConsentWorkflowCleanupTarget,
     ) -> Result<u64, ConsentWorkflowCleanupError> {
         match failure_for(state, target) {
-            None | Some(Failure::CommitRejected) => Ok(1),
+            None | Some(Failure::CommitRejected | Failure::EraseRejected) => Ok(1),
             Some(Failure::BatchRejected) => Err(ConsentWorkflowCleanupError::InvalidBatchSize),
             Some(Failure::Unavailable) => {
                 Err(ConsentWorkflowCleanupError::TemporarilyUnavailable {
@@ -324,7 +447,7 @@ mod tests {
     impl Transaction for FakeTx {
         async fn commit(self) -> Result<(), TransactionError> {
             let mut state = self.0.lock().unwrap();
-            if state.failure == Failure::CommitRejected && TARGETS[state.commits] == state.failing {
+            if state.failing == Some((TARGETS[state.commits], Failure::CommitRejected)) {
                 return Err(TransactionError::CommitFailed(static_error(
                     "fixture commit rejected",
                 )));
@@ -354,7 +477,13 @@ mod tests {
             &'tx self,
             _tx: &'tx mut FakeTx,
         ) -> impl NewsletterConfirmationChallenges + 'tx {
-            FakeChallenges(self.0.clone())
+            self.clone()
+        }
+    }
+
+    impl ExternalEmailOutboxFactory<FakeTx> for Fake {
+        fn in_transaction<'tx>(&'tx self, _tx: &'tx mut FakeTx) -> impl ExternalEmailOutbox + 'tx {
+            self.clone()
         }
     }
 
@@ -369,14 +498,6 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ConsentWorkflowCleanup for FakeMaintenance {
-        async fn cleanup_confirmed_challenges(
-            &mut self,
-            _now: OffsetDateTime,
-            _batch_size: u16,
-        ) -> Result<u64, ConsentWorkflowCleanupError> {
-            maintenance_result(&self.0, ConsentWorkflowCleanupTarget::ConfirmedChallenges)
-        }
-
         async fn cleanup_completed_intents(
             &mut self,
             _now: OffsetDateTime,
@@ -395,21 +516,52 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl NewsletterConfirmationChallenges for FakeChallenges {
+    impl ExternalEmailOutbox for Fake {
+        async fn enqueue(
+            &mut self,
+            _: ExternalEmailRequest,
+        ) -> Result<ExternalEmailEnqueueOutcome, ExternalEmailOutboxError> {
+            unreachable!()
+        }
+
+        async fn erase_origin(
+            &mut self,
+            origin: ExternalEmailOrigin,
+        ) -> Result<ExternalEmailErasure, ExternalEmailOutboxError> {
+            let ExternalEmailOrigin::NewsletterConfirmation(id) = origin else {
+                panic!("the cleanup erases only newsletter confirmation emails");
+            };
+            let mut state = self.0.lock().unwrap();
+            state.calls.push(format!("erase {id}"));
+            if state
+                .failing
+                .is_some_and(|(_, failure)| failure == Failure::EraseRejected)
+            {
+                return Err(ExternalEmailOutboxError::OperationFailed {
+                    source: static_error("fixture erase rejected"),
+                });
+            }
+            Ok(if state.in_flight.contains(&id) {
+                ExternalEmailErasure {
+                    erased: 0,
+                    in_flight: 1,
+                }
+            } else {
+                ExternalEmailErasure {
+                    erased: 1,
+                    in_flight: 0,
+                }
+            })
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl NewsletterConfirmationChallenges for Fake {
         async fn create_if_allowed(
             &mut self,
             _: NewNewsletterConfirmationChallenge,
         ) -> Result<NewsletterConfirmationIssueOutcome, NewsletterConfirmationChallengeError>
         {
-            unreachable!()
-        }
-
-        async fn record_send_outcome(
-            &mut self,
-            _: NewsletterConfirmationId,
-            _: NewsletterConfirmationSendStatus,
-            _: OffsetDateTime,
-        ) -> Result<(), NewsletterConfirmationChallengeError> {
             unreachable!()
         }
 
@@ -456,13 +608,13 @@ mod tests {
             unreachable!()
         }
 
-        async fn cleanup_expired(
+        async fn lock_past_retention(
             &mut self,
+            retention: NewsletterConfirmationRetention,
             _now: OffsetDateTime,
             _batch_size: u16,
-        ) -> Result<u64, NewsletterConfirmationChallengeError> {
-            match failure_for(&self.0, ConsentWorkflowCleanupTarget::UnconfirmedChallenges) {
-                None | Some(Failure::CommitRejected) => Ok(1),
+        ) -> Result<Vec<NewsletterConfirmationId>, NewsletterConfirmationChallengeError> {
+            match failure_for(&self.0, retention_target(retention)) {
                 Some(Failure::BatchRejected) => {
                     Err(NewsletterConfirmationChallengeError::InvalidInput)
                 }
@@ -471,7 +623,22 @@ mod tests {
                         source: static_error("fixture delete rejected"),
                     },
                 ),
+                None | Some(Failure::CommitRejected | Failure::EraseRejected) => {
+                    let mut state = self.0.lock().unwrap();
+                    state.calls.push(format!("lock {retention:?}"));
+                    Ok(state.locked.clone())
+                }
             }
+        }
+
+        async fn delete(
+            &mut self,
+            ids: &[NewsletterConfirmationId],
+        ) -> Result<u64, NewsletterConfirmationChallengeError> {
+            let mut state = self.0.lock().unwrap();
+            let ids = ids.iter().map(ToString::to_string).collect::<Vec<_>>();
+            state.calls.push(format!("delete [{}]", ids.join(", ")));
+            Ok(ids.len() as u64)
         }
     }
 
@@ -481,6 +648,85 @@ mod tests {
             cause = source;
         }
         cause.to_string()
+    }
+
+    #[tokio::test]
+    async fn should_erase_each_confirmation_email_before_deleting_its_challenge()
+    -> Result<(), CleanupConsentWorkflowError> {
+        let (first, second) = (
+            NewsletterConfirmationId::new(),
+            NewsletterConfirmationId::new(),
+        );
+        let fake = Fake::new(State {
+            locked: vec![first, second],
+            ..State::default()
+        });
+
+        let counts = handler(&fake).execute(10).await?;
+
+        assert_eq!(2, counts.unconfirmed_challenges_deleted);
+        assert_eq!(2, counts.confirmed_challenges_deleted);
+        let per_retention = |retention: &str| {
+            vec![
+                format!("lock {retention}"),
+                format!("erase {first}"),
+                format!("erase {second}"),
+                format!("delete [{first}, {second}]"),
+            ]
+        };
+        assert_eq!(
+            [
+                per_retention("ExpiredUnconfirmed"),
+                per_retention("ConfirmedPastReplayWindow"),
+            ]
+            .concat(),
+            fake.calls()
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn should_keep_a_challenge_whose_confirmation_email_is_in_flight()
+    -> Result<(), CleanupConsentWorkflowError> {
+        let (sent, sending) = (
+            NewsletterConfirmationId::new(),
+            NewsletterConfirmationId::new(),
+        );
+        let fake = Fake::new(State {
+            locked: vec![sent, sending],
+            in_flight: vec![sending],
+            ..State::default()
+        });
+
+        let counts = handler(&fake).execute(10).await?;
+
+        assert_eq!(1, counts.unconfirmed_challenges_deleted);
+        assert_eq!(1, counts.confirmed_challenges_deleted);
+        assert!(fake.calls().contains(&format!("delete [{sent}]")));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn should_keep_challenges_and_cause_when_erasing_their_emails_fails() {
+        let fake = Fake::failing(
+            ConsentWorkflowCleanupTarget::UnconfirmedChallenges,
+            Failure::EraseRejected,
+        );
+
+        let Err(error) = handler(&fake).execute(10).await else {
+            panic!("a failed erasure must fail the cleanup");
+        };
+
+        assert!(matches!(
+            error,
+            CleanupConsentWorkflowError::TemporarilyUnavailable {
+                target: ConsentWorkflowCleanupTarget::UnconfirmedChallenges,
+                ..
+            }
+        ));
+        assert_eq!("fixture erase rejected", root_cause(&error));
+        assert_eq!(0, fake.commits());
+        assert!(!fake.calls().iter().any(|call| call.starts_with("delete")));
     }
 
     #[tokio::test]

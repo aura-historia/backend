@@ -99,8 +99,6 @@ x-classifier-environment: &classifier-environment
 x-email-environment: &email-environment
   NOTIFICATION_EMAIL_CONFIGURATION_SET: aura-historia-prod-email
   NOTIFICATION_EMAIL_FRONTEND_ORIGIN: https://aura-historia.com
-  NEWSLETTER_CONFIRMATION_EMAIL_CONFIGURATION_SET: aura-historia-prod-email
-  NEWSLETTER_CONFIRMATION_FRONTEND_ORIGIN: https://aura-historia.com
   LOOPS_API_BASE_URL: https://app.loops.so/api
 
 x-api: &api
@@ -122,6 +120,7 @@ x-api: &api
     - /etc/aura-historia/prod/secrets/loops.env
     - /etc/aura-historia/prod/secrets/shopify.env
     - /etc/aura-historia/prod/secrets/cognito-trigger.env
+    - &newsletter-confirmation-secrets /etc/aura-historia/prod/secrets/newsletter-confirmation.env
   environment:
     <<: [*app-environment, *listing-environment, *classifier-environment, *email-environment]
     OAUTH_METADATA_DOCUMENT_CLIENTS_ENABLED: "true"
@@ -217,6 +216,7 @@ services:
       - /etc/aura-historia/prod/secrets/opensearch-projector.env
       - /etc/aura-historia/prod/secrets/anthropic.env
       - /etc/aura-historia/prod/secrets/loops.env
+      - *newsletter-confirmation-secrets
     environment:
       <<: [*app-environment, *email-environment]
       # Host health metrics (src/aura-historia-worker/README.md#health-metrics); the backup

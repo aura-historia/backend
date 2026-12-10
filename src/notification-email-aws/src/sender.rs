@@ -27,6 +27,7 @@ use notification_service::ports::{
 use serde_email::Email;
 use std::{path::PathBuf, sync::Arc};
 use url::{Host, Url};
+use user_core::newsletter_confirmation::NewsletterConfirmationTokenKey;
 
 /// Safe to display: invalid configuration values are not retained.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +62,7 @@ pub struct EmailDeliveryConfig {
     reply_to_email_address: String,
     configuration_set_name: String,
     frontend_origin: String,
+    newsletter_confirmation_token_key: NewsletterConfirmationTokenKey,
 }
 
 impl EmailDeliveryConfig {
@@ -72,12 +74,16 @@ impl EmailDeliveryConfig {
     ///
     /// `frontend_origin` is a trusted deployment setting (the web app origin
     /// email links point to): HTTPS, or HTTP on a loopback host for local runs.
+    ///
+    /// `newsletter_confirmation_token_key` derives the token of each newsletter confirmation
+    /// link; it must be the key the API derived the stored digest with.
     pub fn new(
         template_directory: impl Into<PathBuf>,
         from_email_address: impl Into<String>,
         reply_to_email_address: impl Into<String>,
         configuration_set_name: impl Into<String>,
         frontend_origin: &str,
+        newsletter_confirmation_token_key: NewsletterConfirmationTokenKey,
     ) -> Result<Self, EmailDeliveryConfigError> {
         let template_directory = template_directory.into();
         if !template_directory.is_absolute() {
@@ -102,6 +108,7 @@ impl EmailDeliveryConfig {
             reply_to_email_address: reply_to_email_address.into(),
             configuration_set_name,
             frontend_origin,
+            newsletter_confirmation_token_key,
         })
     }
 }
@@ -159,6 +166,7 @@ pub struct SesNotificationChannelSender {
     templates: TemplateReader,
     targets: Arc<dyn EmailDeliveryTargetReader>,
     frontend_origin: String,
+    newsletter_confirmation_token_key: NewsletterConfirmationTokenKey,
 }
 
 impl SesNotificationChannelSender {
@@ -184,6 +192,7 @@ impl SesNotificationChannelSender {
             templates: TemplateReader::load(&config.template_directory)?,
             targets,
             frontend_origin: config.frontend_origin,
+            newsletter_confirmation_token_key: config.newsletter_confirmation_token_key,
         })
     }
 
@@ -238,7 +247,11 @@ impl SesNotificationChannelSender {
         source: &ExternalEmailDeliverySource,
     ) -> Result<SentNotificationDelivery, NotificationChannelSendError> {
         let email_language = EmailLanguage::resolve(source.language);
-        let data = external_template_data(source, &self.frontend_origin);
+        let data = external_template_data(
+            source,
+            &self.frontend_origin,
+            &self.newsletter_confirmation_token_key,
+        );
         let rendered = self.render(
             external_template_type(&source.content),
             email_language,
@@ -393,6 +406,7 @@ mod tests {
             "reply@example.test",
             configuration_set_name,
             "https://stage.aura-historia.com",
+            crate::test_support::token_key(),
         )
     }
 
@@ -406,6 +420,7 @@ mod tests {
                 "reply@example.test",
                 "aura-historia-test-email",
                 "https://stage.aura-historia.com",
+                crate::test_support::token_key(),
             )
             .err()
         );
@@ -473,6 +488,7 @@ mod tests {
             "reply@example.test",
             "aura-historia-test-email",
             "https://stage.aura-historia.com",
+            crate::test_support::token_key(),
         )
         .err()
         .expect("invalid sender address");
@@ -511,6 +527,7 @@ mod tests {
                 "reply@example.test",
                 "aura-historia-test-email",
                 value,
+                crate::test_support::token_key(),
             ),
             Err(EmailDeliveryConfigError::InvalidFrontendOrigin)
         ));

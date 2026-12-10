@@ -14,6 +14,7 @@ use listing_source_core::ListingSourceName;
 use serde_email::Email;
 use strum::IntoEnumIterator;
 use time::OffsetDateTime;
+use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
 use uuid::Uuid;
 
 /// The address an external email is sent to: a bare ASCII address without display text, as
@@ -94,12 +95,15 @@ impl std::fmt::Debug for ExternalEmailRecipient {
 pub enum ExternalEmailContent {
     /// Confirms to a notifier that their content notice was received (DSA Art. 16(4)).
     ContentNoticeReceipt(ContentNoticeReceipt),
+    /// Asks the owner of an address to confirm a newsletter subscription (double opt-in).
+    NewsletterConfirmation(NewsletterConfirmation),
 }
 
 impl ExternalEmailContent {
     pub const fn template(&self) -> ExternalEmailTemplate {
         match self {
             Self::ContentNoticeReceipt(_) => ExternalEmailTemplate::ContentNoticeReceipt,
+            Self::NewsletterConfirmation(_) => ExternalEmailTemplate::NewsletterConfirmation,
         }
     }
 }
@@ -108,12 +112,14 @@ impl ExternalEmailContent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum_macros::EnumIter)]
 pub enum ExternalEmailTemplate {
     ContentNoticeReceipt,
+    NewsletterConfirmation,
 }
 
 impl ExternalEmailTemplate {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ContentNoticeReceipt => "CONTENT_NOTICE_RECEIPT",
+            Self::NewsletterConfirmation => "NEWSLETTER_CONFIRMATION",
         }
     }
 
@@ -127,20 +133,31 @@ impl ExternalEmailTemplate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ExternalEmailOrigin {
     ContentNotice(ContentNoticeId),
+    NewsletterConfirmation(NewsletterConfirmationId),
 }
 
 impl ExternalEmailOrigin {
     pub const fn origin_type(self) -> &'static str {
         match self {
             Self::ContentNotice(_) => "CONTENT_NOTICE",
+            Self::NewsletterConfirmation(_) => "NEWSLETTER_CONFIRMATION",
         }
     }
 
     pub const fn origin_id(self) -> Uuid {
         match self {
             Self::ContentNotice(id) => id.into_uuid(),
+            Self::NewsletterConfirmation(id) => id.into_uuid(),
         }
     }
+}
+
+/// Variables of a newsletter confirmation: only the confirmation's ID. The sender derives the
+/// confirmation link's token from it with the key it holds, so the message stores no token,
+/// and the requester's name is never echoed to an address they need not own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewsletterConfirmation {
+    pub confirmation_id: NewsletterConfirmationId,
 }
 
 /// Variables of a content notice receipt. They are data from Aura Historia's side only:
@@ -274,6 +291,22 @@ mod tests {
 
         assert_eq!("CONTENT_NOTICE", origin.origin_type());
         assert_eq!(id.into_uuid(), origin.origin_id());
+    }
+
+    #[test]
+    fn should_identify_a_newsletter_confirmation_origin_by_the_confirmation_id() {
+        let id = NewsletterConfirmationId::new();
+        let origin = ExternalEmailOrigin::NewsletterConfirmation(id);
+
+        assert_eq!("NEWSLETTER_CONFIRMATION", origin.origin_type());
+        assert_eq!(id.into_uuid(), origin.origin_id());
+        assert_eq!(
+            ExternalEmailTemplate::NewsletterConfirmation,
+            ExternalEmailContent::NewsletterConfirmation(NewsletterConfirmation {
+                confirmation_id: id
+            })
+            .template()
+        );
     }
 
     /// A notice about a listing with `listing`'s title, or about the whole provider when

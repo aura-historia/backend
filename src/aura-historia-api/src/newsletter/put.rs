@@ -1,5 +1,7 @@
 use crate::auth::{OptionalAuthExtractor, request_metadata};
-use crate::error::{ApiError, NEWSLETTER_INTERNAL_ERROR, NEWSLETTER_TEMPORARILY_UNAVAILABLE};
+use crate::error::{
+    ApiError, BAD_BODY_VALUE, NEWSLETTER_INTERNAL_ERROR, NEWSLETTER_TEMPORARILY_UNAVAILABLE,
+};
 use crate::newsletter::common::parse_body;
 use crate::state::NewsletterState;
 use crate::transport::cache::no_store;
@@ -9,10 +11,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use localization::Language;
 use money::Currency;
+use notification_service::ports::external_email_outbox::ExternalEmailOutboxError;
 use serde::Deserialize;
 use serde_email::Email;
 use user_core::{first_name::FirstName, last_name::LastName};
-use user_service::use_cases::RequestNewsletterSubscriptionCommand;
+use user_service::use_cases::{
+    RequestNewsletterSubscriptionCommand, RequestNewsletterSubscriptionError,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,17 +77,18 @@ pub async fn put_newsletter_subscription(
                 "Newsletter subscription request failed"
             );
             let error = match error {
-                user_service::use_cases::RequestNewsletterSubscriptionError::TransactionFailed(_)
-                | user_service::use_cases::RequestNewsletterSubscriptionError::TemporarilyUnavailable
-                | user_service::use_cases::RequestNewsletterSubscriptionError::EmailTemporarilyRejected
-                | user_service::use_cases::RequestNewsletterSubscriptionError::EmailAcceptanceUnknown => {
-                    ApiError::service_unavailable(NEWSLETTER_TEMPORARILY_UNAVAILABLE)
+                RequestNewsletterSubscriptionError::UndeliverableEmailAddress => {
+                    ApiError::bad_request(BAD_BODY_VALUE).with_body_field("email")
                 }
-                user_service::use_cases::RequestNewsletterSubscriptionError::InvalidPersistedState
-                | user_service::use_cases::RequestNewsletterSubscriptionError::EmailRejected
-                | user_service::use_cases::RequestNewsletterSubscriptionError::TokenGenerationFailed => {
-                    ApiError::internal_server_error(NEWSLETTER_INTERNAL_ERROR)
-                }
+                RequestNewsletterSubscriptionError::TransactionFailed(_)
+                | RequestNewsletterSubscriptionError::TemporarilyUnavailable
+                | RequestNewsletterSubscriptionError::ConfirmationEmailEnqueueFailed(
+                    ExternalEmailOutboxError::OperationFailed { .. },
+                ) => ApiError::service_unavailable(NEWSLETTER_TEMPORARILY_UNAVAILABLE),
+                RequestNewsletterSubscriptionError::InvalidPersistedState
+                | RequestNewsletterSubscriptionError::ConfirmationEmailEnqueueFailed(
+                    ExternalEmailOutboxError::InvalidPersistedState { .. },
+                ) => ApiError::internal_server_error(NEWSLETTER_INTERNAL_ERROR),
             };
             no_store(error.into_response())
         }
@@ -104,9 +110,7 @@ mod tests {
     use std::sync::{Arc, Mutex, MutexGuard};
     use tower::ServiceExt;
     use user_core::user_id::UserId;
-    use user_service::use_cases::{
-        RequestNewsletterSubscriptionError, RequestNewsletterSubscriptionUseCase,
-    };
+    use user_service::use_cases::RequestNewsletterSubscriptionUseCase;
 
     #[derive(Clone)]
     enum AuthenticationResult {
@@ -142,11 +146,39 @@ mod tests {
 
     #[derive(Clone, Copy)]
     enum UseCaseResult {
+        UndeliverableEmailAddress,
         TemporarilyUnavailable,
-        EmailAcceptanceUnknown,
-        EmailTemporarilyRejected,
-        EmailRejected,
+        EnqueueUnavailable,
+        EnqueueStateInvalid,
         Internal,
+    }
+
+    impl UseCaseResult {
+        fn error(self) -> RequestNewsletterSubscriptionError {
+            match self {
+                Self::UndeliverableEmailAddress => {
+                    RequestNewsletterSubscriptionError::UndeliverableEmailAddress
+                }
+                Self::TemporarilyUnavailable => {
+                    RequestNewsletterSubscriptionError::TemporarilyUnavailable
+                }
+                Self::EnqueueUnavailable => {
+                    RequestNewsletterSubscriptionError::ConfirmationEmailEnqueueFailed(
+                        ExternalEmailOutboxError::OperationFailed {
+                            source: "pool timed out".into(),
+                        },
+                    )
+                }
+                Self::EnqueueStateInvalid => {
+                    RequestNewsletterSubscriptionError::ConfirmationEmailEnqueueFailed(
+                        ExternalEmailOutboxError::InvalidPersistedState {
+                            source: "unknown template".into(),
+                        },
+                    )
+                }
+                Self::Internal => RequestNewsletterSubscriptionError::InvalidPersistedState,
+            }
+        }
     }
 
     #[async_trait::async_trait]
@@ -160,21 +192,7 @@ mod tests {
             lock(&self.emails).push(command.email.to_string());
             match *lock(&self.result) {
                 None => Ok(()),
-                Some(UseCaseResult::TemporarilyUnavailable) => {
-                    Err(RequestNewsletterSubscriptionError::TemporarilyUnavailable)
-                }
-                Some(UseCaseResult::EmailAcceptanceUnknown) => {
-                    Err(RequestNewsletterSubscriptionError::EmailAcceptanceUnknown)
-                }
-                Some(UseCaseResult::EmailTemporarilyRejected) => {
-                    Err(RequestNewsletterSubscriptionError::EmailTemporarilyRejected)
-                }
-                Some(UseCaseResult::EmailRejected) => {
-                    Err(RequestNewsletterSubscriptionError::EmailRejected)
-                }
-                Some(UseCaseResult::Internal) => {
-                    Err(RequestNewsletterSubscriptionError::InvalidPersistedState)
-                }
+                Some(result) => Err(result.error()),
             }
         }
     }
@@ -336,27 +354,27 @@ mod tests {
     async fn failures_map_to_safe_codes_and_never_include_body_values() {
         for (result, status, expected_error) in [
             (
+                UseCaseResult::UndeliverableEmailAddress,
+                StatusCode::BAD_REQUEST,
+                "BAD_BODY_VALUE",
+            ),
+            (
                 UseCaseResult::TemporarilyUnavailable,
                 StatusCode::SERVICE_UNAVAILABLE,
                 "NEWSLETTER_TEMPORARILY_UNAVAILABLE",
             ),
             (
-                UseCaseResult::EmailAcceptanceUnknown,
+                UseCaseResult::EnqueueUnavailable,
                 StatusCode::SERVICE_UNAVAILABLE,
                 "NEWSLETTER_TEMPORARILY_UNAVAILABLE",
             ),
             (
-                UseCaseResult::EmailTemporarilyRejected,
-                StatusCode::SERVICE_UNAVAILABLE,
-                "NEWSLETTER_TEMPORARILY_UNAVAILABLE",
-            ),
-            (
-                UseCaseResult::Internal,
+                UseCaseResult::EnqueueStateInvalid,
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "NEWSLETTER_INTERNAL_ERROR",
             ),
             (
-                UseCaseResult::EmailRejected,
+                UseCaseResult::Internal,
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "NEWSLETTER_INTERNAL_ERROR",
             ),

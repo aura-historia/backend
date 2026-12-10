@@ -27,6 +27,9 @@ uuid = { workspace = true }
 [dev-dependencies]
 geo-service = { workspace = true }
 geo-postgres = { workspace = true }
+notification-core = { workspace = true }
+notification-postgres = { workspace = true }
+notification-service = { workspace = true }
 product-listing-core = { workspace = true }
 rstest = { workspace = true }
 watchlist-core = { workspace = true }

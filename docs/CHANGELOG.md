@@ -2,6 +2,12 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-10 — Newsletter confirmation email sent after the request (#2964)
+
+- **Changed:** `PUT /v1/newsletter-subscriptions` (`putNewsletterSubscription`) queues the confirmation email with the request and sends it afterwards. It answers `204` once the request is stored, so the `503 NEWSLETTER_TEMPORARILY_UNAVAILABLE` and `500 NEWSLETTER_INTERNAL_ERROR` answers for email provider failures no longer occur; both remain for storage failures. A provider failure is retried instead of costing one of the address's attempts.
+- **Changed:** an `email` with non-ASCII characters, which the email provider cannot address, returns `400 BAD_BODY_VALUE` with `source.field` `email` before anything is stored; it previously failed with `500`.
+- **Changed:** the confirmation email greets without the submitted first name. The link and its token format are unchanged.
+
 ## 2026-12-09 — Advertised inventory at subdivision or country level (#3189)
 
 - **Additive:** the `advertisedInventory` evidence of `PUT` and `PATCH` `/v1/listing-sources/{listing_source_id}/location-default` and of the admin route `/v1/admin/listing-sources/{listing_source_id}/location-default` accepts an optional `granularity`: `SITE` (the default when omitted), `SUBDIVISION` or `COUNTRY`. A coarser granularity asserts only that the stock is within the selected site's subdivision or country, for example for a dealer with stock at several sites there. `granularity` on `businessAssociation` or an unknown value returns `400`. Responses carry `granularity` on every `advertisedInventory`, `SITE` included.

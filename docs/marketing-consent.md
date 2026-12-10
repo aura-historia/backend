@@ -28,9 +28,23 @@ triggers and registration replays cannot grant or restore withdrawn permission.
 
 Newsletter requests **always** require Aura double opt-in, even for an authenticated
 account's email. Authentication supplies optional profile fallback, not mailbox proof.
-Persist the bounded, exact-target challenge before sending; keep only the token digest,
-not raw tokens or rendered mail. No database transaction spans email I/O. Distinguish
-rejection from ambiguous acceptance without leaking account/challenge existence.
+The bounded, exact-target challenge and its confirmation email commit in one transaction
+through the [external email outbox](events/flow.md#external-email-delivery), and the worker
+sends the email after commit. An issued and a suppressed request both answer once that
+transaction commits, so the answer reveals neither account nor challenge existence, and a
+provider failure is retried by the pipeline instead of costing the requester an attempt.
+The confirmation email greets without a name: the requester chooses the name and need not
+own the address.
+
+The raw token is never stored. It is HMAC-SHA256 over a versioned label and the challenge
+ID, under a key that the API and the worker each hold. The challenge keeps only the token's
+digest and the queued email only the challenge ID; the worker derives the token again to
+render the link, so a retried or duplicate send carries the same valid link. Confirmation
+needs only the digest. The key has no rotation mechanism: if it leaks, replace it in both
+processes at once. Links already delivered keep working, an email still queued at the switch
+carries a dead link and its requester asks again, and because the old key still derives the
+tokens of earlier challenges, delete the open unconfirmed challenges when their IDs may have
+leaked too.
 
 Only explicit POST confirmation consumes proof; GET, redirects and link prefetch do not.
 Check expiry on use. Confirmation, local decision and synchronization intent commit
@@ -234,9 +248,8 @@ Managed sets are retained for outstanding versions and rollback safety. A rollba
 that removes a set from its stack can leave the physical name orphaned; inspect and
 recover/import ownership before deploying it again, rather than deleting it or
 changing the shared identity.
-For confirmation failures, correlate request IDs with preparation/SES failure categories
-and the terminal use-case error. Never enable raw SDK, recipient, proof or rendered-mail
-logging to diagnose delivery; an ambiguous send must not be blindly replayed.
+Confirmation email delivery follows the [notification recovery limits](durable-worker-runbook.md#notification-recovery-limits);
+never enable raw SDK, recipient, proof or rendered-mail logging to diagnose it.
 
 Monitor queue age/custody, intent outcomes, cleanup and API/webhook latency/errors alongside
 Loops retry/failure history and endpoint enablement. No receipt can exist for a pre-commit
@@ -245,7 +258,8 @@ or disabled webhook delivery needs provider-state reconciliation, never a fabric
 
 Cleanup uses bounded batches: unconfirmed proofs expire after 24 hours; confirmed proofs
 retain at least seven days after confirmation and issuance expiry; completed applied/superseded
-intents and processed webhook receipts retain at least 120 days. Unfinished/blocked/failed work
+intents and processed webhook receipts retain at least 120 days. A proof's confirmation email
+is erased with it, and a proof whose email is still being delivered waits for the next run. Unfinished/blocked/failed work
 and independent replay fences are not housekeeping targets. These are operational windows,
 not legal consent history; review them against archive/queue recovery when changing retention.
 

@@ -1,5 +1,9 @@
 //! Acceptance-only authentication, failure injection and captured effects.
 use super::*;
+use user_core::newsletter_confirmation::{
+    NewsletterConfirmationTokenKey, RawNewsletterConfirmationToken,
+};
+use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
 
 pub(super) const TEST_COGNITO_ISSUER: &str = "https://issuer.api-acceptance.test/pool";
 
@@ -7,7 +11,6 @@ pub(super) const TEST_COGNITO_ISSUER: &str = "https://issuer.api-acceptance.test
 pub(super) struct ApiTestState {
     cognito_subjects_by_user: Mutex<HashMap<UserId, CognitoSubject>>,
     session_revocation_failures: Mutex<HashSet<CognitoSubject>>,
-    newsletter_confirmation_tokens: Mutex<HashMap<String, String>>,
     ingestion_messages: Mutex<Vec<ProductListingIngestionMessage>>,
     publisher_outcomes: Mutex<HashMap<ListingSourceId, ProductListingIngestionOutcome>>,
     requests: std::sync::atomic::AtomicUsize,
@@ -77,33 +80,31 @@ impl TokenAuthenticator for NewsletterC09TestAuthenticator {
     }
 }
 
-struct CapturingNewsletterConfirmationEmailSender(Arc<ApiTestState>);
+const NEWSLETTER_CONFIRMATION_TOKEN_KEY: &str = "api-acceptance-newsletter-confirmation-key";
 
-#[async_trait::async_trait]
-impl user_service::ports::NewsletterConfirmationEmailSender
-    for CapturingNewsletterConfirmationEmailSender
-{
-    async fn send(
-        &self,
-        email: user_service::ports::NewsletterConfirmationEmail,
-    ) -> user_service::ports::NewsletterConfirmationEmailSendOutcome {
-        let tokens = &self.0.newsletter_confirmation_tokens;
-        tokens
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(email.recipient.to_string(), email.token.as_str().to_owned());
-        user_service::ports::NewsletterConfirmationEmailSendOutcome::Accepted
-    }
+fn newsletter_confirmation_token_key() -> NewsletterConfirmationTokenKey {
+    NewsletterConfirmationTokenKey::new(NEWSLETTER_CONFIRMATION_TOKEN_KEY)
+        .unwrap_or_else(|_| panic!("newsletter confirmation test key rejected"))
 }
 
-pub fn take_newsletter_confirmation_token(email: &str) -> String {
-    let state = api_test_state();
-    let tokens = &state.newsletter_confirmation_tokens;
-    tokens
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .remove(email)
-        .unwrap_or_else(|| panic!("missing newsletter confirmation email test fixture"))
+/// Derives the token the worker would put in the confirmation email the request enqueued for
+/// `email`, as the recipient would find it.
+pub async fn take_newsletter_confirmation_token(email: &str) -> String {
+    let confirmation_id: uuid::Uuid = sqlx::query_scalar(
+        "SELECT origin_id FROM external_email_messages \
+         WHERE recipient_email = $1 AND template = 'NEWSLETTER_CONFIRMATION'",
+    )
+    .bind(email)
+    .fetch_one(&get_postgres_client().await)
+    .await
+    .unwrap_or_else(|error| panic!("missing enqueued newsletter confirmation email: {error}"));
+    RawNewsletterConfirmationToken::derive(
+        &newsletter_confirmation_token_key(),
+        NewsletterConfirmationId::try_from(confirmation_id)
+            .unwrap_or_else(|error| panic!("invalid enqueued confirmation id: {error}")),
+    )
+    .as_str()
+    .to_owned()
 }
 
 pub fn newsletter_c09_api_app() -> Pin<Box<dyn Future<Output = axum::Router> + Send>> {
@@ -114,9 +115,9 @@ pub fn newsletter_c09_api_app() -> Pin<Box<dyn Future<Output = axum::Router> + S
         let request = RequestNewsletterSubscriptionHandler::new(
             unit_of_work.clone(),
             challenges,
+            notification_postgres::SqlxExternalEmailOutboxFactory::new(),
             user_postgres::SqlxNewsletterProfileReader::new(pool),
-            CapturingNewsletterConfirmationEmailSender(api_test_state()),
-            user_service::ports::OsNewsletterConfirmationTokenGenerator,
+            newsletter_confirmation_token_key(),
             user_service::ports::SystemNewsletterConfirmationClock,
         );
         let confirm = ConfirmNewsletterSubscriptionHandler::new(

@@ -27,6 +27,7 @@ use platform_worker::{Job, JobHandler, error_class};
 use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
 use tracing::{info, warn};
+use user_core::newsletter_confirmation::NewsletterConfirmationTokenKey;
 
 const SCOPE: &str = "notification-delivery";
 // Both stay below the scope's per-job timeout so a slow attempt ends through the service's own
@@ -317,6 +318,10 @@ pub async fn compose(pool: &PgPool) -> Result<Arc<dyn JobHandler>, CompositionEr
     Ok(Arc::new(NotificationDeliveryJobs::new(use_case)))
 }
 
+/// The API holds the same key: it stores the digest of the token this worker derives again for
+/// the confirmation link.
+const NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV: &str = "NEWSLETTER_CONFIRMATION_TOKEN_KEY";
+
 /// Errors name the setting, never its value.
 fn email_config_from(
     setting: impl Fn(&str) -> Result<String, ConfigError>,
@@ -327,6 +332,7 @@ fn email_config_from(
         setting("NOTIFICATION_EMAIL_REPLY_TO")?,
         setting("NOTIFICATION_EMAIL_CONFIGURATION_SET")?,
         &setting("NOTIFICATION_EMAIL_FRONTEND_ORIGIN")?,
+        NewsletterConfirmationTokenKey::new(setting(NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV)?)?,
     )?)
 }
 
@@ -546,6 +552,7 @@ mod tests {
             CONFIGURATION_SET_ENV => "aura-historia-test-email",
             "STAGE" => "test",
             "NOTIFICATION_EMAIL_FRONTEND_ORIGIN" => "https://stage.aura-historia.com",
+            NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV => "test-newsletter-confirmation-key-0123",
             _ => return Err(ConfigError::Missing { name: name.into() }),
         }
         .to_owned())
@@ -566,6 +573,36 @@ mod tests {
             "missing required configuration NOTIFICATION_EMAIL_CONFIGURATION_SET",
             error.to_string()
         );
+    }
+
+    #[test]
+    fn should_require_a_strong_newsletter_confirmation_token_key_without_revealing_it() {
+        let missing = email_config_from(|name| {
+            if name == NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV {
+                Err(ConfigError::Missing { name: name.into() })
+            } else {
+                test_env(name)
+            }
+        })
+        .err()
+        .expect("newsletter confirmation token key is required");
+        assert_eq!(
+            "missing required configuration NEWSLETTER_CONFIRMATION_TOKEN_KEY",
+            missing.to_string()
+        );
+
+        let sentinel = "short-key-sentinel";
+        let weak = email_config_from(|name| {
+            if name == NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV {
+                Ok(sentinel.to_owned())
+            } else {
+                test_env(name)
+            }
+        })
+        .err()
+        .expect("weak newsletter confirmation token key is rejected");
+        assert!(weak.to_string().contains("at least 32 bytes"));
+        assert!(!format!("{weak} {weak:?}").contains(sentinel));
     }
 
     fn valid_body() -> String {

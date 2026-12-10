@@ -38,7 +38,7 @@
         <mj-text mj-class="eyebrow">CONFIRME SU SUSCRIPCIÓN</mj-text>
         <mj-text mj-class="headline">Un clic y <em>ya está en la lista.</em></mj-text>
         <mj-spacer />
-        <mj-text padding="0 0 12px" color="#170D0E">{{#if first_name}}Hola {{first_name}},{{else}}Hola,{{/if}}</mj-text>
+        <mj-text padding="0 0 12px" color="#170D0E">Hola,</mj-text>
         <mj-text>Ha solicitado recibir el boletín de Aura Historia. Confirme su dirección de correo electrónico a continuación para activar su suscripción; no le enviaremos nada hasta entonces.</mj-text>
         <mj-spacer />
 <mj-text padding="0" font-size="0px" line-height="0"><table role="presentation" border="0" cellpadding="0" cellspacing="0" style="display:inline-table;border-collapse:separate;vertical-align:top;margin:0 6px 10px 0;"><tr><td bgcolor="#170D0E" style="background-color:#170D0E;border-radius:999px;padding:14px 24px;"><a href="{{confirmation_url}}" style="display:inline-block;font-family:Geist, 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:15px;font-weight:500;line-height:20px;color:#FBF8F2;text-decoration:none;white-space:nowrap;">Confirmar suscripción<span style="padding-left:8px;">&rarr;</span></a></td></tr></table></mj-text>

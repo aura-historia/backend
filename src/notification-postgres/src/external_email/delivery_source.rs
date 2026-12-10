@@ -116,7 +116,9 @@ mod tests {
         assert_eq!(id, source.notification_delivery_id);
         assert_eq!("notifier@example.test", source.recipient.as_str());
         assert_eq!(Language::Fr, source.language);
-        let ExternalEmailContent::ContentNoticeReceipt(receipt) = source.content;
+        let ExternalEmailContent::ContentNoticeReceipt(receipt) = source.content else {
+            panic!("the row holds a content notice receipt");
+        };
         assert_eq!("Antik Shop", receipt.provider_name.as_ref());
         assert_eq!(ContentNoticeReceiptTarget::ListingSource, receipt.target);
         Ok(())

@@ -368,7 +368,7 @@ async fn request_real_confirmation(email: &str) -> String {
         .await
         .unwrap_or_else(|error| panic!("failed to request real newsletter confirmation: {error}"));
     assert_eq!(reqwest::StatusCode::NO_CONTENT, response.status());
-    api_support::take_newsletter_confirmation_token(email)
+    api_support::take_newsletter_confirmation_token(email).await
 }
 
 async fn post_real_confirmation(token: &str) -> reqwest::Response {

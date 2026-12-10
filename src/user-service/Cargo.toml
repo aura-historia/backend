@@ -14,12 +14,13 @@ domain-primitives = { workspace = true }
 
 localization = { workspace = true }
 money = { workspace = true }
+notification-core = { workspace = true }
+notification-service = { workspace = true }
 serde-email = { workspace = true }
 sha2 = { workspace = true }
 time = { workspace = true, features = ["local-offset", "macros", "formatting"] }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-getrandom = { workspace = true }
 user-core = { workspace = true }
 
 [dev-dependencies]

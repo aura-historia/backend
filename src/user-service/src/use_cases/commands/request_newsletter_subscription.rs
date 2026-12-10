@@ -1,18 +1,25 @@
 use crate::ports::{
-    NewNewsletterConfirmationChallenge, NewsletterConfirmationChallenges,
-    NewsletterConfirmationChallengesFactory, NewsletterConfirmationClock,
-    NewsletterConfirmationEmail, NewsletterConfirmationEmailRetryability,
-    NewsletterConfirmationEmailSendOutcome, NewsletterConfirmationEmailSender,
-    NewsletterConfirmationIssueOutcome, NewsletterConfirmationSendStatus,
-    NewsletterConfirmationTokenGenerator, NewsletterProfile, NewsletterProfileReader,
+    NewNewsletterConfirmationChallenge, NewsletterConfirmationChallengeError,
+    NewsletterConfirmationChallenges, NewsletterConfirmationChallengesFactory,
+    NewsletterConfirmationClock, NewsletterConfirmationIssueOutcome, NewsletterProfile,
+    NewsletterProfileReader,
 };
 use application::operation_context::{OperationContext, Principal};
-use application::transaction::{Transaction, UnitOfWork};
+use application::transaction::{Transaction, TransactionError, UnitOfWork};
 use localization::Language;
 use money::Currency;
+use notification_core::external_email::{
+    ExternalEmailContent, ExternalEmailOrigin, ExternalEmailRecipient, NewsletterConfirmation,
+};
+use notification_service::ports::external_email_outbox::{
+    ExternalEmailOutbox, ExternalEmailOutboxError, ExternalEmailOutboxFactory, ExternalEmailRequest,
+};
 use serde_email::Email;
 use user_core::first_name::FirstName;
 use user_core::last_name::LastName;
+use user_core::newsletter_confirmation::{
+    NewsletterConfirmationTokenKey, RawNewsletterConfirmationToken,
+};
 use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
 use user_core::user_id::UserId;
 
@@ -26,20 +33,18 @@ pub struct RequestNewsletterSubscriptionCommand {
 
 #[derive(Debug, thiserror::Error)]
 pub enum RequestNewsletterSubscriptionError {
+    /// The email provider cannot address the mailbox: it accepts only ASCII addresses, with an
+    /// international domain in punycode. Nothing was stored.
+    #[error("the confirmation email cannot be sent to this address")]
+    UndeliverableEmailAddress,
     #[error("transaction failed")]
     TransactionFailed(#[source] application::error::BoxError),
     #[error("newsletter confirmation service temporarily unavailable")]
     TemporarilyUnavailable,
     #[error("newsletter confirmation state is invalid")]
     InvalidPersistedState,
-    #[error("newsletter confirmation email was definitely rejected")]
-    EmailRejected,
-    #[error("newsletter confirmation email was temporarily rejected")]
-    EmailTemporarilyRejected,
-    #[error("newsletter confirmation email acceptance is unknown")]
-    EmailAcceptanceUnknown,
-    #[error("newsletter confirmation token generation failed")]
-    TokenGenerationFailed,
+    #[error("newsletter confirmation email could not be enqueued")]
+    ConfirmationEmailEnqueueFailed(#[source] ExternalEmailOutboxError),
 }
 
 #[async_trait::async_trait]
@@ -51,44 +56,45 @@ pub trait RequestNewsletterSubscriptionUseCase: Send + Sync {
     ) -> Result<(), RequestNewsletterSubscriptionError>;
 }
 
-pub struct RequestNewsletterSubscriptionHandler<U, C, R, S, G, K> {
+pub struct RequestNewsletterSubscriptionHandler<U, C, O, R, K> {
     unit_of_work: U,
     challenges: C,
+    outbox: O,
     profile_reader: R,
-    sender: S,
-    token_generator: G,
+    token_key: NewsletterConfirmationTokenKey,
     clock: K,
 }
 
-impl<U, C, R, S, G, K> RequestNewsletterSubscriptionHandler<U, C, R, S, G, K> {
+impl<U, C, O, R, K> RequestNewsletterSubscriptionHandler<U, C, O, R, K> {
+    /// `token_key` derives each challenge's token; the notification worker derives the same
+    /// token with its copy when it renders the confirmation email.
     pub fn new(
         unit_of_work: U,
         challenges: C,
+        outbox: O,
         profile_reader: R,
-        sender: S,
-        token_generator: G,
+        token_key: NewsletterConfirmationTokenKey,
         clock: K,
     ) -> Self {
         Self {
             unit_of_work,
             challenges,
+            outbox,
             profile_reader,
-            sender,
-            token_generator,
+            token_key,
             clock,
         }
     }
 }
 
 #[async_trait::async_trait]
-impl<U, C, R, S, G, K> RequestNewsletterSubscriptionUseCase
-    for RequestNewsletterSubscriptionHandler<U, C, R, S, G, K>
+impl<U, C, O, R, K> RequestNewsletterSubscriptionUseCase
+    for RequestNewsletterSubscriptionHandler<U, C, O, R, K>
 where
     U: UnitOfWork,
     C: NewsletterConfirmationChallengesFactory<U::Tx>,
+    O: ExternalEmailOutboxFactory<U::Tx>,
     R: NewsletterProfileReader,
-    S: NewsletterConfirmationEmailSender,
-    G: NewsletterConfirmationTokenGenerator,
     K: NewsletterConfirmationClock,
 {
     #[tracing::instrument(
@@ -106,6 +112,9 @@ where
         context: &OperationContext,
         command: RequestNewsletterSubscriptionCommand,
     ) -> Result<(), RequestNewsletterSubscriptionError> {
+        // The address error repeats nothing of the address, so it is not kept as the cause.
+        let recipient = ExternalEmailRecipient::try_from(command.email.as_str())
+            .map_err(|_| RequestNewsletterSubscriptionError::UndeliverableEmailAddress)?;
         let requester = requester(&context.principal);
         if let Some(requester) = requester {
             tracing::Span::current().record("actor_id", tracing::field::display(requester));
@@ -121,87 +130,51 @@ where
                 },
             )
             .await;
-        let now = self.clock.now_utc();
-        let token = self
-            .token_generator
-            .generate()
-            .map_err(|_| RequestNewsletterSubscriptionError::TokenGenerationFailed)?;
         let challenge_id = NewsletterConfirmationId::new();
-        let email = command.email;
+        let confirmation_email = ExternalEmailRequest {
+            recipient,
+            language: profile.language.unwrap_or(Language::En),
+            content: ExternalEmailContent::NewsletterConfirmation(NewsletterConfirmation {
+                confirmation_id: challenge_id,
+            }),
+            origin: ExternalEmailOrigin::NewsletterConfirmation(challenge_id),
+        };
         let draft = NewNewsletterConfirmationChallenge {
             id: challenge_id,
-            token_digest: token.digest(),
-            email: email.clone(),
+            token_digest: RawNewsletterConfirmationToken::derive(&self.token_key, challenge_id)
+                .digest(),
+            email: command.email,
             requested_by_user_id: requester,
-            profile: profile.clone(),
-            now,
+            profile,
+            now: self.clock.now_utc(),
         };
 
-        let mut tx = self.unit_of_work.begin().await.map_err(|source| {
-            RequestNewsletterSubscriptionError::TransactionFailed(Box::new(source))
-        })?;
+        // A suppressed request commits the same single transaction and answers the same as an
+        // issued one, so callers cannot tell them apart; only an issued challenge enqueues its
+        // email, which the notification pipeline sends after commit.
+        let mut tx = self
+            .unit_of_work
+            .begin()
+            .await
+            .map_err(transaction_failed)?;
         let issue = self
             .challenges
             .in_transaction(&mut tx)
             .create_if_allowed(draft)
             .await
             .map_err(map_request_challenge_error)?;
-        tx.commit().await.map_err(|source| {
-            RequestNewsletterSubscriptionError::TransactionFailed(Box::new(source))
-        })?;
-
-        // A suppression is deliberately indistinguishable from a newly accepted
-        // request to callers. The DB transaction has already committed before mail I/O.
-        if issue == NewsletterConfirmationIssueOutcome::Suppressed {
-            return Ok(());
+        if issue == NewsletterConfirmationIssueOutcome::Issued {
+            self.outbox
+                .in_transaction(&mut tx)
+                .enqueue(confirmation_email)
+                .await
+                .map_err(RequestNewsletterSubscriptionError::ConfirmationEmailEnqueueFailed)?;
         }
-
-        let outcome = self
-            .sender
-            .send(NewsletterConfirmationEmail {
-                confirmation_id: challenge_id,
-                recipient: email,
-                token,
-                profile,
-            })
-            .await;
-        let (send_status, request_result) = match outcome {
-            NewsletterConfirmationEmailSendOutcome::Accepted => {
-                (NewsletterConfirmationSendStatus::Accepted, Ok(()))
-            }
-            NewsletterConfirmationEmailSendOutcome::DefinitelyRejected { retryability } => (
-                NewsletterConfirmationSendStatus::DefinitelyRejected,
-                Err(match retryability {
-                    NewsletterConfirmationEmailRetryability::Retryable => {
-                        RequestNewsletterSubscriptionError::EmailTemporarilyRejected
-                    }
-                    NewsletterConfirmationEmailRetryability::NotRetryable => {
-                        RequestNewsletterSubscriptionError::EmailRejected
-                    }
-                }),
-            ),
-            NewsletterConfirmationEmailSendOutcome::AcceptanceUnknown => (
-                NewsletterConfirmationSendStatus::AcceptanceUnknown,
-                Err(RequestNewsletterSubscriptionError::EmailAcceptanceUnknown),
-            ),
-        };
-        let mut tx = self.unit_of_work.begin().await.map_err(|source| {
-            RequestNewsletterSubscriptionError::TransactionFailed(Box::new(source))
-        })?;
-        self.challenges
-            .in_transaction(&mut tx)
-            .record_send_outcome(challenge_id, send_status, self.clock.now_utc())
-            .await
-            .map_err(map_request_challenge_error)?;
-        tx.commit().await.map_err(|source| {
-            RequestNewsletterSubscriptionError::TransactionFailed(Box::new(source))
-        })?;
-
-        request_result
+        tx.commit().await.map_err(transaction_failed)
     }
 }
 
-impl<U, C, R, S, G, K> RequestNewsletterSubscriptionHandler<U, C, R, S, G, K>
+impl<U, C, O, R, K> RequestNewsletterSubscriptionHandler<U, C, O, R, K>
 where
     R: NewsletterProfileReader,
 {
@@ -241,15 +214,19 @@ fn requester(principal: &Principal) -> Option<UserId> {
     }
 }
 
+fn transaction_failed(source: TransactionError) -> RequestNewsletterSubscriptionError {
+    RequestNewsletterSubscriptionError::TransactionFailed(Box::new(source))
+}
+
 fn map_request_challenge_error(
-    error: crate::ports::NewsletterConfirmationChallengeError,
+    error: NewsletterConfirmationChallengeError,
 ) -> RequestNewsletterSubscriptionError {
     match error {
-        crate::ports::NewsletterConfirmationChallengeError::InvalidPersistedState => {
+        NewsletterConfirmationChallengeError::InvalidPersistedState => {
             RequestNewsletterSubscriptionError::InvalidPersistedState
         }
-        crate::ports::NewsletterConfirmationChallengeError::InvalidInput
-        | crate::ports::NewsletterConfirmationChallengeError::TemporarilyUnavailable { .. } => {
+        NewsletterConfirmationChallengeError::InvalidInput
+        | NewsletterConfirmationChallengeError::TemporarilyUnavailable { .. } => {
             RequestNewsletterSubscriptionError::TemporarilyUnavailable
         }
     }
@@ -259,20 +236,20 @@ fn map_request_challenge_error(
 mod tests {
     use super::*;
     use crate::ports::{
-        NewsletterConfirmationChallenge, NewsletterConfirmationChallengeError,
-        NewsletterConfirmationChallenges, NewsletterConfirmationIssueOutcome,
-        NewsletterConfirmationSendStatus, NewsletterConfirmationTokenGenerationError,
-        NewsletterConfirmationTokenGenerator, NewsletterProfileReadError,
+        NewsletterConfirmationChallenge, NewsletterConfirmationRetention,
+        NewsletterProfileReadError,
     };
+    use application::error::static_error;
     use application::operation_context::{CorrelationId, RequestId};
-    use application::transaction::TransactionError;
+    use notification_core::external_email_message_id::ExternalEmailMessageId;
+    use notification_service::ports::external_email_outbox::{
+        ExternalEmailEnqueueOutcome, ExternalEmailErasure,
+    };
     use std::sync::{Arc, Mutex, MutexGuard};
     use time::OffsetDateTime;
-    use user_core::newsletter_confirmation::{
-        NewsletterConfirmationTokenDigest, RawNewsletterConfirmationToken,
-    };
-    use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
-    use user_core::user_id::UserId;
+    use user_core::newsletter_confirmation::NewsletterConfirmationTokenDigest;
+
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
 
     #[derive(Clone, Copy)]
     struct FixedClock;
@@ -283,50 +260,35 @@ mod tests {
         }
     }
 
-    #[derive(Clone)]
-    struct FixedToken(RawNewsletterConfirmationToken);
-
-    impl NewsletterConfirmationTokenGenerator for FixedToken {
-        fn generate(
-            &self,
-        ) -> Result<RawNewsletterConfirmationToken, NewsletterConfirmationTokenGenerationError>
-        {
-            Ok(self.0.clone())
-        }
-    }
-
     struct State {
+        issued: NewsletterConfirmationIssueOutcome,
+        enqueue_fails: bool,
+        profile: Option<NewsletterProfile>,
         begins: usize,
         commits: usize,
-        issued: NewsletterConfirmationIssueOutcome,
-        send_outcome: NewsletterConfirmationEmailSendOutcome,
-        sender_called: usize,
-        sender_after_commit: bool,
-        token_received: bool,
-        token_debug_redacted: bool,
-        target: Option<Email>,
+        /// Each enqueued request with the commits made before it.
+        enqueued: Vec<(ExternalEmailRequest, usize)>,
+        draft: Option<(
+            NewsletterConfirmationId,
+            NewsletterConfirmationTokenDigest,
+            Email,
+        )>,
         requester: Option<UserId>,
-        digest: Option<NewsletterConfirmationTokenDigest>,
-        send_status: Option<NewsletterConfirmationSendStatus>,
-        issue_calls: usize,
+        stored_language: Option<Language>,
     }
 
     impl Default for State {
         fn default() -> Self {
             Self {
+                issued: NewsletterConfirmationIssueOutcome::Issued,
+                enqueue_fails: false,
+                profile: None,
                 begins: 0,
                 commits: 0,
-                issued: NewsletterConfirmationIssueOutcome::Suppressed,
-                send_outcome: NewsletterConfirmationEmailSendOutcome::Accepted,
-                sender_called: 0,
-                sender_after_commit: false,
-                token_received: false,
-                token_debug_redacted: false,
-                target: None,
+                enqueued: Vec::new(),
+                draft: None,
                 requester: None,
-                digest: None,
-                send_status: None,
-                issue_calls: 0,
+                stored_language: None,
             }
         }
     }
@@ -342,17 +304,18 @@ mod tests {
     struct FakeTx(Shared);
 
     #[async_trait::async_trait]
-    impl application::transaction::Transaction for FakeTx {
+    impl Transaction for FakeTx {
         async fn commit(self) -> Result<(), TransactionError> {
             lock(&self.0).commits += 1;
             Ok(())
         }
     }
 
-    struct FakeUow(Shared);
+    #[derive(Clone)]
+    struct Fake(Shared);
 
     #[async_trait::async_trait]
-    impl UnitOfWork for FakeUow {
+    impl UnitOfWork for Fake {
         type Tx = FakeTx;
 
         async fn begin(&self) -> Result<Self::Tx, TransactionError> {
@@ -361,42 +324,60 @@ mod tests {
         }
     }
 
-    struct FakeChallenges(Shared);
-
-    struct FakeChallengePort(Shared);
-
-    impl NewsletterConfirmationChallengesFactory<FakeTx> for FakeChallenges {
+    impl NewsletterConfirmationChallengesFactory<FakeTx> for Fake {
         fn in_transaction<'tx>(
             &'tx self,
             _: &'tx mut FakeTx,
         ) -> impl NewsletterConfirmationChallenges + 'tx {
-            FakeChallengePort(self.0.clone())
+            self.clone()
+        }
+    }
+
+    impl ExternalEmailOutboxFactory<FakeTx> for Fake {
+        fn in_transaction<'tx>(&'tx self, _: &'tx mut FakeTx) -> impl ExternalEmailOutbox + 'tx {
+            self.clone()
         }
     }
 
     #[async_trait::async_trait]
-    impl NewsletterConfirmationChallenges for FakeChallengePort {
+    impl ExternalEmailOutbox for Fake {
+        async fn enqueue(
+            &mut self,
+            request: ExternalEmailRequest,
+        ) -> Result<ExternalEmailEnqueueOutcome, ExternalEmailOutboxError> {
+            let mut state = lock(&self.0);
+            if state.enqueue_fails {
+                return Err(ExternalEmailOutboxError::OperationFailed {
+                    source: static_error("fixture enqueue rejected"),
+                });
+            }
+            let commits = state.commits;
+            state.enqueued.push((request, commits));
+            Ok(ExternalEmailEnqueueOutcome::Enqueued(
+                ExternalEmailMessageId::new(),
+            ))
+        }
+
+        async fn erase_origin(
+            &mut self,
+            _: ExternalEmailOrigin,
+        ) -> Result<ExternalEmailErasure, ExternalEmailOutboxError> {
+            unreachable!()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl NewsletterConfirmationChallenges for Fake {
         async fn create_if_allowed(
             &mut self,
             challenge: NewNewsletterConfirmationChallenge,
         ) -> Result<NewsletterConfirmationIssueOutcome, NewsletterConfirmationChallengeError>
         {
             let mut state = lock(&self.0);
-            state.issue_calls += 1;
-            state.target = Some(challenge.email);
+            state.draft = Some((challenge.id, challenge.token_digest, challenge.email));
             state.requester = challenge.requested_by_user_id;
-            state.digest = Some(challenge.token_digest);
+            state.stored_language = challenge.profile.language;
             Ok(state.issued)
-        }
-
-        async fn record_send_outcome(
-            &mut self,
-            _: NewsletterConfirmationId,
-            outcome: NewsletterConfirmationSendStatus,
-            _: OffsetDateTime,
-        ) -> Result<(), NewsletterConfirmationChallengeError> {
-            lock(&self.0).send_status = Some(outcome);
-            Ok(())
         }
 
         async fn find_by_token_digest(
@@ -442,42 +423,30 @@ mod tests {
             unreachable!()
         }
 
-        async fn cleanup_expired(
+        async fn lock_past_retention(
             &mut self,
+            _: NewsletterConfirmationRetention,
             _: OffsetDateTime,
             _: u16,
+        ) -> Result<Vec<NewsletterConfirmationId>, NewsletterConfirmationChallengeError> {
+            unreachable!()
+        }
+
+        async fn delete(
+            &mut self,
+            _: &[NewsletterConfirmationId],
         ) -> Result<u64, NewsletterConfirmationChallengeError> {
             unreachable!()
         }
     }
 
-    struct FakeProfileReader;
-
     #[async_trait::async_trait]
-    impl NewsletterProfileReader for FakeProfileReader {
+    impl NewsletterProfileReader for Fake {
         async fn find_by_user_id(
             &self,
             _: UserId,
         ) -> Result<Option<NewsletterProfile>, NewsletterProfileReadError> {
-            Ok(Some(NewsletterProfile::default()))
-        }
-    }
-
-    struct FakeSender(Shared);
-
-    #[async_trait::async_trait]
-    impl NewsletterConfirmationEmailSender for FakeSender {
-        async fn send(
-            &self,
-            email: NewsletterConfirmationEmail,
-        ) -> NewsletterConfirmationEmailSendOutcome {
-            let mut state = lock(&self.0);
-            state.sender_called += 1;
-            state.sender_after_commit = state.commits == 1;
-            state.token_received =
-                email.token.as_str() == "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo";
-            state.token_debug_redacted = format!("{:?}", email.token).contains("REDACTED");
-            state.send_outcome
+            Ok(lock(&self.0).profile.clone())
         }
     }
 
@@ -489,140 +458,173 @@ mod tests {
         }
     }
 
-    fn command() -> RequestNewsletterSubscriptionCommand {
+    fn command(email: &str, language: Option<Language>) -> RequestNewsletterSubscriptionCommand {
         RequestNewsletterSubscriptionCommand {
-            email: Email::try_from("requested-target@example.test").unwrap(),
+            email: Email::try_from(email).unwrap(),
             first_name: None,
             last_name: None,
-            language: None,
+            language,
             currency: None,
         }
     }
 
     fn handler(
         state: &Shared,
-    ) -> RequestNewsletterSubscriptionHandler<
-        FakeUow,
-        FakeChallenges,
-        FakeProfileReader,
-        FakeSender,
-        FixedToken,
-        FixedClock,
-    > {
+    ) -> RequestNewsletterSubscriptionHandler<Fake, Fake, Fake, Fake, FixedClock> {
+        let fake = Fake(state.clone());
         RequestNewsletterSubscriptionHandler::new(
-            FakeUow(state.clone()),
-            FakeChallenges(state.clone()),
-            FakeProfileReader,
-            FakeSender(state.clone()),
-            FixedToken(RawNewsletterConfirmationToken::from_entropy([0x5a; 32])),
+            fake.clone(),
+            fake.clone(),
+            fake.clone(),
+            fake,
+            NewsletterConfirmationTokenKey::new(KEY).unwrap(),
             FixedClock,
         )
     }
 
+    fn shared(state: State) -> Shared {
+        Arc::new(Mutex::new(state))
+    }
+
     #[tokio::test]
-    async fn anonymous_and_authenticated_alternate_mailbox_requests_both_send_confirmation() {
+    async fn should_enqueue_the_confirmation_email_of_an_issued_challenge_in_its_transaction() {
         let authenticated_id = UserId::new();
         for (principal, requester) in [
             (Principal::Anonymous, None),
             (Principal::User(authenticated_id), Some(authenticated_id)),
         ] {
-            let state = Arc::new(Mutex::new(State {
-                issued: NewsletterConfirmationIssueOutcome::Issued,
-                send_outcome: NewsletterConfirmationEmailSendOutcome::Accepted,
-                ..State::default()
-            }));
+            let state = shared(State::default());
+
             handler(&state)
-                .execute(&context(principal), command())
+                .execute(
+                    &context(principal),
+                    command("requested-target@example.test", Some(Language::De)),
+                )
                 .await
                 .unwrap();
+
             let state = lock(&state);
-            assert_eq!(1, state.sender_called);
-            assert!(state.sender_after_commit);
-            assert!(state.token_received);
-            assert!(state.token_debug_redacted);
-            assert_eq!(requester, state.requester);
+            let (id, digest, email) = state.draft.clone().unwrap();
+            let [(request, commits_before)] = state.enqueued.as_slice() else {
+                panic!("an issued challenge enqueues exactly one email");
+            };
+            assert_eq!(0, *commits_before);
+            assert_eq!((1, 1), (state.begins, state.commits));
             assert_eq!(
-                Some(Email::try_from("requested-target@example.test").unwrap()),
-                state.target
+                &ExternalEmailRequest {
+                    recipient: ExternalEmailRecipient::try_from("requested-target@example.test")
+                        .unwrap(),
+                    language: Language::De,
+                    content: ExternalEmailContent::NewsletterConfirmation(NewsletterConfirmation {
+                        confirmation_id: id
+                    }),
+                    origin: ExternalEmailOrigin::NewsletterConfirmation(id),
+                },
+                request
             );
-            assert!(state.digest.is_some());
+            assert_eq!("requested-target@example.test", email.as_str());
+            assert_eq!(requester, state.requester);
+            let key = NewsletterConfirmationTokenKey::new(KEY).unwrap();
+            assert_eq!(
+                RawNewsletterConfirmationToken::derive(&key, id).digest(),
+                digest,
+                "the stored digest must match the token the worker derives"
+            );
         }
     }
 
     #[tokio::test]
-    async fn suppression_has_the_same_accepted_result_and_does_not_send() {
-        let state = Arc::new(Mutex::new(State {
+    async fn should_commit_a_suppressed_request_alike_without_an_email() {
+        let state = shared(State {
             issued: NewsletterConfirmationIssueOutcome::Suppressed,
             ..State::default()
-        }));
-        assert!(
-            handler(&state)
-                .execute(&context(Principal::Anonymous), command())
-                .await
-                .is_ok()
-        );
+        });
+
+        handler(&state)
+            .execute(
+                &context(Principal::Anonymous),
+                command("requested-target@example.test", None),
+            )
+            .await
+            .unwrap();
+
         let state = lock(&state);
-        assert_eq!(1, state.issue_calls);
-        assert_eq!(0, state.sender_called);
-        assert_eq!(1, state.commits);
+        assert!(state.enqueued.is_empty());
+        assert_eq!((1, 1), (state.begins, state.commits));
     }
 
     #[tokio::test]
-    async fn send_outcomes_record_safe_status_and_categorize_non_successes() {
-        for (outcome, status, expected_error) in [
-            (
-                NewsletterConfirmationEmailSendOutcome::Accepted,
-                NewsletterConfirmationSendStatus::Accepted,
-                None,
-            ),
-            (
-                NewsletterConfirmationEmailSendOutcome::AcceptanceUnknown,
-                NewsletterConfirmationSendStatus::AcceptanceUnknown,
-                Some("unknown"),
-            ),
-            (
-                NewsletterConfirmationEmailSendOutcome::DefinitelyRejected {
-                    retryability: NewsletterConfirmationEmailRetryability::NotRetryable,
-                },
-                NewsletterConfirmationSendStatus::DefinitelyRejected,
-                Some("rejected"),
-            ),
-            (
-                NewsletterConfirmationEmailSendOutcome::DefinitelyRejected {
-                    retryability: NewsletterConfirmationEmailRetryability::Retryable,
-                },
-                NewsletterConfirmationSendStatus::DefinitelyRejected,
-                Some("temporarily rejected"),
-            ),
+    async fn should_send_in_the_profile_language_and_otherwise_in_english() {
+        let user = UserId::new();
+        for (requested, profile, expected) in [
+            (Some(Language::Fr), Some(Language::It), Language::Fr),
+            (None, Some(Language::It), Language::It),
+            (None, None, Language::En),
         ] {
-            let state = Arc::new(Mutex::new(State {
-                issued: NewsletterConfirmationIssueOutcome::Issued,
-                send_outcome: outcome,
+            let state = shared(State {
+                profile: Some(NewsletterProfile {
+                    language: profile,
+                    ..NewsletterProfile::default()
+                }),
                 ..State::default()
-            }));
-            let result = handler(&state)
-                .execute(&context(Principal::Anonymous), command())
-                .await;
-            if let Err(error) = &result {
-                let message = format!("{error:?}");
-                assert!(!message.contains("requested-target@example.test"));
-                assert!(!message.contains("WlpaWlpa"));
-            }
-            match (result, expected_error) {
-                (Ok(()), None) => {}
-                (
-                    Err(RequestNewsletterSubscriptionError::EmailAcceptanceUnknown),
-                    Some("unknown"),
+            });
+
+            handler(&state)
+                .execute(
+                    &context(Principal::User(user)),
+                    command("reader@example.test", requested),
                 )
-                | (Err(RequestNewsletterSubscriptionError::EmailRejected), Some("rejected")) => {}
-                (
-                    Err(RequestNewsletterSubscriptionError::EmailTemporarilyRejected),
-                    Some("temporarily rejected"),
-                ) => {}
-                (result, expected) => panic!("unexpected request result: {result:?}, {expected:?}"),
-            }
+                .await
+                .unwrap();
+
             let state = lock(&state);
-            assert_eq!(Some(status), state.send_status);
+            assert_eq!(expected, state.enqueued[0].0.language);
+            assert_eq!(requested.or(profile), state.stored_language);
         }
+    }
+
+    #[tokio::test]
+    async fn should_reject_an_address_the_email_provider_cannot_address_before_storing_anything() {
+        let state = shared(State::default());
+
+        let result = handler(&state)
+            .execute(
+                &context(Principal::Anonymous),
+                command("dörte@example.test", None),
+            )
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(RequestNewsletterSubscriptionError::UndeliverableEmailAddress)
+        ));
+        assert!(!format!("{result:?}").contains("example.test"));
+        assert_eq!(0, lock(&state).begins);
+    }
+
+    #[tokio::test]
+    async fn should_not_commit_a_challenge_whose_email_cannot_be_enqueued() {
+        let state = shared(State {
+            enqueue_fails: true,
+            ..State::default()
+        });
+
+        let Err(error) = handler(&state)
+            .execute(
+                &context(Principal::Anonymous),
+                command("requested-target@example.test", None),
+            )
+            .await
+        else {
+            panic!("a failed enqueue must fail the request");
+        };
+
+        assert!(matches!(
+            error,
+            RequestNewsletterSubscriptionError::ConfirmationEmailEnqueueFailed(
+                ExternalEmailOutboxError::OperationFailed { .. }
+            )
+        ));
+        assert_eq!(0, lock(&state).commits);
     }
 }

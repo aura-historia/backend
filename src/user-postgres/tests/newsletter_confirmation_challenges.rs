@@ -19,7 +19,7 @@ use user_service::ports::{
     NewNewsletterConfirmationChallenge, NewsletterConfirmationChallenge,
     NewsletterConfirmationChallenges, NewsletterConfirmationChallengesFactory,
     NewsletterConfirmationClock, NewsletterConfirmationIssueOutcome,
-    NewsletterConfirmationSendStatus,
+    NewsletterConfirmationRetention,
 };
 use user_service::use_cases::commands::confirm_newsletter_subscription::{
     ConfirmNewsletterSubscriptionError, ConfirmNewsletterSubscriptionHandler,
@@ -281,47 +281,36 @@ async fn create_challenge_with_profile(
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn issuance_limits_share_locked_budget_and_rejected_sends_still_count() {
+async fn issuance_limits_share_the_locked_cooldown_and_budget() {
     let pool = get_postgres_client().await;
     let uow = SqlxUnitOfWork::new(pool.clone());
     let repo = SqlxNewsletterConfirmationChallengesRepository::new();
     let target = email("doi-budget@example.test");
     let base = OffsetDateTime::now_utc() - Duration::hours(1);
 
-    for (attempt, send_status, should_be_invalidated) in [
-        (
-            0,
-            NewsletterConfirmationSendStatus::DefinitelyRejected,
-            true,
-        ),
-        (1, NewsletterConfirmationSendStatus::Accepted, false),
-        (
-            2,
-            NewsletterConfirmationSendStatus::AcceptanceUnknown,
-            false,
-        ),
-    ] {
+    let (outcome, _, _) = create_challenge(&uow, &repo, &target, None, base, 0x3f).await;
+    assert_eq!(NewsletterConfirmationIssueOutcome::Issued, outcome);
+    let (outcome, _, _) = create_challenge(
+        &uow,
+        &repo,
+        &target,
+        None,
+        base + Duration::minutes(4),
+        0x3e,
+    )
+    .await;
+    assert_eq!(
+        NewsletterConfirmationIssueOutcome::Suppressed,
+        outcome,
+        "a second request within the cooldown is suppressed"
+    );
+    for attempt in 1..=2u8 {
         let at = base
             + Duration::minutes(i64::from(attempt) * 5)
             + Duration::seconds(i64::from(attempt));
         let (outcome, id, token) =
             create_challenge(&uow, &repo, &target, None, at, 0x40 + attempt).await;
         assert_eq!(NewsletterConfirmationIssueOutcome::Issued, outcome);
-        let mut tx = uow.begin().await.unwrap();
-        repo.in_transaction(&mut tx)
-            .record_send_outcome(id, send_status, at + Duration::seconds(1))
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-
-        let invalidated: bool = sqlx::query_scalar(
-            "SELECT invalidated_at IS NOT NULL FROM newsletter_subscription_confirmations WHERE confirmation_id = $1",
-        )
-        .bind(id.into_uuid())
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(should_be_invalidated, invalidated);
 
         let stored_digest: Vec<u8> = sqlx::query_scalar(
             "SELECT token_digest FROM newsletter_subscription_confirmations WHERE confirmation_id = $1",
@@ -808,6 +797,47 @@ async fn unknown_malformed_and_mismatched_user_proofs_fail_without_granting_cons
     assert_eq!(0, consent_count);
 }
 
+/// Locks and deletes one expired unconfirmed challenge in one transaction.
+async fn delete_expired_unconfirmed(
+    uow: &SqlxUnitOfWork,
+    repo: &SqlxNewsletterConfirmationChallengesRepository,
+    now: OffsetDateTime,
+) -> u64 {
+    let mut tx = uow.begin().await.unwrap();
+    let removed = {
+        let mut challenges = repo.in_transaction(&mut tx);
+        let locked = challenges
+            .lock_past_retention(NewsletterConfirmationRetention::ExpiredUnconfirmed, now, 1)
+            .await
+            .unwrap();
+        challenges.delete(&locked).await.unwrap()
+    };
+    tx.commit().await.unwrap();
+    removed
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_reject_a_cleanup_batch_outside_1_to_1000() {
+    let pool = get_postgres_client().await;
+    let uow = SqlxUnitOfWork::new(pool);
+    let repo = SqlxNewsletterConfirmationChallengesRepository::new();
+    let mut tx = uow.begin().await.unwrap();
+    let mut challenges = repo.in_transaction(&mut tx);
+    for retention in [
+        NewsletterConfirmationRetention::ExpiredUnconfirmed,
+        NewsletterConfirmationRetention::ConfirmedPastReplayWindow,
+    ] {
+        for batch in [0, 1001] {
+            assert!(
+                challenges
+                    .lock_past_retention(retention, OffsetDateTime::now_utc(), batch)
+                    .await
+                    .is_err()
+            );
+        }
+    }
+}
+
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn expired_cleanup_is_bounded_and_retains_confirmed_replay_rows() {
     let pool = get_postgres_client().await;
@@ -857,14 +887,10 @@ async fn expired_cleanup_is_bounded_and_retains_confirmed_replay_rows() {
         0x79,
     )
     .await;
-    let mut tx = uow.begin().await.unwrap();
-    let removed = challenge_repo
-        .in_transaction(&mut tx)
-        .cleanup_expired(now, 1)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    assert_eq!(1, removed);
+    assert_eq!(
+        1,
+        delete_expired_unconfirmed(&uow, &challenge_repo, now).await
+    );
     let retained: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM newsletter_subscription_confirmations WHERE confirmation_id = $1)",
     )
@@ -882,14 +908,10 @@ async fn expired_cleanup_is_bounded_and_retains_confirmed_replay_rows() {
     .unwrap();
     assert_eq!(1, unconfirmed_expired);
 
-    let mut tx = uow.begin().await.unwrap();
-    let removed = challenge_repo
-        .in_transaction(&mut tx)
-        .cleanup_expired(now, 1)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    assert_eq!(1, removed);
+    assert_eq!(
+        1,
+        delete_expired_unconfirmed(&uow, &challenge_repo, now).await
+    );
     let unconfirmed_expired: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM newsletter_subscription_confirmations WHERE confirmed_at IS NULL AND expires_at <= $1",
     )

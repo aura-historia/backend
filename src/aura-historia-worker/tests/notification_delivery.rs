@@ -47,6 +47,7 @@ use test_api::{
     get_sent_emails,
 };
 use time::OffsetDateTime;
+use user_core::newsletter_confirmation::NewsletterConfirmationTokenKey;
 use user_core::user_id::UserId;
 
 const BUSINESS_SCHEMA: Postgres = Postgres::new("migrations");
@@ -450,6 +451,7 @@ async fn provider(
             "contact@aura-historia.test",
             configuration_set,
             "https://stage.aura-historia.com",
+            NewsletterConfirmationTokenKey::new("worker-test-newsletter-confirmation-key")?,
         )?,
     ))
 }

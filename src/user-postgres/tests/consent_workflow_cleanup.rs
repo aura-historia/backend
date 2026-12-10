@@ -1,8 +1,17 @@
 use application::transaction::{Transaction, UnitOfWork};
+use localization::Language;
+use notification_core::external_email::{
+    ExternalEmailContent, ExternalEmailOrigin, ExternalEmailRecipient, NewsletterConfirmation,
+};
+use notification_postgres::SqlxExternalEmailOutboxFactory;
+use notification_service::ports::external_email_outbox::{
+    ExternalEmailOutbox, ExternalEmailOutboxFactory, ExternalEmailRequest,
+};
 use platform_postgres::SqlxUnitOfWork;
 use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_postgres_client};
 use time::{Duration, OffsetDateTime};
 use user_core::marketing_consent_sync_intent_id::MarketingConsentSyncIntentId;
+use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
 use user_postgres::{
     SqlxConsentWorkflowCleanup, SqlxMarketingConsentIntentWorker,
     SqlxNewsletterConfirmationChallengesRepository,
@@ -221,6 +230,7 @@ async fn bounded_cleanup_respects_equality_replay_and_unfinished_work() {
     let handler = CleanupConsentWorkflowHandler::new(
         SqlxUnitOfWork::new(pool.clone()),
         SqlxNewsletterConfirmationChallengesRepository::new(),
+        SqlxExternalEmailOutboxFactory::new(),
         SqlxConsentWorkflowCleanup::new(),
         FixedClock(now),
     );
@@ -373,12 +383,6 @@ async fn adapter_rejects_invalid_batches_before_deletion() {
     let mut tx = uow.begin().await.unwrap();
     let mut cleanup = repo.in_transaction(&mut tx);
     for batch in [0, 1001] {
-        assert!(
-            cleanup
-                .cleanup_confirmed_challenges(now, batch)
-                .await
-                .is_err()
-        );
         assert!(cleanup.cleanup_completed_intents(now, batch).await.is_err());
         assert!(cleanup.cleanup_webhook_receipts(now, batch).await.is_err());
     }
@@ -398,6 +402,7 @@ async fn later_failure_preserves_committed_batches_for_safe_retry() {
     let handler = CleanupConsentWorkflowHandler::new(
         SqlxUnitOfWork::new(pool.clone()),
         SqlxNewsletterConfirmationChallengesRepository::new(),
+        SqlxExternalEmailOutboxFactory::new(),
         SqlxConsentWorkflowCleanup::new(),
         FixedClock(now),
     );
@@ -441,4 +446,94 @@ async fn later_failure_preserves_committed_batches_for_safe_retry() {
     let retry = handler.execute(1).await.unwrap();
     assert_eq!(0, retry.unconfirmed_challenges_deleted);
     assert_eq!(1, retry.webhook_receipts_deleted);
+}
+
+/// Enqueues the confirmation email of `challenge` and moves its delivery to `status`.
+async fn seed_confirmation_email(pool: &sqlx::PgPool, challenge: Uuid, status: &str) {
+    let id = NewsletterConfirmationId::try_from(challenge).unwrap();
+    let mut tx = SqlxUnitOfWork::new(pool.clone()).begin().await.unwrap();
+    let message = SqlxExternalEmailOutboxFactory::new()
+        .in_transaction(&mut tx)
+        .enqueue(ExternalEmailRequest {
+            recipient: ExternalEmailRecipient::try_from("reader@example.test").unwrap(),
+            language: Language::En,
+            content: ExternalEmailContent::NewsletterConfirmation(NewsletterConfirmation {
+                confirmation_id: id,
+            }),
+            origin: ExternalEmailOrigin::NewsletterConfirmation(id),
+        })
+        .await
+        .unwrap()
+        .external_email_message_id();
+    tx.commit().await.unwrap();
+    sqlx::query(
+        "UPDATE notification_deliveries SET status = $2, \
+         provider_message_id = CASE WHEN $2 = 'DELIVERED' THEN 'sent' END, \
+         delivered_at = CASE WHEN $2 = 'DELIVERED' THEN now() END, \
+         lease_token = CASE WHEN $2 = 'PROCESSING' THEN gen_random_uuid() END, \
+         lease_expires_at = CASE WHEN $2 = 'PROCESSING' THEN now() + interval '5 minutes' END \
+         WHERE external_email_message_id = $1",
+    )
+    .bind(message.into_uuid())
+    .bind(status)
+    .execute(pool)
+    .await
+    .unwrap_or_else(|error| panic!("move delivery to {status}: {error}"));
+}
+
+async fn confirmation_emails(pool: &sqlx::PgPool, challenge: Uuid) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM external_email_messages \
+         WHERE origin_type = 'NEWSLETTER_CONFIRMATION' AND origin_id = $1",
+    )
+    .bind(challenge)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], exclusive = true)]
+async fn should_erase_finished_confirmation_emails_with_their_challenges_and_keep_those_in_flight()
+{
+    let pool = get_postgres_client().await;
+    let now = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
+    let delivered = seed_challenge(&pool, now - Duration::days(2), None, None).await;
+    let failed = seed_challenge(&pool, now - Duration::days(2), None, None).await;
+    let sending = seed_challenge(&pool, now - Duration::days(2), None, None).await;
+    seed_confirmation_email(&pool, delivered, "DELIVERED").await;
+    seed_confirmation_email(&pool, failed, "FAILED").await;
+    seed_confirmation_email(&pool, sending, "PROCESSING").await;
+    let handler = CleanupConsentWorkflowHandler::new(
+        SqlxUnitOfWork::new(pool.clone()),
+        SqlxNewsletterConfirmationChallengesRepository::new(),
+        SqlxExternalEmailOutboxFactory::new(),
+        SqlxConsentWorkflowCleanup::new(),
+        FixedClock(now),
+    );
+
+    let counts = handler.execute(10).await.unwrap();
+
+    assert_eq!(2, counts.unconfirmed_challenges_deleted);
+    for erased in [delivered, failed] {
+        assert!(
+            !exists(
+                &pool,
+                "newsletter_subscription_confirmations",
+                "confirmation_id",
+                erased
+            )
+            .await
+        );
+        assert_eq!(0, confirmation_emails(&pool, erased).await);
+    }
+    assert!(
+        exists(
+            &pool,
+            "newsletter_subscription_confirmations",
+            "confirmation_id",
+            sending
+        )
+        .await
+    );
+    assert_eq!(1, confirmation_emails(&pool, sending).await);
 }

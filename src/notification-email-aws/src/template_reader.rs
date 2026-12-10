@@ -509,6 +509,14 @@ mod tests {
         include_str!("../../../mjml/content-notice/receipt/it.mjml"),
     ];
 
+    const NEWSLETTER_CONFIRMATION_TEMPLATES: [&str; 5] = [
+        include_str!("../../../mjml/newsletter/confirmation/de.mjml"),
+        include_str!("../../../mjml/newsletter/confirmation/en.mjml"),
+        include_str!("../../../mjml/newsletter/confirmation/es.mjml"),
+        include_str!("../../../mjml/newsletter/confirmation/fr.mjml"),
+        include_str!("../../../mjml/newsletter/confirmation/it.mjml"),
+    ];
+
     /// Text a notifier typed into a notice. None of it may reach a receipt.
     const SUBMITTER_MARKERS: [&str; 4] = [
         "MarkerName",
@@ -602,6 +610,7 @@ mod tests {
     ) -> Result<ExternalTemplateFixture, Box<dyn std::error::Error>> {
         use notification_core::external_email::{
             ContentNoticeReceipt, ExternalEmailContent, ExternalEmailTemplate,
+            NewsletterConfirmation,
         };
         Ok(match template {
             ExternalEmailTemplate::ContentNoticeReceipt => {
@@ -619,6 +628,14 @@ mod tests {
                     ],
                 }
             }
+            ExternalEmailTemplate::NewsletterConfirmation => ExternalTemplateFixture {
+                templates: NEWSLETTER_CONFIRMATION_TEMPLATES,
+                content: ExternalEmailContent::NewsletterConfirmation(NewsletterConfirmation {
+                    confirmation_id:
+                        user_core::newsletter_confirmation_id::NewsletterConfirmationId::new(),
+                }),
+                expected: vec!["/newsletter/confirm#token&#x3D;".to_owned()],
+            },
         })
     }
 
@@ -673,7 +690,11 @@ mod tests {
                     language,
                     content: content.clone(),
                 };
-                let data = external_template_data(&source, "https://aura-historia.com");
+                let data = external_template_data(
+                    &source,
+                    "https://aura-historia.com",
+                    &crate::test_support::token_key(),
+                );
 
                 let rendered = render_template(&handlebars, template, &data)?;
 
@@ -699,7 +720,12 @@ mod tests {
                         "{template_type:?} links to an account page: {link}"
                     );
                 }
-                let home_url = data["home_url"].as_str().ok_or("home_url")?;
+                // The tagged home link, and the untagged double opt-in link of a newsletter
+                // confirmation.
+                let allowed_links = ["home_url", "confirmation_url"]
+                    .into_iter()
+                    .filter_map(|variable| data[variable].as_str())
+                    .collect::<Vec<_>>();
                 let web_app_links = rendered_hrefs(&rendered)
                     .into_iter()
                     .filter(|href| href.starts_with("https://aura-historia.com"))
@@ -709,9 +735,9 @@ mod tests {
                     "{template_type:?} has no web app link"
                 );
                 for link in web_app_links {
-                    assert_eq!(
-                        home_url, link,
-                        "{template_type:?} links to the web app other than by its tagged home link"
+                    assert!(
+                        allowed_links.contains(&link.as_str()),
+                        "{template_type:?} links to the web app other than by its home or confirmation link: {link}"
                     );
                 }
             }
@@ -786,7 +812,11 @@ mod tests {
                 time::macros::datetime!(2026-11-14 12:00 UTC),
             )),
         };
-        let data = external_template_data(&source, "https://aura-historia.com");
+        let data = external_template_data(
+            &source,
+            "https://aura-historia.com",
+            &crate::test_support::token_key(),
+        );
         let mut handlebars = Handlebars::new();
         handlebars.set_strict_mode(true);
         Ok(render_template(&handlebars, template, &data)?)
