@@ -70,7 +70,7 @@ export class Identity extends Construct {
     const identityProviders = createIdentityProviders(this, this.userPool, props.config);
 
     this.userPool.addTrigger(cognito.UserPoolOperation.POST_CONFIRMATION, props.postConfirmationTrigger);
-    // Federated account-collision checks run before every sign-up.
+    // Before every sign-up: refuses a non-ASCII email, then runs federated account-collision checks.
     this.userPool.addTrigger(cognito.UserPoolOperation.PRE_SIGN_UP, props.preSignUpTrigger);
 
     this.publicClient = this.userPool.addClient("PrimaryUserPoolClientPublic", {

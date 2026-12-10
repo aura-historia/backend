@@ -520,8 +520,10 @@ mod tests {
                 serde_json::json!({}),
                 serde_json::json!({ "email": "Jane@xn--mller-kva.example" }),
             ] {
+                let event = event(trigger, None, attributes);
+                let unchanged = event.payload.clone();
                 let result = handler(
-                    event(trigger, None, attributes),
+                    event,
                     &[policy(
                         "Google",
                         ExistingEmailAction::LinkVerified,
@@ -531,7 +533,7 @@ mod tests {
                     &linker,
                 )
                 .await;
-                assert!(result.is_ok());
+                assert_eq!(Ok(unchanged), result, "{trigger}");
             }
         }
         assert!(

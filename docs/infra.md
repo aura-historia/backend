@@ -333,6 +333,8 @@ after any rollback to such a release.
 
 Do not roll back past #2964 unless you must, and then roll forward as soon as possible. Run
 the SQL below as the database superuser (`compose.sh exec -u postgres postgres psql -d aura`).
+Each `ALTER TABLE` waits for an exclusive lock and blocks the table's readers while it
+waits, so run `SET lock_timeout = '5s';` first and retry on a timeout.
 
 - Before the rollback, restore the column:
 
@@ -350,10 +352,13 @@ the SQL below as the database superuser (`compose.sh exec -u postgres postgres p
   `secrets.sh check` requires them.
 - An earlier worker cannot decode `NEWSLETTER_CONFIRMATION` messages and moves their jobs to
   custody. Redrive them after rolling forward
-  ([notification recovery](durable-worker-runbook.md#notification-recovery-limits)).
+  ([notification recovery](durable-worker-runbook.md#notification-recovery-limits)). An
+  email whose challenge an earlier cleanup has since deleted then carries a link that no
+  longer works. That is accepted: only a finished message can be erased below.
 - An earlier cleanup deletes challenges without erasing their messages, which hold the
   recipient's address, and nothing else erases them. After rolling forward, drop the restored
-  column and erase those messages. Run the `DELETE` again once any still in flight finish:
+  column and erase those messages. The final query counts the orphans left by delivery status;
+  run the `DELETE` again once none is `PENDING` or `PROCESSING`:
 
   ```sql
   ALTER TABLE newsletter_subscription_confirmations DROP COLUMN IF EXISTS send_attempt_status;
@@ -364,6 +369,13 @@ the SQL below as the database superuser (`compose.sh exec -u postgres postgres p
     AND NOT EXISTS (SELECT 1 FROM notification_deliveries d
                     WHERE d.external_email_message_id = m.external_email_message_id
                       AND d.status NOT IN ('DELIVERED', 'FAILED'));
+  SELECT d.status, count(*)
+  FROM external_email_messages m
+  LEFT JOIN notification_deliveries d USING (external_email_message_id)
+  WHERE m.origin_type = 'NEWSLETTER_CONFIRMATION'
+    AND NOT EXISTS (SELECT 1 FROM newsletter_subscription_confirmations c
+                    WHERE c.confirmation_id = m.origin_id)
+  GROUP BY d.status;
   ```
 
 ## Identity

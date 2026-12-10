@@ -240,8 +240,8 @@ and the last deploy's log.
 workflow definition, because the definition comes from the tagged commit. Migrations are
 meant to only expand the schema, so the earlier code runs on the newer schema and the deploy
 applies no migration; check [release compatibility](../../docs/infra.md#release-compatibility)
-for exceptions before rolling back. The deploy refuses a commit whose migrations the database lacks while it also has
-migrations that commit does not know. A migration that runs outside a transaction never deploys; the migrator refuses it,
+for exceptions before rolling back. The deploy refuses a commit whose migrations the database
+lacks while it also has migrations that commit does not know. A migration that runs outside a transaction never deploys; the migrator refuses it,
 and it needs a reviewed manual procedure.
 
 **Changes a deploy does not apply.** It restarts only `api-a`, `api-b`, the worker and `mcp`.
