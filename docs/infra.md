@@ -202,10 +202,12 @@ confirmation. The endpoints are not part of the public OpenAPI contract.
   account's codes there and copies a linked provider's email onto the account. So a native or
   admin-created sign-up, and a federated one that would link, must submit the domain in that
   form already (as the WHATWG URL host parser converts it) and is refused otherwise; a new
-  federated account is converted. The trigger runs only when an account or a federated
-  identity is created, so existing accounts keep their email as entered, and one holding
-  non-ASCII characters is not found by a federated sign-in. It then returns early for native
-  and admin-created sign-ups. For a federated sign-up it applies the provider policy,
+  federated account is converted. No account may hold an email outside that form: a converting
+  client could not sign it in, a first federated sign-in would create a separate account for
+  its mailbox, and a replay of its confirmation can fail. The trigger runs only when an account
+  or a federated identity is created; Cognito's copy can still change afterwards, through a
+  provider's attribute mapping or `UpdateUserAttributes`. It then returns early for native and
+  admin-created sign-ups. For a federated sign-up it applies the provider policy,
   then asks `/internal/cognito/pre-sign-up` whether the email already has an account; the
   host answers only the decision (allow, reject, or link to the persisted Cognito identity
   and canonical email). The trigger performs the link itself with its own Cognito grant,

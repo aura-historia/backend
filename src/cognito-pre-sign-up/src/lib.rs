@@ -185,8 +185,8 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
     let started_at = Instant::now();
     let request_id = event.context.request_id.clone();
     let payload = event.payload;
-    // Every kind of sign-up: an account's email never changes after it, so this is the only
-    // place to refuse one. Cognito keeps the address as submitted; the account keeps its ASCII
+    // Every kind of sign-up: the backend's account email never changes after it, so this is the
+    // only place to refuse one. Cognito keeps the address as submitted; the account keeps its ASCII
     // form.
     let submitted = payload.request.user_attributes.get("email");
     let email = submitted
@@ -805,6 +805,27 @@ mod tests {
         assert_eq!(PreSignUpError::ExistingAccount, error);
         assert_eq!("existing_account", error.category());
         assert_eq!("federated sign-up cannot proceed", error.to_string());
+        assert!(calls(&linker).is_empty());
+    }
+
+    /// The punycode refusal applies to a link only; a reject policy still answers first.
+    #[tokio::test]
+    async fn an_existing_facebook_email_in_another_spelling_is_still_rejected() {
+        let resolver = FakeResolver::new(FederatedAccountDecision::RejectExistingAccount);
+        let linker = FakeLinker::default();
+        let result = handler(
+            event(
+                "PreSignUp_ExternalProvider",
+                Some("Facebook_subject-opaque"),
+                serde_json::json!({ "email": "member@müller.example", "email_verified": "true" }),
+            ),
+            &[policy("Facebook", ExistingEmailAction::Reject, None)],
+            &resolver,
+            &linker,
+        )
+        .await;
+
+        assert_eq!(Err(PreSignUpError::ExistingAccount), result.map(|_| ()));
         assert!(calls(&linker).is_empty());
     }
 

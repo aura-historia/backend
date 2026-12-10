@@ -45,7 +45,6 @@ mod tests {
     fn should_not_match_another_mailbox() {
         for (stored, address) in [
             ("ada@müller.example", "grace@xn--mller-kva.example"),
-            ("Ada@example.com", "ada@example.com"),
             ("dörte@example.com", "dorte@example.com"),
         ] {
             assert!(
@@ -53,6 +52,15 @@ mod tests {
                 "{stored} {address}"
             );
         }
+    }
+
+    /// The user pool compares addresses case-sensitively, so an account does too.
+    #[test]
+    fn should_compare_an_ascii_address_case_sensitively() {
+        assert!(!is_same_mailbox(
+            &email("Ada@example.com"),
+            &email("ada@example.com")
+        ));
     }
 
     #[test]
