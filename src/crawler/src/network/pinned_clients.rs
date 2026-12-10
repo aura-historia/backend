@@ -9,15 +9,17 @@
 use super::policy::{CrawlerClientError, PublicTarget, RequestTimeouts, shop_client_builder};
 use super::politeness::evict_oldest;
 use dashmap::DashMap;
-use std::sync::LazyLock;
+use reqwest::dns::{Name, Resolve, Resolving};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 use url::Url;
 
 /// How long an idle connection is kept for the shop's next request. The scraper fetches a shop's
 /// pages one after another, about a second apart, so a connection idle for longer belongs to a
-/// batch that ended.
-const IDLE_CONNECTION_TIMEOUT: Duration = Duration::from_secs(30);
+/// batch that ended. It stays below the five seconds many servers keep an idle connection open,
+/// so a request is seldom written onto a connection the shop is closing.
+const IDLE_CONNECTION_TIMEOUT: Duration = Duration::from_secs(4);
 
 /// Idle connections kept per host: the scraper requests one page of a shop at a time, and a review
 /// inspection of the same shop may run beside it.
@@ -101,16 +103,31 @@ fn build_pinned_client(
     target: &PublicTarget,
     timeouts: RequestTimeouts,
 ) -> Result<PooledClient, CrawlerClientError> {
+    // A request names its host as its URL spells it, so the host's fully qualified spelling is
+    // pinned too; any other name fails at the resolver instead of being resolved unchecked.
     let client = shop_client_builder(timeouts)?
         .pool_idle_timeout(IDLE_CONNECTION_TIMEOUT)
         .pool_max_idle_per_host(IDLE_CONNECTIONS_PER_HOST)
+        .dns_resolver(Arc::new(PinnedAddressesOnly))
         .resolve_to_addrs(&target.host, &target.addresses)
+        .resolve_to_addrs(&format!("{}.", target.host), &target.addresses)
         .build()
         .map_err(CrawlerClientError::Build)?;
     Ok(PooledClient {
         client,
         last_access: AtomicU64::new(0),
     })
+}
+
+/// The resolver of a pinned client: it refuses every name, so the client reaches only the
+/// addresses it is pinned to.
+struct PinnedAddressesOnly;
+
+impl Resolve for PinnedAddressesOnly {
+    fn resolve(&self, name: Name) -> Resolving {
+        let name = name.as_str().to_owned();
+        Box::pin(async move { Err(format!("{name} is not a host the client is pinned to").into()) })
+    }
 }
 
 /// The host, the connect timeout and the checked addresses in a stable order: a client is shared
@@ -196,5 +213,53 @@ mod tests {
             .unwrap();
 
         assert_eq!(request.timeout(), Some(&Duration::from_secs(40)));
+    }
+
+    /// A loopback shop answering every request with 204, and its port.
+    async fn spawn_loopback_shop() -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = [0_u8; 1024];
+                let _ = socket.read(&mut request).await;
+                let _ = socket
+                    .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .await;
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn should_reach_only_the_pinned_addresses_whatever_the_hosts_spelling() {
+        let port = spawn_loopback_shop().await;
+        let clients = PinnedClients::default();
+        let client = clients
+            .client(
+                &target("pinned-shop.test", &[&format!("127.0.0.1:{port}")]),
+                timeouts(2, 2),
+            )
+            .unwrap();
+
+        for spelling in ["pinned-shop.test", "pinned-shop.test."] {
+            let answer = client
+                .get(Url::parse(&format!("http://{spelling}:{port}/")).unwrap())
+                .send()
+                .await
+                .unwrap_or_else(|error| {
+                    panic!("{spelling} must reach its pinned address: {error}")
+                });
+            assert_eq!(answer.status(), reqwest::StatusCode::NO_CONTENT);
+        }
+        let unpinned = client
+            .get(Url::parse(&format!("http://localhost:{port}/")).unwrap())
+            .send()
+            .await;
+        assert!(
+            unpinned.is_err_and(|error| error.is_connect()),
+            "a host the client is not pinned to is never resolved"
+        );
     }
 }

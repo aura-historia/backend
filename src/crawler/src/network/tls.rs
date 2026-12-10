@@ -7,8 +7,9 @@ use std::sync::{Arc, LazyLock};
 /// `rustls-tls` feature lags the OS stores: a shop whose chain ends at a newer
 /// root fails with `UnknownIssuer` there.
 ///
-/// Built once because every crawler request builds a fresh pinned client and
-/// the Linux verifier reads the system CA bundle when it is constructed.
+/// Built once because the crawler builds many clients, a pinned shop client per
+/// host and set of addresses among them, and the Linux verifier reads the
+/// system CA bundle when it is constructed.
 static PLATFORM_TLS_CONFIG: LazyLock<Result<rustls::ClientConfig, rustls::Error>> =
     LazyLock::new(|| {
         let config = build_platform_tls_config();
