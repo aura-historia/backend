@@ -18,11 +18,16 @@ const MIN_JUDGED_PAGES: u32 = 50;
 /// product page. A trap page that now and then reaches a new product first stays below it.
 const PRODUCTIVE_PAGE_SHARE: u32 = 100;
 
-/// Most pages a crawl must judge, all together, from the URLs of the unproductive shapes it leaves
-/// to confirm them itself: a trap split into many shapes, such as a shop's price and type filters
-/// on the page of every country, each a shape of its own, shares these pages among its shapes
-/// rather than needing [`MIN_JUDGED_PAGES`] of each, more than one crawl visits.
+/// Pages a crawl shares among the unproductive shapes it leaves to confirm them itself, when there
+/// are too many for [`MIN_JUDGED_PAGES`] of each: a trap split into many shapes, such as a shop's
+/// price and type filters on the page of every country, each a shape of its own, would otherwise
+/// need more pages than one crawl visits.
 const MAX_CONFIRMING_PAGES: u32 = 1_000;
+
+/// Fewest pages of each unproductive shape a crawl confirms the shape by, however many it leaves:
+/// a shape whose pages lead to a new product one time in twenty still shows one in ten pages more
+/// often than not, while one page would set it aside on next to no evidence.
+const MIN_CONFIRMING_PAGES: u32 = 10;
 
 /// Most distinct shapes one crawl records yields for, those it judged most pages of; a shop whose
 /// listing URLs carry slugs without digits has a shape per listing, each with too few pages to be
@@ -101,10 +106,10 @@ fn holds_digit(segment: &str) -> bool {
 
 /// How many pages of each of `shapes` unproductive shapes a crawl must judge from their URLs to
 /// confirm them: [`MIN_JUDGED_PAGES`], or for a trap of more shapes an equal share of
-/// [`MAX_CONFIRMING_PAGES`], at least one page each.
+/// [`MAX_CONFIRMING_PAGES`], at least [`MIN_CONFIRMING_PAGES`] each.
 fn confirming_pages(shapes: usize) -> u32 {
     let shapes = u32::try_from(shapes).unwrap_or(u32::MAX).max(1);
-    (MAX_CONFIRMING_PAGES / shapes).clamp(1, MIN_JUDGED_PAGES)
+    (MAX_CONFIRMING_PAGES / shapes).clamp(MIN_CONFIRMING_PAGES, MIN_JUDGED_PAGES)
 }
 
 /// How many visited pages of one shape a ListingSource's crawls have judged, and how many of them
@@ -342,20 +347,31 @@ mod tests {
     }
 
     /// americanmapsandprints.com filters the page of every country by price and type, a shape per
-    /// country: a crawl leaving 111 of them confirms each by its share of the pages, which one
-    /// crawl visits, while a trap of few shapes still needs the pages that judge a shape.
+    /// country: a crawl leaving 111 of them confirms each by ten pages, which one crawl visits,
+    /// while a trap of few shapes still needs the pages that judge a shape.
     #[test]
     fn should_share_the_confirming_pages_among_the_shapes_of_a_trap_split_into_many() {
         let mut judged = ShapeYields::default();
-        for _ in 0..9 {
+        for _ in 0..MIN_CONFIRMING_PAGES {
             judged.record("/country/peru/?price&type".to_owned(), false);
         }
 
         assert!(judged.confirms_unproductive("/country/peru/?price&type", 111));
         assert!(!judged.confirms_unproductive("/country/peru/?price&type", 20));
         assert_eq!(confirming_pages(20), MIN_JUDGED_PAGES);
+        assert_eq!(confirming_pages(21), 47);
         assert_eq!(confirming_pages(0), MIN_JUDGED_PAGES);
-        assert_eq!(confirming_pages(5_000), 1);
+    }
+
+    #[test]
+    fn should_confirm_each_shape_by_at_least_ten_pages_however_many_a_crawl_leaves() {
+        let mut judged = ShapeYields::default();
+        for _ in 0..MIN_CONFIRMING_PAGES - 1 {
+            judged.record("/country/peru/?price&type".to_owned(), false);
+        }
+
+        assert_eq!(confirming_pages(5_000), MIN_CONFIRMING_PAGES);
+        assert!(!judged.confirms_unproductive("/country/peru/?price&type", 5_000));
     }
 
     #[test]

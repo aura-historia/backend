@@ -405,8 +405,9 @@ fn sort_by_priority(urls: &mut [RankedUrl]) {
 /// priority per batch visits each before the next. A batch of the unproductive tier holds at most
 /// [`MAX_UNPRODUCTIVE_BATCH_URLS`], those whose shape the crawl has not `confirmed` unproductive
 /// first, [shared among those shapes](interleave_by_shape): a crawl that leaves the tier
-/// completes only once it [confirmed](ShapeYields::confirms_unproductive) each of its shapes, so the pages it visits from the tier go to
-/// every shape it has yet to confirm, not to the busiest one.
+/// completes only once it [confirmed](ShapeYields::confirms_unproductive) each of its shapes, so
+/// the pages it visits from the tier go to every shape it has yet to confirm, not to the busiest
+/// one.
 fn next_batch(
     candidates: Vec<RankedUrl>,
     limit: usize,
@@ -798,6 +799,55 @@ mod tests {
             (seeds.seeded().len(), seeds.deferred_count()),
             (MAX_UNPRODUCTIVE_BATCH_URLS, 200)
         );
+    }
+
+    /// A trap of 25 shapes, five of which this crawl already judged their share of 40 pages of:
+    /// those are confirmed, so the batch goes to the twenty the crawl has yet to confirm before
+    /// any of theirs, where needing fifty pages of each would share it among all 25.
+    #[test]
+    fn should_count_a_shape_of_a_trap_split_into_many_confirmed_by_its_share_of_the_pages() {
+        let countries: Vec<String> = (b'a'..=b'y')
+            .map(|letter| format!("c{}", letter as char))
+            .collect();
+        let shape = |country: &str| format!("/country/{country}/?price&type");
+        let candidates: Vec<RankedUrl> = countries
+            .iter()
+            .flat_map(|country| {
+                (1..=4).map(move |price| {
+                    (
+                        FrontierPriority::Unproductive,
+                        url(&format!("/country/{country}/?price={price}&type=maps")).to_string(),
+                    )
+                })
+            })
+            .collect();
+        let judged = || -> ShapeYields {
+            countries
+                .iter()
+                .enumerate()
+                .map(|(index, country)| {
+                    let pages = if index < 5 { 40 } else { 10 };
+                    let yields = crate::spider::discovery::url_shape::ShapeYield {
+                        pages,
+                        productive_pages: 0,
+                    };
+                    (shape(country), yields)
+                })
+                .collect()
+        };
+
+        let (priority, batch) = next_batch(candidates, MAX_SEED_URLS, judged).unwrap();
+
+        assert_eq!(priority, FrontierPriority::Unproductive);
+        let confirmed_first_at = batch
+            .iter()
+            .position(|url| {
+                countries[..5]
+                    .iter()
+                    .any(|country| url.contains(&format!("/{country}/")))
+            })
+            .unwrap();
+        assert_eq!(confirmed_first_at, 80, "{batch:?}");
     }
 
     #[test]
