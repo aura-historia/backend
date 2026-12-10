@@ -46,6 +46,33 @@ impl ExternalEmailRecipient {
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
+
+    /// Accepts what [`TryFrom`] accepts and also an international domain, which it converts to
+    /// its punycode form (`jane@müller-antik.example` becomes
+    /// `jane@xn--mller-antik-thb.example`), as producers must before they enqueue. A non-ASCII
+    /// local part stays rejected: the provider cannot address it.
+    pub fn from_international_address(value: &str) -> Result<Self, InvalidExternalEmailRecipient> {
+        let value = value.trim();
+        let Some((local_part, domain)) = value.rsplit_once('@') else {
+            return Self::try_from(value);
+        };
+        if domain.is_ascii() || !local_part.is_ascii() {
+            return Self::try_from(value);
+        }
+        // Host parsing percent-decodes, which an email domain must not undergo.
+        if domain.contains('%') {
+            return Err(InvalidExternalEmailRecipient::Invalid);
+        }
+        match url::Host::parse(domain) {
+            Ok(url::Host::Domain(ascii_domain)) => {
+                Self::try_from(format!("{local_part}@{ascii_domain}").as_str())
+            }
+            _ if local_part.contains(['<', '>', ' ']) => {
+                Err(InvalidExternalEmailRecipient::NotBareAddress)
+            }
+            _ => Err(InvalidExternalEmailRecipient::Invalid),
+        }
+    }
 }
 
 impl TryFrom<&str> for ExternalEmailRecipient {
@@ -228,6 +255,52 @@ mod tests {
             format!("{recipient:?}")
         );
         Ok(())
+    }
+
+    #[test]
+    fn should_convert_an_international_domain_to_punycode()
+    -> Result<(), InvalidExternalEmailRecipient> {
+        for (value, expected) in [
+            (
+                " Jane@Müller-Antik.example ",
+                "Jane@xn--mller-antik-thb.example",
+            ),
+            ("jane@example.test", "jane@example.test"),
+        ] {
+            assert_eq!(
+                expected,
+                ExternalEmailRecipient::from_international_address(value)?.as_str()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn should_reject_an_international_address_the_provider_cannot_address() {
+        for (value, expected) in [
+            (
+                "dörte@example.test",
+                InvalidExternalEmailRecipient::NotAscii,
+            ),
+            (
+                "Jane <jane@müller.example.test>",
+                InvalidExternalEmailRecipient::NotBareAddress,
+            ),
+            (
+                "jane@müller%2Eexample.test",
+                InvalidExternalEmailRecipient::Invalid,
+            ),
+            (
+                "jane@müller..example",
+                InvalidExternalEmailRecipient::Invalid,
+            ),
+        ] {
+            let error = ExternalEmailRecipient::from_international_address(value)
+                .map(|recipient| recipient.as_str().to_owned())
+                .expect_err("recipient should be rejected");
+            assert!(!error.to_string().contains("example"));
+            assert_eq!(expected, error, "{value}");
+        }
     }
 
     #[test]

@@ -33,8 +33,8 @@ pub struct RequestNewsletterSubscriptionCommand {
 
 #[derive(Debug, thiserror::Error)]
 pub enum RequestNewsletterSubscriptionError {
-    /// The email provider cannot address the mailbox: it accepts only ASCII addresses, with an
-    /// international domain in punycode. Nothing was stored.
+    /// The email provider cannot address the mailbox: it takes only a bare address, ASCII
+    /// before the `@` (an international domain is sent in punycode). Nothing was stored.
     #[error("the confirmation email cannot be sent to this address")]
     UndeliverableEmailAddress,
     #[error("transaction failed")]
@@ -113,7 +113,7 @@ where
         command: RequestNewsletterSubscriptionCommand,
     ) -> Result<(), RequestNewsletterSubscriptionError> {
         // The address error repeats nothing of the address, so it is not kept as the cause.
-        let recipient = ExternalEmailRecipient::try_from(command.email.as_str())
+        let recipient = ExternalEmailRecipient::from_international_address(command.email.as_str())
             .map_err(|_| RequestNewsletterSubscriptionError::UndeliverableEmailAddress)?;
         let requester = requester(&context.principal);
         if let Some(requester) = requester {
@@ -589,6 +589,27 @@ mod tests {
             assert_eq!(expected, state.enqueued[0].0.language);
             assert_eq!(requested.or(profile), state.stored_language);
         }
+    }
+
+    #[tokio::test]
+    async fn should_send_to_an_international_domain_in_punycode_and_keep_the_requested_address() {
+        let state = shared(State::default());
+
+        handler(&state)
+            .execute(
+                &context(Principal::Anonymous),
+                command("reader@müller-antik.example", None),
+            )
+            .await
+            .unwrap();
+
+        let state = lock(&state);
+        assert_eq!(
+            "reader@xn--mller-antik-thb.example",
+            state.enqueued[0].0.recipient.as_str()
+        );
+        let (_, _, requested) = state.draft.as_ref().unwrap();
+        assert_eq!("reader@müller-antik.example", requested.as_str());
     }
 
     #[tokio::test]

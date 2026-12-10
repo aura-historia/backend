@@ -11206,8 +11206,9 @@ paths:
         "400":
           description: |
             Missing, malformed, oversized, or invalid request body, or an `email` the confirmation email cannot be
-            sent to: the email provider accepts only ASCII addresses, so an address with non-ASCII characters is
-            rejected with source field `email`.
+            sent to, with source field `email`: the email provider needs a bare address without display text or
+            spaces and with only ASCII characters before the `@`. An international domain is accepted and sent to
+            in its punycode form.
           headers:
             Cache-Control:
               description: Shared caching is disabled for the response.
@@ -11232,7 +11233,7 @@ paths:
                     title: Bad Request
                     error: BAD_BODY_VALUE
                 undeliverable_email:
-                  summary: Email address with non-ASCII characters
+                  summary: Email address the confirmation email cannot be sent to
                   value:
                     status: 400
                     title: Bad Request
