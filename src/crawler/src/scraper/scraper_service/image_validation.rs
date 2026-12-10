@@ -1,3 +1,4 @@
+use crate::network::pinned_clients::PinnedClient;
 use crate::network::policy::{
     CrawlerClientError, PublicTargetError, RequestTimeouts, classify_reqwest_error,
     error_with_sources, public_http_client, redirect_target, resolve_public_http_target,
@@ -400,7 +401,7 @@ async fn probe_image_dimensions(url: &Url) -> ImageValidation {
 /// the transfer encodings the crawler client names: a range applies to the encoded
 /// representation, so the first bytes of a compressed image would be a truncated stream that
 /// does not decode, not the image header the probe reads its dimensions from.
-fn range_probe(client: &reqwest::Client, url: &Url) -> reqwest::RequestBuilder {
+fn range_probe(client: &PinnedClient, url: &Url) -> reqwest::RequestBuilder {
     client
         .get(url.clone())
         .header(reqwest::header::RANGE, IMAGE_PROBE_BYTES)
@@ -562,12 +563,14 @@ mod tests {
                 .unwrap();
             String::from_utf8(request).unwrap().to_ascii_lowercase()
         });
-        let client = crate::network::policy::shop_client_builder(RequestTimeouts::uniform(
-            std::time::Duration::from_secs(5),
-        ))
-        .unwrap()
-        .build()
-        .unwrap();
+        let timeout = std::time::Duration::from_secs(5);
+        let client = PinnedClient::unpooled(
+            crate::network::policy::shop_client_builder(RequestTimeouts::uniform(timeout))
+                .unwrap()
+                .build()
+                .unwrap(),
+            timeout,
+        );
 
         range_probe(&client, &url).send().await.unwrap();
 

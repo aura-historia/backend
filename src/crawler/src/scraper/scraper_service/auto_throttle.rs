@@ -459,7 +459,10 @@ mod tests {
         throttle.record_latency("slow.com", Duration::from_secs(2));
 
         assert_eq!(throttle.latency_pause("fast.com"), Duration::from_millis(5));
-        assert_eq!(throttle.latency_pause("slow.com"), Duration::from_millis(500));
+        assert_eq!(
+            throttle.latency_pause("slow.com"),
+            Duration::from_millis(500)
+        );
     }
 
     #[test]
@@ -601,8 +604,7 @@ mod tests {
         shared
             .reserve_start("a.shopnetzwerk.com", Instant::now())
             .claim();
-        let scraper_start =
-            throttle.reserve_request_start("b.shopnetzwerk.com", None);
+        let scraper_start = throttle.reserve_request_start("b.shopnetzwerk.com", None);
 
         assert!(scraper_start.wait() > Duration::ZERO);
     }

@@ -2,6 +2,7 @@ use reqwest::header::{ACCEPT, HeaderMap, HeaderValue};
 
 pub mod bot_challenge;
 pub mod page_head;
+pub mod pinned_clients;
 pub mod policy;
 pub mod politeness;
 pub mod response_body;

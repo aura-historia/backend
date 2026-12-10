@@ -260,15 +260,15 @@ pub fn shop_client_builder(
         )])))
 }
 
+/// A shop client for `url`, pinned to the public addresses its host resolves to now. The process
+/// reuses the client, and its idle connections, for later requests that resolve to the same
+/// addresses ([`pinned_clients`](super::pinned_clients)).
 pub async fn public_http_client(
     url: &Url,
     timeouts: RequestTimeouts,
-) -> Result<reqwest::Client, CrawlerClientError> {
+) -> Result<super::pinned_clients::PinnedClient, CrawlerClientError> {
     let target = resolve_public_http_target(url, timeouts.connect).await?;
-    shop_client_builder(timeouts)?
-        .resolve_to_addrs(&target.host, &target.addresses)
-        .build()
-        .map_err(CrawlerClientError::Build)
+    super::pinned_clients::pinned_client(&target, timeouts)
 }
 
 /// A `Location` value as text. Shops send non-ASCII targets as raw bytes, which

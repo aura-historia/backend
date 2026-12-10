@@ -1,4 +1,5 @@
 use crate::network::bot_challenge::{BotChallenge, detect_bot_challenge, may_be_challenge_status};
+use crate::network::pinned_clients::PinnedClient;
 #[cfg(test)]
 use crate::network::policy::shop_client_builder;
 use crate::network::policy::{
@@ -369,7 +370,9 @@ impl ReqwestHtmlFetcher {
         let Some(domain) = url.host_str() else {
             return Duration::ZERO;
         };
-        let start = self.auto_throttle.reserve_request_start(domain, crawl_delay);
+        let start = self
+            .auto_throttle
+            .reserve_request_start(domain, crawl_delay);
         let delay = start.wait();
         if !delay.is_zero() {
             debug!(
@@ -541,17 +544,18 @@ impl ReqwestHtmlFetcher {
         &self,
         url: &Url,
         attempt_timeout: Duration,
-    ) -> Result<reqwest::Client, FetchAttemptError> {
+    ) -> Result<PinnedClient, FetchAttemptError> {
         let timeouts = RequestTimeouts {
             connect: self.attempt_timeout,
             request: attempt_timeout,
         };
         #[cfg(test)]
         if self.allow_private_targets_for_test {
-            return shop_client_builder(timeouts)
+            let client = shop_client_builder(timeouts)
                 .map_err(client_fetch_error)?
                 .build()
-                .map_err(reqwest_fetch_error);
+                .map_err(reqwest_fetch_error)?;
+            return Ok(PinnedClient::unpooled(client, timeouts.request));
         }
         public_http_client(url, timeouts)
             .await
