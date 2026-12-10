@@ -708,7 +708,7 @@ function reachParts(reach) {
         {key: 'funnel-1', name: 'Reachable', value: reach.reachable, href: '#sources&reach=reachable',
             title: 'No label blocks the shop and the crawl scope admits it with a crawl root'},
         {key: 'funnel-2', name: 'Blocked by a label', value: reach.blocked_by_label, href: '#sources&reach=blocked_by_label',
-            title: 'A label keeps the shop from being crawled until it is cleared; the labels are listed below'},
+            title: 'A label keeps the shop from being crawled until it is cleared; the labels are listed below, under Blocked by a label'},
         {key: 'funnel-rest', name: 'No crawl in scope', value: reach.no_crawl_root + reach.out_of_scope,
             title: 'No label, but the crawl scope gives the shop no crawl; the reasons are listed below'}
     ];
@@ -763,8 +763,9 @@ const SOURCE_LABEL_CAUSES = [
     ['UNRESOLVED', 'Unresolved or other', 'The agents could not settle the cause, or the label note names another one']
 ];
 
-// The labelled stage by cause, in the tone of its labels, each with its labels linking to their
-// sources, so the overview tells how much of it the crawler's approach could win back.
+// Every labelled source, antique shop or not, by cause, in the tone of its labels, each with its
+// labels linking to their sources, so the overview tells how much of the labelled stage the
+// crawler's approach could win back. "Blocked by a label" counts the antique shops alone.
 function labelCausesHtml(labels, labelled) {
     const known = new Set(SOURCE_LABEL_CAUSES.map(([cause]) => cause));
     const last = SOURCE_LABEL_CAUSES[SOURCE_LABEL_CAUSES.length - 1][0];
@@ -773,10 +774,10 @@ function labelCausesHtml(labels, labelled) {
         const total = counts.reduce((sum, count) => sum + count.sources, 0);
         if (!total) return '';
         const tone = sourceLabelTone(counts[0].label);
-        const links = counts.map(count => `<a href="#sources&label=${encodeURIComponent(count.label)}">${escapeHtml(sourceLabelName(count.label))} ${formatCount(count.sources)}</a>`).join(' · ');
+        const links = counts.map(count => `<a href="#sources&label=${encodeURIComponent(count.label)}">${escapeHtml(BLOCKING_LABEL_NAMES[count.label] || sourceLabelName(count.label))} ${formatCount(count.sources)}</a>`).join(' · ');
         return `<li title="${escapeHtmlAttr(title)}"><div class="count-row"><span class="dot dot-${tone}"></span><span class="count-label">${escapeHtml(name)}</span><span class="count-value">${formatCount(total)}</span><span class="count-share">${shareText(total, labelled)}</span></div><div class="count-detail">${links}</div></li>`;
     }).join('');
-    return rows ? `<div><div class="failing-urls-title">Labelled, by cause</div><ul class="count-list">${rows}</ul></div>` : '';
+    return rows ? `<div><div class="failing-urls-title funnel-reasons-title">${escapeHtml(`All labelled sources, antique shop or not, by cause · ${formatCount(labelled)}`)}</div><ul class="count-list">${rows}</ul></div>` : '';
 }
 
 // What a label that blocks an antique shop says, worded as the reason the shop is not crawled.
@@ -816,8 +817,8 @@ function crawlEnabledStagesHtml(stages, liveness, staleAfterDays) {
 
 // All sources narrowed to the antique shops, the reachable and the live ones, each step a ring with
 // its parts linked to their lists; then why antique shops are not reachable, by the labels that
-// block them and by what the crawl scope withholds, and the stages of all crawl-enabled sources
-// while some are not reachable antique shops.
+// block them and by what the crawl scope withholds, the stages of all crawl-enabled sources
+// while some are not reachable antique shops, and all labelled sources by cause.
 function sourcesCardHtml(o) {
     const {qualification, reach, liveness} = o.funnel;
     const aside = headNote(pluralize(qualification.total, 'source', 'sources'));
