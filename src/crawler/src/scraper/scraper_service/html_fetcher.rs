@@ -360,18 +360,16 @@ impl ReqwestHtmlFetcher {
         Ok(robots.policy.crawl_delay())
     }
 
-    /// Waits for the domain's pacing delay before a request and returns the
-    /// time waited: the latency throttle, raised to the robots `Crawl-delay`
-    /// spacing when one applies. A caller dropping the fetch while it waits
-    /// hands the reserved start back.
+    /// Waits for the domain's pacing before a request and returns the time
+    /// waited: the minimum delay or the robots `Crawl-delay` after the
+    /// domain's previous request start, and the latency throttle's pause
+    /// (`auto_throttle`). A caller dropping the fetch while it waits hands the
+    /// reserved start back.
     async fn pace(&self, url: &Url, crawl_delay: Option<Duration>) -> Duration {
         let Some(domain) = url.host_str() else {
             return Duration::ZERO;
         };
-        let throttle = self.auto_throttle.delay_for(domain);
-        let start = self
-            .auto_throttle
-            .reserve_request_start(domain, throttle, crawl_delay);
+        let start = self.auto_throttle.reserve_request_start(domain, crawl_delay);
         let delay = start.wait();
         if !delay.is_zero() {
             debug!(
@@ -1331,11 +1329,9 @@ mod tests {
             .await
             .expect("429 must answer without waiting for its Retry-After")
             .expect_err("429 must fail the fetch");
-        let next_start = fetcher.auto_throttle.reserve_request_start(
-            url.host_str().unwrap(),
-            Duration::ZERO,
-            None,
-        );
+        let next_start = fetcher
+            .auto_throttle
+            .reserve_request_start(url.host_str().unwrap(), None);
 
         assert!(next_start.wait() > Duration::from_secs(20));
     }
@@ -1531,22 +1527,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reqwest_fetcher_applies_throttle_floor_before_fetch() {
-        let url = spawn_shop_without_robots(vec![
-            "HTTP/1.1 200 OK\r\nContent-Length: 15\r\nConnection: close\r\n\r\n<html>ok</html>",
-        ])
+    async fn reqwest_fetcher_spaces_request_starts_by_the_throttle_floor() {
+        let shop = spawn_shop(
+            robots_status("404 Not Found"),
+            vec![OK_PAGE, OK_PAGE],
+            Duration::ZERO,
+        )
         .await;
-        let fetcher = ReqwestHtmlFetcher::for_local_http_test(
-            zero_delay_retry_policy(1),
-            throttle_config(Duration::from_millis(40)),
-        );
+        let fetcher = paced_fetcher(PACING_DELAY);
 
         let started = Instant::now();
-        let fetched = fetcher.fetch(&url).await.unwrap();
+        fetcher.fetch(&shop.url).await.unwrap();
+        fetcher.fetch(&shop.url).await.unwrap();
 
-        assert_eq!(fetched.html, "<html>ok</html>");
-        assert_eq!(fetched.final_url, url);
-        assert!(started.elapsed() >= Duration::from_millis(20));
+        assert_paced_apart(&shop, started);
     }
 
     fn unthrottled_fetcher() -> ReqwestHtmlFetcher {

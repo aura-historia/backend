@@ -1,15 +1,19 @@
-//! Per-domain scraper pacing. Two rules share one per-domain entry:
+//! Per-domain scraper pacing. Three rules share one per-domain entry:
 //!
-//! - the latency throttle: a delay before each request, derived from the
-//!   domain's response latency and clamped to the configured minimum and
-//!   maximum;
-//! - the robots.txt `Crawl-delay`: a minimum spacing between request starts.
-//!   Each request reserves its start under the domain's lock, so concurrent
-//!   callers (scraper, schema seeds, review live inspection) queue behind one
-//!   another instead of starting together. The spacing is measured from the
-//!   previous start rather than slept in full, so a domain's first request is
-//!   not held back. A reservation dropped before its request starts (a
-//!   caller timing out while it waits) hands its start back.
+//! - the minimum delay: a minimum spacing between request starts;
+//! - the robots.txt `Crawl-delay`: a longer minimum spacing between request
+//!   starts where robots.txt asks for one;
+//! - the latency throttle: a pause before each request, derived from the
+//!   domain's response latency and capped at the configured maximum, so a
+//!   slow shop gets time to recover after each answer.
+//!
+//! Each request reserves its start under the domain's lock, so concurrent
+//! callers (scraper, schema seeds, review live inspection) queue behind one
+//! another instead of starting together. The spacing is measured from the
+//! previous start rather than slept in full, so the time a caller spends on
+//! the previous answer counts towards it and a domain's first request is not
+//! held back. A reservation dropped before its request starts (a caller
+//! timing out while it waits) hands its start back.
 //!
 //! Above the domain sits its politeness group ([`crate::network::politeness`]),
 //! which every reservation also books a start in.
@@ -253,24 +257,27 @@ impl ScraperAutoThrottle {
         Some(entry)
     }
 
-    /// Reserves the domain's next request start: at least `min_wait` from
-    /// now, at least `crawl_delay` after the domain's previously reserved
-    /// start, and no earlier than its politeness group admits. Applies even
-    /// when the latency throttle is disabled: robots.txt and a shop's rate
-    /// limit are not optional.
+    /// Reserves the domain's next request start: at least the
+    /// [latency pause](Self::latency_pause) from now, at least the minimum
+    /// delay and the `crawl_delay` after the domain's previously reserved
+    /// start, and no earlier than its politeness group admits. The
+    /// `Crawl-delay` and the group apply even when the throttle is disabled:
+    /// robots.txt and a shop's rate limit are not optional.
     pub fn reserve_request_start(
         &self,
         domain: &str,
-        min_wait: Duration,
         crawl_delay: Option<Duration>,
     ) -> RequestStart<'_> {
         let now = Instant::now();
+        // Read before the entry is held: both lock the same map shard.
+        let latency_pause = self.latency_pause(domain);
         let Some(mut entry) = self.entry(domain) else {
-            return RequestStart::unbooked(self, min_wait);
+            return RequestStart::unbooked(self, latency_pause);
         };
-        let mut not_before = now + min_wait;
-        if let (Some(delay), Some(previous)) = (crawl_delay, entry.last_request_start) {
-            not_before = not_before.max(previous + delay);
+        let spacing = self.min_spacing().max(crawl_delay.unwrap_or_default());
+        let mut not_before = now + latency_pause;
+        if let Some(previous) = entry.last_request_start {
+            not_before = not_before.max(previous + spacing);
         }
         // Booked while the domain's entry is held, so the domain's starts and
         // its group's stay in the same order.
@@ -285,25 +292,33 @@ impl ScraperAutoThrottle {
         }
     }
 
-    pub fn delay_for(&self, domain: &str) -> Duration {
+    /// The minimum spacing between the starts of a domain's requests, none
+    /// while the throttle is disabled.
+    fn min_spacing(&self) -> Duration {
+        if self.config.enabled {
+            self.config.min_delay
+        } else {
+            Duration::ZERO
+        }
+    }
+
+    /// The pause the domain's latency asks for before its next request: its
+    /// smoothed latency over the target concurrency, at most the maximum
+    /// delay; none before its first answer or while the throttle is disabled.
+    pub fn latency_pause(&self, domain: &str) -> Duration {
         if !self.config.enabled {
             return Duration::ZERO;
         }
-
         let domain = canonical_crawl_host(domain);
         let Some(entry) = self.domains.get(&domain) else {
-            return self.config.min_delay;
+            return Duration::ZERO;
         };
-
         if entry.samples.load(Ordering::Relaxed) == 0 {
-            return self.config.min_delay;
+            return Duration::ZERO;
         }
-
         let target = self.config.target_concurrency.max(0.1);
-        let delay_us = entry.ema_micros() / target;
-        let delay = Duration::from_micros(delay_us.max(0.0) as u64);
-
-        delay.clamp(self.config.min_delay, self.config.max_delay)
+        let pause_us = entry.ema_micros() / target;
+        Duration::from_micros(pause_us.max(0.0) as u64).min(self.config.max_delay)
     }
 
     pub fn latency_ms(&self, domain: &str) -> Option<f64> {
@@ -350,16 +365,54 @@ mod tests {
         );
     }
 
-    #[test]
-    fn cold_start_returns_min_delay() {
+    #[tokio::test(start_paused = true)]
+    async fn should_not_hold_back_a_domains_first_request() {
         let throttle = ScraperAutoThrottle::new(ScraperAutoThrottleConfig {
             min_delay: Duration::from_millis(250),
             ..Default::default()
         });
 
         assert_eq!(
-            throttle.delay_for("example.com"),
-            Duration::from_millis(250)
+            throttle.reserve_request_start("example.com", None).wait(),
+            Duration::ZERO
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn should_space_request_starts_by_the_minimum_delay_from_the_previous_start() {
+        let throttle = ScraperAutoThrottle::new(ScraperAutoThrottleConfig {
+            min_delay: Duration::from_secs(1),
+            ..Default::default()
+        });
+
+        throttle.reserve_request_start("example.com", None).claim();
+        let right_after = throttle.reserve_request_start("example.com", None);
+        assert_eq!(right_after.wait(), Duration::from_secs(1));
+        drop(right_after);
+
+        // The time spent on the previous answer counts towards the spacing.
+        tokio::time::advance(Duration::from_millis(700)).await;
+        assert_eq!(
+            throttle.reserve_request_start("example.com", None).wait(),
+            Duration::from_millis(300)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn should_pause_after_a_slow_domains_answer_beyond_the_minimum_delay() {
+        let throttle = ScraperAutoThrottle::new(ScraperAutoThrottleConfig {
+            target_concurrency: 2.0,
+            min_delay: Duration::from_secs(1),
+            ..Default::default()
+        });
+        throttle.reserve_request_start("slow.com", None).claim();
+        tokio::time::advance(Duration::from_secs(4)).await;
+        throttle.record_latency("slow.com", Duration::from_secs(4));
+
+        assert_eq!(
+            throttle.reserve_request_start("slow.com", None).wait(),
+            Duration::from_secs(2),
+            "half its latency, measured from now, not from the previous start"
         );
     }
 
@@ -388,13 +441,13 @@ mod tests {
         throttle.record_latency("example.com", Duration::from_millis(400));
 
         assert_eq!(
-            throttle.delay_for("example.com"),
+            throttle.latency_pause("example.com"),
             Duration::from_millis(100)
         );
     }
 
     #[test]
-    fn delay_is_clamped_to_min_and_max() {
+    fn latency_pause_is_capped_at_the_maximum_delay() {
         let throttle = ScraperAutoThrottle::new(ScraperAutoThrottleConfig {
             target_concurrency: 1.0,
             min_delay: Duration::from_millis(50),
@@ -405,8 +458,8 @@ mod tests {
         throttle.record_latency("fast.com", Duration::from_millis(5));
         throttle.record_latency("slow.com", Duration::from_secs(2));
 
-        assert_eq!(throttle.delay_for("fast.com"), Duration::from_millis(50));
-        assert_eq!(throttle.delay_for("slow.com"), Duration::from_millis(500));
+        assert_eq!(throttle.latency_pause("fast.com"), Duration::from_millis(5));
+        assert_eq!(throttle.latency_pause("slow.com"), Duration::from_millis(500));
     }
 
     #[test]
@@ -419,7 +472,7 @@ mod tests {
         throttle.record_latency("a.com", Duration::from_millis(100));
         throttle.record_latency("b.com", Duration::from_millis(1000));
 
-        assert!(throttle.delay_for("a.com") < throttle.delay_for("b.com"));
+        assert!(throttle.latency_pause("a.com") < throttle.latency_pause("b.com"));
     }
 
     #[test]
@@ -432,10 +485,10 @@ mod tests {
         });
 
         throttle.record_success_latency("example.com", Duration::from_secs(1));
-        let before_failure = throttle.delay_for("example.com");
+        let before_failure = throttle.latency_pause("example.com");
         throttle.record_failure_latency("example.com", Duration::from_millis(50));
 
-        assert!(throttle.delay_for("example.com") >= before_failure);
+        assert!(throttle.latency_pause("example.com") >= before_failure);
     }
 
     #[tokio::test(start_paused = true)]
@@ -446,10 +499,10 @@ mod tests {
         });
         let crawl_delay = Some(Duration::from_secs(30));
 
-        let first = throttle.reserve_request_start("example.com", Duration::ZERO, crawl_delay);
-        let second = throttle.reserve_request_start("www.example.com", Duration::ZERO, crawl_delay);
+        let first = throttle.reserve_request_start("example.com", crawl_delay);
+        let second = throttle.reserve_request_start("www.example.com", crawl_delay);
         tokio::time::advance(Duration::from_secs(40)).await;
-        let third = throttle.reserve_request_start("example.com", Duration::ZERO, crawl_delay);
+        let third = throttle.reserve_request_start("example.com", crawl_delay);
 
         assert_eq!(first.wait(), Duration::ZERO);
         // Reserved while the first was still pending: it queues behind it.
@@ -468,9 +521,9 @@ mod tests {
         let crawl_delay = Some(Duration::from_secs(90));
 
         throttle
-            .reserve_request_start("example.com", Duration::ZERO, crawl_delay)
+            .reserve_request_start("example.com", crawl_delay)
             .claim();
-        let next = throttle.reserve_request_start("example.com", Duration::ZERO, crawl_delay);
+        let next = throttle.reserve_request_start("example.com", crawl_delay);
 
         assert_eq!(next.wait(), Duration::from_secs(90));
     }
@@ -484,28 +537,26 @@ mod tests {
         let crawl_delay = Some(Duration::from_secs(30));
 
         throttle
-            .reserve_request_start("example.com", Duration::ZERO, crawl_delay)
+            .reserve_request_start("example.com", crawl_delay)
             .claim();
-        drop(throttle.reserve_request_start("example.com", Duration::ZERO, crawl_delay));
-        let next = throttle.reserve_request_start("example.com", Duration::ZERO, crawl_delay);
+        drop(throttle.reserve_request_start("example.com", crawl_delay));
+        let next = throttle.reserve_request_start("example.com", crawl_delay);
 
         // Spaced from the claimed start only, not from the abandoned one.
         assert_eq!(next.wait(), Duration::from_secs(30));
     }
 
-    #[test]
-    fn reservation_without_crawl_delay_waits_only_the_minimum() {
+    #[tokio::test(start_paused = true)]
+    async fn reservation_without_crawl_delay_waits_only_the_minimum() {
         let throttle = ScraperAutoThrottle::new(ScraperAutoThrottleConfig::default());
 
         throttle
-            .reserve_request_start("example.com", Duration::ZERO, Some(Duration::from_secs(30)))
+            .reserve_request_start("example.com", Some(Duration::from_secs(30)))
             .claim();
 
         assert_eq!(
-            throttle
-                .reserve_request_start("example.com", Duration::from_millis(5), None)
-                .wait(),
-            Duration::from_millis(5)
+            throttle.reserve_request_start("example.com", None).wait(),
+            ScraperAutoThrottleConfig::default().min_delay
         );
     }
 
@@ -532,8 +583,8 @@ mod tests {
         });
 
         throttle.record_rate_limit("a.shopnetzwerk.com", Some(Duration::from_secs(8)));
-        let other_shop = throttle.reserve_request_start("b.shopnetzwerk.com", Duration::ZERO, None);
-        let unrelated = throttle.reserve_request_start("example.com", Duration::ZERO, None);
+        let other_shop = throttle.reserve_request_start("b.shopnetzwerk.com", None);
+        let unrelated = throttle.reserve_request_start("example.com", None);
 
         assert_eq!(other_shop.wait(), Duration::from_secs(8));
         assert_eq!(unrelated.wait(), Duration::ZERO);
@@ -551,7 +602,7 @@ mod tests {
             .reserve_start("a.shopnetzwerk.com", Instant::now())
             .claim();
         let scraper_start =
-            throttle.reserve_request_start("b.shopnetzwerk.com", Duration::ZERO, None);
+            throttle.reserve_request_start("b.shopnetzwerk.com", None);
 
         assert!(scraper_start.wait() > Duration::ZERO);
     }
