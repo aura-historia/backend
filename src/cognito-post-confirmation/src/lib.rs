@@ -113,8 +113,9 @@ fn parse_user(
     })
 }
 
-/// Registration refuses a new account without an account-form email; a registered identity keeps
-/// its account's own, so an address Cognito took on after sign-up cannot fail its replay.
+/// Registration refuses a new account without an account-form email. A registered identity's
+/// replay ignores the value entirely and keeps the account's own email, so an address Cognito
+/// took on after sign-up cannot fail it.
 fn parse_email(value: &str) -> CognitoEmail {
     account_email(value).map_or(CognitoEmail::WithoutAccountForm, CognitoEmail::Account)
 }

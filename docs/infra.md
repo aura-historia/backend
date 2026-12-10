@@ -206,10 +206,9 @@ confirmation. The endpoints are not part of the public OpenAPI contract.
   form already (as the WHATWG URL host parser converts it) and is refused otherwise; a new
   federated account is converted. No account may hold an email outside that form: a converting
   client could not sign it in, and a first federated sign-in would create a separate account
-  for its mailbox. The trigger runs only when an account
-  or a federated identity is created. It then returns early for native and
-  admin-created sign-ups. For a federated sign-up it applies the provider policy,
-  then asks `/internal/cognito/pre-sign-up` whether the email already has an account; the
+  for its mailbox. The trigger runs only when an account or a federated identity is created,
+  and returns early for native and admin-created sign-ups. For a federated sign-up it applies
+  the provider policy, then asks `/internal/cognito/pre-sign-up` whether the email already has an account; the
   host answers only the decision (allow, reject, or link to the persisted Cognito identity
   and canonical email). The trigger performs the link itself with its own Cognito grant,
   so the host user needs none. The lookup must answer within 2.5 seconds so that the link call
@@ -222,7 +221,12 @@ was linked to, and `UpdateUserAttributes` writes it with the user's access token
 keeps its own email, which the backend's emails, Loops and newsletter consent use, while Cognito
 signs the user in and sends its codes with its copy. The public client keeps write access to
 `email`, because Cognito writes a provider's mapped attributes through it and fails the
-federated sign-in otherwise, and `email` stays mapped, because it is required.
+federated sign-in otherwise, and `email` stays mapped, because it is required. Linking compares
+Cognito's copy with the account's email, so once they differ a federated sign-up for either
+address cannot link: the account's address is refused, and Cognito's creates another account.
+Because a signed-in user can verify a new address in Cognito, a stolen access token can redirect
+password recovery to the holder's mailbox; registration does not prevent it
+([#3311](https://github.com/aura-historia/backend/issues/3311)).
 
 Their code is the zips the [Deploy workflow](../host/prod/README.md#deploys) published for the
 commit `identity` names in `CognitoTriggersRevision`; each new commit publishes a function version,
