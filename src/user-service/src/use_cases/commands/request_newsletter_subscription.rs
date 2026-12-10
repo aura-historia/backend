@@ -145,7 +145,9 @@ where
             id: challenge_id,
             token_digest: RawNewsletterConfirmationToken::derive(&self.token_key, challenge_id)
                 .digest(),
-            email: command.email,
+            // The mailbox the proof is sent to, so consent, rate limits and the account match
+            // name it rather than a spelling that maps to it.
+            email: confirmation_email.recipient.as_email().clone(),
             requested_by_user_id: requester,
             profile,
             now: self.clock.now_utc(),
@@ -618,25 +620,29 @@ mod tests {
         }
     }
 
+    /// The proof goes to the converted mailbox, so consent, rate limits and the account match
+    /// must name that mailbox too, not a spelling that maps to it.
     #[tokio::test]
-    async fn should_send_to_an_international_domain_in_punycode_and_keep_the_requested_address() {
-        let state = shared(State::default());
+    async fn should_request_and_send_an_international_domain_under_its_converted_address() {
+        for (requested, converted) in [
+            (
+                "reader@müller-antik.example",
+                "reader@xn--mller-antik-thb.example",
+            ),
+            ("reader@ｅｘａｍｐｌｅ.com", "reader@example.com"),
+        ] {
+            let state = shared(State::default());
 
-        handler(&state)
-            .execute(
-                &context(Principal::Anonymous),
-                command("reader@müller-antik.example", None),
-            )
-            .await
-            .unwrap();
+            handler(&state)
+                .execute(&context(Principal::Anonymous), command(requested, None))
+                .await
+                .unwrap();
 
-        let state = lock(&state);
-        assert_eq!(
-            "reader@xn--mller-antik-thb.example",
-            state.enqueued[0].0.recipient.as_str()
-        );
-        let (_, _, requested) = state.draft.as_ref().unwrap();
-        assert_eq!("reader@müller-antik.example", requested.as_str());
+            let state = lock(&state);
+            assert_eq!(converted, state.enqueued[0].0.recipient.as_str());
+            let (_, _, challenged) = state.draft.as_ref().unwrap();
+            assert_eq!(converted, challenged.as_str());
+        }
     }
 
     #[tokio::test]

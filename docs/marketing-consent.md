@@ -33,6 +33,8 @@ through the [external email outbox](events/flow.md#external-email-delivery), and
 sends the email after commit. An issued and a suppressed request both answer once that
 transaction commits, so the answer reveals neither account nor challenge existence, and a
 provider failure is retried by the pipeline instead of costing the requester an attempt.
+The challenge names the mailbox the email reaches: an international domain in its punycode
+form, so a lookalike spelling cannot hold consent for an address other than the one proven.
 The confirmation email greets without a name: the requester chooses the name and need not
 own the address.
 
@@ -259,7 +261,7 @@ or disabled webhook delivery needs provider-state reconciliation, never a fabric
 Cleanup uses bounded batches: unconfirmed proofs expire after 24 hours; confirmed proofs
 retain at least seven days after confirmation and issuance expiry; completed applied/superseded
 intents and processed webhook receipts retain at least 120 days. A proof's confirmation email
-is erased with it. A proof whose email is still being delivered, for example from custody, is
+is erased with it. A proof whose email is still being delivered, or waits in custody, is
 skipped for a day at a time, so it never holds back the proofs after it. Unfinished/blocked/failed work
 and independent replay fences are not housekeeping targets. These are operational windows,
 not legal consent history; review them against archive/queue recovery when changing retention.

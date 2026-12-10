@@ -11207,8 +11207,8 @@ paths:
           description: |
             Missing, malformed, oversized, or invalid request body, or an `email` the confirmation email cannot be
             sent to, with source field `email`: the email provider needs a bare address without display text or
-            spaces and with only ASCII characters before the `@`. An international domain is accepted and sent to
-            in its punycode form.
+            spaces and with only ASCII characters before the `@`. An international domain is accepted; the email is
+            sent to, and the subscription requested for, its punycode form.
           headers:
             Cache-Control:
               description: Shared caching is disabled for the response.
