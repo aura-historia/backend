@@ -403,11 +403,13 @@ fn sort_by_priority(urls: &mut [RankedUrl]) {
 /// priority among them, in their order. Spider visits a batch in no order of its own, so a batch
 /// that mixed priorities would spend the crawl on query variants as much as on pages; one
 /// priority per batch visits each before the next. A batch of the unproductive tier holds at most
-/// [`MAX_UNPRODUCTIVE_BATCH_URLS`], those whose shape the crawl has not `confirmed` unproductive
-/// first, [shared among those shapes](interleave_by_shape): a crawl that leaves the tier
-/// completes only once it [confirmed](ShapeYields::confirms_unproductive) each of its shapes, so
-/// the pages it visits from the tier go to every shape it has yet to confirm, not to the busiest
-/// one.
+/// [`MAX_UNPRODUCTIVE_BATCH_URLS`]: while the crawl has not `confirmed` each of the tier's shapes
+/// unproductive, only URLs of those it has not, [shared among those shapes](interleave_by_shape),
+/// then the others. A crawl that leaves the tier completes only once it
+/// [confirmed](ShapeYields::confirms_unproductive) each of its shapes, so the pages it visits from
+/// the tier go to every shape it has yet to confirm, not to the busiest one, and a shape it finds
+/// late, such as a pagination whose pages each link only the next, waits for no batch of the shapes
+/// it confirmed.
 fn next_batch(
     candidates: Vec<RankedUrl>,
     limit: usize,
@@ -436,10 +438,17 @@ fn next_batch(
             let (confirmed, unconfirmed): (Vec<ShapedUrl>, Vec<ShapedUrl>) = shaped
                 .into_iter()
                 .partition(|(shape, _)| judged.confirms_unproductive(shape, shapes));
-            interleave_by_shape(unconfirmed, |shape| judged.judged_pages(shape))
-                .chain(confirmed.into_iter().map(|(_, url)| url))
-                .take(limit)
-                .collect()
+            if unconfirmed.is_empty() {
+                confirmed
+                    .into_iter()
+                    .map(|(_, url)| url)
+                    .take(limit)
+                    .collect()
+            } else {
+                interleave_by_shape(unconfirmed, |shape| judged.judged_pages(shape))
+                    .take(limit)
+                    .collect()
+            }
         }
     };
     Some((highest, batch))
@@ -839,15 +848,58 @@ mod tests {
         let (priority, batch) = next_batch(candidates, MAX_SEED_URLS, judged).unwrap();
 
         assert_eq!(priority, FrontierPriority::Unproductive);
-        let confirmed_first_at = batch
-            .iter()
-            .position(|url| {
-                countries[..5]
-                    .iter()
-                    .any(|country| url.contains(&format!("/{country}/")))
-            })
-            .unwrap();
-        assert_eq!(confirmed_first_at, 80, "{batch:?}");
+        assert_eq!(batch.len(), 80, "{batch:?}");
+        assert!(
+            batch.iter().all(|url| countries[5..]
+                .iter()
+                .any(|country| url.contains(&format!("/{country}/")))),
+            "{batch:?}"
+        );
+    }
+
+    #[test]
+    fn should_hold_only_the_urls_of_unconfirmed_shapes_while_there_are_any() {
+        let page_shape = "/era/gilded-age/?page&price&type";
+        let candidates = |pages: u32| -> Vec<RankedUrl> {
+            (1..=150)
+                .map(|price| format!("/state/utah/?price={price}&type=maps"))
+                .chain(
+                    (pages..=pages)
+                        .map(|page| format!("/era/gilded-age/?page={page}&price=1&type=maps")),
+                )
+                .map(|path| (FrontierPriority::Unproductive, url(&path).to_string()))
+                .collect()
+        };
+        let judged = |paginated_pages: u32| {
+            move || -> ShapeYields {
+                [
+                    ("/state/utah/?price&type", 50),
+                    (page_shape, paginated_pages),
+                ]
+                .into_iter()
+                .map(|(shape, pages)| {
+                    let yields = crate::spider::discovery::url_shape::ShapeYield {
+                        pages,
+                        productive_pages: 0,
+                    };
+                    (shape.to_owned(), yields)
+                })
+                .collect()
+            }
+        };
+
+        let (_, late) = next_batch(candidates(7), MAX_SEED_URLS, judged(6)).unwrap();
+        let (_, confirmed) = next_batch(candidates(60), MAX_SEED_URLS, judged(59)).unwrap();
+
+        assert_eq!(
+            late,
+            [url("/era/gilded-age/?page=7&price=1&type=maps").to_string()]
+        );
+        assert_eq!(
+            confirmed.len(),
+            MAX_UNPRODUCTIVE_BATCH_URLS,
+            "{confirmed:?}"
+        );
     }
 
     #[test]
