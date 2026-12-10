@@ -33,15 +33,65 @@ pub(crate) trait ImageValidator: Send + Sync {
     async fn validate(&self, url: &Url) -> ImageValidation;
 }
 
+/// The image qualities one cache generation holds. The process validates the images of every page
+/// it extracts, millions a day, so an unbounded cache grows with the catalogue until restart; two
+/// generations of this size bound it to a few tens of MiB while keeping what was probed recently.
+const IMAGE_QUALITY_CACHE_GENERATION: usize = 50_000;
+
 pub(crate) struct ReqwestImageValidator {
-    cache: Mutex<HashMap<String, ImageValidation>>,
+    cache: Mutex<QualityCache>,
 }
 
 impl ReqwestImageValidator {
     pub(crate) fn new() -> Self {
+        Self::with_generation_capacity(IMAGE_QUALITY_CACHE_GENERATION)
+    }
+
+    fn with_generation_capacity(capacity: usize) -> Self {
         Self {
-            cache: Mutex::new(HashMap::new()),
+            cache: Mutex::new(QualityCache::new(capacity)),
         }
+    }
+}
+
+/// A bounded cache of decided image qualities in two generations: lookups read the current
+/// generation, then the previous one, and promote what they find there. Once the current
+/// generation is full it becomes the previous one, so the cache holds at most twice `capacity`
+/// entries and forgets the URLs no page used for a whole generation.
+struct QualityCache {
+    capacity: usize,
+    current: HashMap<String, ImageValidation>,
+    previous: HashMap<String, ImageValidation>,
+}
+
+impl QualityCache {
+    fn new(capacity: usize) -> Self {
+        Self {
+            capacity: capacity.max(1),
+            current: HashMap::new(),
+            previous: HashMap::new(),
+        }
+    }
+
+    fn get(&mut self, url: &str) -> Option<ImageValidation> {
+        if let Some(validation) = self.current.get(url) {
+            return Some(*validation);
+        }
+        let validation = self.previous.remove(url)?;
+        self.insert(url.to_owned(), validation);
+        Some(validation)
+    }
+
+    fn insert(&mut self, url: String, validation: ImageValidation) {
+        if self.current.len() >= self.capacity && !self.current.contains_key(&url) {
+            self.previous = std::mem::take(&mut self.current);
+        }
+        self.current.insert(url, validation);
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.current.len() + self.previous.len()
     }
 }
 
@@ -75,7 +125,7 @@ impl ReqwestImageValidator {
         Fut: Future<Output = ImageValidation>,
     {
         if let Some(cached) = self.cache.lock().expect("cache lock").get(url.as_str()) {
-            return *cached;
+            return cached;
         }
 
         let validation = probe().await;
@@ -449,6 +499,40 @@ mod tests {
             3,
             "valid and invalid sizes are served from the cache"
         );
+    }
+
+    #[tokio::test]
+    async fn should_bound_the_cache_and_keep_recently_used_images_when_it_fills() {
+        let validator = ReqwestImageValidator::with_generation_capacity(2);
+        let probes = AtomicUsize::new(0);
+        let lookup = |url, probed| cached_quality_with_probe(&validator, url, probed, &probes);
+        let images: Vec<Url> = (0..10)
+            .map(|n| Url::parse(&format!("https://example.com/images/{n}.jpg")).unwrap())
+            .collect();
+        let image = |n: usize| &images[n];
+
+        for n in 0..10 {
+            lookup(image(n), ImageValidation::Valid).await;
+            // Image 0 is used by every page, so it stays cached however many others pass.
+            lookup(image(0), ImageValidation::Invalid).await;
+        }
+
+        assert!(
+            validator.cache.lock().unwrap().len() <= 4,
+            "two generations of two entries"
+        );
+        assert_eq!(
+            lookup(image(0), ImageValidation::Invalid).await,
+            ImageValidation::Valid,
+            "a recently used image is served from the cache"
+        );
+        let probes_before = probes.load(Ordering::SeqCst);
+        assert_eq!(
+            lookup(image(1), ImageValidation::Invalid).await,
+            ImageValidation::Invalid,
+            "an image no page used for a whole generation is probed again"
+        );
+        assert_eq!(probes.load(Ordering::SeqCst), probes_before + 1);
     }
 
     /// A range probe asks for the identity encoding on the wire, so the bytes it reads are the
