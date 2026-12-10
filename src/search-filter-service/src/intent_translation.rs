@@ -11,10 +11,16 @@ use product_listing_core::product_listing_search::ProductListingSearch;
 use search_filter_core::SearchIntentTranslation;
 use std::time::{Duration, Instant};
 
-/// Bound on one translation with its requirements, which typically takes 2–4 seconds. Writes and
-/// previews keep a user waiting, and a backfill must not let a slow provider hold up the run it
-/// precedes; a translation cut off here leaves the filter without its English intent and checks.
+/// Bound on one interactive translation with its requirements, which typically takes 2–7
+/// seconds: writes and previews keep a user waiting. A translation cut off here leaves the filter
+/// without its English intent and checks until the next run's backfill prepares it.
 pub const SEARCH_INTENT_TRANSLATION_DEADLINE: Duration = Duration::from_secs(10);
+
+/// Bound on one backfill translation. No user waits, but a filter that times out matches without
+/// its checks until the next run, a day later, so a slow provider response gets more time. The
+/// backfill's bounded concurrency still keeps one slow provider from holding up the run for more
+/// than about one deadline.
+const BACKFILL_SEARCH_INTENT_TRANSLATION_DEADLINE: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TranslationTrigger {
@@ -33,6 +39,13 @@ impl TranslationTrigger {
             Self::Backfill => "backfill",
         }
     }
+
+    const fn deadline(self) -> Duration {
+        match self {
+            Self::Create | Self::Update | Self::Preview => SEARCH_INTENT_TRANSLATION_DEADLINE,
+            Self::Backfill => BACKFILL_SEARCH_INTENT_TRANSLATION_DEADLINE,
+        }
+    }
 }
 
 /// The current translation of `search`'s semantic intent, or `None` when it has none or the
@@ -49,11 +62,7 @@ where
         return None;
     }
     let started = Instant::now();
-    let result = tokio::time::timeout(
-        SEARCH_INTENT_TRANSLATION_DEADLINE,
-        translator.translate(search),
-    )
-    .await;
+    let result = tokio::time::timeout(trigger.deadline(), translator.translate(search)).await;
     let (translation, outcome, failure_category) = match result {
         Ok(Ok(translation)) if translation.is_current_for(search) => {
             let outcome = if translation.english_intent().is_some() {
@@ -215,28 +224,79 @@ pub(crate) mod tests {
         );
     }
 
-    struct HangingTranslator;
+    /// Answers like [`StubTranslator`] after `delay`.
+    struct SlowTranslator {
+        delay: Duration,
+    }
 
     #[async_trait::async_trait]
-    impl SearchIntentTranslator for HangingTranslator {
+    impl SearchIntentTranslator for SlowTranslator {
         async fn translate(
             &self,
-            _search: &ProductListingSearch,
+            search: &ProductListingSearch,
         ) -> Result<SearchIntentTranslation, SearchIntentTranslatorError> {
-            std::future::pending().await
+            tokio::time::sleep(self.delay).await;
+            StubTranslator::default().translate(search).await
+        }
+    }
+
+    fn translator_answering_just_before(deadline: Duration) -> SlowTranslator {
+        SlowTranslator {
+            delay: deadline - Duration::from_millis(1),
+        }
+    }
+
+    fn translator_answering_just_after(deadline: Duration) -> SlowTranslator {
+        SlowTranslator {
+            delay: deadline + Duration::from_millis(1),
         }
     }
 
     #[tokio::test(start_paused = true)]
-    async fn should_give_up_after_the_interactive_deadline() {
+    async fn should_bound_interactive_translations_by_the_interactive_deadline() {
+        for trigger in [
+            TranslationTrigger::Create,
+            TranslationTrigger::Update,
+            TranslationTrigger::Preview,
+        ] {
+            let search = search("Vase");
+            let before = translator_answering_just_before(SEARCH_INTENT_TRANSLATION_DEADLINE);
+            let after = translator_answering_just_after(SEARCH_INTENT_TRANSLATION_DEADLINE);
+
+            assert!(
+                translate_search_intent(&before, &search, trigger)
+                    .await
+                    .is_some(),
+                "{trigger:?}"
+            );
+            assert_eq!(
+                None,
+                translate_search_intent(&after, &search, trigger).await,
+                "{trigger:?}"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn should_give_backfill_translations_their_own_longer_deadline() {
+        let search = search("Ölgemälde");
+        let after_interactive = translator_answering_just_after(SEARCH_INTENT_TRANSLATION_DEADLINE);
+        let before = translator_answering_just_before(BACKFILL_SEARCH_INTENT_TRANSLATION_DEADLINE);
+        let after = translator_answering_just_after(BACKFILL_SEARCH_INTENT_TRANSLATION_DEADLINE);
+
+        assert!(
+            translate_search_intent(&after_interactive, &search, TranslationTrigger::Backfill)
+                .await
+                .is_some()
+        );
+        assert!(
+            translate_search_intent(&before, &search, TranslationTrigger::Backfill)
+                .await
+                .is_some()
+        );
         assert_eq!(
             None,
-            translate_search_intent(
-                &HangingTranslator,
-                &search("Vase"),
-                TranslationTrigger::Preview
-            )
-            .await
+            translate_search_intent(&after, &search, TranslationTrigger::Backfill).await
         );
     }
 }
