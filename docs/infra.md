@@ -193,9 +193,13 @@ confirmation. The endpoints are not part of the public OpenAPI contract.
 
 - **Post-confirmation** forwards each confirmation event to
   `/internal/cognito/post-confirmation`, which registers the user.
-- **Pre-sign-up** returns early for native sign-ups. For a federated sign-up it applies the
-  provider policy, then asks `/internal/cognito/pre-sign-up` whether the email already has an
-  account; the host answers only the decision (allow, reject, or link to the persisted Cognito
+- **Pre-sign-up** refuses every sign-up, native, admin-created or federated, whose email is
+  not ASCII. SES sends Cognito's codes and every other email and takes only ASCII addresses,
+  and the newsletter keeps an international domain in punycode, so such an account could get
+  no email and would never match its own consent. Existing accounts are unaffected: the
+  trigger runs only when an account or a federated identity is created. It then returns early
+  for native sign-ups. For a federated sign-up it applies the provider policy, then asks
+  `/internal/cognito/pre-sign-up` whether the email already has an account; the host answers only the decision (allow, reject, or link to the persisted Cognito
   identity and canonical email). The trigger performs the link itself with its own Cognito grant,
   so the host user needs none. The lookup must answer within 2.5 seconds so that the link call
   still fits Cognito's five-second limit. The answer reveals whether an email has an account, so

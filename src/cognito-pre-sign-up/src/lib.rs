@@ -34,6 +34,11 @@ pub enum PreSignUpError {
     InvalidIdentityState,
     #[error("federated sign-up cannot proceed")]
     ExistingAccount,
+    /// SES, which sends Cognito's codes and every other email, takes only ASCII addresses, and
+    /// the newsletter keeps an international domain in punycode. An account with another
+    /// address could receive no email and would never match its own newsletter consent.
+    #[error("email address must use only ASCII characters")]
+    NonAsciiEmail,
 }
 
 impl PreSignUpError {
@@ -44,6 +49,7 @@ impl PreSignUpError {
             Self::TemporarilyUnavailable => "temporarily_unavailable",
             Self::InvalidIdentityState => "invalid_identity_state",
             Self::ExistingAccount => "existing_account",
+            Self::NonAsciiEmail => "non_ascii_email",
         }
     }
 }
@@ -170,6 +176,16 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
     let started_at = Instant::now();
     let request_id = event.context.request_id.clone();
     let payload = event.payload;
+    // Every kind of sign-up: an account's email never changes after it, so this is the only
+    // place to refuse one.
+    if payload
+        .request
+        .user_attributes
+        .get("email")
+        .is_some_and(|email| !email.is_ascii())
+    {
+        return Err(PreSignUpError::NonAsciiEmail);
+    }
     if !is_external_provider_signup(&payload) {
         tracing::info!(
             request_id,
@@ -520,6 +536,73 @@ mod tests {
                 .is_empty()
         );
         assert!(calls(&linker).is_empty());
+    }
+
+    #[tokio::test]
+    async fn every_kind_of_sign_up_with_a_non_ascii_email_is_refused_before_any_lookup() {
+        let resolver = FakeResolver::new(FederatedAccountDecision::AllowNewAccount);
+        let linker = FakeLinker::default();
+        for (trigger, username) in [
+            ("PreSignUp_SignUp", None),
+            ("PreSignUp_AdminCreateUser", None),
+            ("PreSignUp_ExternalProvider", Some("Google_subject-opaque")),
+        ] {
+            for email in ["jane@müller.example", "dörte@example.test"] {
+                let result = handler(
+                    event(
+                        trigger,
+                        username,
+                        serde_json::json!({ "email": email, "email_verified": "true" }),
+                    ),
+                    &[policy(
+                        "Google",
+                        ExistingEmailAction::LinkVerified,
+                        Some("Cognito_Subject"),
+                    )],
+                    &resolver,
+                    &linker,
+                )
+                .await;
+
+                let error = result.expect_err("a non-ASCII email must be refused");
+                assert_eq!(PreSignUpError::NonAsciiEmail, error, "{trigger} {email}");
+                assert!(!error.to_string().contains("example"));
+            }
+        }
+        assert!(
+            resolver
+                .commands
+                .lock()
+                .expect("resolver commands")
+                .is_empty()
+        );
+        assert!(calls(&linker).is_empty());
+    }
+
+    #[tokio::test]
+    async fn native_sign_up_with_an_ascii_email_is_a_noop() {
+        let resolver = FakeResolver::new(FederatedAccountDecision::AllowNewAccount);
+        let linker = FakeLinker::default();
+        let result = handler(
+            event(
+                "PreSignUp_SignUp",
+                None,
+                serde_json::json!({ "email": "Jane@xn--mller-kva.example" }),
+            ),
+            &[],
+            &resolver,
+            &linker,
+        )
+        .await;
+
+        assert!(result.is_ok());
+        assert!(
+            resolver
+                .commands
+                .lock()
+                .expect("resolver commands")
+                .is_empty()
+        );
     }
 
     #[tokio::test]
