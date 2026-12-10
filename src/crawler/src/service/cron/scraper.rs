@@ -52,7 +52,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tracing::{Instrument, debug, error, info, warn};
 
@@ -63,6 +63,7 @@ mod page_directive_withdrawal;
 mod page_identity_change;
 mod pass_summary;
 mod shared_group_batches;
+mod tail_refill;
 mod url_outcome;
 
 use carried_identity::{CarriedIdentity, settle_carried_identity};
@@ -74,6 +75,7 @@ use page_identity_change::{
 };
 use pass_summary::{PASS_COMPLETED_EVENT, PassSummary, PassTotals};
 use shared_group_batches::SharedGroupBatches;
+use tail_refill::TailRefill;
 
 use url_outcome::{SkipReason, UrlOutcome, log_url_outcome};
 
@@ -2863,8 +2865,13 @@ async fn enqueue_candidate_capture(
     }
 }
 
+/// Flushes the queued captures in batches of `capture_batch_size`, or once the oldest waited
+/// `capture_max_batch_age`, and returns how many observations the ingestion queue accepted. A
+/// request on `flush_rx` flushes every capture queued before it at once and is answered when they
+/// are recorded, so a ListingSource admitted again in the pass sees its captured URLs scraped.
 async fn run_raw_capture_collector(
     mut command_rx: mpsc::Receiver<QueuedRawCapture>,
+    mut flush_rx: mpsc::Receiver<oneshot::Sender<()>>,
     raw_capture: Arc<dyn ProductListingRawCaptureService>,
     scraper_candidates: Arc<dyn ScraperCandidateService>,
     capture_batch_size: usize,
@@ -2876,46 +2883,40 @@ async fn run_raw_capture_collector(
     let mut pending = Vec::<QueuedRawCapture>::with_capacity(capture_batch_size);
 
     loop {
-        if pending.is_empty() {
-            match command_rx.recv().await {
-                Some(item) => pending.push(item),
-                None => break,
-            }
-        } else {
-            let oldest_enqueued_at = pending
-                .iter()
-                .map(|item| item.enqueued_at)
-                .min()
-                .expect("pending batch is non-empty");
-            let flush_deadline = oldest_enqueued_at + capture_max_batch_age;
+        let flush_deadline = pending
+            .iter()
+            .map(|item| item.enqueued_at)
+            .min()
+            .map(|oldest_enqueued_at| oldest_enqueued_at + capture_max_batch_age);
 
-            tokio::select! {
-                received = command_rx.recv() => {
-                    match received {
-                        Some(item) => pending.push(item),
-                        None => {
-                            let batch = std::mem::take(&mut pending);
-                            products_captured += flush_batch(
-                                &raw_capture,
-                                &scraper_candidates,
-                                batch,
-                                command_rx.len(),
-                            )
-                            .await;
-                            break;
-                        }
-                    }
+        tokio::select! {
+            received = command_rx.recv() => {
+                match received {
+                    Some(item) => pending.push(item),
+                    None => break,
                 }
-                _ = tokio::time::sleep_until(flush_deadline) => {
+            }
+            Some(flushed) = flush_rx.recv() => {
+                while let Ok(item) = command_rx.try_recv() {
+                    pending.push(item);
+                }
+                if !pending.is_empty() {
                     let batch = std::mem::take(&mut pending);
-                    products_captured += flush_batch(
-                        &raw_capture,
-                        &scraper_candidates,
-                        batch,
-                        command_rx.len(),
-                    )
-                    .await;
+                    products_captured +=
+                        flush_batch(&raw_capture, &scraper_candidates, batch, command_rx.len())
+                            .await;
                 }
+                let _ = flushed.send(());
+            }
+            _ = sleep_until_flush(flush_deadline) => {
+                let batch = std::mem::take(&mut pending);
+                products_captured += flush_batch(
+                    &raw_capture,
+                    &scraper_candidates,
+                    batch,
+                    command_rx.len(),
+                )
+                .await;
             }
         }
 
@@ -2931,6 +2932,23 @@ async fn run_raw_capture_collector(
             flush_batch(&raw_capture, &scraper_candidates, pending, command_rx.len()).await;
     }
     products_captured
+}
+
+/// Waits until `deadline`, or forever without one.
+async fn sleep_until_flush(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Asks the raw-capture collector to record every capture queued so far and waits until it has;
+/// a collector that has ended has nothing left to record.
+async fn flush_queued_captures(flush_tx: &mpsc::Sender<oneshot::Sender<()>>) {
+    let (flushed_tx, flushed_rx) = oneshot::channel();
+    if flush_tx.send(flushed_tx).await.is_ok() {
+        let _ = flushed_rx.await;
+    }
 }
 
 impl CrawlerCronJob {
@@ -2965,8 +2983,11 @@ impl CrawlerCronJob {
         let mut pending_sources: VecDeque<(ListingSourceId, Vec<ScraperCandidate>)> =
             VecDeque::new();
         let mut join_set: JoinSet<ScheduledScrapeBatchOutcome> = JoinSet::new();
+        let mut batch_sizes: HashMap<ListingSourceId, usize> = HashMap::new();
+        let mut tail_refill = TailRefill::new(pass_start, self.config.scraper_urls_per_source);
         let (command_tx, command_rx) =
             mpsc::channel::<QueuedRawCapture>(self.config.effective_push_queue_capacity());
+        let (flush_tx, flush_rx) = mpsc::channel::<oneshot::Sender<()>>(1);
 
         let budget_exhausted_listing_sources = Arc::new(Mutex::new(HashSet::new()));
 
@@ -2977,6 +2998,7 @@ impl CrawlerCronJob {
 
         let raw_capture_collector = tokio::spawn(run_raw_capture_collector(
             command_rx,
+            flush_rx,
             Arc::clone(&self.raw_capture),
             Arc::clone(&self.scraper_candidates),
             self.config.effective_push_batch_size(),
@@ -3001,11 +3023,19 @@ impl CrawlerCronJob {
                         .first()
                         .map(|candidate| candidate.crawl_host.clone())
                         .unwrap_or_default();
+                    let batch_time_budget = tail_refill.start_batch(
+                        listing_source_id,
+                        &candidates,
+                        self.config.scraper_batch_time_budget,
+                        tokio::time::Instant::now(),
+                    );
+                    batch_sizes.insert(listing_source_id, candidates.len());
                     let task = self.spawn_scrape_batch(
                         &mut join_set,
                         listing_source_id,
                         crawl_host.clone(),
                         candidates,
+                        batch_time_budget,
                         &command_tx,
                         &budget_exhausted_listing_sources,
                     );
@@ -3014,7 +3044,17 @@ impl CrawlerCronJob {
                 }
 
                 if no_more_candidates {
-                    break;
+                    // Every due ListingSource has had a batch: admit those with more due URLs
+                    // again once their captures are recorded, instead of leaving their slots idle
+                    // while the pass waits for its slowest batch.
+                    let Some(ready) = tail_refill.take_ready(tokio::time::Instant::now()) else {
+                        break;
+                    };
+                    flush_queued_captures(&flush_tx).await;
+                    for listing_source_id in &ready {
+                        seen_sources.remove(listing_source_id);
+                    }
+                    no_more_candidates = false;
                 }
 
                 let mut excluded_listing_source_ids = seen_sources.clone();
@@ -3032,7 +3072,7 @@ impl CrawlerCronJob {
                     )
                     .await
                 {
-                    Ok(candidates) => candidates,
+                    Ok(candidates) => tail_refill.new_candidates(candidates),
                     Err(e) => {
                         warn!(error = %e, "Failed to retrieve scraper candidates");
                         no_more_candidates = true;
@@ -3102,6 +3142,9 @@ impl CrawlerCronJob {
                 Some(Ok((task, scheduled))) => {
                     shared_group_batches.ended(task);
                     active_sources.remove(&scheduled.listing_source_id);
+                    if let Some(batch_urls) = batch_sizes.remove(&scheduled.listing_source_id) {
+                        tail_refill.batch_ended(&scheduled, batch_urls);
+                    }
                     totals.observe_batch(&scheduled);
                 }
                 Some(Err(e)) => {
@@ -3114,6 +3157,7 @@ impl CrawlerCronJob {
         }
 
         drop(command_tx);
+        drop(flush_tx);
 
         let products_captured = match raw_capture_collector.await {
             Ok(products_captured) => products_captured,
@@ -3210,14 +3254,17 @@ impl CrawlerCronJob {
         self.scraper_perf.record(succeeded as u64, duration_ms);
     }
 
-    /// Scrapes `candidates`, one ListingSource's batch crawled on `crawl_host`, in a task of
-    /// `join_set` that queues its captures on `command_tx`, and returns the task.
+    /// Scrapes `candidates`, one ListingSource's batch crawled on `crawl_host`, within
+    /// `batch_time_budget` in a task of `join_set` that queues its captures on `command_tx`, and
+    /// returns the task.
+    #[allow(clippy::too_many_arguments)]
     fn spawn_scrape_batch(
         &self,
         join_set: &mut JoinSet<ScheduledScrapeBatchOutcome>,
         listing_source_id: ListingSourceId,
         crawl_host: String,
         candidates: Vec<ScraperCandidate>,
+        batch_time_budget: Duration,
         command_tx: &mpsc::Sender<QueuedRawCapture>,
         budget_exhausted_listing_sources: &Arc<Mutex<HashSet<ListingSourceId>>>,
     ) -> tokio::task::Id {
@@ -3234,7 +3281,7 @@ impl CrawlerCronJob {
             listing_source_id,
             crawl_host: crawl_host.clone(),
             listing_source_name: listing_source_name.clone(),
-            batch_time_budget: self.config.scraper_batch_time_budget,
+            batch_time_budget,
             stop: self.stop.clone(),
             claimed_identities: Arc::default(),
         };
@@ -3820,6 +3867,7 @@ mod tests {
         let (tx, rx) = mpsc::channel(2);
         let collector = tokio::spawn(run_raw_capture_collector(
             rx,
+            mpsc::channel(1).1,
             Arc::new(push_service),
             Arc::new(scraper_candidates),
             10,
@@ -3844,6 +3892,64 @@ mod tests {
 
         assert_eq!(push_calls.load(Ordering::SeqCst), 1);
 
+        drop(tx);
+        collector.await.expect("collector task must join");
+    }
+
+    #[tokio::test]
+    async fn should_record_every_queued_capture_before_answering_a_flush_request() {
+        let mut push_service = MockProductListingRawCaptureService::new();
+        push_service.expect_capture().once().returning(|products| {
+            let len = products.len();
+            Box::pin(async move { vec![ProductListingRawCaptureOutcome::Persisted; len] })
+        });
+        let marked = Arc::new(AtomicUsize::new(0));
+        let marked_by_mock = Arc::clone(&marked);
+        let mut scraper_candidates = MockScraperCandidateService::new();
+        scraper_candidates
+            .expect_mark_as_scraped()
+            .times(2)
+            .returning(move |_| {
+                marked_by_mock.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
+            });
+
+        let (tx, rx) = mpsc::channel(4);
+        let (flush_tx, flush_rx) = mpsc::channel(1);
+        let collector = tokio::spawn(run_raw_capture_collector(
+            rx,
+            flush_rx,
+            Arc::new(push_service),
+            Arc::new(scraper_candidates),
+            10,
+            Duration::from_secs(3600),
+        ));
+        let listing_source_id = ListingSourceId::new();
+        for product in ["one", "two"] {
+            enqueue_raw_capture(
+                &tx,
+                (
+                    item(listing_source_id, product),
+                    meta(
+                        listing_source_id,
+                        &format!("https://example.com/product/{product}"),
+                        product,
+                    ),
+                ),
+            )
+            .await
+            .expect("enqueue must succeed");
+        }
+
+        tokio::time::timeout(Duration::from_secs(5), flush_queued_captures(&flush_tx))
+            .await
+            .expect("the flush request must be answered");
+
+        assert_eq!(
+            marked.load(Ordering::SeqCst),
+            2,
+            "both captures are recorded, well before the batch is full or old"
+        );
         drop(tx);
         collector.await.expect("collector task must join");
     }
@@ -3877,6 +3983,7 @@ mod tests {
         let (tx, rx) = mpsc::channel(2);
         let collector = tokio::spawn(run_raw_capture_collector(
             rx,
+            mpsc::channel(1).1,
             Arc::new(push_service),
             Arc::new(scraper_candidates),
             10,
@@ -9306,6 +9413,84 @@ mod tests {
             }
             assert!(record[CrawlerMetric::ScraperPassDuration.name()].is_u64());
             assert!(record.get("listing_source_id").is_none());
+        }
+
+        /// A ListingSource with more due URLs than one batch takes is admitted again while the
+        /// pass waits, and only once its captured URLs are recorded, so no URL is scraped twice.
+        #[tokio::test]
+        async fn should_admit_a_source_again_in_the_tail_once_its_captures_are_recorded() {
+            let (metrics, _guard) = capture_metrics();
+            let due_urls: Vec<url::Url> = (1..=5)
+                .map(|n| url::Url::parse(&format!("https://big-shop.com/product/{n}")).unwrap())
+                .collect();
+            let recorded = Arc::new(std::sync::Mutex::new(HashSet::<url::Url>::new()));
+            let mut scraper_candidates = scraper_candidates_without_identity_carrier();
+            let recorded_by_query = Arc::clone(&recorded);
+            scraper_candidates.expect_get_candidates().returning(
+                move |_, urls_per_source, excluded| {
+                    let recorded = recorded_by_query.lock().unwrap().clone();
+                    let candidates: Vec<ScraperCandidate> = due_urls
+                        .iter()
+                        .filter(|url| !recorded.contains(*url))
+                        .take(usize::try_from(urls_per_source).unwrap())
+                        .map(|url| scraper_candidate("Big shop", url.clone()))
+                        .filter(|candidate| !excluded.contains(&candidate.listing_source_id))
+                        .collect();
+                    Box::pin(async move { Ok(candidates) })
+                },
+            );
+            let recorded_by_completion = Arc::clone(&recorded);
+            scraper_candidates
+                .expect_mark_as_scraped()
+                .returning(move |completion| {
+                    recorded_by_completion
+                        .lock()
+                        .unwrap()
+                        .insert(completion.url);
+                    Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
+                });
+            expect_due_url_count(&mut scraper_candidates, 5);
+            let scraped = Arc::new(std::sync::Mutex::new(Vec::<url::Url>::new()));
+            let scraped_by_mock = Arc::clone(&scraped);
+            let mut scraper_service = MockScraperService::new();
+            scraper_service.expect_scrape().returning(move |request| {
+                scraped_by_mock.lock().unwrap().push(request.url.clone());
+                let product = ScrapedProduct {
+                    source_listing_id: request.url.path().to_owned(),
+                    ..scraped_product(request.url)
+                };
+                Box::pin(async move { scrape_outcome(Ok(Some(product))) })
+            });
+            let (spider_candidates, spider_service) = empty_spider_dependencies();
+            let job = CrawlerCronJob::new(
+                CrawlerCronConfig {
+                    scraper_domain_delay: Duration::ZERO,
+                    scraper_urls_per_source: 2,
+                    push_max_batch_age: Duration::from_secs(3600),
+                    ..CrawlerCronConfig::default()
+                },
+                Arc::new(LocalLockManager::new()),
+                Box::new(spider_candidates),
+                Box::new(spider_service),
+                Box::new(scraper_candidates),
+                Box::new(scraper_service),
+                noop_listing_source_registration(),
+                crate::service::cron::test_support::noop_raw_capture(),
+            );
+
+            job.run_scraper_once().await;
+
+            let scraped = scraped.lock().unwrap().clone();
+            assert_eq!(scraped.len(), 5, "every due URL once: {scraped:?}");
+            assert_eq!(
+                scraped.iter().collect::<HashSet<_>>().len(),
+                5,
+                "no URL twice: {scraped:?}"
+            );
+            assert_eq!(
+                metrics.records()[0][CrawlerMetric::ProductsCaptured.name()],
+                5
+            );
         }
 
         #[tokio::test]
