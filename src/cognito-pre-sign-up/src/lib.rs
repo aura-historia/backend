@@ -41,8 +41,9 @@ pub enum PreSignUpError {
     /// non-ASCII local part, so the account could receive no email.
     #[error("email address must use only ASCII characters before the @")]
     NonAsciiLocalPart,
-    /// Cognito sends a native account's codes to the address as submitted, which therefore has
-    /// to be the account's form already: a client converts an international domain first.
+    /// Cognito sends a native account's codes to the address as submitted, and copies a
+    /// provider's email onto the account it links to, so either address has to be the
+    /// account's form already: a client converts an international domain first.
     #[error("email address domain must be in punycode form")]
     UnconvertedDomain,
 }
@@ -195,12 +196,14 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
             AsciiAddressError::Invalid => PreSignUpError::InvalidEmail,
             AsciiAddressError::NonAsciiLocalPart => PreSignUpError::NonAsciiLocalPart,
         })?;
+    // Cognito sends a native account's codes to the submitted address, and copies a linked
+    // provider's email onto the account it links to.
+    let submitted_in_account_form = email
+        .as_ref()
+        .zip(submitted)
+        .is_none_or(|(email, submitted)| email.as_str() == submitted.as_str());
     if !is_external_provider_signup(&payload) {
-        if email
-            .as_ref()
-            .zip(submitted)
-            .is_some_and(|(email, submitted)| email.as_str() != submitted.as_str())
-        {
+        if !submitted_in_account_form {
             return Err(PreSignUpError::UnconvertedDomain);
         }
         tracing::info!(
@@ -281,6 +284,9 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
                 || identity.issuer != issuer
             {
                 return Err(PreSignUpError::InvalidIdentityState);
+            }
+            if !submitted_in_account_form {
+                return Err(PreSignUpError::UnconvertedDomain);
             }
             let source_attribute_name = provider
                 .link_source_attribute_name
@@ -638,6 +644,56 @@ mod tests {
                 .expect("resolver commands")
                 .is_empty()
         );
+        assert!(calls(&linker).is_empty());
+    }
+
+    /// Cognito copies the provider's mapped email onto the account it links, which would give
+    /// a native account an address it was refused at sign-up.
+    #[tokio::test]
+    async fn a_google_link_is_refused_when_the_provider_email_is_not_in_punycode() {
+        let resolver = FakeResolver::new(FederatedAccountDecision::LinkExistingAccount {
+            identity: identity("canonical-sub"),
+            canonical_email: "member@xn--mller-kva.example"
+                .try_into()
+                .unwrap_or_else(|error| panic!("invalid test email: {error}")),
+        });
+        let linker = FakeLinker::default();
+        let result = handler(
+            event(
+                "PreSignUp_ExternalProvider",
+                Some("Google_google-subject"),
+                serde_json::json!({ "email": "member@müller.example", "email_verified": "true" }),
+            ),
+            &[policy(
+                "Google",
+                ExistingEmailAction::LinkVerified,
+                Some("Cognito_Subject"),
+            )],
+            &resolver,
+            &linker,
+        )
+        .await;
+
+        assert_eq!(Err(PreSignUpError::UnconvertedDomain), result.map(|_| ()));
+        assert!(calls(&linker).is_empty());
+    }
+
+    /// Clients match on these messages, which Cognito passes on.
+    #[test]
+    fn email_refusals_keep_their_messages() {
+        for (error, message) in [
+            (PreSignUpError::InvalidEmail, "email address is invalid"),
+            (
+                PreSignUpError::NonAsciiLocalPart,
+                "email address must use only ASCII characters before the @",
+            ),
+            (
+                PreSignUpError::UnconvertedDomain,
+                "email address domain must be in punycode form",
+            ),
+        ] {
+            assert_eq!(message, error.to_string());
+        }
     }
 
     #[tokio::test]

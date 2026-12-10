@@ -195,15 +195,17 @@ confirmation. The endpoints are not part of the public OpenAPI contract.
   `/internal/cognito/post-confirmation`, which registers the user.
 - **Pre-sign-up** refuses every sign-up, native, admin-created or federated, whose email is
   invalid or has non-ASCII characters before the `@`: SES, which sends Cognito's codes and the
-  backend's transactional emails, cannot address such a local part. An international domain
-  passes. The account keeps it in punycode, the form SES sends to and newsletter consent holds:
+  backend's transactional emails, cannot address such a local part. The account keeps an
+  international domain in punycode, the form SES sends to and newsletter consent holds:
   registration stores that form, and the account lookup and the link check compare it. Cognito
-  keeps the address as submitted, the trigger cannot change it, and Cognito sends a native
-  account's codes there, so a native or admin-created sign-up must submit the domain in that
-  form already (as the WHATWG URL host parser converts it) and is refused otherwise. The
-  trigger runs only when an account or a federated identity is created, so existing accounts
-  keep their email as entered. It then returns early for native and admin-created sign-ups.
-  For a federated sign-up it applies the provider policy,
+  keeps the address as submitted, the trigger cannot change it, Cognito sends a native
+  account's codes there and copies a linked provider's email onto the account. So a native or
+  admin-created sign-up, and a federated one that would link, must submit the domain in that
+  form already (as the WHATWG URL host parser converts it) and is refused otherwise; a new
+  federated account is converted. The trigger runs only when an account or a federated
+  identity is created, so existing accounts keep their email as entered, and one holding
+  non-ASCII characters is not found by a federated sign-in. It then returns early for native
+  and admin-created sign-ups. For a federated sign-up it applies the provider policy,
   then asks `/internal/cognito/pre-sign-up` whether the email already has an account; the
   host answers only the decision (allow, reject, or link to the persisted Cognito identity
   and canonical email). The trigger performs the link itself with its own Cognito grant,

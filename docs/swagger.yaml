@@ -26724,7 +26724,8 @@ components:
           description: >-
             User's email address in the ASCII form email is sent to: an international domain in its
             punycode form, such as `ada@xn--mller-kva.example`. An account registered before
-            accounts kept this form can hold the domain as entered.
+            accounts kept this form can hold its address as entered, including non-ASCII
+            characters.
         firstName:
           type: string
           maxLength: 64
@@ -26761,7 +26762,8 @@ components:
           description: >-
             User's email address in the ASCII form email is sent to: an international domain in its
             punycode form, such as `ada@xn--mller-kva.example`. An account registered before
-            accounts kept this form can hold the domain as entered.
+            accounts kept this form can hold its address as entered, including non-ASCII
+            characters.
         firstName:
           type: string
           maxLength: 64
