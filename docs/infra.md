@@ -319,6 +319,24 @@ version that predates a stored category (`NUDITY` was added by
 If a rollback is unavoidable, first delete those rows. Their listings then count as
 unassessed, so their images stay hidden until assessment runs again.
 
+### Newsletter confirmation send status
+
+[#2964](https://github.com/aura-historia/backend/issues/2964) dropped
+`newsletter_subscription_confirmations.send_attempt_status`, which earlier releases read and
+write. On the newer schema their newsletter confirmations fail. Their requests answer with an
+error after sending the email, because recording the send fails. This holds during the deploy
+that applies the drop, until both API instances run the new image, and after any rollback to
+such a release. If a rollback is unavoidable, first restore the column:
+
+```sql
+ALTER TABLE newsletter_subscription_confirmations
+    ADD COLUMN send_attempt_status text NOT NULL DEFAULT 'NOT_ATTEMPTED'
+    CONSTRAINT newsletter_subscription_confirmations_send_status_check
+        CHECK (send_attempt_status IN (
+            'NOT_ATTEMPTED', 'ACCEPTED', 'DEFINITELY_REJECTED', 'ACCEPTANCE_UNKNOWN'
+        ));
+```
+
 ## Identity
 
 ### Identity setup
@@ -407,7 +425,8 @@ cluster, its security configuration and index assets.
 
 An application rollback is a deploy of an earlier commit ([deploys](../host/prod/README.md#deploys)).
 It does not undo SQL, jobs, provider effects or search changes: migrations only expand the
-schema, and a reviewed forward fix is the remedy when older code is incompatible. There is no
+schema, apart from the [release compatibility](#release-compatibility) exceptions, and a
+reviewed forward fix is the remedy when older code is incompatible. There is no
 database rollback framework. Restore the database only from pgBackRest
 ([restore](../host/prod/README.md#restore)), after a restore check, never by rebuilding an older
 source.
