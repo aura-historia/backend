@@ -13,7 +13,7 @@ use application::transaction::{Transaction, UnitOfWork};
 use localization::Language;
 use serde_email::Email;
 use time::OffsetDateTime;
-use user_core::account_email::account_email;
+use user_core::account_email::is_same_mailbox;
 use user_core::user::{NewUser, User, UserAccount, UserPreferences, UserProfile};
 use user_core::user_id::UserId;
 use user_core::{first_name::FirstName, last_name::LastName};
@@ -154,11 +154,7 @@ where
                     source: static_error("Cognito identity refers to a missing user"),
                 })?
                 .value;
-            // An account registered before accounts kept their ASCII form can hold an
-            // international domain as entered; a replay names the same mailbox in that form.
-            let same_mailbox = user.email() == &command.email
-                || account_email(user.email().as_str()).is_ok_and(|email| email == command.email);
-            if !same_mailbox {
+            if !is_same_mailbox(user.email(), &command.email) {
                 return Err(RegisterCognitoUserError::IdentityConflict);
             }
             (user, false)
