@@ -51,8 +51,15 @@ impl ExternalEmailRecipient {
     /// its punycode form (`jane@müller-antik.example` becomes
     /// `jane@xn--mller-antik-thb.example`), as producers must before they enqueue. A non-ASCII
     /// local part stays rejected: the provider cannot address it.
+    ///
+    /// The conversion applies the full IDNA mapping, so a spelling such as a fullwidth
+    /// `ｅｘａｍｐｌｅ.com` becomes `example.com`: use the converted address, not the input,
+    /// wherever the recipient's identity matters.
     pub fn from_international_address(value: &str) -> Result<Self, InvalidExternalEmailRecipient> {
         let value = value.trim();
+        if !is_bare(value) {
+            return Err(InvalidExternalEmailRecipient::NotBareAddress);
+        }
         let Some((local_part, domain)) = value.rsplit_once('@') else {
             return Self::try_from(value);
         };
@@ -67,12 +74,16 @@ impl ExternalEmailRecipient {
             Ok(url::Host::Domain(ascii_domain)) => {
                 Self::try_from(format!("{local_part}@{ascii_domain}").as_str())
             }
-            _ if local_part.contains(['<', '>', ' ']) => {
-                Err(InvalidExternalEmailRecipient::NotBareAddress)
-            }
             _ => Err(InvalidExternalEmailRecipient::Invalid),
         }
     }
+}
+
+/// No display text, spaces or controls around or inside the address.
+fn is_bare(value: &str) -> bool {
+    !value.chars().any(|character| {
+        matches!(character, '<' | '>') || character.is_whitespace() || character.is_control()
+    })
 }
 
 impl TryFrom<&str> for ExternalEmailRecipient {
@@ -85,9 +96,7 @@ impl TryFrom<&str> for ExternalEmailRecipient {
                 max_bytes: Self::MAX_BYTES,
             });
         }
-        if value.chars().any(|character| {
-            matches!(character, '<' | '>') || character.is_whitespace() || character.is_control()
-        }) {
+        if !is_bare(value) {
             return Err(InvalidExternalEmailRecipient::NotBareAddress);
         }
         if !value.is_ascii() {
@@ -265,6 +274,7 @@ mod tests {
                 " Jane@Müller-Antik.example ",
                 "Jane@xn--mller-antik-thb.example",
             ),
+            ("jane@ｅｘａｍｐｌｅ.test", "jane@example.test"),
             ("jane@example.test", "jane@example.test"),
         ] {
             assert_eq!(
@@ -284,6 +294,10 @@ mod tests {
             ),
             (
                 "Jane <jane@müller.example.test>",
+                InvalidExternalEmailRecipient::NotBareAddress,
+            ),
+            (
+                "jane@mü ller.example.test",
                 InvalidExternalEmailRecipient::NotBareAddress,
             ),
             (

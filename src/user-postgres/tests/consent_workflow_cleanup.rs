@@ -539,22 +539,57 @@ async fn should_erase_finished_confirmation_emails_with_their_challenges_and_kee
 }
 
 /// A delivery can stay pending until an operator redrives its job from custody; the challenge
-/// it keeps must not hold back the challenges expiring after it.
+/// it keeps must not hold back the challenges after it, confirmed or not.
 #[aura_integration_test(services = [BUSINESS_SCHEMA], exclusive = true)]
 async fn should_defer_a_challenge_whose_email_is_stuck_so_later_challenges_are_still_deleted() {
     let pool = get_postgres_client().await;
     let now = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
+    let db = &pool;
+    let confirmed = |days| async move {
+        // An unfinished intent, which no cleanup target removes.
+        let intent = seed_intent(
+            db,
+            "BLOCKED",
+            "AURA_DOUBLE_OPT_IN",
+            true,
+            now - Duration::days(days),
+            Some(now - Duration::days(days)),
+        )
+        .await;
+        seed_challenge(
+            db,
+            now - Duration::days(days + 1),
+            Some(now - Duration::days(days)),
+            Some(intent),
+        )
+        .await
+    };
     // Older than any challenge another test leaves behind, so each batch of one takes these.
-    let stuck = seed_challenge(&pool, now - Duration::days(40), None, None).await;
-    let later = seed_challenge(&pool, now - Duration::days(30), None, None).await;
-    seed_confirmation_email(&pool, stuck, "PENDING").await;
-    let handler = |now| {
-        CleanupConsentWorkflowHandler::new(
-            SqlxUnitOfWork::new(pool.clone()),
+    let stuck = [
+        seed_challenge(&pool, now - Duration::days(40), None, None).await,
+        confirmed(40).await,
+    ];
+    let later = [
+        seed_challenge(&pool, now - Duration::days(30), None, None).await,
+        confirmed(30).await,
+    ];
+    for challenge in stuck {
+        seed_confirmation_email(&pool, challenge, "PENDING").await;
+    }
+    let deleted = |now| async move {
+        let counts = CleanupConsentWorkflowHandler::new(
+            SqlxUnitOfWork::new(db.clone()),
             SqlxNewsletterConfirmationChallengesRepository::new(),
             SqlxExternalEmailOutboxFactory::new(),
             SqlxConsentWorkflowCleanup::new(),
             FixedClock(now),
+        )
+        .execute(1)
+        .await
+        .unwrap();
+        (
+            counts.unconfirmed_challenges_deleted,
+            counts.confirmed_challenges_deleted,
         )
     };
     let challenge_exists = |id| {
@@ -566,45 +601,31 @@ async fn should_defer_a_challenge_whose_email_is_stuck_so_later_challenges_are_s
         )
     };
 
-    assert_eq!(
-        0,
-        handler(now)
-            .execute(1)
-            .await
-            .unwrap()
-            .unconfirmed_challenges_deleted
-    );
-    assert_eq!(
-        1,
-        handler(now)
-            .execute(1)
-            .await
-            .unwrap()
-            .unconfirmed_challenges_deleted
-    );
+    assert_eq!((0, 0), deleted(now).await);
+    assert_eq!((1, 1), deleted(now).await);
 
-    assert!(!challenge_exists(later).await);
-    assert!(challenge_exists(stuck).await);
-    assert_eq!(1, confirmation_emails(&pool, stuck).await);
-
-    sqlx::query(
-        "UPDATE notification_deliveries SET status = 'FAILED' \
-         WHERE external_email_message_id = \
-         (SELECT external_email_message_id FROM external_email_messages WHERE origin_id = $1)",
-    )
-    .bind(stuck)
-    .execute(&pool)
-    .await
-    .unwrap();
-    let after_deferral = now + Duration::days(1) + Duration::seconds(1);
+    for challenge in later {
+        assert!(!challenge_exists(challenge).await);
+    }
+    for challenge in stuck {
+        assert!(challenge_exists(challenge).await);
+        assert_eq!(1, confirmation_emails(&pool, challenge).await);
+        sqlx::query(
+            "UPDATE notification_deliveries SET status = 'FAILED' \
+             WHERE external_email_message_id = \
+             (SELECT external_email_message_id FROM external_email_messages WHERE origin_id = $1)",
+        )
+        .bind(challenge)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
     assert_eq!(
-        1,
-        handler(after_deferral)
-            .execute(1)
-            .await
-            .unwrap()
-            .unconfirmed_challenges_deleted
+        (1, 1),
+        deleted(now + Duration::days(1) + Duration::seconds(1)).await
     );
-    assert!(!challenge_exists(stuck).await);
-    assert_eq!(0, confirmation_emails(&pool, stuck).await);
+    for challenge in stuck {
+        assert!(!challenge_exists(challenge).await);
+        assert_eq!(0, confirmation_emails(&pool, challenge).await);
+    }
 }

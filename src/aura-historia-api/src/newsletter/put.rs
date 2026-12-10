@@ -86,9 +86,13 @@ fn request_failure(error: RequestNewsletterSubscriptionError) -> ApiError {
         RequestNewsletterSubscriptionError::InvalidPersistedState
         | RequestNewsletterSubscriptionError::ConfirmationEmailStateInvalid(_) => false,
     };
+    let causes = application::error::error_chain(&error)
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(": ");
     tracing::warn!(
         event = "newsletter_subscription.request_failed",
-        error = %error,
+        error = %causes,
         "Newsletter subscription request failed"
     );
     if temporary {
