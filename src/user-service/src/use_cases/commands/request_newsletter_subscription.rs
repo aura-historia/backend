@@ -40,7 +40,7 @@ pub enum RequestNewsletterSubscriptionError {
     #[error("transaction failed")]
     TransactionFailed(#[source] application::error::BoxError),
     #[error("newsletter confirmation service temporarily unavailable")]
-    TemporarilyUnavailable,
+    TemporarilyUnavailable(#[source] application::error::BoxError),
     #[error("newsletter confirmation state is invalid")]
     InvalidPersistedState,
     #[error("newsletter confirmation email could not be enqueued")]
@@ -242,7 +242,7 @@ fn map_request_challenge_error(
         }
         NewsletterConfirmationChallengeError::InvalidInput
         | NewsletterConfirmationChallengeError::TemporarilyUnavailable { .. } => {
-            RequestNewsletterSubscriptionError::TemporarilyUnavailable
+            RequestNewsletterSubscriptionError::TemporarilyUnavailable(Box::new(error))
         }
     }
 }
@@ -283,6 +283,7 @@ mod tests {
 
     struct State {
         issued: NewsletterConfirmationIssueOutcome,
+        storage_unavailable: bool,
         enqueue_error: Option<EnqueueError>,
         profile: Option<NewsletterProfile>,
         begins: usize,
@@ -302,6 +303,7 @@ mod tests {
         fn default() -> Self {
             Self {
                 issued: NewsletterConfirmationIssueOutcome::Issued,
+                storage_unavailable: false,
                 enqueue_error: None,
                 profile: None,
                 begins: 0,
@@ -403,6 +405,13 @@ mod tests {
         ) -> Result<NewsletterConfirmationIssueOutcome, NewsletterConfirmationChallengeError>
         {
             let mut state = lock(&self.0);
+            if state.storage_unavailable {
+                return Err(
+                    NewsletterConfirmationChallengeError::TemporarilyUnavailable {
+                        source: static_error("fixture lock timed out"),
+                    },
+                );
+            }
             state.draft = Some((challenge.id, challenge.token_digest, challenge.email));
             state.requester = challenge.requested_by_user_id;
             state.stored_language = challenge.profile.language;
@@ -701,5 +710,33 @@ mod tests {
             );
             assert_eq!(0, lock(&state).commits);
         }
+    }
+
+    #[tokio::test]
+    async fn should_keep_the_cause_when_the_challenge_storage_is_unavailable() {
+        let state = shared(State {
+            storage_unavailable: true,
+            ..State::default()
+        });
+
+        let Err(error) = handler(&state)
+            .execute(
+                &context(Principal::Anonymous),
+                command("requested-target@example.test", None),
+            )
+            .await
+        else {
+            panic!("an unavailable challenge store must fail the request");
+        };
+
+        assert!(matches!(
+            error,
+            RequestNewsletterSubscriptionError::TemporarilyUnavailable(_)
+        ));
+        assert!(
+            application::error::error_chain(&error)
+                .any(|cause| cause.to_string() == "fixture lock timed out")
+        );
+        assert_eq!(0, lock(&state).commits);
     }
 }

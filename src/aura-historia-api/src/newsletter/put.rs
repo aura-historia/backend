@@ -81,7 +81,7 @@ fn request_failure(error: RequestNewsletterSubscriptionError) -> ApiError {
             return ApiError::bad_request(BAD_BODY_VALUE).with_body_field("email");
         }
         RequestNewsletterSubscriptionError::TransactionFailed(_)
-        | RequestNewsletterSubscriptionError::TemporarilyUnavailable
+        | RequestNewsletterSubscriptionError::TemporarilyUnavailable(_)
         | RequestNewsletterSubscriptionError::ConfirmationEmailUnavailable(_) => true,
         RequestNewsletterSubscriptionError::InvalidPersistedState
         | RequestNewsletterSubscriptionError::ConfirmationEmailStateInvalid(_) => false,
@@ -167,7 +167,9 @@ mod tests {
                     RequestNewsletterSubscriptionError::UndeliverableEmailAddress
                 }
                 Self::TemporarilyUnavailable => {
-                    RequestNewsletterSubscriptionError::TemporarilyUnavailable
+                    RequestNewsletterSubscriptionError::TemporarilyUnavailable(
+                        "lock timed out".into(),
+                    )
                 }
                 Self::EnqueueUnavailable => {
                     RequestNewsletterSubscriptionError::ConfirmationEmailUnavailable(
@@ -355,31 +357,36 @@ mod tests {
 
     #[tokio::test]
     async fn failures_map_to_safe_codes_log_only_server_failures_and_never_include_body_values() {
-        for (result, status, expected_error) in [
+        for (result, status, expected_error, logged_cause) in [
             (
                 UseCaseResult::UndeliverableEmailAddress,
                 StatusCode::BAD_REQUEST,
                 "BAD_BODY_VALUE",
+                None,
             ),
             (
                 UseCaseResult::TemporarilyUnavailable,
                 StatusCode::SERVICE_UNAVAILABLE,
                 "NEWSLETTER_TEMPORARILY_UNAVAILABLE",
+                Some("lock timed out"),
             ),
             (
                 UseCaseResult::EnqueueUnavailable,
                 StatusCode::SERVICE_UNAVAILABLE,
                 "NEWSLETTER_TEMPORARILY_UNAVAILABLE",
+                Some("pool timed out"),
             ),
             (
                 UseCaseResult::EnqueueStateInvalid,
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "NEWSLETTER_INTERNAL_ERROR",
+                Some("unknown template"),
             ),
             (
                 UseCaseResult::Internal,
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "NEWSLETTER_INTERNAL_ERROR",
+                Some("newsletter confirmation state is invalid"),
             ),
         ] {
             let use_case = RecordingUseCase::default();
@@ -392,13 +399,19 @@ mod tests {
                 .await
                 .unwrap_or_else(|error| panic!("failed to call router: {error}"));
             drop(guard);
-            // Only a failure on the server's side is logged as one.
-            assert_eq!(
-                status.is_server_error(),
-                !logs
-                    .events_where("event", "newsletter_subscription.request_failed")
-                    .is_empty()
-            );
+            // Only a failure on the server's side is logged as one, with its cause.
+            let failures = logs.events_where("event", "newsletter_subscription.request_failed");
+            assert_eq!(status.is_server_error(), !failures.is_empty());
+            if let Some(cause) = logged_cause {
+                assert!(
+                    failures
+                        .iter()
+                        .any(|event| event["error"].as_str().is_some_and(|e| e.contains(cause))),
+                    "{cause} missing from {failures:?}"
+                );
+            }
+            assert!(!logs.text().contains("private@example.com"));
+            assert!(!logs.text().contains("Private"));
             assert_eq!(status, response.status());
             assert_eq!("no-store", response.headers()[header::CACHE_CONTROL]);
             let bytes = to_bytes(response.into_body(), usize::MAX)
