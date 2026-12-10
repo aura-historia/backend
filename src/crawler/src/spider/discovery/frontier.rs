@@ -149,9 +149,9 @@ pub struct CrawlDiscovery {
     /// every other URL: none of them led to a new product page often enough to keep its shape's
     /// URLs ahead.
     pub demoted_pages_judged: usize,
-    /// Of `unproductive`, the URLs of shapes the crawl found [unproductive](ShapeYields::is_unproductive)
-    /// itself, by the pages it visited from such URLs: earlier crawls may have judged a shape by
-    /// other pages than the ones this crawl carries.
+    /// Of `unproductive`, the URLs of shapes the crawl [confirmed](ShapeYields::confirms_unproductive)
+    /// unproductive itself, by the pages it visited from such URLs: earlier crawls may have judged
+    /// a shape by other pages than the ones this crawl carries.
     pub confirmed_unproductive: usize,
     /// What the pages this crawl visited from its frontier led to, by URL shape, when it could
     /// tell a new product page ([`CrawlSeeds::knows_stored_products`]); added to the
@@ -405,7 +405,7 @@ fn sort_by_priority(urls: &mut [RankedUrl]) {
 /// priority per batch visits each before the next. A batch of the unproductive tier holds at most
 /// [`MAX_UNPRODUCTIVE_BATCH_URLS`], those whose shape the crawl has not `confirmed` unproductive
 /// first, [shared among those shapes](interleave_by_shape): a crawl that leaves the tier
-/// completes only once it confirmed each of its shapes, so the pages it visits from the tier go to
+/// completes only once it [confirmed](ShapeYields::confirms_unproductive) each of its shapes, so the pages it visits from the tier go to
 /// every shape it has yet to confirm, not to the busiest one.
 fn next_batch(
     candidates: Vec<RankedUrl>,
@@ -424,13 +424,17 @@ fn next_batch(
         }
         FrontierPriority::Unproductive => {
             let judged = confirmed();
-            let (confirmed, unconfirmed): (Vec<ShapedUrl>, Vec<ShapedUrl>) = of_highest
+            let shaped: Vec<ShapedUrl> = of_highest
                 .map(|url| {
                     let shape =
                         Url::parse(&url).map_or_else(|_| String::new(), |url| url_shape(&url));
                     (shape, url)
                 })
-                .partition(|(shape, _)| judged.is_unproductive(shape));
+                .collect();
+            let shapes = distinct_shapes(shaped.iter().map(|(shape, _)| shape.as_str()));
+            let (confirmed, unconfirmed): (Vec<ShapedUrl>, Vec<ShapedUrl>) = shaped
+                .into_iter()
+                .partition(|(shape, _)| judged.confirms_unproductive(shape, shapes));
             interleave_by_shape(unconfirmed, |shape| judged.judged_pages(shape))
                 .chain(confirmed.into_iter().map(|(_, url)| url))
                 .take(limit)
@@ -442,6 +446,11 @@ fn next_batch(
 
 /// A URL's [shape](url_shape) and the URL; a URL that does not parse has the empty shape.
 type ShapedUrl = (String, String);
+
+/// How many distinct shapes `shapes` holds.
+pub(super) fn distinct_shapes<'a>(shapes: impl IntoIterator<Item = &'a str>) -> usize {
+    shapes.into_iter().collect::<HashSet<_>>().len()
+}
 
 /// The `urls`, each with its shape, one of each shape in turn, each shape's in their order, the
 /// shapes with the fewest `judged_pages` first: a batch of them gives each shape an equal share,

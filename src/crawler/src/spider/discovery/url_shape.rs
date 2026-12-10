@@ -18,6 +18,12 @@ const MIN_JUDGED_PAGES: u32 = 50;
 /// product page. A trap page that now and then reaches a new product first stays below it.
 const PRODUCTIVE_PAGE_SHARE: u32 = 100;
 
+/// Most pages a crawl must judge, all together, from the URLs of the unproductive shapes it leaves
+/// to confirm them itself: a trap split into many shapes, such as a shop's price and type filters
+/// on the page of every country, each a shape of its own, shares these pages among its shapes
+/// rather than needing [`MIN_JUDGED_PAGES`] of each, more than one crawl visits.
+const MAX_CONFIRMING_PAGES: u32 = 1_000;
+
 /// Most distinct shapes one crawl records yields for, those it judged most pages of; a shop whose
 /// listing URLs carry slugs without digits has a shape per listing, each with too few pages to be
 /// judged.
@@ -93,6 +99,14 @@ fn holds_digit(segment: &str) -> bool {
     false
 }
 
+/// How many pages of each of `shapes` unproductive shapes a crawl must judge from their URLs to
+/// confirm them: [`MIN_JUDGED_PAGES`], or for a trap of more shapes an equal share of
+/// [`MAX_CONFIRMING_PAGES`], at least one page each.
+fn confirming_pages(shapes: usize) -> u32 {
+    let shapes = u32::try_from(shapes).unwrap_or(u32::MAX).max(1);
+    (MAX_CONFIRMING_PAGES / shapes).clamp(1, MIN_JUDGED_PAGES)
+}
+
 /// How many visited pages of one shape a ListingSource's crawls have judged, and how many of them
 /// led to a new product page: one the page linked that the ListingSource did not store and the
 /// crawl had not found linked before.
@@ -106,7 +120,13 @@ impl ShapeYield {
     /// Whether enough pages of the shape were judged and too few of them led to a new product
     /// page for its URLs to come before any other unvisited URL.
     pub const fn is_unproductive(self) -> bool {
-        self.pages >= MIN_JUDGED_PAGES
+        self.is_unproductive_after(MIN_JUDGED_PAGES)
+    }
+
+    /// Whether at least `min_pages` pages of the shape were judged and too few of them led to a
+    /// new product page.
+    const fn is_unproductive_after(self, min_pages: u32) -> bool {
+        self.pages >= min_pages
             && self.productive_pages.saturating_mul(PRODUCTIVE_PAGE_SHARE) < self.pages
     }
 
@@ -131,6 +151,15 @@ impl ShapeYields {
         self.shapes
             .get(shape)
             .is_some_and(|yields| yields.is_unproductive())
+    }
+
+    /// Whether the pages of `shape` one crawl judged from the URLs of unproductive shapes confirm
+    /// it unproductive, when the crawl leaves URLs of `shapes` unproductive shapes: at least
+    /// [`confirming_pages`] of them, too few of which led to a new product page.
+    pub(crate) fn confirms_unproductive(&self, shape: &str, shapes: usize) -> bool {
+        self.shapes
+            .get(shape)
+            .is_some_and(|yields| yields.is_unproductive_after(confirming_pages(shapes)))
     }
 
     /// How many pages of `shape` were judged.
@@ -310,6 +339,33 @@ mod tests {
         assert!(!yields(100, 1).is_unproductive());
         assert!(yields(101, 1).is_unproductive());
         assert!(!yields(60, 1).is_unproductive());
+    }
+
+    /// americanmapsandprints.com filters the page of every country by price and type, a shape per
+    /// country: a crawl leaving 111 of them confirms each by its share of the pages, which one
+    /// crawl visits, while a trap of few shapes still needs the pages that judge a shape.
+    #[test]
+    fn should_share_the_confirming_pages_among_the_shapes_of_a_trap_split_into_many() {
+        let mut judged = ShapeYields::default();
+        for _ in 0..9 {
+            judged.record("/country/peru/?price&type".to_owned(), false);
+        }
+
+        assert!(judged.confirms_unproductive("/country/peru/?price&type", 111));
+        assert!(!judged.confirms_unproductive("/country/peru/?price&type", 20));
+        assert_eq!(confirming_pages(20), MIN_JUDGED_PAGES);
+        assert_eq!(confirming_pages(0), MIN_JUDGED_PAGES);
+        assert_eq!(confirming_pages(5_000), 1);
+    }
+
+    #[test]
+    fn should_not_confirm_a_shape_whose_pages_led_to_a_new_product() {
+        let mut judged = ShapeYields::default();
+        for productive in [true, false, false, false, false, false, false, false, false] {
+            judged.record("/country/peru/?price&type".to_owned(), productive);
+        }
+
+        assert!(!judged.confirms_unproductive("/country/peru/?price&type", 111));
     }
 
     #[test]

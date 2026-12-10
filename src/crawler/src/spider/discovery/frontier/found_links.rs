@@ -12,8 +12,8 @@ use url::Url;
 
 use super::{
     CrawlDiscovery, FollowRules, FrontierOrder, FrontierPriority, FrontierSeeds, JudgedLink,
-    MAX_FOUND_LINKS, MAX_FRONTIER_URLS, RankedUrl, next_batch, query_priority, sort_by_priority,
-    unvisited,
+    MAX_FOUND_LINKS, MAX_FRONTIER_URLS, RankedUrl, distinct_shapes, next_batch, query_priority,
+    sort_by_priority, unvisited,
 };
 use crate::spider::discovery::known_pages::{KnownPage, KnownPageAnswers, KnownPages};
 use crate::spider::discovery::page_base::link_base;
@@ -319,11 +319,14 @@ impl FoundLinks {
             .filter(|(priority, _)| *priority == FrontierPriority::Unproductive)
             .map(|(_, url)| url)
             .collect();
+        let unproductive_shapes: Vec<String> =
+            unproductive.iter().map(|url| url_shape(url)).collect();
+        let shapes = distinct_shapes(unproductive_shapes.iter().map(String::as_str));
         CrawlDiscovery {
             unproductive: unproductive.len(),
-            confirmed_unproductive: unproductive
+            confirmed_unproductive: unproductive_shapes
                 .iter()
-                .filter(|url| judged.demoted.is_unproductive(&url_shape(url)))
+                .filter(|shape| judged.demoted.confirms_unproductive(shape, shapes))
                 .count(),
             frontier: frontier.into_iter().map(|(_, url)| url).collect(),
             dropped,
@@ -1406,6 +1409,52 @@ mod tests {
         let discovery = found.frontier(&carried, &stored_product_pages());
 
         assert_eq!(discovery.unproductive, 220, "{discovery:?}");
+        assert!(discovery.left_only_unproductive_urls(), "{discovery:?}");
+    }
+
+    /// A trap split into more shapes than a crawl can judge fifty pages of each, as
+    /// americanmapsandprints.com's price and type filters on the page of every country: the
+    /// crawl confirms each shape by its share of the pages it judges from the tier and leaves
+    /// only URLs it knows to be unproductive.
+    #[test]
+    fn should_confirm_the_shapes_of_a_trap_split_into_many_by_their_share_of_the_pages() {
+        let countries: Vec<String> = (b'a'..=b'b')
+            .flat_map(|first| {
+                (b'a'..=b't').map(move |second| format!("{}{}", first as char, second as char))
+            })
+            .collect();
+        let shapes: Vec<String> = countries
+            .iter()
+            .map(|country| format!("/country/{country}/?price&type"))
+            .collect();
+        let order = || order_demoting(&shapes.iter().map(String::as_str).collect::<Vec<_>>());
+        let tier: Vec<String> = countries
+            .iter()
+            .flat_map(|country| {
+                (1..=40).map(move |price| {
+                    url(&format!("/country/{country}/?price={price}&type=maps")).to_string()
+                })
+            })
+            .collect();
+        let carried = FrontierSeeds::split(tier, &order(), MAX_SEED_URLS);
+        let found = judging_found_links_in(order(), MAX_FOUND_LINKS).found_before(&carried);
+        let mut visited = HashSet::new();
+        for _ in 0..10 {
+            let skip = |link: &CaseInsensitiveString| {
+                link.inner().contains("/product/") || visited.contains(link)
+            };
+            for page in found.next_batch(&carried, skip, MAX_SEED_URLS) {
+                found.record_delivered(&page);
+                found.record(&page, 200, b"", &page_links(&["/product/stored-1/"]));
+                visited.insert(CaseInsensitiveString::from(page.as_str()));
+            }
+        }
+
+        let discovery = found.frontier(&carried, &stored_product_pages());
+
+        assert_eq!(countries.len(), 40);
+        assert_eq!(discovery.demoted_pages_judged, 1_000, "{discovery:?}");
+        assert_eq!(discovery.unproductive, 600, "{discovery:?}");
         assert!(discovery.left_only_unproductive_urls(), "{discovery:?}");
     }
 
