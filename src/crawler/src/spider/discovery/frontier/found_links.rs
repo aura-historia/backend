@@ -1304,11 +1304,11 @@ mod tests {
     }
 
     /// A crawl completes only once it confirmed each shape it leaves unproductive itself, so the
-    /// tier hands out the URLs of shapes it has not confirmed yet first: the atlas pages the map
-    /// pages of a trap link are visited before the rest of the maps, whose shape the crawl
-    /// confirmed, and are reached in the same crawl.
+    /// tier hands out only the URLs of shapes it has not confirmed yet while there are any: the
+    /// atlas pages the map pages of a trap link are visited before the rest of the maps, whose
+    /// shape the crawl confirmed, and are reached in the same crawl.
     #[test]
-    fn should_hand_out_the_unproductive_urls_of_shapes_the_crawl_has_not_confirmed_first() {
+    fn should_hand_out_only_the_unproductive_urls_of_shapes_the_crawl_has_not_confirmed() {
         let order = || order_demoting(&["/map/{x}/{n}/{x}/", "/atlas/{n}/"]);
         let tier: Vec<String> = (1..=300)
             .map(|item| url(&format!("/map/a-1/{item}/page-2/")).to_string())

@@ -403,17 +403,18 @@ fn sort_by_priority(urls: &mut [RankedUrl]) {
 /// priority among them, in their order. Spider visits a batch in no order of its own, so a batch
 /// that mixed priorities would spend the crawl on query variants as much as on pages; one
 /// priority per batch visits each before the next. A batch of the unproductive tier holds at most
-/// [`MAX_UNPRODUCTIVE_BATCH_URLS`]: while the crawl has not `confirmed` each of the tier's shapes
-/// unproductive, only URLs of those it has not, [shared among those shapes](interleave_by_shape),
-/// then the others. A crawl that leaves the tier completes only once it
+/// [`MAX_UNPRODUCTIVE_BATCH_URLS`]: while the crawl has not confirmed each of the tier's shapes
+/// unproductive by its `judged` pages, only URLs of those it has not, [shared among those
+/// shapes](interleave_by_shape), then the others in their order. A crawl that leaves the tier completes only once it
 /// [confirmed](ShapeYields::confirms_unproductive) each of its shapes, so the pages it visits from
 /// the tier go to every shape it has yet to confirm, not to the busiest one, and a shape it finds
 /// late, such as a pagination whose pages each link only the next, waits for no batch of the shapes
-/// it confirmed.
+/// it confirmed. A shape the crawl cannot confirm, such as one whose pages lead to new products,
+/// so keeps the tier's batches small until the crawl ends, carrying its URLs over.
 fn next_batch(
     candidates: Vec<RankedUrl>,
     limit: usize,
-    confirmed: impl FnOnce() -> ShapeYields,
+    judged: impl FnOnce() -> ShapeYields,
 ) -> Option<(FrontierPriority, Vec<String>)> {
     let highest = candidates.iter().map(|(priority, _)| *priority).min()?;
     let limit = batch_limit(highest, limit);
@@ -426,7 +427,7 @@ fn next_batch(
             of_highest.take(limit).collect()
         }
         FrontierPriority::Unproductive => {
-            let judged = confirmed();
+            let judged = judged();
             let shaped: Vec<ShapedUrl> = of_highest
                 .map(|url| {
                     let shape =
@@ -811,8 +812,8 @@ mod tests {
     }
 
     /// A trap of 25 shapes, five of which this crawl already judged their share of 40 pages of:
-    /// those are confirmed, so the batch goes to the twenty the crawl has yet to confirm before
-    /// any of theirs, where needing fifty pages of each would share it among all 25.
+    /// those are confirmed, so the batch goes only to the twenty the crawl has yet to confirm,
+    /// where needing fifty pages of each would share it among all 25.
     #[test]
     fn should_count_a_shape_of_a_trap_split_into_many_confirmed_by_its_share_of_the_pages() {
         let countries: Vec<String> = (b'a'..=b'y')
@@ -857,16 +858,17 @@ mod tests {
         );
     }
 
+    /// A pagination found late, whose pages each link only the next, beside price filters the
+    /// crawl confirmed: the batch holds its one URL alone, and the filters once it is confirmed.
     #[test]
     fn should_hold_only_the_urls_of_unconfirmed_shapes_while_there_are_any() {
         let page_shape = "/era/gilded-age/?page&price&type";
-        let candidates = |pages: u32| -> Vec<RankedUrl> {
+        let candidates = |page: u32| -> Vec<RankedUrl> {
             (1..=150)
                 .map(|price| format!("/state/utah/?price={price}&type=maps"))
-                .chain(
-                    (pages..=pages)
-                        .map(|page| format!("/era/gilded-age/?page={page}&price=1&type=maps")),
-                )
+                .chain(std::iter::once(format!(
+                    "/era/gilded-age/?page={page}&price=1&type=maps"
+                )))
                 .map(|path| (FrontierPriority::Unproductive, url(&path).to_string()))
                 .collect()
         };
