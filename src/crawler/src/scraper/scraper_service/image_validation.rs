@@ -7,6 +7,7 @@ use crate::network::policy::{
 use crate::network::response_body::{ShopBodyError, read_body_prefix};
 use crate::scraper::css_selector::rule::split_image_candidate_group;
 use crate::scraper::scraper_service::domain::product::count_image_probe;
+use futures::stream::{self, StreamExt};
 use regex::regex;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -21,6 +22,9 @@ const MIN_SHORTEST_SIDE: usize = 150;
 const IMAGE_PROBE_BYTES: &str = "bytes=0-32767";
 const IMAGE_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(8);
 const IMAGE_PROBE_MAX_REDIRECTS: usize = 3;
+/// Image candidate groups of one page validated at once: fewer than the six connections per host a
+/// browser opens to load a page's images.
+const IMAGE_GROUPS_VALIDATED_AT_ONCE: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ImageValidation {
@@ -151,39 +155,51 @@ async fn image_quality(url: &Url) -> ImageValidation {
 /// Resolves each ordered image candidate group against `base_url` and keeps the
 /// first candidate of each group that passes validation, without duplicates. An
 /// empty result means the page has no usable image; it is not a failure.
+///
+/// Up to [`IMAGE_GROUPS_VALIDATED_AT_ONCE`] groups are validated at once, as a
+/// browser loads a page's images; the candidates of one group are still tried in
+/// order, and the kept images keep the order of their groups.
 pub(crate) async fn filter_valid_image_urls(
     raw_images: Vec<String>,
     base_url: &Url,
     validator: &dyn ImageValidator,
 ) -> Vec<String> {
+    let first_valid_candidates: Vec<Option<String>> = stream::iter(raw_images)
+        .map(|raw| async move { first_valid_candidate(&raw, base_url, validator).await })
+        .buffered(IMAGE_GROUPS_VALIDATED_AT_ONCE)
+        .collect()
+        .await;
+
     let mut seen = HashSet::new();
-    let mut valid = Vec::new();
+    first_valid_candidates
+        .into_iter()
+        .flatten()
+        .filter(|normalized| seen.insert(normalized.clone()))
+        .collect()
+}
 
-    for raw in raw_images {
-        for raw_candidate in split_image_candidate_group(&raw) {
-            let Some(resolved) = resolve_image_candidate(raw_candidate, base_url) else {
-                tracing::debug!("Discarding invalid image URL candidate");
-                continue;
-            };
+/// The first candidate of the image candidate group `raw` that passes validation,
+/// resolved against `base_url` and normalized.
+async fn first_valid_candidate(
+    raw: &str,
+    base_url: &Url,
+    validator: &dyn ImageValidator,
+) -> Option<String> {
+    for raw_candidate in split_image_candidate_group(raw) {
+        let Some(resolved) = resolve_image_candidate(raw_candidate, base_url) else {
+            tracing::debug!("Discarding invalid image URL candidate");
+            continue;
+        };
 
-            // Security validation always runs first. The URL hint may then
-            // discard a target without replacing that result.
-            let validation =
-                ImageUrlHint::of(&resolved).settle(validator.validate(&resolved).await);
-            match validation {
-                ImageValidation::Invalid => {}
-                ImageValidation::Valid | ImageValidation::Unknown => {
-                    let normalized = resolved.to_string();
-                    if seen.insert(normalized.clone()) {
-                        valid.push(normalized);
-                    }
-                    break;
-                }
-            }
+        // Security validation always runs first. The URL hint may then
+        // discard a target without replacing that result.
+        let validation = ImageUrlHint::of(&resolved).settle(validator.validate(&resolved).await);
+        match validation {
+            ImageValidation::Invalid => {}
+            ImageValidation::Valid | ImageValidation::Unknown => return Some(resolved.to_string()),
         }
     }
-
-    valid
+    None
 }
 
 /// Keeps the images [`filter_valid_image_urls`] would keep if DNS resolution and
@@ -669,6 +685,53 @@ mod tests {
                 "https://example.com/image-800x600.jpg",
                 "https://example.com/other-640x480.jpg"
             ]
+        );
+    }
+
+    /// Answers `Valid` after a delay that shrinks with the image number in the path, so later
+    /// images finish first, and records the most validations that ran at once.
+    #[derive(Default)]
+    struct SlowValidator {
+        running: AtomicUsize,
+        most_at_once: AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl ImageValidator for SlowValidator {
+        async fn validate(&self, url: &Url) -> ImageValidation {
+            let running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+            self.most_at_once.fetch_max(running, Ordering::SeqCst);
+            let number: u64 = url
+                .path()
+                .trim_start_matches("/photo-")
+                .trim_end_matches(".jpg")
+                .parse()
+                .unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(100 - number * 10)).await;
+            self.running.fetch_sub(1, Ordering::SeqCst);
+            ImageValidation::Valid
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn should_validate_a_pages_image_groups_at_once_and_keep_their_order() {
+        let base = Url::parse("https://example.com/products/1").unwrap();
+        let validator = SlowValidator::default();
+        let mut groups: Vec<String> = (0..8).map(|n| format!("/photo-{n}.jpg")).collect();
+        groups.push("/photo-2.jpg".to_owned());
+
+        let result = filter_valid_image_urls(groups, &base, &validator).await;
+
+        let expected: Vec<String> = (0..8)
+            .map(|n| format!("https://example.com/photo-{n}.jpg"))
+            .collect();
+        assert_eq!(
+            result, expected,
+            "group order kept, the repeated image once"
+        );
+        assert_eq!(
+            validator.most_at_once.load(Ordering::SeqCst),
+            IMAGE_GROUPS_VALIDATED_AT_ONCE
         );
     }
 
