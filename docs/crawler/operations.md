@@ -76,6 +76,10 @@ Each raises the connections the crawler holds:
 - The [crawl pool](#postgres-pools) is the spider plus the scraper concurrency plus 10, and the review pool adds 8, so the crawler database's `max_connections` must stay above `CRAWLER_SPIDER_CONCURRENCY + CRAWLER_SCRAPER_CONCURRENCY + 18` plus the sessions you open yourself. The [local database](#local-database) container allows 300.
 - The ingestion pool on the business database is `CRAWLER_PUSH_MAX_CONCURRENCY` plus 1. The business database's [connection budget](../../host/prod/postgres/postgresql.conf) gives the crawler role 8, so raise that budget before setting more than 7.
 
+## Memory
+
+The process's memory is bounded by its concurrency, not by the catalogue. A spider crawl holds the last 32 pages Spider fetched, bodies included, for the whole crawl: Spider keeps a receiver of its own on the crawl's page broadcast that never reads, so a slot is freed only when a later page overwrites it. At the default pace of two pages a second the crawl's relay therefore has about 16 seconds before it loses a page (`lagged` in the crawl diagnostics). Raise the capacity in [`website_spider.rs`](../../src/crawler/src/spider/discovery/website_spider.rs) only with that cost in mind: it multiplies with the page size and with `CRAWLER_SPIDER_CONCURRENCY`.
+
 ## Postgres pools
 
 The crawler holds two connection pools on its database. Spiders, scrapers and raw capture share the crawl pool, sized by `db_max_connections` (by default the spider and scraper concurrency plus 10; `server` takes both from [throughput](#throughput)). The review console has its own pool of at most 8 connections, opened on first use, so console reads cannot take the connections crawling waits for and saturated crawling cannot time out the console. Both wait at most 30 seconds for a connection before failing with `PoolTimedOut`.

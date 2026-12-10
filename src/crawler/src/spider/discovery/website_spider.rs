@@ -62,6 +62,13 @@ const SPIDER_ACCEPT_ENCODING: &str = "gzip, br, deflate";
 const MAX_ROOT_REDIRECTS: usize = 5;
 /// Redirect targets Spider's queue holds before it drains them; it drains on every fetch round.
 const REDIRECT_QUEUE_CAPACITY: usize = 1024;
+/// Pages Spider's broadcast of a crawl's pages holds. Spider keeps a receiver of its own that
+/// never reads, so every slot keeps its page, body included, until a later page overwrites it:
+/// the capacity is what a crawl holds in memory for the whole crawl, whatever the relay has
+/// read. The relay only moves a page's URL and head evidence into its own queue, so at the
+/// default pace of two pages a second these slots leave it about 16 seconds before a page is
+/// lost (`docs/crawler/operations.md#memory`).
+const PAGE_BROADCAST_CAPACITY: usize = 32;
 const SPIDER_MAX_BODY_BYTES_ENV: &str = "SPIDER_MAX_SIZE_BYTES";
 const DEFAULT_MAX_RESPONSE_BODY_BYTES: usize = 8 * 1024 * 1024;
 const DEFAULT_RETRY_COUNT: u8 = 2;
@@ -932,7 +939,7 @@ impl SpiderTransport for PublicSpiderTransport {
         SpiderClients::build(timeout, move |builder| {
             builder.resolve_to_addrs(&target.host, &target.addresses)
         })
-        .map_err(SpiderTransportError::Client)
+            .map_err(SpiderTransportError::Client)
     }
 
     async fn locate(&self, url: &Url, timeout: Duration) {
@@ -2363,7 +2370,7 @@ impl SpiderImpl {
             website.with_shared_fetch_engine(known_pages.clone());
         }
 
-        let spider_rx = website.subscribe(512);
+        let spider_rx = website.subscribe(PAGE_BROADCAST_CAPACITY);
 
         let found_links = FoundLinks::new(
             follow_rules,
@@ -2634,7 +2641,7 @@ async fn relay_library_pages(
     };
     let mut first_page_seen = false;
     // Accepted URLs wait here instead of blocking the broadcast
-    // subscription: Spider's 512-slot broadcast drops pages once the
+    // subscription: Spider's broadcast drops pages once the
     // subscriber falls behind, while this queue only holds small
     // normalized URLs and is bounded by the crawl page budget.
     let PageDelivery {
@@ -8278,8 +8285,8 @@ mod tests {
             .await
             .unwrap();
 
-        // Let Spider finish the whole site (well past the 512-slot broadcast
-        // capacity) while nobody drains the page channel.
+        // Let Spider finish the whole site (well past the broadcast capacity)
+        // while nobody drains the page channel.
         let served = |site: &TestSite| {
             let requests = site.requests.clone();
             async move { requests.lock().await.len() }
