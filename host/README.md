@@ -45,7 +45,7 @@ The plan for 64 GB; tune it from observed usage.
 | Service | Tier | Container setting |
 |---|---|---|
 | PostgreSQL (`shared_buffers=4GB`) | serving | `mem_limit: 14g`, `mem_reservation: 12g`, `oom_score_adj: -900` |
-| OpenSearch (8 GiB heap) | serving | `mem_limit: 20g`, `mem_reservation: 16g`, `oom_score_adj: -500` ([compose](../opensearch/prod/compose.yaml)) |
+| OpenSearch (8 GiB heap) | serving | `mem_limit: 40g`, `mem_reservation: 16g`, `oom_score_adj: -500` ([compose](../opensearch/prod/compose.yaml)) |
 | API, MCP, Caddy | serving | 3 GiB together |
 | Worker, `ops` and the crawler's log shipper | pipeline | worker 2 GiB; each `ops` run 768 MiB (cleanup can overlap periodic matching); the log shipper 128 MiB; the occasional restore check 4 GiB ([prod](prod/README.md)) |
 | Crawler stack | batch | 20 GiB slice cap; its database `mem_limit: 3g` ([compose](../src/crawler/docker-compose.yml)) |

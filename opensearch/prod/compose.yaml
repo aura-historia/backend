@@ -17,9 +17,9 @@ services:
       DISABLE_INSTALL_DEMO_CONFIG: "true"
       OPENSEARCH_JAVA_OPTS: ${OPENSEARCH_JAVA_OPTS:--Xms8g -Xmx8g}
     # Host memory plan and tier weights: host/README.md.
-    mem_limit: ${OPENSEARCH_MEMORY_LIMIT:-20g}
+    mem_limit: ${OPENSEARCH_MEMORY_LIMIT:-40g}
     mem_reservation: ${OPENSEARCH_MEMORY_RESERVATION:-16g}
-    memswap_limit: ${OPENSEARCH_MEMORY_LIMIT:-20g}
+    memswap_limit: ${OPENSEARCH_MEMORY_LIMIT:-40g}
     cgroup_parent: aura_serving.slice
     oom_score_adj: -500
     security_opt: [no-new-privileges:true]
