@@ -15,6 +15,12 @@ Type=simple
 User=crawler
 Group=crawler
 EnvironmentFile=/etc/crawler/crawler.env
+# glibc malloc keeps freed memory in up to eight arenas per core, and its dynamic mmap threshold
+# moves multi-megabyte page bodies into them, so a crawler that parses thousands of pages an hour
+# stays at its peak heap. Few arenas, and buffers of 1 MiB or more always mapped and returned on
+# free, keep RSS near the live set, as for the worker (#3242). crawler.env can override both.
+Environment=MALLOC_ARENA_MAX=4
+Environment=MALLOC_MMAP_THRESHOLD_=1048576
 # Empty working directory: `server` also loads a `.env` from here or any parent.
 StateDirectory=crawler
 WorkingDirectory=/var/lib/crawler
