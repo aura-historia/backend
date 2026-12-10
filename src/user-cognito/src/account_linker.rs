@@ -702,6 +702,22 @@ mod tests {
                 "True",
                 None,
             ),
+            user(
+                UserStatusType::Confirmed,
+                "native-user",
+                "canonical-sub",
+                "person@müller.example",
+                "true",
+                None,
+            ),
+            user(
+                UserStatusType::Confirmed,
+                "native-user",
+                "canonical-sub",
+                "pérson@example.test",
+                "true",
+                None,
+            ),
         ] {
             let provider = Arc::new(FakeProvider {
                 users: vec![destination],

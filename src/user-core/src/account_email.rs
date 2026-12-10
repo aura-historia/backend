@@ -1,6 +1,7 @@
 //! An account keeps its email address in the ASCII form the email provider sends to: an
-//! international domain in punycode. It is the form a newsletter challenge holds, so an account
-//! matches the consent for its own mailbox, and every sign-up entry point parses through it.
+//! international domain in punycode. A newsletter challenge holds a bare address in the same
+//! form, so an account matches the consent for its own mailbox. Every sign-up entry point
+//! parses through it.
 
 pub use domain_primitives::email_address::AsciiAddressError;
 use domain_primitives::email_address::ascii_address;
@@ -24,6 +25,15 @@ mod tests {
         assert_eq!(
             "Jane.Doe@Example.com",
             account_email("Jane.Doe@Example.com").unwrap().as_str()
+        );
+    }
+
+    /// Only an international domain is lowercased, by the IDNA mapping; a client reproduces this.
+    #[test]
+    fn should_lowercase_only_an_international_domain() {
+        assert_eq!(
+            "Jane@xn--mller-antik-thb.example",
+            account_email("Jane@Müller-Antik.Example").unwrap().as_str()
         );
     }
 
