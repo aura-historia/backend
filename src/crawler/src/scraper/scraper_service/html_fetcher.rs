@@ -362,8 +362,9 @@ impl ReqwestHtmlFetcher {
     }
 
     /// Waits for the domain's pacing before a request and returns the time
-    /// waited: the minimum delay or the robots `Crawl-delay` after the
-    /// domain's previous request start, and the latency throttle's pause
+    /// waited: the largest of the minimum delay, the robots `Crawl-delay` and
+    /// its platform's shop delay after the domain's previous request start,
+    /// the latency throttle's pause and its politeness group's spacing
     /// (`auto_throttle`). A caller dropping the fetch while it waits hands the
     /// reserved start back.
     async fn pace(&self, url: &Url, crawl_delay: Option<Duration>) -> Duration {

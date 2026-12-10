@@ -562,8 +562,6 @@ mod tests {
         assert_eq!(probes.load(Ordering::SeqCst), probes_before + 1);
     }
 
-    /// A range probe asks for the identity encoding on the wire, so the bytes it reads are the
-    /// image's own first bytes, while the crawler client names gzip and brotli for pages.
     /// The probe requests the addresses the validator's own resolution checked: the image host
     /// here resolves nowhere, so only a probe that does not resolve it again reads the image.
     #[tokio::test]
@@ -600,6 +598,8 @@ mod tests {
         );
     }
 
+    /// A range probe asks for the identity encoding on the wire, so the bytes it reads are the
+    /// image's own first bytes, while the crawler client names gzip and brotli for pages.
     #[tokio::test]
     async fn range_probe_should_ask_for_the_identity_encoding() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
