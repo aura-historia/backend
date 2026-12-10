@@ -21,6 +21,9 @@ EnvironmentFile=/etc/crawler/crawler.env
 # free, keep RSS near the live set, as for the worker (#3242). crawler.env can override both.
 Environment=MALLOC_ARENA_MAX=4
 Environment=MALLOC_MMAP_THRESHOLD_=1048576
+# Kept shop connections, the spider's crawls and the database pool share the descriptor limit;
+# the default soft limit of 1024 is too close to what a full scheduler holds.
+LimitNOFILE=65536
 # Empty working directory: `server` also loads a `.env` from here or any parent.
 StateDirectory=crawler
 WorkingDirectory=/var/lib/crawler
