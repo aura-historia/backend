@@ -14,11 +14,13 @@ use crawler::service::listing_source_registration::{
     QualificationGate, RegisteredListingSource, ScopedListingSource,
 };
 use crawler::spider::candidate_service::{SpiderCandidateService, SpiderCandidateServiceImpl};
+use crawler::spider::classification::product_url_pattern::ProductUrlPattern;
 use crawler::spider::crawl_frontier_repository::{
     CrawlFrontierRepository, CrawlFrontierRepositoryImpl,
 };
 use crawler::spider::crawled_root::CrawledRoot;
 use crawler::spider::discovery::frontier::CrawlKind;
+use crawler::spider::discovery::url_shape::ShapeYield;
 use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId};
 use sqlx::PgPool;
 use test_api::*;
@@ -187,10 +189,30 @@ async fn crawl_once(pool: &PgPool, listing_source_id: ListingSourceId, root: &st
     .await
     .unwrap();
     let frontier = [Url::parse(&format!("{root}category/2")).unwrap()];
-    CrawlFrontierRepositoryImpl::new(pool.clone())
+    let repository = CrawlFrontierRepositoryImpl::new(pool.clone());
+    repository
         .replace_frontier(&CrawledRoot::new(listing_source_id, root), &frontier)
         .await
         .unwrap();
+    let trap = ShapeYield {
+        pages: 60,
+        productive_pages: 0,
+    };
+    repository
+        .record_shape_yields(
+            &CrawledRoot::new(listing_source_id, root),
+            &trap_pattern(),
+            &[("/map/{x}/{n}/{x}/".to_owned(), trap)]
+                .into_iter()
+                .collect(),
+        )
+        .await
+        .unwrap();
+}
+
+/// The product pattern the trap's shape yield is judged under.
+fn trap_pattern() -> ProductUrlPattern {
+    ProductUrlPattern::parse(r"/product/").unwrap()
 }
 
 async fn stored_urls(pool: &PgPool, listing_source_id: ListingSourceId) -> i64 {
@@ -298,6 +320,14 @@ async fn should_move_the_crawl_root_and_reset_crawl_state_when_the_presentation_
             .unwrap()
             .is_empty(),
         "the old root's frontier is dropped"
+    );
+    assert!(
+        CrawlFrontierRepositoryImpl::new(pool.clone())
+            .load_shape_yields(&listing_source_id, &trap_pattern())
+            .await
+            .unwrap()
+            .is_empty(),
+        "what the old root's URL shapes led to is dropped"
     );
     assert_eq!(stored_urls(&pool, listing_source_id).await, 1);
     let candidates = SpiderCandidateServiceImpl::new(pool.clone())

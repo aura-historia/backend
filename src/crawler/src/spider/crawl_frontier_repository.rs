@@ -9,12 +9,14 @@ use sqlx::PgPool;
 use std::collections::{BTreeSet, HashSet};
 use url::Url;
 
+use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use crate::spider::classification::url_metadata::{CrawlerDisposition, UrlClass};
 use crate::spider::classification::url_metadata_repository::{
     UrlMetadataRepositoryError, UrlMetadataRepositoryImpl,
 };
 use crate::spider::crawled_root::{CrawlOutcomeWrite, CrawledRoot};
 use crate::spider::discovery::frontier::MAX_FRONTIER_URLS;
+use crate::spider::discovery::url_shape::{ShapeYield, ShapeYields};
 use crate::spider::utils::url::CrawledUrl;
 
 /// Most known product URLs an incremental crawl skips; a larger shop's further product pages are
@@ -24,6 +26,22 @@ pub const MAX_KNOWN_URLS: i64 = 100_000;
 /// Most frontier URLs one statement looks up, deletes or inserts, so a large frontier is read and
 /// written in short statements instead of one that holds its connection for seconds.
 const FRONTIER_CHUNK: usize = 1_000;
+
+/// Most URL shapes a crawl loads the yields of, those with the most judged pages first.
+const MAX_LOADED_SHAPES: i64 = 10_000;
+
+/// The pages a URL shape's stored yield is scaled down to: once a crawl's pages take the sum
+/// beyond twice this, both counts are scaled down to it, the productive pages rounded to the
+/// nearest, so each crawl weighs in by the pages it judged and older crawls fade. Scaling only
+/// past twice the window rounds once per window of pages, so a shape that each crawl judges a few
+/// pages of keeps its share instead of losing a productive page to every crawl's rounding.
+const SHAPE_YIELD_WINDOW: i32 = 1_000;
+
+/// Most pages of one shape one crawl adds, which keeps the stored sums far from overflowing.
+const MAX_SHAPE_PAGES_PER_CRAWL: u32 = 1_000_000;
+
+/// Days after which the yield of a shape no crawl judged since is deleted.
+const SHAPE_YIELD_RETENTION_DAYS: i32 = 60;
 
 /// The stored URLs an incremental crawl does not fetch again.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -66,6 +84,27 @@ pub trait CrawlFrontierRepository: Send + Sync {
         &self,
         root: &CrawledRoot,
         frontier: &[Url],
+    ) -> Result<CrawlOutcomeWrite, sqlx::Error>;
+
+    /// What the pages of each URL shape led the source's crawls under `product_pattern` to, at
+    /// most [`MAX_LOADED_SHAPES`] shapes, those with the most judged pages first. A yield judged
+    /// under another pattern says nothing about this one's product pages, and one no crawl
+    /// judged for [`SHAPE_YIELD_RETENTION_DAYS`] is stale; neither is loaded.
+    async fn load_shape_yields(
+        &self,
+        listing_source_id: &ListingSourceId,
+        product_pattern: &ProductUrlPattern,
+    ) -> Result<ShapeYields, sqlx::Error>;
+
+    /// Adds what the pages of the crawl of `root` under `product_pattern` led to, by URL shape,
+    /// to the source's yields, while the source still has that crawl root: a shape's yield under
+    /// another pattern is replaced. Deletes the yields no crawl judged for
+    /// [`SHAPE_YIELD_RETENTION_DAYS`].
+    async fn record_shape_yields(
+        &self,
+        root: &CrawledRoot,
+        product_pattern: &ProductUrlPattern,
+        shape_yields: &ShapeYields,
     ) -> Result<CrawlOutcomeWrite, sqlx::Error>;
 }
 
@@ -261,11 +300,162 @@ impl CrawlFrontierRepository for CrawlFrontierRepositoryImpl {
         transaction.commit().await?;
         Ok(CrawlOutcomeWrite::Recorded)
     }
+
+    async fn load_shape_yields(
+        &self,
+        listing_source_id: &ListingSourceId,
+        product_pattern: &ProductUrlPattern,
+    ) -> Result<ShapeYields, sqlx::Error> {
+        let rows = sqlx::query_as::<_, (String, i32, i32)>(
+            "SELECT shape, pages_visited, productive_pages
+             FROM listing_source_crawl_url_shapes
+             WHERE listing_source_id = $1 AND product_pattern = $3
+               AND updated >= now() - make_interval(days => $4)
+             ORDER BY pages_visited DESC, shape
+             LIMIT $2",
+        )
+        .bind(listing_source_id.as_uuid())
+        .bind(MAX_LOADED_SHAPES)
+        .bind(judged_under(product_pattern))
+        .bind(SHAPE_YIELD_RETENTION_DAYS)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(shape, pages, productive_pages)| {
+                Ok((shape, persisted_yield(pages, productive_pages)?))
+            })
+            .collect()
+    }
+
+    /// Locks the source row like [`Self::replace_frontier`], so a move to another root that
+    /// deletes the shapes cannot interleave.
+    async fn record_shape_yields(
+        &self,
+        root: &CrawledRoot,
+        product_pattern: &ProductUrlPattern,
+        shape_yields: &ShapeYields,
+    ) -> Result<CrawlOutcomeWrite, sqlx::Error> {
+        let mut transaction = self.pool.begin().await?;
+        let source_has_root = sqlx::query_scalar::<_, i32>(
+            "SELECT 1 FROM listing_sources
+             WHERE listing_source_id = $1 AND crawl_root_url = $2
+             FOR SHARE",
+        )
+        .bind(root.listing_source_id.as_uuid())
+        .bind(&root.crawl_root_url)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .is_some();
+        if !source_has_root {
+            return Ok(CrawlOutcomeWrite::RootMoved);
+        }
+        let mut shapes = Vec::with_capacity(shape_yields.len());
+        let mut pages = Vec::with_capacity(shape_yields.len());
+        let mut productive_pages = Vec::with_capacity(shape_yields.len());
+        for (shape, yields) in shape_yields.iter().filter(|(_, yields)| yields.pages > 0) {
+            let judged = yields.pages.min(MAX_SHAPE_PAGES_PER_CRAWL);
+            shapes.push(shape);
+            pages.push(i32::try_from(judged).unwrap_or(i32::MAX));
+            productive_pages
+                .push(i32::try_from(yields.productive_pages.min(judged)).unwrap_or(i32::MAX));
+        }
+        sqlx::query(
+            "INSERT INTO listing_source_crawl_url_shapes AS stored
+                 (listing_source_id, shape, product_pattern, pages_visited, productive_pages)
+             SELECT $1, crawl.shape, $6,
+                    CASE WHEN crawl.pages > 2 * $5 THEN $5 ELSE crawl.pages END,
+                    CASE WHEN crawl.pages > 2 * $5
+                         THEN (2 * $5 * crawl.productive::bigint + crawl.pages) / (2 * crawl.pages)
+                         ELSE crawl.productive END
+             FROM UNNEST($2::text[], $3::int[], $4::int[]) AS crawl(shape, pages, productive)
+             ON CONFLICT (listing_source_id, shape) DO UPDATE SET
+                 product_pattern = EXCLUDED.product_pattern,
+                 pages_visited = CASE
+                     WHEN stored.product_pattern <> EXCLUDED.product_pattern
+                     THEN EXCLUDED.pages_visited
+                     WHEN stored.pages_visited + EXCLUDED.pages_visited > 2 * $5 THEN $5
+                     ELSE stored.pages_visited + EXCLUDED.pages_visited END,
+                 productive_pages = CASE
+                     WHEN stored.product_pattern <> EXCLUDED.product_pattern
+                     THEN EXCLUDED.productive_pages
+                     WHEN stored.pages_visited + EXCLUDED.pages_visited > 2 * $5
+                     THEN (2 * $5 * (stored.productive_pages + EXCLUDED.productive_pages)::bigint
+                           + stored.pages_visited + EXCLUDED.pages_visited)
+                          / (2 * (stored.pages_visited + EXCLUDED.pages_visited))
+                     ELSE stored.productive_pages + EXCLUDED.productive_pages END,
+                 updated = now()",
+        )
+        .bind(root.listing_source_id.as_uuid())
+        .bind(&shapes)
+        .bind(&pages)
+        .bind(&productive_pages)
+        .bind(SHAPE_YIELD_WINDOW)
+        .bind(judged_under(product_pattern))
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "DELETE FROM listing_source_crawl_url_shapes
+             WHERE listing_source_id = $1 AND updated < now() - make_interval(days => $2)",
+        )
+        .bind(root.listing_source_id.as_uuid())
+        .bind(SHAPE_YIELD_RETENTION_DAYS)
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        Ok(CrawlOutcomeWrite::Recorded)
+    }
+}
+
+/// How a shape yield stores the product pattern it was judged under: what the pattern takes, as
+/// a JSON array of its matching, include and exclude, which no two patterns share.
+fn judged_under(product_pattern: &ProductUrlPattern) -> String {
+    serde_json::json!([
+        product_pattern.matching().as_str(),
+        product_pattern.include_source(),
+        product_pattern.exclude_source(),
+    ])
+    .to_string()
+}
+
+/// A stored shape yield; counts the table's checks rule out are invalid persisted state.
+fn persisted_yield(pages: i32, productive_pages: i32) -> Result<ShapeYield, sqlx::Error> {
+    let invalid = || {
+        sqlx::Error::Decode(format!("invalid URL shape yield {productive_pages}/{pages}").into())
+    };
+    let pages = u32::try_from(pages).map_err(|_| invalid())?;
+    let productive_pages = u32::try_from(productive_pages).map_err(|_| invalid())?;
+    if pages == 0 || productive_pages > pages {
+        return Err(invalid());
+    }
+    Ok(ShapeYield {
+        pages,
+        productive_pages,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_fail_closed_on_a_stored_shape_yield_the_table_rules_out() {
+        assert_eq!(
+            persisted_yield(10, 2).unwrap(),
+            ShapeYield {
+                pages: 10,
+                productive_pages: 2
+            }
+        );
+        for (pages, productive_pages) in [(0, 0), (-1, 0), (5, -1), (5, 6)] {
+            assert!(
+                matches!(
+                    persisted_yield(pages, productive_pages),
+                    Err(sqlx::Error::Decode(_))
+                ),
+                "{productive_pages}/{pages}"
+            );
+        }
+    }
 
     #[test]
     fn should_fail_closed_on_a_persisted_url_that_no_longer_parses() {

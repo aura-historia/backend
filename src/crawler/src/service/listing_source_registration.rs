@@ -423,6 +423,13 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
             .bind(&moved_ids)
             .execute(&mut *transaction)
             .await?;
+        // What the old root's URL shapes led to says nothing about the new root's.
+        sqlx::query(
+            "DELETE FROM listing_source_crawl_url_shapes WHERE listing_source_id = ANY($1)",
+        )
+        .bind(&moved_ids)
+        .execute(&mut *transaction)
+        .await?;
         // A moved root may present another site, so its qualification no longer stands and a
         // backfill source loses its pass: the source waits for a new qualification, and its
         // history records a cleared one as the crawler's. A domain move the shop's own

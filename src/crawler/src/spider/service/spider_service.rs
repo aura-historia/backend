@@ -24,6 +24,7 @@ use crate::spider::discovery::frontier::{
 };
 use crate::spider::discovery::page_status::RateLimitSignal;
 use crate::spider::discovery::sitemap::locations::SitemapSource;
+use crate::spider::discovery::url_shape::ShapeYields;
 use crate::spider::discovery::website_spider::{
     CrawlBudgetScale, CrawlCompletion, CrawlDiagnostics, CrawlFailureKind, CrawlPace,
     CrawlStopReason, CrawledPage, PageOrigin, Spider, SpiderDiscoveryError,
@@ -71,6 +72,8 @@ pub struct SpiderRunResult {
 struct EndedCrawl {
     root: CrawledRoot,
     kind: CrawlKind,
+    /// The product pattern the crawl ran with, which judged what its pages led to.
+    product_pattern: Option<ProductUrlPattern>,
     diagnostics: CrawlDiagnostics,
     /// `None` when the crawl could not tell what it left unvisited.
     discovery: Option<CrawlDiscovery>,
@@ -338,6 +341,7 @@ impl SpiderServiceImpl {
         &self,
         listing_source_id: &ListingSourceId,
         kind: CrawlKind,
+        product_pattern: Option<&ProductUrlPattern>,
     ) -> Result<CrawlSeeds, SpiderServiceError> {
         self.collapse_unnormalized_product_urls_best_effort(listing_source_id)
             .await;
@@ -356,10 +360,20 @@ impl SpiderServiceImpl {
         } else {
             KnownUrls::default()
         };
+        let shape_yields = match product_pattern {
+            Some(product_pattern) => {
+                self.frontier_repository
+                    .load_shape_yields(listing_source_id, product_pattern)
+                    .await?
+            }
+            None => ShapeYields::default(),
+        };
         Ok(CrawlSeeds {
             frontier,
             known: known.products,
             retired: known.retired,
+            knows_stored_products: skips_known_pages,
+            shape_yields,
         })
     }
 
@@ -407,7 +421,7 @@ impl SpiderServiceImpl {
             warn_in_source!("Spider crawl reported no frontier; keeping the previous one");
             return;
         };
-        if discovery.dropped > 0 || discovery.unrecorded > 0 {
+        if discovery.lost_links_to_carry_over() {
             warn_in_source!(
                 frontier_urls = discovery.frontier.len(),
                 frontier_dropped = discovery.dropped,
@@ -426,6 +440,29 @@ impl SpiderServiceImpl {
                 "The ListingSource moved to another crawl root during the crawl; its frontier is not kept"
             ),
             Err(error) => warn_in_source!(error = ?error, "Failed to persist the crawl frontier"),
+        }
+    }
+
+    /// Adds what the pages of the crawl, under the product pattern it ran with, led to, by URL
+    /// shape, to the ListingSource's yields. A failed write loses one crawl's evidence, which
+    /// later crawls gather again.
+    async fn record_shape_yields_best_effort(&self, ended: &EndedCrawl) {
+        let (Some(product_pattern), Some(discovery)) = (&ended.product_pattern, &ended.discovery)
+        else {
+            return;
+        };
+        if discovery.shape_yields.is_empty() {
+            return;
+        }
+        match self
+            .frontier_repository
+            .record_shape_yields(&ended.root, product_pattern, &discovery.shape_yields)
+            .await
+        {
+            Ok(CrawlOutcomeWrite::Recorded | CrawlOutcomeWrite::RootMoved) => {}
+            Err(error) => {
+                warn_in_source!(error = ?error, "Failed to persist the crawl's URL shape yields")
+            }
         }
     }
 
@@ -1062,20 +1099,24 @@ impl SpiderServiceImpl {
             })
         })?;
         let root = CrawledRoot::new(*listing_source_id, crawl_root_url);
-        let seed_load_started = Instant::now();
-        let seeds = self.crawl_seeds(listing_source_id, kind).await?;
-        let seed_load_wait = seed_load_started.elapsed();
         let pattern = self.pattern_service.load_pattern(listing_source_id).await?;
+        let seed_load_started = Instant::now();
+        let seeds = self
+            .crawl_seeds(listing_source_id, kind, pattern.as_ref())
+            .await?;
+        let seed_load_wait = seed_load_started.elapsed();
         let crawl = self
             .spider
             .crawl(CrawlRequest {
                 crawl_root_url: crawl_root_url.to_string(),
+                kind,
                 pace,
                 budget,
                 seeds,
                 product_pattern: pattern.clone(),
             })
             .await?;
+        let crawl_pattern = pattern.clone();
         let consumed = self
             .consume_pages(
                 crawl.pages,
@@ -1103,6 +1144,7 @@ impl SpiderServiceImpl {
         let ended = EndedCrawl {
             root,
             kind,
+            product_pattern: crawl_pattern,
             discovery: crawl.discovery.await.ok(),
             diagnostics,
             seed_load_wait,
@@ -1193,6 +1235,7 @@ impl SpiderServiceImpl {
         let EndedCrawl {
             root,
             kind,
+            product_pattern: _,
             discovery,
             diagnostics,
             seed_load_wait,
@@ -1207,6 +1250,11 @@ impl SpiderServiceImpl {
         };
         if keeps_its_frontier {
             self.replace_frontier_best_effort(root, discovery).await;
+        }
+        // Only a run whose pages were judged as product pages by its pattern is evidence of what
+        // its shapes lead to: one that found no product URL is no measure of its pattern.
+        if judged.is_ok() {
+            self.record_shape_yields_best_effort(ended).await;
         }
         if let Err(error) = &judged
             && keeps_its_frontier
@@ -1409,6 +1457,11 @@ fn log_crawl_outcome(
         frontier_deferred = frontier.deferred,
         frontier_dropped = frontier.dropped,
         found_links_unrecorded = frontier.unrecorded,
+        frontier_unproductive = frontier.unproductive,
+        frontier_set_aside = frontier.set_aside,
+        demoted_pages_judged = frontier.demoted_pages_judged,
+        unproductive_shapes = diagnostics.unproductive_shapes,
+        url_shapes_judged = discovery.map(|discovery| discovery.shape_yields.len()),
         db_wait_ms = u64::try_from(db_wait.as_millis()).unwrap_or(u64::MAX),
         diagnostic_reason = diagnostics.diagnostic_reason,
         stopped_early = diagnostics.stopped_early.map(CrawlStopReason::as_str),
@@ -1624,6 +1677,7 @@ mod service_tests {
     };
     use crate::spider::crawl_frontier_repository::MockCrawlFrontierRepository;
     use crate::spider::discovery::page_status::StatusCounts;
+    use crate::spider::discovery::url_shape::{ShapeYield, ShapeYields};
     use crate::spider::discovery::website_spider::{
         CrawlCompletion, CrawlDiagnostics, CrawlFailureKind, MockSpider, SpiderCrawl,
     };
@@ -1657,7 +1711,19 @@ mod service_tests {
         repository
             .expect_replace_frontier()
             .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+        expect_no_shape_yields(&mut repository);
         Arc::new(repository)
+    }
+
+    /// A ListingSource whose crawls judged no URL shape yet, and whose crawl's judgement is not
+    /// checked.
+    fn expect_no_shape_yields(repository: &mut MockCrawlFrontierRepository) {
+        repository
+            .expect_load_shape_yields()
+            .returning(|_, _| Box::pin(async { Ok(ShapeYields::default()) }));
+        repository
+            .expect_record_shape_yields()
+            .returning(|_, _, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
     }
 
     /// The rows the URL repository answers a batch with when it stores each URL as it was given.
@@ -1859,6 +1925,7 @@ mod service_tests {
                 repository.expect_replace_frontier().times(0);
             }
         }
+        expect_no_shape_yields(&mut repository);
         Arc::new(repository)
     }
 
@@ -1882,10 +1949,13 @@ mod service_tests {
         setup_mock_seeded_crawl(
             &mut mock_spider,
             CrawlRequest {
+                kind: CrawlKind::Incremental,
                 seeds: CrawlSeeds {
                     frontier: vec![example("/deep/1")],
                     known: vec![example("/product/9")],
                     retired: vec![example("/collections/all/products/9")],
+                    knows_stored_products: true,
+                    ..CrawlSeeds::default()
                 },
                 ..CrawlRequest::from_root("https://example.com", CrawlPace::default())
             },
@@ -1981,6 +2051,8 @@ mod service_tests {
                 frontier: vec![example("/deep/1")],
                 known: vec![example("/product/9")],
                 retired: Vec::new(),
+                knows_stored_products: true,
+                ..CrawlSeeds::default()
             },
         )
         .await;
@@ -2177,6 +2249,78 @@ mod service_tests {
         );
     }
 
+    /// A run that found no product URL keeps its frontier, but it is no measure of its pattern:
+    /// what its pages led to is not added to the ListingSource's shape yields.
+    #[tokio::test]
+    async fn should_record_no_shape_yields_of_a_run_that_found_no_product_url() {
+        let listing_source_id = ListingSourceId::new();
+        let crawl_root_url = "https://example.com";
+        let mut mock_spider = MockSpider::new();
+        let listing_pages: Vec<String> = (880..900)
+            .map(|page| format!("/en-GB/latest-items_pg_{page}/page_{page}"))
+            .collect();
+        setup_mock_seeded_crawl(
+            &mut mock_spider,
+            CrawlRequest::from_root(crawl_root_url, CrawlPace::default()),
+            listing_pages,
+            CrawlDiscovery {
+                frontier: vec![example("/en-GB/latest-items_pg_901/page_901")],
+                shape_yields: trap_yields(60),
+                ..CrawlDiscovery::default()
+            },
+        );
+        let mut pattern_service = llm_pattern_service();
+        pattern_service.expect_load_pattern().returning(|_| {
+            Box::pin(async { Ok(Some(ProductUrlPattern::parse(r"/product/").unwrap())) })
+        });
+        pattern_service.expect_classify_and_save().times(0);
+        pattern_service.expect_mark_as_crawled().times(0);
+        let mut mock_url_repo = MockUrlMetadataRepository::new();
+        setup_mock_url_repo(&mut mock_url_repo, 1, listing_source_id);
+        setup_captured_product_urls(
+            &mut mock_url_repo,
+            &["https://example.com/product/georgian-wine-glass"],
+        );
+        let mut repository = MockCrawlFrontierRepository::new();
+        repository
+            .expect_collapse_unnormalized_product_urls()
+            .returning(|_| Box::pin(async { Ok(()) }));
+        repository
+            .expect_load_frontier()
+            .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+        repository
+            .expect_load_shape_yields()
+            .returning(|_, _| Box::pin(async { Ok(ShapeYields::default()) }));
+        repository
+            .expect_replace_frontier()
+            .times(1)
+            .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+        repository.expect_record_shape_yields().times(0);
+        let service = SpiderServiceImpl::new(
+            SpiderServiceConfig::default(),
+            Box::new(mock_spider),
+            Box::new(pattern_service),
+            Arc::new(mock_url_repo),
+            Arc::new(repository),
+        );
+
+        let result = service
+            .run(
+                &listing_source_id,
+                crawl_root_url,
+                25,
+                CrawlPace::default(),
+                CrawlBudgetScale::STANDARD,
+                CrawlKind::Full,
+            )
+            .await;
+
+        assert!(
+            matches!(&result, Err(SpiderServiceError::NoProductUrls { .. })),
+            "{result:?}"
+        );
+    }
+
     #[tokio::test]
     async fn should_record_a_full_crawl_that_left_no_frontier_and_clear_the_stored_one() {
         let listing_source_id = ListingSourceId::new();
@@ -2190,6 +2334,7 @@ mod service_tests {
             CrawlRequest {
                 seeds: CrawlSeeds {
                     frontier: vec![example("/deep/1")],
+                    knows_stored_products: true,
                     ..CrawlSeeds::default()
                 },
                 ..CrawlRequest::from_root("https://example.com", CrawlPace::default())
@@ -2225,6 +2370,98 @@ mod service_tests {
         assert_eq!(result.frontier.left, Some(0));
     }
 
+    fn trap_yields(pages: u32) -> ShapeYields {
+        [(
+            "/map/{x}/{n}/{x}/".to_owned(),
+            ShapeYield {
+                pages,
+                productive_pages: 0,
+            },
+        )]
+        .into_iter()
+        .collect()
+    }
+
+    /// The crawl ranks its frontier by what the ListingSource's earlier crawls found its URL
+    /// shapes lead to, and what its own pages led to is added to that.
+    #[tokio::test]
+    async fn should_hand_the_spider_the_stored_shape_yields_and_record_what_the_crawl_judged() {
+        let listing_source_id = ListingSourceId::new();
+        let mut mock_spider = MockSpider::new();
+        let mut mock_url_repo = MockUrlMetadataRepository::new();
+        let mut pattern_service = pattern_service_with_stored_pattern();
+        setup_mock_mark_as_crawled(&mut pattern_service, "https://example.com");
+        setup_mock_url_repo(&mut mock_url_repo, 1, listing_source_id);
+        setup_mock_seeded_crawl(
+            &mut mock_spider,
+            CrawlRequest {
+                seeds: CrawlSeeds {
+                    frontier: vec![example("/map/a-1/7/page-2/")],
+                    knows_stored_products: true,
+                    shape_yields: trap_yields(500),
+                    ..CrawlSeeds::default()
+                },
+                ..CrawlRequest::from_root("https://example.com", CrawlPace::default())
+            },
+            one_product_and_listing_pages(),
+            CrawlDiscovery {
+                set_aside: 1,
+                shape_yields: trap_yields(40),
+                ..CrawlDiscovery::default()
+            },
+        );
+        let mut repository = MockCrawlFrontierRepository::new();
+        repository
+            .expect_collapse_unnormalized_product_urls()
+            .returning(|_| Box::pin(async { Ok(()) }));
+        repository
+            .expect_load_frontier()
+            .return_once(|_| Box::pin(async { Ok(vec![example("/map/a-1/7/page-2/")]) }));
+        repository
+            .expect_known_urls()
+            .returning(|_| Box::pin(async { Ok(KnownUrls::default()) }));
+        repository
+            .expect_load_shape_yields()
+            .withf(|_, pattern| pattern.include_source() == "/product/")
+            .return_once(|_, _| Box::pin(async { Ok(trap_yields(500)) }));
+        repository
+            .expect_replace_frontier()
+            .withf(|_, frontier| frontier.is_empty())
+            .times(1)
+            .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+        repository
+            .expect_record_shape_yields()
+            .withf(|root, pattern, judged| {
+                root.crawl_root_url == "https://example.com"
+                    && pattern.include_source() == "/product/"
+                    && *judged == trap_yields(40)
+            })
+            .times(1)
+            .returning(|_, _, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+        let service = SpiderServiceImpl::new(
+            SpiderServiceConfig::default(),
+            Box::new(mock_spider),
+            Box::new(pattern_service),
+            Arc::new(mock_url_repo),
+            Arc::new(repository),
+        );
+
+        let result = service
+            .run(
+                &listing_source_id,
+                "https://example.com",
+                20,
+                CrawlPace::default(),
+                CrawlBudgetScale::STANDARD,
+                CrawlKind::Full,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(result.completion, CrawlCompletion::Completed);
+        assert_eq!(result.frontier.set_aside, 1);
+    }
+
     /// Runs a full crawl that continues a stored frontier with `budget`, its URL storage taking
     /// `store_delay` per batch.
     async fn continue_frontier(budget: CrawlBudgetScale, store_delay: Duration) -> SpiderRunResult {
@@ -2249,6 +2486,7 @@ mod service_tests {
                 budget,
                 seeds: CrawlSeeds {
                     frontier: vec![example("/deep/1")],
+                    knows_stored_products: true,
                     ..CrawlSeeds::default()
                 },
                 ..CrawlRequest::from_root("https://example.com", CrawlPace::default())
@@ -2308,6 +2546,7 @@ mod service_tests {
             CrawlRequest {
                 seeds: CrawlSeeds {
                     frontier: vec![example("/deep/1")],
+                    knows_stored_products: true,
                     ..CrawlSeeds::default()
                 },
                 ..CrawlRequest::from_root("https://example.com", CrawlPace::default())
@@ -2359,6 +2598,7 @@ mod service_tests {
             CrawlRequest {
                 seeds: CrawlSeeds {
                     frontier: vec![example("/deep/1")],
+                    knows_stored_products: true,
                     ..CrawlSeeds::default()
                 },
                 ..CrawlRequest::from_root("https://example.com", CrawlPace::default())
@@ -5243,6 +5483,7 @@ mod service_tests {
         repository
             .expect_load_frontier()
             .returning(|_| Box::pin(async { Ok(Vec::new()) }));
+        expect_no_shape_yields(&mut repository);
         SpiderServiceImpl::new(
             SpiderServiceConfig::default(),
             Box::new(MockSpider::new()),
@@ -5259,7 +5500,7 @@ mod service_tests {
 
         for _ in 0..3 {
             service
-                .crawl_seeds(&listing_source_id, CrawlKind::Full)
+                .crawl_seeds(&listing_source_id, CrawlKind::Full, None)
                 .await
                 .unwrap();
         }
@@ -5275,7 +5516,7 @@ mod service_tests {
 
         for _ in 0..3 {
             service
-                .crawl_seeds(&listing_source_id, CrawlKind::Full)
+                .crawl_seeds(&listing_source_id, CrawlKind::Full, None)
                 .await
                 .unwrap();
         }
