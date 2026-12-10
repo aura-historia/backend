@@ -13,6 +13,7 @@ use listing_source_core::ListingSourceId;
 use notification_core::{
     external_email::{
         ContentNoticeReceipt, ExternalEmailContent, ExternalEmailOrigin, ExternalEmailRecipient,
+        NewsletterConfirmation,
     },
     notification_delivery_id::NotificationDeliveryId,
     notification_id::NotificationId,
@@ -47,7 +48,10 @@ use test_api::{
     get_sent_emails,
 };
 use time::OffsetDateTime;
-use user_core::newsletter_confirmation::NewsletterConfirmationTokenKey;
+use user_core::newsletter_confirmation::{
+    NewsletterConfirmationTokenKey, RawNewsletterConfirmationToken,
+};
+use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
 use user_core::user_id::UserId;
 
 const BUSINESS_SCHEMA: Postgres = Postgres::new("migrations");
@@ -285,6 +289,72 @@ async fn content_notice_receipt_is_claimed_rendered_and_delivered_to_the_notifie
     );
 }
 
+/// The API stores the digest of the token derived from the challenge ID with its copy of the
+/// key, and confirms the token in the link; the worker must render that same token.
+#[aura_integration_test(services = [BUSINESS_SCHEMA, Ses()], isolated = true)]
+async fn newsletter_confirmation_is_delivered_with_the_token_derived_from_its_challenge() {
+    let result: TestResult = async {
+        let pool = get_postgres_client().await;
+        let handler = composition(pool.clone(), false).await?;
+        let confirmation_id = NewsletterConfirmationId::new();
+        let recipient = format!("newsletter-{confirmation_id}@example.test");
+        let mut tx = platform_postgres::SqlxUnitOfWork::new(pool.clone()).begin().await?;
+        let message = SqlxExternalEmailOutboxFactory::new()
+            .in_transaction(&mut tx)
+            .enqueue(ExternalEmailRequest {
+                recipient: ExternalEmailRecipient::try_from(recipient.as_str())?,
+                language: localization::Language::En,
+                content: ExternalEmailContent::NewsletterConfirmation(NewsletterConfirmation {
+                    confirmation_id,
+                }),
+                origin: ExternalEmailOrigin::NewsletterConfirmation(confirmation_id),
+            })
+            .await?
+            .external_email_message_id();
+        tx.commit().await?;
+        let delivery = NotificationDeliveryId::try_from(
+            sqlx::query_scalar::<_, uuid::Uuid>("SELECT notification_delivery_id FROM notification_deliveries WHERE external_email_message_id = $1")
+                .bind(message.into_uuid())
+                .fetch_one(&pool)
+                .await?,
+        )?;
+        let token = RawNewsletterConfirmationToken::derive(&token_key()?, confirmation_id);
+
+        let (logs, guard) = test_api::CapturedLogs::start();
+        let disposition = handler.handle(&claimed(1, job_body(delivery)?)).await;
+        drop(guard);
+
+        assert_eq!(Disposition::Complete, disposition);
+        assert_eq!("DELIVERED", snapshot(&pool, delivery).await?["status"]);
+        for private in [recipient.as_str(), token.as_str()] {
+            assert!(!logs.text().contains(private), "{private} must never be logged");
+        }
+        let email = get_sent_emails().await.into_iter().find(|email|
+            email.destination.to_addresses.contains(&recipient)
+        ).ok_or("SES delivery not captured")?;
+        assert_eq!("Aura Historia: Confirm your newsletter subscription", email.subject);
+        assert!(email.source.starts_with("\"Newsletter | Aura Historia\" <"));
+        let html = email.body.html_part.ok_or("confirmation has no HTML part")?;
+        let link = format!(
+            "https://stage.aura-historia.com/en/newsletter/confirm#token&#x3D;{}",
+            token.as_str()
+        );
+        assert!(html.contains(&link), "confirmation lacks the derived link");
+        Ok(())
+    }
+    .await;
+    assert!(
+        result.is_ok(),
+        "real newsletter confirmation delivery test failed: {result:?}"
+    );
+}
+
+fn token_key() -> Result<NewsletterConfirmationTokenKey, Box<dyn std::error::Error + Send + Sync>> {
+    Ok(NewsletterConfirmationTokenKey::new(
+        "worker-test-newsletter-confirmation-key",
+    )?)
+}
+
 /// A listing notice in Italian whose submitter-typed fields carry marker text.
 fn content_notice() -> Result<ContentNotice, Box<dyn std::error::Error + Send + Sync>> {
     use content_notice_core::{
@@ -451,7 +521,7 @@ async fn provider(
             "contact@aura-historia.test",
             configuration_set,
             "https://stage.aura-historia.com",
-            NewsletterConfirmationTokenKey::new("worker-test-newsletter-confirmation-key")?,
+            token_key()?,
         )?,
     ))
 }
