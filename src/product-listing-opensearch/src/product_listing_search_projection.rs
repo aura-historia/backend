@@ -620,19 +620,25 @@ mod tests {
             let embedding = vec![0.1; 768];
             let hybrid = reader.search_hybrid(&request, &embedding).await?;
             assert_eq!(expected, hybrid.items.len());
-            let similar = OpenSearchProductListingSimilarProductListingsReader::with_index(
+            let similar_reader = OpenSearchProductListingSimilarProductListingsReader::with_index(
                 client,
                 products_index(),
-            )
-            .find_similar_product_listings(&ProductListingSimilarProductListingsRequest {
-                product_listing_id: ProductListingId::new(),
-                embedding,
+            );
+            let similar_to = |product_listing_id| ProductListingSimilarProductListingsRequest {
+                product_listing_id,
+                embedding: embedding.clone(),
                 language: Language::En,
-                price_filter_plan: plan,
+                price_filter_plan: plan.clone(),
                 limit: SimilarProductListingsLimit::default(),
-            })
-            .await?;
+            };
+            let similar = similar_reader
+                .find_similar_product_listings(&similar_to(ProductListingId::new()))
+                .await?;
             assert_eq!(expected, similar.len());
+            let similar_to_itself = similar_reader
+                .find_similar_product_listings(&similar_to(source.product_listing_id))
+                .await?;
+            assert!(similar_to_itself.is_empty());
             for item in ordinary.items.iter().chain(&hybrid.items).chain(&similar) {
                 assert_eq!(source.product_listing_id, item.product_listing_id);
                 assert_eq!(source.current_event_id, item.event_id);

@@ -3,11 +3,13 @@ use crate::product_listing_search_reader::map_search_response;
 use crate::search_response_decoding::read_search_response;
 use application::error::BoxError;
 use opensearch::{OpenSearch, SearchParts};
+use product_listing_core::product_listing_id::ProductListingId;
 use product_listing_core::product_listing_search::ProductListingSearch;
 use product_listing_service::ports::{
     CompiledProductListingSearch, ProductListingSimilarProductListingsReadError,
     ProductListingSimilarProductListingsReader, ProductListingSimilarProductListingsRequest,
 };
+use product_listing_service::use_cases::ProductListingSearchItem;
 
 use serde_json::json;
 
@@ -43,10 +45,7 @@ impl ProductListingSimilarProductListingsReader
     async fn find_similar_product_listings(
         &self,
         request: &ProductListingSimilarProductListingsRequest,
-    ) -> Result<
-        Vec<product_listing_service::use_cases::ProductListingSearchItem>,
-        ProductListingSimilarProductListingsReadError,
-    > {
+    ) -> Result<Vec<ProductListingSearchItem>, ProductListingSimilarProductListingsReadError> {
         let response = self
             .client
             .search(SearchParts::Index(&[self.index.as_str()]))
@@ -64,7 +63,9 @@ impl ProductListingSimilarProductListingsReader
                 .map_err(query_failed)?;
 
         map_search_response(&compiled_search, search_response)
-            .map(|result| result.items)
+            .map(|result| {
+                without_source_listing(result.items, request, |item| item.product_listing_id)
+            })
             .map_err(query_failed)
     }
 }
@@ -75,30 +76,41 @@ fn query_failed(source: impl Into<BoxError>) -> ProductListingSimilarProductList
     }
 }
 
+/// A plain, unfiltered kNN query: a filtered kNN is several times slower and is what pushes
+/// the query past the search timeout while the index is degraded. Tombstones carry no
+/// `embedding`, so kNN never scores them. The source listing is its own nearest neighbour, so
+/// the query asks for one more candidate and [`without_source_listing`] drops it afterwards.
 pub(crate) fn build_similar_products_request(
     request: &ProductListingSimilarProductListingsRequest,
 ) -> serde_json::Value {
+    let candidates = request.limit.get() + 1;
     json!({
         "_source": { "excludes": [ProductListingDocumentSerdeField::Embedding] },
-        "size": request.limit.get(),
+        "size": candidates,
         "query": {
             "knn": {
                 ProductListingDocumentSerdeField::Embedding.as_str(): {
                     "vector": request.embedding,
-                    "k": request.limit.get(),
-                    "filter": {
-                        "bool": {
-                            "must_not": [{
-                                "term": {
-                                    ProductListingDocumentSerdeField::ProductListingId.as_str(): request.product_listing_id.to_string()
-                                }
-                            }, {"term": {"projectionDeleted": true}}]
-                        }
-                    }
+                    "k": candidates,
                 }
             }
         }
     })
+}
+
+/// Removes the source listing from the kNN candidates, keeping their order, and truncates them
+/// to the requested limit.
+fn without_source_listing<T>(
+    candidates: Vec<T>,
+    request: &ProductListingSimilarProductListingsRequest,
+    product_listing_id: impl Fn(&T) -> ProductListingId,
+) -> Vec<T> {
+    let limit = usize::try_from(request.limit.get()).unwrap_or(usize::MAX);
+    candidates
+        .into_iter()
+        .filter(|candidate| product_listing_id(candidate) != request.product_listing_id)
+        .take(limit)
+        .collect()
 }
 
 #[cfg(test)]
@@ -108,7 +120,6 @@ mod tests {
     use localization::Language;
     use money::Currency;
     use opensearch::http::transport::{SingleNodeConnectionPool, TransportBuilder};
-    use product_listing_core::product_listing_id::ProductListingId;
     use product_listing_service::ports::{
         ProductListingPriceFilterPlan, SimilarProductListingsLimit,
     };
@@ -131,59 +142,89 @@ mod tests {
             .unwrap_or_else(|error| panic!("test plan must compile: {error}"))
     }
 
-    #[test]
-    fn should_build_knn_request_that_excludes_source_product_and_embedding() {
-        let product_listing_id = ProductListingId::new();
-        let request = ProductListingSimilarProductListingsRequest {
+    fn request(
+        product_listing_id: ProductListingId,
+        limit: SimilarProductListingsLimit,
+    ) -> ProductListingSimilarProductListingsRequest {
+        ProductListingSimilarProductListingsRequest {
             product_listing_id,
             embedding: vec![0.1, 0.2],
             language: Language::De,
             price_filter_plan: test_price_filter_plan(),
-            limit: SimilarProductListingsLimit::default(),
-        };
+            limit,
+        }
+    }
+
+    #[test]
+    fn should_build_plain_knn_request_without_filter_or_embedding_source() {
+        let request = request(
+            ProductListingId::new(),
+            SimilarProductListingsLimit::default(),
+        );
 
         let actual = build_similar_products_request(&request);
 
         assert_eq!(
-            actual.pointer("/_source/excludes/0"),
-            Some(&json!("embedding"))
+            json!({
+                "_source": { "excludes": ["embedding"] },
+                "size": 21,
+                "query": { "knn": { "embedding": { "vector": request.embedding, "k": 21 } } }
+            }),
+            actual
         );
-        assert_eq!(actual.pointer("/size"), Some(&json!(20)));
-        assert_eq!(
-            actual.pointer("/query/knn/embedding/vector"),
-            Some(&json!(request.embedding))
-        );
-        assert_eq!(actual.pointer("/query/knn/embedding/k"), Some(&json!(20)));
-        assert_eq!(
-            actual.pointer("/query/knn/embedding/filter/bool/must_not/0/term/productListingId"),
-            Some(&json!(product_listing_id.to_string()))
-        );
-        assert!(actual.pointer("/query/bool").is_none());
     }
 
     #[test]
-    fn should_size_the_knn_query_by_the_requested_limit() {
+    fn should_ask_for_one_candidate_more_than_the_requested_limit() {
         for limit in [
             SimilarProductListingsLimit::MIN,
             20,
             SimilarProductListingsLimit::MAX,
         ] {
-            let request = ProductListingSimilarProductListingsRequest {
-                product_listing_id: ProductListingId::new(),
-                embedding: vec![0.1, 0.2],
-                language: Language::De,
-                price_filter_plan: test_price_filter_plan(),
-                limit: SimilarProductListingsLimit::clamped(limit),
-            };
+            let request = request(
+                ProductListingId::new(),
+                SimilarProductListingsLimit::clamped(limit),
+            );
 
             let actual = build_similar_products_request(&request);
 
-            assert_eq!(actual.pointer("/size"), Some(&json!(limit)));
+            assert_eq!(actual.pointer("/size"), Some(&json!(limit + 1)));
             assert_eq!(
                 actual.pointer("/query/knn/embedding/k"),
-                Some(&json!(limit))
+                Some(&json!(limit + 1))
             );
         }
+    }
+
+    #[test]
+    fn should_drop_the_source_listing_and_keep_the_neighbour_order() {
+        let source = ProductListingId::new();
+        let neighbours: Vec<_> = std::iter::repeat_with(ProductListingId::new)
+            .take(2)
+            .collect();
+        let request = request(source, SimilarProductListingsLimit::clamped(2));
+
+        let actual =
+            without_source_listing(vec![neighbours[0], source, neighbours[1]], &request, |id| {
+                *id
+            });
+
+        assert_eq!(neighbours, actual);
+    }
+
+    #[test]
+    fn should_truncate_to_the_limit_when_the_source_listing_is_not_a_candidate() {
+        let candidates: Vec<_> = std::iter::repeat_with(ProductListingId::new)
+            .take(3)
+            .collect();
+        let request = request(
+            ProductListingId::new(),
+            SimilarProductListingsLimit::clamped(2),
+        );
+
+        let actual = without_source_listing(candidates.clone(), &request, |id| *id);
+
+        assert_eq!(candidates[..2], actual[..]);
     }
 
     #[tokio::test]
@@ -193,13 +234,10 @@ mod tests {
         let reader = OpenSearchProductListingSimilarProductListingsReader::new(OpenSearch::new(
             TransportBuilder::new(pool).disable_proxy().build()?,
         ));
-        let request = ProductListingSimilarProductListingsRequest {
-            product_listing_id: ProductListingId::new(),
-            embedding: vec![0.1, 0.2],
-            language: Language::De,
-            price_filter_plan: test_price_filter_plan(),
-            limit: SimilarProductListingsLimit::default(),
-        };
+        let request = request(
+            ProductListingId::new(),
+            SimilarProductListingsLimit::default(),
+        );
 
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(5),
