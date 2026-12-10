@@ -7,7 +7,9 @@ pub mod shipping_destination;
 mod tier_policy;
 pub mod use_cases;
 
-pub use intent_translation::SEARCH_INTENT_TRANSLATION_DEADLINE;
+pub use intent_translation::{
+    BACKFILL_SEARCH_INTENT_TRANSLATION_DEADLINE, SEARCH_INTENT_TRANSLATION_DEADLINE,
+};
 
 #[cfg(test)]
 mod test_digests {

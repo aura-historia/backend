@@ -390,16 +390,28 @@ availability event to force discovery, or reset saved destination snapshots afte
 address/preference change. See [shipping search](shipping.md#shipping-search-and-saved-destinations).
 
 Saved-filter writes, previews and each run's translation backfill prepare semantic intent, its
-English translation and its [requirement checks](events/flow.md#periodic-saved-filter-matching), with
-the listing-title translator's Anthropic key (`ANTHROPIC_API_KEY`). An outage never fails a
+English translation and its [requirement checks](events/flow.md#periodic-saved-filter-matching),
+with the listing-title translator's Anthropic key (`ANTHROPIC_API_KEY`). An outage never fails a
 write or a run: affected filters match their text as written (`intentSource=ORIGINAL`) without
 requirement checks and the next run prepares them. A preparation stored before requirement
-checks keeps its translation until the backfill replaces it. Each run attempts at most 500
-preparations, never-attempted filters first and failed ones after them; follow
-the `search_filter.intent_translation_backfill.completed` counts and `SEARCH_INTENT_TRANSLATION`
-outcomes with their `requirementCount`. A run that resumes an unfinished window keeps its
-frozen filters, so preparations made before it apply from the next window. Logs carry only
-outcomes, categories and counts, never intent or requirement text.
+checks keeps its translation until the backfill replaces it. Writes and previews wait at most
+10 s for a preparation, the backfill 30 s; a backfill preparation that fails or times out is
+retried only by the next run. Each run attempts at most 500 preparations and starts none after
+20 minutes, so a hanging provider delays matching by about 20 minutes plus one deadline;
+never-attempted filters go first and failed ones after them. Follow the
+`search_filter.intent_translation_backfill.completed` counts (`time_budget_reached` with
+`filters_deferred` for filters left to the next run) and `SEARCH_INTENT_TRANSLATION` outcomes
+with their `trigger`, `failureCategory` and `requirementCount`. Matching logs
+`intentPreparation` in `SAVED_SEARCH_MATCH_DECISION`, and `intent_preparation` in
+`search_filter.periodic_match.selected` for filters with semantic text when the run selects
+their candidates: `LEGACY` or `MISSING` means the filter matched without a current preparation,
+so its `requirementCount` 0 says nothing about its intent. Under `CURRENT`, 0 means the intent
+has no requirements or none the filter's evidence policy permits. After a release that changes
+preparation, check the first run's backfill failures and which filters still match as `LEGACY`
+or `MISSING`; the next run prepares them again. A run that resumes an unfinished window keeps
+its frozen filters, so preparations made before it apply from the next window and its decisions
+report the frozen preparation. Logs carry only outcomes, categories and counts, never intent or
+requirement text.
 An invalid stored translation fails only that filter's matching
 (`search_filter.periodic_match.invalid_intent_translation`); the owner can still edit it, the
 next write clears it, and setting `intent_translation` to NULL lets the next run retranslate it.
