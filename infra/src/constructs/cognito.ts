@@ -102,6 +102,8 @@ export class Identity extends Construct {
         familyName: true,
         locale: true,
       }),
+      // Cognito writes each provider's mapped attributes through this client and fails the
+      // federated sign-in if it cannot, so `email` stays writable (docs/infra.md, Cognito triggers).
       writeAttributes: new cognito.ClientAttributes()
         .withStandardAttributes({
           email: true,

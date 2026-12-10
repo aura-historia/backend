@@ -68,7 +68,7 @@ pub use commands::record_user_activity::{
     RecordUserActivityCommand, RecordUserActivityHandler, RecordUserActivityUseCase,
 };
 pub use commands::register_cognito_user::{
-    CognitoSignupConsent, RegisterCognitoUserCommand, RegisterCognitoUserError,
+    CognitoEmail, CognitoSignupConsent, RegisterCognitoUserCommand, RegisterCognitoUserError,
     RegisterCognitoUserHandler, RegisterCognitoUserResult, RegisterCognitoUserUseCase,
 };
 pub use commands::request_newsletter_subscription::{
