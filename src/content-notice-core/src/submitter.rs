@@ -1,7 +1,7 @@
 use crate::bounded_text::bounded_text_newtype;
+use domain_primitives::email_address::{AsciiAddressError, ascii_address, is_bare_address};
 use localization::Language;
 use serde_email::Email;
-use std::borrow::Cow;
 
 bounded_text_newtype!(
     /// The name a submitter gives: trimmed, 1–200 characters, no control characters.
@@ -55,12 +55,13 @@ impl TryFrom<&str> for SubmitterEmail {
                 max_bytes: Self::MAX_BYTES,
             });
         }
-        if value.chars().any(|character| {
-            matches!(character, '<' | '>') || character.is_whitespace() || character.is_control()
-        }) {
+        if !is_bare_address(value) {
             return Err(SubmitterEmailError::NotBareAddress);
         }
-        let value = ascii_address(value)?;
+        let value = ascii_address(value).map_err(|error| match error {
+            AsciiAddressError::Invalid => SubmitterEmailError::Invalid,
+            AsciiAddressError::NonAsciiLocalPart => SubmitterEmailError::NonAsciiLocalPart,
+        })?;
         // Punycode is longer than the domain it encodes.
         if value.len() > Self::MAX_BYTES {
             return Err(SubmitterEmailError::TooLong {
@@ -71,28 +72,6 @@ impl TryFrom<&str> for SubmitterEmail {
         Email::new(value.as_ref())
             .map(Self)
             .map_err(|_| SubmitterEmailError::Invalid)
-    }
-}
-
-/// Converts an international domain to its punycode form and rejects a non-ASCII local part,
-/// which the email provider cannot address.
-fn ascii_address(value: &str) -> Result<Cow<'_, str>, SubmitterEmailError> {
-    if value.is_ascii() {
-        return Ok(Cow::Borrowed(value));
-    }
-    let (local_part, domain) = value.rsplit_once('@').ok_or(SubmitterEmailError::Invalid)?;
-    if !local_part.is_ascii() {
-        return Err(SubmitterEmailError::NonAsciiLocalPart);
-    }
-    // Host parsing percent-decodes, which an email domain must not undergo.
-    if domain.contains('%') {
-        return Err(SubmitterEmailError::Invalid);
-    }
-    match url::Host::parse(domain) {
-        Ok(url::Host::Domain(ascii_domain)) => {
-            Ok(Cow::Owned(format!("{local_part}@{ascii_domain}")))
-        }
-        _ => Err(SubmitterEmailError::Invalid),
     }
 }
 

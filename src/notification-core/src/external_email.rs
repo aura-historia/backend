@@ -10,6 +10,7 @@ use content_notice_core::{
     content_notice_target::{ContentNoticeTarget, ProductListingTitleSnapshot},
     reason_category::ReasonCategory,
 };
+use domain_primitives::email_address::{AsciiAddressError, ascii_address, is_bare_address};
 use listing_source_core::ListingSourceName;
 use serde_email::Email;
 use strum::IntoEnumIterator;
@@ -48,42 +49,23 @@ impl ExternalEmailRecipient {
     }
 
     /// Accepts what [`TryFrom`] accepts and also an international domain, which it converts to
-    /// its punycode form (`jane@müller-antik.example` becomes
-    /// `jane@xn--mller-antik-thb.example`), as producers must before they enqueue. A non-ASCII
-    /// local part stays rejected: the provider cannot address it.
-    ///
-    /// The conversion applies the full IDNA mapping, so a spelling such as a fullwidth
-    /// `ｅｘａｍｐｌｅ.com` becomes `example.com`: use the converted address, not the input,
-    /// wherever the recipient's identity matters.
+    /// its punycode form with [`ascii_address`], as producers must before they enqueue. A
+    /// non-ASCII local part stays rejected. The conversion maps lookalike spellings to one
+    /// domain, so use the converted address, not the input, wherever the recipient's identity
+    /// matters.
     pub fn from_international_address(value: &str) -> Result<Self, InvalidExternalEmailRecipient> {
         let value = value.trim();
-        if !is_bare(value) {
+        if !is_bare_address(value) {
             return Err(InvalidExternalEmailRecipient::NotBareAddress);
         }
-        let Some((local_part, domain)) = value.rsplit_once('@') else {
-            return Self::try_from(value);
-        };
-        if domain.is_ascii() || !local_part.is_ascii() {
-            return Self::try_from(value);
-        }
-        // Host parsing percent-decodes, which an email domain must not undergo.
-        if domain.contains('%') {
-            return Err(InvalidExternalEmailRecipient::Invalid);
-        }
-        match url::Host::parse(domain) {
-            Ok(url::Host::Domain(ascii_domain)) => {
-                Self::try_from(format!("{local_part}@{ascii_domain}").as_str())
+        match ascii_address(value) {
+            Ok(ascii) => Self::try_from(ascii.as_ref()),
+            Err(AsciiAddressError::NonAsciiLocalPart) => {
+                Err(InvalidExternalEmailRecipient::NotAscii)
             }
-            _ => Err(InvalidExternalEmailRecipient::Invalid),
+            Err(AsciiAddressError::Invalid) => Err(InvalidExternalEmailRecipient::Invalid),
         }
     }
-}
-
-/// No display text, spaces or controls around or inside the address.
-fn is_bare(value: &str) -> bool {
-    !value.chars().any(|character| {
-        matches!(character, '<' | '>') || character.is_whitespace() || character.is_control()
-    })
 }
 
 impl TryFrom<&str> for ExternalEmailRecipient {
@@ -96,7 +78,7 @@ impl TryFrom<&str> for ExternalEmailRecipient {
                 max_bytes: Self::MAX_BYTES,
             });
         }
-        if !is_bare(value) {
+        if !is_bare_address(value) {
             return Err(InvalidExternalEmailRecipient::NotBareAddress);
         }
         if !value.is_ascii() {
