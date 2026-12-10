@@ -485,6 +485,8 @@ macro_rules! log_truncated_run {
             frontier_left = frontier.left,
             frontier_dropped = frontier.dropped,
             found_links_unrecorded = frontier.unrecorded,
+            frontier_unproductive = frontier.unproductive,
+            demoted_pages_judged = frontier.demoted_pages_judged,
             ran_out_of_time = log.result.ran_out_of_time,
             db_wait_ms = u64::try_from(log.result.db_wait.as_millis()).unwrap_or(u64::MAX),
             truncation_count = log.truncation_count,
@@ -1792,6 +1794,9 @@ mod tests {
                     left: Some(24_000),
                     dropped: 7,
                     unrecorded: 3,
+                    unproductive: 9_000,
+                    set_aside: 0,
+                    demoted_pages_judged: 4,
                 },
                 db_wait: Duration::from_millis(42_000),
                 ran_out_of_time: true,
@@ -1814,6 +1819,8 @@ mod tests {
             assert_eq!(truncated[0].field("frontier_left"), Some("24000"));
             assert_eq!(truncated[0].field("frontier_dropped"), Some("7"));
             assert_eq!(truncated[0].field("found_links_unrecorded"), Some("3"));
+            assert_eq!(truncated[0].field("frontier_unproductive"), Some("9000"));
+            assert_eq!(truncated[0].field("demoted_pages_judged"), Some("4"));
             assert_eq!(truncated[0].field("truncation_count"), Some("1"));
             assert_eq!(truncated[0].field("truncated_repeatedly"), Some("false"));
             assert_eq!(truncated[0].field("db_wait_ms"), Some("42000"));

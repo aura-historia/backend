@@ -126,6 +126,204 @@ async fn should_expose_public_collection_and_exact_slug_detail_anonymously() {
 }
 
 #[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
+async fn should_count_public_coverage_like_the_monitored_collection_anonymously() {
+    seed_listing_source_for_search("Coverage Dealer", "Coverage Operator", "WEB_CRAWL", None).await;
+    seed_listing_source_for_search(
+        "Second Coverage Dealer",
+        "Coverage Operator",
+        "SHOPIFY",
+        None,
+    )
+    .await;
+    let client = reqwest::Client::new();
+
+    let coverage_response = client
+        .get(format!(
+            "{}/v1/listing-sources/coverage",
+            AURA_API.base_url()
+        ))
+        .send()
+        .await
+        .unwrap_or_else(|error| panic!("get public ListingSource coverage: {error}"));
+    assert_eq!(
+        Some("public, max-age=0, s-maxage=300, stale-if-error=0"),
+        coverage_response
+            .headers()
+            .get(reqwest::header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok())
+    );
+    let (status, coverage) = json_response(coverage_response).await;
+    let (_, monitored_dealers) = json_response(
+        client
+            .get(format!(
+                "{}/v1/listing-sources?ingested=true&type=DEALER",
+                AURA_API.base_url()
+            ))
+            .send()
+            .await
+            .unwrap_or_else(|error| panic!("get monitored ListingSources: {error}")),
+    )
+    .await;
+
+    assert_eq!(reqwest::StatusCode::OK, status);
+    assert_eq!(monitored_dealers["total"], coverage["total"]["dealers"]);
+    assert_eq!(
+        json!({"dealers": 2, "auctionHouses": 0, "marketplaces": 0, "auctionPlatforms": 0}),
+        coverage["total"]
+    );
+    assert_eq!(coverage["total"], coverage["withoutCountry"]);
+    assert_eq!(json!([]), coverage["byCountry"]);
+    assert!(coverage["asOf"].as_str().is_some());
+}
+
+#[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
+async fn should_let_admins_maintain_coverage_estimates_that_public_coverage_shows_without_notes() {
+    let admin = String::from(listing_sources_token(seed_user("ADMIN").await).await);
+    let user = String::from(listing_sources_token(seed_user("USER").await).await);
+    let client = reqwest::Client::new();
+    let estimates = format!("{}/v1/admin/listing-source-estimates", AURA_API.base_url());
+    let put = |country: &str, body: serde_json::Value| {
+        client
+            .put(format!("{estimates}/{country}"))
+            .bearer_auth(&admin)
+            .json(&body)
+            .send()
+    };
+    let delete = |path: &str| {
+        client
+            .delete(format!("{estimates}/{path}"))
+            .bearer_auth(&admin)
+            .send()
+    };
+
+    let forbidden = client
+        .get(&estimates)
+        .bearer_auth(&user)
+        .send()
+        .await
+        .unwrap_or_else(|error| panic!("list estimates as user: {error}"));
+    assert_eq!(reqwest::StatusCode::FORBIDDEN, forbidden.status());
+    let invalid_country = put(
+        "gb",
+        json!({"estimatedEligible": {"dealers": 1}, "note": "n"}),
+    )
+    .await
+    .unwrap_or_else(|error| panic!("put invalid country: {error}"));
+    assert_eq!(reqwest::StatusCode::BAD_REQUEST, invalid_country.status());
+
+    let gb = put(
+        "GB",
+        json!({"estimatedEligible": {"dealers": 1500}, "note": "Private basis: BADA directory"}),
+    )
+    .await
+    .unwrap_or_else(|error| panic!("put GB estimate: {error}"));
+    assert_eq!(
+        Some("no-store"),
+        gb.headers()
+            .get(reqwest::header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok())
+    );
+    let (status, gb) = json_response(gb).await;
+    assert_eq!(reqwest::StatusCode::OK, status);
+    assert_eq!(json!({"dealers": 1500}), gb["estimatedEligible"]);
+    assert_eq!(json!("Private basis: BADA directory"), gb["note"]);
+    let (status, _) = json_response(
+        put(
+            "CH",
+            json!({"estimatedEligible": {"dealers": 200, "auctionHouses": 0}, "note": "Private basis: VSAK"}),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("put CH estimate: {error}")),
+    )
+    .await;
+    assert_eq!(reqwest::StatusCode::OK, status);
+
+    let (status, listed) = json_response(
+        client
+            .get(&estimates)
+            .bearer_auth(&admin)
+            .send()
+            .await
+            .unwrap_or_else(|error| panic!("list estimates: {error}")),
+    )
+    .await;
+    assert_eq!(reqwest::StatusCode::OK, status);
+    assert_eq!(
+        vec![Some("CH"), Some("GB")],
+        listed["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("estimate items"))
+            .iter()
+            .map(|item| item["country"].as_str())
+            .collect::<Vec<_>>()
+    );
+
+    let coverage = client
+        .get(format!(
+            "{}/v1/listing-sources/coverage",
+            AURA_API.base_url()
+        ))
+        .send()
+        .await
+        .unwrap_or_else(|error| panic!("get public coverage: {error}"))
+        .text()
+        .await
+        .unwrap_or_else(|error| panic!("read public coverage: {error}"));
+    assert!(!coverage.contains("Private basis"), "{coverage}");
+    let coverage: serde_json::Value = serde_json::from_str(&coverage)
+        .unwrap_or_else(|error| panic!("public coverage JSON: {error}"));
+    let zero = json!({"dealers": 0, "auctionHouses": 0, "marketplaces": 0, "auctionPlatforms": 0});
+    assert_eq!(zero, coverage["total"]);
+    let countries = coverage["byCountry"]
+        .as_array()
+        .unwrap_or_else(|| panic!("byCountry"));
+    assert_eq!(
+        vec![
+            (json!("CH"), json!({"dealers": 200, "auctionHouses": 0})),
+            (json!("GB"), json!({"dealers": 1500})),
+        ],
+        countries
+            .iter()
+            .map(|country| (
+                country["country"].clone(),
+                country["estimatedEligible"].clone()
+            ))
+            .collect::<Vec<_>>()
+    );
+    for country in countries {
+        assert_eq!(zero, country["sources"]);
+        assert_eq!(zero, country["withoutSubdivision"]);
+        assert_eq!(json!([]), country["bySubdivision"]);
+        assert!(country["estimatedAt"].as_str().is_some());
+        assert!(country.get("note").is_none());
+    }
+
+    for (path, expected) in [
+        ("CH/DEALER", reqwest::StatusCode::NO_CONTENT),
+        ("CH/DEALER", reqwest::StatusCode::NOT_FOUND),
+        ("CH/dealer", reqwest::StatusCode::BAD_REQUEST),
+        ("CH/AUCTION_HOUSE", reqwest::StatusCode::NO_CONTENT),
+        ("CH", reqwest::StatusCode::NOT_FOUND),
+        ("GB", reqwest::StatusCode::NO_CONTENT),
+    ] {
+        let response = delete(path)
+            .await
+            .unwrap_or_else(|error| panic!("delete {path}: {error}"));
+        assert_eq!(expected, response.status(), "{path}");
+    }
+    let (_, listed) = json_response(
+        client
+            .get(&estimates)
+            .bearer_auth(&admin)
+            .send()
+            .await
+            .unwrap_or_else(|error| panic!("list estimates after removal: {error}")),
+    )
+    .await;
+    assert_eq!(json!([]), listed["items"]);
+}
+
+#[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
 async fn should_locate_public_slug_detail_at_its_active_default_site() {
     let (listing_source_id, party_id, slug_id) = seed_listing_source_for_search(
         "Located Public Dealer",
@@ -304,6 +502,7 @@ async fn should_page_all_public_listing_source_search_results_without_duplicates
             json!(body["items"].as_array().map_or(0, Vec::len)),
             body["size"]
         );
+        assert_eq!(json!(expected_ids.len()), body["total"]);
         search_after = body["searchAfter"].as_str().map(str::to_owned);
         if search_after.is_none() {
             break;

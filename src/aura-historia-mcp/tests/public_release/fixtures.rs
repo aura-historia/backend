@@ -12,8 +12,8 @@ use aura_historia_runtime::*;
 use fxrate_core::FxRateId;
 use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId};
 use listing_source_service::use_cases::queries::{
-    get_public_listing_source_by_slug::*, public_listing_source::*,
-    search_public_listing_sources::*,
+    get_public_listing_source_by_slug::*, get_public_listing_source_coverage::*,
+    public_listing_source::*, search_public_listing_sources::*,
 };
 use localization::{Language, Localized};
 use money::{Currency, MonetaryAmount, Price};
@@ -78,13 +78,17 @@ impl Fixture {
             sources: PublicListingSources {
                 search: self.clone(),
                 get_by_slug: self.clone(),
+                coverage: self.clone(),
             },
             source_budget: PublicListingSourceReadBudget::default(),
             overview: PublicOverview { get: self.clone() },
         }
     }
     fn record(&self, context: &OperationContext, operation: &'static str) {
-        let expected = if operation == "getPublicOverview" {
+        let expected = if matches!(
+            operation,
+            "getPublicOverview" | "getPublicListingSourceCoverage"
+        ) {
             &Principal::Anonymous
         } else {
             &self.principal
@@ -271,6 +275,7 @@ impl SearchPublicListingSourcesUseCase for Fixture {
             items: vec![public_source()],
             page_size: request.page_size(),
             continuation: None,
+            total: 1,
         })
     }
 }
@@ -312,6 +317,31 @@ impl GetPublicCatalogueOverviewUseCase for Fixture {
             languages: 5,
             new_objects_last_7_days: 89,
         })
+    }
+}
+#[async_trait]
+impl GetPublicListingSourceCoverageUseCase for Fixture {
+    async fn execute(
+        &self,
+        context: &OperationContext,
+    ) -> Result<PublicListingSourceCoverage, GetPublicListingSourceCoverageError> {
+        self.record(context, "getPublicListingSourceCoverage");
+        Ok(PublicListingSourceCoverage::tally(
+            OffsetDateTime::UNIX_EPOCH,
+            [PublicListingSourceCoverageGroup {
+                listing_source_type: listing_source_core::ListingSourceType::Dealer,
+                location: PublicListingSourceCoverageLocation::Country(geo::CountryCode::DEU),
+                sources: 3,
+            }],
+            [PublicListingSourceCoverageEstimate {
+                country: geo::CountryCode::CHE,
+                estimated_eligible: listing_source_core::EstimatedEligibleByType::default().with(
+                    listing_source_core::ListingSourceType::AuctionHouse,
+                    Some(listing_source_core::EstimatedEligible::new(0).unwrap()),
+                ),
+                estimated_at: OffsetDateTime::UNIX_EPOCH,
+            }],
+        ))
     }
 }
 fn public_source() -> PublicListingSourceSummary {

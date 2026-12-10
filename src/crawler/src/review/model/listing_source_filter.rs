@@ -86,10 +86,11 @@ pub enum SourceStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SourceStage {
     /// Crawl-enabled, and every step holds: its URL pattern found product pages, it has live
-    /// product schemas, it needs no attention, and the scraper evaluated a product page of it.
+    /// product schemas, it needs no attention, and the scraper evaluated a product page of it
+    /// within [`STALE_AFTER_DAYS`]. The console calls such a source live.
     Scraping,
     /// Crawl-enabled with live product schemas, but it needs attention or no product page of it
-    /// was scraped yet.
+    /// was scraped within [`STALE_AFTER_DAYS`].
     NotScraping,
     /// Crawl-enabled, and its URL pattern found product pages, without live product schemas.
     NoProductSchema,
@@ -119,8 +120,37 @@ impl QueryValue for SourceStage {
     ];
 }
 
+/// Whether the crawler can reach a qualified ListingSource. Every qualified source has exactly one
+/// reach, the first that holds in this order, and no other source has one, so the reaches sum to
+/// the qualified sources.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceReach {
+    /// A label keeps it from being crawled until the label is cleared.
+    BlockedByLabel,
+    /// No label, and the scope admits it with a crawl root: it is crawled, or will be from the
+    /// next scope refresh.
+    Reachable,
+    /// No label, and the scope admits it without a crawl root: it presents no URL, one that
+    /// names no crawlable host, or a host it shares with another source. Read from the crawling
+    /// the scope refresh switched on, so a source whose label was cleared or that was qualified
+    /// since the last refresh is [`OutOfScope`](Self::OutOfScope) until the next.
+    NoCrawlRoot,
+    /// No label, and the scope does not admit it to crawling.
+    OutOfScope,
+}
+
+impl QueryValue for SourceReach {
+    const VALUES: &'static [(&'static str, Self)] = &[
+        ("blocked_by_label", Self::BlockedByLabel),
+        ("reachable", Self::Reachable),
+        ("no_crawl_root", Self::NoCrawlRoot),
+        ("out_of_scope", Self::OutOfScope),
+    ];
+}
+
 /// How many days a crawl-enabled ListingSource may go without a scraped page or a spider run
-/// before it counts as stale: three missed daily crawl and scrape cycles.
+/// before it counts as stale, and without a scraped page before it stops counting as
+/// [scraping](SourceStage::Scraping): three missed daily crawl and scrape cycles.
 pub const STALE_AFTER_DAYS: i64 = 3;
 
 impl QueryValue for SourceStatus {

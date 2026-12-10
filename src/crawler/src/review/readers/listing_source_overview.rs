@@ -6,7 +6,7 @@
 use crate::review::model::{
     AppliedQualification, AppliedSourceLabel, CrawlStateOverview, ListPage, ListWindow,
     ListingSourceOverview, Qualification, ReviewActor, SearchTerm, SortDirection, SourceActivity,
-    SourceLabel, SourceSort, SourceStage, SourceStatus, UrlErrorKindCount,
+    SourceLabel, SourceReach, SourceSort, SourceStage, SourceStatus, UrlErrorKindCount,
 };
 use crate::review::repository::{crawler_review_id_from_uuid, listing_source_id_from_uuid};
 use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
@@ -29,6 +29,8 @@ pub struct ListingSourceQuery {
     /// ListingSources that carry this label.
     pub label: Option<SourceLabel>,
     pub stage: Option<SourceStage>,
+    /// Qualified ListingSources with this reach.
+    pub reach: Option<SourceReach>,
     pub sort: SourceSort,
     pub direction: SortDirection,
     pub window: ListWindow,
@@ -376,6 +378,7 @@ impl ListingSourceOverviewReader {
         .bind(i64::try_from(query.window.limit()).unwrap_or(i64::MAX))
         .bind(query.label.map(SourceLabel::as_str))
         .bind(query.stage.map(stage_name))
+        .bind(query.reach.map(reach_name))
         .fetch_all(&self.pool)
         .await?;
 
@@ -476,6 +479,16 @@ fn stage_name(stage: SourceStage) -> &'static str {
     }
 }
 
+/// The query value of `reach`, as [`RANKED_SELECT`] names a row's reach.
+fn reach_name(reach: SourceReach) -> &'static str {
+    match reach {
+        SourceReach::BlockedByLabel => "blocked_by_label",
+        SourceReach::Reachable => "reachable",
+        SourceReach::NoCrawlRoot => "no_crawl_root",
+        SourceReach::OutOfScope => "out_of_scope",
+    }
+}
+
 /// The overview rows with whether each needs attention: a crawl-enabled ListingSource whose last
 /// crawl failed or waits for an operator, with blocked URLs, a scrape failure streak, held
 /// removals, URLs in an identity conflict or a candidate domain move; and whether it is stale
@@ -483,8 +496,11 @@ fn stage_name(stage: SourceStage) -> &'static str {
 /// A source whose crawl waits for an operator is idle by design and needs attention for it, so
 /// it is not stale. Each row carries its [`SourceStage`] too, as its query value: a crawl-enabled
 /// source is `scraping` when its URL pattern found product pages, it has live product schemas,
-/// needs no attention and the scraper evaluated a product page of it, and otherwise
-/// stopped at the first of these steps it misses.
+/// needs no attention and the scraper evaluated a product page of it within the stale days, and
+/// otherwise stopped at the first of these steps it misses. A qualified source's row carries its
+/// [`SourceReach`] as well, null for any other source. A crawl-enabled source the scope admits
+/// without a crawl root is the only one whose crawling is on outside `in_crawl_scope`, which is
+/// how its reach tells it from one the scope does not admit.
 pub(super) const RANKED_SELECT: &str = "SELECT judged.*,
                     CASE WHEN crawl_enabled
                               AND NOT (url_pattern_state = 'MATCHED' AND product_urls > 0)
@@ -492,14 +508,21 @@ pub(super) const RANKED_SELECT: &str = "SELECT judged.*,
                          WHEN crawl_enabled AND NOT has_product_schemas
                              THEN 'no_product_schema'
                          WHEN crawl_enabled
-                              AND (needs_attention OR last_successful_scrape IS NULL)
+                              AND (needs_attention
+                                   OR last_successful_scrape IS NULL
+                                   OR last_successful_scrape <= NOW() - INTERVAL '3 days')
                              THEN 'not_scraping'
                          WHEN crawl_enabled THEN 'scraping'
                          WHEN source_label IS NOT NULL THEN 'labelled'
                          WHEN qualification = 'NEEDS_HUMAN' THEN 'qualification_needs_human'
                          WHEN in_crawl_scope AND qualification IS NULL
                              THEN 'awaiting_qualification'
-                         ELSE 'other' END AS stage
+                         ELSE 'other' END AS stage,
+                    CASE WHEN qualification IS DISTINCT FROM 'QUALIFIED' THEN NULL
+                         WHEN source_label IS NOT NULL THEN 'blocked_by_label'
+                         WHEN in_crawl_scope THEN 'reachable'
+                         WHEN crawl_enabled THEN 'no_crawl_root'
+                         ELSE 'out_of_scope' END AS reach
              FROM (
                  SELECT overview.*,
                         crawl_enabled AND (crawl_failed OR needs_operator OR blocked_urls > 0
@@ -517,9 +540,9 @@ pub(super) const RANKED_SELECT: &str = "SELECT judged.*,
 /// of them. Binds `$1` to `$3` of [`OVERVIEW_CTES`], `$4` and `$5`, the ListingSources the spider
 /// and the scraper of this process work right now, `$6`, the `ILIKE` pattern of the name or host
 /// or null, `$7`, the activity filter or null, `$8`, the status filter or null, `$9`, the rows to
-/// skip, `$10`, the most rows to answer, `$11`, the label filter or null, and `$12`, the stage
-/// filter or null. Every row carries the total; an empty window is one row with the total and no
-/// ListingSource.
+/// skip, `$10`, the most rows to answer, `$11`, the label filter or null, `$12`, the stage filter
+/// or null, and `$13`, the reach filter or null. Every row carries the total; an empty window is
+/// one row with the total and no ListingSource.
 ///
 /// The SQL is assembled from static fragments only, chosen by `sort` and `direction`, never from
 /// request text.
@@ -565,6 +588,7 @@ fn overview_page_sql(sort: SourceSort, direction: SortDirection) -> String {
                     OR ($8 = 'with_schema' AND crawl_enabled AND has_product_schemas))
                AND ($11::text IS NULL OR source_label = $11)
                AND ($12::text IS NULL OR stage = $12)
+               AND ($13::text IS NULL OR reach = $13)
          ), ordered AS (
              SELECT matching.*, ROW_NUMBER() OVER (ORDER BY {order}) AS position FROM matching
          )
@@ -788,8 +812,33 @@ mod tests {
     #[test]
     fn should_rank_sources_stale_after_the_stale_days() {
         assert!(
-            RANKED_SELECT.contains(&format!("INTERVAL '{STALE_AFTER_DAYS} days'")),
+            RANKED_SELECT.contains(&format!(
+                "COALESCE(idle_since, source_created) < NOW() - INTERVAL '{STALE_AFTER_DAYS} days'"
+            )),
             "the stale condition names STALE_AFTER_DAYS as a literal"
         );
+    }
+
+    #[test]
+    fn should_stop_counting_a_source_as_scraping_after_the_stale_days_without_a_scrape() {
+        assert!(
+            RANKED_SELECT.contains(&format!(
+                "last_successful_scrape <= NOW() - INTERVAL '{STALE_AFTER_DAYS} days'"
+            )),
+            "the scraping stage names STALE_AFTER_DAYS as a literal"
+        );
+    }
+
+    #[test]
+    fn should_name_every_stage_and_reach_as_the_lists_accept_them() {
+        use crate::review::model::QueryValue;
+        for (name, stage) in SourceStage::VALUES {
+            assert_eq!(stage_name(*stage), *name);
+            assert!(RANKED_SELECT.contains(&format!("'{name}'")), "{name}");
+        }
+        for (name, reach) in SourceReach::VALUES {
+            assert_eq!(reach_name(*reach), *name);
+            assert!(RANKED_SELECT.contains(&format!("'{name}'")), "{name}");
+        }
     }
 }

@@ -17,6 +17,7 @@ pub struct ConsoleOverview {
     pub stages: SourceStages,
     /// The sources of the [`SourceStages::labelled`] stage by label, the most frequent first.
     pub labels: Vec<LabelCount>,
+    pub funnel: SourceFunnel,
     pub coverage: Coverage,
     pub crawls: CrawlFreshness,
     pub pages: PageFreshness,
@@ -155,10 +156,74 @@ pub struct LabelCount {
     pub sources: i64,
 }
 
+/// All ListingSources narrowed in three steps to those whose listings come in: the sources
+/// qualified as art and antiques e-shops, of those the ones the crawler can reach, and of those
+/// the live ones. Each step counts the sources of its `total` once, so its parts sum to it, and
+/// its first part is the `total` of the next step.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SourceFunnel {
+    pub qualification: QualificationCounts,
+    pub reach: ReachCounts,
+    pub liveness: LivenessCounts,
+}
+
+/// All ListingSources by their qualification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct QualificationCounts {
+    pub total: i64,
+    /// Qualified as art and antiques e-shops, as the `qualified` list counts them.
+    pub qualified: i64,
+    pub disqualified: i64,
+    /// Their qualification waits for a human, or for the agents' next try.
+    pub needs_human: i64,
+    /// Without a qualification, in the crawl scope with a crawl root, as the `unqualified`
+    /// list counts them.
+    pub awaiting_qualification: i64,
+    /// Without a qualification and not in the crawl scope with a crawl root, so none is due:
+    /// not admitted by the scope, or admitted without a crawl root.
+    pub not_in_crawl_scope: i64,
+}
+
+/// The qualified ListingSources by their [`SourceReach`](super::SourceReach), as the `reach` list
+/// counts each.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReachCounts {
+    /// [`QualificationCounts::qualified`].
+    pub total: i64,
+    pub reachable: i64,
+    pub blocked_by_label: i64,
+    pub no_crawl_root: i64,
+    pub out_of_scope: i64,
+    /// The labels of the `blocked_by_label` sources, the most frequent first; they sum to it.
+    pub blocking_labels: Vec<BlockingLabelCount>,
+}
+
+/// How many qualified ListingSources one label keeps from being crawled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct BlockingLabelCount {
+    pub label: SourceLabel,
+    pub sources: i64,
+}
+
+/// The reachable qualified ListingSources by how far they got towards being scraped. A
+/// crawl-enabled one is in its [`SourceStage`](super::SourceStage), `live` being the stage
+/// `scraping`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct LivenessCounts {
+    /// [`ReachCounts::reachable`].
+    pub total: i64,
+    pub live: i64,
+    pub no_url_pattern: i64,
+    pub no_product_schema: i64,
+    pub not_scraping: i64,
+    /// Not crawl-enabled yet: the next scope refresh switches their crawling on.
+    pub awaiting_scope_refresh: i64,
+}
+
 /// How much of the product URLs the crawler knows it has scraped. They are those the spider
 /// found, so a shop it never crawled completely contributes a lower bound of its catalogue. The
-/// share of the sources scraping is [`SourceStages::scraping`], and that of the crawl-enabled
-/// sources' product pages is read from [`PageFreshness`].
+/// share of the sources scraping is [`SourceStages::scraping`], and that of the live sources'
+/// product pages is read from [`PageFreshness`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Coverage {
     /// The product URLs of all sources, crawl-enabled or not.
@@ -186,9 +251,11 @@ pub struct CrawlFreshness {
     pub last_run_truncated: i64,
 }
 
-/// The product pages of crawl-enabled ListingSources by their last scrape. A page is due for
-/// its next scrape a day after its last, so the four parts say how well the scraper keeps up;
-/// they sum to `total`.
+/// The product pages of the live ListingSources, those in the stage
+/// [`Scraping`](super::SourceStage::Scraping), by their last scrape. A page is due for its next
+/// scrape a day after its last, so the four parts say how well the scraper keeps up where it
+/// works; they sum to `total`. The pages of a source that is not live say where it stopped, not
+/// how the scraper keeps up, so they are counted apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct PageFreshness {
     pub total: i64,
@@ -198,8 +265,10 @@ pub struct PageFreshness {
     pub due: i64,
     /// Last scraped over [`Freshness::stale_after_days`] days ago.
     pub overdue: i64,
-    /// Never scraped, including the pages that wait for a source's first schema.
     pub never_scraped: i64,
+    /// The product pages of the crawl-enabled sources that are not live, which `total` leaves
+    /// out: those that wait for a source's first schema among them.
+    pub pages_of_sources_not_live: i64,
 }
 
 /// What the crawl-enabled ListingSources fail with, the most frequent first.
@@ -439,6 +508,41 @@ mod tests {
                     sources: 6,
                 },
             ],
+            funnel: SourceFunnel {
+                qualification: QualificationCounts {
+                    total: 120,
+                    qualified: 60,
+                    disqualified: 20,
+                    needs_human: 2,
+                    awaiting_qualification: 12,
+                    not_in_crawl_scope: 26,
+                },
+                reach: ReachCounts {
+                    total: 60,
+                    reachable: 42,
+                    blocked_by_label: 13,
+                    no_crawl_root: 3,
+                    out_of_scope: 2,
+                    blocking_labels: vec![
+                        BlockingLabelCount {
+                            label: SourceLabel::BotProtection,
+                            sources: 9,
+                        },
+                        BlockingLabelCount {
+                            label: SourceLabel::LoginRequired,
+                            sources: 4,
+                        },
+                    ],
+                },
+                liveness: LivenessCounts {
+                    total: 42,
+                    live: 22,
+                    no_url_pattern: 11,
+                    no_product_schema: 3,
+                    not_scraping: 4,
+                    awaiting_scope_refresh: 2,
+                },
+            },
             coverage: Coverage {
                 product_urls: 3_500,
                 product_urls_scraped: 3_100,
@@ -457,6 +561,7 @@ mod tests {
                 due: 440,
                 overdue: 100,
                 never_scraped: 60,
+                pages_of_sources_not_live: 500,
             },
             failures: FailureKinds {
                 scrape: vec![FailureKindCount {
@@ -538,6 +643,24 @@ mod tests {
                     },
                     { "label": "NOT_AN_ESHOP", "cause": "NOT_A_SHOP", "sources": 6 }
                 ],
+                "funnel": {
+                    "qualification": {
+                        "total": 120, "qualified": 60, "disqualified": 20, "needs_human": 2,
+                        "awaiting_qualification": 12, "not_in_crawl_scope": 26
+                    },
+                    "reach": {
+                        "total": 60, "reachable": 42, "blocked_by_label": 13,
+                        "no_crawl_root": 3, "out_of_scope": 2,
+                        "blocking_labels": [
+                            { "label": "BOT_PROTECTION", "sources": 9 },
+                            { "label": "LOGIN_REQUIRED", "sources": 4 }
+                        ]
+                    },
+                    "liveness": {
+                        "total": 42, "live": 22, "no_url_pattern": 11, "no_product_schema": 3,
+                        "not_scraping": 4, "awaiting_scope_refresh": 2
+                    }
+                },
                 "coverage": { "product_urls": 3500, "product_urls_scraped": 3100 },
                 "crawls": {
                     "total": 40, "full_crawl_interval_days": 7, "complete": 30,
@@ -545,7 +668,7 @@ mod tests {
                 },
                 "pages": {
                     "total": 3000, "scraped_within_a_day": 2400, "due": 440, "overdue": 100,
-                    "never_scraped": 60
+                    "never_scraped": 60, "pages_of_sources_not_live": 500
                 },
                 "failures": {
                     "scrape": [{ "error_kind": "TIMEOUT", "sources": 7 }],

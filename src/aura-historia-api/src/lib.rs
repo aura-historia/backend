@@ -1116,6 +1116,10 @@ fn compose_app(
                     get(listing_sources::search_public_listing_sources::search_public_listing_sources),
                 )
                 .route(
+                    "/v1/listing-sources/coverage",
+                    get(listing_sources::get_public_listing_source_coverage::get_public_listing_source_coverage),
+                )
+                .route(
                     "/v1/listing-sources/by-slug/{listing_source_slug_id}",
                     get(listing_sources::get_listing_source_by_slug::get_listing_source_by_slug),
                 )
@@ -1228,6 +1232,28 @@ fn compose_app(
                     parties::locations::no_store_response,
                 ))
                 .with_state(defaults),
+        );
+    }
+    if let Some(estimates) = state.coverage_estimates {
+        routes = routes.merge(
+            Router::new()
+                .route(
+                    "/v1/admin/listing-source-estimates",
+                    get(listing_sources::coverage_estimates::list),
+                )
+                .route(
+                    "/v1/admin/listing-source-estimates/{country}",
+                    axum::routing::put(listing_sources::coverage_estimates::replace)
+                        .delete(listing_sources::coverage_estimates::remove_country),
+                )
+                .route(
+                    "/v1/admin/listing-source-estimates/{country}/{listing_source_type}",
+                    axum::routing::delete(listing_sources::coverage_estimates::remove_type),
+                )
+                .layer(axum::middleware::map_response(
+                    parties::locations::no_store_response,
+                ))
+                .with_state(estimates),
         );
     }
     if let Some(locations) = state.party_locations {
@@ -2047,6 +2073,7 @@ async fn app_state_from_config_and_runtime(
     .with_public_reads(
         Arc::clone(&public_listing_sources.search),
         Arc::clone(&public_listing_sources.get_by_slug),
+        Arc::clone(&public_listing_sources.coverage),
         config.public_listing_source_read_budget(),
     )
     .with_delete(Arc::new(delete_listing_source));
@@ -2148,6 +2175,30 @@ async fn app_state_from_config_and_runtime(
             SqlxSourceLocationAccessFactory,
         )),
         authenticator: Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
+    };
+    let coverage_estimates_state = {
+        use listing_source_postgres::SqlxListingSourceCoverageEstimateFactory;
+        use listing_source_service::use_cases::coverage_estimates::*;
+        let admin =
+            || CheckUserAdminHandler::new(unit_of_work.clone(), SqlxUserAdminReaderFactory::new());
+        state::CoverageEstimatesState {
+            list: Arc::new(ListCoverageEstimatesHandler::new(
+                unit_of_work.clone(),
+                SqlxListingSourceCoverageEstimateFactory,
+                admin(),
+            )),
+            replace: Arc::new(ReplaceCoverageEstimateHandler::new(
+                unit_of_work.clone(),
+                SqlxListingSourceCoverageEstimateFactory,
+                admin(),
+            )),
+            remove: Arc::new(RemoveCoverageEstimateHandler::new(
+                unit_of_work.clone(),
+                SqlxListingSourceCoverageEstimateFactory,
+                admin(),
+            )),
+            authenticator: Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
+        }
     };
     let parties_state = PartiesState::new(
         Arc::new(create_party),
@@ -2426,6 +2477,7 @@ async fn app_state_from_config_and_runtime(
         .with_product_listing_delivery(product_listing_delivery_state)
         .with_source_location_defaults(source_location_defaults_state)
         .with_admin_source_location_defaults(admin_source_location_defaults_state)
+        .with_coverage_estimates(coverage_estimates_state)
         .with_users(users_state)
         .with_user_addresses(user_addresses_state)
         .with_address_suggestions(address_suggestions_state)

@@ -151,11 +151,15 @@ impl SourceLocationAccess for Access<'_> {
         eligibility(&lifecycle)
     }
 }
+/// Site granularity is stored by omission, so rows written before granularity existed keep
+/// one representation.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EvidenceData {
     reference: String,
     scope: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    granularity: Option<String>,
 }
 fn encode_evidence(
     evidence: Option<&SourceLocationEvidence>,
@@ -165,6 +169,8 @@ fn encode_evidence(
             serde_json::to_value(EvidenceData {
                 reference: e.reference().to_owned(),
                 scope: e.scope().as_str().to_owned(),
+                granularity: (e.granularity() != InventoryGranularity::Site)
+                    .then(|| e.granularity().as_str().to_owned()),
             })
             .map_err(|source| LocationDefaultError::Internal {
                 source: box_error(source),
@@ -178,10 +184,21 @@ fn decode_evidence(
     value
         .map(|v| {
             let e: EvidenceData = serde_json::from_value(v).map_err(invalid)?;
-            SourceLocationEvidence::new(
-                e.reference,
-                SourceLocationMeaning::from_code(&e.scope).ok_or_else(corrupt)?,
-            )
+            let scope = SourceLocationMeaning::from_code(&e.scope).ok_or_else(corrupt)?;
+            match e
+                .granularity
+                .as_deref()
+                .map(InventoryGranularity::from_code)
+            {
+                None => SourceLocationEvidence::new(e.reference, scope),
+                Some(Some(granularity))
+                    if granularity != InventoryGranularity::Site
+                        && scope == SourceLocationMeaning::AdvertisedInventory =>
+                {
+                    SourceLocationEvidence::advertised_inventory(e.reference, granularity)
+                }
+                Some(_) => return Err(corrupt()),
+            }
             .map_err(invalid)
         })
         .transpose()
@@ -411,5 +428,51 @@ impl EffectiveSourceGeographyReader for SqlxEffectiveSourceGeographyReader {
         let row = sqlx::query_as::<_, GeographyRow>("SELECT s.listing_source_id,d.party_location_id,d.business_evidence,d.inventory_evidence,d.revision,l.revision AS location_revision,l.input_revision,l.lifecycle,CASE WHEN l.lifecycle='ACTIVE' THEN l.geography END AS geography,CASE WHEN l.lifecycle='ACTIVE' THEN l.position END AS position FROM listing_sources s LEFT JOIN listing_source_location_defaults d ON d.listing_source_id=s.listing_source_id LEFT JOIN party_locations l ON l.party_location_id=d.party_location_id AND l.party_id=s.operator_party_id WHERE s.listing_source_id=$1")
             .bind(id.into_uuid()).fetch_optional(&self.pool).await.map_err(sql_error)?.ok_or(LocationDefaultError::SourceNotFound)?;
         map_geography(row)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn decoded(
+        value: serde_json::Value,
+    ) -> Result<Option<SourceLocationEvidence>, LocationDefaultError> {
+        decode_evidence(Some(value))
+    }
+
+    #[test]
+    fn should_round_trip_coarse_inventory_and_store_site_by_omission() {
+        let region = SourceLocationEvidence::advertised_inventory(
+            "policy".into(),
+            InventoryGranularity::Country,
+        )
+        .unwrap();
+        let stored = encode_evidence(Some(&region)).unwrap().unwrap();
+        assert_eq!(
+            json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"COUNTRY"}),
+            stored
+        );
+        assert_eq!(Some(region), decoded(stored).unwrap());
+        let site = SourceLocationEvidence::new(
+            "policy".into(),
+            SourceLocationMeaning::AdvertisedInventory,
+        )
+        .unwrap();
+        let stored = encode_evidence(Some(&site)).unwrap().unwrap();
+        assert!(stored.get("granularity").is_none());
+        assert_eq!(Some(site), decoded(stored).unwrap());
+    }
+
+    #[test]
+    fn should_fail_closed_on_a_stored_granularity_that_has_one_representation_or_none() {
+        for invalid in [
+            json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"SITE"}),
+            json!({"scope":"ADVERTISED_INVENTORY","reference":"policy","granularity":"CITY"}),
+            json!({"scope":"ASSOCIATED_BUSINESS","reference":"site","granularity":"COUNTRY"}),
+        ] {
+            assert!(decoded(invalid.clone()).is_err(), "{invalid}");
+        }
     }
 }

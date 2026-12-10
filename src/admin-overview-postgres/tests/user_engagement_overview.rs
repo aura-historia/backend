@@ -33,8 +33,8 @@ use uuid::Uuid;
 mod support;
 
 use support::{
-    ListingSeed, SearchFilterSeed, SourceSeed, UserSeed, WatchlistSeed, search_document,
-    seed_listing_source, seed_party, seed_product_listing, seed_search_filter,
+    IntentPreparationSeed, ListingSeed, SearchFilterSeed, SourceSeed, UserSeed, WatchlistSeed,
+    search_document, seed_listing_source, seed_party, seed_product_listing, seed_search_filter,
     seed_search_filter_match, seed_user, seed_watchlist_entry, seed_watchlist_notification,
 };
 
@@ -160,7 +160,7 @@ async fn should_count_saved_searches_live_before_the_first_calculation() {
             })),
             notifications: false,
             language: "en",
-            intent_translated: false,
+            intent_preparation: IntentPreparationSeed::Legacy,
             intent_translation_attempted: true,
             ..SearchFilterSeed::active()
         },
@@ -173,7 +173,7 @@ async fn should_count_saved_searches_live_before_the_first_calculation() {
             search: search_document(json!({ "product_listing_query": [" "] })),
             matching_evidence_policy: "ENHANCED_TEXT_AND_FOUR_IMAGES",
             enhanced_description: Some("A Biedermeier chest of drawers"),
-            intent_translated: false,
+            intent_preparation: IntentPreparationSeed::Missing,
             ..SearchFilterSeed::active()
         },
     )
@@ -184,7 +184,7 @@ async fn should_count_saved_searches_live_before_the_first_calculation() {
         SearchFilterSeed {
             search: search_document(json!({ "product_listing_query": [] })),
             matching_evidence_policy: "TEXT_AND_ONE_IMAGE",
-            intent_translated: false,
+            intent_preparation: IntentPreparationSeed::Missing,
             ..SearchFilterSeed::active()
         },
     )
@@ -203,7 +203,7 @@ async fn should_count_saved_searches_live_before_the_first_calculation() {
         pro_user,
         SearchFilterSeed {
             state: "INACTIVE_BY_USER",
-            intent_translated: false,
+            intent_preparation: IntentPreparationSeed::Missing,
             intent_translation_attempted: true,
             ..SearchFilterSeed::active()
         },
@@ -264,7 +264,8 @@ async fn should_count_saved_searches_live_before_the_first_calculation() {
         },
         filters.created
     );
-    // The located search has text and failed its last attempt; the enhanced one is pending
+    // The located search has text and a preparation from before requirements, and its last
+    // attempt to prepare it again failed; the enhanced one is pending
     // through its description; the edited one failed only before its update; the pro user's
     // empty search has nothing to translate.
     assert_eq!(

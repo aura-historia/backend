@@ -141,13 +141,13 @@ mod tests {
             }
         }
         let (tools, next) = registry.page(None).unwrap();
-        assert_eq!(37, tools.len());
+        assert_eq!(38, tools.len());
         assert!(next.is_none());
         assert_directory_metadata(&tools);
         assert_described_arguments(&tools);
         assert_amount_tools_state_the_minor_unit_rule(&tools);
         assert_link_tools_state_the_link_rule(&tools);
-        assert_eq!(37, expected.len());
+        assert_eq!(38, expected.len());
         assert_eq!(
             expected.keys().cloned().collect::<Vec<_>>(),
             tools

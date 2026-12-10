@@ -67,6 +67,7 @@ impl ConsoleOverviewReader {
             throughput: metrics.throughput,
             stages: metrics.stages,
             labels,
+            funnel: metrics.funnel,
             coverage: metrics.coverage,
             crawls: metrics.crawls,
             pages: metrics.pages,

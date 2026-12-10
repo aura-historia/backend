@@ -1,6 +1,7 @@
 mod listing_source_details_reader;
 mod listing_source_search_reader;
 mod public_listing_source;
+mod public_listing_source_coverage_reader;
 mod public_listing_source_details_reader;
 mod public_listing_source_search_reader;
 mod shopify_source_reader;
@@ -9,6 +10,7 @@ mod woocommerce_signature_verifier;
 mod woocommerce_source_reader;
 
 pub use listing_source_search_reader::SqlxListingSourceSearchReaderFactory;
+pub use public_listing_source_coverage_reader::SqlxPublicListingSourceCoverageReaderFactory;
 pub use public_listing_source_details_reader::SqlxPublicListingSourceDetailsReaderFactory;
 pub use public_listing_source_search_reader::SqlxPublicListingSourceSearchReaderFactory;
 

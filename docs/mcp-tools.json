@@ -10454,6 +10454,188 @@
   {
     "_meta": {
       "aura.historia/access": "public",
+      "aura.historia/operationId": "getPublicListingSourceCoverage",
+      "aura.historia/requiredScopes": []
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Count the providers Aura Historia monitors (those searchPublicListingSources returns with ingested true) by type and by where they are located: in total, per country (ISO 3166-1 alpha-2) and, within each country, per subdivision (ISO 3166-2), each with the providers whose location is not known at that level. Every type is present, zeros included. A country with an estimate also carries estimatedEligible, Aura Historia's estimate of how many eligible providers of each type it has, with a type omitted while it is not estimated, and estimatedAt; both are omitted for a country without one. A count divided by a nonzero estimate is the share covered and can exceed 1; an estimate of 0 has no share. Only countries with at least one provider or an estimate, and subdivisions with at least one provider, are listed. Each count equals the total of searchPublicListingSources with ingested true and the same type, country and, for a subdivision, subdivision, as of asOf; a provider whose location gives a subdivision but no country counts as without country. Takes no arguments.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "title": "CoverageArguments",
+      "type": "object"
+    },
+    "name": "getPublicListingSourceCoverage",
+    "outputSchema": {
+      "$defs": {
+        "EstimatedEligibleByTypeData": {
+          "description": "Estimated eligible providers per type; a type that is not estimated is omitted.",
+          "properties": {
+            "auctionHouses": {
+              "format": "uint32",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "auctionPlatforms": {
+              "format": "uint32",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "dealers": {
+              "format": "uint32",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "marketplaces": {
+              "format": "uint32",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "ListingSourceCountsByTypeData": {
+          "description": "Providers per type; every provider has exactly one type, and every type is present.",
+          "properties": {
+            "auctionHouses": {
+              "format": "uint64",
+              "maximum": 18446744073709551615,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "auctionPlatforms": {
+              "format": "uint64",
+              "maximum": 18446744073709551615,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "dealers": {
+              "format": "uint64",
+              "maximum": 18446744073709551615,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "marketplaces": {
+              "format": "uint64",
+              "maximum": 18446744073709551615,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "dealers",
+            "auctionHouses",
+            "marketplaces",
+            "auctionPlatforms"
+          ],
+          "type": "object"
+        },
+        "PublicListingSourceCountryCoverageData": {
+          "properties": {
+            "bySubdivision": {
+              "description": "Subdivisions with at least one monitored provider, ordered by subdivision code.",
+              "items": {
+                "$ref": "#/$defs/PublicListingSourceSubdivisionCoverageData"
+              },
+              "type": "array"
+            },
+            "country": {
+              "description": "Uppercase ISO 3166-1 alpha-2 country code.",
+              "pattern": "^[A-Z]{2}$",
+              "type": "string"
+            },
+            "estimatedAt": {
+              "description": "UTC time an estimated value of the country last changed; present exactly when\n`estimatedEligible` is.",
+              "format": "date-time",
+              "type": "string"
+            },
+            "estimatedEligible": {
+              "$ref": "#/$defs/EstimatedEligibleByTypeData",
+              "description": "Estimated number of eligible providers in the country per type; omitted when no type is\nestimated. A monitored count can exceed its estimate."
+            },
+            "sources": {
+              "$ref": "#/$defs/ListingSourceCountsByTypeData",
+              "description": "Monitored providers located in the country."
+            },
+            "withoutSubdivision": {
+              "$ref": "#/$defs/ListingSourceCountsByTypeData",
+              "description": "Monitored providers in the country whose location default gives no subdivision."
+            }
+          },
+          "required": [
+            "country",
+            "sources",
+            "withoutSubdivision",
+            "bySubdivision"
+          ],
+          "type": "object"
+        },
+        "PublicListingSourceSubdivisionCoverageData": {
+          "properties": {
+            "sources": {
+              "$ref": "#/$defs/ListingSourceCountsByTypeData",
+              "description": "Monitored providers located in the subdivision."
+            },
+            "subdivision": {
+              "description": "ISO 3166-2 subdivision code of the country.",
+              "pattern": "^[A-Z]{2}-[A-Z0-9]{1,3}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "subdivision",
+            "sources"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "description": "Providers Aura Historia monitors, those with at least one ingestion method configured, by type\nand by where they are located, next to each country's estimated number of eligible providers.\nThe countries plus `withoutCountry` add up to `total`, and within each country its\nsubdivisions plus `withoutSubdivision` add up to its `sources`.",
+      "properties": {
+        "asOf": {
+          "description": "UTC database time at which every count was taken.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "byCountry": {
+          "description": "Countries with at least one monitored provider or an estimate, ordered by country code.",
+          "items": {
+            "$ref": "#/$defs/PublicListingSourceCountryCoverageData"
+          },
+          "type": "array"
+        },
+        "total": {
+          "$ref": "#/$defs/ListingSourceCountsByTypeData",
+          "description": "Every monitored provider."
+        },
+        "withoutCountry": {
+          "$ref": "#/$defs/ListingSourceCountsByTypeData",
+          "description": "Monitored providers whose location default gives no country."
+        }
+      },
+      "required": [
+        "asOf",
+        "total",
+        "withoutCountry",
+        "byCountry"
+      ],
+      "title": "PublicListingSourceCoverageData",
+      "type": "object"
+    },
+    "title": "Get listing source coverage"
+  },
+  {
+    "_meta": {
+      "aura.historia/access": "public",
       "aura.historia/operationId": "getPublicOverview",
       "aura.historia/requiredScopes": []
     },
@@ -21583,7 +21765,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Search the providers whose listings Aura Historia indexes (dealers, auction houses, marketplaces and auction platforms) by name, and narrow them by type and by the country or subdivision where they are located. Without a query it browses all providers alphabetically; a query too short to match returns no results. Each provider has its type and, when known, its country and subdivision. Returns 1 to 50 providers per page (default 21); pass the returned searchAfter unchanged, with the same query, filters and size, to get the next page. Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address.",
+    "description": "Search the providers whose listings Aura Historia indexes (dealers, auction houses, marketplaces and auction platforms) by name, and narrow them by type, by the country or subdivision where they are located and, with ingested true, to the providers Aura Historia monitors (false: only those it does not). Without a query it browses all providers alphabetically; a query too short to match returns no results. Each provider has its type and, when known, its country and subdivision. Returns 1 to 50 providers per page (default 21) and total, the exact number of matching providers on all pages; pass the returned searchAfter unchanged, with the same query, filters and size, to get the next page. Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address.",
     "inputSchema": {
       "$defs": {
         "ListingSourceTypeData": {
@@ -21621,6 +21803,14 @@
           "pattern": "^[A-Z]{2}$",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "ingested": {
+          "default": null,
+          "description": "`true` for only the providers Aura Historia monitors, those with an ingestion method configured, whether or not they have listings right now; `false` for only those without one. Omitted includes both.",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -21828,11 +22018,19 @@
           "maximum": 18446744073709551615,
           "minimum": 0,
           "type": "integer"
+        },
+        "total": {
+          "description": "Exact number of providers matching the query and filters on all pages together, counted with this page; it can change between pages while providers change.",
+          "format": "uint64",
+          "maximum": 18446744073709551615,
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
         "items",
-        "size"
+        "size",
+        "total"
       ],
       "title": "PublicListingSourceSearchCollectionData",
       "type": "object"

@@ -7,7 +7,7 @@ Origin/CORS and release verification. The process composes one registry and auth
 request independently. Configure a generic
 remote MCP client with this URL and Streamable HTTP transport. Public catalogue discovery and
 public calls require no account; protected operations use opaque Aura access tokens.
-The shared registry contains 37 operations: 11 public catalogue operations and 26 operations
+The shared registry contains 38 operations: 12 public catalogue operations and 26 operations
 for the authenticated user's own account, saved searches, watchlist and notifications. Ten public
 operations forward validated delegated context. MCP is a consumer surface:
 [partner workflows](#partner-workflows-use-rest) use REST.
@@ -254,13 +254,14 @@ contracts and the same typed runtime service family. The
 
 The public subset remains callable without credentials. Its ten listing, history, auction and
 source operations forward a supplied, validated `DelegatedUser` directly to the existing service
-use cases, preserving the same tool names, full contracts, filters and continuations. The public
-overview remains anonymous. Public operations require no scopes and advertise
+use cases, preserving the same tool names, full contracts, filters and continuations. The source
+coverage and the public overview remain anonymous. Public operations require no scopes and advertise
 read-only, idempotent, nondestructive behavior against Aura's catalogue. Services remain the
 authorization authority. The public manifest describes this subset of the hybrid endpoint;
 protected families have separate, non-overlapping registrations. Newsletter opt-in/confirmation, health/readiness,
 webhooks/simulation and OAuth protocol/control-plane endpoints are explicitly excluded. Public
-seller-location discovery (`GET /v1/party-locations`) is REST-only.
+seller-location discovery (`GET /v1/party-locations`) is REST-only, and so are administrator
+operations such as the `/v1/admin/listing-source-estimates` routes: MCP registers none.
 
 | Tool / source operation ID | Arguments and result |
 | --- | --- |
@@ -272,8 +273,9 @@ seller-location discovery (`GET /v1/party-locations`) is REST-only.
 | `listAuctions` | Source, format, reported status, schedule range, `timeRole`, sort/order, `pageSize`, `searchAfter`; returns the public auction directory. |
 | `getAuction` | `auctionId`; returns source metadata, schedule, reported status/counts, visible count and catalogue/outbound links. |
 | `getAuctionCatalogue` | `auctionId`, language/currency, `pageSize`, `searchAfter`; returns public lots with existing listing presentation. |
-| `searchPublicListingSources` | `query`, `type` (array), `country`, `subdivision`, `size` (default 21, 1–50), `searchAfter`; absent/blank text browses and insufficient text returns no matches. Filters match as on `GET /v1/listing-sources`. |
+| `searchPublicListingSources` | `query`, `type` (array), `country`, `subdivision`, `ingested`, `size` (default 21, 1–50), `searchAfter`; absent/blank text browses and insufficient text returns no matches. Filters match as on `GET /v1/listing-sources`, and every page returns the exact `total` of matches. |
 | `getPublicListingSourceBySlug` | `listingSourceSlugId`; returns the public source card: type, optional country and subdivision, operator name and optional URL, view URL and image. |
+| `getPublicListingSourceCoverage` | Empty object; returns `asOf` and the monitored sources by type in `total`, `withoutCountry` and `byCountry`, each country with `withoutSubdivision` and `bySubdivision`. Each count equals the `total` of `searchPublicListingSources` with `ingested` true and the same type and location at `asOf`. |
 | `getPublicOverview` | Empty object; returns `asOf` and every stored public catalogue aggregate. An uncalculated overview is temporarily unavailable. |
 
 Search retains geography, shipping, all identifier inclusion/exclusion sets, price/date ranges,
@@ -328,7 +330,7 @@ The [personalization suite](../src/aura-historia-mcp/tests/public_release/person
 exercises real listing and shipping handlers through HTTP, including all read-scope combinations,
 private-section omission and protective policy. The public authentication suite checks all ten
 context paths, including operations with no personalized output.
-Local tests exercise both discovery and initialize lifecycles, all eleven tools, complete search
+Local tests exercise both discovery and initialize lifecycles, all twelve tools, complete search
 continuation, long image URLs, 128-event history and explicit oversize failures. These tests are
 local verification; they do not establish deployment, DNS, WAF behavior or a client-specific bound.
 

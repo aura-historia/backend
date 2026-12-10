@@ -11,6 +11,7 @@ const CLOUDFRONT_ALL_VIEWER_ORIGIN_REQUEST_POLICY_ID = "216adef6-5c7f-47e4-b989-
 export const API_SELECTIVE_READ_PATH_PATTERNS = [
   "/v1/listing-sources",
   "/v1/listing-sources/by-slug/*",
+  "/v1/listing-sources/coverage",
   "/v1/auctions",
   "/v1/auctions/*",
   "/v1/product-listings",

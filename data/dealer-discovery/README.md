@@ -35,6 +35,10 @@ readback results in `verification.json`. Consult country notes, search history w
 present, and dated frontier observations before repeating research. Include nested
 hosted-dealer ledgers in duplicate scans. None of these files contains API credentials.
 
+Each country agent also maintains its country's estimated number of eligible dealers through
+the admin API (see the skill's market estimate section); the reasoning behind it stays in the
+country notes.
+
 ## Ledger and resumption
 
 JSONL schema version 1 is append-only. Every event has `schemaVersion`, `run`, `domain`,

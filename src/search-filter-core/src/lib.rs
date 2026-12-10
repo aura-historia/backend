@@ -7,9 +7,14 @@ use fxrate_core::FxRateId;
 use product_listing_core::product_listing_id::ProductListingId;
 use product_listing_core::product_listing_search::ProductListingSearch;
 use user_core::user_id::UserId;
+mod match_requirement;
 mod matching_evidence_policy;
 pub mod search_filter_state;
 mod search_intent_translation;
+pub use match_requirement::{
+    MatchRequirement, MatchRequirementText, MatchRequirementTextError, MatchRequirements,
+    RequirementEvidence, RequirementOrigin, TooManyMatchRequirements,
+};
 pub use matching_evidence_policy::MatchingEvidencePolicy;
 pub use search_intent_translation::{
     EnglishSearchIntent, SearchIntentFingerprint, SearchIntentTranslation,
@@ -53,9 +58,9 @@ pub struct StaleSearchIntentTranslation;
 impl SearchFilter {
     pub fn create(new: NewSearchFilter) -> Self {
         // Only a translation usable for the current search is kept; the next write clears others.
-        let intent_translation = new.intent_translation.filter(|translation| {
-            translation.is_current_for(&new.search) && translation.english_for(&new.search).is_ok()
-        });
+        let intent_translation = new
+            .intent_translation
+            .filter(|translation| translation.is_usable_for(&new.search));
         Self {
             user_search_filter_id: new.user_search_filter_id,
             user_id: new.user_id,
@@ -236,7 +241,10 @@ mod tests {
         let mut filter = sample_filter();
         filter.replace_search(search.clone(), None);
         filter
-            .record_intent_translation(SearchIntentTranslation::english(&search, english).unwrap())
+            .record_intent_translation(
+                SearchIntentTranslation::english(&search, english, MatchRequirements::none())
+                    .unwrap(),
+            )
             .unwrap();
         filter
     }
@@ -311,7 +319,10 @@ mod tests {
 
         assert_eq!(
             Err(StaleSearchIntentTranslation),
-            filter.record_intent_translation(SearchIntentTranslation::already_english(&other))
+            filter.record_intent_translation(
+                SearchIntentTranslation::already_english(&other, MatchRequirements::none())
+                    .unwrap()
+            )
         );
         assert!(filter.intent_translation().is_some());
     }

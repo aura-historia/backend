@@ -21,6 +21,7 @@ use crawler::spider::candidate_service::{
     RATE_LIMITED_CRAWL_OUTCOME, SpiderCandidateService, SpiderCandidateServiceImpl,
     UrlPatternReviewWaitWrite,
 };
+use crawler::spider::classification::product_url_pattern::ProductUrlPattern;
 use crawler::spider::classification::url_metadata::{
     CrawlerDisposition, CrawlerUrlWriteOutcome, UrlClass,
 };
@@ -30,8 +31,9 @@ use crawler::spider::classification::url_metadata_repository::{
 use crawler::spider::crawl_frontier_repository::{
     CrawlFrontierRepository, CrawlFrontierRepositoryImpl, KnownUrls,
 };
-use crawler::spider::crawled_root::CrawledRoot;
+use crawler::spider::crawled_root::{CrawlOutcomeWrite, CrawledRoot};
 use crawler::spider::discovery::frontier::CrawlKind;
+use crawler::spider::discovery::url_shape::{ShapeYield, ShapeYields};
 use crawler::spider::discovery::website_spider::CrawlCompletion;
 use listing_source_core::ListingSourceId;
 use std::collections::HashMap;
@@ -377,6 +379,226 @@ async fn spider_mark_incremental_crawl_finished_should_keep_full_crawl_and_rate_
 // ---------------------------------------------------------------------------
 // crawl frontier — replaced per crawl, read back in full, kept per ListingSource
 // ---------------------------------------------------------------------------
+
+/// The stored yield of each shape of `listing_source_id`, by shape.
+async fn shape_yields(
+    repository: &CrawlFrontierRepositoryImpl,
+    listing_source_id: &ListingSourceId,
+) -> Vec<(String, u32, u32)> {
+    let mut stored: Vec<(String, u32, u32)> = repository
+        .load_shape_yields(listing_source_id, &shape_pattern())
+        .await
+        .unwrap()
+        .iter()
+        .map(|(shape, yields)| (shape.to_owned(), yields.pages, yields.productive_pages))
+        .collect();
+    stored.sort();
+    stored
+}
+
+/// The product pattern the shape yields of these tests are judged under.
+fn shape_pattern() -> ProductUrlPattern {
+    ProductUrlPattern::parse(r"/product/").unwrap()
+}
+
+fn judged(shapes: &[(&str, u32, u32)]) -> ShapeYields {
+    shapes
+        .iter()
+        .map(|(shape, pages, productive_pages)| {
+            (
+                (*shape).to_owned(),
+                ShapeYield {
+                    pages: *pages,
+                    productive_pages: *productive_pages,
+                },
+            )
+        })
+        .collect()
+}
+
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn spider_shape_yields_should_add_each_crawl_within_a_window_and_forget_stale_shapes() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlFrontierRepositoryImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "spider-shapes.example.com").await;
+    let root = crawled_root(listing_source_id, "spider-shapes.example.com");
+
+    repository
+        .record_shape_yields(
+            &root,
+            &shape_pattern(),
+            &judged(&[("/trap/{n}", 600, 0), ("/list/{n}", 10, 5)]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        shape_yields(&repository, &listing_source_id).await,
+        [
+            ("/list/{n}".to_owned(), 10, 5),
+            ("/trap/{n}".to_owned(), 600, 0)
+        ]
+    );
+
+    // 1,200 pages, 6 of them productive, are within twice the window of 1,000 and kept whole.
+    repository
+        .record_shape_yields(&root, &shape_pattern(), &judged(&[("/trap/{n}", 600, 6)]))
+        .await
+        .unwrap();
+    // Beyond twice the window the sum is scaled down to it: 1,000 pages, 6 × 1,000 / 2,100
+    // productive, rounded.
+    repository
+        .record_shape_yields(&root, &shape_pattern(), &judged(&[("/trap/{n}", 900, 0)]))
+        .await
+        .unwrap();
+    // A single crawl beyond twice the window is scaled down too.
+    repository
+        .record_shape_yields(
+            &root,
+            &shape_pattern(),
+            &judged(&[("/huge/{x}", 4_000, 400)]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        shape_yields(&repository, &listing_source_id).await,
+        [
+            ("/huge/{x}".to_owned(), 1_000, 100),
+            ("/list/{n}".to_owned(), 10, 5),
+            ("/trap/{n}".to_owned(), 1_000, 3)
+        ]
+    );
+
+    let moved = crawled_root(listing_source_id, "spider-shapes-old.example.com");
+    assert_eq!(
+        repository
+            .record_shape_yields(&moved, &shape_pattern(), &judged(&[("/moved", 1, 1)]))
+            .await
+            .unwrap(),
+        CrawlOutcomeWrite::RootMoved
+    );
+
+    sqlx::query(
+        "UPDATE listing_source_crawl_url_shapes SET updated = NOW() - INTERVAL '61 days' \
+         WHERE listing_source_id = $1 AND shape = '/list/{n}'",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        shape_yields(&repository, &listing_source_id)
+            .await
+            .into_iter()
+            .map(|(shape, ..)| shape)
+            .collect::<Vec<_>>(),
+        ["/huge/{x}", "/trap/{n}"],
+        "a shape no crawl judged for 60 days is not read, though no crawl deleted it yet"
+    );
+    repository
+        .record_shape_yields(&root, &shape_pattern(), &judged(&[("/trap/{n}", 1, 0)]))
+        .await
+        .unwrap();
+    assert_eq!(
+        shape_yields(&repository, &listing_source_id)
+            .await
+            .into_iter()
+            .map(|(shape, ..)| shape)
+            .collect::<Vec<_>>(),
+        ["/huge/{x}", "/trap/{n}"],
+        "a shape no crawl judged for 60 days is forgotten; nothing of the moved root was stored"
+    );
+}
+
+/// A shop that changed its URL scheme gets a new product pattern: what its pages led to under the
+/// old one says nothing about the new one's product pages.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn spider_shape_yields_should_be_read_and_added_to_only_under_the_pattern_that_judged_them() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlFrontierRepositoryImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "spider-shape-pattern.example.com").await;
+    let root = crawled_root(listing_source_id, "spider-shape-pattern.example.com");
+    let new_pattern = ProductUrlPattern::parse(r"/item/").unwrap();
+
+    repository
+        .record_shape_yields(&root, &shape_pattern(), &judged(&[("/list/{n}", 600, 0)]))
+        .await
+        .unwrap();
+    assert!(
+        repository
+            .load_shape_yields(&listing_source_id, &new_pattern)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    repository
+        .record_shape_yields(&root, &new_pattern, &judged(&[("/list/{n}", 60, 30)]))
+        .await
+        .unwrap();
+    let under_new_pattern: Vec<_> = repository
+        .load_shape_yields(&listing_source_id, &new_pattern)
+        .await
+        .unwrap()
+        .iter()
+        .map(|(shape, yields)| (shape.to_owned(), yields.pages, yields.productive_pages))
+        .collect();
+    assert_eq!(under_new_pattern, [("/list/{n}".to_owned(), 60, 30)]);
+    assert!(
+        shape_yields(&repository, &listing_source_id)
+            .await
+            .is_empty()
+    );
+}
+
+/// A listing shape that each daily crawl judges a few pages of, one in fifty of them leading to a
+/// new product page, keeps that share once its window is full: scaling a sum down to the window
+/// rounds it at most once per window of pages, not once per crawl.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn spider_shape_yields_should_keep_the_share_of_a_shape_each_crawl_judges_few_pages_of() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlFrontierRepositoryImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "spider-shape-share.example.com").await;
+    let root = crawled_root(listing_source_id, "spider-shape-share.example.com");
+
+    repository
+        .record_shape_yields(
+            &root,
+            &shape_pattern(),
+            &judged(&[("/list/{n}", 1_000, 20)]),
+        )
+        .await
+        .unwrap();
+    for crawl in 0..400 {
+        let productive = u32::from(crawl % 10 == 0);
+        repository
+            .record_shape_yields(
+                &root,
+                &shape_pattern(),
+                &judged(&[("/list/{n}", 5, productive)]),
+            )
+            .await
+            .unwrap();
+    }
+
+    let [(_, pages, productive_pages)] = shape_yields(&repository, &listing_source_id)
+        .await
+        .try_into()
+        .unwrap();
+    assert!(
+        productive_pages * 60 >= pages,
+        "{productive_pages} of {pages} pages productive"
+    );
+    assert!(
+        !ShapeYield {
+            pages,
+            productive_pages
+        }
+        .is_unproductive()
+    );
+}
 
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn spider_crawl_frontier_should_be_replaced_by_each_crawl_and_known_products_listed() {

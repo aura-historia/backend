@@ -1434,6 +1434,7 @@ async fn periodic_shipping_change(fx_mode: bool) {
                     page_size: std::num::NonZeroUsize::new(100).unwrap(),
                     max_translations: 100,
                     concurrency: std::num::NonZeroUsize::MIN,
+                    time_budget: std::time::Duration::from_secs(3600),
                 },
             ),
             PeriodicSearchFilterMatchingPolicy {

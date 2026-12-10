@@ -41,12 +41,14 @@ const DEFAULT_SHOULD_SHOW_THRESHOLD_BPS: u16 = 7_000;
 /// its own connection beside the pool.
 const DEFAULT_POSTGRES_MAX_CONNECTIONS: u32 = 1;
 /// Translations of filters saved while the translator failed, or before translations existed.
-/// The cap bounds how long a translator outage can delay matching; later runs continue.
+/// The cap and the time budget bound how long a translator outage can delay matching, about as
+/// long as 500 attempts at the former 10 s deadline did; later runs continue.
 const INTENT_TRANSLATION_BACKFILL: SearchIntentTranslationBackfillPolicy =
     SearchIntentTranslationBackfillPolicy {
         page_size: NonZeroUsize::new(100).unwrap(),
         max_translations: 500,
         concurrency: NonZeroUsize::new(4).unwrap(),
+        time_budget: Duration::from_secs(20 * 60),
     };
 
 pub async fn build_from_env()

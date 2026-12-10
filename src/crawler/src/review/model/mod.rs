@@ -38,11 +38,11 @@ pub mod url_pattern_candidate;
 
 pub use artifact::*;
 pub use console_overview::{
-    ACTIVITY_HOURS, ActivityHistory, AgeDistribution, CRAWL_RUN_HOURS, ConsoleOverview, Coverage,
-    CrawlFreshness, DailyReviewFlow, FailureKindCount, FailureKinds, Freshness, HourlyActivity,
-    HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES, LabelCount, PageFreshness,
-    PendingByArtifact, REVIEW_FLOW_DAYS, ReviewCounts, ReviewFlow, SourceCounts, SourceStages,
-    Throughput,
+    ACTIVITY_HOURS, ActivityHistory, AgeDistribution, BlockingLabelCount, CRAWL_RUN_HOURS,
+    ConsoleOverview, Coverage, CrawlFreshness, DailyReviewFlow, FailureKindCount, FailureKinds,
+    Freshness, HourlyActivity, HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES, LabelCount,
+    LivenessCounts, PageFreshness, PendingByArtifact, QualificationCounts, REVIEW_FLOW_DAYS,
+    ReachCounts, ReviewCounts, ReviewFlow, SourceCounts, SourceFunnel, SourceStages, Throughput,
 };
 pub use list_window::{ListPage, ListWindow};
 pub use listing_source_detail::{
@@ -50,7 +50,7 @@ pub use listing_source_detail::{
     NonProductLoopHold, UrlPatternOverview,
 };
 pub use listing_source_filter::{
-    STALE_AFTER_DAYS, SourceActivity, SourceSort, SourceStage, SourceStatus,
+    STALE_AFTER_DAYS, SourceActivity, SourceReach, SourceSort, SourceStage, SourceStatus,
 };
 pub use listing_source_overview::{
     CrawlStateOverview, HeldRemovalUrl, ListingSourceOverview, UrlErrorKindCount,

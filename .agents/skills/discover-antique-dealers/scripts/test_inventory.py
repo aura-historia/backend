@@ -1,98 +1,188 @@
-"""Single-location dealer inventory policy decisions and readback; no network."""
+"""Dealer inventory policy decisions and readback; no network."""
 
 import unittest
 
 from unittest.mock import patch
 
-from inventory import POLICY_EVIDENCE, POLICY_REFERENCE, apply, decide, read
+from inventory import (LEGACY_REFERENCE, POLICY_REFERENCE, apply, decide, default_site,
+                       policy_evidence, read, same_inventory)
 
-EXPLICIT = {"reference": "https://dealer.example/showroom", "scope": "ADVERTISED_INVENTORY"}
+EXPLICIT = {"reference": "https://dealer.example/showroom", "scope": "ADVERTISED_INVENTORY", "granularity": "SITE"}
+LEGACY = {"reference": LEGACY_REFERENCE, "scope": "ADVERTISED_INVENTORY", "granularity": "SITE"}
 
 
-def default(location="ploc_a", inventory=None, eligibility="ACTIVE"):
-    assignment = {"partyLocationId": location} | ({"advertisedInventory": inventory} if inventory else {})
+def site(id, roles=("BUSINESS_PREMISES",), country="DE", subdivision="DE-BY"):
+    return {"id": id, "roles": roles, "country": country, "subdivision": subdivision}
+
+
+def default(location="ploc_a", inventory=None, eligibility="ACTIVE", business=None):
+    assignment = {"partyLocationId": location} | ({"advertisedInventory": inventory} if inventory else {}) \
+        | ({"businessAssociation": business} if business else {})
     return {"revision": 2, "eligibility": eligibility, "assignment": assignment}
 
 
-class DecideTest(unittest.TestCase):
-    def test_should_set_policy_for_dealer_with_single_selected_location(self):
-        self.assertEqual(("SET", "SINGLE_LOCATION_DEALER"), decide("DEALER", ["ploc_a"], default()))
+MAIL = ("CORRESPONDENCE",)
 
-    def test_should_skip_dealer_with_several_active_locations(self):
-        self.assertEqual((None, "MULTIPLE_LOCATIONS"), decide("DEALER", ["ploc_a", "ploc_b"], default()))
+
+class DecideTest(unittest.TestCase):
+    def test_should_set_site_for_dealer_with_single_selected_location(self):
+        self.assertEqual(("SET", "SINGLE_STOCK_SITE"), decide("DEALER", [site("ploc_a")], default()))
+
+    def test_should_ignore_correspondence_only_sites_when_counting_stock_sites(self):
+        locations = [site("ploc_a"), site("ploc_b", MAIL, subdivision="DE-BE")]
+        self.assertEqual(("SET", "SINGLE_STOCK_SITE"), decide("DEALER", locations, default()))
+
+    def test_should_assert_subdivision_when_all_stock_sites_share_it(self):
+        locations = [site("ploc_a"), site("ploc_b", ("WAREHOUSE",))]
+        self.assertEqual(("SET", "SHARED_SUBDIVISION"), decide("DEALER", locations, default()))
+
+    def test_should_assert_country_when_stock_sites_share_only_the_country(self):
+        locations = [site("ploc_a"), site("ploc_b", subdivision="DE-BE")]
+        self.assertEqual(("SET", "SHARED_COUNTRY"), decide("DEALER", locations, default()))
+
+    def test_should_assert_country_when_a_stock_site_lacks_its_subdivision(self):
+        locations = [site("ploc_a"), site("ploc_b", subdivision=None)]
+        self.assertEqual(("SET", "SHARED_COUNTRY"), decide("DEALER", locations, default()))
+
+    def test_should_skip_dealer_with_stock_sites_in_several_countries(self):
+        locations = [site("ploc_a"), site("ploc_b", country="AT", subdivision="AT-9")]
+        self.assertEqual((None, "SEVERAL_COUNTRIES"), decide("DEALER", locations, default()))
+
+    def test_should_skip_stock_sites_without_known_country(self):
+        locations = [site("ploc_a"), site("ploc_b", country=None, subdivision=None)]
+        self.assertEqual((None, "STOCK_SITE_WITHOUT_COUNTRY"), decide("DEALER", locations, default()))
 
     def test_should_skip_non_dealer_sources(self):
-        self.assertEqual((None, "NOT_DEALER"), decide("AUCTION_HOUSE", ["ploc_a"], default()))
+        self.assertEqual((None, "NOT_DEALER"), decide("AUCTION_HOUSE", [site("ploc_a")], default()))
 
     def test_should_skip_sources_without_default(self):
-        self.assertEqual((None, "NO_DEFAULT"), decide("DEALER", ["ploc_a"], {"revision": 1}))
+        self.assertEqual((None, "NO_DEFAULT"), decide("DEALER", [site("ploc_a")], {"revision": 1}))
 
     def test_should_skip_retired_default(self):
         self.assertEqual((None, "RETIRED_DEFAULT"),
-                         decide("DEALER", ["ploc_b"], default(eligibility="RETIRED")))
-
-    def test_should_skip_default_selecting_another_location(self):
-        self.assertEqual((None, "DEFAULT_SELECTS_OTHER_LOCATION"), decide("DEALER", ["ploc_b"], default()))
+                         decide("DEALER", [site("ploc_b")], default(eligibility="RETIRED")))
 
     def test_should_keep_current_policy_assertion(self):
+        locations = [site("ploc_a"), site("ploc_b", subdivision="DE-BE")]
         self.assertEqual((None, "POLICY_CURRENT"),
-                         decide("DEALER", ["ploc_a"], default(inventory=POLICY_EVIDENCE)))
+                         decide("DEALER", locations, default(inventory=policy_evidence("COUNTRY"))))
 
-    def test_should_clear_policy_assertion_once_operator_has_another_location(self):
+    def test_should_keep_legacy_assertion_while_policy_asserts_the_site(self):
+        self.assertEqual((None, "POLICY_CURRENT"), decide("DEALER", [site("ploc_a")], default(inventory=LEGACY)))
+
+    def test_should_coarsen_site_assertion_once_operator_has_another_stock_site(self):
+        locations = [site("ploc_a"), site("ploc_b", subdivision="DE-BE")]
+        for inventory in (LEGACY, policy_evidence("SITE"), policy_evidence("SUBDIVISION")):
+            self.assertEqual(("SET", "SHARED_COUNTRY"), decide("DEALER", locations, default(inventory=inventory)))
+
+    def test_should_refine_region_assertion_once_one_stock_site_remains(self):
+        self.assertEqual(("SET", "SINGLE_STOCK_SITE"),
+                         decide("DEALER", [site("ploc_a")], default(inventory=policy_evidence("COUNTRY"))))
+
+    def test_should_clear_policy_assertion_once_stock_sites_span_countries(self):
+        locations = [site("ploc_a"), site("ploc_b", country="FR", subdivision="FR-IDF")]
         self.assertEqual(("CLEAR", "POLICY_NO_LONGER_APPLIES"),
-                         decide("DEALER", ["ploc_a", "ploc_b"], default(inventory=POLICY_EVIDENCE)))
+                         decide("DEALER", locations, default(inventory=policy_evidence("SITE"))))
 
     def test_should_clear_policy_assertion_for_non_dealer(self):
         self.assertEqual(("CLEAR", "POLICY_NO_LONGER_APPLIES"),
-                         decide("MARKETPLACE", ["ploc_a"], default(inventory=POLICY_EVIDENCE)))
+                         decide("MARKETPLACE", [site("ploc_a")], default(inventory=LEGACY)))
 
     def test_should_leave_policy_assertion_on_retired_reference(self):
         self.assertEqual((None, "POLICY_ON_RETIRED_REFERENCE"),
-                         decide("DEALER", [], default(inventory=POLICY_EVIDENCE, eligibility="RETIRED")))
+                         decide("DEALER", [], default(inventory=LEGACY, eligibility="RETIRED")))
 
-    def test_should_not_set_policy_on_correspondence_only_location(self):
-        self.assertEqual((None, "CORRESPONDENCE_ONLY_LOCATION"),
-                         decide("DEALER", ["ploc_a"], default(), mail_only={"ploc_a"}))
+    def test_should_not_assert_inventory_for_correspondence_only_locations(self):
+        self.assertEqual((None, "CORRESPONDENCE_ONLY_LOCATIONS"),
+                         decide("DEALER", [site("ploc_a", MAIL)], default()))
 
     def test_should_clear_policy_on_correspondence_only_location(self):
         self.assertEqual(("CLEAR", "POLICY_NO_LONGER_APPLIES"),
-                         decide("DEALER", ["ploc_a"], default(inventory=POLICY_EVIDENCE), mail_only={"ploc_a"}))
+                         decide("DEALER", [site("ploc_a", MAIL)], default(inventory=LEGACY)))
+
+    def test_should_move_default_from_correspondence_site_to_stock_site(self):
+        locations = [site("ploc_a", MAIL), site("ploc_b")]
+        self.assertEqual(("MOVE", "SINGLE_STOCK_SITE"), decide("DEALER", locations, default()))
+        self.assertEqual(("MOVE", "SINGLE_STOCK_SITE"), decide("DEALER", locations, default(inventory=LEGACY)))
+
+    def test_should_not_move_a_partner_default(self):
+        locations = [site("ploc_a", MAIL), site("ploc_b")]
+        self.assertEqual((None, "PARTNER_DEFAULT_ON_CORRESPONDENCE"),
+                         decide("DEALER", locations, default(), partner=True))
 
     def test_should_never_change_explicit_evidence(self):
-        for locations in (["ploc_a"], ["ploc_a", "ploc_b"], []):
+        for locations in ([site("ploc_a")], [site("ploc_a"), site("ploc_b", country="FR")], [],
+                          [site("ploc_a", MAIL), site("ploc_b")]):
             self.assertEqual((None, "EXPLICIT_EVIDENCE"),
                              decide("DEALER", locations, default(inventory=EXPLICIT)))
 
 
+class DefaultSiteTest(unittest.TestCase):
+    def test_should_prefer_business_premises_that_can_hold_stock(self):
+        locations = [site("ploc_a", MAIL), site("ploc_b", ("WAREHOUSE",)),
+                     site("ploc_c", ("BUSINESS_PREMISES", "CORRESPONDENCE"))]
+        self.assertEqual("ploc_c", default_site(locations)["id"])
+
+    def test_should_fall_back_to_first_stock_site_then_none(self):
+        self.assertEqual("ploc_b", default_site([site("ploc_a", MAIL), site("ploc_b", ("WAREHOUSE",))])["id"])
+        self.assertIsNone(default_site([site("ploc_a", MAIL)]))
+
+
+class SameInventoryTest(unittest.TestCase):
+    def test_should_treat_legacy_site_assertion_as_current_site_policy(self):
+        self.assertTrue(same_inventory(LEGACY, policy_evidence("SITE")))
+        self.assertFalse(same_inventory(LEGACY, policy_evidence("COUNTRY")))
+        self.assertFalse(same_inventory(None, policy_evidence("SITE")))
+        self.assertTrue(same_inventory(None, None))
+        self.assertTrue(same_inventory({"reference": "x", "scope": "ADVERTISED_INVENTORY"},
+                                       {"reference": "x", "scope": "ADVERTISED_INVENTORY", "granularity": "SITE"}))
+
+
 class FakeApi:
-    def __init__(self, stored):
-        self.stored, self.requests = stored, []
+    def __init__(self, stored, location="ploc_a"):
+        self.stored, self.location, self.requests = stored, location, []
 
     def request(self, method, path, body=None):
         self.requests.append((method, path, body))
-        if method == "PATCH":
+        if method in ("PATCH", "PUT"):
             return None
         return {"revision": 3, "eligibility": "ACTIVE",
-                "assignment": {"partyLocationId": "ploc_a"} | (
+                "assignment": {"partyLocationId": self.location} | (
                     {"advertisedInventory": self.stored} if self.stored else {})}
 
 
 class ApplyTest(unittest.TestCase):
     def test_should_patch_only_inventory_with_expected_revision(self):
-        api = FakeApi(POLICY_EVIDENCE)
-        apply(api, {"listingSourceId": "ls_a", "action": "SET", "revision": 2})
+        api = FakeApi(policy_evidence("SUBDIVISION"))
+        apply(api, {"listingSourceId": "ls_a", "action": "SET", "revision": 2, "granularity": "SUBDIVISION"})
         self.assertEqual(("PATCH", "/v1/admin/listing-sources/ls_a/location-default",
-                          {"expectedRevision": 2, "advertisedInventory": POLICY_EVIDENCE}), api.requests[0])
+                          {"expectedRevision": 2, "advertisedInventory": policy_evidence("SUBDIVISION")}),
+                         api.requests[0])
         self.assertEqual(POLICY_REFERENCE, api.requests[0][2]["advertisedInventory"]["reference"])
 
     def test_should_remove_policy_with_null(self):
         api = FakeApi(None)
-        apply(api, {"listingSourceId": "ls_a", "action": "CLEAR", "revision": 4})
+        apply(api, {"listingSourceId": "ls_a", "action": "CLEAR", "revision": 4, "granularity": None})
         self.assertIsNone(api.requests[0][2]["advertisedInventory"])
+
+    def test_should_move_default_keeping_business_evidence(self):
+        business = {"reference": "https://dealer.example/imprint", "scope": "ASSOCIATED_BUSINESS"}
+        api = FakeApi(policy_evidence("SITE"), location="ploc_b")
+        apply(api, {"listingSourceId": "ls_a", "action": "MOVE", "revision": 5, "granularity": "SITE",
+                    "partyLocationId": "ploc_b", "businessAssociation": business})
+        self.assertEqual(("PUT", "/v1/admin/listing-sources/ls_a/location-default",
+                          {"expectedRevision": 5, "partyLocationId": "ploc_b", "businessAssociation": business,
+                           "advertisedInventory": policy_evidence("SITE")}), api.requests[0])
+
+    def test_should_fail_when_moved_default_readback_differs(self):
+        with self.assertRaisesRegex(ValueError, "readback"):
+            apply(FakeApi(policy_evidence("SITE"), location="ploc_a"),
+                  {"listingSourceId": "ls_a", "action": "MOVE", "revision": 5, "granularity": "SITE",
+                   "partyLocationId": "ploc_b", "businessAssociation": None})
 
     def test_should_fail_when_readback_differs(self):
         with self.assertRaisesRegex(ValueError, "readback"):
-            apply(FakeApi(None), {"listingSourceId": "ls_a", "action": "SET", "revision": 2})
+            apply(FakeApi(None), {"listingSourceId": "ls_a", "action": "SET", "revision": 2, "granularity": "SITE"})
 
 
 class FlakyApi:

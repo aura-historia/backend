@@ -380,6 +380,12 @@ impl ScrapeBatchOutcome {
         outcome
     }
 
+    /// The batch's URLs that were not deferred: those that succeeded, failed, wait on a
+    /// product-schema review or were skipped.
+    fn processed_urls(&self) -> usize {
+        self.succeeded + self.failed + self.awaiting_schema_review + self.skipped
+    }
+
     fn url_failures(&self) -> u64 {
         self.failure_kinds.values().sum::<usize>() as u64
     }
@@ -430,6 +436,8 @@ struct ScheduledScrapeBatchOutcome {
     listing_source_name: String,
     domain: String,
     outcome: ScrapeBatchOutcome,
+    /// How long the batch's worker ran, zero for a batch the pass deferred without running it.
+    elapsed: Duration,
 }
 
 /// Captures a batch of raw observations, then updates crawler-local metadata only for durable
@@ -3211,11 +3219,7 @@ impl CrawlerCronJob {
                 Some(Ok((task, scheduled))) => {
                     shared_group_batches.ended(task);
                     active_sources.remove(&scheduled.listing_source_id);
-                    totals.observe_batch(
-                        &scheduled.domain,
-                        &scheduled.listing_source_name,
-                        &scheduled.outcome,
-                    );
+                    totals.observe_batch(&scheduled);
                 }
                 Some(Err(e)) => {
                     shared_group_batches.ended(e.id());
@@ -3356,10 +3360,12 @@ impl CrawlerCronJob {
         join_set
             .spawn(
                 async move {
+                    let started = tokio::time::Instant::now();
                     let outcome = ctx
                         .source_log_context()
                         .scope(scrape_batch_candidates(candidates, ctx))
                         .await;
+                    let elapsed = started.elapsed();
                     record_activity(
                         activity_history.as_deref(),
                         ActivityCounts::scrape_batch(outcome.scraped_pages, outcome.failed),
@@ -3370,6 +3376,7 @@ impl CrawlerCronJob {
                         listing_source_name,
                         domain: crawl_host,
                         outcome,
+                        elapsed,
                     }
                 }
                 .instrument(span),
@@ -3420,6 +3427,7 @@ impl CrawlerCronJob {
 
 #[cfg(test)]
 mod tests {
+    use super::pass_summary::BATCH_FINISHED_EVENT;
     use super::*;
     use crate::network::policy::{PARKED_PAGE_RETRY_DELAY, durable_retry_cooldown_for};
     use crate::scraper::candidate_service::{
@@ -4455,6 +4463,80 @@ mod tests {
         ] {
             assert_eq!(passes[0].field(field), Some(expected.as_str()), "{field}");
         }
+        let batches = events.named(BATCH_FINISHED_EVENT);
+        assert_eq!(
+            batches.len(),
+            total,
+            "every batch, run or deferred, is logged"
+        );
+        assert_eq!(
+            batches
+                .iter()
+                .filter(
+                    |batch| batch.field("deferred_reasons") == Some(r#"{"shared_group_full":1}"#)
+                )
+                .count(),
+            deferred
+        );
+        for batch in batches
+            .iter()
+            .filter(|batch| batch.field("deferred_urls") == Some("1"))
+        {
+            assert_eq!(batch.field("processed_urls"), Some("0"));
+            assert_eq!(batch.field("elapsed_ms"), Some("0"));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn should_log_what_a_batch_scraped_in_its_time_when_the_configured_budget_stops_it() {
+        let (events, _guard) = crate::test_support::logged_events::LoggedEvents::capture();
+        let (candidates, listing_source_id) = source_batch("slow-shop.example", 3);
+        let mut scraper_candidates = MockScraperCandidateService::new();
+        scraper_candidates
+            .expect_get_candidates()
+            .returning(get_candidates_once_by_source(move || candidates.clone()));
+        let mut scraper_service = MockScraperService::new();
+        scraper_service.expect_scrape().times(2).returning(|_| {
+            Box::pin(async {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                successful_scrape_outcome()
+            })
+        });
+        let job = scraper_job(
+            CrawlerCronConfig {
+                scraper_domain_delay: Duration::ZERO,
+                scraper_batch_time_budget: Duration::from_secs(3),
+                ..CrawlerCronConfig::default()
+            },
+            scraper_candidates,
+            scraper_service,
+        );
+
+        job.run_scraper_once().await;
+
+        let batches = events.named(BATCH_FINISHED_EVENT);
+        assert_eq!(batches.len(), 1);
+        let batch = &batches[0];
+        assert_eq!(batch.level, tracing::Level::INFO);
+        let listing_source_id = listing_source_id.to_string();
+        for (field, expected) in [
+            ("listing_source_id", listing_source_id.as_str()),
+            ("domain", "slow-shop.example"),
+            ("processed_urls", "2"),
+            ("scraped_pages", "2"),
+            ("deferred_urls", "1"),
+            ("deferred_reasons", r#"{"time_budget":1}"#),
+        ] {
+            assert_eq!(batch.field(field), Some(expected), "{field}");
+        }
+        let elapsed_ms: u64 = batch
+            .field("elapsed_ms")
+            .and_then(|elapsed| elapsed.parse().ok())
+            .unwrap_or_else(|| panic!("elapsed_ms is a number: {batch:?}"));
+        assert!(
+            (4_000..5_000).contains(&elapsed_ms),
+            "two two-second scrapes: {elapsed_ms}"
+        );
     }
 
     #[tokio::test]

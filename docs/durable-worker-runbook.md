@@ -389,17 +389,54 @@ current response terms may already reflect a change. Never generate a canonical 
 availability event to force discovery, or reset saved destination snapshots after an
 address/preference change. See [shipping search](shipping.md#shipping-search-and-saved-destinations).
 
-Saved-filter writes, previews and each run's translation backfill translate semantic intent
+Saved-filter writes, previews and each run's translation backfill prepare semantic intent, its
+English translation and its [requirement checks](events/flow.md#periodic-saved-filter-matching),
 with the listing-title translator's Anthropic key (`ANTHROPIC_API_KEY`). An outage never fails a
-write or a run: affected filters match their text as written (`intentSource=ORIGINAL`) and the
-next run translates them. Each run attempts at most 500 translations, never-attempted filters
-first and failed ones after them; follow
-the `search_filter.intent_translation_backfill.completed` counts and `SEARCH_INTENT_TRANSLATION`
-outcomes. A run that resumes an unfinished window keeps its frozen filters, so translations made
-before it apply from the next window. Logs carry only outcomes and categories, never intent text.
+write or a run: affected filters match their text as written (`intentSource=ORIGINAL`) without
+requirement checks and the next run prepares them. A preparation stored before requirement
+checks keeps its translation until the backfill replaces it. Writes and previews wait at most
+10 s for a preparation, the backfill 30 s; a backfill preparation that fails or times out is
+retried only by the next run. Each run attempts at most 500 preparations and starts none after
+20 minutes, so a hanging provider delays matching by about 20 minutes plus one deadline;
+never-attempted filters go first and failed ones after them. Follow the
+`search_filter.intent_translation_backfill.completed` counts (`time_budget_reached` with
+`filters_deferred` for filters left to the next run) and `SEARCH_INTENT_TRANSLATION` outcomes
+with their `trigger`, `failureCategory` and `requirementCount`. Matching logs
+`intentPreparation` in `SAVED_SEARCH_MATCH_DECISION`, and `intent_preparation` in
+`search_filter.periodic_match.selected` for filters with semantic text when the run selects
+their candidates: `LEGACY` or `MISSING` means the filter matched without a current preparation,
+so its `requirementCount` 0 says nothing about its intent. Under `CURRENT`, 0 means the intent
+has no requirements or none the filter's evidence policy permits. After a release that changes
+preparation, check the first run's backfill failures and which filters still match as `LEGACY`
+or `MISSING`; the next run prepares them again. A run that resumes an unfinished window keeps
+its frozen filters, so preparations made before it apply from the next window and its decisions
+report the frozen preparation. Logs carry only outcomes, categories and counts, never intent or
+requirement text.
 An invalid stored translation fails only that filter's matching
 (`search_filter.periodic_match.invalid_intent_translation`); the owner can still edit it, the
 next write clears it, and setting `intent_translation` to NULL lets the next run retranslate it.
+`SEARCH_FILTER_MATCH_SHOULD_SHOW_THRESHOLD_BPS` applies only to filters without applicable
+requirement checks; the thresholds of filters with checks are fixed in the evaluator and change
+only with a new benchmark.
+
+Releases before requirement checks (#3288) read only preparations without `requirements` and
+fail every other filter closed. Right after redeploying such a release, remove the key from the
+filters and from the snapshots of an unfinished run:
+
+```sql
+BEGIN;
+UPDATE search_filters SET intent_translation = intent_translation - 'requirements'
+WHERE intent_translation ? 'requirements';
+UPDATE search_filter_matching_run_filters
+SET snapshot = snapshot #- '{intent_translation,requirements}'
+WHERE NOT terminal AND snapshot->'intent_translation' ? 'requirements';
+COMMIT;
+```
+
+Until then the older worker logs `search_filter.periodic_match.invalid_intent_translation`
+(reason `schema`) for those filters and leaves them unfinished, so a resumed run matches them
+afterwards. Neither table has triggers, and neither statement changes `version` or `updated`. Deploying a
+release with requirement checks again prepares those filters once more, as legacy preparations.
 
 The API's search-filter previews use the same Workers AI account. A classifier outage or rate
 limit also fails previews with `503 SEARCH_FILTER_TEMPORARILY_UNAVAILABLE`, logged by the API as
@@ -417,8 +454,8 @@ historical mail.
 Search-filter previews in the API always send single candidates; they share only the model,
 threshold and Workers AI token with the matcher.
 The default, 1, is the singleton fallback switch. Larger values enable budgeted shared
-text requests for one filter, with one independently keyed `should_show` question per
-listing. Fifty candidates can share a request only when every provider question, text,
+text requests for one filter, with an independently keyed question set per listing:
+`should_show` and the filter's requirement checks. Fifty candidates can share a request only when every provider question, text,
 context and payload budget permits it; actual requests may be smaller. Image-bearing
 batching is disabled. Keep 1 until a human-reviewed multilingual antiques/art benchmark
 establishes acceptable precision/recall, decision and score disagreement, neighbor interference,
@@ -510,6 +547,39 @@ both as invalid responses, so the report cannot always distinguish their wire ca
 Provider variability can affect schema and reverse-order disagreement, so repeat
 the controlled benchmark when reviewing interference. Approval remains a human release
 decision; the runner never turns batching on.
+
+### Saved-search requirement checks
+
+Two opt-in tests measure [requirement checks](events/flow.md#periodic-saved-filter-matching) with live
+providers; ordinary validation never calls them. First the
+[preparation run](../src/search-filter-translation-llm/tests/benchmark_intent_preparation.rs)
+prepares every fixture group with the production translator and records its requirements,
+failure category and duration; then the
+[check benchmark](../src/search-filter-service/src/product_match_evaluator/requirement_benchmark.rs)
+classifies every case twice through the production request builder, with the prepared
+translation alone (`baseline`, the behaviour without checks) and with its requirements
+(`checks`). A case whose checks arm sends the baseline request is classified once. Prepare
+again whenever the preparation prompt or model changes; repeat a preparation to see how stable
+its requirements are.
+
+```sh
+AURA_BENCH_ALLOW_PROVIDER=1 AURA_BENCH_ANTHROPIC_API_KEY=... \
+AURA_BENCH_FIXTURES=/path/a.json,/path/b.json AURA_BENCH_PREPARED=/path/prepared.json \
+cargo test --locked -p search-filter-translation-llm --test benchmark_intent_preparation -- --ignored --exact prepare_benchmark_intents
+
+AURA_BENCH_ALLOW_PROVIDER=1 AURA_BENCH_CLOUDFLARE_ACCOUNT_ID=... AURA_BENCH_CLOUDFLARE_API_TOKEN=... \
+AURA_BENCH_FIXTURES=/path/a.json,/path/b.json AURA_BENCH_PREPARED=/path/prepared.json \
+AURA_BENCH_ARMS=baseline,checks AURA_BENCH_MAX_CALLS=750 AURA_BENCH_REPORT=/path/report.json \
+cargo test --locked -p search-filter-service --lib -- --ignored --exact product_match_evaluator::requirement_benchmark::saved_search_requirement_checks_benchmark
+```
+
+Fixtures use the [quality-gate manifest](#saved-search-batching-quality-gate) format; groups
+are keyed `dataset_revision/id` in the preparation file. The check benchmark refuses to start when its
+requests would exceed `AURA_BENCH_MAX_CALLS`, and `AURA_BENCH_CONCURRENCY` (default 4) bounds
+them. The report keeps every case's `should_show` and requirement scores, sent images and the
+deployed decision, and summarises both arms over threshold grids for cases where every arm
+resolved with all requested images. Labelled production candidates may be benchmarked
+locally, but they, their preparations and their reports stay out of the repository.
 
 ## Notification recovery limits
 

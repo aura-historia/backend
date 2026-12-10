@@ -47,13 +47,17 @@ summaries put URLs under `presentation`; names/contacts are substring searches, 
 - `GET` then `PUT /v1/admin/listing-sources/{id}/location-default`: current
   `expectedRevision`, `partyLocationId`, optional
   `businessAssociation={reference: URL,scope: ASSOCIATED_BUSINESS}`, and separately
-  `advertisedInventory={reference: URL,scope: ADVERTISED_INVENTORY}`. Legal addresses
-  alone establish no inventory assertion. When the operator Party has exactly one active
-  location, the `DEALER` source asserts inventory there with reference
-  `aura-historia:policy/single-location-dealer-inventory/v1`, unless first-party evidence
-  supplies its own reference (`docs/geography.md`). Multi-site dealers need explicit
-  evidence. `PATCH` on the same path changes only applicability: omitted keeps, `null`
-  removes; it requires the current `expectedRevision` and an active reference.
+  `advertisedInventory={reference: URL,scope: ADVERTISED_INVENTORY,granularity: SITE |
+  SUBDIVISION | COUNTRY}` (omitted granularity means `SITE`; reads always return it).
+  Legal addresses alone establish no inventory assertion. `DEALER` sources follow the
+  dealer inventory policy with reference `aura-historia:policy/dealer-inventory/v2`: one
+  active location that can hold stock (any except correspondence-only) gives `SITE`,
+  several in one subdivision `SUBDIVISION`, several in one country `COUNTRY`, otherwise
+  none; the default must select a site that can hold stock. First-party evidence supplies
+  its own reference at `SITE` (`docs/geography.md`). Legacy
+  `aura-historia:policy/single-location-dealer-inventory/v1` assertions stay valid while
+  the policy gives `SITE`. `PATCH` on the same path changes only applicability: omitted
+  keeps, `null` removes; it requires the current `expectedRevision` and an active reference.
 - `POST /v1/listing-sources/{id}/shipping-profiles`: stable `creationKey`, `content`
   (`name`, required nullable `attributedPartyId`, `terms`) and `evidence` entries
   `{reference: URL,assertion: short description}`. Reconcile uncertain creation with
@@ -127,3 +131,21 @@ Delivery availability and pricing are independent: a price quote does not make a
 offer confirmation-dependent, and delivery available on inquiry does not by itself
 assert an on-request price. Zones are ordered: a more specific advertised exception
 can precede a broader zone. Earlier unresolved geography blocks later positive matches.
+
+### Coverage estimates
+
+- `GET /v1/admin/listing-source-estimates` lists every country's estimates with `note` and
+  `estimatedAt` (needs `listing-sources:read`).
+- `PUT /v1/admin/listing-source-estimates/{country}` with
+  `{"estimatedEligible":{"dealers":1500},"note":"…"}` sets or replaces the country's estimates
+  and note whole; a type omitted or `null` becomes unestimated, so resend the current value of
+  any other type. Values are whole numbers from 0 to 1,000,000; `estimatedAt` is set by the
+  server on every PUT. The response is the stored estimate; read it back.
+- `DELETE /v1/admin/listing-source-estimates/{country}` removes the country's estimates and
+  `DELETE /v1/admin/listing-source-estimates/{country}/DEALER` only the dealer estimate.
+  Writes need `listing-sources:write`. A PUT is safe to repeat after an uncertain response.
+
+```sh
+python3 .agents/skills/discover-antique-dealers/scripts/api.py request GET /v1/admin/listing-source-estimates
+python3 .agents/skills/discover-antique-dealers/scripts/api.py request PUT /v1/admin/listing-source-estimates/GB --body /tmp/aura-dealer-discovery/gb-estimate.json
+```

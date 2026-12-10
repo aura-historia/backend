@@ -1,7 +1,9 @@
+mod coverage_estimate;
 mod listing_source_details_reader;
 mod listing_source_repository;
 mod listing_source_search_reader;
 mod partnership_grant_policy;
+mod public_listing_source_coverage_reader;
 mod public_listing_source_details_reader;
 mod public_listing_source_search_reader;
 mod shopify_source_reader;
@@ -9,11 +11,13 @@ mod web_crawl_source_reader;
 mod woocommerce_signature_verifier;
 mod woocommerce_source_reader;
 
+pub use coverage_estimate::*;
 pub use listing_source_details_reader::*;
 pub use listing_source_repository::*;
 pub use listing_source_search_reader::*;
 pub use partnership_grant_policy::*;
 pub use party_service::ports::{PartyRepository, PartyRepositoryFactory};
+pub use public_listing_source_coverage_reader::*;
 pub use public_listing_source_details_reader::*;
 pub use public_listing_source_search_reader::*;
 pub use shopify_source_reader::*;

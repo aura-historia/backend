@@ -367,26 +367,44 @@ one: the candidate must be the kind of item the base queries ask for, not an acc
 print or other related item, and an explicit enhanced requirement counts only when the listing
 supports it; preferences may stay unmet. Images cannot establish authenticity, provenance,
 authorship or age without supporting evidence.
-`should_show >= SEARCH_FILTER_MATCH_SHOULD_SHOW_THRESHOLD_BPS / 10000` accepts an alert
-(default 0.7, inclusive); the score is a decision signal, not a calibrated probability.
-Wrong alerts cluster between 0.5 and 0.8, while almost every correct alert scores above 0.8.
-Every listing has exactly one `should_show` question. Text-only, one-image and four-image
+A holistic `should_show` judgement enforces stated requirements only softly, so the filter's
+hard requirements are also checked one by one. Its intent preparation (below) lists at most
+five: each attribute that every base-query alternative names (a material, technique or
+subject, never the bare item type) and each requirement or exclusion of the enhanced
+description, which applies only under a policy that permits the enhanced intent. Each is an
+English yes/no question with what satisfies and what contradicts it, and a strictness:
+`STATED` requirements need support in the listing, `NOT_CONTRADICTED` ones (originality,
+absence of damage, exclusions) fail only on contradiction. The evaluator wraps each prepared
+question and its conditions in its own strictness sentence for the class, and asks one
+`should_show` question plus one question per applicable requirement in the same request.
+Without requirements, `should_show >= SEARCH_FILTER_MATCH_SHOULD_SHOW_THRESHOLD_BPS / 10000`
+accepts an alert (default 0.7, inclusive); wrong alerts cluster between 0.5 and 0.8, while
+almost every correct alert scores above 0.8. With requirements, `should_show` and every
+requirement must reach their own fixed thresholds instead: questions in one request interact,
+and the added checks lower `should_show`, so these thresholds are calibrated with the
+[requirement benchmark](../durable-worker-runbook.md#saved-search-requirement-checks). Scores
+are decision signals, not calibrated probabilities. Text-only, one-image and four-image
 requests may have different score behavior and require separate evaluation fixtures.
 
 The classifier enforces intent more reliably in English, so it receives an English pivot:
 the internal English translation of the filter's base queries and enhanced description, the
 listing's English title (its original title until one exists) and the original, untranslated
-description. Saved-filter writes translate changed semantic text before their transaction and
-store the translation beside the embedding with a fingerprint of its source text; changing
-other criteria keeps it. The translation is matching state, never part of the authored search,
-any response, notification or log. A stale translation (fingerprint mismatch) is never used,
-an invalid persisted one fails its filter closed, and without a current translation the
-classifier receives the text as written. A failed translation never fails the write: each run
-first translates active filters that lack one under a version guard that advances neither
-version nor `updated`, which also covers filters saved before translations existed.
-Retrieval keeps using the authored text. Previews translate their unsaved intent the same way.
-Decisions log `intentSource` (`ENGLISH_TRANSLATION` or `ORIGINAL`); prompt versions changed with
-this pivot, so scores before and after are not comparable.
+description. Saved-filter writes prepare changed semantic text, its translation and its
+requirements in one model call, before their transaction, and store the preparation beside
+the embedding with a fingerprint of its source text; changing other criteria keeps it. The
+preparation is matching state, never part of the authored search, any response, notification
+or log. A stale preparation (fingerprint mismatch) is never used, an invalid persisted one
+fails its filter closed, and without a current preparation the classifier receives the text as
+written and checks no requirements. A failed preparation never fails the write: each run first
+prepares active filters that lack one, or whose preparation predates requirements, under a
+version guard that advances neither version nor `updated`; an older preparation keeps serving
+its translation until then. Retrieval keeps using the authored text. Previews prepare their
+unsaved intent the same way. Decisions log `intentSource` (`ENGLISH_TRANSLATION` or
+`ORIGINAL`), `intentPreparation` (`CURRENT`; `LEGACY`, prepared before requirement checks; or
+`MISSING`, not prepared, failed or prepared for earlier text), the configured and the applied
+`should_show` threshold and the requirement count, lowest requirement score and
+failed-requirement count, never requirement text; prompt versions changed with the pivot and
+with requirement checks, so scores across those changes are not comparable.
 
 Text candidates from one saved filter may share one model request with a single canonical
 intent/policy and separately delimited evidence. Request-local candidate/question IDs map

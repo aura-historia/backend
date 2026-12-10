@@ -755,7 +755,12 @@ impl search_filter_service::ports::SearchIntentTranslator for CountingTranslator
                 .collect(),
             None,
         );
-        Ok(search_filter_core::SearchIntentTranslation::english(search, english).unwrap())
+        Ok(search_filter_core::SearchIntentTranslation::english(
+            search,
+            english,
+            search_filter_core::MatchRequirements::none(),
+        )
+        .unwrap())
     }
 }
 
