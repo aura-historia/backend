@@ -30,12 +30,15 @@ pub struct SearchIntentTranslationBackfillPolicy {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SearchIntentTranslationBackfillReport {
+    /// Filters a translation was attempted for.
     pub filters_read: usize,
     pub translations_recorded: usize,
     pub translation_failures: usize,
     pub filters_changed: usize,
     pub attempt_limit_reached: bool,
+    /// Some filters were left for a later run because the time budget ran out.
     pub time_budget_reached: bool,
+    pub filters_deferred: usize,
 }
 
 #[async_trait::async_trait]
@@ -120,6 +123,7 @@ where
                 // Neither recorded nor marked attempted, so a later run reads it again.
                 let Some(translation) = attempt else {
                     report.time_budget_reached = true;
+                    report.filters_deferred += 1;
                     continue;
                 };
                 report.filters_read += 1;
@@ -149,8 +153,7 @@ where
                     }
                 }
             }
-            if report.time_budget_reached || Instant::now() >= budget_ends {
-                report.time_budget_reached = true;
+            if report.time_budget_reached {
                 break;
             }
         }
@@ -161,6 +164,7 @@ where
             filters_changed = report.filters_changed,
             attempt_limit_reached = report.attempt_limit_reached,
             time_budget_reached = report.time_budget_reached,
+            filters_deferred = report.filters_deferred,
             "search_filter.intent_translation_backfill.completed"
         );
         Ok(report)
@@ -431,8 +435,30 @@ mod tests {
         // Two start at 0 s and two at 20 s; the fifth would start at 40 s, past the budget.
         assert_eq!(4, report.translations_recorded);
         assert_eq!(4, report.filters_read);
+        assert_eq!(1, report.filters_deferred);
         assert!(report.time_budget_reached);
         assert_eq!(Duration::from_secs(40), started.elapsed());
         assert!(store.attempted.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn should_not_report_the_time_budget_when_nothing_was_deferred() {
+        let store = Arc::new(MemoryStore::with_filters(&["Vase", "Kommode"]));
+        let handler = BackfillSearchIntentTranslationsHandler::new(
+            Arc::clone(&store),
+            SlowTranslator {
+                delay: Duration::from_secs(20),
+            },
+            SearchIntentTranslationBackfillPolicy {
+                time_budget: Duration::from_secs(10),
+                ..policy(10)
+            },
+        );
+
+        let report = handler.execute().await.unwrap();
+
+        assert_eq!(2, report.translations_recorded);
+        assert_eq!(0, report.filters_deferred);
+        assert!(!report.time_budget_reached);
     }
 }
