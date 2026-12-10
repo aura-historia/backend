@@ -1530,8 +1530,10 @@ mod tests {
         ));
     }
 
+    /// The fetcher waits the throttle floor between a domain's requests; that the floor counts
+    /// from one start to the next is proven with paused time in `auto_throttle`.
     #[tokio::test]
-    async fn reqwest_fetcher_spaces_request_starts_by_the_throttle_floor() {
+    async fn reqwest_fetcher_keeps_the_throttle_floor_between_request_starts() {
         let shop = spawn_shop(
             robots_status("404 Not Found"),
             vec![OK_PAGE, OK_PAGE],

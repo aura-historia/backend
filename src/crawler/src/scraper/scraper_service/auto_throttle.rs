@@ -21,6 +21,7 @@
 use crate::network::policy::canonical_crawl_host;
 use crate::network::politeness::{
     GroupStart, PolitenessGroups, PolitenessSettings, RateLimitBackoff, StartSlot, evict_oldest,
+    politeness_group,
 };
 use dashmap::DashMap;
 use dashmap::mapref::one::RefMut;
@@ -259,10 +260,12 @@ impl ScraperAutoThrottle {
 
     /// Reserves the domain's next request start: at least the
     /// [latency pause](Self::latency_pause) from now, at least the minimum
-    /// delay and the `crawl_delay` after the domain's previously reserved
-    /// start, and no earlier than its politeness group admits. The
-    /// `Crawl-delay` and the group apply even when the throttle is disabled:
-    /// robots.txt and a shop's rate limit are not optional.
+    /// delay, the `crawl_delay` and the delay one shop of its platform needs
+    /// after the domain's previously reserved start, and no earlier than its
+    /// politeness group admits. The `Crawl-delay`, the platform's shop delay
+    /// and the group apply even when the throttle is disabled: robots.txt and
+    /// a shop's rate limit are not optional. A domain the throttle cannot
+    /// book waits the whole spacing from now.
     pub fn reserve_request_start(
         &self,
         domain: &str,
@@ -271,10 +274,13 @@ impl ScraperAutoThrottle {
         let now = Instant::now();
         // Read before the entry is held: both lock the same map shard.
         let latency_pause = self.latency_pause(domain);
+        let spacing = self
+            .min_spacing()
+            .max(crawl_delay.unwrap_or_default())
+            .max(politeness_group(domain).min_shop_delay);
         let Some(mut entry) = self.entry(domain) else {
-            return RequestStart::unbooked(self, latency_pause);
+            return RequestStart::unbooked(self, latency_pause.max(spacing));
         };
-        let spacing = self.min_spacing().max(crawl_delay.unwrap_or_default());
         let mut not_before = now + latency_pause;
         if let Some(previous) = entry.last_request_start {
             not_before = not_before.max(previous + spacing);
@@ -395,6 +401,29 @@ mod tests {
         assert_eq!(
             throttle.reserve_request_start("example.com", None).wait(),
             Duration::from_millis(300)
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn should_space_a_shopify_shops_request_starts_by_the_platforms_shop_delay() {
+        let throttle = ScraperAutoThrottle::new(ScraperAutoThrottleConfig {
+            min_delay: Duration::from_secs(1),
+            ..Default::default()
+        });
+        crate::network::politeness::observe_resolution(
+            "throttle-shop-delay.example",
+            &[std::net::SocketAddr::from(([23, 227, 38, 66], 443))],
+        );
+
+        throttle
+            .reserve_request_start("throttle-shop-delay.example", None)
+            .claim();
+
+        assert_eq!(
+            throttle
+                .reserve_request_start("throttle-shop-delay.example", None)
+                .wait(),
+            Duration::from_millis(1_500)
         );
     }
 
