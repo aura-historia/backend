@@ -52,14 +52,16 @@ pub(crate) fn marks_up_one_product(html: &str) -> bool {
 /// that marks up one item, as a category page that lists one item, or carries one `Product` for
 /// search results, does. The page declares itself a list of things, a top-level schema.org
 /// `CollectionPage` or `SearchResultsPage` in either format; or the product's `url`, in JSON-LD or
-/// as its microdata `url` property, or else its absolute JSON-LD `@id`, names another page of the site than every address of the page:
-/// `page_url`, and its canonical links, `hreflang` alternates and `og:url` on the same site. A format whose product gives
-/// no `url`, or one of whose URLs names the page, keeps the page, so a theme's microdata card of
-/// a related product does not outvote the page's JSON-LD, nor a category link the product's own
-/// URL. Pages are told apart by the [keys](page_keys) of
-/// the last path segment, so a product reached under a category path, or whose URL adds its id or
-/// its variant's number, still describes the product of its page. Addresses at the root, and a
-/// product `url` on another host or at the root, say nothing either way.
+/// as its microdata `url` property, or else its absolute JSON-LD `@id`, names another page of the
+/// site than every address of the page: `page_url`, and its canonical links, `hreflang` alternates
+/// and `og:url` on the same site. A format whose product gives no `url`, or one of whose URLs names
+/// the page, keeps the page, so a theme's microdata card of a related product does not outvote the
+/// page's JSON-LD, nor a category link the product's own URL. Pages are told apart by the
+/// [keys](url_keys) of the last path segment, so a product reached under a category path, or whose
+/// URL adds its id or its variant's number, still describes the product of its page, while a
+/// category and its item whose slugs share only a three-digit number, such as a hallmark, name
+/// two pages. Addresses at the root, and a product `url` on another host or at the root, say
+/// nothing either way.
 pub fn describes_one_product(html: &str, page_url: &Url) -> bool {
     let document = Html::parse_document(html);
     let markup = ProductMarkup::of(&document);
@@ -107,7 +109,7 @@ impl ProductMarkup {
     /// the site than every address of the page ([`page_keys`]).
     fn names_another_page(&self, document: &Html, page_url: &Url) -> bool {
         let page_keys = page_keys(document, page_url);
-        !page_keys.is_empty()
+        !page_keys.names.is_empty()
             && self
                 .formats()
                 .iter()
@@ -130,16 +132,19 @@ impl PageMarkup {
     /// another page and never the page: one shares no key with the page's addresses, and none
     /// shares one, so a stray link in a product block, such as its category's, does not outvote
     /// the product's own URL. A product URL on another host or at the root says nothing.
-    fn names_another_page(&self, page_url: &Url, page_keys: &BTreeSet<String>) -> bool {
-        let product_keys: Vec<BTreeSet<String>> = self
+    fn names_another_page(&self, page_url: &Url, page_keys: &AddressKeys) -> bool {
+        let product_keys: Vec<AddressKeys> = self
             .product_urls
             .iter()
             .filter_map(|product_url| page_url.join(product_url.trim()).ok())
             .filter(|product| site(product) == site(page_url))
             .map(|product| url_keys(&product))
-            .filter(|keys| !keys.is_empty())
+            .filter(|keys| !keys.names.is_empty())
             .collect();
-        !product_keys.is_empty() && product_keys.iter().all(|keys| keys.is_disjoint(page_keys))
+        !product_keys.is_empty()
+            && product_keys
+                .iter()
+                .all(|keys| !keys.name_one_page(page_keys))
     }
 }
 
@@ -342,8 +347,9 @@ fn microdata_markup(document: &Html) -> PageMarkup {
 }
 
 /// The properties of a `Product` whose value is another thing, with a page of its own.
-const OTHER_THING_PROPERTIES: [&str; 13] = [
+const OTHER_THING_PROPERTIES: [&str; 14] = [
     "brand",
+    "category",
     "manufacturer",
     "seller",
     "offers",
@@ -401,7 +407,7 @@ static OG_URL: LazyLock<Selector> = LazyLock::new(|| {
 /// alternate and `og:url`, resolved against `page_url`, on its site; an address at the root has
 /// none. A translated page's markup often keeps the default language's URL, which its alternates
 /// name; a category's alternates name the category's translations.
-fn page_keys(document: &Html, page_url: &Url) -> BTreeSet<String> {
+fn page_keys(document: &Html, page_url: &Url) -> AddressKeys {
     let canonicals = document
         .select(&CANONICAL)
         .filter(|link| {
@@ -422,8 +428,8 @@ fn page_keys(document: &Html, page_url: &Url) -> BTreeSet<String> {
         .filter_map(|address| page_url.join(address.trim()).ok())
         .filter(|address| site(address) == site(page_url))
         .chain([page_url.clone()])
-        .flat_map(|address| url_keys(&address))
-        .collect()
+        .map(|address| url_keys(&address))
+        .fold(AddressKeys::default(), AddressKeys::union)
 }
 
 /// A URL's host without a leading `www.`.
@@ -432,14 +438,41 @@ fn site(url: &Url) -> Option<&str> {
         .map(|host| host.strip_prefix("www.").unwrap_or(host))
 }
 
+/// The keys of one or more addresses: the `names` that tell a page apart, and the `short_ids`, the
+/// three-digit ids joined to a slug.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct AddressKeys {
+    names: BTreeSet<String>,
+    short_ids: BTreeSet<String>,
+}
+
+impl AddressKeys {
+    fn union(mut self, other: Self) -> Self {
+        self.names.extend(other.names);
+        self.short_ids.extend(other.short_ids);
+        self
+    }
+
+    /// Whether the addresses of `self` and of `other` name one page: they share a name, or a
+    /// three-digit id joined to one side's slug is the other side's id alone, as in `/l/123` and
+    /// `/l/123-vase`. Two slugs that only end in one short number, such as the hallmark in
+    /// `/gold-585/` and `/goldring-585/`, name two pages.
+    fn name_one_page(&self, other: &Self) -> bool {
+        !self.names.is_disjoint(&other.names)
+            || !self.short_ids.is_disjoint(&other.names)
+            || !other.short_ids.is_disjoint(&self.names)
+    }
+}
+
 /// The keys a URL's page goes by, read from the last segment of its path that names a page:
 /// percent-decoded, in lower case, `+` read as a space, without a file extension such as `.html`,
-/// and past an `index` or `default` file. The segment's slug is one key: the segment without the
-/// numeric ids shops join to it, as PrestaShop's `1-1-chair` for the default variant of `1-chair`,
-/// or the whole segment when it holds ids alone. Each id of at least three digits is another key,
-/// so `/l/12345` and `/l/12345-vase` name one page. A number that reads as a year from 1000 to
-/// 2099, as in `chair-1900`, is part of the slug, not an id. None at the root.
-fn url_keys(url: &Url) -> BTreeSet<String> {
+/// and past an `index` or `default` file. The whole segment is a name, and so is its slug: the
+/// segment without the numeric ids shops join to it, as PrestaShop's `1-1-chair` for the default
+/// variant of `1-chair`. Each id of at least four digits is another name, so `/l/12345` and
+/// `/l/12345-vase` name one page, and so is each id of at least three digits of a segment of ids
+/// alone; a three-digit id joined to a slug is a short id. A number that reads as a year from 1000
+/// to 2099, as in `chair-1900`, is part of the slug, not an id. None at the root.
+fn url_keys(url: &Url) -> AddressKeys {
     let Some(stem) = url.path_segments().and_then(|segments| {
         segments
             .rev()
@@ -449,39 +482,45 @@ fn url_keys(url: &Url) -> BTreeSet<String> {
             })
             .find(|stem| !stem.is_empty() && stem != "index" && stem != "default")
     }) else {
-        return BTreeSet::new();
+        return AddressKeys::default();
     };
-    let slug = if IDS_ONLY.is_match(&stem) {
-        stem.clone()
-    } else {
-        let without_ids = JOINED_IDS.replace_all(&stem, "");
-        if without_ids.is_empty() {
-            stem.clone()
-        } else {
-            without_ids.into_owned()
-        }
-    };
-    let ids = JOINED_IDS
+    if IDS_ONLY.is_match(&stem) {
+        let ids = stem
+            .split(['-', '_'])
+            .filter(|id| id.len() >= 3)
+            .map(str::to_owned);
+        return AddressKeys {
+            names: std::iter::once(stem.clone()).chain(ids).collect(),
+            short_ids: BTreeSet::new(),
+        };
+    }
+    let joined_ids: Vec<&str> = JOINED_IDS
         .find_iter(&stem)
         .flat_map(|joined| joined.as_str().split(['-', '_']))
-        .chain(
-            IDS_ONLY
-                .is_match(&stem)
-                .then(|| stem.split(['-', '_']))
-                .into_iter()
-                .flatten(),
-        )
         .filter(|id| id.len() >= 3)
-        .map(str::to_owned);
+        .collect();
+    let slug = Some(JOINED_IDS.replace_all(&stem, "").into_owned()).filter(|slug| !slug.is_empty());
     // PrestaShop writes the default combination's id after the product's: `1234-5678-chair` is
     // the page `1234-chair`, also where the product id reads as a year.
     let without_combination = COMBINATION
         .captures(&stem)
         .map(|parts| format!("{}-{}", &parts[1], &parts[2]));
-    std::iter::once(slug)
-        .chain(ids)
-        .chain(without_combination)
-        .collect()
+    let names = [Some(stem.clone()), slug, without_combination]
+        .into_iter()
+        .flatten()
+        .chain(
+            joined_ids
+                .iter()
+                .filter(|id| id.len() >= 4)
+                .map(|id| (*id).to_owned()),
+        )
+        .collect();
+    let short_ids = joined_ids
+        .iter()
+        .filter(|id| id.len() == 3)
+        .map(|id| (*id).to_owned())
+        .collect();
+    AddressKeys { names, short_ids }
 }
 
 static PAGE_EXTENSION: LazyLock<Regex> = LazyLock::new(|| {
@@ -931,6 +970,28 @@ mod tests {
         json_ld(r#"{"@type": "Product", "@id": "https://shop.example/armoire-parisienne/#product"}"#),
         url("https://shop.example/mobilier/")
     ))]
+    #[case::item_ending_in_the_category_s_hallmark(product_named(
+        "https://shop.example/gold-585/",
+        "",
+        "https://shop.example/goldring-mit-saphir-585/"
+    ))]
+    #[case::item_ending_in_the_category_s_hallmark_after_other_words(product_named(
+        "https://shop.example/silberschmuck-925/",
+        "",
+        "https://shop.example/kette-silber-925/"
+    ))]
+    #[case::item_starting_with_the_category_s_hallmark(product_named(
+        "https://shop.example/800-silber/",
+        "",
+        "https://shop.example/800-silberne-zuckerdose/"
+    ))]
+    #[case::category_link_in_the_card_of_another_page((
+        page(
+            "",
+            r#"<div itemscope itemtype="http://schema.org/Product"><a itemprop="url" href="/armoire/">Armoire</a><span itemprop="category"><a itemprop="url" href="/mobilier/">Mobilier</a></span></div>"#
+        ),
+        url("https://shop.example/mobilier/")
+    ))]
     fn should_find_no_product_page_when_the_markup_shows_a_listing_page(
         #[case] fetched: (String, Url),
     ) {
@@ -1132,6 +1193,21 @@ mod tests {
         json_ld(r#"{"@type": "Product", "@id": "https://shop.example/#/schema/product/12"}"#),
         url("https://shop.example/armoire/")
     ))]
+    #[case::short_id_alone(product_named(
+        "https://shop.example/l/123",
+        "",
+        "https://shop.example/l/123-vase"
+    ))]
+    #[case::short_id_joined_to_the_page_s_slug(product_named(
+        "https://shop.example/l/123-vase",
+        "",
+        "https://shop.example/l/123"
+    ))]
+    #[case::prestashop_combination_of_a_short_id(product_named(
+        "https://shop.example/vasen/12-meissen-vase.html",
+        "",
+        "https://shop.example/vasen/12-1999-meissen-vase.html"
+    ))]
     fn should_find_the_page_product_when_its_markup_names_no_other_page(
         #[case] fetched: (String, Url),
     ) {
@@ -1141,20 +1217,32 @@ mod tests {
     }
 
     #[rstest::rstest]
-    #[case::plain_slug("https://shop.example/mobilier/", &["mobilier"])]
-    #[case::prestashop_ids("https://shop.example/men/1-1-hummingbird-printed-t-shirt.html", &["1-hummingbird-printed-t-shirt", "hummingbird-printed-t-shirt"])]
-    #[case::prestashop_combination("https://shop.example/men/1234-5678-kommode.html", &["1234-5678-kommode", "1234-kommode"])]
-    #[case::year_is_part_of_the_slug("https://shop.example/stuhl-1900/", &["stuhl-1900"])]
-    #[case::ids_before_and_after("https://shop.example/12345-vase_678", &["12345", "678", "vase"])]
-    #[case::ids_alone("https://shop.example/p/123-456", &["123", "123-456", "456"])]
-    #[case::decoded_and_lowercased("https://shop.example/%C3%84rmel-Bluse", &["ärmel-bluse"])]
-    #[case::past_an_index_file("https://shop.example/vase/index.php", &["vase"])]
-    #[case::root("https://shop.example/", &[])]
-    #[case::root_index_file("https://shop.example/index.php?route=product/product&product_id=42", &[])]
-    fn should_read_the_keys_a_page_goes_by(#[case] address: &str, #[case] keys: &[&str]) {
-        let expected: BTreeSet<String> = keys.iter().map(|key| (*key).to_owned()).collect();
+    #[case::plain_slug("https://shop.example/mobilier/", &["mobilier"], &[])]
+    #[case::prestashop_ids("https://shop.example/men/1-1-hummingbird-printed-t-shirt.html", &["1-1-hummingbird-printed-t-shirt", "1-hummingbird-printed-t-shirt", "hummingbird-printed-t-shirt"], &[])]
+    #[case::prestashop_combination("https://shop.example/men/1234-5678-kommode.html", &["1234-5678-kommode", "1234-kommode"], &[])]
+    #[case::prestashop_combination_of_a_short_id("https://shop.example/vasen/12-1999-meissen-vase.html", &["12-1999-meissen-vase", "12-meissen-vase", "1999-meissen-vase"], &[])]
+    #[case::year_is_part_of_the_slug("https://shop.example/stuhl-1900/", &["stuhl-1900"], &[])]
+    #[case::ids_before_and_after("https://shop.example/12345-vase_678", &["12345", "12345-vase_678", "vase"], &["678"])]
+    #[case::hallmark_after_the_slug("https://shop.example/gold-585/", &["gold", "gold-585"], &["585"])]
+    #[case::ids_alone("https://shop.example/p/123-456", &["123", "123-456", "456"], &[])]
+    #[case::decoded_and_lowercased("https://shop.example/%C3%84rmel-Bluse", &["ärmel-bluse"], &[])]
+    #[case::past_an_index_file("https://shop.example/vase/index.php", &["vase"], &[])]
+    #[case::root("https://shop.example/", &[], &[])]
+    #[case::root_index_file("https://shop.example/index.php?route=product/product&product_id=42", &[], &[])]
+    fn should_read_the_keys_a_page_goes_by(
+        #[case] address: &str,
+        #[case] names: &[&str],
+        #[case] short_ids: &[&str],
+    ) {
+        let owned = |keys: &[&str]| keys.iter().map(|key| (*key).to_owned()).collect();
 
-        assert_eq!(url_keys(&url(address)), expected);
+        assert_eq!(
+            url_keys(&url(address)),
+            AddressKeys {
+                names: owned(names),
+                short_ids: owned(short_ids),
+            }
+        );
     }
 
     #[rstest::rstest]
