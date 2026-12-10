@@ -20,6 +20,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "time"] }
 tracing = { workspace = true }
 user-cognito = { workspace = true }
+user-core = { workspace = true }
 user-service = { workspace = true }
 
 [dev-dependencies]

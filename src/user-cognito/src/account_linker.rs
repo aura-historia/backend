@@ -7,6 +7,7 @@ use aws_sdk_cognitoidentityprovider::{
     types::{ProviderUserIdentifierType, UserStatusType, UserType},
 };
 use serde_json::Value;
+use user_core::account_email::account_email;
 use user_service::ports::CognitoSubject;
 
 const MAX_SUBJECT_LOOKUP_RESULTS: i32 = 2;
@@ -199,10 +200,12 @@ fn require_bound_profile(
         return Err(CognitoAccountLinkError::InvalidState);
     }
 
+    // Cognito keeps the address as given; the account keeps its ASCII form.
     let email = attribute(user, "email")?
         .and_then(|attribute| attribute.value())
+        .and_then(|email| account_email(email).ok())
         .ok_or(CognitoAccountLinkError::InvalidState)?;
-    if email != canonical_email {
+    if email.as_str() != canonical_email {
         return Err(CognitoAccountLinkError::InvalidState);
     }
 
@@ -712,6 +715,31 @@ mod tests {
             assert_eq!(Err(CognitoAccountLinkError::InvalidState), result);
             assert!(provider.links.lock().expect("link mutex").is_empty());
         }
+    }
+
+    /// The account keeps the punycode form of the address Cognito keeps as given.
+    #[test]
+    fn should_link_a_destination_whose_international_domain_the_account_keeps_in_punycode() {
+        let provider = Arc::new(FakeProvider {
+            users: vec![user(
+                UserStatusType::Confirmed,
+                "native-user",
+                "canonical-sub",
+                "person@Müller.example",
+                "true",
+                None,
+            )],
+            ..FakeProvider::default()
+        });
+
+        let result = link(
+            &linker(provider.clone()),
+            &subject("canonical-sub"),
+            "person@xn--mller-kva.example",
+        );
+
+        assert_eq!(Ok(()), result);
+        assert_eq!(1, provider.links.lock().expect("link mutex").len());
     }
 
     #[test]

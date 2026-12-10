@@ -1,4 +1,5 @@
 pub mod access_token;
+pub mod account_email;
 pub mod first_name;
 pub mod last_name;
 pub mod marketing_consent_sync_intent_id;

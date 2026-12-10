@@ -1,7 +1,6 @@
-//! Email address rules shared by every context that sends to an address outside a user
-//! account. The email provider takes only a bare ASCII address; an international domain is
-//! sent in its punycode form. `docs/events/flow.md` (External email delivery) owns the
-//! contract.
+//! Email address rules shared by every context that sends to or keeps an email address. The
+//! email provider takes only a bare ASCII address; an international domain is sent in its
+//! punycode form. `docs/events/flow.md` (External email delivery) owns the contract.
 
 use std::borrow::Cow;
 
