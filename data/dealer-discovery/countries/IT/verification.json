@@ -1,26 +1,26 @@
 {
-  "run": "2026-12-06-IT-full-r16",
-  "verifiedAt": "2026-12-06T12:30:04.599615Z",
-  "scope": "FULL",
+  "run": "2026-12-10-IT-revisit",
+  "verifiedAt": "2026-12-10T12:15:55.603954Z",
+  "scope": "INCREMENTAL",
   "environment": "https://api.aura-historia.com",
   "fullVerifiedAt": "2026-12-06T12:30:04.599615Z",
-  "dealersCheckedThisRun": 535,
-  "dealersReused": 0,
+  "dealersCheckedThisRun": 0,
+  "dealersReused": 551,
   "counts": {
-    "parties": 531,
-    "listingSources": 535,
-    "locations": 630,
-    "logos": 419,
-    "identifiedPlatforms": 418,
-    "deliveryProfiles": 257,
-    "emptyIngestionMethods": 535,
+    "parties": 547,
+    "listingSources": 551,
+    "locations": 651,
+    "logos": 427,
+    "identifiedPlatforms": 431,
+    "deliveryProfiles": 264,
+    "emptyIngestionMethods": 551,
     "ingestionConfigured": 0,
-    "excluded": 1027,
-    "deferred": 191
+    "excluded": 1062,
+    "deferred": 155
   },
   "environmentCounts": {
-    "parties": 6797,
-    "listingSources": 6868
+    "parties": 6856,
+    "listingSources": 6925
   },
   "paidDataSpendUsd": 1.12,
   "checks": [
@@ -4504,6 +4504,71 @@
       "observationDigest": "79b868e1356cc09567d463b6e29bc05c3c4e80d24924152a5da0912448698971"
     },
     {
+      "domain": "vivioliarteantica.com",
+      "listingSourceId": "ls_01m9fw503me7ave0995gseg0ee",
+      "partyId": "pty_01m9fw503fez6bcfwmycfd6bfs",
+      "locations": 1,
+      "logo": false,
+      "platform": "SQUARESPACE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:58.749152Z",
+      "observationDigest": "7795fc16b9ff1a075aaff1c0d08b2dc3fcab59aa1f9604db4c650847546db7c0"
+    },
+    {
+      "domain": "bacarelli.com",
+      "listingSourceId": "ls_01m9fw4t6hehva62hm5jg5xb5h",
+      "partyId": "pty_01m9fw4t6genw9ez1pbprb0ft1",
+      "locations": 1,
+      "logo": false,
+      "platform": "ARTLOGIC",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:58.752253Z",
+      "observationDigest": "7ae9a53720ab6e89ab840131ad62006d83cae075c627a3954c1fafb8faa18da8"
+    },
+    {
+      "domain": "enricogallerie.com",
+      "listingSourceId": "ls_01m9fw4wf2ej9r54wsxc8r48e4",
+      "partyId": "pty_01m9fw4weyea9vk3369pbsnsjc",
+      "locations": 3,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:58.824845Z",
+      "observationDigest": "501dfc633c6e3c82d8dd2d30ccf2e68161dd95a2e3ea0c793ec2d301840cc49a"
+    },
+    {
+      "domain": "moronirenzo.it",
+      "listingSourceId": "ls_01m9e0sh5vejs8y1grvcp9qb18",
+      "partyId": "pty_01m9e0sh5sewjrrmhejvttj3a1",
+      "locations": 1,
+      "logo": false,
+      "platform": "GOOGLE_SITES",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:58.960987Z",
+      "observationDigest": "a3c1c2ae6c90f6714e306e1c4e1443b5d74cc73e735d633bd54b51fa8d70ca0c"
+    },
+    {
+      "domain": "bottegantica.com",
+      "listingSourceId": "ls_01m9fw4v7we87vafjd2bkvgvv0",
+      "partyId": "pty_01m9fw4v7ve34bbt562tcygk96",
+      "locations": 1,
+      "logo": true,
+      "platform": "PUBLII",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:58.956195Z",
+      "observationDigest": "a924745c1efb6497d37fdcc253cf7844cd6cafabe385f704bd61a8de6fa2128c"
+    },
+    {
       "domain": "artiscaminettiantichi.it",
       "listingSourceId": "ls_01m8cxbp1ge4dt65mhweea0v2h",
       "partyId": "pty_01m8cxbp1eedvrvqmb2wg6jsy6",
@@ -4751,6 +4816,19 @@
       "observationDigest": "a2ee97b1f3452e5b9ab1bd93052f3d78b7eed83c2b475a8c79bbf55b5642ea83"
     },
     {
+      "domain": "altritempiantichita.it",
+      "listingSourceId": "ls_01m9fw5btref4rbardyejp4799",
+      "partyId": "pty_01m9fw5btnebratg9akp0mfy3h",
+      "locations": 1,
+      "logo": true,
+      "platform": "ECWID",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.076327Z",
+      "observationDigest": "2dcd56df138b7bd009f31e9b72bc59ed20e056faeb8122809cf77e9d78ebb00d"
+    },
+    {
       "domain": "antik.it",
       "listingSourceId": "ls_01m8d434chex0857n40508mhxc",
       "partyId": "pty_01m8d434cge8ys7jb03q7165ka",
@@ -4879,6 +4957,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T12:29:51.006918Z",
       "observationDigest": "076e8993dfe4b33072f0b79600d4f194421c0981dfd3a989b2ec528d38e3352b"
+    },
+    {
+      "domain": "arredoanticobologna.com",
+      "listingSourceId": "ls_01m9fw5agzesd8xd3hm44c1nmm",
+      "partyId": "pty_01m9fw5agxe5nv5sb62p9aackd",
+      "locations": 2,
+      "logo": false,
+      "platform": "ARUBA_SUPERSITE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.200858Z",
+      "observationDigest": "d6a7c0af6eb7aac2b87d865022494a6cc050806056f73a36cc3abe790eee614c"
     },
     {
       "domain": "rachtian.it",
@@ -5024,6 +5115,58 @@
       "observationDigest": "88c01a9b455223acb3317d414e3519b4a87c51602d7c58948c467f8839a5218d"
     },
     {
+      "domain": "collezionissimo.com",
+      "listingSourceId": "ls_01m9fw57btek0vrqgdkbbmyhgc",
+      "partyId": "pty_01m9fw57bsey39mn16jj8etaw4",
+      "locations": 1,
+      "logo": false,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.211779Z",
+      "observationDigest": "065afd6a2a962d4ae22f4295f72a6676f0f7fdee1c7483697a00a95bd045a668"
+    },
+    {
+      "domain": "artenetworkicone.it",
+      "listingSourceId": "ls_01m9e067kwee0s59z0ss85tfvn",
+      "partyId": "pty_01m9e067ktexq9gg56mdsc8rgd",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.394019Z",
+      "observationDigest": "2a5173f98db1871ddeeae1e0bb56ff031efea7af310c259f8d6f6b8cc6f75805"
+    },
+    {
+      "domain": "filateliafischer.it",
+      "listingSourceId": "ls_01m9fw58xnef995j6n9nx1j7vm",
+      "partyId": "pty_01m9fw58xmexg8z0e1x9rjq8hg",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.434138Z",
+      "observationDigest": "bf89ab0ee7ab5652ba501feba309570170d5fb05001d411f1ec77bb4b70491cc"
+    },
+    {
+      "domain": "stamperiastampeantiche.it",
+      "listingSourceId": "ls_01m9e06a64eg8rd1gtbkjcqrb2",
+      "partyId": "pty_01m9e06a63eh0t59jnc8y86ca3",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.446573Z",
+      "observationDigest": "ce1377d13cf7968803ba2ed5b660d42e7a0f9352a9dba381da512d6df7fd745e"
+    },
+    {
       "domain": "caiati.it",
       "listingSourceId": "ls_01m8dywpjber7b32mmfbvg6x7y",
       "partyId": "pty_01m8dywpjae0rs5tsmq4jvny5d",
@@ -5154,6 +5297,32 @@
       "observationDigest": "36253a708cbf7ad2efd358de5d7be24a61b1f100fe0555f2b137ee6bc85ec261"
     },
     {
+      "domain": "pupeide.com",
+      "listingSourceId": "ls_01m9e06bhbe1grapwaq5amz039",
+      "partyId": "pty_01m9e06bhae7gbvymxyk8e4vva",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.588168Z",
+      "observationDigest": "ca757ca1587aeeb543ebfa3d080a8640d82e3880a2eb202641a63ddcd589523b"
+    },
+    {
+      "domain": "portadeltempo.eu",
+      "listingSourceId": "ls_01m9e068w1e719y67eeckrjhfd",
+      "partyId": "pty_01m9e068w0ey8ss0dnk67fkemm",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.670481Z",
+      "observationDigest": "a7da535fdf8f9baad0aa3e17f0940be3641afd41db182746d5a30560fc62cd0e"
+    },
+    {
       "domain": "freakando.com",
       "listingSourceId": "ls_01m8dy5tmyeyws0keajgrbfeta",
       "partyId": "pty_01m8dy5tmxed6v4eztez8cmjt0",
@@ -5165,6 +5334,32 @@
       "verified": true,
       "verifiedAt": "2026-12-06T12:29:52.777925Z",
       "observationDigest": "ac1cee6e81d73df554afdd3dbe82b36f384f63e4914c4f9d656f213345dc19ee"
+    },
+    {
+      "domain": "anatoliantappeti.com",
+      "listingSourceId": "ls_01m9e0652zegzsnvyyvskxw2dj",
+      "partyId": "pty_01m9e0652wed98xrahpmqwcmj3",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.673506Z",
+      "observationDigest": "b64d65a94c29f8c4c53a407c4775a41ae2bece4ada3a851bfaf770e1540b1298"
+    },
+    {
+      "domain": "galleriabentivegna.com",
+      "listingSourceId": "ls_01m9e066eee50tdanrms4z710d",
+      "partyId": "pty_01m9e066edek7sq7bscag7qva8",
+      "locations": 2,
+      "logo": false,
+      "platform": "SITELY",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.821462Z",
+      "observationDigest": "0e4f757bff86615aaa930d18cc95231aeb02ed71fd09892410287aa074adf227"
     },
     {
       "domain": "antichitarestauri.net",
@@ -5321,6 +5516,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T12:29:54.516576Z",
       "observationDigest": "15fcd0bf09a48a75bf17c33279a3b7cafee6aaddf3f0e43bcce5d443763dfeab"
+    },
+    {
+      "domain": "galleriacaretto.com",
+      "listingSourceId": "ls_01m9fw4yacey6vknagt6s4mc7a",
+      "partyId": "pty_01m9fw4yabexqv8mzbnvvpakcs",
+      "locations": 2,
+      "logo": false,
+      "platform": "WEBSITE_X5",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.909008Z",
+      "observationDigest": "5c5375af989eed72ff96c4ad9e54f197b7defa44f3e432c14673fda35c438a5c"
     },
     {
       "domain": "lacasadelcollezionista.it",

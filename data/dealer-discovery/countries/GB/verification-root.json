@@ -1,26 +1,26 @@
 {
-  "run": "2026-12-06-GB-full-r18",
-  "verifiedAt": "2026-12-06T13:13:08.370973Z",
-  "scope": "FULL",
+  "run": "2026-12-10-GB-revisit",
+  "verifiedAt": "2026-12-10T12:15:55.909181Z",
+  "scope": "INCREMENTAL",
   "environment": "https://api.aura-historia.com",
   "fullVerifiedAt": "2026-12-06T13:13:08.370973Z",
-  "dealersCheckedThisRun": 1373,
-  "dealersReused": 0,
+  "dealersCheckedThisRun": 0,
+  "dealersReused": 1429,
   "counts": {
-    "parties": 1355,
-    "listingSources": 1373,
-    "locations": 1495,
-    "logos": 752,
-    "identifiedPlatforms": 1087,
-    "deliveryProfiles": 923,
-    "emptyIngestionMethods": 1297,
+    "parties": 1411,
+    "listingSources": 1429,
+    "locations": 1557,
+    "logos": 786,
+    "identifiedPlatforms": 1140,
+    "deliveryProfiles": 966,
+    "emptyIngestionMethods": 1353,
     "ingestionConfigured": 76,
-    "excluded": 2718,
-    "deferred": 992
+    "excluded": 2823,
+    "deferred": 856
   },
   "environmentCounts": {
-    "parties": 6800,
-    "listingSources": 6871
+    "parties": 6856,
+    "listingSources": 6925
   },
   "paidDataSpendUsd": 1.12,
   "checks": [
@@ -3759,6 +3759,19 @@
       "observationDigest": "0e9c1a24f6a85edf5c229b3972b6b7392179e011636a1af83ff8c12990b97050"
     },
     {
+      "domain": "antiquearms.co.uk",
+      "listingSourceId": "ls_01m9dzvv21ewmrg1j0g5y3447d",
+      "partyId": "pty_01m9dzvv20e8nr7k4agec55we1",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.109621Z",
+      "observationDigest": "c056139e5e6b4ad58bf5932850788be28abf61a3831b9377f851a3a0ed2a87ae"
+    },
+    {
       "domain": "antiqueanimaljewelry.com",
       "listingSourceId": "ls_01m8j25aj8em2ry1kpnwpph726",
       "partyId": "pty_01m8j25aj7ef7a4259m6hsqc82",
@@ -3915,6 +3928,19 @@
       "observationDigest": "1d36887084ea74de34ac9043f35a01bd3dde320523fd93f5b7623b8bf4f1704e"
     },
     {
+      "domain": "architectural-heritage.co.uk",
+      "listingSourceId": "ls_01m9dzvw8ge2tt99yyqws3bty4",
+      "partyId": "pty_01m9dzvw8de6ybfcc2zwpvgq7b",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.139485Z",
+      "observationDigest": "8c42d68e66015a91343cfe8d172205014a262c276313e028930f155331ceee6c"
+    },
+    {
       "domain": "artancient.com",
       "listingSourceId": "ls_01m8cwy1d1e9b8aapf6prypd6p",
       "partyId": "pty_01m8cwy1czek1rzw7x1w4eyg6v",
@@ -3952,6 +3978,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:11:34.051667Z",
       "observationDigest": "f09053a24ff923a989b777944429d5dd652cdc1c2fd306914d8044f301bdd9e8"
+    },
+    {
+      "domain": "blackbrookgallery.co.uk",
+      "listingSourceId": "ls_01m9e1axa9ej2s194p5gzgbyxr",
+      "partyId": "pty_01m9e1axa4edmspnjhrbbvzsmr",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.083504Z",
+      "observationDigest": "7f5b6cc4efb1e7fe3681d090f4bb96abefe4f8700042c8e3d97d403e776409eb"
     },
     {
       "domain": "bagsofglamour.co.uk",
@@ -4084,6 +4123,19 @@
       "observationDigest": "e33ac9063695d3354c0552d27dc7e48aa8b86eb9d1bb812e23a6567f6ded6752"
     },
     {
+      "domain": "fableandwindsor.com",
+      "listingSourceId": "ls_01m9e0e9b4e13v02ercye5mr70",
+      "partyId": "pty_01m9e0e9b3evsvmrff5bkcw0nk",
+      "locations": 1,
+      "logo": false,
+      "platform": "SQUARESPACE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.315758Z",
+      "observationDigest": "c4b1ea2f135f70e2a3f1982dbf999c46118dd13efd853d0765fb754468b74587"
+    },
+    {
       "domain": "christiandaviesantiques.co.uk",
       "listingSourceId": "ls_01m8cwztmpetkv93ft4dw2zmg5",
       "partyId": "pty_01m8cwztmnebjb9p02snt6dqs3",
@@ -4186,6 +4238,45 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:11:35.578593Z",
       "observationDigest": "2a9a8afd5004c8f9ff8eb5740674dc62aca0f4e6a169de195e8bbf277336cc35"
+    },
+    {
+      "domain": "cheshireantiquesconsultantltd.com",
+      "listingSourceId": "ls_01m9e1b5tke5y8xktw0vr6et1a",
+      "partyId": "pty_01m9e1b5tjedbagqk8nstysw9n",
+      "locations": 2,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.381866Z",
+      "observationDigest": "e1de9a121887039f2c13aa198e7142f1c8c1ba9093acd15620318a14a1db6f1e"
+    },
+    {
+      "domain": "chinese-porcelain-art.com",
+      "listingSourceId": "ls_01m9e1b94se86t1xj2em37kghc",
+      "partyId": "pty_01m9e1b94neza95cgvxahkvdzh",
+      "locations": 1,
+      "logo": false,
+      "platform": "WAGTAIL",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.373898Z",
+      "observationDigest": "8592177189f34eca65affc3ebd456262f04a05b4310a0292748399820bdc240a"
+    },
+    {
+      "domain": "clockclinic.co.uk",
+      "listingSourceId": "ls_01m9e1bf45e7d8c651c765rf1h",
+      "partyId": "pty_01m9e1bf42e27v2ddy5hyr7trs",
+      "locations": 1,
+      "logo": true,
+      "platform": "SHOPWIRED",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.542600Z",
+      "observationDigest": "92e240966750c64c4fab3c20423bfa6d692c86a3f3caeed7f36040e1cbff6a90"
     },
     {
       "domain": "historycoins.co.uk",
@@ -4565,6 +4656,19 @@
       "observationDigest": "e555ca580440b59892e5f9df937f256c596f91040d653de7f04a2e3483cef45a"
     },
     {
+      "domain": "michaeldlong.com",
+      "listingSourceId": "ls_01m9e181nrepbsvc2x96z1t9tk",
+      "partyId": "pty_01m9e181npeg7twfb5bwgn58h6",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.609241Z",
+      "observationDigest": "5d1dfc169ec005fcf2f1ccfb29d55918e5a30ef05cca86986507fab79f8f4688"
+    },
+    {
       "domain": "keithrichardsantiques.co.uk",
       "listingSourceId": "ls_01m8cwxg4qeptrhqqrf2tnvb4r",
       "partyId": "pty_01m8cwxg4pe28aaehnv7ex1002",
@@ -4903,6 +5007,84 @@
       "observationDigest": "a0786a6161a2bc14d41ce3a43f185e1e6c33f5c508a1e32b69948aac42f4d168"
     },
     {
+      "domain": "saddingtonsjewellery.com",
+      "listingSourceId": "ls_01m9e251zveqbtcrjhc2ahx3yb",
+      "partyId": "pty_01m9e251zte0etbqsm1am74d5m",
+      "locations": 2,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.647820Z",
+      "observationDigest": "9b3824467d469bd5d59fa1df9120d1cec0625a6a27f83a9ed81bc15c9d6b250a"
+    },
+    {
+      "domain": "sandbergantiques.com",
+      "listingSourceId": "ls_01m9e2538he8tvj5xpmj0q8c5m",
+      "partyId": "pty_01m9e2538gecet44ger42wp733",
+      "locations": 1,
+      "logo": true,
+      "platform": "WIX",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.770953Z",
+      "observationDigest": "a580d1c95c3aecc56c3825a04f0dcf313f9a8ecbd15cc5510337d562c58e1b26"
+    },
+    {
+      "domain": "sphinxfineart.com",
+      "listingSourceId": "ls_01m9e1qxgve8hr7z9jqmmzged0",
+      "partyId": "pty_01m9e1qxgte0nsc9stthfq80j3",
+      "locations": 1,
+      "logo": true,
+      "platform": "MASTERART",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.812739Z",
+      "observationDigest": "9cc91e1fc9f38eb1c2059cea4571a296217cb49c817796fd5967d4800b7c1acf"
+    },
+    {
+      "domain": "priory-fine-art.co.uk",
+      "listingSourceId": "ls_01m9e192bse9dv1xfhpz2v7mpr",
+      "partyId": "pty_01m9e192brez2a07amq65nsgpj",
+      "locations": 1,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.880539Z",
+      "observationDigest": "7febda596b5e9bf9897dc1c1be3acaa8883f43494e4cb7cc30a4027ce16d3526"
+    },
+    {
+      "domain": "orientalantiques.co.uk",
+      "listingSourceId": "ls_01m9e18skaevmb8sp6nbpktg9e",
+      "partyId": "pty_01m9e18sk9e44b90br4ytybwam",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.998752Z",
+      "observationDigest": "762d5f8dd09c88da8ea3b459189b1f9fa743e6ecbbfe55e11d2d6adb9c885fb2"
+    },
+    {
+      "domain": "southernclocks.com",
+      "listingSourceId": "ls_01m9e1qwbze17bw5ef9578yvsk",
+      "partyId": "pty_01m9e1qwbvetra87m7waaynr85",
+      "locations": 1,
+      "logo": true,
+      "platform": "SQUARESPACE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.002526Z",
+      "observationDigest": "1663d46a2e9bc84aaac53ff904dc52f042d3aa83a57746a133c0a26ca825a28c"
+    },
+    {
       "domain": "tademagallery.com",
       "listingSourceId": "ls_01m8gz8qbjefmrrnctqnt8a7jq",
       "partyId": "pty_01m8gz8qbeexp8n4c3pqkw0va4",
@@ -5137,6 +5319,19 @@
       "observationDigest": "57651e1c9c94566d3ec6dd2ee79fbdb1e60f7751f91e8edbeb1962dac7588856"
     },
     {
+      "domain": "devoncoins.co.uk",
+      "listingSourceId": "ls_01m9e125kme3xt6x0zdwteg82y",
+      "partyId": "pty_01m9e125kjep697dgp7ece4f71",
+      "locations": 1,
+      "logo": true,
+      "platform": "WIX_STORES",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.219044Z",
+      "observationDigest": "a07f8b8646b6f05dd7f6b72bafbb2cf86692fca055ecace1183c4adf00eb1580"
+    },
+    {
       "domain": "hallshammeredcoins.com",
       "listingSourceId": "ls_01m8h085cmeperhq20vx5grd5y",
       "partyId": "pty_01m8h085cketpb41rv7apze5z5",
@@ -5265,6 +5460,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:11:42.793874Z",
       "observationDigest": "76f038cbb6806466a0e8969e9aa63e608a9de929be1bdc128517db803a506c5f"
+    },
+    {
+      "domain": "circusofcurios.com",
+      "listingSourceId": "ls_01m9e1bcm8ez5rcej8hhserfg4",
+      "partyId": "pty_01m9e1bcm6e43r3077sg1ddaf7",
+      "locations": 1,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.192707Z",
+      "observationDigest": "eccdc1f49c30b5086ed7350cfa345dc7e094f1a1400bdf64ce53cacb8f132bbe"
     },
     {
       "domain": "era-brighton.com",
@@ -5618,6 +5826,19 @@
       "observationDigest": "3c81cb081097dfbabf6a7d32f366e77b4baa48af27bb2c980e729b9d528eb7df"
     },
     {
+      "domain": "puces.co.uk",
+      "listingSourceId": "ls_01m9e1r2n4ejsr31ery6zwbckp",
+      "partyId": "pty_01m9e1r2n3e5dayf3w7p5nmeyz",
+      "locations": 1,
+      "logo": false,
+      "platform": "GODADDY_WEBSITE_BUILDER",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.230326Z",
+      "observationDigest": "ec5683fe60a17d5dd457cbf6641bd4aafc34e28c9195eda503559c6fc81a0947"
+    },
+    {
       "domain": "patriciaharveyantiques.com",
       "listingSourceId": "ls_01m8j1ns4bernr4gys0tqwv7zs",
       "partyId": "pty_01m8j1ns4aedmassr7q5tzawkm",
@@ -5746,6 +5967,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:11:45.894568Z",
       "observationDigest": "621de4a16a09bb713f87dad3931649d7b555177124472f815c6b2e6188c62fc0"
+    },
+    {
+      "domain": "beaunashbath.com",
+      "listingSourceId": "ls_01m9e1hcjfet29z9s3yj65z0ec",
+      "partyId": "pty_01m9e1hcjcemvth5qqzpe76y3m",
+      "locations": 2,
+      "logo": true,
+      "platform": "FLUENTCART",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.452870Z",
+      "observationDigest": "b78c7334e71e5419a946561d22374b6194841599f4fc2f1392b8016282144366"
     },
     {
       "domain": "269-antiques.com",
@@ -5904,6 +6138,19 @@
       "observationDigest": "fc9b5b44d5be05a844d4a67e601f9708e25b374d2daf0ec5b3d1f63ac49ed95c"
     },
     {
+      "domain": "annexantiques.online",
+      "listingSourceId": "ls_01m9dzvsvgezyvdhn3sdej1m2p",
+      "partyId": "pty_01m9dzvsvfe2e856v4xmt80wyj",
+      "locations": 1,
+      "logo": false,
+      "platform": "LIGHTSPEED",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.445721Z",
+      "observationDigest": "6b47e0270eaf9f82f10057e48174ca70da27f7d1cdc8ef6921c5d5caf97db986"
+    },
+    {
       "domain": "castleforgeantiques.co.uk",
       "listingSourceId": "ls_01m8d60zw0ey6axetja6xn2f6q",
       "partyId": "pty_01m8d60zvzexgsf28bte3x4w6n",
@@ -5967,6 +6214,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:11:47.322843Z",
       "observationDigest": "8a64756a52ddee53d3e767409a30fd1ede6ff7d14f9dd96203b55e1e2a1a8d43"
+    },
+    {
+      "domain": "l-authentique.co.uk",
+      "listingSourceId": "ls_01m9e127y6ebyrsn2ghfw7shwv",
+      "partyId": "pty_01m9e127y5emfb1pxnwk2x72sg",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX_STORES",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.461802Z",
+      "observationDigest": "21d2387215c79b0fa73f42199985025e2a1c0bff7dc134e9f91f272092554370"
     },
     {
       "domain": "oldandco.com",
@@ -6162,6 +6422,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:11:48.668099Z",
       "observationDigest": "4090a5e1a65c5fdf2c28aafaa89ae6057fc73694c7f6e9694eb003db121faeed"
+    },
+    {
+      "domain": "mosdellbooks.co.uk",
+      "listingSourceId": "ls_01m9e1879penkv3jsjzx3rbk48",
+      "partyId": "pty_01m9e1879jefevmdvpr8ps75hj",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.673946Z",
+      "observationDigest": "898782999cfbda5552081f1535013ec9e22f8208c99fb7600e8a841996deaa54"
     },
     {
       "domain": "madocbooks.com",
@@ -6645,6 +6918,19 @@
       "observationDigest": "454cbfc30d065ff4ff95e72a04c9e0d311db5fb21eca4535d92f997cc0ecc96e"
     },
     {
+      "domain": "latinamericanphilatelics.com",
+      "listingSourceId": "ls_01m9e12awne4mb8rq9pncy7ese",
+      "partyId": "pty_01m9e12awmefdsgj8ayw7rq40n",
+      "locations": 2,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.711438Z",
+      "observationDigest": "68ecaa3f9624d2c3bfb4447c1f892e51fdaf9c3c3ff47828a95eebe34b7feb54"
+    },
+    {
       "domain": "marhamchurchantiques.com",
       "listingSourceId": "ls_01m8dax097e7wb1f5f6z59r29e",
       "partyId": "pty_01m8dax094e13b81062sehr00x",
@@ -7061,6 +7347,19 @@
       "observationDigest": "1554ef4f9b6bab86c090c994940ec1dcf9391d5cfeff5ff5bfbd35b9457a6f43"
     },
     {
+      "domain": "fergusandgibbs.co.uk",
+      "listingSourceId": "ls_01m9e0e7kper1s18q8a3vevfka",
+      "partyId": "pty_01m9e0e7knej6t5jpgxnbc4qf3",
+      "locations": 1,
+      "logo": true,
+      "platform": "WIX_STORES",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.686552Z",
+      "observationDigest": "52de47da0497041ce0c8be82e76de62858046331281468117a9c33eff0e4582a"
+    },
+    {
       "domain": "adpineantiques.com",
       "listingSourceId": "ls_01m8ddhcmse1fbpgnvx4z71ss2",
       "partyId": "pty_01m8ddhcmrewyvpe2ytvre3r4c",
@@ -7163,6 +7462,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:11:55.324329Z",
       "observationDigest": "72ae7ac1a4b862978ee4731dbd5d99b5dcff5c6aeaaaf51c9766e26d6bd03805"
+    },
+    {
+      "domain": "sallyantiques.co.uk",
+      "listingSourceId": "ls_01m9e1qtajejst5abkc1jmt9e2",
+      "partyId": "pty_01m9e1qtaaeqhbmqzb1mfhe6z5",
+      "locations": 2,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.930351Z",
+      "observationDigest": "e377eda1f10fe0d61c12b47e3e211a89a96e304013041b5a787a71dd0b4307b6"
     },
     {
       "domain": "violetgrey.co.uk",
@@ -7958,6 +8270,58 @@
       "observationDigest": "705c59e4bb9669a70242a8a75532606dafb1081ba08ed61ac939160473eb0ef7"
     },
     {
+      "domain": "symondsrarebooks.co.uk",
+      "listingSourceId": "ls_01m9e25974emdt7z0gaw8jrryq",
+      "partyId": "pty_01m9e25973e3xbmagga7e0yd0w",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.910926Z",
+      "observationDigest": "50b6d5a7b2beb718a23cde1483f9ad763131868290890aa76d0be94d2405b367"
+    },
+    {
+      "domain": "sjphillips.com",
+      "listingSourceId": "ls_01m9e255smefb8kp1zg2d0tf4m",
+      "partyId": "pty_01m9e255ske0h82fj9dsesphbc",
+      "locations": 1,
+      "logo": false,
+      "platform": "MASTERART",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:00.903621Z",
+      "observationDigest": "54ae2be1763766315246308ae7294c64d1b40a1edcacbce0229c0d273aad5f1c"
+    },
+    {
+      "domain": "sandersofoxford.com",
+      "listingSourceId": "ls_01m9e254m9ekk873rnvw297vx7",
+      "partyId": "pty_01m9e254m7ejxvsh552wgqr09j",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:01.131936Z",
+      "observationDigest": "581daa447f8419182dcdc9a2a34517129713fc641125c29f9103908a767a5982"
+    },
+    {
+      "domain": "carlwilliamsrarebooks.com",
+      "listingSourceId": "ls_01m9e0y06feqctns33gznt61ms",
+      "partyId": "pty_01m9e0y06dezn8mvq0f552cv9c",
+      "locations": 1,
+      "logo": false,
+      "platform": "GODADDY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:01.136033Z",
+      "observationDigest": "57a94fe25a94eedc39a9328ae47b0b984b4a5beb91b59efad7a372dd78543aaf"
+    },
+    {
       "domain": "worldsendbookshop.com",
       "listingSourceId": "ls_01m8dypd0jev697kxmx2tsmnsp",
       "partyId": "pty_01m8dypd0gert8cc77x9853hwz",
@@ -8346,6 +8710,45 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:12:03.079394Z",
       "observationDigest": "19ae25eff736d1d9fbc1bfea03c0ce5faae42a203ca71aa48586a42ba686b682"
+    },
+    {
+      "domain": "quaritch.com",
+      "listingSourceId": "ls_01m9e18exfej79415f7d9aav9g",
+      "partyId": "pty_01m9e18exeee8atbp7mewmt5vp",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:01.157464Z",
+      "observationDigest": "5746d29c37a64daf174ff49e3e213e86ab6c6a558160faeafad2ffdb6212bc6a"
+    },
+    {
+      "domain": "neilpearsonrarebooks.com",
+      "listingSourceId": "ls_01m9e18k15ej0swh29r5sajzgr",
+      "partyId": "pty_01m9e18k14e0ms9vh2914b29hc",
+      "locations": 1,
+      "logo": true,
+      "platform": "VIRTUEMART",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:01.357891Z",
+      "observationDigest": "ea154785ce0d6e9f557bacbabf0f193832b523557d5735d644857538dc507bf7"
+    },
+    {
+      "domain": "thecanongallery.co.uk",
+      "listingSourceId": "ls_01m9e1qyjmea2rfk7xp6f1z3z2",
+      "partyId": "pty_01m9e1qyjheq98czp409eq43pm",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:01.328054Z",
+      "observationDigest": "de48459ab92c5b316e5fbb9ad6342f418ff8581bf484b0653e2920dfe294770c"
     },
     {
       "domain": "richmondautographs.co.uk",
@@ -8972,6 +9375,19 @@
       "observationDigest": "8c5b88c7b425bca447632fb6eda2d32de8f4df0830d435dcd00d2e36025de7ba"
     },
     {
+      "domain": "brittonatwar.com",
+      "listingSourceId": "ls_01m9e1azkkepd95j0hnhcgkb3s",
+      "partyId": "pty_01m9e1azkje45bf4zg54ykxcgs",
+      "locations": 1,
+      "logo": false,
+      "platform": "PH9",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:01.393320Z",
+      "observationDigest": "7554c21e2fab3943d618ff5a0ac0885b1cbd8b1eb3e39254a7e9b33cf7a43061"
+    },
+    {
       "domain": "henrynichollsantiques.co.uk",
       "listingSourceId": "ls_01m8gz8jnweznab1xvs4vneyc0",
       "partyId": "pty_01m8gz8jnkev595p7y48yt4nhh",
@@ -9258,6 +9674,32 @@
       "observationDigest": "ab3fc3c5ab39a923eda1edfb71eff22d8aacbf7eb37876ef1ee4c889a2540354"
     },
     {
+      "domain": "pashizcoins.com",
+      "listingSourceId": "ls_01m9e18wygek3rdj76wjr0kggm",
+      "partyId": "pty_01m9e18wyfexv9fxj8gemvmx21",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:01.557065Z",
+      "observationDigest": "3391644723f8ece14db6bbe8de4140375d4793e63a6c9ec13d0186d8d723f54f"
+    },
+    {
+      "domain": "peakirkbooks.com",
+      "listingSourceId": "ls_01m9e18zmve24az85bsbxmvdh0",
+      "partyId": "pty_01m9e18zmse32a81c0hc0sgfgy",
+      "locations": 1,
+      "logo": true,
+      "platform": "CHRISLANDS",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:01.583592Z",
+      "observationDigest": "9974f6110dc1a66b9ee640b109e25307c53905e4480252b8710d5d6bc0c9233d"
+    },
+    {
       "domain": "michaelbackmanltd.com",
       "listingSourceId": "ls_01m8eega4ze48tvcmvrr52b858",
       "partyId": "pty_01m8eega4yefy9wfd23jmq9smg",
@@ -9373,6 +9815,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:12:09.804192Z",
       "observationDigest": "40ad929ddd568eb0950f7967882624980a46428f1eff59ed36816cccc0d42fdc"
+    },
+    {
+      "domain": "bfrankandson.com",
+      "listingSourceId": "ls_01m9dzvynfexj8q8mcjsqzkch0",
+      "partyId": "pty_01m9dzvyneex9sw69h8g0ghbys",
+      "locations": 1,
+      "logo": true,
+      "platform": "ECWID",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:01.621155Z",
+      "observationDigest": "d75f19be9042febc643d1e8eb3af9c6cafcf5c27f12974f0cf8b88e23829e7ac"
     },
     {
       "domain": "bexleymedalsandmilitaria.co.uk",
@@ -9817,6 +10272,19 @@
       "observationDigest": "1a6107c02552070738ad85f97973e82f513128177d152e21b46e99370dd3f50c"
     },
     {
+      "domain": "colin-narbeth.com",
+      "listingSourceId": "ls_01m9e122cse5d89zhxtcsyhr7w",
+      "partyId": "pty_01m9e122cre9vsps58at4wzy13",
+      "locations": 1,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:01.796431Z",
+      "observationDigest": "44075b44c13aaa1b1b3697b79d85e12abb84e9d85c0bd98eebfa97b3a817fe2c"
+    },
+    {
       "domain": "gnmilitaria.co.uk",
       "listingSourceId": "ls_01m8ef212be45b5rz8dmzj99jh",
       "partyId": "pty_01m8ef2129e1msmp5c356tf56w",
@@ -9932,6 +10400,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:12:13.444912Z",
       "observationDigest": "fe27a29a0f91632d6d6cee37e74917e284ca9beb097a8761cadf07a1361a74fa"
+    },
+    {
+      "domain": "sueprigmore.pictures",
+      "listingSourceId": "ls_01m9e1mt09e0kab8385xzkkwc6",
+      "partyId": "pty_01m9e1mt07ezqvcc8vp5zv253k",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:01.809468Z",
+      "observationDigest": "c75225532efe31cf4d4a88bf3969be4313cb309123a5c285c34c35a1073d9f0c"
     },
     {
       "domain": "20thcenturyartsculptures.co.uk",
@@ -10233,6 +10714,19 @@
       "observationDigest": "06e0cd5c8d31a6d28c64c4fa2059cd2da37c179fc013c69892729f48adf5f8af"
     },
     {
+      "domain": "eclecticdesignlondon.com",
+      "listingSourceId": "ls_01m9e0dx24en68xa8px4n3rygb",
+      "partyId": "pty_01m9e0dx24en68xa8px1rnpyqb",
+      "locations": 2,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:01.880101Z",
+      "observationDigest": "6bd4c1ad5b9231f99b0e192c13dd81cf280fcac1114701988da0496c0401978d"
+    },
+    {
       "domain": "fetchandfound.co.uk",
       "listingSourceId": "ls_01m8hbgsmbe2vsjs75xwzq94zq",
       "partyId": "pty_01m8hbgsmaecmbk6ep7dajksx8",
@@ -10441,6 +10935,19 @@
       "observationDigest": "0d77f059187917c494784915ec375b80dc18bf65a59800ed88d05fb5775066f5"
     },
     {
+      "domain": "textileantiques.com",
+      "listingSourceId": "ls_01m9e1mx65ens94z46dq6qz943",
+      "partyId": "pty_01m9e1mx61eh0rc9jhztk9j148",
+      "locations": 1,
+      "logo": false,
+      "platform": "SQUARESPACE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.146795Z",
+      "observationDigest": "3713b466f13d9426282004c41d2f70db94686072884efd5707d9aea6c09d3ecf"
+    },
+    {
       "domain": "radnorshire-fine-arts.co.uk",
       "listingSourceId": "ls_01m8egp4cved5sbqx7hwy2v3zb",
       "partyId": "pty_01m8egp4cteazrp65jq7666p2f",
@@ -10636,6 +11143,19 @@
       "observationDigest": "b1c7868ac74c758a71d63cea8d490baea0d8e4f46eb59d755fa501b335f8c906"
     },
     {
+      "domain": "atelierkingsley.com",
+      "listingSourceId": "ls_01m9dzvxenebrtmv9wz8e25btt",
+      "partyId": "pty_01m9dzvxemes7b05k6mtjasndq",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.029849Z",
+      "observationDigest": "7c1084e6af02fa48a465705302cf8bb7abc8f7314453714b89249ad922a9347c"
+    },
+    {
       "domain": "artdecowardrobes.com",
       "listingSourceId": "ls_01m8egsk8tes0asksj81w4chaa",
       "partyId": "pty_01m8egsk8recntvww2z8d3pe9c",
@@ -10699,6 +11219,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:12:18.804921Z",
       "observationDigest": "12124551ae3612663cd8fb7ea315f415cb9e53f704f92ecc3acc6195de20e1cb"
+    },
+    {
+      "domain": "centragenis.co.uk",
+      "listingSourceId": "ls_01m9e1b307e2q9s51hr5fqbffr",
+      "partyId": "pty_01m9e1b306erhbbbmwxaf1f88a",
+      "locations": 1,
+      "logo": true,
+      "platform": "LOVEANTIQUES",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.165283Z",
+      "observationDigest": "af72b90ca65e4bb03d25b0e9cfa3461a9f3ed94727b0e7a1808a004150801ae3"
     },
     {
       "domain": "blackfoxantiques.co.uk",
@@ -12482,6 +13015,32 @@
       "observationDigest": "b3db49048d216a5dd44e869ef6064a3ad26ee6d7b611e62642e98311fd495e52"
     },
     {
+      "domain": "harlandmilitaryantiques.co.uk",
+      "listingSourceId": "ls_01m9e0dvh3ej4v5e8n6ktbngdv",
+      "partyId": "pty_01m9e0dvh1etj96hmkqq6rwjwx",
+      "locations": 1,
+      "logo": true,
+      "platform": "CREATE_NET",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.229619Z",
+      "observationDigest": "5491759c8eef1ed18d7e78a3787ac6e07bdaeef803965aaa7a2154b44df6a854"
+    },
+    {
+      "domain": "islandrarebooks.org.uk",
+      "listingSourceId": "ls_01m9e0e691eym8c28akw5g5dws",
+      "partyId": "pty_01m9e0e690ec69da9rt6gmap0m",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.344871Z",
+      "observationDigest": "9b65fc860204dce4845650d365ccd43a7390adff1d7c388c3bda28ebe6af610f"
+    },
+    {
       "domain": "huntandgatherwarrington.com",
       "listingSourceId": "ls_01m8hbqpv1ejh8nmr327batc33",
       "partyId": "pty_01m8hbqpv0e9784z9q0tvf1tb6",
@@ -12688,6 +13247,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:12:32.079631Z",
       "observationDigest": "c609d5060e1b22599e76176d1c7b24098cb7ab63a215491181c2d5d6293a91c8"
+    },
+    {
+      "domain": "ptcurios.co.uk",
+      "listingSourceId": "ls_01m9e1r12sezw96spzbcpcs89w",
+      "partyId": "pty_01m9e1r12ne6qammm84sp04ahj",
+      "locations": 1,
+      "logo": false,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.401519Z",
+      "observationDigest": "d3cbe5318922ca4a3e9a527e098a45191404f8ccfc5d5e097abbda950d2d9332"
     },
     {
       "domain": "pallantinteriors.co.uk",
@@ -12924,6 +13496,19 @@
       "observationDigest": "119bc9537e6a3c22f8491b54ea27a14f571efd20e1f9e11a2e82b6783ca13f7f"
     },
     {
+      "domain": "rkadeantiques.co.uk",
+      "listingSourceId": "ls_01m9e2513seffvv28tyhbbxyva",
+      "partyId": "pty_01m9e2513re06b84tr3bnddktp",
+      "locations": 1,
+      "logo": false,
+      "platform": "SQUARESPACE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.429352Z",
+      "observationDigest": "c921fa2ba59f60f6c3d24f6f95ec50edd66aa9e5cb23f9344a66389fbdd20882"
+    },
+    {
       "domain": "silverantiques.online",
       "listingSourceId": "ls_01m8hd34x4enmv32h8pasb0pzt",
       "partyId": "pty_01m8hd34x3eh6spf25he9cgafe",
@@ -12961,6 +13546,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:12:33.962225Z",
       "observationDigest": "5f081f89446e5d759b64527c0e1c280e3791605ea6ac9e76b7a7338f17b35074"
+    },
+    {
+      "domain": "talltreesantiques.co.uk",
+      "listingSourceId": "ls_01m9e256ysezjafdnsx4vcnbcb",
+      "partyId": "pty_01m9e256yrex9byk8drh7x93z5",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.576576Z",
+      "observationDigest": "07b590b418f44bb6beffd2d47669e14f80ecbdb529d382052b7598f484efc728"
     },
     {
       "domain": "tamarsilver.co.uk",
@@ -14445,6 +15043,19 @@
       "observationDigest": "7a773db01230f9a3d2a6731e22aeead05297087048086095a15b1afdfd2b8404"
     },
     {
+      "domain": "gorgehome.co.uk",
+      "listingSourceId": "ls_01m9e0eb83ezmvty6xd49tbt8x",
+      "partyId": "pty_01m9e0eb82ezq82yqyb2gq96ka",
+      "locations": 1,
+      "logo": false,
+      "platform": "PH9",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.625275Z",
+      "observationDigest": "ffcf3605fcf80da042d0a820ace4a6c989a2975b3ccbae8bcbe03e4a5ce70619"
+    },
+    {
       "domain": "gillersantiques.com",
       "listingSourceId": "ls_01m8je9tjke9vvf7ygh1nqxxx7",
       "partyId": "pty_01m8je9tjjetevre3swpf6jc63",
@@ -14939,6 +15550,19 @@
       "observationDigest": "075a0c12c4f90e7a51125461799cbba36ed7f16bee6daaa481cefc0c3b6937c7"
     },
     {
+      "domain": "taphonomy.co.uk",
+      "listingSourceId": "ls_01m9e1qzp6e73awskv5ngrrqm7",
+      "partyId": "pty_01m9e1qzp4en99r7prg6nqbnb9",
+      "locations": 1,
+      "logo": false,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.652921Z",
+      "observationDigest": "74af7a8d7c8e2a722adb968189a1084e62c3d00aa5f02bb3a6affd520acbfffe"
+    },
+    {
       "domain": "royalnavymedals.com",
       "listingSourceId": "ls_01m8jen1bbern8brdq53xykcb7",
       "partyId": "pty_01m8jen1b9ew78gth989wwpgmt",
@@ -15028,6 +15652,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:12:47.901178Z",
       "observationDigest": "5eea0e32e2d10be4f15681d0b680143ebf52ab668fba46081e8f7f524c1eed9f"
+    },
+    {
+      "domain": "tocshop.co.uk",
+      "listingSourceId": "ls_01m9e2584zec68kzq7bv26bgfh",
+      "partyId": "pty_01m9e2584ye3tt5kf4122hazpp",
+      "locations": 1,
+      "logo": false,
+      "platform": "GODADDY_WEBSITE_BUILDER",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.816153Z",
+      "observationDigest": "c59c7cc7b89dafadec8581b1f375a5fa1cc5a36367d2129b5191a8508e083990"
     },
     {
       "domain": "theglendaleantiquescentre.co.uk",
@@ -15184,6 +15821,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:12:48.906186Z",
       "observationDigest": "f8741bf07e3d98b4e5e9abb172a66ac7eb0de6dca9622474b9ed0488a756d52d"
+    },
+    {
+      "domain": "elisabethjamesantiques.co.uk",
+      "listingSourceId": "ls_01m9e0dr0hen99v14czyyqtgw5",
+      "partyId": "pty_01m9e0dr0gefdvfn48dcbxwycb",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.856690Z",
+      "observationDigest": "c36d6c8cfdd2fb8636c71278dd5efeff71c28ce5cd1d41c031dcc1e34e4e9570"
     },
     {
       "domain": "theregulatorclockcompany.com",
@@ -15366,6 +16016,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:12:50.148863Z",
       "observationDigest": "718f8ea121de6376baee38a676203b68f1dbb901c621298d8dd537e8449acc09"
+    },
+    {
+      "domain": "markstacey.co.uk",
+      "listingSourceId": "ls_01m9e17zpbeqr8tf0br0ejpc6q",
+      "partyId": "pty_01m9e17zp5eywrch9d9t9sdpay",
+      "locations": 1,
+      "logo": true,
+      "platform": "SEEK_UNIQUE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:02.844570Z",
+      "observationDigest": "91f808a9d927ce33426f6762e0d480ce51fef04846ede9839d64d19178ba05bc"
     },
     {
       "domain": "pilgrimsprogress.co.uk",
@@ -15758,6 +16421,19 @@
       "observationDigest": "9aca458b24ae91f3abbec434db55f64ede8e58819bcec09f7cc2e2e2b471132b"
     },
     {
+      "domain": "dworskibooks.com",
+      "listingSourceId": "ls_01m9e0dsqwe0mbfv95ad1jkw5e",
+      "partyId": "pty_01m9e0dsqte2bbn4dcae836v1q",
+      "locations": 1,
+      "logo": true,
+      "platform": "EXTANIUM_BOOK_SELLER",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:03.043624Z",
+      "observationDigest": "3ea25569f666e3749c40cf2a78ed3367705fef908bb5364e6a20058ba670f2b1"
+    },
+    {
       "domain": "greenmeadowbooks.co.uk",
       "listingSourceId": "ls_01m8kg7p2xezv9e73pn9neb13y",
       "partyId": "pty_01m8kg7p2weze8c50vj2xcct12",
@@ -15940,6 +16616,19 @@
       "observationDigest": "058740fe20592541e6d97266ec04baa2bf743863004c8ed5a0887a75f1e7bd55"
     },
     {
+      "domain": "mikeparkbooks.com",
+      "listingSourceId": "ls_01m9e184fdea39ax58e7fxyve4",
+      "partyId": "pty_01m9e184fben0a3vx1xjwbbvwv",
+      "locations": 1,
+      "logo": false,
+      "platform": "CHRISLANDS",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:03.177839Z",
+      "observationDigest": "10800798cc0e92b9938c59a5565b99782d6d3d94e51d75394f23232b9db8e2b6"
+    },
+    {
       "domain": "militaryandcollectables.com",
       "listingSourceId": "ls_01m8kfy8wser8r18xacn8y9e53",
       "partyId": "pty_01m8kfy8wrexstp9eaysfr141z",
@@ -16016,6 +16705,19 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:12:54.644865Z",
       "observationDigest": "113acf4fbf562474c35fcfb96c499d985e22c45d39222d959afce7e778afcf7b"
+    },
+    {
+      "domain": "oldteddybearshop.co.uk",
+      "listingSourceId": "ls_01m9e18asfen08jakspm5yatqy",
+      "partyId": "pty_01m9e18aseeff8kw7bypvsdcek",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:03.083721Z",
+      "observationDigest": "ec9b641fd2c1c08623481744b56e9cd9084fd785f8330760a0ed722acbdfc0fa"
     },
     {
       "domain": "oldtoolmart.co.uk",
@@ -18031,6 +18733,32 @@
       "verified": true,
       "verifiedAt": "2026-12-06T13:13:08.354731Z",
       "observationDigest": "8e65ae3a3eca274a99892d568e6a8c0d280e89265191b8f543c5023ae6167883"
+    },
+    {
+      "domain": "kentcoins.co.uk",
+      "listingSourceId": "ls_01m9dpw4qhedfa9w1wh1ws7eaw",
+      "partyId": "pty_01m9dpw4qfe9d972x1px2554fz",
+      "locations": 1,
+      "logo": false,
+      "platform": "EKM",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:03.275241Z",
+      "observationDigest": "df014ffae9a83f12b631cd775513a13f3da88f456122edce2d0a2b71a2a7aa47"
+    },
+    {
+      "domain": "lucaburzio.com",
+      "listingSourceId": "ls_01m9fvv1afe5xvcfrh819rvrbx",
+      "partyId": "pty_01m9fvv1abe40vhzg5w48mj2e0",
+      "locations": 1,
+      "logo": true,
+      "platform": "MASTERART",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:53:03.283767Z",
+      "observationDigest": "df7efb9409b7e50c577e0d231c2486241bb8a2d3a92b3609890369fdb241c89a"
     }
   ]
 }

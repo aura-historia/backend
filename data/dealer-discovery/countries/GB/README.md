@@ -40,3 +40,14 @@ Lessons from the third wave (2026-11-28; apply to GB, FR and IT):
 - In a predominantly antique dealer, works by living artists are tolerated up to about 10% of items; newly made furniture, objects and reproductions follow the 5% new-goods limit. Count deceased artists and historical pieces separately before excluding: a full census halved one dealer's apparent contemporary share.
 - Shopify and Wix bot-challenge `products.json` and sitemap requests after a few quick calls; measure from the HTML collection pages, or one slow worker, and use the ordinary headless browser once. A sold archive is not stock: count current items only.
 
+
+### 2026-12-10 revisit of deferred decisions and ceiling estimate
+- Ledger now 1429 ADDED / 2823 EXCLUDED / 856 DEFERRED (ADDED was 1373 before the revisit). Verification: incremental `2026-12-10-GB-revisit` in [verification-root.json](verification-root.json); 76 of the verified sources have ingestion configured by the owner (discovery leaves it empty).
+- Revisit: 251 live deferred domains re-read under the current policy (54 now ADDED, 84 EXCLUDED, 113 still DEFERRED); 592 unreachable domains (DNS-dead, parked, hijacked, TLS-broken) re-observed and re-deferred with a fresh basis and review date; 3 further dealers from the fresh recapture sample and cross-country leads. Deferrals observed on 2026-12-05..07 by earlier rounds were not repeated.
+- Ceiling: **1685 eligible dealers** (pooled range 1540-1720; this country's sample alone 1535-2300), published through the admin estimate API on 2026-12-10. 1429 ADDED is about 85% of it, so the country is called complete for now.
+- Basis: independent fresh harvest sample frozen before onboarding; of 21 sampled dealers that qualify, 18 were already ADDED, 2 known-deferred and 1 new; 8 sampled domains stay undecidable (count at 10%). Coverage shrunk toward the 7-country pool (140/157, Wilson 83-93%), minus 4% for dealers search cannot find. Re-measure after the next harvest; sample sizes are small.
+- Remaining pool: 856 DEFERRED domains, mostly unreachable or bot-challenged; about 10% of such pools qualify and are inside the ceiling. Foreign-country leads from these shards are queued in frontier.jsonl with their target country, not in this ledger.
+- Lessons:
+  - Count current items only: sold archives, 'vintage' labels without dates and own-publication shares decide many borderline shops; Companies House settles operator and home country.
+  - Cloudflare/Anubis 403 hosts and hijacked or parked domains stay unreadable (never bypassed); 592 DNS-dead domains were re-observed and re-deferred.
+  - thecanongallery.co.uk was onboarded under the queued domain; canongallery.co.uk (redirect source) is recorded as an alias.

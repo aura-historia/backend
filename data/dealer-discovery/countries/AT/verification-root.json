@@ -1,26 +1,26 @@
 {
-  "run": "2026-11-26-dach-par-at-coverage",
-  "verifiedAt": "2026-11-26T20:13:15.814365Z",
+  "run": "2026-12-10-AT-revisit",
+  "verifiedAt": "2026-12-10T11:52:59.173093Z",
   "scope": "INCREMENTAL",
   "environment": "https://api.aura-historia.com",
   "fullVerifiedAt": "2026-11-25T20:47:09.058471Z",
-  "dealersCheckedThisRun": 1,
-  "dealersReused": 140,
+  "dealersCheckedThisRun": 7,
+  "dealersReused": 141,
   "counts": {
-    "parties": 141,
-    "listingSources": 141,
-    "locations": 168,
-    "logos": 112,
-    "identifiedPlatforms": 115,
-    "deliveryProfiles": 84,
-    "emptyIngestionMethods": 37,
-    "ingestionConfigured": 104,
-    "excluded": 459,
-    "deferred": 162
+    "parties": 148,
+    "listingSources": 148,
+    "locations": 177,
+    "logos": 116,
+    "identifiedPlatforms": 122,
+    "deliveryProfiles": 89,
+    "emptyIngestionMethods": 8,
+    "ingestionConfigured": 140,
+    "excluded": 530,
+    "deferred": 110
   },
   "environmentCounts": {
-    "parties": 4504,
-    "listingSources": 4547
+    "parties": 6848,
+    "listingSources": 6917
   },
   "paidDataSpendUsd": 1.12,
   "checks": [
@@ -73,6 +73,19 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:54.989992Z",
       "observationDigest": "1036456bf30ab4374ee9d96238b2021cc6a6e67a9e9365cfe189e2e010e3f560"
+    },
+    {
+      "domain": "luminated.at",
+      "listingSourceId": "ls_01m9e0bbmwezm9fm4h9vb2k987",
+      "partyId": "pty_01m9e0bbmpe8j97cn2w26gvsta",
+      "locations": 1,
+      "logo": true,
+      "platform": "CONTAO",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:58.691336Z",
+      "observationDigest": "199650eb9172d1120d15796bbd8bed3c14812ed410f4e5078112e78ae0f9a03d"
     },
     {
       "domain": "lillys-art.com",
@@ -157,7 +170,9 @@
       "logo": true,
       "platform": "WIX",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:53.822751Z",
       "observationDigest": "731fd584b7c58b55f5a57858f855d808668d07f4236760fce0f892ac68f2c26e"
@@ -268,6 +283,19 @@
       "observationDigest": "0093c4bcb79fc298b9a6209a6da998eccdb423da132a5de41432323c716fd6a4"
     },
     {
+      "domain": "antikegger.at",
+      "listingSourceId": "ls_01m9dpv0s7ednvxcaxmcj0cxg7",
+      "partyId": "pty_01m9dpv0s6e9qtk5wp25fhpbj7",
+      "locations": 1,
+      "logo": false,
+      "platform": "WEBADOR",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:58.646125Z",
+      "observationDigest": "0732b6fdc2b620b3db1633c3871bfd22f6fe3fb42ff46c4556ee8a2362833b05"
+    },
+    {
       "domain": "antiquitaeten-reisch.com",
       "listingSourceId": "ls_01m6gfpc5heg08hm4bq0zkzy0s",
       "partyId": "pty_01m6gfpc52esf9hcv0w2y4y4e5",
@@ -320,7 +348,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:57.177559Z",
       "observationDigest": "703c0ded09d70ef4123a34a376b02687c98ccb909512b36a1e214232f1e92062"
@@ -414,6 +444,19 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:57.711447Z",
       "observationDigest": "35c74394065acf1524afabdbcff25ed5a847505d38a507316254b5c56a0aa6f3"
+    },
+    {
+      "domain": "shop.muenzversand.at",
+      "listingSourceId": "ls_01m9e1w099e9p87x170zewrxfq",
+      "partyId": "pty_01m9e1w094esj8bpaf183wdr1z",
+      "locations": 1,
+      "logo": true,
+      "platform": "OXID_ESALES",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:58.688418Z",
+      "observationDigest": "a7295bd6cba49afbff92fb22eed01e9727171a53509e88c525b0781f71aab248"
     },
     {
       "domain": "antik-strassner.com",
@@ -564,6 +607,19 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:58.705916Z",
       "observationDigest": "ade5876df1273d72796f973dc4ad31d321ff47c471e7f2c789b55aad98d736b6"
+    },
+    {
+      "domain": "bardotantiquejewellery.com",
+      "listingSourceId": "ls_01m9dptz51eqpbpmzy32gh0kdb",
+      "partyId": "pty_01m9dptz4zemxan09r4e0k9vss",
+      "locations": 2,
+      "logo": true,
+      "platform": "ECWID",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:58.912133Z",
+      "observationDigest": "3f2e783e2d264ac879f1f8e80656971bc74c7109dd20e20dfb4a721eff16c6e9"
     },
     {
       "domain": "antikes-flucher.at",
@@ -723,7 +779,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:59.861534Z",
       "observationDigest": "2b86e8d45d0b5b294218a0a3484e3a50c85f6fa5b18eea52fae070628f640ca1"
@@ -901,7 +959,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:00.832842Z",
       "observationDigest": "4a3a754e945769950d3b225169d9450dc8a56a0f081122f195fccb693e0ab2d3"
@@ -1094,7 +1154,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:02.366064Z",
       "observationDigest": "f0e6c72462effe454122f3e8fe1e514eaca096133065f949aaaf3ee3adb399c3"
@@ -1113,6 +1175,19 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:02.467865Z",
       "observationDigest": "990ada8eac0bebc256ad395e059b472423ed00fdf845fb57eb87c3062c339af9"
+    },
+    {
+      "domain": "an-t-ra.com",
+      "listingSourceId": "ls_01m9dptxmsex4r7bp53h10fd85",
+      "partyId": "pty_01m9dptxmrew9bt0g59fq1aetj",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:58.922418Z",
+      "observationDigest": "b60ea193afda2e5a78320bd5dc9a633e2fbe7628e77421453fc8e078c2bed377"
     },
     {
       "domain": "raritaeten-shop.com",
@@ -1677,7 +1752,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:06.546354Z",
       "observationDigest": "c06e7fbd67f1f8c6a386c056da096fd7af03ced11e9bbfe24ab2aa1a15d3d460"
@@ -1690,7 +1767,9 @@
       "logo": true,
       "platform": "JIMDO",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:06.610119Z",
       "observationDigest": "3f308a6abc006943d8a698f89ec3ca12c1911b01973ce4118478d1a8461c65c4"
@@ -1703,7 +1782,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:06.701644Z",
       "observationDigest": "7a38843f6adfeca383d1d8a2005c38c8028de6137e892fc7bffaafc5ab62fb81"
@@ -1716,10 +1797,25 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:06.828600Z",
       "observationDigest": "e66b24895e4cab70ba8cc4e0b7132ce15b0c96a496a6c261469a2cdc54fd3848"
+    },
+    {
+      "domain": "zeitreise-baden.at",
+      "listingSourceId": "ls_01m9e1w1trepjaftzpf5evzqcy",
+      "partyId": "pty_01m9e1w1tkengax6nn471358b9",
+      "locations": 2,
+      "logo": false,
+      "platform": "WIX_STORES",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:58.921846Z",
+      "observationDigest": "f312169caeaec74ad307a8a3d75dc35dd2eb947722f6cb9302d8ef0ba52cd2fd"
     },
     {
       "domain": "kunstvoll-baden.at",
@@ -1729,7 +1825,9 @@
       "logo": false,
       "platform": "IONOS_MYWEBSITE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:06.838757Z",
       "observationDigest": "4a61ef5813cb073fd69416fed302f0b4b26bb5d1ad2cab3894052b04f37297f1"
@@ -1742,7 +1840,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:06.974979Z",
       "observationDigest": "85746e7aef33c15dae5f7efa8dc13a3f5ec5fcaea2b154d0151a9e2c60076539"
@@ -1755,7 +1855,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:07.069152Z",
       "observationDigest": "ec1a47b914779dfe0bdbf317889a65ba5e5085a3f49aaa1db6d040012c948a49"
@@ -1768,7 +1870,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:07.077570Z",
       "observationDigest": "c0ebf10003e0f41dab827f1175b066885b65e7fe1ba1700471dbf4feda2bc1d6"
@@ -1781,7 +1885,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:07.313905Z",
       "observationDigest": "8602f3c8aa1401f70a0c0d20841ed053d170aaccf68b40d202a3573b423b07a3"
@@ -1794,7 +1900,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:07.289560Z",
       "observationDigest": "27644b7e4c9c3a5cf49c36b0900e39f246902ec1c4ee7ef3498fa8557e4b543d"
@@ -1807,7 +1915,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:07.365891Z",
       "observationDigest": "00a9ac122bb2529e8e2a70191ef275402f2ec32e6a89505e45a55a8ce3405788"
@@ -1820,7 +1930,9 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:07.533060Z",
       "observationDigest": "f1c5b999de380ca2acc255055dddf9813f76b1ea7f2a223fb979427a2505557e"
@@ -1833,7 +1945,9 @@
       "logo": true,
       "platform": "JOOMLA",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:07.555395Z",
       "observationDigest": "a0f16ce77b2bd3e2cc9a9f07264557e13c5142be28e0b78bfb6e9e4890512956"
@@ -1846,7 +1960,9 @@
       "logo": false,
       "platform": "SHOPIFY",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:07.576377Z",
       "observationDigest": "c083aca591f178803ae79c46b8986d8c3debbf08ebf71776ae11f9a6f148d160"
@@ -1859,7 +1975,9 @@
       "logo": false,
       "platform": "CONCEPT500",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:07.781712Z",
       "observationDigest": "637d5b99360a956a138ff796bbbe7c97682f42bdde6de7477961a5aa08f0ef37"
@@ -1872,7 +1990,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:07.795739Z",
       "observationDigest": "3bb090a29bd9ff247e32430a91e4166db0265f3c10d1b87ec288888fc863b291"
@@ -1885,7 +2005,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:07.819241Z",
       "observationDigest": "9eb2fa0fd24a3df3338c73e02e0ac1b538226b2292e3347306df568c21610bd0"
@@ -1898,7 +2020,9 @@
       "logo": false,
       "platform": "JIMDO",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:08.186475Z",
       "observationDigest": "dd776c51758f1ca427de18aea51cee6a5252dcf920a606e4bea720b469ccc683"
@@ -1911,7 +2035,9 @@
       "logo": true,
       "platform": "OPENCART",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:08.282397Z",
       "observationDigest": "e64b9fee913f5743d48042ab6e3a037981cf692a2f7ecc37b2a818d37e3f4eb4"
@@ -1924,7 +2050,9 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:08.389246Z",
       "observationDigest": "50ee1f88ecb8f450c7ed8c929cfebb4f132e1e991bd421eb236aa0e0d45130f5"
@@ -1937,7 +2065,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:53.851845Z",
       "observationDigest": "c0a8625a90cb8652d494b2bde35561f003b524fe7b3c021d40e63fadb5f2dc99"
@@ -1950,7 +2080,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:08.483174Z",
       "observationDigest": "76880e4028d6e4f28a9fc822416aa34de2ee4d5a227cfda785539bc2565e384e"
@@ -1963,7 +2095,9 @@
       "logo": false,
       "platform": "GAMBIO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:08.568661Z",
       "observationDigest": "d10271b0d6defc0c311a2e6c1326c4fe6a1c2b700d2fd5706711e6fdf4c2ed63"
@@ -1976,7 +2110,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:08.641027Z",
       "observationDigest": "8dce5ca395fa85fd153d23b05d419df1ce490e6c16189aef0a99ecdfe4afe3ba"
@@ -1989,7 +2125,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:08.727761Z",
       "observationDigest": "57448d459cb44c4717cffc6ad65b5e9592745241149d3f0b46bd660bdb4f4747"
@@ -2002,7 +2140,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:08.820340Z",
       "observationDigest": "1b64b1d1353d6b7fbbc2161fbef226c8256a38baf4f87f25b1c26b848e6362a9"
@@ -2015,7 +2155,9 @@
       "logo": true,
       "platform": "IONOS_MYWEBSITE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:47:09.054954Z",
       "observationDigest": "6f50d88d4686a499bf660a90f907a880e6fbdab23e4b5704173860e01df15c59"
@@ -2028,10 +2170,25 @@
       "logo": false,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:32.882474Z",
       "observationDigest": "7ab706d605fe3794b6eb72f9a5e765044fd55f5ba69c0565f913347dd5e978f0"
+    },
+    {
+      "domain": "bildzeitschrift.com",
+      "listingSourceId": "ls_01m9e1w38te25avhmxgndswvtz",
+      "partyId": "pty_01m9e1w38nekp9v972hrky7v7w",
+      "locations": 1,
+      "logo": true,
+      "platform": "SNIPCART",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T11:52:59.168921Z",
+      "observationDigest": "70ca98d27b28fb2c4b0bca6e687cdbe690aa4e942748491be0bf80897d8c52f6"
     },
     {
       "domain": "antike-kacheloefen.at",
@@ -2041,7 +2198,9 @@
       "logo": true,
       "platform": "JIMDO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:41.416056Z",
       "observationDigest": "58a97156fb19a205d5016cef0a99f4315327d72c9a65285b38acacad79318d8b"
@@ -2054,7 +2213,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T19:22:42.439324Z",
       "observationDigest": "901420cd7dc9bd4d8101b4ef5fffec99dc558705640e8f563f1cbb8f5a335c19"
@@ -2067,7 +2228,9 @@
       "logo": false,
       "platform": "SQUARESPACE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T20:13:15.811457Z",
       "observationDigest": "8f8b3f3f030827ccd59b25d0deab1cde2de6b965cc0d388d2954013db571278f"

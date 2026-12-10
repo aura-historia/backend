@@ -1,26 +1,26 @@
 {
-  "run": "2026-11-26-dach-par-de-final",
-  "verifiedAt": "2026-11-26T21:12:10.230596Z",
+  "run": "2026-12-10-DE-revisit",
+  "verifiedAt": "2026-12-10T12:15:55.813129Z",
   "scope": "INCREMENTAL",
   "environment": "https://api.aura-historia.com",
   "fullVerifiedAt": "2026-11-25T20:46:23.502531Z",
   "dealersCheckedThisRun": 0,
-  "dealersReused": 891,
+  "dealersReused": 929,
   "counts": {
-    "parties": 880,
-    "listingSources": 891,
-    "locations": 985,
-    "logos": 548,
-    "identifiedPlatforms": 742,
-    "deliveryProfiles": 576,
-    "emptyIngestionMethods": 268,
-    "ingestionConfigured": 623,
-    "excluded": 2519,
-    "deferred": 1437
+    "parties": 918,
+    "listingSources": 929,
+    "locations": 1029,
+    "logos": 568,
+    "identifiedPlatforms": 766,
+    "deliveryProfiles": 597,
+    "emptyIngestionMethods": 131,
+    "ingestionConfigured": 798,
+    "excluded": 3175,
+    "deferred": 785
   },
   "environmentCounts": {
-    "parties": 4499,
-    "listingSources": 4542
+    "parties": 6856,
+    "listingSources": 6925
   },
   "paidDataSpendUsd": 1.12,
   "checks": [
@@ -309,7 +309,9 @@
       "logo": true,
       "platform": "WIX",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:45:00.685397Z",
       "observationDigest": "4c1f5b0e43a248f306787d62c3f1a2569f8344853eb4d3bbf6d966ac3b8833dc"
@@ -386,8 +388,8 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-11-25T20:45:01.105606Z",
-      "observationDigest": "510d0ffd477882bf15cd935bc68c9ad0fa552cc271fcf95f5c882fae22551494"
+      "verifiedAt": "2026-12-10T12:07:59.883345Z",
+      "observationDigest": "0f3174383c4a4343c2e5b6bc399c97f5cd0b27bda51dd71d847bbf9287a84a63"
     },
     {
       "domain": "rr-antik.de",
@@ -641,8 +643,8 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-11-25T20:45:02.940157Z",
-      "observationDigest": "c4c196a33b9b2b3fea3a48e7facd8f227d0d5004207b14f6151d4cebe2df4d6b"
+      "verifiedAt": "2026-12-10T12:07:59.879558Z",
+      "observationDigest": "a137b78f5a15bd826b49204572ed6484a267697856707adef9f038f8caa5551f"
     },
     {
       "domain": "dr-schmitz-avila.de",
@@ -1145,10 +1147,25 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:54.129662Z",
       "observationDigest": "033bdd4beec9ceef1828c2995061711dc97c0e2b6ab331c5a81758aa5e19c2b1"
+    },
+    {
+      "domain": "galerie-haering.de",
+      "listingSourceId": "ls_01m9e0gv5mehb9vyyxeqsrx2xy",
+      "partyId": "pty_01m9e0gv5he3sah5xk4yw6z6zb",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:07:59.875714Z",
+      "observationDigest": "dd481c609756ad2a8fe7d986ed5b55045916771e0ab639abd107a28a7a287a7b"
     },
     {
       "domain": "frau-wunderwald.de",
@@ -1503,7 +1520,9 @@
       "logo": true,
       "platform": "OXID_ESHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:45:09.105438Z",
       "observationDigest": "7dfb2223a38ad3ff899411798184018c0bc2a23864c2a0d0e72ad77ea813488c"
@@ -1623,6 +1642,19 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:45:09.870594Z",
       "observationDigest": "37e8db7cf5f09c78692992346314d5517148e5279ab87dc975c783903c6ede17"
+    },
+    {
+      "domain": "antiquitaeten-baumann.de",
+      "listingSourceId": "ls_01m9dphmv8eaz931teeqx3p8a4",
+      "partyId": "pty_01m9dphmv2e9c9eky9f1w97m3t",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.093022Z",
+      "observationDigest": "45b860a7fe5181c910f541fda4243849486aeb8c4585661b960e3f79bb63e416"
     },
     {
       "domain": "antiquariat-flotow.de",
@@ -2432,7 +2464,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:54.142538Z",
       "observationDigest": "140fd00b664932aed2bc4ae3dea82229bda05cb75f522992f7514e444053667b"
@@ -2978,6 +3012,19 @@
       "observationDigest": "e28de1337382471e3b3977171ffc85e3c8582b7b9720aa83560c2477922cb936"
     },
     {
+      "domain": "collumbo.de",
+      "listingSourceId": "ls_01m9dzzcdre16r4pj70w5fd9c8",
+      "partyId": "pty_01m9dzzcdneztbx8bz2zcek7sd",
+      "locations": 1,
+      "logo": true,
+      "platform": "CMSGO",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.134652Z",
+      "observationDigest": "e27d3d65afcd20c9240c4edd609a81454e98dfd4ad4ff828494b0f175cb84e21"
+    },
+    {
       "domain": "antiquitaeten-erfurt.de",
       "listingSourceId": "ls_01m89mc5hney88yq49cncsvqen",
       "partyId": "pty_01m89mc5hmef5rw90dfjvqpkgc",
@@ -2985,7 +3032,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:45:18.744836Z",
       "observationDigest": "f3efa9f4800a8436c6af45116c8ec054c0ea6ef5cb78b48409a0c11bb9d49f0f"
@@ -4036,7 +4085,9 @@
       "logo": true,
       "platform": "SHOPWARE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:45:25.761947Z",
       "observationDigest": "2854f5517ed427e6c1815cfbd037844e74207a3bd96f13590c2a8303b7f72b4c"
@@ -4769,7 +4820,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:54.172880Z",
       "observationDigest": "f14bfa7f4dc648994f6cc6accef5d47ed5204888135f672dd78d119690c0ac8e"
@@ -5502,7 +5555,9 @@
       "logo": true,
       "platform": "SMARTSTORE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:20.883186Z",
       "observationDigest": "8fdb2f2325e15b2e1237b3c9e93f19c6a7fae5eaaef95837f4c8cdee3840283e"
@@ -5866,6 +5921,19 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:45:36.556114Z",
       "observationDigest": "cde59e348cf5dd6ac5b12fbb5dce8aa05b0e6a22e662c37db8f2b902e8b67ce9"
+    },
+    {
+      "domain": "kunstkammer.com",
+      "listingSourceId": "ls_01m9fvr39vefq8xjm2zjdrt98h",
+      "partyId": "pty_01m9fvr39te7wtzjfb8dehjzfr",
+      "locations": 1,
+      "logo": true,
+      "platform": "JOOMLA",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.097786Z",
+      "observationDigest": "caf7e5bbaa7fc45c8eec8ba95179bc1bec78998d8a8b56de0dfad4e12ba1d1ce"
     },
     {
       "domain": "farfalla-paperweight.de",
@@ -6325,7 +6393,9 @@
       "logo": true,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:54.463405Z",
       "observationDigest": "c577b17ecc06ed4f02eee1bfb30c4368fa6b46642474c8942143ec089c7bcc78"
@@ -6930,7 +7000,9 @@
       "logo": true,
       "platform": "WIX",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:45:43.690246Z",
       "observationDigest": "cf7bcdfe03e12476e7e72c870095a7c02fdbfb189672c93d15f721f8974e2b5c"
@@ -7288,7 +7360,9 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:45:45.982397Z",
       "observationDigest": "17dd7aa51894352d063573410ef1af0acfa63b8d56ce33954654d490970ea02a"
@@ -7571,7 +7645,9 @@
       "logo": false,
       "platform": "JIMDO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:54.465639Z",
       "observationDigest": "b4b366362389a8c43024fa309287c0c55e8cea7cd22c5d5f0e5e1af2f77cb45d"
@@ -7749,7 +7825,9 @@
       "logo": true,
       "platform": "EPAGES",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:54.507320Z",
       "observationDigest": "d9c9483aa65fa5f2ad9957dbd8fefb39cab114574a164b07e8a78147fa5b112e"
@@ -8017,7 +8095,9 @@
       "logo": false,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:45:50.904780Z",
       "observationDigest": "38493757ee0d438162eed0de8984dac7a3fc06be406c352a0d4b95c7282e29db"
@@ -8480,7 +8560,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:54.808550Z",
       "observationDigest": "7496e04b15292999e7d0d9e1bc8607e5ab102df64d5728dcd2f10a17163bd160"
@@ -8718,7 +8800,9 @@
       "logo": false,
       "platform": "JIMDO",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:45:56.505879Z",
       "observationDigest": "1b9bfa67764ec175d44d86511d07e0b18002ca50dd4b65fadb85ca920c9252f8"
@@ -8956,7 +9040,9 @@
       "logo": false,
       "platform": "MAGENTO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:45:59.040152Z",
       "observationDigest": "1270e137ead0823b701d126fdd5ab95c2dfa38bed00db9398ae5805993e866fe"
@@ -9074,7 +9160,9 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:54.807684Z",
       "observationDigest": "517a4860c52c5628d00e0f30a3413323272e2a208a4383c16f7a4e94cbf27589"
@@ -9185,6 +9273,19 @@
       "observationDigest": "18b14fedc20fc7b63f43275917c5f053b7ba38cf8142d7285227b05f63f9db5f"
     },
     {
+      "domain": "antik28.de",
+      "listingSourceId": "ls_01m9dppc7ee7wrqcqpbg59q51n",
+      "partyId": "pty_01m9dppc7cea3v45ew334vsp23",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.350036Z",
+      "observationDigest": "af3a0974542e897599fda7d08d5f7ff8d9fabcbbd36ccd5469686f00cfe85071"
+    },
+    {
       "domain": "conni-kern.de",
       "listingSourceId": "ls_01m7xbr7gpepya96qzp3ys63jd",
       "partyId": "pty_01m7xbr7gmeaq8rwrckj8x9mst",
@@ -9243,6 +9344,19 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:01.684181Z",
       "observationDigest": "fbedf7d5bffb9d7e77f1f2d8b79a12f8a876051c01dd95364e24dceb52fabba7"
+    },
+    {
+      "domain": "tuningen-antik.de",
+      "listingSourceId": "ls_01m9fwj12ve7f97p5s5qyhhw9p",
+      "partyId": "pty_01m9fwj12femv89fjsznbsvhrx",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.320974Z",
+      "observationDigest": "b88613f9cd58d3da1c36f61e12e221d63443e4d55e7a0c00dd4b103fa542b5b8"
     },
     {
       "domain": "galerie-lauth.de",
@@ -9365,6 +9479,19 @@
       "observationDigest": "054f749010048a4a2abf603e53eb65bcf32e48ff8a81582e6cfdac96f63c1bdd"
     },
     {
+      "domain": "icons-art.com",
+      "listingSourceId": "ls_01m9fvtg5feparbcd0gynwvz57",
+      "partyId": "pty_01m9fvtg5eerj8kc41345bh2t1",
+      "locations": 2,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.389381Z",
+      "observationDigest": "9a8b3bac052a1a06a95845e34eaf5af93bb2b1367d83cec9c5f6fe6bb4c3911f"
+    },
+    {
       "domain": "moebelwachsmann.com",
       "listingSourceId": "ls_01m7xbgtrke3rs92thakh17rjs",
       "partyId": "pty_01m7xbgtrjekbr806ntrjmyscx",
@@ -9423,6 +9550,19 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:02.838494Z",
       "observationDigest": "ec84477f26e6b46a58e81192452a2d4d3d34561d66ac1c2ed1a946bc5dccf8e4"
+    },
+    {
+      "domain": "pesarese-fine-art.com",
+      "listingSourceId": "ls_01m9fw04fsenj8js8d65j576h2",
+      "partyId": "pty_01m9fw04fpe318rzh3mttep6zx",
+      "locations": 1,
+      "logo": false,
+      "platform": "CONTAO",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.521191Z",
+      "observationDigest": "8e80c934936a100101d8b44de7934d82cd5f485c30767fce6ce91b6bef7d7932"
     },
     {
       "domain": "kunsthandel-martini.de",
@@ -9498,6 +9638,32 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:03.567989Z",
       "observationDigest": "2c3af9b0359d6cd62a01e93e8029bf4fe09d039fdbaa6919aa5fa390f70a3242"
+    },
+    {
+      "domain": "antik-hofheim.de",
+      "listingSourceId": "ls_01m9dpp69mej88bpzbb6fsar3m",
+      "partyId": "pty_01m9dpp69kee0bbz30c14f918f",
+      "locations": 2,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.587069Z",
+      "observationDigest": "78c730f95c2f1b4a8746da5a80924e159a0b8db4319fb7dcc28b6f61366f7ac0"
+    },
+    {
+      "domain": "helmutrumbler.com",
+      "listingSourceId": "ls_01m9e0w701eb38kf0jj84hjc3m",
+      "partyId": "pty_01m9e0w6zzezqswgm4vc7cck4y",
+      "locations": 2,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.633610Z",
+      "observationDigest": "dc37779a9d4bd965f3bc6f9f267dbded4de62c37d954176f9254f97b5ad25219"
     },
     {
       "domain": "j-p-schneider.com",
@@ -9633,6 +9799,19 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:04.383309Z",
       "observationDigest": "c04a4d886d6ed46e18009b91c92eb531a2376c93e74bff2c163039049b6ea954"
+    },
+    {
+      "domain": "antik-moebel-mayrl.de",
+      "listingSourceId": "ls_01m9e1rspref2v3akkdpkdxr8h",
+      "partyId": "pty_01m9e1rsphexy9gbtyp6a3nz01",
+      "locations": 2,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.769801Z",
+      "observationDigest": "d03c902d91506577b47a01a3feb12a2f59184bd76b4f24d7acd2925a69af1e25"
     },
     {
       "domain": "koglin-antiquitaeten.de",
@@ -9888,6 +10067,19 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:06.159102Z",
       "observationDigest": "03fb4e2cc05170b0e6c889495ff73e54b1260a47595b23b4c5f45a6489ff932b"
+    },
+    {
+      "domain": "bruns-kunsthandel.de",
+      "listingSourceId": "ls_01m9dzt2sweffrm1nmvyvbfy5q",
+      "partyId": "pty_01m9dzt2spegkr2py06vkhcqzw",
+      "locations": 1,
+      "logo": false,
+      "platform": "WEBSITE_X5",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.785042Z",
+      "observationDigest": "c0749848b3d4eaed04cd206db8a5dfe095dca267cc489bd82fb9d242c5c7c239"
     },
     {
       "domain": "muenzen-mueller-lueneburg.de",
@@ -10385,6 +10577,19 @@
       "observationDigest": "3ad1c8ee9c606f20e5bd2adc10ff375cbecd0d42c1829dcd93b0ff4a6dce56f1"
     },
     {
+      "domain": "antiquitaeten-hartwig.de",
+      "listingSourceId": "ls_01m9dphnrqejna31pjfe2d7ys7",
+      "partyId": "pty_01m9dphnrmeamvb8czdpqfnc1c",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.831554Z",
+      "observationDigest": "6952b7642fd6831980fd1cdc4d95c18c4d75e0c898576c80746a476e4f6fcc65"
+    },
+    {
       "domain": "muenzen-frank.de",
       "listingSourceId": "ls_01m7xbzrvzezc80ghk5rse4y3n",
       "partyId": "pty_01m7xbzrvyet3bzpawn21cd7pt",
@@ -10497,7 +10702,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:54.853698Z",
       "observationDigest": "6d8a77881663511bce88cb58497cfe363d64995b56bf077e5f94e8b7cf5b55f6"
@@ -10561,6 +10768,19 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:11.171968Z",
       "observationDigest": "5afc1253661fc4131f5a6773b53b2bfb24ddf489535a40f5873c73ccec21d1ab"
+    },
+    {
+      "domain": "rotermund-kunsthandel.de",
+      "listingSourceId": "ls_01m9fvx7hxexvrxzakkp8bqftz",
+      "partyId": "pty_01m9fvx7hsemzr4r5qbt04tzat",
+      "locations": 1,
+      "logo": true,
+      "platform": "ARTFILO",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:00.967137Z",
+      "observationDigest": "26bafdce2e504b2323f1d8fd024819c5e3b5c617996a5a3bf15d60bfefb228a2"
     },
     {
       "domain": "antiques-art-ambiente.de",
@@ -10638,21 +10858,6 @@
       "observationDigest": "4f1cd50ab7ca1aee7377135f97a5d9763ed93b76e4ba330c02208200a46f6d7b"
     },
     {
-      "domain": "antiquariat-immanuel.de",
-      "listingSourceId": "ls_01m7xc1yt9ex79tnp0b2zftry3",
-      "partyId": "pty_01m7xc1yt8ep5s61xjwby8krht",
-      "locations": 1,
-      "logo": false,
-      "platform": null,
-      "deliveryProfile": true,
-      "ingestionMethods": [
-        "WEB_CRAWL"
-      ],
-      "verified": true,
-      "verifiedAt": "2026-11-25T20:46:11.855601Z",
-      "observationDigest": "18c6a0e274a119207034c65f0561505f91afba658e3ee107f0f71cb7c2765fd2"
-    },
-    {
       "domain": "buecherwurm-kiel.de",
       "listingSourceId": "ls_01m7xbysq9exea0nydt6v61eh8",
       "partyId": "pty_01m7xbysq8ef8b4f6d53rbhnqr",
@@ -10698,6 +10903,32 @@
       "observationDigest": "1b8a1a22e3c3a0eea04f3367ec4f5748e9cba890a20bf26e91311ac0e293fc40"
     },
     {
+      "domain": "antiquitaeten-staudinger.de",
+      "listingSourceId": "ls_01m9dzsz1jeata88jtgezcgj6j",
+      "partyId": "pty_01m9dzsz10e08v2z2sq9edwcvf",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.021058Z",
+      "observationDigest": "86f424cb583a0611cbcf4c87cd52abcb5e35866458f81b3e5fcdad6933481fb1"
+    },
+    {
+      "domain": "galerie-wimmer.de",
+      "listingSourceId": "ls_01m9fvwf2rewkb6hs9qmey5vt0",
+      "partyId": "pty_01m9fvwf2pejn8jzdz0mfjhrpt",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.031009Z",
+      "observationDigest": "faa38f3cf6f3ffb055afbdef0901982a000050d13b7261034a130e6a7f816009"
+    },
+    {
       "domain": "antik-buchwald.com",
       "listingSourceId": "ls_01m7xc8rjteb6svt8zjk2bfc0j",
       "partyId": "pty_01m7xc8rjseberptyjkcxyjjep",
@@ -10735,7 +10966,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:12.879292Z",
       "observationDigest": "e6c37f5de0391410a0d200b1550f7c8459616ed9b8fb759d31d8bf868c148aec"
@@ -10771,6 +11004,19 @@
       "observationDigest": "4cc63355566d1484b813f002f518091ace72f785f3ee15eb79b1caf3e0b4df20"
     },
     {
+      "domain": "teeuwisse.de",
+      "listingSourceId": "ls_01m9fwjk01e9j8fhsw6h8h9237",
+      "partyId": "pty_01m9fwjjzzeh1rvnc0g017d0jb",
+      "locations": 1,
+      "logo": false,
+      "platform": "TYPO3",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.186432Z",
+      "observationDigest": "5b0b907e9d395cb019bd0af36fc99c9f5959c6f0c7fb99a4a125935c9681c83d"
+    },
+    {
       "domain": "felixbachmann-antiquitaeten.de",
       "listingSourceId": "ls_01m7xchp3peaktjh3wgt2gqg55",
       "partyId": "pty_01m7xchp3mema9cdw7sd2h54gn",
@@ -10784,6 +11030,19 @@
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:13.245208Z",
       "observationDigest": "ec9ab5676c69b6d7dcb8d5d83257bf1b94f8129db6cfbe22cfce50799b9e8ecb"
+    },
+    {
+      "domain": "muenzen-diller.de",
+      "listingSourceId": "ls_01m9fw3daeesssghck9z1bxd64",
+      "partyId": "pty_01m9fw3da9e57v211d5qsdsh9v",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.288783Z",
+      "observationDigest": "88cd072a46715cf7ee9b59dc96cc2ba10d585d7420d2a231050f6a31f592b3f6"
     },
     {
       "domain": "avkb.de",
@@ -10846,6 +11105,19 @@
       "observationDigest": "10ad8734caa553f91440069771eb80f006ec106712181f56ac28113836c8bc96"
     },
     {
+      "domain": "muenzen-rittig.de",
+      "listingSourceId": "ls_01m9e1fcjpe16ttqmtke0kjsfd",
+      "partyId": "pty_01m9e1fcjnek9v265ztvs8s4np",
+      "locations": 2,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.335942Z",
+      "observationDigest": "ab15cd282e1243a0f2f0d5e7c464e4eb7acadf8ca11c22e458988fd35b505160"
+    },
+    {
       "domain": "monamie-vintage.de",
       "listingSourceId": "ls_01m82hpcmpepstnc0crfftqk0r",
       "partyId": "pty_01m82hpcmjem8s99n11w72gpqb",
@@ -10853,7 +11125,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:13.787154Z",
       "observationDigest": "0c018de637869d7e749d8187f06374885eef93a4406224bff1fa41465f07a873"
@@ -10866,7 +11140,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:13.834156Z",
       "observationDigest": "c91ce934622d83c35219b45ff24c809e844707f35204de349cb5ab568e2f50bb"
@@ -10879,7 +11155,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:13.967717Z",
       "observationDigest": "8b2f043fc2c4c1d12cd4b12a7216bdfeb1b06768af59319c6c9dc33189f32270"
@@ -10892,7 +11170,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:14.090516Z",
       "observationDigest": "d055abc9e784d5e146c7eee548e4e2709900a3fa79be0a78ca74f917057ef25c"
@@ -10905,7 +11185,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:14.135309Z",
       "observationDigest": "bd5b240e05a375a16bc2a45bec7107e4962d28d1edc940e3dee24a2e629931fa"
@@ -10918,7 +11200,9 @@
       "logo": true,
       "platform": "JTL_SHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:14.280382Z",
       "observationDigest": "c5096ce4b90055e5f7603ccd859951696578fbf010523d0a02015c1b4ffb6dfe"
@@ -10931,7 +11215,9 @@
       "logo": true,
       "platform": "MALISTO",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:14.346947Z",
       "observationDigest": "410596a4feff226bc60059e980161ccf114a79a8d34304806e96d82574522738"
@@ -10944,10 +11230,25 @@
       "logo": true,
       "platform": "MALISTO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:14.445239Z",
       "observationDigest": "e19548bbe16666e179739ab4344dfc839c166f3d1cff0796b8a69bc362c64d0e"
+    },
+    {
+      "domain": "tieste.de",
+      "listingSourceId": "ls_01m9e1zwzcecqtrsr4ffm4kskj",
+      "partyId": "pty_01m9e1zwzbea5aqnq77e3cp491",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.425912Z",
+      "observationDigest": "422333169d54a0c0e9388e94f0f143830418ecfdae8afeb745d7a873d263a501"
     },
     {
       "domain": "pater.de",
@@ -10957,7 +11258,9 @@
       "logo": false,
       "platform": "MUENZ_SHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:55.114011Z",
       "observationDigest": "5fb43a41c87009bdd75e8e07d43b429524a4602144193481058ba973a8ddd1c7"
@@ -10970,7 +11273,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:14.597205Z",
       "observationDigest": "f658d835edea9b20b6413a6c8ca6bbdfde52d289b44759f7b5d1f922c5ed8b91"
@@ -10983,10 +11288,25 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:14.660375Z",
       "observationDigest": "bc0cf9bb237716680d3eaf6a95fe0f38d62deb9cff61b94acca851890ebf94c9"
+    },
+    {
+      "domain": "antiquariat-schoeneborn.de",
+      "listingSourceId": "ls_01m9dptgwdexjvebntbk9ne3ck",
+      "partyId": "pty_01m9dptgw5eg49qj2awydj02qq",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.530849Z",
+      "observationDigest": "571fee09b78041b6f218ec162c4bbca39d37ff06103fefef41874eea7d3a854f"
     },
     {
       "domain": "bwoom-gallery.com",
@@ -10996,7 +11316,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:14.734238Z",
       "observationDigest": "222f64e3de58dcd57ecd840fdac47166739dc47230f1ef81b82b43206202e8f3"
@@ -11009,7 +11331,9 @@
       "logo": true,
       "platform": "MARKTPLATZ_MANAGER",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:14.901510Z",
       "observationDigest": "95a25a94a63e01cdbabd40a417f7f84701c364a14944d6cf48c2292e70b0d62e"
@@ -11022,7 +11346,9 @@
       "logo": true,
       "platform": "ANTIQUARIAT_DE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:14.889223Z",
       "observationDigest": "4c7f729ec5fa4f4101b705752224171c752849c62af3635378a83e94051d9cf2"
@@ -11035,7 +11361,9 @@
       "logo": false,
       "platform": "TYPO3",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:15.017763Z",
       "observationDigest": "288a274971e0bcc1461b9778c7e258b99a529dfc72c47428d0fe3b3fb80ea233"
@@ -11048,7 +11376,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:15.174279Z",
       "observationDigest": "ec2c5f8a407fc7f4fc086b412a84b569126dde4d970f691d8bdc0cc9859d3eef"
@@ -11061,7 +11391,9 @@
       "logo": false,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:15.137029Z",
       "observationDigest": "3c50d1c4678d26823eeccd2d26e5713984c03c8de91acff0edecd99e49884b85"
@@ -11074,7 +11406,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:15.299496Z",
       "observationDigest": "7aba78adb97468b6c9512a629d8bbb9c33c8d0e85b6bd94abb3a6445f3ec75b7"
@@ -11087,7 +11421,9 @@
       "logo": true,
       "platform": "WIX",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:20.887403Z",
       "observationDigest": "a2a9898ffbdd31c4f5dd40da2989b82ac36e892f765dc233b0f3cbd4c58d9aa2"
@@ -11100,7 +11436,9 @@
       "logo": true,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:20.880389Z",
       "observationDigest": "b1a5b332aeae593cbc58eb9c8bc54358e3bd25231505c211020784e7f2842b19"
@@ -11113,7 +11451,9 @@
       "logo": false,
       "platform": "JIMDO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:21.158535Z",
       "observationDigest": "9b33d46fca0848db2d2a19310afed6eef05dc92ef72d25ae4d17b21dc7935a1e"
@@ -11126,7 +11466,9 @@
       "logo": true,
       "platform": "EPAGES",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:15.411547Z",
       "observationDigest": "76d2bf13921c4bb80a7bb4ab1cd9b9f1c9b30576d4d82e3c022df8321fcfdecb"
@@ -11139,10 +11481,25 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:15.442387Z",
       "observationDigest": "dc708ab3647a3f5dd98500322ed37d9ecb58b5e0a4fb9a395c26443f1855be4e"
+    },
+    {
+      "domain": "antiquariat-franziska-bierl.de",
+      "listingSourceId": "ls_01m9dptjwxe44v2gy2cccgsh2p",
+      "partyId": "pty_01m9dptjwve18arswx1711sza6",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.570852Z",
+      "observationDigest": "6e9a3fcc10966b37d7ab896d57e306855564a8fac764eabef04281a2a6a4afb8"
     },
     {
       "domain": "antiquariat-kurt-lammek.de",
@@ -11152,7 +11509,9 @@
       "logo": false,
       "platform": "WEB2DATE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:15.540445Z",
       "observationDigest": "500bebee05c3bd3b77f311062fd8ece9967f9d05b32959dd79f0eada6fb2badf"
@@ -11165,7 +11524,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:15.692632Z",
       "observationDigest": "184578e6c896c6090cef6a99c0888cd669d95fca081ee2f44a238407f1cd7d4d"
@@ -11178,7 +11539,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:55.081830Z",
       "observationDigest": "846e48f0ad3d625d26c1dd89ed2585a01f08f1156245199fcde7e71ff9e52484"
@@ -11191,7 +11554,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:15.719805Z",
       "observationDigest": "8f1fc00531c705e957d1bd2fd1776dd500e4a8519f8a3c9f5a1ba1c618a49d18"
@@ -11204,10 +11569,25 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:15.807672Z",
       "observationDigest": "e975ee18a25d166344e3c2877f30128c2882d1b99ab2452bd8fb6eebe9a9f1f2"
+    },
+    {
+      "domain": "antik-toelzerland.de",
+      "listingSourceId": "ls_01m9dppd9nexx8rq0xtzavrrqd",
+      "partyId": "pty_01m9dppd9jecy8e4nfrf3htw8j",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.618140Z",
+      "observationDigest": "5ff02ee48be5a160354a1c66c554aa230dde07b9681f37f0b8f6f1180281e4be"
     },
     {
       "domain": "liberarius.de",
@@ -11217,7 +11597,9 @@
       "logo": false,
       "platform": "ANTIQUARIAT_DE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:15.958729Z",
       "observationDigest": "c74aa78136476cca8a38aa1790591df7d6e08c0f2edf5699e5243bab4432177c"
@@ -11230,7 +11612,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:16.025450Z",
       "observationDigest": "9f339f8dee4a46ddb0e3dc7e35a9dc6f0fd9e81865428757208247c93659d084"
@@ -11243,7 +11627,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:16.222846Z",
       "observationDigest": "439461a186bd7dcb57b60031bb44c62ca1f8404262b1c0879b953430f05b0e4e"
@@ -11256,7 +11642,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:16.271814Z",
       "observationDigest": "999b76c666a1d5c3a5369ceecf13d3cc93693dbe6f7d16c8fdbb12251c66ba35"
@@ -11269,7 +11657,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:16.302695Z",
       "observationDigest": "dd04a10c6bb0c11ce90705424b4a4de301d23ad16147ed8b2738766e7afddda2"
@@ -11282,7 +11672,9 @@
       "logo": false,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:16.494720Z",
       "observationDigest": "2748ae1c2c74a68a7eda5349fdb53fa90a43da6c3e5263daee23244f9ee3d55f"
@@ -11295,7 +11687,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:55.177390Z",
       "observationDigest": "9bef87b5edf1bb3bb7dd099c37de22b932ac273a7cd7c82aa595809a8d73e60a"
@@ -11308,7 +11702,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:16.582581Z",
       "observationDigest": "f361e3356fd06f5506180892d11bb590927fba7c7379bedd5ceb2d07d7938e65"
@@ -11321,7 +11717,9 @@
       "logo": true,
       "platform": "MODIFIED_ECOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:16.769340Z",
       "observationDigest": "3a1d0be04e625da87d2abf761f23cb2e9338eb175efe185110274cd056a2bb1d"
@@ -11334,7 +11732,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:16.727008Z",
       "observationDigest": "eb830b1ccbc56d2982c7e9ef2b5f470012b870481e3143f42a4a37bf0cae48cf"
@@ -11347,7 +11747,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:16.851862Z",
       "observationDigest": "f0e9dd880e7949151e9b093cb664207f7c254e9e46bf65e6f588dbd26c3e74ac"
@@ -11360,7 +11762,9 @@
       "logo": false,
       "platform": "ANTIQUARIAT_DE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:16.998521Z",
       "observationDigest": "a5d74d2d26d74e0ac93277833782c0a030dd8b10c5edae41e5177e6674b54669"
@@ -11373,7 +11777,9 @@
       "logo": true,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:17.083851Z",
       "observationDigest": "ab0f70f274f983f4e0ffeb261b0b6c955ef5774de1684c7ad5a5d7cb9775f906"
@@ -11386,7 +11792,9 @@
       "logo": false,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:17.156397Z",
       "observationDigest": "0bc87e28ca0dfd62a6d304492dadcc3e921caeed2a94bf346ee42468c8dd987e"
@@ -11399,7 +11807,9 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:21.101159Z",
       "observationDigest": "ea6f49e4eab01fd1821809efb88a4809f63f50680d6d229612fd26696bedb644"
@@ -11412,7 +11822,9 @@
       "logo": false,
       "platform": "ECWID",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:17.254814Z",
       "observationDigest": "fde3e7a1f6df40293c984fa5c7c391e9338d316ee23f1248b6e5e218b3b69ce8"
@@ -11425,7 +11837,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:17.393527Z",
       "observationDigest": "be34305688e8ebc27763a52470ca1c53164631ad709e2d94b4562d13885bce03"
@@ -11438,7 +11852,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:17.421471Z",
       "observationDigest": "f70dff87052425a097ed581d5f0d680d7e32c4a4dbc0a58fc583250681d0efaa"
@@ -11451,7 +11867,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:17.533354Z",
       "observationDigest": "c4681c4e346bd85ccdbd2cd0cf2854c2e1e14dc59b4f9eb06aca2e6e399f0c4f"
@@ -11464,7 +11882,9 @@
       "logo": false,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:17.611716Z",
       "observationDigest": "63c5accfdd03d28ee7498020457a3deef1e2104c3e6c260859356d45d2d90e82"
@@ -11477,7 +11897,9 @@
       "logo": false,
       "platform": "HESCOM_SHOP",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:17.655804Z",
       "observationDigest": "00f393d20fa04fb2b000ee68baff1290d4aaf5626954cc6a2d8b71fa652c1ef1"
@@ -11490,7 +11912,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:17.836203Z",
       "observationDigest": "568666d4cd8bc3d4b12948fc92a00fa77250909e6ab5bc0db6ec39b79ee083f3"
@@ -11503,7 +11927,9 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:17.917740Z",
       "observationDigest": "2778eca3ea4ccb1668c68f0a2b80ea090695d892b4e5406926945727de9bb45f"
@@ -11516,7 +11942,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:17.956391Z",
       "observationDigest": "01c9d1c1f37f1958f96f64f8b0c1cfa17e0eff719d41d5c5a6fed2528f41f9db"
@@ -11529,7 +11957,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:18.153842Z",
       "observationDigest": "f15906fd4fa054bb747fd66d8a60933de35991d65bc1747319cb5df32cf62023"
@@ -11542,7 +11972,9 @@
       "logo": true,
       "platform": "WIX",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:18.175342Z",
       "observationDigest": "fed2c1372b6605574c9db880b204c8eab8c63bc6be98cde58c22f6770a6980af"
@@ -11555,7 +11987,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:18.224651Z",
       "observationDigest": "93db4058c6e609443d78c565443b32ddaf3be1ec737f5143047152677c2ec35b"
@@ -11568,7 +12002,9 @@
       "logo": true,
       "platform": "JIMDO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:18.429138Z",
       "observationDigest": "717b47858e33fc636e5f4881caab333795b32e23bb30944a03ebb69bb7c344a2"
@@ -11581,7 +12017,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:18.465495Z",
       "observationDigest": "1db18fa7bcf71d966e72f00cf826963eb1f30b551385bfba25299e7fb6ea7512"
@@ -11594,7 +12032,9 @@
       "logo": false,
       "platform": "JIMDO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:18.695177Z",
       "observationDigest": "587709fc8200669ef4e7c17139dd385d906ce26ac7acffb786b4f85db993ae26"
@@ -11607,7 +12047,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:18.743889Z",
       "observationDigest": "473608f1ce31104905c329896f2133d97e8f234058ee27909ee9ca6bceff1a26"
@@ -11620,7 +12062,9 @@
       "logo": true,
       "platform": "SQUARESPACE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:18.785372Z",
       "observationDigest": "3964f09f46807209322b512f76681333d336e889c49d47a93317a8ea9a1a9da4"
@@ -11633,7 +12077,9 @@
       "logo": true,
       "platform": "WIX",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:18.947810Z",
       "observationDigest": "e6893e052fb933b0d8f8c1d71ef19ef27dd8f495374fd89f9f666f2ff17c5f98"
@@ -11646,7 +12092,9 @@
       "logo": true,
       "platform": "JIMDO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:19.005582Z",
       "observationDigest": "3f8ad6bfb9bf470be0e5c0477759c2409aaf4a384db6bc8c4f050be14fcb67f0"
@@ -11659,7 +12107,9 @@
       "logo": false,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:19.049906Z",
       "observationDigest": "6006cb7a2b439c1893116ce52527807c0eaf69915829646d123ce8f814651e74"
@@ -11672,7 +12122,9 @@
       "logo": true,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:19.184634Z",
       "observationDigest": "ca2830a661d0666c5e11f1deaaa6f7768851e1031006b8f2fd3344c60511c94b"
@@ -11685,7 +12137,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:19.238252Z",
       "observationDigest": "4ab2694fbc96a46861597dfa285a4c292a26dba3718a096a5aa2883504ac080c"
@@ -11698,7 +12152,9 @@
       "logo": false,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:19.309850Z",
       "observationDigest": "4d1d01a531f2595c70d03f9f13a865302d02197335ecabb10411fd53fbeeaae1"
@@ -11711,10 +12167,25 @@
       "logo": true,
       "platform": "JIMDO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:55.414394Z",
       "observationDigest": "a984c25b18fdcdbac13b73c48512954520537c01d17d11a7889d9af8de828979"
+    },
+    {
+      "domain": "ferdinand-christall.de",
+      "listingSourceId": "ls_01m9e0gwx9e3m985heryec88rf",
+      "partyId": "pty_01m9e0gwx8eg6vaymsjgv3w3bw",
+      "locations": 1,
+      "logo": true,
+      "platform": "JIMDO",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.757853Z",
+      "observationDigest": "f924970c8e1739760218ccab5a4552c24c44fdb35a5bf3a7418dbbeab84ebc17"
     },
     {
       "domain": "designklassiker.berlin",
@@ -11724,7 +12195,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:19.460268Z",
       "observationDigest": "010015987b3ee4bd7a11e9847963b8c688fbdb5b867fdbb616687d09da972286"
@@ -11737,7 +12210,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:19.561464Z",
       "observationDigest": "ed0058c2f02108f2c663978d86d38017752564c1126854d52a12a700b20821f3"
@@ -11750,7 +12225,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:19.620371Z",
       "observationDigest": "90c017861820e5a2b0b2c637f883e5c4e91cecd08cfde72a4fa28cf1e0c99684"
@@ -11763,7 +12240,9 @@
       "logo": true,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:19.828664Z",
       "observationDigest": "4eae7dadcadc78195fe41743f23c741d0b97471bff70324dada53cac969aa554"
@@ -11776,7 +12255,9 @@
       "logo": false,
       "platform": "ANTIQUARIAT_DE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:20.008384Z",
       "observationDigest": "ba89af1cf0b25b8538b6d54a443d65ea2d7dcf0e25e2aa700e18e85c80ee7bb4"
@@ -11789,7 +12270,9 @@
       "logo": false,
       "platform": "ANTIQUARIAT_DE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:20.078335Z",
       "observationDigest": "bf090ddb8f27ad862862d4a1872d821aa3690df5f491cd1f980b709b1131cd8b"
@@ -11802,7 +12285,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:20.185832Z",
       "observationDigest": "bf414c7bf93dc7baeba1444e367efae505709b9a6d61f999cc17f30cb4633134"
@@ -11815,7 +12300,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:20.306517Z",
       "observationDigest": "a5d271113f6a6fd4f787c4c3053fa01f93d07b33c52575bd82e7b28011058db2"
@@ -11828,7 +12315,9 @@
       "logo": true,
       "platform": "MALISTO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:20.345983Z",
       "observationDigest": "283664c7a604876ede108fe3f0bf4660ed85bc5de45282c8ffef537960c9cfa2"
@@ -11841,7 +12330,9 @@
       "logo": false,
       "platform": "GAMBIO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:20.470315Z",
       "observationDigest": "eaf5ff30050491aacc7c72ee77ca99879a373ba837676fe79a16ad0f9344a4ea"
@@ -11854,7 +12345,9 @@
       "logo": false,
       "platform": "JIMDO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:20.592129Z",
       "observationDigest": "7feadea5474c8b1b321ffd67761ad85b4993e47d50a92d072a3ae9a43e0329c2"
@@ -11867,10 +12360,25 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:20.812357Z",
       "observationDigest": "afcc08d2d436bc11bea8d201ae87f7fa63f4001a25dd00b5ca77b19d2857bd20"
+    },
+    {
+      "domain": "globalpostcards.de",
+      "listingSourceId": "ls_01m9fwpssae34rgqe41k6vz5z6",
+      "partyId": "pty_01m9fwpss5e34t07dj9r9h648b",
+      "locations": 1,
+      "logo": false,
+      "platform": "RANDSHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.806237Z",
+      "observationDigest": "5325c6fe3a6d2a0afe5e4b92502874cadac06751fa01956c4db188951256c3c2"
     },
     {
       "domain": "postcard-shop.de",
@@ -11880,7 +12388,9 @@
       "logo": true,
       "platform": "MALISTO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:20.754472Z",
       "observationDigest": "aa6fcb993cf1a7b8215c4b7293d0f95621cd9291cfdb6a3b94bb679f350d9b69"
@@ -11893,7 +12403,9 @@
       "logo": true,
       "platform": "MALISTO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:20.902743Z",
       "observationDigest": "336f7d401745e1b1797a775a47caf406ee026cddcdc7faca4fa482ddbe854045"
@@ -11906,7 +12418,9 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:21.051990Z",
       "observationDigest": "2f3aed7c4760dfd45d36f5e1d9e602ffc7db5234114e02fb88fb57edcad58caf"
@@ -11919,7 +12433,9 @@
       "logo": false,
       "platform": "SIQUANDO_WEB",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:21.089327Z",
       "observationDigest": "6afd380ec397592fec511dff3f6a2339402d0b801598561f5d8230aad6fc3570"
@@ -11932,7 +12448,9 @@
       "logo": true,
       "platform": "DSISOFT",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:21.162760Z",
       "observationDigest": "de57743f0b944045f75b0dacb5a3f6e252adcb4e086d62a53fde1a692cce253a"
@@ -11945,10 +12463,25 @@
       "logo": false,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:21.344163Z",
       "observationDigest": "a0846b032e51301a705dea90dd529963d9b9079dbdb8fb843823ec447de4d17e"
+    },
+    {
+      "domain": "millbrooks.de",
+      "listingSourceId": "ls_01m9fxekqneers9z02zvpbban4",
+      "partyId": "pty_01m9fxekqhe0ttyyp7rak8qnkg",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.875201Z",
+      "observationDigest": "4c90bf8b4f9145658f05e2df071df87157bae68dc33cdcb23be63c644562d412"
     },
     {
       "domain": "militaria-blechspielzeug.de",
@@ -11958,7 +12491,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:21.583591Z",
       "observationDigest": "d4b8a93dae9eacfcbe331f4b6aa786ae048235804b977123b6d20c09271bc73e"
@@ -11971,7 +12506,9 @@
       "logo": true,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:21.640222Z",
       "observationDigest": "750e202d97eaf2872c661a1daa43fa1a3b5f45b2420a52024e5ab82952bb7a89"
@@ -11984,7 +12521,9 @@
       "logo": true,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:21.738899Z",
       "observationDigest": "f2522f06ad59e3caedbc29f2bae1f3e83533c8256a8ea5d2a3f1404c509cbe8b"
@@ -11997,7 +12536,9 @@
       "logo": true,
       "platform": "JTL_SHOP",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:21.817894Z",
       "observationDigest": "459c6ac6bf97626616b9c22a2c304152923a6de87bcbfb7c7a5715ae7f006674"
@@ -12010,7 +12551,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:21.886925Z",
       "observationDigest": "f48f368bba7181aa618b18be834774bee230adbb6f581faaae0170b766884858"
@@ -12023,7 +12566,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:22.295079Z",
       "observationDigest": "efca0b6cd86c1a719df18bbd7e7269870309075fffc92c4a439c471191a19ccf"
@@ -12036,7 +12581,9 @@
       "logo": false,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:22.180976Z",
       "observationDigest": "dabe01de83aa14437cc40ce2594f4a78ed6751265f9bb81735f4640374ea454f"
@@ -12049,7 +12596,9 @@
       "logo": false,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:22.438813Z",
       "observationDigest": "06d10e14669e8458762601803b8a614b1c9c90c027b9f62468241f7d1b27b5a5"
@@ -12062,7 +12611,9 @@
       "logo": false,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:22.497719Z",
       "observationDigest": "62a8e75048721c9cd876735864d686c72ab745986dcd4f4fc089f3f8f22d87d8"
@@ -12075,7 +12626,9 @@
       "logo": false,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:22.571830Z",
       "observationDigest": "d7b403243a18d067be693dd7756adf07c2bd1d5f597afb7381a0c2ad7c3f065d"
@@ -12088,7 +12641,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:21.153015Z",
       "observationDigest": "a0a70609bbaf915c8987445ea103c498a5cde36094564e0ecbb1e0daad84d60b"
@@ -12101,10 +12656,25 @@
       "logo": false,
       "platform": "ECWID",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:21.384776Z",
       "observationDigest": "56ec1561239387ca64e48887a8beb24c1029361b2493bb19eee353b481263768"
+    },
+    {
+      "domain": "instinctfurniture.de",
+      "listingSourceId": "ls_01m9fwj253ebab0vjmwva7axjr",
+      "partyId": "pty_01m9fwj24ye82r60jx9ng5jz5z",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:01.991370Z",
+      "observationDigest": "0fa3f9990352f68c2251c4514e8d003bb4b32dde0ec308c4926e071807c2f83c"
     },
     {
       "domain": "bebuquin.de",
@@ -12114,7 +12684,9 @@
       "logo": false,
       "platform": "HESCOM_SHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:22.771501Z",
       "observationDigest": "029ed4ac989df25f1c5573085ab4e7dbd875c432a38a9f870d0224dcb86f16bd"
@@ -12127,7 +12699,9 @@
       "logo": false,
       "platform": "HESCOM_SHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:22.838163Z",
       "observationDigest": "030ae11d8a2bf5bf31857e010181b255548407c0702779a7e7a003bb58ba3201"
@@ -12140,7 +12714,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:22.968725Z",
       "observationDigest": "60a31d5d781a95f16a938201a3534892cbb24c6f3b3fae32e51219d0a6881f1a"
@@ -12153,7 +12729,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:23.043533Z",
       "observationDigest": "c2c1b74cfa879093eb8ad5b5da25a86ad30e773ac0fd309e4c05c66838b2ac59"
@@ -12166,7 +12744,9 @@
       "logo": false,
       "platform": "DRUPAL",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:23.063995Z",
       "observationDigest": "1835f464d043e62f595bc317d4a08c5f1157092a8c215574f835ea58362398c3"
@@ -12179,7 +12759,9 @@
       "logo": false,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:23.236319Z",
       "observationDigest": "31f112f1644fe3fd1b17443a473b66bcb93e883cf253dd34a72e8c72e965e180"
@@ -12192,7 +12774,9 @@
       "logo": true,
       "platform": "JTL_SHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:23.301491Z",
       "observationDigest": "4bf4a0262e89f96625bacc9a4d74a9d5e6845601a1f50d8d0add90488bad3e3a"
@@ -12205,7 +12789,9 @@
       "logo": true,
       "platform": "SHOPWARE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:23.330148Z",
       "observationDigest": "a09bcf7c016b1f17e2a7dd7d5ffb9befc083be171781690597e06df2992525a3"
@@ -12218,7 +12804,9 @@
       "logo": false,
       "platform": "IONOS_MYWEBSITE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-25T20:46:23.494243Z",
       "observationDigest": "bceab6d36533aae138ecb5fd85962d4cd64a1e57e78a3788d90d7ac499171134"
@@ -12231,10 +12819,25 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:21.436049Z",
       "observationDigest": "dada3a0e00e00e3e6545b7aa96b2da6e9f6286fc51ff62159270d61afa72538f"
+    },
+    {
+      "domain": "antik-factory.de",
+      "listingSourceId": "ls_01m9dpp51key4svcjtsmdm3wvj",
+      "partyId": "pty_01m9dpp51ge7jv352ta36d6wej",
+      "locations": 2,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:02.083460Z",
+      "observationDigest": "093326025d54fcb309d518259501add0e4767daa599cffeda68963c7eaedcb46"
     },
     {
       "domain": "willystix.de",
@@ -12244,7 +12847,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:21.406360Z",
       "observationDigest": "37bcb51bddb2e8af42c9a5e34b78aa140be31bdd0fb283399bfae57fade24c95"
@@ -12257,7 +12862,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:21.668205Z",
       "observationDigest": "67b5fc85ad43688036f829af8adaf41d0c77c33a03270d24b4e1d20773174d6b"
@@ -12270,7 +12877,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:55.430181Z",
       "observationDigest": "eae28587c9c79dd326857f0e71fd2ac70717f9b8ffc23095b3dd466697d32633"
@@ -12283,7 +12892,9 @@
       "logo": false,
       "platform": "SIMPELWEBSHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:55.504299Z",
       "observationDigest": "ceaf4e8a4fd67bf255bb20678ca4661d52e21add8ef52ed3bc9fd1dbd5986e69"
@@ -12296,7 +12907,9 @@
       "logo": true,
       "platform": "SQUARESPACE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:21.647051Z",
       "observationDigest": "28158f2af3ad1d9b7956f32bb54d129a8ecb36f55375f6add10b35bd2b5ee137"
@@ -12309,7 +12922,9 @@
       "logo": false,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:21.720852Z",
       "observationDigest": "ea409da7739444f181318b41536529b8fd9baa4adfe43fc33266d20731967ce7"
@@ -12322,7 +12937,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:21.895102Z",
       "observationDigest": "cd0168f97265529c85f192f2946e4f0d858c33493cd3e63427ad3a05f13ef95e"
@@ -12335,7 +12952,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:21.917232Z",
       "observationDigest": "08081a89b92a101128559463b638155a618562bed58904f7eee8be4373ef925e"
@@ -12348,7 +12967,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:21.925852Z",
       "observationDigest": "a28ccf3f0bb64d13e473f3fca38887cda97f832be6c437b8f4cc4b735e73ee10"
@@ -12361,7 +12982,9 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:22.171343Z",
       "observationDigest": "219f092ecbaeec8e4e0a8924da149d52572b3f0a9babbdb11a0bea324aff000f"
@@ -12374,7 +12997,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:22.177180Z",
       "observationDigest": "3081146a8b9770567db002093f63c121ac315cc63193a09476c27087b0a2a5ec"
@@ -12387,10 +13012,51 @@
       "logo": false,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:22.193078Z",
       "observationDigest": "5cd557cd4f43c2fc3e8207f50e2fc4b3dedd8976f3321d575f7c3b24239702c1"
+    },
+    {
+      "domain": "antiquariat-rehm.de",
+      "listingSourceId": "ls_01m9dptfqqefarsqm6mr54nvr9",
+      "partyId": "pty_01m9dptfqnemev39q0j9s4dvgb",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:02.071275Z",
+      "observationDigest": "88d502cc36bb4c7b4d4004ca8b167c0a4e64a8e7d2d651e29838d55880ad1cbf"
+    },
+    {
+      "domain": "shop.muenzgalerie.de",
+      "listingSourceId": "ls_01m9fwjkyceqms61etd4pzwyf3",
+      "partyId": "pty_01m9fwjkybevmb2ke69gkkh4rj",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:02.232299Z",
+      "observationDigest": "95d589a84d929a79327cecbd8432cef90cc6110d944856cfbf578f6872278898"
+    },
+    {
+      "domain": "petitefantastic.de",
+      "listingSourceId": "ls_01m9e1kg8ne3esgrhthhg96fbz",
+      "partyId": "pty_01m9e1kg8mews88g7xe9ayszdb",
+      "locations": 1,
+      "logo": true,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:02.321416Z",
+      "observationDigest": "253e5ded51777551cd021dad5665d3401c7886f7164b1fa20c7cce8dd58d9096"
     },
     {
       "domain": "dekaden.com",
@@ -12400,7 +13066,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:22.479273Z",
       "observationDigest": "b41cf3f109a2f20f4591cc1beff814d6e01da3cdd0534aa7c128f8da5b9d31e1"
@@ -12413,7 +13081,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:22.523342Z",
       "observationDigest": "47813e0b25a4dfd72c1bd85783ec9fb2fab1230bfc51e9a2dcd0d6a9666f90d5"
@@ -12426,7 +13096,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:22.476650Z",
       "observationDigest": "036e5e83a8226682ce9f561ccb510dea1d6bcca946f24b57d6a76a39160d71ec"
@@ -12439,7 +13111,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:22.767857Z",
       "observationDigest": "54c8f542700e96680419aeef2caaebb6de23f2797abc5b055fbad2998d2d8ef7"
@@ -12452,7 +13126,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:22.767190Z",
       "observationDigest": "0eb6beacaf168c9812dd07fdcb93653ed4819296c8be79e111bb1851163cdb21"
@@ -12465,7 +13141,9 @@
       "logo": true,
       "platform": "JTL_SHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:22.808263Z",
       "observationDigest": "d3560164dad3cb0d4e9a82e26a66b1366899e82b56c89b27b895fd5fd85c6e0a"
@@ -12478,7 +13156,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T08:54:23.002101Z",
       "observationDigest": "22f8e2fe42068e60de9def9508e11b884a806d305b8ea0a282a083f4ba3519b9"
@@ -12491,7 +13171,9 @@
       "logo": true,
       "platform": "JOOMLA",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:30.255708Z",
       "observationDigest": "9a81956448156f5854ae010c86d1993dfbb74cdee61ddf77e62572564297918a"
@@ -12504,7 +13186,9 @@
       "logo": true,
       "platform": "ALZURA",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:30.260227Z",
       "observationDigest": "5dc5ed1e863fab8da9e4ff4de1dfeba094c559e04bb1639200edd2f41df43d9b"
@@ -12517,7 +13201,9 @@
       "logo": true,
       "platform": "MODX",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:30.259688Z",
       "observationDigest": "de8906c4f3dcfe2f2fa02a9dc842a78d8b3182cfb931c517c4ef919bf29b46c8"
@@ -12530,7 +13216,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:30.497061Z",
       "observationDigest": "d01e34b69a07603efe53fab6e7c9abde2ed24790936db79377e90d43ddd8a85c"
@@ -12543,7 +13231,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:30.505894Z",
       "observationDigest": "d75757a8549701d979df2efbf26101df4da7b33ae0b97eacda8fda0443138c6e"
@@ -12556,7 +13246,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:30.476671Z",
       "observationDigest": "2b5c78478334af39b3863fd886095732e0c5e976bde55d95a0a6facaf4a93981"
@@ -12569,7 +13261,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:30.714509Z",
       "observationDigest": "6bacb258eea9af1eb7f21165aefc3898abc5a85ef33a0dd92095142cd72ee67a"
@@ -12582,7 +13276,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:30.737662Z",
       "observationDigest": "df84edee734081c817efe48176f31a062f2bacc204aa5b167d82f90e70634975"
@@ -12595,7 +13291,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:30.710900Z",
       "observationDigest": "416a605bc890cfb66ecb14c79dbcb208f7d94e33069a1759d621fd514b18e5dc"
@@ -12608,7 +13306,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:30.962138Z",
       "observationDigest": "7807b5431942f58ba9b176afd7f57ed6006e173e1d8b7c5d677bcae5035a9d59"
@@ -12621,7 +13321,9 @@
       "logo": false,
       "platform": "EPAGES",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:30.972843Z",
       "observationDigest": "52516b8b11eec7e0c7837ff222eb623b1f83ea6ea2d1ac51a7b935357c1e0654"
@@ -12634,7 +13336,9 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:30.986985Z",
       "observationDigest": "6e03158e31fbe411db46cefdff638b2f4d8ee4aea67321ee49a2ef759eb449e4"
@@ -12647,7 +13351,9 @@
       "logo": true,
       "platform": "ECWID",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:31.246514Z",
       "observationDigest": "2e7a98f5a5887de87edb87cf53480fdd6d83b54e9936a0e063c02c83142683f7"
@@ -12660,7 +13366,9 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:55.749803Z",
       "observationDigest": "46a6dbb3159edd06e055b2e20e71dcb5aa2f7b8446882320a64b574109ea1ab1"
@@ -12673,7 +13381,9 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:31.259022Z",
       "observationDigest": "29d53276fe049a70e462a56f01d71b4856c77bc6ebb8fdd0eb392da6534b9061"
@@ -12686,7 +13396,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T09:49:31.252852Z",
       "observationDigest": "4eee92510ca25e0cfb6c5be866cc6232705022532654c89b01f46532bd0686ff"
@@ -12699,10 +13411,38 @@
       "logo": true,
       "platform": "MODIFIED_ECOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T16:05:55.765348Z",
       "observationDigest": "5c4f07c24c79ffb78077bf488870636be23c7c5bc1ec8a8661e565f29b27d51f"
+    },
+    {
+      "domain": "artliven.de",
+      "listingSourceId": "ls_01m9dzt0hjef9trh0trkra2pa4",
+      "partyId": "pty_01m9dzt0h9e4ztcb0v0c4bdgk8",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:02.304886Z",
+      "observationDigest": "459a7ceb05f57d525eef4860e44c5157415f0b714a5ca7f460fe7380d3cee0d5"
+    },
+    {
+      "domain": "antiqueinteriors.de",
+      "listingSourceId": "ls_01m9dphpw6e3gs5ass0d6xgbx5",
+      "partyId": "pty_01m9dphpw3e5c8bn306wv6ky9x",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:02.434265Z",
+      "observationDigest": "0c5a73154891764af20f2d845df900fa824ecd3768927746cdcf302f4806d873"
     },
     {
       "domain": "antiques-shop.de",
@@ -12712,7 +13452,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T18:57:47.754580Z",
       "observationDigest": "f8d9df0359de1d385c0361c590a3b54a00c430adebdcf328d1b5dda8b9bef81b"
@@ -12725,7 +13467,9 @@
       "logo": false,
       "platform": "MODIFIED_ECOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T18:57:47.734588Z",
       "observationDigest": "cf70339d7768e080513ccaa03deb99a4dc576cbf47697f194019ea3b97fd2261"
@@ -12738,7 +13482,9 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T18:57:47.695594Z",
       "observationDigest": "7aee911df9430a57c1c663844453cc3b491af3121562fd8a2bb76ee1b7aa31ca"
@@ -12751,7 +13497,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T18:57:47.929473Z",
       "observationDigest": "659d7db4766f4dd939fb49974c89fe5078f595bd557cad7252dc69877ffd8237"
@@ -12764,7 +13512,9 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T18:57:47.966696Z",
       "observationDigest": "47e61062e11a2ba75eec267b7ecfa1672664a6680c4f3d7392dc32624abf1265"
@@ -12777,7 +13527,9 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T18:57:47.977838Z",
       "observationDigest": "7cf80f361a97b007e50fa367257f4e59cbf75703112e703fb8b0065fb6e39edf"
@@ -12790,7 +13542,9 @@
       "logo": true,
       "platform": "MAGENTO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T18:57:48.166359Z",
       "observationDigest": "5d7e33d3e3d36962f324cdaeefab9dea8db2955c7f46ac3a9a69a1f5dea26c26"
@@ -12803,7 +13557,9 @@
       "logo": false,
       "platform": "REDAXO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T19:15:27.515200Z",
       "observationDigest": "186c61d27afc3c2e671f8208b9a2308bbee6a34face2185a78b05fed6152d5ce"
@@ -12816,10 +13572,38 @@
       "logo": true,
       "platform": "TYPO3",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T19:15:27.491372Z",
       "observationDigest": "babc3e1d1eb5f0f0ac974d976f41de852a403d1a06cd8384613adaaf6a496020"
+    },
+    {
+      "domain": "wocadlo.de",
+      "listingSourceId": "ls_01m9fvr2s3e35b62djm06zj3pm",
+      "partyId": "pty_01m9fvr2s2ezk8ne76jhe7z5f3",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:02.558570Z",
+      "observationDigest": "8d41c9069b08a4294d66450c6f08101518613509af0dabc6db10867e16b50f9d"
+    },
+    {
+      "domain": "kunsthandel-puch.de",
+      "listingSourceId": "ls_01m9e0wn82e6b9srxq3427eqxm",
+      "partyId": "pty_01m9e0wn81ew1rw41e19zkr970",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:02.597101Z",
+      "observationDigest": "586c04e50a2be358dbb82cfeaf8ab2a70e247d8ef69fa870e2ea80f595ca1036"
     },
     {
       "domain": "aw-autographen.com",
@@ -12829,7 +13613,9 @@
       "logo": true,
       "platform": "JIMDO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T20:13:09.048182Z",
       "observationDigest": "cd262d82dac304424332168a045b13d3d31291a9ff2c31bedea685c602ce360e"
@@ -12842,7 +13628,9 @@
       "logo": false,
       "platform": "MARKTPLATZ_MANAGER",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T20:13:09.055222Z",
       "observationDigest": "266e916336f1c20af0bbbee07dd4086e113f77a1f06d4e00dc71dcde7a14de5c"
@@ -12855,10 +13643,66 @@
       "logo": false,
       "platform": "JIMDO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
       "verifiedAt": "2026-11-26T20:13:09.053460Z",
       "observationDigest": "e34dbcb75e577b6856277d263c56fb42a945829ffae6433a4430b2707b97dce5"
+    },
+    {
+      "domain": "briefmarken12.de",
+      "listingSourceId": "ls_01m9dpwrrhe2mt4n2m9pm2edq9",
+      "partyId": "pty_01m9dpwrrge82t0jt1p4z19jhj",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:02.695259Z",
+      "observationDigest": "ea50ea45eaa0ff98b0f5ce7ee9f19e7cdd8b606ee6dc6348fcc820aa8d92aa4f"
+    },
+    {
+      "domain": "antiquitaetenshop-roth.de",
+      "listingSourceId": "ls_01m9dzt1gkes4byd40qnphm451",
+      "partyId": "pty_01m9dzt1gfe8vay0yj0wg2kr0v",
+      "locations": 1,
+      "logo": false,
+      "platform": "EPAGES",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:02.799581Z",
+      "observationDigest": "0cd69af1d5fb7341013279df77b279e05b710b3af2ba187611ab00ea2a72add3"
+    },
+    {
+      "domain": "buecheretage.de",
+      "listingSourceId": "ls_01m9dzzdmsebqvbwe43syycbgy",
+      "partyId": "pty_01m9dzzdmre9wt2kn46z3jpfyk",
+      "locations": 1,
+      "logo": false,
+      "platform": "HESCOM_SHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:02.828557Z",
+      "observationDigest": "5060a8013fcbbe754c1dd3a477ab0d7d2cdfb48ad2ebb6f5a36cf270879166c7"
+    },
+    {
+      "domain": "immanuel-galerie.de",
+      "listingSourceId": "ls_01m7xc1yt9ex79tnp0b2zftry3",
+      "partyId": "pty_01m7xc1yt8ep5s61xjwby8krht",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
+      "verified": true,
+      "verifiedAt": "2026-12-10T12:08:02.946533Z",
+      "observationDigest": "6e611f2b2b9d320a00f930219d0c31260bc1fda1e6623b9a8a1e2dc0175964d4"
     }
   ]
 }
