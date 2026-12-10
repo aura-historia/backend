@@ -11,7 +11,6 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use localization::Language;
 use money::Currency;
-use notification_service::ports::external_email_outbox::ExternalEmailOutboxError;
 use serde::Deserialize;
 use serde_email::Email;
 use user_core::{first_name::FirstName, last_name::LastName};
@@ -70,28 +69,32 @@ pub async fn put_newsletter_subscription(
         .await
     {
         Ok(()) => no_store(StatusCode::NO_CONTENT.into_response()),
-        Err(error) => {
-            tracing::warn!(
-                event = "newsletter_subscription.request_failed",
-                error = %error,
-                "Newsletter subscription request failed"
-            );
-            let error = match error {
-                RequestNewsletterSubscriptionError::UndeliverableEmailAddress => {
-                    ApiError::bad_request(BAD_BODY_VALUE).with_body_field("email")
-                }
-                RequestNewsletterSubscriptionError::TransactionFailed(_)
-                | RequestNewsletterSubscriptionError::TemporarilyUnavailable
-                | RequestNewsletterSubscriptionError::ConfirmationEmailEnqueueFailed(
-                    ExternalEmailOutboxError::OperationFailed { .. },
-                ) => ApiError::service_unavailable(NEWSLETTER_TEMPORARILY_UNAVAILABLE),
-                RequestNewsletterSubscriptionError::InvalidPersistedState
-                | RequestNewsletterSubscriptionError::ConfirmationEmailEnqueueFailed(
-                    ExternalEmailOutboxError::InvalidPersistedState { .. },
-                ) => ApiError::internal_server_error(NEWSLETTER_INTERNAL_ERROR),
-            };
-            no_store(error.into_response())
+        Err(error) => no_store(request_failure(error).into_response()),
+    }
+}
+
+/// An address the confirmation email cannot reach is the caller's to fix and is not logged as a
+/// failure.
+fn request_failure(error: RequestNewsletterSubscriptionError) -> ApiError {
+    let temporary = match &error {
+        RequestNewsletterSubscriptionError::UndeliverableEmailAddress => {
+            return ApiError::bad_request(BAD_BODY_VALUE).with_body_field("email");
         }
+        RequestNewsletterSubscriptionError::TransactionFailed(_)
+        | RequestNewsletterSubscriptionError::TemporarilyUnavailable
+        | RequestNewsletterSubscriptionError::ConfirmationEmailUnavailable(_) => true,
+        RequestNewsletterSubscriptionError::InvalidPersistedState
+        | RequestNewsletterSubscriptionError::ConfirmationEmailStateInvalid(_) => false,
+    };
+    tracing::warn!(
+        event = "newsletter_subscription.request_failed",
+        error = %error,
+        "Newsletter subscription request failed"
+    );
+    if temporary {
+        ApiError::service_unavailable(NEWSLETTER_TEMPORARILY_UNAVAILABLE)
+    } else {
+        ApiError::internal_server_error(NEWSLETTER_INTERNAL_ERROR)
     }
 }
 
@@ -163,17 +166,13 @@ mod tests {
                     RequestNewsletterSubscriptionError::TemporarilyUnavailable
                 }
                 Self::EnqueueUnavailable => {
-                    RequestNewsletterSubscriptionError::ConfirmationEmailEnqueueFailed(
-                        ExternalEmailOutboxError::OperationFailed {
-                            source: "pool timed out".into(),
-                        },
+                    RequestNewsletterSubscriptionError::ConfirmationEmailUnavailable(
+                        "pool timed out".into(),
                     )
                 }
                 Self::EnqueueStateInvalid => {
-                    RequestNewsletterSubscriptionError::ConfirmationEmailEnqueueFailed(
-                        ExternalEmailOutboxError::InvalidPersistedState {
-                            source: "unknown template".into(),
-                        },
+                    RequestNewsletterSubscriptionError::ConfirmationEmailStateInvalid(
+                        "unknown template".into(),
                     )
                 }
                 Self::Internal => RequestNewsletterSubscriptionError::InvalidPersistedState,
@@ -351,7 +350,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failures_map_to_safe_codes_and_never_include_body_values() {
+    async fn failures_map_to_safe_codes_log_only_server_failures_and_never_include_body_values() {
         for (result, status, expected_error) in [
             (
                 UseCaseResult::UndeliverableEmailAddress,
@@ -381,12 +380,21 @@ mod tests {
         ] {
             let use_case = RecordingUseCase::default();
             *lock(&use_case.result) = Some(result);
+            let (logs, guard) = test_api::CapturedLogs::start();
             let response = router(anonymous_authenticator(), use_case)
                 .oneshot(request(
                     r#"{"email":"private@example.com","firstName":"Private"}"#,
                 ))
                 .await
                 .unwrap_or_else(|error| panic!("failed to call router: {error}"));
+            drop(guard);
+            // Only a failure on the server's side is logged as one.
+            assert_eq!(
+                status.is_server_error(),
+                !logs
+                    .events_where("event", "newsletter_subscription.request_failed")
+                    .is_empty()
+            );
             assert_eq!(status, response.status());
             assert_eq!("no-store", response.headers()[header::CACHE_CONTROL]);
             let bytes = to_bytes(response.into_body(), usize::MAX)
@@ -395,6 +403,9 @@ mod tests {
             let body: serde_json::Value = serde_json::from_slice(&bytes)
                 .unwrap_or_else(|error| panic!("failed to parse error body: {error}"));
             assert_eq!(expected_error, body["error"]);
+            if status == StatusCode::BAD_REQUEST {
+                assert_eq!("email", body["source"]["field"]);
+            }
             assert!(!body.to_string().contains("private@example.com"));
             assert!(!body.to_string().contains("Private"));
         }

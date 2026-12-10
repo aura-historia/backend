@@ -44,7 +44,9 @@ pub enum RequestNewsletterSubscriptionError {
     #[error("newsletter confirmation state is invalid")]
     InvalidPersistedState,
     #[error("newsletter confirmation email could not be enqueued")]
-    ConfirmationEmailEnqueueFailed(#[source] ExternalEmailOutboxError),
+    ConfirmationEmailUnavailable(#[source] application::error::BoxError),
+    #[error("persisted newsletter confirmation email state is invalid")]
+    ConfirmationEmailStateInvalid(#[source] application::error::BoxError),
 }
 
 #[async_trait::async_trait]
@@ -168,7 +170,7 @@ where
                 .in_transaction(&mut tx)
                 .enqueue(confirmation_email)
                 .await
-                .map_err(RequestNewsletterSubscriptionError::ConfirmationEmailEnqueueFailed)?;
+                .map_err(enqueue_failed)?;
         }
         tx.commit().await.map_err(transaction_failed)
     }
@@ -218,6 +220,17 @@ fn transaction_failed(source: TransactionError) -> RequestNewsletterSubscription
     RequestNewsletterSubscriptionError::TransactionFailed(Box::new(source))
 }
 
+fn enqueue_failed(error: ExternalEmailOutboxError) -> RequestNewsletterSubscriptionError {
+    match error {
+        ExternalEmailOutboxError::OperationFailed { source } => {
+            RequestNewsletterSubscriptionError::ConfirmationEmailUnavailable(source)
+        }
+        ExternalEmailOutboxError::InvalidPersistedState { source } => {
+            RequestNewsletterSubscriptionError::ConfirmationEmailStateInvalid(source)
+        }
+    }
+}
+
 fn map_request_challenge_error(
     error: NewsletterConfirmationChallengeError,
 ) -> RequestNewsletterSubscriptionError {
@@ -260,9 +273,15 @@ mod tests {
         }
     }
 
+    #[derive(Clone, Copy)]
+    enum EnqueueError {
+        Unavailable,
+        StateInvalid,
+    }
+
     struct State {
         issued: NewsletterConfirmationIssueOutcome,
-        enqueue_fails: bool,
+        enqueue_error: Option<EnqueueError>,
         profile: Option<NewsletterProfile>,
         begins: usize,
         commits: usize,
@@ -281,7 +300,7 @@ mod tests {
         fn default() -> Self {
             Self {
                 issued: NewsletterConfirmationIssueOutcome::Issued,
-                enqueue_fails: false,
+                enqueue_error: None,
                 profile: None,
                 begins: 0,
                 commits: 0,
@@ -346,10 +365,18 @@ mod tests {
             request: ExternalEmailRequest,
         ) -> Result<ExternalEmailEnqueueOutcome, ExternalEmailOutboxError> {
             let mut state = lock(&self.0);
-            if state.enqueue_fails {
-                return Err(ExternalEmailOutboxError::OperationFailed {
-                    source: static_error("fixture enqueue rejected"),
-                });
+            match state.enqueue_error {
+                Some(EnqueueError::Unavailable) => {
+                    return Err(ExternalEmailOutboxError::OperationFailed {
+                        source: static_error("fixture enqueue rejected"),
+                    });
+                }
+                Some(EnqueueError::StateInvalid) => {
+                    return Err(ExternalEmailOutboxError::InvalidPersistedState {
+                        source: static_error("fixture message state invalid"),
+                    });
+                }
+                None => {}
             }
             let commits = state.commits;
             state.enqueued.push((request, commits));
@@ -632,28 +659,41 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_not_commit_a_challenge_whose_email_cannot_be_enqueued() {
-        let state = shared(State {
-            enqueue_fails: true,
-            ..State::default()
-        });
+    async fn should_not_commit_a_challenge_whose_email_cannot_be_enqueued_and_keep_the_cause() {
+        for (enqueue_error, cause) in [
+            (EnqueueError::Unavailable, "fixture enqueue rejected"),
+            (EnqueueError::StateInvalid, "fixture message state invalid"),
+        ] {
+            let state = shared(State {
+                enqueue_error: Some(enqueue_error),
+                ..State::default()
+            });
 
-        let Err(error) = handler(&state)
-            .execute(
-                &context(Principal::Anonymous),
-                command("requested-target@example.test", None),
-            )
-            .await
-        else {
-            panic!("a failed enqueue must fail the request");
-        };
+            let Err(error) = handler(&state)
+                .execute(
+                    &context(Principal::Anonymous),
+                    command("requested-target@example.test", None),
+                )
+                .await
+            else {
+                panic!("a failed enqueue must fail the request");
+            };
 
-        assert!(matches!(
-            error,
-            RequestNewsletterSubscriptionError::ConfirmationEmailEnqueueFailed(
-                ExternalEmailOutboxError::OperationFailed { .. }
-            )
-        ));
-        assert_eq!(0, lock(&state).commits);
+            assert!(match enqueue_error {
+                EnqueueError::Unavailable => matches!(
+                    error,
+                    RequestNewsletterSubscriptionError::ConfirmationEmailUnavailable(_)
+                ),
+                EnqueueError::StateInvalid => matches!(
+                    error,
+                    RequestNewsletterSubscriptionError::ConfirmationEmailStateInvalid(_)
+                ),
+            });
+            assert_eq!(
+                Some(cause.to_owned()),
+                std::error::Error::source(&error).map(ToString::to_string)
+            );
+            assert_eq!(0, lock(&state).commits);
+        }
     }
 }
