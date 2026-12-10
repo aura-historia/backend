@@ -796,6 +796,7 @@ where
                 filter_version = filter.version, window_end = %window_end,
                 policy_version = search_filter_core::MatchingEvidencePolicy::VERSION,
                 evidence_policy = filter.matching_evidence_policy.as_str(),
+                intent_preparation = semantic.then(|| intent.preparation().as_str()),
                 retrieved = scan_count, selected = eligible.len(),
                 stop_reason = if eligible.len() == self.policy.evaluation_limit.get() { "candidate_cap" }
                     else if scan_cap { "retrieval_scan_cap" } else { "candidate_exhaustion" },

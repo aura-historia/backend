@@ -400,7 +400,8 @@ prepares active filters that lack one, or whose preparation predates requirement
 version guard that advances neither version nor `updated`; an older preparation keeps serving
 its translation until then. Retrieval keeps using the authored text. Previews prepare their
 unsaved intent the same way. Decisions log `intentSource` (`ENGLISH_TRANSLATION` or
-`ORIGINAL`), the configured and the applied `should_show` threshold and the requirement count,
+`ORIGINAL`), `intentPreparation` (`CURRENT`; `LEGACY`, prepared before requirement checks; or
+`MISSING`, never prepared, failed or made for other text), the configured and the applied `should_show` threshold and the requirement count,
 lowest requirement score and failed-requirement count, never requirement text; prompt versions
 changed with the pivot and with requirement checks, so scores across those changes are not
 comparable.

@@ -394,10 +394,17 @@ English translation and its [requirement checks](events/flow.md#periodic-saved-f
 the listing-title translator's Anthropic key (`ANTHROPIC_API_KEY`). An outage never fails a
 write or a run: affected filters match their text as written (`intentSource=ORIGINAL`) without
 requirement checks and the next run prepares them. A preparation stored before requirement
-checks keeps its translation until the backfill replaces it. Each run attempts at most 500
+checks keeps its translation until the backfill replaces it. Writes and previews wait at most
+10 s for a preparation, the backfill 30 s; a backfill preparation that fails or times out is
+retried only by the next run. Each run attempts at most 500
 preparations, never-attempted filters first and failed ones after them; follow
 the `search_filter.intent_translation_backfill.completed` counts and `SEARCH_INTENT_TRANSLATION`
-outcomes with their `requirementCount`. A run that resumes an unfinished window keeps its
+outcomes with their `trigger`, `failureCategory` and `requirementCount`. Matching logs
+`intent_preparation` per filter in `search_filter.periodic_match.selected` and
+`intentPreparation` in `SAVED_SEARCH_MATCH_DECISION`: `LEGACY` or `MISSING` means the filter
+matched without a current preparation, so its `requirementCount` 0 says nothing about its
+intent. After a release that changes preparation, check the first run's backfill failures and
+which filters still match as `LEGACY` or `MISSING`; they are prepared again by the next run. A run that resumes an unfinished window keeps its
 frozen filters, so preparations made before it apply from the next window. Logs carry only
 outcomes, categories and counts, never intent or requirement text.
 An invalid stored translation fails only that filter's matching

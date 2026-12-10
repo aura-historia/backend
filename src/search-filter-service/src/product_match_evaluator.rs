@@ -40,6 +40,7 @@ pub(crate) struct MatchIntent<'a> {
     /// The text's language was detected: English, or translated into English.
     detected_english: bool,
     requirements: &'a [MatchRequirement],
+    preparation: IntentPreparation,
 }
 
 impl<'a> MatchIntent<'a> {
@@ -49,6 +50,7 @@ impl<'a> MatchIntent<'a> {
             english: None,
             detected_english: false,
             requirements: &[],
+            preparation: IntentPreparation::Missing,
         }
     }
 
@@ -65,13 +67,18 @@ impl<'a> MatchIntent<'a> {
             ),
             None => (None, &[][..]),
         };
+        let preparation = IntentPreparation::of(search, translation);
         Ok(Self {
             search,
             english,
-            detected_english: translation
-                .is_some_and(|translation| translation.is_current_for(search)),
+            detected_english: preparation != IntentPreparation::Missing,
             requirements,
+            preparation,
         })
+    }
+
+    pub(crate) fn preparation(&self) -> IntentPreparation {
+        self.preparation
     }
 
     /// The requirements checked under `policy`: those of the enhanced description only where
@@ -149,6 +156,41 @@ impl IntentSource {
     }
 }
 
+/// Whether a filter is classified with a current preparation. Without one, `requirementCount` 0
+/// does not mean the intent has no requirements, only that none were prepared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IntentPreparation {
+    /// Prepared for the current text, with its requirement checks.
+    Current,
+    /// Prepared for the current text before requirement checks existed; the backfill replaces it.
+    Legacy,
+    /// Never prepared, failed, or prepared for other text.
+    Missing,
+}
+
+impl IntentPreparation {
+    fn of(search: &ProductListingSearch, translation: Option<&SearchIntentTranslation>) -> Self {
+        match translation {
+            Some(translation) if translation.is_current_for(search) => {
+                if translation.requirements().is_some() {
+                    Self::Current
+                } else {
+                    Self::Legacy
+                }
+            }
+            _ => Self::Missing,
+        }
+    }
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Current => "CURRENT",
+            Self::Legacy => "LEGACY",
+            Self::Missing => "MISSING",
+        }
+    }
+}
+
 pub(crate) struct ProductListingMatchEvaluationRequest<'a, Key> {
     pub(crate) key: Key,
     pub(crate) product: &'a ProductListingSearchFilterMatchSource,
@@ -188,26 +230,30 @@ where
                 evaluation.evidence_policy,
             );
             request.correlation_id = evaluation.correlation_id;
-            ((evaluation.key, evaluation.intent.source()), request)
+            let intent = (evaluation.intent.source(), evaluation.intent.preparation());
+            ((evaluation.key, intent), request)
         })
         .unzip();
     if keys.is_empty() {
         return Vec::new();
     }
-    let (keys, intent_sources): (Vec<_>, Vec<_>) = keys.into_iter().unzip();
+    let (keys, intents): (Vec<_>, Vec<_>) = keys.into_iter().unzip();
     let request_metadata = requests
         .iter()
-        .zip(intent_sources)
-        .map(|(request, intent_source)| RequestMetadata {
-            requested_image_count: request.image_urls.len(),
-            requirement_count: request.questions.len().saturating_sub(1),
-            correlation_id: request.correlation_id.clone(),
-            evidence_policy: request.state["evaluation_context"]["evidence_policy"]
-                .as_str()
-                .unwrap_or("unknown")
-                .to_owned(),
-            intent_source,
-        })
+        .zip(intents)
+        .map(
+            |(request, (intent_source, intent_preparation))| RequestMetadata {
+                requested_image_count: request.image_urls.len(),
+                requirement_count: request.questions.len().saturating_sub(1),
+                correlation_id: request.correlation_id.clone(),
+                evidence_policy: request.state["evaluation_context"]["evidence_policy"]
+                    .as_str()
+                    .unwrap_or("unknown")
+                    .to_owned(),
+                intent_source,
+                intent_preparation,
+            },
+        )
         .collect::<Vec<_>>();
     let batch_started = Instant::now();
     let results = batching::classify_matching_requests(
@@ -374,6 +420,7 @@ struct RequestMetadata {
     correlation_id: Option<String>,
     evidence_policy: String,
     intent_source: IntentSource,
+    intent_preparation: IntentPreparation,
 }
 
 struct MatchEvaluationDiagnostic<'a> {
@@ -431,6 +478,7 @@ fn log_match_evaluation(event: MatchEvaluationDiagnostic<'_>) {
         evidencePolicy = request.evidence_policy.as_str(),
         evidencePolicyVersion = MatchingEvidencePolicy::VERSION,
         intentSource = request.intent_source.as_str(),
+        intentPreparation = request.intent_preparation.as_str(),
         durationMs = duration_millis,
         requestedImageCount = request.requested_image_count,
         sentImageCount = diagnostics.map(|diagnostics| diagnostics.sent_image_count),
@@ -1352,10 +1400,15 @@ pub(crate) mod tests {
         );
         let product = product().unwrap();
 
-        for (case, search, translation) in [
-            ("stale", &edited, Some(&translation)),
-            ("legacy", &search, Some(&legacy)),
-            ("none", &search, None),
+        for (case, search, translation, preparation) in [
+            (
+                "stale",
+                &edited,
+                Some(&translation),
+                IntentPreparation::Missing,
+            ),
+            ("legacy", &search, Some(&legacy), IntentPreparation::Legacy),
+            ("none", &search, None, IntentPreparation::Missing),
         ] {
             let intent = MatchIntent::resolve(search, translation).unwrap();
             let request = product_match_request(
@@ -1365,7 +1418,38 @@ pub(crate) mod tests {
             );
 
             assert_eq!(1, request.questions.len(), "{case}");
+            assert_eq!(preparation, intent.preparation(), "{case}");
         }
+    }
+
+    #[test]
+    fn should_tell_a_current_preparation_without_requirements_from_a_missing_one() {
+        let search = german_search();
+        let without_requirements = english_translation(&search);
+        let already_english =
+            SearchIntentTranslation::already_english(&search, MatchRequirements::none()).unwrap();
+        let (with_requirements_search, with_requirements) = search_with_requirements();
+
+        for (case, intent) in [
+            (
+                "translated without requirements",
+                MatchIntent::resolve(&search, Some(&without_requirements)).unwrap(),
+            ),
+            (
+                "already English without requirements",
+                MatchIntent::resolve(&search, Some(&already_english)).unwrap(),
+            ),
+            (
+                "with requirements",
+                MatchIntent::resolve(&with_requirements_search, Some(&with_requirements)).unwrap(),
+            ),
+        ] {
+            assert_eq!(IntentPreparation::Current, intent.preparation(), "{case}");
+        }
+        assert_eq!(
+            IntentPreparation::Missing,
+            MatchIntent::original(&search).preparation()
+        );
     }
 
     /// Answers `should_show` and each requirement question from the scores it was built with.
