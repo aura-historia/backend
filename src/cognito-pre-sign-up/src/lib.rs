@@ -34,9 +34,9 @@ pub enum PreSignUpError {
     InvalidIdentityState,
     #[error("federated sign-up cannot proceed")]
     ExistingAccount,
-    /// SES, which sends Cognito's codes and every other email, takes only ASCII addresses, and
-    /// the newsletter keeps an international domain in punycode. An account with another
-    /// address could receive no email and would never match its own newsletter consent.
+    /// SES, which sends Cognito's codes and the backend's transactional emails, takes only ASCII
+    /// addresses, and the newsletter keeps an international domain in punycode. An account with
+    /// another address could receive no email and would never match its own newsletter consent.
     #[error("email address must use only ASCII characters")]
     NonAsciiEmail,
 }
@@ -156,7 +156,7 @@ pub fn parse_provider_signup_policy(
     Ok(policies)
 }
 
-pub fn is_external_provider_signup(event: &CognitoEventUserPoolsPreSignup) -> bool {
+fn is_external_provider_signup(event: &CognitoEventUserPoolsPreSignup) -> bool {
     matches!(
         event
             .cognito_event_user_pools_header
@@ -191,6 +191,7 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
             request_id,
             trigger_kind = "non_external",
             result_category = "no_op",
+            duration_ms = started_at.elapsed().as_millis() as u64,
         );
         return Ok(payload);
     }
@@ -515,18 +516,23 @@ mod tests {
         let resolver = FakeResolver::new(FederatedAccountDecision::AllowNewAccount);
         let linker = FakeLinker::default();
         for trigger in ["PreSignUp_SignUp", "PreSignUp_AdminCreateUser"] {
-            let result = handler(
-                event(trigger, None, serde_json::json!({})),
-                &[policy(
-                    "Google",
-                    ExistingEmailAction::LinkVerified,
-                    Some("Cognito_Subject"),
-                )],
-                &resolver,
-                &linker,
-            )
-            .await;
-            assert!(result.is_ok());
+            for attributes in [
+                serde_json::json!({}),
+                serde_json::json!({ "email": "Jane@xn--mller-kva.example" }),
+            ] {
+                let result = handler(
+                    event(trigger, None, attributes),
+                    &[policy(
+                        "Google",
+                        ExistingEmailAction::LinkVerified,
+                        Some("Cognito_Subject"),
+                    )],
+                    &resolver,
+                    &linker,
+                )
+                .await;
+                assert!(result.is_ok());
+            }
         }
         assert!(
             resolver
@@ -564,9 +570,11 @@ mod tests {
                 )
                 .await;
 
-                let error = result.expect_err("a non-ASCII email must be refused");
-                assert_eq!(PreSignUpError::NonAsciiEmail, error, "{trigger} {email}");
-                assert!(!error.to_string().contains("example"));
+                assert_eq!(
+                    Err(PreSignUpError::NonAsciiEmail),
+                    result.map(|_| ()),
+                    "{trigger} {email}"
+                );
             }
         }
         assert!(
@@ -577,32 +585,6 @@ mod tests {
                 .is_empty()
         );
         assert!(calls(&linker).is_empty());
-    }
-
-    #[tokio::test]
-    async fn native_sign_up_with_an_ascii_email_is_a_noop() {
-        let resolver = FakeResolver::new(FederatedAccountDecision::AllowNewAccount);
-        let linker = FakeLinker::default();
-        let result = handler(
-            event(
-                "PreSignUp_SignUp",
-                None,
-                serde_json::json!({ "email": "Jane@xn--mller-kva.example" }),
-            ),
-            &[],
-            &resolver,
-            &linker,
-        )
-        .await;
-
-        assert!(result.is_ok());
-        assert!(
-            resolver
-                .commands
-                .lock()
-                .expect("resolver commands")
-                .is_empty()
-        );
     }
 
     #[tokio::test]

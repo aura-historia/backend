@@ -35,8 +35,8 @@ transaction commits, so the answer reveals neither account nor challenge existen
 provider failure is retried by the pipeline instead of costing the requester an attempt.
 The challenge names the mailbox the email reaches: an international domain in its punycode
 form, so a lookalike spelling cannot hold consent for an address other than the one proven.
-Account emails are ASCII ([pre-sign-up](infra.md#cloudfront-origin-lock) refuses others), so
-an account's own address always matches its challenge.
+Sign-up refuses a non-ASCII email ([pre-sign-up](infra.md#cloudfront-origin-lock)), so an
+account created since then always matches a challenge for its own address.
 The confirmation email greets without a name: the requester chooses the name and need not
 own the address.
 
