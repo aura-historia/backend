@@ -3,9 +3,10 @@
 # Run as root.
 #
 # Usage: sudo host/prod/secrets.sh <command>
-#   init   create every file the project reads from host/prod/templates: PostgreSQL role
-#          passwords and the pgBackRest passphrase generated, other values left for the
-#          operator. Never overwrites an existing file.
+#   init   create every file the project reads from host/prod/templates: values marked
+#          @generate@ (PostgreSQL role passwords, the pgBackRest passphrase, the newsletter
+#          confirmation token key) generated, other values left for the operator. Never
+#          overwrites an existing file.
 #   check  fail on a missing file, a wrong owner or mode, or an empty required value
 #   copy   upload an encrypted copy of the configuration directory to the backup bucket
 set -euo pipefail
