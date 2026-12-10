@@ -14,6 +14,7 @@ use serde_email::Email;
 use user_core::first_name::FirstName;
 use user_core::last_name::LastName;
 use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
+use user_core::user_id::UserId;
 
 pub struct RequestNewsletterSubscriptionCommand {
     pub email: Email,
@@ -105,39 +106,21 @@ where
         context: &OperationContext,
         command: RequestNewsletterSubscriptionCommand,
     ) -> Result<(), RequestNewsletterSubscriptionError> {
-        let requester = match context.principal {
-            Principal::User(id) | Principal::DelegatedUser { user_id: id, .. } => Some(id),
-            Principal::Anonymous | Principal::Service(_) | Principal::System => None,
-        };
+        let requester = requester(&context.principal);
         if let Some(requester) = requester {
             tracing::Span::current().record("actor_id", tracing::field::display(requester));
         }
-
-        // Authentication only supplies optional profile fallback and request metadata.
-        // It never proves ownership of the requested target mailbox or skips DOI.
-        let fallback = match requester {
-            Some(user_id) => self
-                .profile_reader
-                .find_by_user_id(user_id)
-                .await
-                .ok()
-                .flatten(),
-            None => None,
-        };
-        let profile = NewsletterProfile {
-            first_name: command
-                .first_name
-                .or_else(|| fallback.as_ref().and_then(|value| value.first_name.clone())),
-            last_name: command
-                .last_name
-                .or_else(|| fallback.as_ref().and_then(|value| value.last_name.clone())),
-            language: command
-                .language
-                .or_else(|| fallback.as_ref().and_then(|value| value.language)),
-            currency: command
-                .currency
-                .or_else(|| fallback.as_ref().and_then(|value| value.currency)),
-        };
+        let profile = self
+            .requested_profile(
+                requester,
+                NewsletterProfile {
+                    first_name: command.first_name,
+                    last_name: command.last_name,
+                    language: command.language,
+                    currency: command.currency,
+                },
+            )
+            .await;
         let now = self.clock.now_utc();
         let token = self
             .token_generator
@@ -215,6 +198,46 @@ where
         })?;
 
         request_result
+    }
+}
+
+impl<U, C, R, S, G, K> RequestNewsletterSubscriptionHandler<U, C, R, S, G, K>
+where
+    R: NewsletterProfileReader,
+{
+    /// Fills the fields the request left out from the requester's profile. Authentication only
+    /// supplies this fallback and request metadata; it never proves ownership of the requested
+    /// mailbox or skips double opt-in.
+    async fn requested_profile(
+        &self,
+        requester: Option<UserId>,
+        requested: NewsletterProfile,
+    ) -> NewsletterProfile {
+        let fallback = match requester {
+            Some(user_id) => self
+                .profile_reader
+                .find_by_user_id(user_id)
+                .await
+                .ok()
+                .flatten(),
+            None => None,
+        };
+        let Some(fallback) = fallback else {
+            return requested;
+        };
+        NewsletterProfile {
+            first_name: requested.first_name.or(fallback.first_name),
+            last_name: requested.last_name.or(fallback.last_name),
+            language: requested.language.or(fallback.language),
+            currency: requested.currency.or(fallback.currency),
+        }
+    }
+}
+
+fn requester(principal: &Principal) -> Option<UserId> {
+    match principal {
+        Principal::User(id) | Principal::DelegatedUser { user_id: id, .. } => Some(*id),
+        Principal::Anonymous | Principal::Service(_) | Principal::System => None,
     }
 }
 
