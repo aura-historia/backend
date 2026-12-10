@@ -1,6 +1,6 @@
-use crate::network::pinned_clients::PinnedClient;
+use crate::network::pinned_clients::{PinnedClient, pinned_client};
 use crate::network::policy::{
-    CrawlerClientError, PublicTargetError, RequestTimeouts, classify_reqwest_error,
+    CrawlerClientError, PublicTarget, PublicTargetError, RequestTimeouts, classify_reqwest_error,
     error_with_sources, public_http_client, redirect_target, resolve_public_http_target,
     validate_public_http_url,
 };
@@ -111,11 +111,13 @@ impl ImageValidator for ReqwestImageValidator {
     async fn validate(&self, url: &Url) -> ImageValidation {
         // Quality may be cached, but target safety is checked for every acceptance.
         // DNS answers can change after a prior successful image probe.
-        if let Err(error) = resolve_public_http_target(url, IMAGE_PROBE_TIMEOUT).await {
-            return image_validation_for_target_error(error);
-        }
+        let target = match resolve_public_http_target(url, IMAGE_PROBE_TIMEOUT).await {
+            Ok(target) => target,
+            Err(error) => return image_validation_for_target_error(error),
+        };
 
-        self.cached_quality(url, || image_quality(url)).await
+        self.cached_quality(url, || image_quality(url, &target))
+            .await
     }
 }
 
@@ -144,11 +146,14 @@ impl ReqwestImageValidator {
     }
 }
 
-/// Decides an image's quality from the size its URL gives, or else from a probe.
-async fn image_quality(url: &Url) -> ImageValidation {
+/// Decides an image's quality from the size its URL gives, or else from a probe of `target`, the
+/// checked resolution of the URL's host.
+async fn image_quality(url: &Url, target: &PublicTarget) -> ImageValidation {
     match ImageUrlHint::of(url) {
         ImageUrlHint::Dimensions(validation) => validation,
-        ImageUrlHint::ThumbnailName | ImageUrlHint::NoHint => probe_image_dimensions(url).await,
+        ImageUrlHint::ThumbnailName | ImageUrlHint::NoHint => {
+            probe_image_dimensions(url, target).await
+        }
     }
 }
 
@@ -328,28 +333,33 @@ fn dimensions_from_path(path: &str) -> Option<(usize, usize)> {
     Some((width, height))
 }
 
-async fn probe_image_dimensions(url: &Url) -> ImageValidation {
+/// Reads an image's dimensions from its first bytes, requested from `target`, the checked
+/// resolution of `url`'s host; each redirect hop resolves and checks its own host.
+async fn probe_image_dimensions(url: &Url, target: &PublicTarget) -> ImageValidation {
     count_image_probe();
+    let timeouts = RequestTimeouts::uniform(IMAGE_PROBE_TIMEOUT);
     let mut current_url = url.clone();
     let mut redirect_count = 0;
     let response = loop {
-        let client =
-            match public_http_client(&current_url, RequestTimeouts::uniform(IMAGE_PROBE_TIMEOUT))
-                .await
-            {
-                Ok(client) => client,
-                Err(CrawlerClientError::Target(error)) => {
-                    tracing::debug!("Image dimension probe rejected target");
-                    return image_validation_for_target_error(error);
-                }
-                Err(error) => {
-                    tracing::debug!(
-                        error = %error_with_sources(&error),
-                        "Image dimension probe client unavailable"
-                    );
-                    return ImageValidation::Unknown;
-                }
-            };
+        let client = if redirect_count == 0 {
+            pinned_client(target, timeouts)
+        } else {
+            public_http_client(&current_url, timeouts).await
+        };
+        let client = match client {
+            Ok(client) => client,
+            Err(CrawlerClientError::Target(error)) => {
+                tracing::debug!("Image dimension probe rejected target");
+                return image_validation_for_target_error(error);
+            }
+            Err(error) => {
+                tracing::debug!(
+                    error = %error_with_sources(&error),
+                    "Image dimension probe client unavailable"
+                );
+                return ImageValidation::Unknown;
+            }
+        };
         let response = match range_probe(&client, &current_url).send().await {
             Ok(response) => response,
             Err(err) => {
@@ -554,6 +564,42 @@ mod tests {
 
     /// A range probe asks for the identity encoding on the wire, so the bytes it reads are the
     /// image's own first bytes, while the crawler client names gzip and brotli for pages.
+    /// The probe requests the addresses the validator's own resolution checked: the image host
+    /// here resolves nowhere, so only a probe that does not resolve it again reads the image.
+    #[tokio::test]
+    async fn should_probe_the_addresses_the_validator_checked_without_resolving_again() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0_u8; 1024];
+            let _ = socket.read(&mut request).await;
+            let mut png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+            png.extend_from_slice(&800_u32.to_be_bytes());
+            png.extend_from_slice(&600_u32.to_be_bytes());
+            png.extend_from_slice(&[8, 2, 0, 0, 0, 0, 0, 0, 0]);
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                png.len()
+            );
+            let _ = socket.write_all(head.as_bytes()).await;
+            let _ = socket.write_all(&png).await;
+        });
+        let host = "unresolvable-image-host.invalid";
+        let url = Url::parse(&format!("http://{host}:{}/photo.png", address.port())).unwrap();
+        let target = PublicTarget {
+            host: host.to_owned(),
+            addresses: vec![address],
+        };
+
+        assert_eq!(
+            probe_image_dimensions(&url, &target).await,
+            ImageValidation::Valid
+        );
+    }
+
     #[tokio::test]
     async fn range_probe_should_ask_for_the_identity_encoding() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
