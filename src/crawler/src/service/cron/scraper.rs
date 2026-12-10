@@ -3017,18 +3017,20 @@ impl CrawlerCronJob {
                     let (listing_source_id, candidates) = pending_sources
                         .remove(pending_index)
                         .expect("pending ListingSource index must remain valid");
+                    let Some(batch_time_budget) = tail_refill.start_batch(
+                        &candidates,
+                        self.config.scraper_batch_time_budget,
+                        tokio::time::Instant::now(),
+                    ) else {
+                        totals.defer_batch(&candidates, DeferralReason::TimeBudget);
+                        continue;
+                    };
                     active_sources.insert(listing_source_id);
                     totals.total += candidates.len();
                     let crawl_host = candidates
                         .first()
                         .map(|candidate| candidate.crawl_host.clone())
                         .unwrap_or_default();
-                    let batch_time_budget = tail_refill.start_batch(
-                        listing_source_id,
-                        &candidates,
-                        self.config.scraper_batch_time_budget,
-                        tokio::time::Instant::now(),
-                    );
                     batch_sizes.insert(listing_source_id, candidates.len());
                     let task = self.spawn_scrape_batch(
                         &mut join_set,
