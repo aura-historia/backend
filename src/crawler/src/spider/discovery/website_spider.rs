@@ -42,6 +42,7 @@ use crate::spider::discovery::frontier::{
 use crate::spider::discovery::known_pages::{KnownPageAnswers, KnownPages};
 use crate::spider::discovery::page_identity::page_identity_evidence;
 use crate::spider::discovery::page_status::{RateLimitSignal, StatusCounts};
+use crate::spider::discovery::pinned_addresses::pinned_to;
 use crate::spider::discovery::redirects::{RedirectAnswer, RedirectFollower};
 pub use crate::spider::discovery::robots::RobotsUnreachable;
 use crate::spider::discovery::robots::{
@@ -936,9 +937,7 @@ impl SpiderTransport for PublicSpiderTransport {
         timeout: Duration,
     ) -> Result<SpiderClients, SpiderTransportError> {
         let target = resolve_public_http_target(url, timeout).await?;
-        SpiderClients::build(timeout, move |builder| {
-            builder.resolve_to_addrs(&target.host, &target.addresses)
-        })
+        SpiderClients::build(timeout, move |builder| pinned_to(builder, &target))
             .map_err(SpiderTransportError::Client)
     }
 

@@ -4,6 +4,7 @@ mod page_base;
 pub mod page_identity;
 mod page_sources;
 pub mod page_status;
+mod pinned_addresses;
 mod redirects;
 mod robots;
 pub mod root_host;
