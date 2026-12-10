@@ -3049,7 +3049,10 @@ impl CrawlerCronJob {
                     // Every due ListingSource has had a batch: admit those with more due URLs
                     // again once their captures are recorded, instead of leaving their slots idle
                     // while the pass waits for its slowest batch.
-                    let Some(ready) = tail_refill.take_ready(tokio::time::Instant::now()) else {
+                    let Some(ready) = tail_refill.take_ready(
+                        tokio::time::Instant::now(),
+                        scraper_concurrency - join_set.len(),
+                    ) else {
                         break;
                     };
                     flush_queued_captures(&flush_tx).await;

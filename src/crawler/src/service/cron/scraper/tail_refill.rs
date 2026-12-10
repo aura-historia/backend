@@ -26,7 +26,8 @@ pub(super) struct TailRefill {
     /// Whether the pass admitted a ListingSource again: from then on every batch ends with the
     /// tail, so no batch moves the tail's end.
     tail_started: bool,
-    /// ListingSources whose last batch scraped a full batch's every URL, so more are likely due.
+    /// ListingSources whose last batch scraped a full batch's every URL, so more are likely due,
+    /// unless it held back removals or ran out of LLM budget, which another batch would repeat.
     ready: Vec<ListingSourceId>,
     /// Every URL a batch of the pass received, so a ListingSource admitted again never gets a URL
     /// the pass already handed out, such as one a batch skipped and left due.
@@ -106,14 +107,24 @@ impl TailRefill {
         }
     }
 
-    /// The ListingSources to admit again `now`, if any is ready and at least
-    /// [`MIN_TAIL_BATCH_BUDGET`] of the tail is left.
-    pub(super) fn take_ready(&mut self, now: Instant) -> Option<Vec<ListingSourceId>> {
-        if self.ready.is_empty() || now + MIN_TAIL_BATCH_BUDGET > self.tail_deadline {
+    /// At most `free_slots` of the ListingSources to admit again `now`, in the order their
+    /// batches ended, if any is ready and at least [`MIN_TAIL_BATCH_BUDGET`] of the tail is left.
+    /// The others stay ready for a slot that frees up later, instead of waiting for one with
+    /// their candidates and being deferred once too little of the tail is left.
+    pub(super) fn take_ready(
+        &mut self,
+        now: Instant,
+        free_slots: usize,
+    ) -> Option<Vec<ListingSourceId>> {
+        if self.ready.is_empty()
+            || free_slots == 0
+            || now + MIN_TAIL_BATCH_BUDGET > self.tail_deadline
+        {
             return None;
         }
         self.tail_started = true;
-        Some(std::mem::take(&mut self.ready))
+        let taken = free_slots.min(self.ready.len());
+        Some(self.ready.drain(..taken).collect())
     }
 }
 
@@ -168,8 +179,8 @@ mod tests {
         refill.batch_ended(&ended(shop, scraped(3)), first.len());
 
         let later = pass_start + Duration::from_secs(100);
-        assert_eq!(refill.take_ready(later), Some(vec![source(shop)]));
-        assert_eq!(refill.take_ready(later), None, "taken once");
+        assert_eq!(refill.take_ready(later, 1), Some(vec![source(shop)]));
+        assert_eq!(refill.take_ready(later, 1), None, "taken once");
 
         let next = refill.new_candidates(candidates(shop, 1..5));
         assert_eq!(
@@ -194,7 +205,7 @@ mod tests {
         refill.start_batch(&candidates(shop, 0..1), BUDGET, pass_start);
         refill.batch_ended(&ended(shop, scraped(1)), 1);
         let tail = pass_start + Duration::from_secs(100);
-        refill.take_ready(tail).unwrap();
+        refill.take_ready(tail, 1).unwrap();
 
         let newly_due = candidates("newly-due.example", 0..1);
         assert_eq!(
@@ -233,7 +244,7 @@ mod tests {
             3,
         );
 
-        assert_eq!(refill.take_ready(pass_start), None);
+        assert_eq!(refill.take_ready(pass_start, 1), None);
     }
 
     #[test]
@@ -250,7 +261,7 @@ mod tests {
             refill.batch_ended(&ended(shop, outcome), 3);
         }
 
-        assert_eq!(refill.take_ready(pass_start), None);
+        assert_eq!(refill.take_ready(pass_start, 1), None);
     }
 
     #[test]
@@ -262,8 +273,30 @@ mod tests {
         refill.batch_ended(&ended(shop, scraped(1)), 1);
 
         assert_eq!(
-            refill.take_ready(pass_start + BUDGET - MIN_TAIL_BATCH_BUDGET + Duration::from_secs(1)),
+            refill.take_ready(
+                pass_start + BUDGET - MIN_TAIL_BATCH_BUDGET + Duration::from_secs(1),
+                1
+            ),
             None
         );
+    }
+
+    #[test]
+    fn should_admit_only_as_many_sources_again_as_slots_are_free_and_keep_the_others_ready() {
+        let pass_start = Instant::now();
+        let mut refill = TailRefill::new(pass_start, 1);
+        let shops = ["first.example", "second.example", "third.example"];
+        for shop in shops {
+            refill.start_batch(&candidates(shop, 0..1), BUDGET, pass_start);
+            refill.batch_ended(&ended(shop, scraped(1)), 1);
+        }
+        let tail = pass_start + Duration::from_secs(100);
+
+        assert_eq!(
+            refill.take_ready(tail, 2),
+            Some(vec![source(shops[0]), source(shops[1])])
+        );
+        assert_eq!(refill.take_ready(tail, 0), None, "no slot is free");
+        assert_eq!(refill.take_ready(tail, 2), Some(vec![source(shops[2])]));
     }
 }
