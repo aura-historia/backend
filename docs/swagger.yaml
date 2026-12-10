@@ -11165,8 +11165,9 @@ paths:
 
         The body is limited to 8 KiB. Every result is `Cache-Control: no-store`. Empty 204 means the request was
         handled, including when rate suppression applies. It does not reveal account or pending-challenge state,
-        confirm a subscription, or mean that email was delivered or Loops was called. Loops synchronization occurs
-        asynchronously after confirmation.
+        confirm a subscription, or mean that email was delivered or Loops was called. The confirmation email is
+        queued with the request and sent afterwards, so email provider failures never change the response. Loops
+        synchronization occurs asynchronously after confirmation.
       operationId: putNewsletterSubscription
       tags:
         - Newsletter
@@ -11203,7 +11204,11 @@ paths:
                 type: string
               example: no-store
         "400":
-          description: Missing, malformed, oversized, or invalid request body.
+          description: |
+            Missing, malformed, oversized, or invalid request body, or an `email` the confirmation email cannot be
+            sent to, with source field `email`: the email provider needs a bare address without display text or
+            spaces and with only ASCII characters before the `@`. An international domain is accepted; the email is
+            sent to, and the subscription requested for, its punycode form.
           headers:
             Cache-Control:
               description: Shared caching is disabled for the response.
@@ -11227,6 +11232,15 @@ paths:
                     status: 400
                     title: Bad Request
                     error: BAD_BODY_VALUE
+                undeliverable_email:
+                  summary: Email address the confirmation email cannot be sent to
+                  value:
+                    status: 400
+                    title: Bad Request
+                    error: BAD_BODY_VALUE
+                    source:
+                      field: email
+                      type: BODY
         "401":
           description: A supplied bearer credential is invalid.
           headers:
@@ -11244,7 +11258,7 @@ paths:
                 title: Unauthorized
                 error: INVALID_CREDENTIALS
         "503":
-          description: Newsletter persistence, confirmation-template retrieval, or SES is temporarily unavailable, SES throttling was rejected, or SES acceptance is ambiguous.
+          description: Newsletter persistence is temporarily unavailable.
           headers:
             Cache-Control:
               description: Shared caching is disabled for the response.
@@ -11260,7 +11274,7 @@ paths:
                 title: Service Unavailable
                 error: NEWSLETTER_TEMPORARILY_UNAVAILABLE
         "500":
-          description: Internal/configuration failure, including a permanent definite SES rejection.
+          description: Internal failure, such as invalid persisted newsletter state.
           headers:
             Cache-Control:
               description: Shared caching is disabled for the response.
@@ -26707,7 +26721,9 @@ components:
         email:
           type: string
           format: email
-          description: User's email address.
+          description: >-
+            User's email address in the ASCII form email is sent to: an international domain in its
+            punycode form, such as `ada@xn--mller-kva.example`.
         firstName:
           type: string
           maxLength: 64
@@ -26741,7 +26757,9 @@ components:
         email:
           type: string
           format: email
-          description: User's email address.
+          description: >-
+            User's email address in the ASCII form email is sent to: an international domain in its
+            punycode form, such as `ada@xn--mller-kva.example`.
         firstName:
           type: string
           maxLength: 64
@@ -32022,6 +32040,7 @@ components:
         email:
           type: string
           format: email
+          description: The manager's account email, in the form `OwnUserAccountData.email` describes.
         firstName:
           type: string
           maxLength: 64

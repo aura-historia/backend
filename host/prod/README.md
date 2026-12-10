@@ -48,9 +48,9 @@ only the files it lists.
 | `backup-recipient.asc` | The operators' OpenPGP public key for the encrypted copy |
 
 [`templates/`](templates) lists every file and key. `sudo host/prod/secrets.sh init` creates
-the missing files from it, generating the PostgreSQL role passwords and the pgBackRest
-passphrase so that each value agrees across the files that share it; it never overwrites a
-file. Fill in the rest, then `sudo host/prod/secrets.sh check` must pass. Sources:
+the missing files from it, generating the PostgreSQL role passwords, the pgBackRest
+passphrase and the newsletter confirmation token key so that each value agrees across the
+files that share it; it never overwrites a file. Fill in the rest, then `sudo host/prod/secrets.sh check` must pass. Sources:
 
 - `aws.env` and `pgbackrest.env`: the host IAM user's access key ([host access](../../docs/infra.md#host-access)); rotate both files together.
   Docker's log driver reads `aws.env` too, so after a rotation also restart Docker
@@ -58,6 +58,8 @@ file. Fill in the rest, then `sudo host/prod/secrets.sh check` must pass. Source
 - `caddy.env`: a Cloudflare API token limited to *Zone.Zone read* and *Zone.DNS edit* on
   the zone, and the [origin secret](../../docs/infra.md#cloudfront-origin-lock).
 - `cognito-trigger.env`: the [trigger signing key](../../docs/infra.md#host-access).
+- `newsletter-confirmation.env`: generated; the API and the worker share it. Replace it only
+  after a leak ([double opt-in](../../docs/marketing-consent.md#grants-and-double-opt-in)).
 - `opensearch-*.env` and `opensearch-root-ca.pem`: the OpenSearch stable checkout's
   `.private/` directory.
 - The provider keys and `settings.env`: the providers' consoles.
@@ -235,10 +237,11 @@ and the last deploy's log.
 
 **Rollback** redeploys an earlier release:
 `gh workflow run deploy.yml --ref backend-YYYYMMDD-HHMM`. A redeploy runs that release's own
-workflow definition, because the definition comes from the tagged commit. Migrations only
-expand the schema, so the earlier code runs on the newer schema and the deploy applies no
-migration. The deploy refuses a commit whose migrations the database lacks while it also has
-migrations that commit does not know. A migration that runs outside a transaction never deploys; the migrator refuses it,
+workflow definition, because the definition comes from the tagged commit. Migrations are
+meant to only expand the schema, so the earlier code runs on the newer schema and the deploy
+applies no migration; check [release compatibility](../../docs/infra.md#release-compatibility)
+for exceptions before rolling back. The deploy refuses a commit whose migrations the database
+lacks while it also has migrations that commit does not know. A migration that runs outside a transaction never deploys; the migrator refuses it,
 and it needs a reviewed manual procedure.
 
 **Changes a deploy does not apply.** It restarts only `api-a`, `api-b`, the worker and `mcp`.

@@ -216,7 +216,7 @@ use std::time::Duration;
 use tokio::net::TcpListener;
 use tracing::info;
 use user_cognito::CognitoUserSessionRevoker;
-use user_email_aws::{NewsletterConfirmationEmailConfig, SesNewsletterConfirmationEmailSender};
+use user_core::newsletter_confirmation::NewsletterConfirmationTokenKey;
 use user_loops::{
     LoopsMarketingEmailConsentWriter, LoopsNewsletterConfig, LoopsNewsletterWebhookVerifier,
 };
@@ -283,14 +283,9 @@ pub const COGNITO_TRIGGER_SIGNING_KEY_ENV: &str = "COGNITO_TRIGGER_SIGNING_KEY";
 pub const COGNITO_TRIGGER_PREVIOUS_SIGNING_KEY_ENV: &str = "COGNITO_TRIGGER_PREVIOUS_SIGNING_KEY";
 pub const SHOPIFY_APP_CLIENT_SECRET_ENV: &str = "SHOPIFY_APP_CLIENT_SECRET";
 pub const SHOPIFY_APP_PREVIOUS_CLIENT_SECRET_ENV: &str = "SHOPIFY_APP_PREVIOUS_CLIENT_SECRET";
-pub const NEWSLETTER_CONFIRMATION_FRONTEND_ORIGIN_ENV: &str =
-    "NEWSLETTER_CONFIRMATION_FRONTEND_ORIGIN";
-pub const NEWSLETTER_CONFIRMATION_EMAIL_FROM_ENV: &str = "NEWSLETTER_CONFIRMATION_EMAIL_FROM";
-pub const NEWSLETTER_CONFIRMATION_EMAIL_REPLY_TO_ENV: &str =
-    "NEWSLETTER_CONFIRMATION_EMAIL_REPLY_TO";
-pub const NEWSLETTER_CONFIRMATION_EMAIL_CONFIGURATION_SET_ENV: &str =
-    "NEWSLETTER_CONFIRMATION_EMAIL_CONFIGURATION_SET";
-pub const MAIL_TEMPLATE_DIR_ENV: &str = "MAIL_TEMPLATE_DIR";
+/// Derives newsletter confirmation tokens; the worker holds the same key
+/// (`docs/marketing-consent.md`, Double opt-in).
+pub const NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV: &str = "NEWSLETTER_CONFIRMATION_TOKEN_KEY";
 pub const OAUTH_ISSUER_URL_ENV: &str = "OAUTH_ISSUER_URL";
 pub const OAUTH_METADATA_DOCUMENT_CLIENTS_ENABLED_ENV: &str =
     "OAUTH_METADATA_DOCUMENT_CLIENTS_ENABLED";
@@ -302,7 +297,6 @@ pub const OAUTH_REFRESH_TOKEN_ABSOLUTE_TTL_SECONDS_ENV: &str =
     "OAUTH_REFRESH_TOKEN_ABSOLUTE_TTL_SECONDS";
 const MAX_OAUTH_ACCESS_TOKEN_TTL_SECONDS: u64 = 24 * 60 * 60;
 const MAX_OAUTH_REFRESH_TOKEN_TTL_SECONDS: u64 = 365 * 24 * 60 * 60;
-pub const STAGE_ENV: &str = "STAGE";
 pub const COMMIT_SHA_ENV: &str = "COMMIT_SHA";
 pub const PUBLIC_LISTING_SOURCE_READ_MAX_IN_FLIGHT_ENV: &str =
     "PUBLIC_LISTING_SOURCE_READ_MAX_IN_FLIGHT";
@@ -346,7 +340,7 @@ pub struct ApiConfig {
     stripe_subscription_products: StripeSubscriptionProducts,
     stripe_webhook_signing_secret: String,
     loops: LoopsNewsletterConfig,
-    newsletter_confirmation_email: NewsletterConfirmationEmailConfig,
+    newsletter_confirmation_token_key: NewsletterConfirmationTokenKey,
     loops_webhook_signing_secret: String,
     shopify_webhook_secrets: ShopifyWebhookSecrets,
     cognito_trigger_signature: SignatureVerifier,
@@ -437,18 +431,10 @@ impl ApiConfig {
             get(LOOPS_API_BASE_URL_ENV).unwrap_or_else(|| DEFAULT_LOOPS_API_BASE_URL.to_owned()),
         )
         .map_err(ApiConfigError::LoopsConfig)?;
-        let newsletter_confirmation_email = NewsletterConfirmationEmailConfig::new(
-            required_config(&mut get, MAIL_TEMPLATE_DIR_ENV)?,
-            required_config(&mut get, NEWSLETTER_CONFIRMATION_EMAIL_FROM_ENV)?,
-            required_config(&mut get, NEWSLETTER_CONFIRMATION_EMAIL_REPLY_TO_ENV)?,
-            required_config(
-                &mut get,
-                NEWSLETTER_CONFIRMATION_EMAIL_CONFIGURATION_SET_ENV,
-            )?,
-            required_config(&mut get, STAGE_ENV)?,
-            &required_config(&mut get, NEWSLETTER_CONFIRMATION_FRONTEND_ORIGIN_ENV)?,
+        let newsletter_confirmation_token_key = NewsletterConfirmationTokenKey::new(
+            required_config(&mut get, NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV)?,
         )
-        .map_err(ApiConfigError::NewsletterConfirmationEmailConfig)?;
+        .map_err(|_| ApiConfigError::WeakNewsletterConfirmationTokenKey)?;
         let loops_webhook_signing_secret =
             required_config(&mut get, LOOPS_WEBHOOK_SIGNING_SECRET_ENV)?;
         user_loops::LoopsNewsletterWebhookVerifier::validate_signing_secret(
@@ -488,7 +474,7 @@ impl ApiConfig {
             stripe_subscription_products,
             stripe_webhook_signing_secret,
             loops,
-            newsletter_confirmation_email,
+            newsletter_confirmation_token_key,
             loops_webhook_signing_secret,
             shopify_webhook_secrets,
             cognito_trigger_signature,
@@ -554,8 +540,8 @@ impl ApiConfig {
         &self.loops
     }
 
-    fn newsletter_confirmation_email(&self) -> &NewsletterConfirmationEmailConfig {
-        &self.newsletter_confirmation_email
+    fn newsletter_confirmation_token_key(&self) -> &NewsletterConfirmationTokenKey {
+        &self.newsletter_confirmation_token_key
     }
 
     fn loops_webhook_signing_secret(&self) -> &str {
@@ -748,10 +734,11 @@ pub enum ApiConfigError {
     SavedSearchPreviews(#[source] aura_historia_runtime::SavedSearchPreviewConfigError),
     #[error("invalid Loops newsletter configuration")]
     LoopsConfig(#[source] user_loops::LoopsNewsletterConfigError),
-    #[error("invalid newsletter confirmation email configuration")]
-    NewsletterConfirmationEmailConfig(
-        #[source] user_email_aws::NewsletterConfirmationEmailConfigError,
-    ),
+    #[error(
+        "{NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV} must hold at least {} bytes",
+        NewsletterConfirmationTokenKey::MIN_BYTES
+    )]
+    WeakNewsletterConfirmationTokenKey,
     #[error("invalid Loops webhook signing-secret configuration")]
     InvalidLoopsWebhookSigningSecret,
     #[error("invalid Shopify app client-secret configuration")]
@@ -1821,18 +1808,12 @@ async fn app_state_from_config_and_runtime(
         SqlxUserAdminReaderFactory::new(),
         user_postgres::SqlxUserIdentityDeletionStoreFactory,
     );
-    let newsletter_challenges = SqlxNewsletterConfirmationChallengesRepository::new();
-    let newsletter_email_sender = SesNewsletterConfirmationEmailSender::new(
-        aws_sdk_sesv2::Client::new(&aws_client_config),
-        config.newsletter_confirmation_email().clone(),
-    )
-    .map_err(ApiStateError::NewsletterConfirmationTemplates)?;
     let request_newsletter_subscription = RequestNewsletterSubscriptionHandler::new(
         unit_of_work.clone(),
-        newsletter_challenges,
+        SqlxNewsletterConfirmationChallengesRepository::new(),
+        SqlxExternalEmailOutboxFactory::new(),
         SqlxNewsletterProfileReader::new(pool.clone()),
-        newsletter_email_sender,
-        user_service::ports::OsNewsletterConfirmationTokenGenerator,
+        config.newsletter_confirmation_token_key().clone(),
         user_service::ports::SystemNewsletterConfirmationClock,
     );
     let confirm_newsletter_subscription = ConfirmNewsletterSubscriptionHandler::new(
@@ -2610,8 +2591,6 @@ pub enum ApiStateError {
     LoopsWebhookListConfiguration,
     #[error("failed to configure address suggestions")]
     AddressSuggestions(#[source] application::error::BoxError),
-    #[error("failed to load the newsletter confirmation email templates")]
-    NewsletterConfirmationTemplates(#[source] user_email_aws::NewsletterConfirmationTemplateError),
 }
 
 fn log_product_listing_search_cache_config(config: &ApiConfig) {
@@ -2732,31 +2711,14 @@ mod tests {
                 "test-cognito-trigger-signing-key-0123".to_owned(),
             ),
             (
-                MAIL_TEMPLATE_DIR_ENV,
-                "/usr/share/aura-historia/mail-templates".to_owned(),
-            ),
-            (
-                NEWSLETTER_CONFIRMATION_EMAIL_FROM_ENV,
-                "Aura Historia <newsletter@example.test>".to_owned(),
-            ),
-            (
-                NEWSLETTER_CONFIRMATION_EMAIL_REPLY_TO_ENV,
-                "contact@example.test".to_owned(),
-            ),
-            (
-                NEWSLETTER_CONFIRMATION_EMAIL_CONFIGURATION_SET_ENV,
-                "aura-historia-ephemeral-email".to_owned(),
+                NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV,
+                "test-newsletter-confirmation-key-0123".to_owned(),
             ),
             (
                 OAUTH_ISSUER_URL_ENV,
                 "https://api.aura-historia.com".to_owned(),
             ),
-            (STAGE_ENV, "ephemeral".to_owned()),
             (COMMIT_SHA_ENV, "test-commit".to_owned()),
-            (
-                NEWSLETTER_CONFIRMATION_FRONTEND_ORIGIN_ENV,
-                "http://127.0.0.1:3000".to_owned(),
-            ),
         ])
     }
 
@@ -2911,78 +2873,27 @@ mod tests {
     }
 
     #[test]
-    fn should_require_newsletter_confirmation_email_configuration_set() {
+    fn should_require_a_strong_newsletter_confirmation_token_key_without_revealing_it() {
         let mut missing = valid_api_config_values();
-        missing.remove(NEWSLETTER_CONFIRMATION_EMAIL_CONFIGURATION_SET_ENV);
+        missing.remove(NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV);
         assert!(matches!(
             ApiConfig::from_getter(|name| missing.get(name).cloned()),
             Err(ApiConfigError::MissingRequiredConfig {
-                name: NEWSLETTER_CONFIRMATION_EMAIL_CONFIGURATION_SET_ENV
+                name: NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV
             })
         ));
 
-        for value in ["", "   ", "\t\n"] {
-            let mut blank = valid_api_config_values();
-            blank.insert(
-                NEWSLETTER_CONFIRMATION_EMAIL_CONFIGURATION_SET_ENV,
-                value.to_owned(),
-            );
-            assert!(matches!(
-                ApiConfig::from_getter(|name| blank.get(name).cloned()),
-                Err(ApiConfigError::MissingRequiredConfig {
-                    name: NEWSLETTER_CONFIRMATION_EMAIL_CONFIGURATION_SET_ENV
-                })
-            ));
-        }
-    }
-
-    #[test]
-    fn should_validate_newsletter_confirmation_email_configuration_set_without_fallback() {
-        for value in [
-            " aura-historia-ephemeral-email",
-            "aura-historia-ephemeral-email ",
-            "invalid.name",
-            "invalid/name",
-            "café",
-            &"a".repeat(65),
-        ] {
-            let mut invalid = valid_api_config_values();
-            invalid.insert(
-                NEWSLETTER_CONFIRMATION_EMAIL_CONFIGURATION_SET_ENV,
-                value.to_owned(),
-            );
-            let Err(error) = ApiConfig::from_getter(|name| invalid.get(name).cloned()) else {
-                panic!("invalid SES configuration set unexpectedly accepted");
-            };
-            assert!(matches!(
-                error,
-                ApiConfigError::NewsletterConfirmationEmailConfig(
-                    user_email_aws::NewsletterConfirmationEmailConfigError::InvalidConfiguration
-                )
-            ));
-            assert!(!error.to_string().contains(value));
-            assert!(!format!("{error:?}").contains(value));
-        }
-
-        for value in ["Custom_Set-09", &"a".repeat(64)] {
-            let mut values = valid_api_config_values();
-            values.insert(
-                NEWSLETTER_CONFIRMATION_EMAIL_CONFIGURATION_SET_ENV,
-                value.to_owned(),
-            );
-            let config = ApiConfig::from_getter(|name| values.get(name).cloned())
-                .unwrap_or_else(|error| panic!("valid API config rejected: {error}"));
-            let expected = NewsletterConfirmationEmailConfig::new(
-                "/usr/share/aura-historia/mail-templates",
-                "Aura Historia <newsletter@example.test>",
-                "contact@example.test",
-                value,
-                "ephemeral",
-                "http://127.0.0.1:3000",
-            )
-            .unwrap_or_else(|_| panic!("valid newsletter email config rejected"));
-            assert!(config.newsletter_confirmation_email == expected);
-        }
+        let sentinel = "short-key-sentinel";
+        let mut weak = valid_api_config_values();
+        weak.insert(NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV, sentinel.to_owned());
+        let Err(error) = ApiConfig::from_getter(|name| weak.get(name).cloned()) else {
+            panic!("weak newsletter confirmation token key unexpectedly accepted");
+        };
+        assert!(matches!(
+            error,
+            ApiConfigError::WeakNewsletterConfirmationTokenKey
+        ));
+        assert!(!format!("{error} {error:?}").contains(sentinel));
     }
 
     #[test]
@@ -3007,34 +2918,6 @@ mod tests {
                 Err(ApiConfigError::InvalidRateLimit { .. })
             ));
         }
-    }
-
-    #[test]
-    fn should_validate_newsletter_confirmation_origin_for_each_deployment_stage() {
-        for (stage, origin) in [
-            ("prod", "https://aura-historia.com"),
-            ("dev", "https://stage.aura-historia.com"),
-            ("ephemeral", "http://127.0.0.1:3000"),
-        ] {
-            let mut values = valid_api_config_values();
-            values.insert(STAGE_ENV, stage.to_owned());
-            values.insert(
-                NEWSLETTER_CONFIRMATION_FRONTEND_ORIGIN_ENV,
-                origin.to_owned(),
-            );
-            assert!(ApiConfig::from_getter(|name| values.get(name).cloned()).is_ok());
-        }
-
-        let mut untrusted = valid_api_config_values();
-        untrusted.insert(STAGE_ENV, "prod".to_owned());
-        untrusted.insert(
-            NEWSLETTER_CONFIRMATION_FRONTEND_ORIGIN_ENV,
-            "https://attacker.example".to_owned(),
-        );
-        assert!(matches!(
-            ApiConfig::from_getter(|name| untrusted.get(name).cloned()),
-            Err(ApiConfigError::NewsletterConfirmationEmailConfig(_))
-        ));
     }
 
     #[test]

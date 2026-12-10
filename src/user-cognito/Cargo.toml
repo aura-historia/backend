@@ -10,6 +10,7 @@ aws-sdk-cognitoidentityprovider = { workspace = true }
 platform-aws = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+user-core = { workspace = true }
 user-service = { workspace = true }
 
 [dev-dependencies]

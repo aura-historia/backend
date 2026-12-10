@@ -1,9 +1,6 @@
 use aws_config::BehaviorVersion;
 use aws_lambda_events::cognito::CognitoEventUserPoolsPreSignup;
-use cognito_pre_sign_up::{
-    handler, host_lookup::HostAccountLookup, is_external_provider_signup,
-    parse_provider_signup_policy,
-};
+use cognito_pre_sign_up::{handler, host_lookup::HostAccountLookup, parse_provider_signup_policy};
 use lambda_runtime::{Error, LambdaEvent, run, service_fn};
 use platform_lambda_bootstrap::{log_cold_start, log_invocation_start, required_config_from_env};
 use platform_observability::{LoggingConfig, init};
@@ -48,16 +45,8 @@ async fn main() -> Result<(), Error> {
                 log_invocation_start(COMPONENT, &event.context);
                 let request_id = event.context.request_id.clone();
                 let invocation_started_at = Instant::now();
-                if !is_external_provider_signup(&event.payload) {
-                    tracing::info!(
-                        request_id,
-                        trigger_kind = "non_external",
-                        result_category = "no_op",
-                        duration_ms = invocation_started_at.elapsed().as_millis() as u64,
-                    );
-                    return Ok(event.payload);
-                }
-
+                // Every sign-up goes through the handler, native ones too: it refuses an
+                // email no account could keep whatever the kind of sign-up.
                 let invocation = timeout(INVOCATION_DEADLINE, async {
                     let resolver = lookup.for_invocation(&request_id);
                     match handler(event, providers.as_ref(), &resolver, linker.as_ref()).await {

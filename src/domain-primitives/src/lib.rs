@@ -1,3 +1,4 @@
+pub mod email_address;
 pub mod object_id;
 pub mod query;
 pub mod slug_id;

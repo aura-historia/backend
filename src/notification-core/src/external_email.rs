@@ -10,10 +10,12 @@ use content_notice_core::{
     content_notice_target::{ContentNoticeTarget, ProductListingTitleSnapshot},
     reason_category::ReasonCategory,
 };
+use domain_primitives::email_address::{AsciiAddressError, ascii_address, is_bare_address};
 use listing_source_core::ListingSourceName;
 use serde_email::Email;
 use strum::IntoEnumIterator;
 use time::OffsetDateTime;
+use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
 use uuid::Uuid;
 
 /// The address an external email is sent to: a bare ASCII address without display text, as
@@ -45,6 +47,25 @@ impl ExternalEmailRecipient {
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
+
+    /// Accepts what [`TryFrom`] accepts and also an international domain, which it converts to
+    /// its punycode form with [`ascii_address`], as producers must before they enqueue. A
+    /// non-ASCII local part stays rejected. The conversion maps lookalike spellings to one
+    /// domain, so use the converted address, not the input, wherever the recipient's identity
+    /// matters.
+    pub fn from_international_address(value: &str) -> Result<Self, InvalidExternalEmailRecipient> {
+        let value = value.trim();
+        if !is_bare_address(value) {
+            return Err(InvalidExternalEmailRecipient::NotBareAddress);
+        }
+        match ascii_address(value) {
+            Ok(ascii) => Self::try_from(ascii.as_ref()),
+            Err(AsciiAddressError::NonAsciiLocalPart) => {
+                Err(InvalidExternalEmailRecipient::NotAscii)
+            }
+            Err(AsciiAddressError::Invalid) => Err(InvalidExternalEmailRecipient::Invalid),
+        }
+    }
 }
 
 impl TryFrom<&str> for ExternalEmailRecipient {
@@ -57,9 +78,7 @@ impl TryFrom<&str> for ExternalEmailRecipient {
                 max_bytes: Self::MAX_BYTES,
             });
         }
-        if value.chars().any(|character| {
-            matches!(character, '<' | '>') || character.is_whitespace() || character.is_control()
-        }) {
+        if !is_bare_address(value) {
             return Err(InvalidExternalEmailRecipient::NotBareAddress);
         }
         if !value.is_ascii() {
@@ -94,12 +113,15 @@ impl std::fmt::Debug for ExternalEmailRecipient {
 pub enum ExternalEmailContent {
     /// Confirms to a notifier that their content notice was received (DSA Art. 16(4)).
     ContentNoticeReceipt(ContentNoticeReceipt),
+    /// Asks the owner of an address to confirm a newsletter subscription (double opt-in).
+    NewsletterConfirmation(NewsletterConfirmation),
 }
 
 impl ExternalEmailContent {
     pub const fn template(&self) -> ExternalEmailTemplate {
         match self {
             Self::ContentNoticeReceipt(_) => ExternalEmailTemplate::ContentNoticeReceipt,
+            Self::NewsletterConfirmation(_) => ExternalEmailTemplate::NewsletterConfirmation,
         }
     }
 }
@@ -108,12 +130,14 @@ impl ExternalEmailContent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum_macros::EnumIter)]
 pub enum ExternalEmailTemplate {
     ContentNoticeReceipt,
+    NewsletterConfirmation,
 }
 
 impl ExternalEmailTemplate {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ContentNoticeReceipt => "CONTENT_NOTICE_RECEIPT",
+            Self::NewsletterConfirmation => "NEWSLETTER_CONFIRMATION",
         }
     }
 
@@ -127,20 +151,31 @@ impl ExternalEmailTemplate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ExternalEmailOrigin {
     ContentNotice(ContentNoticeId),
+    NewsletterConfirmation(NewsletterConfirmationId),
 }
 
 impl ExternalEmailOrigin {
     pub const fn origin_type(self) -> &'static str {
         match self {
             Self::ContentNotice(_) => "CONTENT_NOTICE",
+            Self::NewsletterConfirmation(_) => "NEWSLETTER_CONFIRMATION",
         }
     }
 
     pub const fn origin_id(self) -> Uuid {
         match self {
             Self::ContentNotice(id) => id.into_uuid(),
+            Self::NewsletterConfirmation(id) => id.into_uuid(),
         }
     }
+}
+
+/// Variables of a newsletter confirmation: only the confirmation's ID. The sender derives the
+/// confirmation link's token from it with the key it holds, so the message stores no token,
+/// and the requester's name is never echoed to an address they need not own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewsletterConfirmation {
+    pub confirmation_id: NewsletterConfirmationId,
 }
 
 /// Variables of a content notice receipt. They are data from Aura Historia's side only:
@@ -214,6 +249,57 @@ mod tests {
     }
 
     #[test]
+    fn should_convert_an_international_domain_to_punycode()
+    -> Result<(), InvalidExternalEmailRecipient> {
+        for (value, expected) in [
+            (
+                " Jane@Müller-Antik.example ",
+                "Jane@xn--mller-antik-thb.example",
+            ),
+            ("jane@ｅｘａｍｐｌｅ.test", "jane@example.test"),
+            ("jane@example.test", "jane@example.test"),
+        ] {
+            assert_eq!(
+                expected,
+                ExternalEmailRecipient::from_international_address(value)?.as_str()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn should_reject_an_international_address_the_provider_cannot_address() {
+        for (value, expected) in [
+            (
+                "dörte@example.test",
+                InvalidExternalEmailRecipient::NotAscii,
+            ),
+            (
+                "Jane <jane@müller.example.test>",
+                InvalidExternalEmailRecipient::NotBareAddress,
+            ),
+            (
+                "jane@mü ller.example.test",
+                InvalidExternalEmailRecipient::NotBareAddress,
+            ),
+            (
+                "jane@müller%2Eexample.test",
+                InvalidExternalEmailRecipient::Invalid,
+            ),
+            (
+                "jane@müller..example",
+                InvalidExternalEmailRecipient::Invalid,
+            ),
+        ] {
+            let error = ExternalEmailRecipient::from_international_address(value)
+                .map(|recipient| recipient.as_str().to_owned())
+                .expect_err("recipient should be rejected");
+            assert!(!error.to_string().contains("example"));
+            assert_eq!(expected, error, "{value}");
+        }
+    }
+
+    #[test]
     fn should_reject_recipients_that_are_not_bare_addresses_without_repeating_them() {
         let too_long = format!("{}@example.test", "a".repeat(320));
         for (value, expected) in [
@@ -274,6 +360,22 @@ mod tests {
 
         assert_eq!("CONTENT_NOTICE", origin.origin_type());
         assert_eq!(id.into_uuid(), origin.origin_id());
+    }
+
+    #[test]
+    fn should_identify_a_newsletter_confirmation_origin_by_the_confirmation_id() {
+        let id = NewsletterConfirmationId::new();
+        let origin = ExternalEmailOrigin::NewsletterConfirmation(id);
+
+        assert_eq!("NEWSLETTER_CONFIRMATION", origin.origin_type());
+        assert_eq!(id.into_uuid(), origin.origin_id());
+        assert_eq!(
+            ExternalEmailTemplate::NewsletterConfirmation,
+            ExternalEmailContent::NewsletterConfirmation(NewsletterConfirmation {
+                confirmation_id: id
+            })
+            .template()
+        );
     }
 
     /// A notice about a listing with `listing`'s title, or about the whole provider when

@@ -28,7 +28,7 @@ single-use or private evidence MUST NOT silently become reusable dealer data. Th
 - Enforce logical expiry when credentials, proofs or receipts are used, independently of physical cleanup. Cleanup is bounded and recoverable; unfinished work is not successful housekeeping.
 - Retention windows must cover the documented replay/recovery horizon. Cleanup or owner deletion MUST NOT erase an independently required ordering, withdrawal, deletion or successful-command fence.
 - Domain withdrawal, physical deletion and personal-data erasure have different contracts. Define reference, history and external-effect consequences before deletion; retained facts must not depend on accidental cascades.
-- Store hashes rather than reusable bearer secrets. Where short-lived raw exchange material is unavoidable, restrict it to that exchange and exclude it from logs, the outbox and projections. Consume one-time credentials atomically, roll back failed exchanges and revoke related credentials on owner deletion.
+- Store hashes, or inputs from which a secret is derivable only with a key held outside the database, rather than reusable bearer secrets. Where short-lived raw exchange material is unavoidable, restrict it to that exchange and exclude it from logs, the outbox and projections. Consume one-time credentials atomically, roll back failed exchanges and revoke related credentials on owner deletion.
 
 ## Users and email-marketing consent
 

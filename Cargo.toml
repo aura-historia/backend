@@ -97,7 +97,6 @@ members = [
     "src/user-core",
     "src/user-service",
     "src/user-cognito",
-    "src/user-email-aws",
     "src/user-postgres",
     "src/user-loops",
     "src/notification-core",
@@ -230,7 +229,6 @@ lambda_runtime = "1.2.1"
 libc = "0.2.186"
 ctrlc = { version = "3.5.2", features = ["termination"] }
 mockall = "0.15.0"
-mrml = { version = "7.0.0", default-features = false, features = ["parse", "render"] }
 opensearch = { version = "2.4.0", default-features = false, features = [
     "aws-auth",
     "rustls-tls",
@@ -250,6 +248,7 @@ sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio
 serde_fields = "0.1.0"
 serial_test = "4.0.1"
 sha2 = "0.11.0"
+hmac = "0.13.0"
 billing-service = { path = "src/billing-service" }
 billing-stripe = { path = "src/billing-stripe" }
 strum = "0.28.0"
@@ -276,7 +275,6 @@ proc-macro2 = "1.0.106"
 user-core = { path = "src/user-core" }
 user-service = { path = "src/user-service" }
 user-cognito = { path = "src/user-cognito" }
-user-email-aws = { path = "src/user-email-aws" }
 user-postgres = { path = "src/user-postgres" }
 user-loops = { path = "src/user-loops" }
 serde-email = "4.0.0"

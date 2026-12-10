@@ -26,7 +26,6 @@ aws-sdk-geoplaces = { workspace = true }
 aws-sdk-cloudwatchlogs = { workspace = true }
 aws-sdk-cognitoidentityprovider = { workspace = true }
 aws_lambda_events = { workspace = true, features = ["cognito"] }
-aws-sdk-sesv2 = { workspace = true }
 application = { workspace = true }
 auction-core = { workspace = true }
 auction-postgres = { workspace = true }
@@ -100,7 +99,6 @@ tracing = { workspace = true }
 url = { workspace = true, features = ["serde"] }
 user-core = { workspace = true }
 user-cognito = { workspace = true }
-user-email-aws = { workspace = true }
 user-postgres = { workspace = true }
 user-service = { workspace = true }
 user-loops = { workspace = true }

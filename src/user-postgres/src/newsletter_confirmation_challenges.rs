@@ -11,16 +11,19 @@ use user_core::marketing_consent_sync_intent_id::MarketingConsentSyncIntentId;
 use user_core::newsletter_confirmation::NewsletterConfirmationTokenDigest;
 use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
 use user_core::user_id::UserId;
+use user_service::ports::consent_workflow_cleanup::CONFIRMED_CHALLENGE_REPLAY_DAYS;
 use user_service::ports::{
     NewNewsletterConfirmationChallenge, NewsletterConfirmationChallenge,
     NewsletterConfirmationChallengeError, NewsletterConfirmationChallenges,
     NewsletterConfirmationChallengesFactory, NewsletterConfirmationIssueOutcome,
-    NewsletterConfirmationSendStatus, marketing_consent_recipient_key,
+    NewsletterConfirmationRetention, marketing_consent_recipient_key,
 };
 use uuid::Uuid;
 
 const TABLE: &str = "newsletter_subscription_confirmations";
-const COLUMNS: &str = "confirmation_id, token_digest, email, recipient_key, purpose, bound_user_id, requester_user_id, first_name, last_name, language, currency, created_at, expires_at, send_attempt_status, confirmed_at, invalidated_at, resulting_intent_id";
+/// Retention cleanup at `$1` skips a challenge it deferred past that time.
+const NOT_DEFERRED: &str = "(cleanup_deferred_until IS NULL OR cleanup_deferred_until <= $1)";
+const COLUMNS: &str = "confirmation_id, token_digest, email, recipient_key, purpose, bound_user_id, requester_user_id, first_name, last_name, language, currency, created_at, expires_at, confirmed_at, invalidated_at, resulting_intent_id";
 const MAX_CLEANUP_BATCH_SIZE: u16 = 1_000;
 
 #[derive(FromRow)]
@@ -38,7 +41,6 @@ struct ChallengeRow {
     currency: Option<String>,
     created_at: OffsetDateTime,
     expires_at: OffsetDateTime,
-    send_attempt_status: String,
     confirmed_at: Option<OffsetDateTime>,
     invalidated_at: Option<OffsetDateTime>,
     resulting_intent_id: Option<Uuid>,
@@ -58,13 +60,6 @@ impl TryFrom<ChallengeRow> for NewsletterConfirmationChallenge {
         {
             return Err(NewsletterConfirmationChallengeError::InvalidPersistedState);
         }
-        let status = match row.send_attempt_status.as_str() {
-            "NOT_ATTEMPTED" => NewsletterConfirmationSendStatus::NotAttempted,
-            "ACCEPTED" => NewsletterConfirmationSendStatus::Accepted,
-            "DEFINITELY_REJECTED" => NewsletterConfirmationSendStatus::DefinitelyRejected,
-            "ACCEPTANCE_UNKNOWN" => NewsletterConfirmationSendStatus::AcceptanceUnknown,
-            _ => return Err(NewsletterConfirmationChallengeError::InvalidPersistedState),
-        };
         let profile = user_service::ports::NewsletterProfile {
             first_name: row.first_name.map(FirstName::from),
             last_name: row.last_name.map(LastName::from),
@@ -93,7 +88,6 @@ impl TryFrom<ChallengeRow> for NewsletterConfirmationChallenge {
             profile,
             created_at: row.created_at,
             expires_at: row.expires_at,
-            send_status: status,
             confirmed_at: row.confirmed_at,
             invalidated_at: row.invalidated_at,
             resulting_intent_id: row
@@ -231,31 +225,6 @@ impl NewsletterConfirmationChallenges for SqlxNewsletterConfirmationChallenges<'
         Ok(NewsletterConfirmationIssueOutcome::Issued)
     }
 
-    async fn record_send_outcome(
-        &mut self,
-        id: NewsletterConfirmationId,
-        outcome: NewsletterConfirmationSendStatus,
-        recorded_at: OffsetDateTime,
-    ) -> Result<(), NewsletterConfirmationChallengeError> {
-        if outcome == NewsletterConfirmationSendStatus::NotAttempted {
-            return Err(NewsletterConfirmationChallengeError::InvalidInput);
-        }
-        let value = send_status_as_str(outcome);
-        let result = sqlx::query(AssertSqlSafe(format!(
-            "UPDATE {TABLE} SET send_attempt_status = $2, invalidated_at = CASE WHEN $2 = 'DEFINITELY_REJECTED' AND confirmed_at IS NULL THEN COALESCE(invalidated_at, $3) ELSE invalidated_at END WHERE confirmation_id = $1 AND send_attempt_status = 'NOT_ATTEMPTED'"
-        )))
-        .bind(id.into_uuid())
-        .bind(value)
-        .bind(recorded_at)
-        .execute(self.tx.connection())
-        .await
-        .map_err(db)?;
-        if result.rows_affected() != 1 {
-            return Err(NewsletterConfirmationChallengeError::InvalidPersistedState);
-        }
-        Ok(())
-    }
-
     async fn find_by_token_digest(
         &mut self,
         digest: NewsletterConfirmationTokenDigest,
@@ -370,32 +339,82 @@ impl NewsletterConfirmationChallenges for SqlxNewsletterConfirmationChallenges<'
         invalidate_pending_newsletter_confirmations(self.tx, email, invalidated_at).await
     }
 
-    async fn cleanup_expired(
+    async fn lock_past_retention(
         &mut self,
+        retention: NewsletterConfirmationRetention,
         now: OffsetDateTime,
         batch_size: u16,
-    ) -> Result<u64, NewsletterConfirmationChallengeError> {
+    ) -> Result<Vec<NewsletterConfirmationId>, NewsletterConfirmationChallengeError> {
         if !(1..=MAX_CLEANUP_BATCH_SIZE).contains(&batch_size) {
             return Err(NewsletterConfirmationChallengeError::InvalidInput);
         }
+        let ids: Vec<Uuid> = match retention {
+            NewsletterConfirmationRetention::ExpiredUnconfirmed => {
+                sqlx::query_scalar(AssertSqlSafe(format!(
+                    "SELECT confirmation_id FROM {TABLE} WHERE confirmed_at IS NULL AND expires_at <= $1 AND {NOT_DEFERRED} ORDER BY expires_at, confirmation_id LIMIT $2 FOR UPDATE SKIP LOCKED"
+                )))
+                .bind(now)
+                .bind(i64::from(batch_size))
+                .fetch_all(self.tx.connection())
+                .await
+            }
+            // The issuance window must also close, even if confirmation happened earlier.
+            NewsletterConfirmationRetention::ConfirmedPastReplayWindow => {
+                sqlx::query_scalar(AssertSqlSafe(format!(
+                    "SELECT confirmation_id FROM {TABLE} WHERE confirmed_at <= $2 AND expires_at <= $1 AND {NOT_DEFERRED} ORDER BY confirmed_at, confirmation_id LIMIT $3 FOR UPDATE SKIP LOCKED"
+                )))
+                .bind(now)
+                .bind(now - Duration::days(CONFIRMED_CHALLENGE_REPLAY_DAYS))
+                .bind(i64::from(batch_size))
+                .fetch_all(self.tx.connection())
+                .await
+            }
+        }
+        .map_err(db)?;
+        ids.into_iter()
+            .map(|id| {
+                NewsletterConfirmationId::try_from(id)
+                    .map_err(|_| NewsletterConfirmationChallengeError::InvalidPersistedState)
+            })
+            .collect()
+    }
+
+    async fn delete(
+        &mut self,
+        ids: &[NewsletterConfirmationId],
+    ) -> Result<u64, NewsletterConfirmationChallengeError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let ids = ids.iter().map(|id| id.into_uuid()).collect::<Vec<Uuid>>();
         Ok(sqlx::query(AssertSqlSafe(format!(
-            "WITH expired AS (SELECT confirmation_id FROM {TABLE} WHERE confirmed_at IS NULL AND expires_at <= $1 ORDER BY expires_at ASC, confirmation_id ASC LIMIT $2 FOR UPDATE SKIP LOCKED) DELETE FROM {TABLE} AS challenge USING expired WHERE challenge.confirmation_id = expired.confirmation_id"
+            "DELETE FROM {TABLE} WHERE confirmation_id = ANY($1)"
         )))
-        .bind(now)
-        .bind(i64::from(batch_size))
+        .bind(ids)
         .execute(self.tx.connection())
         .await
         .map_err(db)?
         .rows_affected())
     }
-}
 
-fn send_status_as_str(status: NewsletterConfirmationSendStatus) -> &'static str {
-    match status {
-        NewsletterConfirmationSendStatus::NotAttempted => "NOT_ATTEMPTED",
-        NewsletterConfirmationSendStatus::Accepted => "ACCEPTED",
-        NewsletterConfirmationSendStatus::DefinitelyRejected => "DEFINITELY_REJECTED",
-        NewsletterConfirmationSendStatus::AcceptanceUnknown => "ACCEPTANCE_UNKNOWN",
+    async fn defer_cleanup(
+        &mut self,
+        ids: &[NewsletterConfirmationId],
+        until: OffsetDateTime,
+    ) -> Result<u64, NewsletterConfirmationChallengeError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let ids = ids.iter().map(|id| id.into_uuid()).collect::<Vec<Uuid>>();
+        Ok(sqlx::query(AssertSqlSafe(format!(
+            "UPDATE {TABLE} SET cleanup_deferred_until = $2 WHERE confirmation_id = ANY($1)"
+        )))
+        .bind(ids)
+        .bind(until)
+        .execute(self.tx.connection())
+        .await
+        .map_err(db)?
+        .rows_affected())
     }
 }
 

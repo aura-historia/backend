@@ -31,8 +31,8 @@ use geo_postgres::SqlxResolutionRepositoryFactory;
 use geo_service::resolution::MaintainResolutionsHandler;
 use listing_geography_recovery::run_listing_geography_recovery;
 use notification_postgres::{
-    SqlxNotificationDeliveryIntentRepositoryFactory, SqlxNotificationRepositoryFactory,
-    SqlxSavedSearchDigestStoreFactory,
+    SqlxExternalEmailOutboxFactory, SqlxNotificationDeliveryIntentRepositoryFactory,
+    SqlxNotificationRepositoryFactory, SqlxSavedSearchDigestStoreFactory,
 };
 use notification_service::{
     initial_external_delivery_plan_reader::InitialExternalDeliveryPlanReaderFactory,
@@ -96,6 +96,7 @@ pub(crate) async fn run() -> Result<Value, OpsError> {
     let consent = CleanupConsentWorkflowHandler::new(
         SqlxUnitOfWork::new(pool.clone()),
         SqlxNewsletterConfirmationChallengesRepository::new(),
+        SqlxExternalEmailOutboxFactory::new(),
         SqlxConsentWorkflowCleanup::new(),
         SystemNewsletterConfirmationClock,
     );

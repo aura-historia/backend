@@ -11,7 +11,6 @@ pub mod marketing_consent_intents;
 pub mod marketing_email_consent_writer;
 pub mod marketing_lifecycle_properties;
 pub mod newsletter_confirmation_challenges;
-pub mod newsletter_confirmation_email_sender;
 pub mod newsletter_profile_reader;
 pub mod newsletter_webhook_verifier;
 pub mod user_account_reader;
@@ -81,13 +80,8 @@ pub use newsletter_confirmation_challenges::{
     NewNewsletterConfirmationChallenge, NewsletterConfirmationChallenge,
     NewsletterConfirmationChallengeError, NewsletterConfirmationChallenges,
     NewsletterConfirmationChallengesFactory, NewsletterConfirmationClock,
-    NewsletterConfirmationIssueOutcome, NewsletterConfirmationSendStatus,
-    NewsletterConfirmationTokenGenerationError, NewsletterConfirmationTokenGenerator,
-    OsNewsletterConfirmationTokenGenerator, SystemNewsletterConfirmationClock,
-};
-pub use newsletter_confirmation_email_sender::{
-    NewsletterConfirmationEmail, NewsletterConfirmationEmailRetryability,
-    NewsletterConfirmationEmailSendOutcome, NewsletterConfirmationEmailSender,
+    NewsletterConfirmationIssueOutcome, NewsletterConfirmationRetention,
+    SystemNewsletterConfirmationClock,
 };
 pub use newsletter_profile_reader::{
     NewsletterProfile, NewsletterProfileReadError, NewsletterProfileReader,

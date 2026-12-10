@@ -18,12 +18,6 @@ pub enum ConsentWorkflowCleanupError {
 
 #[async_trait::async_trait]
 pub trait ConsentWorkflowCleanup: Send {
-    async fn cleanup_confirmed_challenges(
-        &mut self,
-        now: OffsetDateTime,
-        batch_size: u16,
-    ) -> Result<u64, ConsentWorkflowCleanupError>;
-
     async fn cleanup_completed_intents(
         &mut self,
         now: OffsetDateTime,

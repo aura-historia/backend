@@ -18,9 +18,9 @@ use cognito_trigger_signing::signature::{
     SIGNATURE_HEADER, SignatureError, SignaturePurpose, TIMESTAMP_HEADER,
 };
 use serde::{Deserialize, Serialize};
-use serde_email::Email;
 use std::time::Duration;
 use tracing::Instrument;
+use user_core::account_email::account_email;
 use user_service::ports::CognitoIssuer;
 use user_service::use_cases::{
     ExistingEmailAction, FederatedAccountDecision, ResolveFederatedAccountCommand,
@@ -191,8 +191,7 @@ fn parse_command(
     if current_issuer.as_str() != expected_issuer {
         return Err(InvalidPreSignUpRequest::ForeignUserPool);
     }
-    let email = Email::try_from(request.email.as_str())
-        .map_err(|_| InvalidPreSignUpRequest::InvalidEmail)?;
+    let email = account_email(&request.email).map_err(|_| InvalidPreSignUpRequest::InvalidEmail)?;
     Ok(ResolveFederatedAccountCommand {
         email,
         email_verified: request.email_verified,
@@ -416,6 +415,31 @@ mod tests {
         }
     }
 
+    /// A trigger that sends the address as Cognito keeps it still gets the account's form.
+    #[tokio::test]
+    async fn should_look_up_an_international_domain_in_its_punycode_form() {
+        let resolver = FakeResolver::answering(Ok(FederatedAccountDecision::AllowNewAccount));
+        let body = serde_json::to_vec(&json!({
+            "email": "Ada@Müller.example",
+            "emailVerified": true,
+            "issuer": ISSUER,
+            "existingEmailAction": "LINK_VERIFIED"
+        }))
+        .unwrap();
+
+        let (status, _) = send(router(Arc::clone(&resolver)), signed(body, now())).await;
+
+        assert_eq!(StatusCode::OK, status);
+        let commands = resolver.commands();
+        assert_eq!(
+            ["Ada@xn--mller-kva.example"],
+            commands
+                .iter()
+                .map(|command| AsRef::<str>::as_ref(&command.email))
+                .collect::<Vec<_>>()[..]
+        );
+    }
+
     /// The signature scheme's own cases are proven in `cognito-trigger-signing`; this proves the
     /// route verifies with its purpose and refuses before the use case runs.
     #[tokio::test]
@@ -456,6 +480,13 @@ mod tests {
             "existingEmailAction": "REJECT"
         }))
         .unwrap();
+        let non_ascii_local_part = serde_json::to_vec(&json!({
+            "email": "dörte@example.test",
+            "emailVerified": true,
+            "issuer": ISSUER,
+            "existingEmailAction": "REJECT"
+        }))
+        .unwrap();
         let unknown_action = serde_json::to_vec(&json!({
             "email": "ada@example.test",
             "emailVerified": true,
@@ -467,6 +498,7 @@ mod tests {
         for body in [
             request_body("https://cognito-idp.eu-central-1.amazonaws.com/eu-central-1_other"),
             invalid_email,
+            non_ascii_local_part,
             unknown_action,
             b"{}".to_vec(),
         ] {

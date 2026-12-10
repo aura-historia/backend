@@ -6,7 +6,7 @@ use aws_lambda_events::cognito::{
     CognitoEventUserPoolsPostConfirmation, CognitoEventUserPoolsPostConfirmationTriggerSource,
 };
 use localization::Language;
-use user_core::{first_name::FirstName, last_name::LastName};
+use user_core::{account_email::account_email, first_name::FirstName, last_name::LastName};
 use user_service::ports::{CognitoIdentity, CognitoIssuer, CognitoSubject};
 use user_service::use_cases::{
     CognitoSignupConsent, RegisterCognitoUserCommand, RegisterCognitoUserError,
@@ -84,10 +84,10 @@ fn parse_user(
         .request
         .user_attributes
         .get("email")
-        .ok_or(PostConfirmationInputError::MissingField { name: "email" })?
-        .as_str()
-        .try_into()
-        .map_err(|_| PostConfirmationInputError::InvalidEmail)?;
+        .ok_or(PostConfirmationInputError::MissingField { name: "email" })
+        .and_then(|email| {
+            account_email(email).map_err(|_| PostConfirmationInputError::InvalidEmail)
+        })?;
 
     let attributes = &event.request.user_attributes;
     let requested_signup_consent = parse_signup_consent(
@@ -688,6 +688,25 @@ mod tests {
         assert!(parse_user(&missing_email.payload).is_err());
         assert!(parse_user(&invalid_sub.payload).is_err());
         assert!(parse_user(&invalid_email.payload).is_err());
+    }
+
+    #[test]
+    fn should_register_an_international_domain_in_its_punycode_form() {
+        let event = post_confirmation_event("opaque", "Ada@Müller.example");
+
+        let command = parse_user(&event.payload).expect("registration command");
+
+        assert_eq!(email("Ada@xn--mller-kva.example"), command.email);
+    }
+
+    #[test]
+    fn should_refuse_an_email_with_a_non_ascii_local_part() {
+        let event = post_confirmation_event("opaque", "dörte@example.com");
+
+        assert!(matches!(
+            parse_user(&event.payload),
+            Err(PostConfirmationInputError::InvalidEmail)
+        ));
     }
 
     fn email(value: &str) -> Email {

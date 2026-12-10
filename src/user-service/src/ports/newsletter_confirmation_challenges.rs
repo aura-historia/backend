@@ -3,19 +3,9 @@ use application::error::BoxError;
 use serde_email::Email;
 use time::OffsetDateTime;
 use user_core::marketing_consent_sync_intent_id::MarketingConsentSyncIntentId;
-use user_core::newsletter_confirmation::{
-    NewsletterConfirmationTokenDigest, RawNewsletterConfirmationToken,
-};
+use user_core::newsletter_confirmation::NewsletterConfirmationTokenDigest;
 use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
 use user_core::user_id::UserId;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NewsletterConfirmationSendStatus {
-    NotAttempted,
-    Accepted,
-    DefinitelyRejected,
-    AcceptanceUnknown,
-}
 
 /// Sensitive operational state. Deliberately has no Debug implementation.
 #[derive(Clone)]
@@ -31,7 +21,6 @@ pub struct NewsletterConfirmationChallenge {
     pub profile: NewsletterProfile,
     pub created_at: OffsetDateTime,
     pub expires_at: OffsetDateTime,
-    pub send_status: NewsletterConfirmationSendStatus,
     pub confirmed_at: Option<OffsetDateTime>,
     pub invalidated_at: Option<OffsetDateTime>,
     pub resulting_intent_id: Option<MarketingConsentSyncIntentId>,
@@ -45,6 +34,17 @@ pub struct NewNewsletterConfirmationChallenge {
     pub requested_by_user_id: Option<UserId>,
     pub profile: NewsletterProfile,
     pub now: OffsetDateTime,
+}
+
+/// The challenges that have outlived their purpose and are deleted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewsletterConfirmationRetention {
+    /// Unconfirmed challenges past their expiry.
+    ExpiredUnconfirmed,
+    /// Confirmed challenges past their expiry and the replay window of
+    /// [`CONFIRMED_CHALLENGE_REPLAY_DAYS`](crate::ports::consent_workflow_cleanup::CONFIRMED_CHALLENGE_REPLAY_DAYS),
+    /// in which a repeated click on the link still answers as confirmed.
+    ConfirmedPastReplayWindow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,13 +74,6 @@ pub trait NewsletterConfirmationChallenges: Send {
         &mut self,
         challenge: NewNewsletterConfirmationChallenge,
     ) -> Result<NewsletterConfirmationIssueOutcome, NewsletterConfirmationChallengeError>;
-
-    async fn record_send_outcome(
-        &mut self,
-        id: NewsletterConfirmationId,
-        outcome: NewsletterConfirmationSendStatus,
-        recorded_at: OffsetDateTime,
-    ) -> Result<(), NewsletterConfirmationChallengeError>;
 
     async fn find_by_token_digest(
         &mut self,
@@ -117,10 +110,28 @@ pub trait NewsletterConfirmationChallenges: Send {
         invalidated_at: OffsetDateTime,
     ) -> Result<(), NewsletterConfirmationChallengeError>;
 
-    async fn cleanup_expired(
+    /// Locks up to `batch_size` challenges past `retention` at `now`, skipping rows another
+    /// transaction holds and rows whose cleanup is deferred past `now`, and returns their IDs
+    /// for [`Self::delete`] or [`Self::defer_cleanup`] in the same transaction.
+    async fn lock_past_retention(
         &mut self,
+        retention: NewsletterConfirmationRetention,
         now: OffsetDateTime,
         batch_size: u16,
+    ) -> Result<Vec<NewsletterConfirmationId>, NewsletterConfirmationChallengeError>;
+
+    /// Deletes the challenges this transaction locked with [`Self::lock_past_retention`].
+    async fn delete(
+        &mut self,
+        ids: &[NewsletterConfirmationId],
+    ) -> Result<u64, NewsletterConfirmationChallengeError>;
+
+    /// Keeps the challenges this transaction locked with [`Self::lock_past_retention`] out of
+    /// cleanup until `until`.
+    async fn defer_cleanup(
+        &mut self,
+        ids: &[NewsletterConfirmationId],
+        until: OffsetDateTime,
     ) -> Result<u64, NewsletterConfirmationChallengeError>;
 }
 
@@ -129,16 +140,6 @@ pub trait NewsletterConfirmationChallengesFactory<Tx>: Send + Sync {
         &'tx self,
         tx: &'tx mut Tx,
     ) -> impl NewsletterConfirmationChallenges + 'tx;
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("newsletter confirmation token generation failed")]
-pub struct NewsletterConfirmationTokenGenerationError;
-
-pub trait NewsletterConfirmationTokenGenerator: Send + Sync {
-    fn generate(
-        &self,
-    ) -> Result<RawNewsletterConfirmationToken, NewsletterConfirmationTokenGenerationError>;
 }
 
 pub trait NewsletterConfirmationClock: Send + Sync {
@@ -151,18 +152,5 @@ pub struct SystemNewsletterConfirmationClock;
 impl NewsletterConfirmationClock for SystemNewsletterConfirmationClock {
     fn now_utc(&self) -> OffsetDateTime {
         OffsetDateTime::now_utc()
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct OsNewsletterConfirmationTokenGenerator;
-
-impl NewsletterConfirmationTokenGenerator for OsNewsletterConfirmationTokenGenerator {
-    fn generate(
-        &self,
-    ) -> Result<RawNewsletterConfirmationToken, NewsletterConfirmationTokenGenerationError> {
-        let mut entropy = [0u8; 32];
-        getrandom::fill(&mut entropy).map_err(|_| NewsletterConfirmationTokenGenerationError)?;
-        Ok(RawNewsletterConfirmationToken::from_entropy(entropy))
     }
 }

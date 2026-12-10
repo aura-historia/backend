@@ -193,10 +193,24 @@ confirmation. The endpoints are not part of the public OpenAPI contract.
 
 - **Post-confirmation** forwards each confirmation event to
   `/internal/cognito/post-confirmation`, which registers the user.
-- **Pre-sign-up** returns early for native sign-ups. For a federated sign-up it applies the
-  provider policy, then asks `/internal/cognito/pre-sign-up` whether the email already has an
-  account; the host answers only the decision (allow, reject, or link to the persisted Cognito
-  identity and canonical email). The trigger performs the link itself with its own Cognito grant,
+- **Pre-sign-up** refuses every sign-up, native, admin-created or federated, whose email is
+  invalid or has non-ASCII characters before the `@`: SES, which sends Cognito's codes and the
+  backend's transactional emails, cannot address such a local part. The account keeps an
+  international domain in punycode, the form SES sends to and newsletter consent holds:
+  registration stores that form, and the account lookup and the link check compare it. Cognito
+  keeps the address as submitted, the trigger cannot change it, Cognito sends a native
+  account's codes there and copies a linked provider's email onto the account. So a native or
+  admin-created sign-up, and a federated one that would link, must submit the domain in that
+  form already (as the WHATWG URL host parser converts it) and is refused otherwise; a new
+  federated account is converted. No account may hold an email outside that form: a converting
+  client could not sign it in, a first federated sign-in would create a separate account for
+  its mailbox, and a replay of its confirmation can fail. The trigger runs only when an account
+  or a federated identity is created; Cognito's copy can still change afterwards, through a
+  provider's attribute mapping or `UpdateUserAttributes`. It then returns early for native and
+  admin-created sign-ups. For a federated sign-up it applies the provider policy,
+  then asks `/internal/cognito/pre-sign-up` whether the email already has an account; the
+  host answers only the decision (allow, reject, or link to the persisted Cognito identity
+  and canonical email). The trigger performs the link itself with its own Cognito grant,
   so the host user needs none. The lookup must answer within 2.5 seconds so that the link call
   still fits Cognito's five-second limit. The answer reveals whether an email has an account, so
   only signed requests get one, and neither side logs the email or the decision.
@@ -315,6 +329,63 @@ version that predates a stored category (`NUDITY` was added by
 If a rollback is unavoidable, first delete those rows. Their listings then count as
 unassessed, so their images stay hidden until assessment runs again.
 
+### Newsletter confirmation outbox
+
+[#2964](https://github.com/aura-historia/backend/issues/2964) sends the newsletter
+confirmation email through the external email outbox. It also dropped
+`newsletter_subscription_confirmations.send_attempt_status`, which earlier releases read and
+write. On the newer schema an earlier release fails newsletter confirmations. Its requests
+answer with an error after sending the email, because recording the send fails. This holds
+during the deploy that applies the drop, until both API instances run the new image, and
+after any rollback to such a release.
+
+Do not roll back past #2964 unless you must, and then roll forward as soon as possible. Run
+the SQL below as the database superuser (`compose.sh exec -u postgres postgres psql -d aura`).
+Each `ALTER TABLE` waits for an exclusive lock and blocks the table's readers while it
+waits, so run `SET lock_timeout = '5s';` first and retry on a timeout.
+
+- Before the rollback, restore the column:
+
+  ```sql
+  ALTER TABLE newsletter_subscription_confirmations
+      ADD COLUMN IF NOT EXISTS send_attempt_status text NOT NULL DEFAULT 'NOT_ATTEMPTED'
+      CONSTRAINT newsletter_subscription_confirmations_send_status_check
+          CHECK (send_attempt_status IN (
+              'NOT_ATTEMPTED', 'ACCEPTED', 'DEFINITELY_REJECTED', 'ACCEPTANCE_UNKNOWN'
+          ));
+  ```
+
+- Keep `NEWSLETTER_CONFIRMATION_EMAIL_FROM` and `NEWSLETTER_CONFIRMATION_EMAIL_REPLY_TO` in the
+  host's `settings.env` while such a rollback is possible: earlier releases'
+  `secrets.sh check` requires them.
+- An earlier worker cannot decode `NEWSLETTER_CONFIRMATION` messages and moves their jobs to
+  custody. Redrive them after rolling forward
+  ([notification recovery](durable-worker-runbook.md#notification-recovery-limits)). An
+  email whose challenge an earlier cleanup has since deleted then carries a link that no
+  longer works. That is accepted: only a finished message can be erased below.
+- An earlier cleanup deletes challenges without erasing their messages, which hold the
+  recipient's address, and nothing else erases them. After rolling forward, drop the restored
+  column and erase those messages. The final query counts the orphans left by delivery status;
+  run the `DELETE` again once none is `PENDING` or `PROCESSING`:
+
+  ```sql
+  ALTER TABLE newsletter_subscription_confirmations DROP COLUMN IF EXISTS send_attempt_status;
+  DELETE FROM external_email_messages m
+  WHERE m.origin_type = 'NEWSLETTER_CONFIRMATION'
+    AND NOT EXISTS (SELECT 1 FROM newsletter_subscription_confirmations c
+                    WHERE c.confirmation_id = m.origin_id)
+    AND NOT EXISTS (SELECT 1 FROM notification_deliveries d
+                    WHERE d.external_email_message_id = m.external_email_message_id
+                      AND d.status NOT IN ('DELIVERED', 'FAILED'));
+  SELECT d.status, count(*)
+  FROM external_email_messages m
+  LEFT JOIN notification_deliveries d USING (external_email_message_id)
+  WHERE m.origin_type = 'NEWSLETTER_CONFIRMATION'
+    AND NOT EXISTS (SELECT 1 FROM newsletter_subscription_confirmations c
+                    WHERE c.confirmation_id = m.origin_id)
+  GROUP BY d.status;
+  ```
+
 ## Identity
 
 ### Identity setup
@@ -402,8 +473,9 @@ cluster, its security configuration and index assets.
 ## Rollback and stack recovery
 
 An application rollback is a deploy of an earlier commit ([deploys](../host/prod/README.md#deploys)).
-It does not undo SQL, jobs, provider effects or search changes: migrations only expand the
-schema, and a reviewed forward fix is the remedy when older code is incompatible. There is no
+It does not undo SQL, jobs, provider effects or search changes: migrations are meant to only
+expand the schema (check [release compatibility](#release-compatibility) for exceptions), and
+a reviewed forward fix is the remedy when older code is incompatible. There is no
 database rollback framework. Restore the database only from pgBackRest
 ([restore](../host/prod/README.md#restore)), after a restore check, never by rebuilding an older
 source.

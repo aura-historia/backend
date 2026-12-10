@@ -540,7 +540,10 @@ context's external email outbox in its own business transaction. The message and
 `PENDING` delivery commit or roll back with the producer's business state. One origin
 (the business record that caused the email) enqueues each template kind at most once; a
 repeat returns the existing message. Each message has a typed, versioned payload per
-template kind, so new uses add a kind instead of a mechanism. The recipient is a bare ASCII
+template kind, so new uses add a kind instead of a mechanism. A payload never carries a
+secret: a kind whose email needs one carries what delivery derives it from, as the
+[newsletter confirmation](../marketing-consent.md#grants-and-double-opt-in) carries its
+challenge ID. The recipient is a bare ASCII
 address, as the email provider requires: a producer converts an international domain to
 punycode and rejects an address it cannot convert, which the provider would refuse
 permanently.

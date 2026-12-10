@@ -55,7 +55,8 @@ used to rebuild into an isolated index with `ops reproject-all --generation <g>`
 
 Each scope also reads its providers' settings (for example
 `ANTHROPIC_API_KEY`, `VERTEX_AI_PROJECT_ID`, `LOOPS_API_KEY`, `OPENSEARCH_ENDPOINT_URL`, the
-notification email settings and `AURA_HISTORIA_COGNITO_USER_POOL_ID`). Composition reads and
+notification email settings with the `NEWSLETTER_CONFIRMATION_TOKEN_KEY` the API also holds,
+and `AURA_HISTORIA_COGNITO_USER_POOL_ID`). Composition reads and
 validates them at startup; a missing setting stops the worker and names the scope. The optional
 `OPENSEARCH_CA_CERT` (usually `OPENSEARCH_CA_CERT_FILE`) holds the PEM of a private CA that
 OpenSearch's certificate chains to, trusted in addition to the public roots. Google

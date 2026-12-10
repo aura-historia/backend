@@ -4,15 +4,21 @@
 use crate::template_mapping::{EmailLanguage, EmailTemplateType, FrontendLinks};
 use content_notice_core::reason_category::ReasonCategory;
 use notification_core::external_email::{
-    ContentNoticeReceipt, ContentNoticeReceiptTarget, ExternalEmailContent,
+    ContentNoticeReceipt, ContentNoticeReceiptTarget, ExternalEmailContent, NewsletterConfirmation,
 };
 use notification_service::ports::notification_delivery_repository::ExternalEmailDeliverySource;
 use serde_json::{Value, json};
 use time::{OffsetDateTime, UtcOffset};
+use user_core::newsletter_confirmation::{
+    NewsletterConfirmationTokenKey, RawNewsletterConfirmationToken,
+};
 
 pub(crate) const fn external_template_type(content: &ExternalEmailContent) -> EmailTemplateType {
     match content {
         ExternalEmailContent::ContentNoticeReceipt(_) => EmailTemplateType::ContentNoticeReceipt,
+        ExternalEmailContent::NewsletterConfirmation(_) => {
+            EmailTemplateType::NewsletterConfirmation
+        }
     }
 }
 
@@ -22,6 +28,7 @@ pub(crate) const fn external_template_type(content: &ExternalEmailContent) -> Em
 pub(crate) fn external_template_data(
     source: &ExternalEmailDeliverySource,
     frontend_origin: &str,
+    token_key: &NewsletterConfirmationTokenKey,
 ) -> Value {
     let language = EmailLanguage::resolve(source.language);
     let links = FrontendLinks::new(
@@ -33,9 +40,23 @@ pub(crate) fn external_template_data(
         ExternalEmailContent::ContentNoticeReceipt(receipt) => {
             content_notice_receipt_data(receipt, language)
         }
+        ExternalEmailContent::NewsletterConfirmation(confirmation) => {
+            newsletter_confirmation_data(confirmation, links, token_key)
+        }
     };
     data["home_url"] = json!(links.home());
     data
+}
+
+/// The confirmation link with the token derived from the confirmation ID, so a retry or a
+/// duplicate send renders the same link (`docs/marketing-consent.md`, Double opt-in).
+fn newsletter_confirmation_data(
+    confirmation: &NewsletterConfirmation,
+    links: FrontendLinks<'_>,
+    token_key: &NewsletterConfirmationTokenKey,
+) -> Value {
+    let token = RawNewsletterConfirmationToken::derive(token_key, confirmation.confirmation_id);
+    json!({ "confirmation_url": links.newsletter_confirmation(&token) })
 }
 
 /// The receipt carries only data from Aura Historia's side (`docs/content-notices.md`,
@@ -202,6 +223,7 @@ fn category_label(category: ReasonCategory, language: EmailLanguage) -> &'static
 mod tests {
     use super::*;
     use crate::template_mapping::template_path;
+    use crate::test_support::token_key;
     use content_notice_core::{
         content_notice_id::ContentNoticeId, content_notice_target::ProductListingTitleSnapshot,
     };
@@ -214,6 +236,7 @@ mod tests {
     use rstest::rstest;
     use strum::IntoEnumIterator;
     use time::macros::datetime;
+    use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
 
     fn source(language: Language, content: ExternalEmailContent) -> ExternalEmailDeliverySource {
         ExternalEmailDeliverySource {
@@ -294,11 +317,38 @@ mod tests {
                 "category_label": "Rechtsverletzung",
                 "home_url": "https://stage.aura-historia.com/de?utm_source=transactional&utm_medium=email&utm_campaign=content-notice-receipt",
             }),
-            external_template_data(&source, STAGE_ORIGIN)
+            external_template_data(&source, STAGE_ORIGIN, &token_key())
         );
         assert_eq!(
             "content-notice/receipt/de.html",
             template_path(external_template_type(&source.content), EmailLanguage::De,)
+        );
+    }
+
+    #[test]
+    fn should_give_a_newsletter_confirmation_only_its_derived_link_and_home_link() {
+        let confirmation_id = NewsletterConfirmationId::new();
+        let source = source(
+            Language::It,
+            ExternalEmailContent::NewsletterConfirmation(NewsletterConfirmation {
+                confirmation_id,
+            }),
+        );
+        let token = RawNewsletterConfirmationToken::derive(&token_key(), confirmation_id);
+
+        assert_eq!(
+            json!({
+                "confirmation_url": format!(
+                    "https://stage.aura-historia.com/it/newsletter/confirm#token={}",
+                    token.as_str()
+                ),
+                "home_url": "https://stage.aura-historia.com/it?utm_source=transactional&utm_medium=email&utm_campaign=newsletter-confirmation",
+            }),
+            external_template_data(&source, STAGE_ORIGIN, &token_key())
+        );
+        assert_eq!(
+            "newsletter/confirmation/it.html",
+            template_path(external_template_type(&source.content), EmailLanguage::It)
         );
     }
 
@@ -314,7 +364,7 @@ mod tests {
             ExternalEmailContent::ContentNoticeReceipt(receipt(target)),
         );
 
-        let data = external_template_data(&source, STAGE_ORIGIN);
+        let data = external_template_data(&source, STAGE_ORIGIN, &token_key());
 
         assert_eq!(json!(listing_target), data["listing_target"]);
         assert_eq!(json!(""), data["listing_title"]);

@@ -16,10 +16,9 @@ use user_service::ports::{
     LoopsWebhookReceiptDisposition as Disposition, LoopsWebhookReceipts,
     LoopsWebhookReceiptsFactory, MarketingEmailConsentError, MarketingEmailConsentOutcome,
     MarketingEmailConsentWriter, MarketingEmailSubscriptionState, NewsletterConfirmationChallenges,
-    NewsletterConfirmationChallengesFactory, NewsletterConfirmationIssueOutcome,
-    NewsletterConfirmationSendStatus, NewsletterProfile, NewsletterWebhookDeliveryId,
-    NewsletterWebhookEmailAddress, NewsletterWebhookEventKind, NewsletterWebhookEventName,
-    NewsletterWebhookMailingListId, NewsletterWebhookProviderContactId,
+    NewsletterConfirmationChallengesFactory, NewsletterConfirmationIssueOutcome, NewsletterProfile,
+    NewsletterWebhookDeliveryId, NewsletterWebhookEmailAddress, NewsletterWebhookEventKind,
+    NewsletterWebhookEventName, NewsletterWebhookMailingListId, NewsletterWebhookProviderContactId,
     NewsletterWebhookRawBodySha256, NewsletterWebhookVerification,
     NewsletterWebhookVerificationOutcome, VerifiedNewsletterWebhookEvent,
 };
@@ -262,15 +261,6 @@ async fn provider_withdrawal_commits_consent_grant_cancellation_challenge_invali
         .await
         .unwrap();
     assert_eq!(NewsletterConfirmationIssueOutcome::Issued, issue);
-    challenge_repo
-        .in_transaction(&mut tx)
-        .record_send_outcome(
-            challenge_id,
-            NewsletterConfirmationSendStatus::Accepted,
-            timestamp(),
-        )
-        .await
-        .unwrap();
     tx.commit().await.unwrap();
 
     let event_at = timestamp();

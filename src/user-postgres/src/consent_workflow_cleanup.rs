@@ -2,8 +2,8 @@ use application::error::box_error;
 use platform_postgres::SqlxTransaction;
 use time::{Duration, OffsetDateTime};
 use user_service::ports::consent_workflow_cleanup::{
-    CONFIRMED_CHALLENGE_REPLAY_DAYS, CONSENT_WORKFLOW_RECEIPT_RETENTION_DAYS,
-    ConsentWorkflowCleanup, ConsentWorkflowCleanupError, ConsentWorkflowCleanupFactory,
+    CONSENT_WORKFLOW_RECEIPT_RETENTION_DAYS, ConsentWorkflowCleanup, ConsentWorkflowCleanupError,
+    ConsentWorkflowCleanupFactory,
 };
 
 #[derive(Clone, Copy, Default)]
@@ -30,29 +30,6 @@ impl ConsentWorkflowCleanupFactory<SqlxTransaction> for SqlxConsentWorkflowClean
 
 #[async_trait::async_trait]
 impl ConsentWorkflowCleanup for SqlxConsentWorkflowCleanupTransaction<'_> {
-    async fn cleanup_confirmed_challenges(
-        &mut self,
-        now: OffsetDateTime,
-        batch_size: u16,
-    ) -> Result<u64, ConsentWorkflowCleanupError> {
-        validate_batch_size(batch_size)?;
-        // The issuance window must also close, even if confirmation happened earlier.
-        let result = sqlx::query(
-            "WITH eligible AS (SELECT confirmation_id FROM newsletter_subscription_confirmations \
-             WHERE confirmed_at <= $2 AND expires_at <= $1 \
-             ORDER BY confirmed_at, confirmation_id LIMIT $3 FOR UPDATE SKIP LOCKED) \
-             DELETE FROM newsletter_subscription_confirmations AS challenge USING eligible \
-             WHERE challenge.confirmation_id = eligible.confirmation_id",
-        )
-        .bind(now)
-        .bind(now - Duration::days(CONFIRMED_CHALLENGE_REPLAY_DAYS))
-        .bind(i64::from(batch_size))
-        .execute(self.tx.connection())
-        .await
-        .map_err(unavailable)?;
-        Ok(result.rows_affected())
-    }
-
     async fn cleanup_completed_intents(
         &mut self,
         now: OffsetDateTime,

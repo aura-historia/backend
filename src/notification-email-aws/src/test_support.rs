@@ -39,3 +39,11 @@ pub(crate) fn rendered_hrefs(html: &str) -> Vec<String> {
         .map(|href| href.replace("&#x3D;", "=").replace("&amp;", "&"))
         .collect()
 }
+
+/// A fixed newsletter confirmation token key.
+pub(crate) fn token_key() -> user_core::newsletter_confirmation::NewsletterConfirmationTokenKey {
+    user_core::newsletter_confirmation::NewsletterConfirmationTokenKey::new(
+        "0123456789abcdef0123456789abcdef",
+    )
+    .unwrap_or_else(|error| panic!("invalid test key: {error}"))
+}

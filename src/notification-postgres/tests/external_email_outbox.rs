@@ -25,7 +25,9 @@ fn origin() -> ExternalEmailOrigin {
 
 /// The receipt of the notice `origin` names, about the whole provider `provider_name`.
 fn request(origin: ExternalEmailOrigin, provider_name: &str) -> ExternalEmailRequest {
-    let ExternalEmailOrigin::ContentNotice(content_notice_id) = origin;
+    let ExternalEmailOrigin::ContentNotice(content_notice_id) = origin else {
+        panic!("a receipt request needs a content notice origin");
+    };
     ExternalEmailRequest {
         recipient: ExternalEmailRecipient::try_from("notifier@example.test")
             .unwrap_or_else(|error| panic!("invalid test recipient: {error}")),

@@ -332,7 +332,6 @@ dependencies = [
  "aws-sdk-cloudwatchlogs",
  "aws-sdk-cognitoidentityprovider",
  "aws-sdk-geoplaces",
- "aws-sdk-sesv2",
  "aws_lambda_events",
  "axum",
  "base64 0.23.1",
@@ -422,7 +421,6 @@ dependencies = [
  "url",
  "user-cognito",
  "user-core",
- "user-email-aws",
  "user-loops",
  "user-postgres",
  "user-service",
@@ -2039,6 +2037,7 @@ dependencies = [
  "tokio",
  "tracing",
  "user-cognito",
+ "user-core",
  "user-service",
 ]
 
@@ -2861,6 +2860,7 @@ dependencies = [
  "strong_id",
  "thiserror 2.0.21",
  "time",
+ "url",
  "uuid",
 ]
 
@@ -3009,18 +3009,6 @@ dependencies = [
  "rustversion",
  "scopeguard",
  "simdutf8",
-]
-
-[[package]]
-name = "enum-as-inner"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0359ee92f81184d7985519e474bda2a5738476334edd3746c9b1265c067afe70"
-dependencies = [
- "heck",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]
@@ -3843,12 +3831,6 @@ dependencies = [
  "markup5ever 0.40.0",
  "memchr",
 ]
-
-[[package]]
-name = "htmlparser"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48ce8546b993eaf241d69ded33b1be6d205dd9857ec879d9d18bd05d3676e144"
 
 [[package]]
 name = "http"
@@ -5259,19 +5241,6 @@ checksum = "bb85c154ba489f01b25c0d36ae69a87e4a1c73a72631fc6c0eb6dde34a73e44b"
 dependencies = [
  "num-traits",
  "pxfm",
-]
-
-[[package]]
-name = "mrml"
-version = "7.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "047bbe35e5c5b05208318edcb42fae3f56c4890b01cd6318124b63e1b53d996c"
-dependencies = [
- "enum-as-inner",
- "htmlparser",
- "indexmap 2.14.2",
- "rustc-hash",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -9574,6 +9543,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "user-core",
  "user-service",
 ]
 
@@ -9586,6 +9556,7 @@ dependencies = [
  "domain-primitives",
  "fake",
  "geo",
+ "hmac",
  "http 1.6.0",
  "localization",
  "money",
@@ -9600,29 +9571,6 @@ dependencies = [
  "thiserror 2.0.21",
  "time",
  "uuid",
-]
-
-[[package]]
-name = "user-email-aws"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "aws-sdk-sesv2",
- "aws-smithy-runtime-api",
- "aws-smithy-types",
- "handlebars",
- "html-escape",
- "http 1.6.0",
- "localization",
- "mrml",
- "serde-email",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "url",
- "user-core",
- "user-service",
 ]
 
 [[package]]
@@ -9659,6 +9607,9 @@ dependencies = [
  "geo-service",
  "localization",
  "money",
+ "notification-core",
+ "notification-postgres",
+ "notification-service",
  "platform-postgres",
  "product-listing-core",
  "rstest",
@@ -9690,9 +9641,10 @@ dependencies = [
  "fake",
  "geo",
  "geo-service",
- "getrandom 0.4.3",
  "localization",
  "money",
+ "notification-core",
+ "notification-service",
  "serde",
  "serde-email",
  "serde_json",

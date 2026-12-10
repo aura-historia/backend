@@ -13,6 +13,7 @@ use product_listing_core::{
     product_listing_slug_id::ProductListingSlugId,
 };
 use serde_json::{Value, json};
+use user_core::newsletter_confirmation::RawNewsletterConfirmationToken;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum EmailLanguage {
@@ -80,10 +81,11 @@ pub(crate) enum EmailTemplateType {
     PartnershipApplicationApproval,
     PartnershipApplicationRejection,
     ContentNoticeReceipt,
+    NewsletterConfirmation,
 }
 
 impl EmailTemplateType {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::WatchlistUpdatePrice,
         Self::WatchlistUpdateAvailability,
         Self::SearchFilterMatch,
@@ -91,6 +93,7 @@ impl EmailTemplateType {
         Self::PartnershipApplicationApproval,
         Self::PartnershipApplicationRejection,
         Self::ContentNoticeReceipt,
+        Self::NewsletterConfirmation,
     ];
 }
 
@@ -132,6 +135,7 @@ pub(crate) const fn template_directory(template_type: EmailTemplateType) -> &'st
         EmailTemplateType::PartnershipApplicationApproval => "partnership-application/approval",
         EmailTemplateType::PartnershipApplicationRejection => "partnership-application/rejection",
         EmailTemplateType::ContentNoticeReceipt => "content-notice/receipt",
+        EmailTemplateType::NewsletterConfirmation => "newsletter/confirmation",
     }
 }
 
@@ -153,6 +157,7 @@ pub(crate) const fn ses_template_tag_value(template_type: EmailTemplateType) -> 
         EmailTemplateType::PartnershipApplicationApproval => "PARTNERSHIP_APPLICATION_APPROVAL",
         EmailTemplateType::PartnershipApplicationRejection => "PARTNERSHIP_APPLICATION_REJECTION",
         EmailTemplateType::ContentNoticeReceipt => "CONTENT_NOTICE_RECEIPT",
+        EmailTemplateType::NewsletterConfirmation => "NEWSLETTER_CONFIRMATION",
     }
 }
 
@@ -172,6 +177,7 @@ pub(crate) const fn sender_name(template_type: EmailTemplateType) -> &'static st
             "Partnership Application | Aura Historia"
         }
         EmailTemplateType::ContentNoticeReceipt => "Content Notice | Aura Historia",
+        EmailTemplateType::NewsletterConfirmation => "Newsletter | Aura Historia",
     }
 }
 
@@ -194,6 +200,9 @@ pub(crate) const fn subject(
                 "Update zu deinem Partnerschaftsantrag"
             }
             EmailTemplateType::ContentNoticeReceipt => "Ihre Meldung ist eingegangen",
+            EmailTemplateType::NewsletterConfirmation => {
+                "Aura Historia: Newsletter-Anmeldung bestätigen"
+            }
         },
         EmailLanguage::Fr => match template_type {
             EmailTemplateType::SavedSearchDigest => {
@@ -213,6 +222,9 @@ pub(crate) const fn subject(
                 "Mise à jour de votre demande de partenariat"
             }
             EmailTemplateType::ContentNoticeReceipt => "Nous avons bien reçu votre notification",
+            EmailTemplateType::NewsletterConfirmation => {
+                "Aura Historia : Confirmez votre inscription à la newsletter"
+            }
         },
         EmailLanguage::Es => match template_type {
             EmailTemplateType::SavedSearchDigest => {
@@ -230,6 +242,9 @@ pub(crate) const fn subject(
                 "Actualización de tu solicitud de asociación"
             }
             EmailTemplateType::ContentNoticeReceipt => "Hemos recibido su notificación",
+            EmailTemplateType::NewsletterConfirmation => {
+                "Aura Historia: Confirma tu suscripción al boletín"
+            }
         },
         EmailLanguage::It => match template_type {
             EmailTemplateType::SavedSearchDigest => "Nuovi risultati per le tue ricerche salvate",
@@ -247,6 +262,9 @@ pub(crate) const fn subject(
                 "Aggiornamento della tua richiesta di partnership"
             }
             EmailTemplateType::ContentNoticeReceipt => "Abbiamo ricevuto la sua segnalazione",
+            EmailTemplateType::NewsletterConfirmation => {
+                "Aura Historia: Conferma l'iscrizione alla newsletter"
+            }
         },
         EmailLanguage::En => match template_type {
             EmailTemplateType::SavedSearchDigest => "New matches for your saved searches",
@@ -258,6 +276,9 @@ pub(crate) const fn subject(
             EmailTemplateType::PartnershipApplicationApproval => "Partnership application approved",
             EmailTemplateType::PartnershipApplicationRejection => "Partnership application update",
             EmailTemplateType::ContentNoticeReceipt => "We have received your notice",
+            EmailTemplateType::NewsletterConfirmation => {
+                "Aura Historia: Confirm your newsletter subscription"
+            }
         },
     }
 }
@@ -280,6 +301,7 @@ const fn utm_campaign(template_type: EmailTemplateType) -> &'static str {
         EmailTemplateType::PartnershipApplicationApproval => "partnership-application-approval",
         EmailTemplateType::PartnershipApplicationRejection => "partnership-application-rejection",
         EmailTemplateType::ContentNoticeReceipt => "content-notice-receipt",
+        EmailTemplateType::NewsletterConfirmation => "newsletter-confirmation",
     }
 }
 
@@ -319,6 +341,18 @@ impl<'a> FrontendLinks<'a> {
 
     pub(crate) fn home(self) -> String {
         self.page("")
+    }
+
+    /// The double opt-in link. It carries no UTM query: the token stays in the fragment, which
+    /// the browser never sends, and the page is a confirmation step, not a visit to attribute.
+    /// The token is URL-safe base64 and needs no escaping.
+    pub(crate) fn newsletter_confirmation(self, token: &RawNewsletterConfirmationToken) -> String {
+        format!(
+            "{}/{}/newsletter/confirm#token={}",
+            self.origin,
+            self.language.as_str(),
+            token.as_str()
+        )
     }
 
     fn product_listing(self, slug_id: &ProductListingSlugId) -> String {
@@ -939,6 +973,14 @@ mod tests {
         "Hemos recibido su notificación",
         "Abbiamo ricevuto la sua segnalazione"
     )]
+    #[case(
+        EmailTemplateType::NewsletterConfirmation,
+        "Aura Historia: Newsletter-Anmeldung bestätigen",
+        "Aura Historia: Confirm your newsletter subscription",
+        "Aura Historia : Confirmez votre inscription à la newsletter",
+        "Aura Historia: Confirma tu suscripción al boletín",
+        "Aura Historia: Conferma l'iscrizione alla newsletter"
+    )]
     fn should_localize_subject_for_every_email_template_and_email_language(
         #[case] template: EmailTemplateType,
         #[case] expected_de: &str,
@@ -983,6 +1025,10 @@ mod tests {
         EmailTemplateType::ContentNoticeReceipt,
         "Content Notice | Aura Historia"
     )]
+    #[case(
+        EmailTemplateType::NewsletterConfirmation,
+        "Newsletter | Aura Historia"
+    )]
     fn should_name_sender_after_the_email_reason(
         #[case] template: EmailTemplateType,
         #[case] expected: &str,
@@ -992,15 +1038,7 @@ mod tests {
 
     #[test]
     fn should_keep_every_sender_name_safe_to_quote_without_encoding() {
-        for template in [
-            EmailTemplateType::WatchlistUpdatePrice,
-            EmailTemplateType::WatchlistUpdateAvailability,
-            EmailTemplateType::SearchFilterMatch,
-            EmailTemplateType::SavedSearchDigest,
-            EmailTemplateType::PartnershipApplicationApproval,
-            EmailTemplateType::PartnershipApplicationRejection,
-            EmailTemplateType::ContentNoticeReceipt,
-        ] {
+        for template in EmailTemplateType::ALL {
             let name = sender_name(template);
             assert!(name.ends_with(" | Aura Historia"), "{name}");
             assert!(
@@ -1378,6 +1416,27 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn should_keep_the_newsletter_confirmation_token_in_the_fragment_of_an_untagged_link()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let token = RawNewsletterConfirmationToken::from_entropy([0x5a; 32]);
+        let links = FrontendLinks::new(
+            "https://stage.aura-historia.com",
+            EmailLanguage::Fr,
+            EmailTemplateType::NewsletterConfirmation,
+        );
+
+        let url = Url::parse(&links.newsletter_confirmation(&token))?;
+
+        assert_eq!("/fr/newsletter/confirm", url.path());
+        assert_eq!(None, url.query());
+        assert_eq!(
+            Some(format!("token={}", token.as_str()).as_str()),
+            url.fragment()
+        );
+        Ok(())
+    }
+
     #[rstest]
     #[case(EmailTemplateType::WatchlistUpdatePrice, "watchlist-update-price")]
     #[case(
@@ -1395,6 +1454,7 @@ mod tests {
         "partnership-application-rejection"
     )]
     #[case(EmailTemplateType::ContentNoticeReceipt, "content-notice-receipt")]
+    #[case(EmailTemplateType::NewsletterConfirmation, "newsletter-confirmation")]
     fn should_keep_the_utm_campaign_of_every_email_kind_stable(
         #[case] template_type: EmailTemplateType,
         #[case] expected: &str,

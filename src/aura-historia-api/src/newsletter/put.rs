@@ -1,5 +1,7 @@
 use crate::auth::{OptionalAuthExtractor, request_metadata};
-use crate::error::{ApiError, NEWSLETTER_INTERNAL_ERROR, NEWSLETTER_TEMPORARILY_UNAVAILABLE};
+use crate::error::{
+    ApiError, BAD_BODY_VALUE, NEWSLETTER_INTERNAL_ERROR, NEWSLETTER_TEMPORARILY_UNAVAILABLE,
+};
 use crate::newsletter::common::parse_body;
 use crate::state::NewsletterState;
 use crate::transport::cache::no_store;
@@ -12,7 +14,9 @@ use money::Currency;
 use serde::Deserialize;
 use serde_email::Email;
 use user_core::{first_name::FirstName, last_name::LastName};
-use user_service::use_cases::RequestNewsletterSubscriptionCommand;
+use user_service::use_cases::{
+    RequestNewsletterSubscriptionCommand, RequestNewsletterSubscriptionError,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,27 +69,36 @@ pub async fn put_newsletter_subscription(
         .await
     {
         Ok(()) => no_store(StatusCode::NO_CONTENT.into_response()),
-        Err(error) => {
-            tracing::warn!(
-                event = "newsletter_subscription.request_failed",
-                error = %error,
-                "Newsletter subscription request failed"
-            );
-            let error = match error {
-                user_service::use_cases::RequestNewsletterSubscriptionError::TransactionFailed(_)
-                | user_service::use_cases::RequestNewsletterSubscriptionError::TemporarilyUnavailable
-                | user_service::use_cases::RequestNewsletterSubscriptionError::EmailTemporarilyRejected
-                | user_service::use_cases::RequestNewsletterSubscriptionError::EmailAcceptanceUnknown => {
-                    ApiError::service_unavailable(NEWSLETTER_TEMPORARILY_UNAVAILABLE)
-                }
-                user_service::use_cases::RequestNewsletterSubscriptionError::InvalidPersistedState
-                | user_service::use_cases::RequestNewsletterSubscriptionError::EmailRejected
-                | user_service::use_cases::RequestNewsletterSubscriptionError::TokenGenerationFailed => {
-                    ApiError::internal_server_error(NEWSLETTER_INTERNAL_ERROR)
-                }
-            };
-            no_store(error.into_response())
+        Err(error) => no_store(request_failure(error).into_response()),
+    }
+}
+
+/// An address the confirmation email cannot reach is the caller's to fix and is not logged as a
+/// failure.
+fn request_failure(error: RequestNewsletterSubscriptionError) -> ApiError {
+    let temporary = match &error {
+        RequestNewsletterSubscriptionError::UndeliverableEmailAddress => {
+            return ApiError::bad_request(BAD_BODY_VALUE).with_body_field("email");
         }
+        RequestNewsletterSubscriptionError::TransactionFailed(_)
+        | RequestNewsletterSubscriptionError::TemporarilyUnavailable(_)
+        | RequestNewsletterSubscriptionError::ConfirmationEmailUnavailable(_) => true,
+        RequestNewsletterSubscriptionError::InvalidPersistedState
+        | RequestNewsletterSubscriptionError::ConfirmationEmailStateInvalid(_) => false,
+    };
+    let causes = application::error::error_chain(&error)
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(": ");
+    tracing::warn!(
+        event = "newsletter_subscription.request_failed",
+        error = %causes,
+        "Newsletter subscription request failed"
+    );
+    if temporary {
+        ApiError::service_unavailable(NEWSLETTER_TEMPORARILY_UNAVAILABLE)
+    } else {
+        ApiError::internal_server_error(NEWSLETTER_INTERNAL_ERROR)
     }
 }
 
@@ -104,9 +117,7 @@ mod tests {
     use std::sync::{Arc, Mutex, MutexGuard};
     use tower::ServiceExt;
     use user_core::user_id::UserId;
-    use user_service::use_cases::{
-        RequestNewsletterSubscriptionError, RequestNewsletterSubscriptionUseCase,
-    };
+    use user_service::use_cases::RequestNewsletterSubscriptionUseCase;
 
     #[derive(Clone)]
     enum AuthenticationResult {
@@ -142,11 +153,37 @@ mod tests {
 
     #[derive(Clone, Copy)]
     enum UseCaseResult {
+        UndeliverableEmailAddress,
         TemporarilyUnavailable,
-        EmailAcceptanceUnknown,
-        EmailTemporarilyRejected,
-        EmailRejected,
+        EnqueueUnavailable,
+        EnqueueStateInvalid,
         Internal,
+    }
+
+    impl UseCaseResult {
+        fn error(self) -> RequestNewsletterSubscriptionError {
+            match self {
+                Self::UndeliverableEmailAddress => {
+                    RequestNewsletterSubscriptionError::UndeliverableEmailAddress
+                }
+                Self::TemporarilyUnavailable => {
+                    RequestNewsletterSubscriptionError::TemporarilyUnavailable(
+                        "lock timed out".into(),
+                    )
+                }
+                Self::EnqueueUnavailable => {
+                    RequestNewsletterSubscriptionError::ConfirmationEmailUnavailable(
+                        "pool timed out".into(),
+                    )
+                }
+                Self::EnqueueStateInvalid => {
+                    RequestNewsletterSubscriptionError::ConfirmationEmailStateInvalid(
+                        "unknown template".into(),
+                    )
+                }
+                Self::Internal => RequestNewsletterSubscriptionError::InvalidPersistedState,
+            }
+        }
     }
 
     #[async_trait::async_trait]
@@ -160,21 +197,7 @@ mod tests {
             lock(&self.emails).push(command.email.to_string());
             match *lock(&self.result) {
                 None => Ok(()),
-                Some(UseCaseResult::TemporarilyUnavailable) => {
-                    Err(RequestNewsletterSubscriptionError::TemporarilyUnavailable)
-                }
-                Some(UseCaseResult::EmailAcceptanceUnknown) => {
-                    Err(RequestNewsletterSubscriptionError::EmailAcceptanceUnknown)
-                }
-                Some(UseCaseResult::EmailTemporarilyRejected) => {
-                    Err(RequestNewsletterSubscriptionError::EmailTemporarilyRejected)
-                }
-                Some(UseCaseResult::EmailRejected) => {
-                    Err(RequestNewsletterSubscriptionError::EmailRejected)
-                }
-                Some(UseCaseResult::Internal) => {
-                    Err(RequestNewsletterSubscriptionError::InvalidPersistedState)
-                }
+                Some(result) => Err(result.error()),
             }
         }
     }
@@ -333,42 +356,62 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failures_map_to_safe_codes_and_never_include_body_values() {
-        for (result, status, expected_error) in [
+    async fn failures_map_to_safe_codes_log_only_server_failures_and_never_include_body_values() {
+        for (result, status, expected_error, logged_cause) in [
+            (
+                UseCaseResult::UndeliverableEmailAddress,
+                StatusCode::BAD_REQUEST,
+                "BAD_BODY_VALUE",
+                None,
+            ),
             (
                 UseCaseResult::TemporarilyUnavailable,
                 StatusCode::SERVICE_UNAVAILABLE,
                 "NEWSLETTER_TEMPORARILY_UNAVAILABLE",
+                Some("lock timed out"),
             ),
             (
-                UseCaseResult::EmailAcceptanceUnknown,
+                UseCaseResult::EnqueueUnavailable,
                 StatusCode::SERVICE_UNAVAILABLE,
                 "NEWSLETTER_TEMPORARILY_UNAVAILABLE",
+                Some("pool timed out"),
             ),
             (
-                UseCaseResult::EmailTemporarilyRejected,
-                StatusCode::SERVICE_UNAVAILABLE,
-                "NEWSLETTER_TEMPORARILY_UNAVAILABLE",
+                UseCaseResult::EnqueueStateInvalid,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "NEWSLETTER_INTERNAL_ERROR",
+                Some("unknown template"),
             ),
             (
                 UseCaseResult::Internal,
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "NEWSLETTER_INTERNAL_ERROR",
-            ),
-            (
-                UseCaseResult::EmailRejected,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "NEWSLETTER_INTERNAL_ERROR",
+                Some("newsletter confirmation state is invalid"),
             ),
         ] {
             let use_case = RecordingUseCase::default();
             *lock(&use_case.result) = Some(result);
+            let (logs, guard) = test_api::CapturedLogs::start();
             let response = router(anonymous_authenticator(), use_case)
                 .oneshot(request(
                     r#"{"email":"private@example.com","firstName":"Private"}"#,
                 ))
                 .await
                 .unwrap_or_else(|error| panic!("failed to call router: {error}"));
+            drop(guard);
+            // Only a failure on the server's side is logged as one, with its cause.
+            let failures = logs.events_where("event", "newsletter_subscription.request_failed");
+            assert_eq!(status.is_server_error(), !failures.is_empty());
+            if let Some(cause) = logged_cause {
+                assert!(
+                    failures
+                        .iter()
+                        .any(|event| event["error"].as_str().is_some_and(|e| e.contains(cause))),
+                    "{cause} missing from {failures:?}"
+                );
+            }
+            assert!(!logs.text().contains("private@example.com"));
+            assert!(!logs.text().contains("Private"));
             assert_eq!(status, response.status());
             assert_eq!("no-store", response.headers()[header::CACHE_CONTROL]);
             let bytes = to_bytes(response.into_body(), usize::MAX)
@@ -377,6 +420,9 @@ mod tests {
             let body: serde_json::Value = serde_json::from_slice(&bytes)
                 .unwrap_or_else(|error| panic!("failed to parse error body: {error}"));
             assert_eq!(expected_error, body["error"]);
+            if status == StatusCode::BAD_REQUEST {
+                assert_eq!("email", body["source"]["field"]);
+            }
             assert!(!body.to_string().contains("private@example.com"));
             assert!(!body.to_string().contains("Private"));
         }

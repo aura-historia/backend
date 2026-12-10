@@ -4,9 +4,9 @@ use aws_lambda_events::cognito::{
     CognitoEventUserPoolsPreSignup, CognitoEventUserPoolsPreSignupTriggerSource,
 };
 use lambda_runtime::LambdaEvent;
-use serde_email::Email;
 use std::{collections::HashSet, time::Instant};
 use user_cognito::{CognitoAccountLinkError, CognitoAccountLinker};
+use user_core::account_email::{AsciiAddressError, account_email};
 use user_service::{
     ports::{CognitoIssuer, CognitoSubject},
     use_cases::{
@@ -34,6 +34,18 @@ pub enum PreSignUpError {
     InvalidIdentityState,
     #[error("federated sign-up cannot proceed")]
     ExistingAccount,
+    /// The address has no form an account can keep, so no account could be registered for it.
+    #[error("email address is invalid")]
+    InvalidEmail,
+    /// SES, which sends Cognito's codes and the backend's transactional emails, cannot address a
+    /// non-ASCII local part, so the account could receive no email.
+    #[error("email address must use only ASCII characters before the @")]
+    NonAsciiLocalPart,
+    /// Cognito sends a native account's codes to the address as submitted, and copies a
+    /// provider's email onto the account it links to, so either address has to be the
+    /// account's form already: a client converts an international domain first.
+    #[error("email address domain must be in punycode form")]
+    UnconvertedDomain,
 }
 
 impl PreSignUpError {
@@ -44,6 +56,9 @@ impl PreSignUpError {
             Self::TemporarilyUnavailable => "temporarily_unavailable",
             Self::InvalidIdentityState => "invalid_identity_state",
             Self::ExistingAccount => "existing_account",
+            Self::InvalidEmail => "invalid_email",
+            Self::NonAsciiLocalPart => "non_ascii_local_part",
+            Self::UnconvertedDomain => "unconverted_domain",
         }
     }
 }
@@ -150,7 +165,7 @@ pub fn parse_provider_signup_policy(
     Ok(policies)
 }
 
-pub fn is_external_provider_signup(event: &CognitoEventUserPoolsPreSignup) -> bool {
+fn is_external_provider_signup(event: &CognitoEventUserPoolsPreSignup) -> bool {
     matches!(
         event
             .cognito_event_user_pools_header
@@ -170,11 +185,32 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
     let started_at = Instant::now();
     let request_id = event.context.request_id.clone();
     let payload = event.payload;
+    // Every kind of sign-up: the backend's account email never changes after it, so this is the
+    // only place to refuse one. Cognito keeps the address as submitted; the account keeps its ASCII
+    // form.
+    let submitted = payload.request.user_attributes.get("email");
+    let email = submitted
+        .map(|email| account_email(email))
+        .transpose()
+        .map_err(|error| match error {
+            AsciiAddressError::Invalid => PreSignUpError::InvalidEmail,
+            AsciiAddressError::NonAsciiLocalPart => PreSignUpError::NonAsciiLocalPart,
+        })?;
+    // Cognito sends a native account's codes to the submitted address, and copies a linked
+    // provider's email onto the account it links to.
+    let submitted_in_account_form = email
+        .as_ref()
+        .zip(submitted)
+        .is_none_or(|(email, submitted)| email.as_str() == submitted.as_str());
     if !is_external_provider_signup(&payload) {
+        if !submitted_in_account_form {
+            return Err(PreSignUpError::UnconvertedDomain);
+        }
         tracing::info!(
             request_id,
             trigger_kind = "non_external",
             result_category = "no_op",
+            duration_ms = started_at.elapsed().as_millis() as u64,
         );
         return Ok(payload);
     }
@@ -186,15 +222,7 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
         .ok_or(PreSignUpError::InvalidEvent)?;
     let (provider, source_subject) = resolve_provider(username, providers)?;
 
-    let email_value = payload
-        .request
-        .user_attributes
-        .get("email")
-        .ok_or(PreSignUpError::InvalidEvent)?;
-    let email: Email = email_value
-        .as_str()
-        .try_into()
-        .map_err(|_| PreSignUpError::InvalidEvent)?;
+    let email = email.ok_or(PreSignUpError::InvalidEvent)?;
     let email_verified = payload
         .request
         .user_attributes
@@ -218,7 +246,7 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
 
     let decision = resolver
         .execute(ResolveFederatedAccountCommand {
-            email: email.clone(),
+            email,
             email_verified,
             current_issuer: issuer.clone(),
             existing_email_action: provider.existing_email_action,
@@ -256,6 +284,9 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
                 || identity.issuer != issuer
             {
                 return Err(PreSignUpError::InvalidIdentityState);
+            }
+            if !submitted_in_account_form {
+                return Err(PreSignUpError::UnconvertedDomain);
             }
             let source_attribute_name = provider
                 .link_source_attribute_name
@@ -499,18 +530,25 @@ mod tests {
         let resolver = FakeResolver::new(FederatedAccountDecision::AllowNewAccount);
         let linker = FakeLinker::default();
         for trigger in ["PreSignUp_SignUp", "PreSignUp_AdminCreateUser"] {
-            let result = handler(
-                event(trigger, None, serde_json::json!({})),
-                &[policy(
-                    "Google",
-                    ExistingEmailAction::LinkVerified,
-                    Some("Cognito_Subject"),
-                )],
-                &resolver,
-                &linker,
-            )
-            .await;
-            assert!(result.is_ok());
+            for attributes in [
+                serde_json::json!({}),
+                serde_json::json!({ "email": "Jane@xn--mller-kva.example" }),
+            ] {
+                let event = event(trigger, None, attributes);
+                let unchanged = event.payload.clone();
+                let result = handler(
+                    event,
+                    &[policy(
+                        "Google",
+                        ExistingEmailAction::LinkVerified,
+                        Some("Cognito_Subject"),
+                    )],
+                    &resolver,
+                    &linker,
+                )
+                .await;
+                assert_eq!(Ok(unchanged), result, "{trigger}");
+            }
         }
         assert!(
             resolver
@@ -520,6 +558,176 @@ mod tests {
                 .is_empty()
         );
         assert!(calls(&linker).is_empty());
+    }
+
+    #[tokio::test]
+    async fn every_kind_of_sign_up_with_an_unsendable_email_is_refused_before_any_lookup() {
+        let resolver = FakeResolver::new(FederatedAccountDecision::AllowNewAccount);
+        let linker = FakeLinker::default();
+        for (trigger, username) in [
+            ("PreSignUp_SignUp", None),
+            ("PreSignUp_AdminCreateUser", None),
+            ("PreSignUp_ExternalProvider", Some("Google_subject-opaque")),
+        ] {
+            for (email, expected) in [
+                ("dörte@example.test", PreSignUpError::NonAsciiLocalPart),
+                (
+                    "jane\u{200B}@example.test",
+                    PreSignUpError::NonAsciiLocalPart,
+                ),
+                ("invalid-email", PreSignUpError::InvalidEmail),
+                ("jane@müller..example", PreSignUpError::InvalidEmail),
+            ] {
+                let result = handler(
+                    event(
+                        trigger,
+                        username,
+                        serde_json::json!({ "email": email, "email_verified": "true" }),
+                    ),
+                    &[policy(
+                        "Google",
+                        ExistingEmailAction::LinkVerified,
+                        Some("Cognito_Subject"),
+                    )],
+                    &resolver,
+                    &linker,
+                )
+                .await;
+
+                assert_eq!(Err(expected), result.map(|_| ()), "{trigger} {email:?}");
+            }
+        }
+        assert!(
+            resolver
+                .commands
+                .lock()
+                .expect("resolver commands")
+                .is_empty()
+        );
+        assert!(calls(&linker).is_empty());
+    }
+
+    /// Cognito sends a native account's codes to the address as submitted.
+    #[tokio::test]
+    async fn native_and_admin_created_sign_ups_must_submit_the_domain_in_punycode() {
+        let resolver = FakeResolver::new(FederatedAccountDecision::AllowNewAccount);
+        let linker = FakeLinker::default();
+        for trigger in ["PreSignUp_SignUp", "PreSignUp_AdminCreateUser"] {
+            for email in [
+                "Jane@Müller.example",
+                "jane@ｅｘａｍｐｌｅ.test",
+                "jane@exa\u{200B}mple.test",
+            ] {
+                let result = handler(
+                    event(trigger, None, serde_json::json!({ "email": email })),
+                    &[policy(
+                        "Google",
+                        ExistingEmailAction::LinkVerified,
+                        Some("Cognito_Subject"),
+                    )],
+                    &resolver,
+                    &linker,
+                )
+                .await;
+
+                assert_eq!(
+                    Err(PreSignUpError::UnconvertedDomain),
+                    result.map(|_| ()),
+                    "{trigger} {email:?}"
+                );
+            }
+        }
+        assert!(
+            resolver
+                .commands
+                .lock()
+                .expect("resolver commands")
+                .is_empty()
+        );
+        assert!(calls(&linker).is_empty());
+    }
+
+    /// Cognito copies the provider's mapped email onto the account it links, which would give
+    /// a native account an address it was refused at sign-up.
+    #[tokio::test]
+    async fn a_google_link_is_refused_when_the_provider_email_is_not_in_punycode() {
+        let resolver = FakeResolver::new(FederatedAccountDecision::LinkExistingAccount {
+            identity: identity("canonical-sub"),
+            canonical_email: "member@xn--mller-kva.example"
+                .try_into()
+                .unwrap_or_else(|error| panic!("invalid test email: {error}")),
+        });
+        let linker = FakeLinker::default();
+        let result = handler(
+            event(
+                "PreSignUp_ExternalProvider",
+                Some("Google_google-subject"),
+                serde_json::json!({ "email": "member@müller.example", "email_verified": "true" }),
+            ),
+            &[policy(
+                "Google",
+                ExistingEmailAction::LinkVerified,
+                Some("Cognito_Subject"),
+            )],
+            &resolver,
+            &linker,
+        )
+        .await;
+
+        assert_eq!(Err(PreSignUpError::UnconvertedDomain), result.map(|_| ()));
+        assert!(calls(&linker).is_empty());
+    }
+
+    /// Clients match on these messages, which Cognito passes on.
+    #[test]
+    fn email_refusals_keep_their_messages() {
+        for (error, message) in [
+            (PreSignUpError::InvalidEmail, "email address is invalid"),
+            (
+                PreSignUpError::NonAsciiLocalPart,
+                "email address must use only ASCII characters before the @",
+            ),
+            (
+                PreSignUpError::UnconvertedDomain,
+                "email address domain must be in punycode form",
+            ),
+        ] {
+            assert_eq!(message, error.to_string());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_international_domain_is_looked_up_in_its_punycode_form() {
+        let resolver = FakeResolver::new(FederatedAccountDecision::AllowNewAccount);
+        let linker = FakeLinker::default();
+        let event = event(
+            "PreSignUp_ExternalProvider",
+            Some("Google_subject-opaque"),
+            serde_json::json!({ "email": "Jane@Müller.example", "email_verified": "true" }),
+        );
+        let unchanged = event.payload.clone();
+
+        let result = handler(
+            event,
+            &[policy(
+                "Google",
+                ExistingEmailAction::LinkVerified,
+                Some("Cognito_Subject"),
+            )],
+            &resolver,
+            &linker,
+        )
+        .await;
+
+        assert_eq!(Ok(unchanged), result);
+        let commands = resolver.commands.lock().expect("resolver commands");
+        assert_eq!(
+            ["Jane@xn--mller-kva.example"],
+            commands
+                .iter()
+                .map(|command| command.email.as_str())
+                .collect::<Vec<_>>()[..]
+        );
     }
 
     #[tokio::test]
@@ -600,6 +808,27 @@ mod tests {
         assert!(calls(&linker).is_empty());
     }
 
+    /// The punycode refusal applies to a link only; a reject policy still answers first.
+    #[tokio::test]
+    async fn an_existing_facebook_email_in_another_spelling_is_still_rejected() {
+        let resolver = FakeResolver::new(FederatedAccountDecision::RejectExistingAccount);
+        let linker = FakeLinker::default();
+        let result = handler(
+            event(
+                "PreSignUp_ExternalProvider",
+                Some("Facebook_subject-opaque"),
+                serde_json::json!({ "email": "member@müller.example", "email_verified": "true" }),
+            ),
+            &[policy("Facebook", ExistingEmailAction::Reject, None)],
+            &resolver,
+            &linker,
+        )
+        .await;
+
+        assert_eq!(Err(PreSignUpError::ExistingAccount), result.map(|_| ()));
+        assert!(calls(&linker).is_empty());
+    }
+
     #[tokio::test]
     async fn google_link_uses_postgres_bound_subject_and_canonical_email() {
         let resolver = FakeResolver::new(FederatedAccountDecision::LinkExistingAccount {
@@ -643,29 +872,24 @@ mod tests {
     async fn malformed_event_and_database_errors_fail_closed() {
         let resolver = FakeResolver::new(FederatedAccountDecision::AllowNewAccount);
         let linker = FakeLinker::default();
-        for attributes in [
-            serde_json::json!({}),
-            serde_json::json!({ "email": "invalid-email" }),
-        ] {
-            assert!(matches!(
-                handler(
-                    event(
-                        "PreSignUp_ExternalProvider",
-                        Some("Google_subject"),
-                        attributes
-                    ),
-                    &[policy(
-                        "Google",
-                        ExistingEmailAction::LinkVerified,
-                        Some("Cognito_Subject")
-                    )],
-                    &resolver,
-                    &linker,
-                )
-                .await,
-                Err(PreSignUpError::InvalidEvent)
-            ));
-        }
+        assert!(matches!(
+            handler(
+                event(
+                    "PreSignUp_ExternalProvider",
+                    Some("Google_subject"),
+                    serde_json::json!({}),
+                ),
+                &[policy(
+                    "Google",
+                    ExistingEmailAction::LinkVerified,
+                    Some("Cognito_Subject")
+                )],
+                &resolver,
+                &linker,
+            )
+            .await,
+            Err(PreSignUpError::InvalidEvent)
+        ));
         let unavailable = FakeResolver {
             decisions: Mutex::new(Vec::new()),
             commands: Mutex::new(Vec::new()),

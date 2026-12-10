@@ -2,11 +2,10 @@
 
 The MJML sources of every email the backend sends. The image build ([`Dockerfile`](../Dockerfile))
 compiles each `*.mjml` file with the pinned MJML into the image's template directory
-(`MAIL_TEMPLATE_DIR`), as `<area>/<kind>/<language>.html`. The SES adapters
-([`notification-email-aws`](../src/notification-email-aws),
-[`user-email-aws`](../src/user-email-aws)) load and compile every template they send at
-startup, so a missing or broken template stops the process instead of failing deliveries, and
-fill it with Handlebars data.
+(`MAIL_TEMPLATE_DIR`), as `<area>/<kind>/<language>.html`. The SES adapter
+([`notification-email-aws`](../src/notification-email-aws)) loads and compiles every template
+it sends at startup, so a missing or broken template stops the worker instead of failing
+deliveries, and fills it with Handlebars data.
 
 ## Design first
 
@@ -42,7 +41,7 @@ When you add or change a template:
   values are fixed strings, never an identifier or an address, and changing one splits that
   kind's history. A link written into a template is untagged, and a test rejects it. The
   lifecycle emails Loops sends use `utm_source=loops` ([Loops emails](../loops/README.md#layout)).
-  The newsletter confirmation email (its link keeps the token in the `#fragment`) and the
-  Cognito verification email (static HTML) are not tagged.
+  The newsletter confirmation link keeps the token in the `#fragment` and is not tagged; the
+  email's other links are. The Cognito verification email (static HTML) is not tagged.
 - Emails to people without an account (external emails) carry no name and no account or
   settings links ([event flow](../docs/events/flow.md#external-email-delivery)).

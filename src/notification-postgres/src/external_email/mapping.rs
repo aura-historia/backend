@@ -8,10 +8,12 @@ use domain_primitives::object_id::ObjectIdError;
 use listing_source_core::{ListingSourceName, ListingSourceNameError};
 use notification_core::external_email::{
     ContentNoticeReceipt, ContentNoticeReceiptTarget, ExternalEmailContent, ExternalEmailTemplate,
+    NewsletterConfirmation,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::OffsetDateTime;
+use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
 use uuid::Uuid;
 
 pub(crate) const PAYLOAD_VERSION: i32 = 1;
@@ -38,6 +40,8 @@ pub(crate) enum ExternalEmailMappingError {
     UnknownTargetType,
     #[error("content notice receipt payload names a listing title for a listing source")]
     ListingTitleForListingSource,
+    #[error("newsletter confirmation payload contains an invalid confirmation ID")]
+    InvalidNewsletterConfirmationId(#[source] ObjectIdError),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -51,6 +55,13 @@ struct ContentNoticeReceiptPayloadV1 {
     /// Only for a `PRODUCT_LISTING` target that had a title.
     listing_title: Option<String>,
     reason_category: String,
+}
+
+/// Holds no token: the sender derives it from the confirmation ID.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewsletterConfirmationPayloadV1 {
+    confirmation_id: Uuid,
 }
 
 pub(crate) fn encode_payload(
@@ -76,6 +87,11 @@ pub(crate) fn encode_payload(
                 reason_category: receipt.reason_category.as_str().to_owned(),
             })
         }
+        ExternalEmailContent::NewsletterConfirmation(confirmation) => {
+            serde_json::to_value(NewsletterConfirmationPayloadV1 {
+                confirmation_id: confirmation.confirmation_id.into_uuid(),
+            })
+        }
     }
     .map_err(ExternalEmailMappingError::PayloadSerialization)
 }
@@ -97,6 +113,17 @@ pub(crate) fn decode_content(
             let payload = serde_json::from_value::<ContentNoticeReceiptPayloadV1>(payload)
                 .map_err(ExternalEmailMappingError::InvalidPayload)?;
             content_notice_receipt(payload).map(ExternalEmailContent::ContentNoticeReceipt)
+        }
+        ExternalEmailTemplate::NewsletterConfirmation => {
+            let payload = serde_json::from_value::<NewsletterConfirmationPayloadV1>(payload)
+                .map_err(ExternalEmailMappingError::InvalidPayload)?;
+            NewsletterConfirmationId::try_from(payload.confirmation_id)
+                .map(|confirmation_id| {
+                    ExternalEmailContent::NewsletterConfirmation(NewsletterConfirmation {
+                        confirmation_id,
+                    })
+                })
+                .map_err(ExternalEmailMappingError::InvalidNewsletterConfirmationId)
         }
     }
 }
@@ -213,6 +240,49 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    #[test]
+    fn should_round_trip_a_newsletter_confirmation_payload_of_only_its_id()
+    -> Result<(), ExternalEmailMappingError> {
+        let id = "01890a5d-ac96-774b-bf1d-d5586c639f75";
+        let content = ExternalEmailContent::NewsletterConfirmation(NewsletterConfirmation {
+            confirmation_id: NewsletterConfirmationId::try_from(
+                Uuid::parse_str(id).unwrap_or_else(|error| panic!("invalid test uuid: {error}")),
+            )
+            .unwrap_or_else(|error| panic!("invalid test id: {error}")),
+        });
+
+        let payload = encode_payload(&content)?;
+
+        assert_eq!(json!({ "confirmation_id": id }), payload);
+        assert_eq!(
+            content,
+            decode_content("NEWSLETTER_CONFIRMATION", PAYLOAD_VERSION, payload)?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn should_fail_closed_on_invalid_newsletter_confirmation_payloads() {
+        let decode =
+            |payload: Value| decode_content("NEWSLETTER_CONFIRMATION", PAYLOAD_VERSION, payload);
+
+        assert!(matches!(
+            decode(json!({ "confirmation_id": "2b6f0cc9-04f8-4c0e-8f5c-2f1a8a3f5e10" })),
+            Err(ExternalEmailMappingError::InvalidNewsletterConfirmationId(
+                _
+            ))
+        ));
+        for payload in [
+            json!({}),
+            json!({ "confirmation_id": "01890a5d-ac96-774b-bf1d-d5586c639f75", "token": "x" }),
+        ] {
+            assert!(matches!(
+                decode(payload),
+                Err(ExternalEmailMappingError::InvalidPayload(_))
+            ));
+        }
     }
 
     #[test]
