@@ -18,9 +18,9 @@ pub const SEARCH_INTENT_TRANSLATION_DEADLINE: Duration = Duration::from_secs(10)
 
 /// Bound on one backfill translation. No user waits, but a filter that times out matches without
 /// its checks until the next run, a day later, so a slow provider response gets more time. The
-/// backfill's bounded concurrency still keeps one slow provider from holding up the run for more
-/// than about one deadline.
-const BACKFILL_SEARCH_INTENT_TRANSLATION_DEADLINE: Duration = Duration::from_secs(30);
+/// backfill's time budget, not this deadline, bounds how long it holds up the run. A provider
+/// adapter's own request timeout must not be shorter.
+pub const BACKFILL_SEARCH_INTENT_TRANSLATION_DEADLINE: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TranslationTrigger {
@@ -225,8 +225,8 @@ pub(crate) mod tests {
     }
 
     /// Answers like [`StubTranslator`] after `delay`.
-    struct SlowTranslator {
-        delay: Duration,
+    pub(crate) struct SlowTranslator {
+        pub(crate) delay: Duration,
     }
 
     #[async_trait::async_trait]
