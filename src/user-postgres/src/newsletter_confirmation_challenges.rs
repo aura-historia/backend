@@ -21,6 +21,8 @@ use user_service::ports::{
 use uuid::Uuid;
 
 const TABLE: &str = "newsletter_subscription_confirmations";
+/// Retention cleanup at `$1` skips a challenge it deferred past that time.
+const NOT_DEFERRED: &str = "(cleanup_deferred_until IS NULL OR cleanup_deferred_until <= $1)";
 const COLUMNS: &str = "confirmation_id, token_digest, email, recipient_key, purpose, bound_user_id, requester_user_id, first_name, last_name, language, currency, created_at, expires_at, confirmed_at, invalidated_at, resulting_intent_id";
 const MAX_CLEANUP_BATCH_SIZE: u16 = 1_000;
 
@@ -349,7 +351,7 @@ impl NewsletterConfirmationChallenges for SqlxNewsletterConfirmationChallenges<'
         let ids: Vec<Uuid> = match retention {
             NewsletterConfirmationRetention::ExpiredUnconfirmed => {
                 sqlx::query_scalar(AssertSqlSafe(format!(
-                    "SELECT confirmation_id FROM {TABLE} WHERE confirmed_at IS NULL AND expires_at <= $1 ORDER BY expires_at, confirmation_id LIMIT $2 FOR UPDATE SKIP LOCKED"
+                    "SELECT confirmation_id FROM {TABLE} WHERE confirmed_at IS NULL AND expires_at <= $1 AND {NOT_DEFERRED} ORDER BY expires_at, confirmation_id LIMIT $2 FOR UPDATE SKIP LOCKED"
                 )))
                 .bind(now)
                 .bind(i64::from(batch_size))
@@ -359,7 +361,7 @@ impl NewsletterConfirmationChallenges for SqlxNewsletterConfirmationChallenges<'
             // The issuance window must also close, even if confirmation happened earlier.
             NewsletterConfirmationRetention::ConfirmedPastReplayWindow => {
                 sqlx::query_scalar(AssertSqlSafe(format!(
-                    "SELECT confirmation_id FROM {TABLE} WHERE confirmed_at <= $2 AND expires_at <= $1 ORDER BY confirmed_at, confirmation_id LIMIT $3 FOR UPDATE SKIP LOCKED"
+                    "SELECT confirmation_id FROM {TABLE} WHERE confirmed_at <= $2 AND expires_at <= $1 AND {NOT_DEFERRED} ORDER BY confirmed_at, confirmation_id LIMIT $3 FOR UPDATE SKIP LOCKED"
                 )))
                 .bind(now)
                 .bind(now - Duration::days(CONFIRMED_CHALLENGE_REPLAY_DAYS))
@@ -389,6 +391,26 @@ impl NewsletterConfirmationChallenges for SqlxNewsletterConfirmationChallenges<'
             "DELETE FROM {TABLE} WHERE confirmation_id = ANY($1)"
         )))
         .bind(ids)
+        .execute(self.tx.connection())
+        .await
+        .map_err(db)?
+        .rows_affected())
+    }
+
+    async fn defer_cleanup(
+        &mut self,
+        ids: &[NewsletterConfirmationId],
+        until: OffsetDateTime,
+    ) -> Result<u64, NewsletterConfirmationChallengeError> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let ids = ids.iter().map(|id| id.into_uuid()).collect::<Vec<Uuid>>();
+        Ok(sqlx::query(AssertSqlSafe(format!(
+            "UPDATE {TABLE} SET cleanup_deferred_until = $2 WHERE confirmation_id = ANY($1)"
+        )))
+        .bind(ids)
+        .bind(until)
         .execute(self.tx.connection())
         .await
         .map_err(db)?

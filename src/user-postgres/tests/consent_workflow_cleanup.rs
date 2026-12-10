@@ -537,3 +537,74 @@ async fn should_erase_finished_confirmation_emails_with_their_challenges_and_kee
     );
     assert_eq!(1, confirmation_emails(&pool, sending).await);
 }
+
+/// A delivery can stay pending until an operator redrives its job from custody; the challenge
+/// it keeps must not hold back the challenges expiring after it.
+#[aura_integration_test(services = [BUSINESS_SCHEMA], exclusive = true)]
+async fn should_defer_a_challenge_whose_email_is_stuck_so_later_challenges_are_still_deleted() {
+    let pool = get_postgres_client().await;
+    let now = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
+    // Older than any challenge another test leaves behind, so each batch of one takes these.
+    let stuck = seed_challenge(&pool, now - Duration::days(40), None, None).await;
+    let later = seed_challenge(&pool, now - Duration::days(30), None, None).await;
+    seed_confirmation_email(&pool, stuck, "PENDING").await;
+    let handler = |now| {
+        CleanupConsentWorkflowHandler::new(
+            SqlxUnitOfWork::new(pool.clone()),
+            SqlxNewsletterConfirmationChallengesRepository::new(),
+            SqlxExternalEmailOutboxFactory::new(),
+            SqlxConsentWorkflowCleanup::new(),
+            FixedClock(now),
+        )
+    };
+    let challenge_exists = |id| {
+        exists(
+            &pool,
+            "newsletter_subscription_confirmations",
+            "confirmation_id",
+            id,
+        )
+    };
+
+    assert_eq!(
+        0,
+        handler(now)
+            .execute(1)
+            .await
+            .unwrap()
+            .unconfirmed_challenges_deleted
+    );
+    assert_eq!(
+        1,
+        handler(now)
+            .execute(1)
+            .await
+            .unwrap()
+            .unconfirmed_challenges_deleted
+    );
+
+    assert!(!challenge_exists(later).await);
+    assert!(challenge_exists(stuck).await);
+    assert_eq!(1, confirmation_emails(&pool, stuck).await);
+
+    sqlx::query(
+        "UPDATE notification_deliveries SET status = 'FAILED' \
+         WHERE external_email_message_id = \
+         (SELECT external_email_message_id FROM external_email_messages WHERE origin_id = $1)",
+    )
+    .bind(stuck)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let after_deferral = now + Duration::days(1) + Duration::seconds(1);
+    assert_eq!(
+        1,
+        handler(after_deferral)
+            .execute(1)
+            .await
+            .unwrap()
+            .unconfirmed_challenges_deleted
+    );
+    assert!(!challenge_exists(stuck).await);
+    assert_eq!(0, confirmation_emails(&pool, stuck).await);
+}

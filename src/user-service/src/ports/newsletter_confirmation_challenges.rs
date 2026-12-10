@@ -111,7 +111,8 @@ pub trait NewsletterConfirmationChallenges: Send {
     ) -> Result<(), NewsletterConfirmationChallengeError>;
 
     /// Locks up to `batch_size` challenges past `retention` at `now`, skipping rows another
-    /// transaction holds, and returns their IDs for [`Self::delete`] in the same transaction.
+    /// transaction holds and rows whose cleanup is deferred past `now`, and returns their IDs
+    /// for [`Self::delete`] or [`Self::defer_cleanup`] in the same transaction.
     async fn lock_past_retention(
         &mut self,
         retention: NewsletterConfirmationRetention,
@@ -123,6 +124,14 @@ pub trait NewsletterConfirmationChallenges: Send {
     async fn delete(
         &mut self,
         ids: &[NewsletterConfirmationId],
+    ) -> Result<u64, NewsletterConfirmationChallengeError>;
+
+    /// Keeps the challenges this transaction locked with [`Self::lock_past_retention`] out of
+    /// cleanup until `until`.
+    async fn defer_cleanup(
+        &mut self,
+        ids: &[NewsletterConfirmationId],
+        until: OffsetDateTime,
     ) -> Result<u64, NewsletterConfirmationChallengeError>;
 }
 

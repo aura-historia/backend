@@ -438,6 +438,14 @@ mod tests {
         ) -> Result<u64, NewsletterConfirmationChallengeError> {
             unreachable!()
         }
+
+        async fn defer_cleanup(
+            &mut self,
+            _: &[NewsletterConfirmationId],
+            _: OffsetDateTime,
+        ) -> Result<u64, NewsletterConfirmationChallengeError> {
+            unreachable!()
+        }
     }
 
     #[async_trait::async_trait]

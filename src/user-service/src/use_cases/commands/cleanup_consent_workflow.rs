@@ -13,8 +13,13 @@ use notification_service::ports::external_email_outbox::{
     ExternalEmailOutbox, ExternalEmailOutboxError, ExternalEmailOutboxFactory,
 };
 use std::fmt;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use user_core::newsletter_confirmation_id::NewsletterConfirmationId;
+
+/// How long cleanup skips a challenge whose confirmation email was still being delivered. An
+/// email still in flight when its challenge expires has waited a day already, so its delivery
+/// is most likely in custody, waiting for an operator.
+const IN_FLIGHT_EMAIL_CLEANUP_DEFERRAL: Duration = Duration::days(1);
 
 #[derive(Debug, thiserror::Error)]
 pub enum CleanupConsentWorkflowError {
@@ -219,7 +224,8 @@ where
 
     /// Deletes one batch of challenges past `retention`, each after erasing its confirmation
     /// email by origin, so the email's personal data never outlives the challenge. A challenge
-    /// whose email is still being delivered stays, with its email, until a later run.
+    /// whose email is still being delivered stays, with its email, and is deferred by
+    /// [`IN_FLIGHT_EMAIL_CLEANUP_DEFERRAL`] so it does not take a place in every later batch.
     async fn delete_challenges(
         &self,
         tx: &mut U::Tx,
@@ -237,13 +243,23 @@ where
             .await
             .map_err(challenge_failed)?;
         let erased = self.erase_confirmation_emails(tx, &locked, target).await?;
-        if erased.len() < locked.len() {
+        let retained = locked
+            .iter()
+            .filter(|id| !erased.contains(id))
+            .copied()
+            .collect::<Vec<_>>();
+        if !retained.is_empty() {
             tracing::info!(
                 event = "consent_workflow.cleanup_retained",
                 target = target.label(),
                 reason = "confirmation_email_in_flight",
-                retained = locked.len() - erased.len(),
+                retained = retained.len(),
             );
+            self.challenges
+                .in_transaction(tx)
+                .defer_cleanup(&retained, now + IN_FLIGHT_EMAIL_CLEANUP_DEFERRAL)
+                .await
+                .map_err(challenge_failed)?;
         }
         self.challenges
             .in_transaction(tx)
@@ -640,6 +656,19 @@ mod tests {
             state.calls.push(format!("delete [{}]", ids.join(", ")));
             Ok(ids.len() as u64)
         }
+
+        async fn defer_cleanup(
+            &mut self,
+            ids: &[NewsletterConfirmationId],
+            until: OffsetDateTime,
+        ) -> Result<u64, NewsletterConfirmationChallengeError> {
+            let mut state = self.0.lock().unwrap();
+            let ids = ids.iter().map(ToString::to_string).collect::<Vec<_>>();
+            state
+                .calls
+                .push(format!("defer [{}] until {until}", ids.join(", ")));
+            Ok(ids.len() as u64)
+        }
     }
 
     fn root_cause(error: &CleanupConsentWorkflowError) -> String {
@@ -686,7 +715,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_keep_a_challenge_whose_confirmation_email_is_in_flight()
+    async fn should_keep_and_defer_a_challenge_whose_confirmation_email_is_in_flight()
     -> Result<(), CleanupConsentWorkflowError> {
         let (sent, sending) = (
             NewsletterConfirmationId::new(),
@@ -703,6 +732,10 @@ mod tests {
         assert_eq!(1, counts.unconfirmed_challenges_deleted);
         assert_eq!(1, counts.confirmed_challenges_deleted);
         assert!(fake.calls().contains(&format!("delete [{sent}]")));
+        assert!(fake.calls().contains(&format!(
+            "defer [{sending}] until {}",
+            OffsetDateTime::UNIX_EPOCH + Duration::days(1)
+        )));
         Ok(())
     }
 
