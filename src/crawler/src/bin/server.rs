@@ -45,7 +45,7 @@ use crawler::review_agent_runner::{RunnerChild, runner_env, runner_executable_ne
 use crawler::runtime::{CrawlerRuntimeConfig, CrawlerRuntimeProfile, apply_local_migrations};
 use crawler::scraper::scraper_service::DEFAULT_SCHEMA_SEED_PAGES;
 use crawler::service::cron::{
-    CrawlerCronConfig, DEFAULT_SCRAPER_BATCH_TIME_BUDGET, DEFAULT_SHARED_GROUP_BATCHES,
+    CrawlerCronConfig, DEFAULT_SCRAPER_BATCH_TIME_BUDGET, DEFAULT_SHOPIFY_SCRAPER_BATCHES,
 };
 use crawler::service::listing_source_api::{
     ApiListingSourceRegistrationSource, ListingSourceApiConfig,
@@ -241,7 +241,7 @@ fn cron_config(setting: impl Fn(&str) -> Option<String>) -> Result<CrawlerCronCo
         push_max_concurrency: positive(PUSH_MAX_CONCURRENCY_ENV, 1)? as usize,
         shopify_scraper_batches: NonZeroUsize::try_from(bounded(
             SHOPIFY_SCRAPER_BATCHES_ENV,
-            DEFAULT_SHARED_GROUP_BATCHES.get() as u32,
+            DEFAULT_SHOPIFY_SCRAPER_BATCHES.get() as u32,
             MAX_SHOPIFY_SCRAPER_BATCHES,
         )?)
         .map_err(|error| format!("invalid {SHOPIFY_SCRAPER_BATCHES_ENV}: {error}"))?,
@@ -412,7 +412,7 @@ mod tests {
         assert_eq!(500, config.push_batch_size);
         assert_eq!(1, config.push_max_concurrency);
         assert_eq!(150, config.effective_db_max_connections());
-        assert_eq!(4, config.shopify_scraper_batches.get());
+        assert_eq!(6, config.shopify_scraper_batches.get());
         assert_eq!(
             std::time::Duration::from_millis(250),
             config.shopify_min_spacing

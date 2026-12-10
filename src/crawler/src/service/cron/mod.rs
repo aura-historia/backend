@@ -7,6 +7,7 @@ mod stop;
 
 pub use config::{
     CrawlerCronConfig, DEFAULT_SCRAPER_BATCH_TIME_BUDGET, DEFAULT_SHARED_GROUP_BATCHES,
+    DEFAULT_SHOPIFY_SCRAPER_BATCHES,
 };
 pub use job::CrawlerCronJob;
 pub use stop::CronStop;
