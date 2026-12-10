@@ -13,6 +13,7 @@ use application::transaction::{Transaction, UnitOfWork};
 use localization::Language;
 use serde_email::Email;
 use time::OffsetDateTime;
+use user_core::account_email::account_email;
 use user_core::user::{NewUser, User, UserAccount, UserPreferences, UserProfile};
 use user_core::user_id::UserId;
 use user_core::{first_name::FirstName, last_name::LastName};
@@ -153,7 +154,11 @@ where
                     source: static_error("Cognito identity refers to a missing user"),
                 })?
                 .value;
-            if user.email() != &command.email {
+            // An account registered before accounts kept their ASCII form can hold an
+            // international domain as entered; a replay names the same mailbox in that form.
+            let same_mailbox = user.email() == &command.email
+                || account_email(user.email().as_str()).is_ok_and(|email| email == command.email);
+            if !same_mailbox {
                 return Err(RegisterCognitoUserError::IdentityConflict);
             }
             (user, false)
@@ -1049,6 +1054,37 @@ mod tests {
                 .iter()
                 .map(|operation| operation.name)
                 .collect::<Vec<_>>()
+        );
+    }
+
+    /// A confirmation replay, such as a password reset, of an account registered before accounts
+    /// kept the punycode form.
+    #[tokio::test]
+    async fn should_replay_an_account_that_holds_its_international_domain_as_entered() {
+        let state = SharedState::default();
+        let user_id = UserId::new();
+        let result = handler(
+            &state,
+            Some(user(user_id, "ada@müller.example")),
+            Some(user_id),
+            None,
+            false,
+        )
+        .execute(
+            &context(Principal::System),
+            command("ada@xn--mller-kva.example"),
+        )
+        .await;
+        let state = lock(&state);
+
+        assert!(matches!(result, Ok(result) if result.user_id == user_id));
+        assert!(state.inserted_users.is_empty());
+        assert!(state.bindings.is_empty());
+        assert!(
+            state
+                .operations
+                .iter()
+                .any(|operation| operation.name == "commit")
         );
     }
 
