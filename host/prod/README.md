@@ -237,10 +237,10 @@ and the last deploy's log.
 
 **Rollback** redeploys an earlier release:
 `gh workflow run deploy.yml --ref backend-YYYYMMDD-HHMM`. A redeploy runs that release's own
-workflow definition, because the definition comes from the tagged commit. Migrations only
-expand the schema, so the earlier code runs on the newer schema and the deploy applies no
-migration; [release compatibility](../../docs/infra.md#release-compatibility) names the
-exceptions. The deploy refuses a commit whose migrations the database lacks while it also has
+workflow definition, because the definition comes from the tagged commit. Migrations are
+meant to only expand the schema, so the earlier code runs on the newer schema and the deploy
+applies no migration; check [release compatibility](../../docs/infra.md#release-compatibility)
+for exceptions before rolling back. The deploy refuses a commit whose migrations the database lacks while it also has
 migrations that commit does not know. A migration that runs outside a transaction never deploys; the migrator refuses it,
 and it needs a reviewed manual procedure.
 

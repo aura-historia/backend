@@ -319,23 +319,50 @@ version that predates a stored category (`NUDITY` was added by
 If a rollback is unavoidable, first delete those rows. Their listings then count as
 unassessed, so their images stay hidden until assessment runs again.
 
-### Newsletter confirmation send status
+### Newsletter confirmation outbox
 
-[#2964](https://github.com/aura-historia/backend/issues/2964) dropped
+[#2964](https://github.com/aura-historia/backend/issues/2964) sends the newsletter
+confirmation email through the external email outbox. It also dropped
 `newsletter_subscription_confirmations.send_attempt_status`, which earlier releases read and
-write. On the newer schema their newsletter confirmations fail. Their requests answer with an
-error after sending the email, because recording the send fails. This holds during the deploy
-that applies the drop, until both API instances run the new image, and after any rollback to
-such a release. If a rollback is unavoidable, first restore the column:
+write. On the newer schema an earlier release fails newsletter confirmations. Its requests
+answer with an error after sending the email, because recording the send fails. This holds
+during the deploy that applies the drop, until both API instances run the new image, and
+after any rollback to such a release.
 
-```sql
-ALTER TABLE newsletter_subscription_confirmations
-    ADD COLUMN send_attempt_status text NOT NULL DEFAULT 'NOT_ATTEMPTED'
-    CONSTRAINT newsletter_subscription_confirmations_send_status_check
-        CHECK (send_attempt_status IN (
-            'NOT_ATTEMPTED', 'ACCEPTED', 'DEFINITELY_REJECTED', 'ACCEPTANCE_UNKNOWN'
-        ));
-```
+Do not roll back past #2964 unless you must, and then roll forward as soon as possible. Run
+the SQL below as the database superuser (`compose.sh exec -u postgres postgres psql -d aura`).
+
+- Before the rollback, restore the column:
+
+  ```sql
+  ALTER TABLE newsletter_subscription_confirmations
+      ADD COLUMN IF NOT EXISTS send_attempt_status text NOT NULL DEFAULT 'NOT_ATTEMPTED'
+      CONSTRAINT newsletter_subscription_confirmations_send_status_check
+          CHECK (send_attempt_status IN (
+              'NOT_ATTEMPTED', 'ACCEPTED', 'DEFINITELY_REJECTED', 'ACCEPTANCE_UNKNOWN'
+          ));
+  ```
+
+- Keep `NEWSLETTER_CONFIRMATION_EMAIL_FROM` and `NEWSLETTER_CONFIRMATION_EMAIL_REPLY_TO` in the
+  host's `settings.env` while such a rollback is possible: earlier releases'
+  `secrets.sh check` requires them.
+- An earlier worker cannot decode `NEWSLETTER_CONFIRMATION` messages and moves their jobs to
+  custody. Redrive them after rolling forward
+  ([notification recovery](durable-worker-runbook.md#notification-recovery-limits)).
+- An earlier cleanup deletes challenges without erasing their messages, which hold the
+  recipient's address, and nothing else erases them. After rolling forward, drop the restored
+  column and erase those messages. Run the `DELETE` again once any still in flight finish:
+
+  ```sql
+  ALTER TABLE newsletter_subscription_confirmations DROP COLUMN IF EXISTS send_attempt_status;
+  DELETE FROM external_email_messages m
+  WHERE m.origin_type = 'NEWSLETTER_CONFIRMATION'
+    AND NOT EXISTS (SELECT 1 FROM newsletter_subscription_confirmations c
+                    WHERE c.confirmation_id = m.origin_id)
+    AND NOT EXISTS (SELECT 1 FROM notification_deliveries d
+                    WHERE d.external_email_message_id = m.external_email_message_id
+                      AND d.status NOT IN ('DELIVERED', 'FAILED'));
+  ```
 
 ## Identity
 
@@ -424,9 +451,9 @@ cluster, its security configuration and index assets.
 ## Rollback and stack recovery
 
 An application rollback is a deploy of an earlier commit ([deploys](../host/prod/README.md#deploys)).
-It does not undo SQL, jobs, provider effects or search changes: migrations only expand the
-schema, apart from the [release compatibility](#release-compatibility) exceptions, and a
-reviewed forward fix is the remedy when older code is incompatible. There is no
+It does not undo SQL, jobs, provider effects or search changes: migrations are meant to only
+expand the schema (check [release compatibility](#release-compatibility) for exceptions), and
+a reviewed forward fix is the remedy when older code is incompatible. There is no
 database rollback framework. Restore the database only from pgBackRest
 ([restore](../host/prod/README.md#restore)), after a restore check, never by rebuilding an older
 source.
