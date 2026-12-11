@@ -63,13 +63,22 @@ const SPIDER_ACCEPT_ENCODING: &str = "gzip, br, deflate";
 const MAX_ROOT_REDIRECTS: usize = 5;
 /// Redirect targets Spider's queue holds before it drains them; it drains on every fetch round.
 const REDIRECT_QUEUE_CAPACITY: usize = 1024;
-/// Pages Spider's broadcast of a crawl's pages holds. Spider keeps a receiver of its own that
+/// Pages Spider's broadcast of a crawl's pages holds, for each page the crawl may fetch at once,
+/// and never fewer than [`MIN_PAGE_BROADCAST_CAPACITY`]. Spider keeps a receiver of its own that
 /// never reads, so every slot keeps its page, body included, until a later page overwrites it:
-/// the capacity is what a crawl holds in memory for the whole crawl, whatever the relay has
-/// read. The relay only moves a page's URL and head evidence into its own queue, so at the
-/// default pace of two pages a second these slots leave it about 16 seconds before a page is
-/// lost (`docs/crawler/operations.md#memory`).
-const PAGE_BROADCAST_CAPACITY: usize = 32;
+/// the capacity is what a crawl holds in memory for the whole crawl, whatever the relay has read.
+/// The relay only moves a page's URL and head evidence into its own queue, so two slots per page
+/// in flight let every fetch the crawl has running finish twice over before the relay must have
+/// read a page; at the default pace of two pages a second the default of eight fetches leaves
+/// it about 8 seconds before a page is lost (`docs/crawler/operations.md#memory`).
+const PAGE_BROADCAST_PAGES_PER_FETCH: usize = 2;
+const MIN_PAGE_BROADCAST_CAPACITY: usize = 16;
+
+fn page_broadcast_capacity(concurrency_limit: usize) -> usize {
+    concurrency_limit
+        .saturating_mul(PAGE_BROADCAST_PAGES_PER_FETCH)
+        .max(MIN_PAGE_BROADCAST_CAPACITY)
+}
 const SPIDER_MAX_BODY_BYTES_ENV: &str = "SPIDER_MAX_SIZE_BYTES";
 const DEFAULT_MAX_RESPONSE_BODY_BYTES: usize = 8 * 1024 * 1024;
 const DEFAULT_RETRY_COUNT: u8 = 2;
@@ -2369,7 +2378,9 @@ impl SpiderImpl {
             website.with_shared_fetch_engine(known_pages.clone());
         }
 
-        let spider_rx = website.subscribe(PAGE_BROADCAST_CAPACITY);
+        let spider_rx = website.subscribe(page_broadcast_capacity(
+            self.config.concurrency_limit.max(1),
+        ));
 
         let found_links = FoundLinks::new(
             follow_rules,
@@ -8313,6 +8324,19 @@ mod tests {
 
     #[tokio::test]
     async fn should_not_lose_pages_while_the_consumer_is_slow() {
+        assert_no_page_lost_while_the_consumer_is_slow(16).await;
+    }
+
+    #[tokio::test]
+    async fn should_not_lose_pages_while_the_consumer_is_slow_at_the_default_fetch_concurrency() {
+        assert_no_page_lost_while_the_consumer_is_slow(CrawlerConfig::default().concurrency_limit)
+            .await;
+    }
+
+    /// Spider crawls a site of 700 pages unpaced, `concurrency_limit` fetches at once, while
+    /// nobody drains the crawl's page channel: the relay must still read every page Spider
+    /// broadcasts before its slot is overwritten.
+    async fn assert_no_page_lost_while_the_consumer_is_slow(concurrency_limit: usize) {
         const LINKS: usize = 700;
         let site = TestSite::spawn(Arc::new(|target: &str, _: usize| {
             if target == "/" {
@@ -8327,7 +8351,7 @@ mod tests {
         .await;
         let config = CrawlerConfig {
             channel_size: 2,
-            concurrency_limit: 16,
+            concurrency_limit,
             max_pages_per_crawl: 2_000,
             max_crawl_duration: Duration::from_secs(60),
             ..test_config()
