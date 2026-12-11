@@ -2108,20 +2108,22 @@ fn auto_throttle_config(delay_millis: u64) -> AutoThrottleConfig {
 
 /// Fewest slots of the page broadcast a crawl subscribes to.
 const MIN_PAGE_BROADCAST_SLOTS: usize = 16;
+/// Most slots of the page broadcast a crawl subscribes to.
+const MAX_PAGE_BROADCAST_SLOTS: usize = 512;
 
-/// Slots of Spider's page broadcast: twice the crawl's fetch concurrency, and at least
-/// [`MIN_PAGE_BROADCAST_SLOTS`].
+/// Slots of Spider's page broadcast: twice the crawl's fetch concurrency, within
+/// [`MIN_PAGE_BROADCAST_SLOTS`] and [`MAX_PAGE_BROADCAST_SLOTS`] (Tokio rounds it up to a power
+/// of two).
 ///
 /// Every slot keeps its page, the whole HTML body included, until the broadcast overwrites it:
 /// `Website` holds a receiver of its own that it never reads, so a slot is not freed once the
-/// relay has read it. The relay reads ahead of everything else and only parks small URLs, so a
-/// few pages per concurrent fetch keep it from lagging without pinning hundreds of bodies per
-/// crawl.
+/// relay has read it. Spider sends each fetched page once and starts one fetch per crawl delay,
+/// so the relay, which reads ahead of everything else and only parks small URLs, lags only when
+/// it is starved for longer than the slots take to fill at that pace.
 fn page_broadcast_capacity(concurrency_limit: usize) -> usize {
     concurrency_limit
-        .max(1)
         .saturating_mul(2)
-        .max(MIN_PAGE_BROADCAST_SLOTS)
+        .clamp(MIN_PAGE_BROADCAST_SLOTS, MAX_PAGE_BROADCAST_SLOTS)
 }
 
 fn duration_millis(duration: Duration) -> u64 {
@@ -8332,7 +8334,10 @@ mod tests {
             MIN_PAGE_BROADCAST_SLOTS
         );
         assert_eq!(page_broadcast_capacity(16), 32);
-        assert_eq!(page_broadcast_capacity(usize::MAX), usize::MAX);
+        assert_eq!(
+            page_broadcast_capacity(usize::MAX),
+            MAX_PAGE_BROADCAST_SLOTS
+        );
     }
 
     #[test]
