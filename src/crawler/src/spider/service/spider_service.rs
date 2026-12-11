@@ -558,11 +558,7 @@ impl SpiderServiceImpl {
                 stored => break stored?,
             }
         };
-        record_pattern_matches(
-            &state.page_buffer,
-            &state.pattern,
-            &mut state.pattern_matched_pages,
-        );
+        state.pattern_matched |= has_pattern_match(&state.page_buffer, &state.pattern);
         state.record_stored_products(&stored);
         match &mut state.url_pattern_review_wait {
             Some(wait) => wait.stored_pages.append(&mut state.page_buffer),
@@ -628,7 +624,7 @@ impl SpiderServiceImpl {
             "URL pattern review was decided during the crawl, classifying its stored URLs with the decision"
         );
         for pages in stored_pages.chunks(self.config.db_batch_size.max(1)) {
-            record_pattern_matches(pages, &state.pattern, &mut state.pattern_matched_pages);
+            state.pattern_matched |= has_pattern_match(pages, &state.pattern);
             let stored = self
                 .persist_url_metadata_batch(
                     listing_source_id,
@@ -1347,28 +1343,7 @@ impl SpiderService for SpiderServiceImpl {
 /// counts once. A product page a sitemap listed matches the pattern by construction and is no
 /// evidence that the pattern still fits what the shop serves; the crawl is judged on the pages it
 /// fetched and the known product pages they link (`docs/crawler/networking.md#sitemaps`).
-fn record_pattern_matches(
-    pages: &[CrawledPage],
-    pattern: &ProductListingPattern,
-    matched: &mut HashSet<Url>,
-) {
-    let Some(regex) = pattern.as_pattern() else {
-        return;
-    };
-    matched.extend(
-        pages
-            .iter()
-            .filter(|page| page.origin == PageOrigin::Fetched && page.url.matches_pattern(regex))
-            .map(|page| page.url.page_spelling()),
-    );
-}
-
-/// Adds the rows storage keeps as product URLs to `products` by their page spelling. Storage decides
-/// the class, so a page the pattern matches but an operator rejected is no product URL.
-/// Records the product pages a batch stored. A row retired as a duplicate keeps its class but is
-/// no product page of its own: its product is stored under its canonical URL.
-/// Whether the pattern matches a fetched page among `pages`, as [`record_pattern_matches`]
-/// counts them.
+/// Whether the pattern matches a page among `pages` the crawl fetched.
 fn has_pattern_match(pages: &[CrawledPage], pattern: &ProductListingPattern) -> bool {
     pattern.as_pattern().is_some_and(|regex| {
         pages
@@ -1628,11 +1603,6 @@ mod tests {
             CrawledPage::new(page("/p/moved-1")),
             CrawledPage::listed_in_sitemap(page("/product/1")),
         ];
-        let mut matched = HashSet::new();
-
-        record_pattern_matches(&pages, &pattern, &mut matched);
-
-        assert!(matched.is_empty());
         assert!(!has_pattern_match(&pages, &pattern));
         assert!(has_pattern_match(
             &[CrawledPage::new(page("/product/2"))],
