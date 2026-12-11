@@ -323,6 +323,8 @@ pub struct DailyReviewFlow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct ReviewCounts {
     pub pending_total: i64,
+    /// Of `pending_total`, those of crawl-enabled ListingSources by artifact, the queue the
+    /// agents and the operators work; they sum to `pending_total - pending_disabled_sources`.
     pub pending_by_artifact: PendingByArtifact,
     /// Of `pending_total`, those of ListingSources with crawling disabled, which hold back no
     /// crawl or scrape.

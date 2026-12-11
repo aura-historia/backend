@@ -1036,7 +1036,12 @@ function reviewQueueCardHtml(o) {
     const parked = o.agent_mode && reviews.parked
         ? `<p class="small muted"><a href="#reviews&waiting=parked">${escapeHtml(pluralize(reviews.parked, 'pending review', 'pending reviews'))}</a> of parked sources wait for the agents' retry.</p>`
         : '';
-    return overviewCard('Review queue', headNote(`${formatCount(reviews.pending_by_artifact.PRODUCT_SCHEMA)} product schemas · ${formatCount(reviews.pending_by_artifact.URL_PATTERN)} URL patterns pending`), `
+    // The queue is that of the crawl-enabled sources; a review of a disabled one holds back no
+    // crawl or scrape until crawling is enabled again, so it is only counted in a note.
+    const leftOut = reviews.pending_disabled_sources
+        ? `<p class="small muted">Leaves out ${escapeHtml(pluralize(reviews.pending_disabled_sources, 'pending review', 'pending reviews'))} of crawl-disabled sources.</p>`
+        : '';
+    return overviewCard('Review queue', headNote(`${pluralize(reviews.pending_by_artifact.PRODUCT_SCHEMA, 'product schema', 'product schemas')} · ${pluralize(reviews.pending_by_artifact.URL_PATTERN, 'URL pattern', 'URL patterns')} pending`), `
         <div class="metric-grid two">
           ${metric(oldest, 'Oldest pending', {sub: reviews.median_pending_age_secs === null ? '' : `median age ${durationText(reviews.median_pending_age_secs)}`, title: 'Of the pending reviews of crawl-enabled sources'})}
           ${metric(durationText(o.review_flow.median_decision_secs_7d), 'Median time to decide', {sub: 'last 7 days', title: 'From opening to approval or rejection'})}
@@ -1048,6 +1053,7 @@ function reviewQueueCardHtml(o) {
           <div class="chart" data-chart="reviews" tabindex="0" role="group" aria-label="Reviews opened and decided in each of the last seven 24-hour windows. Use the arrow keys to read a window."></div>
           ${chartTableHtml('reviews', ['24 hours ending', 'Opened', 'Approved', 'Rejected'], days.map((day, index) => [dayWindowText(days.length - 1 - index), formatCount(day.opened), formatCount(day.approved), formatCount(day.rejected)]))}
         </div>
+        ${leftOut}
         ${parked}`);
 }
 

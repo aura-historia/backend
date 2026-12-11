@@ -256,8 +256,10 @@ const REVIEW_COUNTS_SQL: &str = concat!(
          WHERE r.status = 'PENDING_REVIEW'
      )
      SELECT COUNT(*) AS pending_total,
-            COUNT(*) FILTER (WHERE artifact_type = 'URL_PATTERN') AS pending_url_pattern,
-            COUNT(*) FILTER (WHERE artifact_type = 'PRODUCT_SCHEMA') AS pending_product_schema,
+            COUNT(*) FILTER (WHERE artifact_type = 'URL_PATTERN' AND crawl_enabled)
+                AS pending_url_pattern,
+            COUNT(*) FILTER (WHERE artifact_type = 'PRODUCT_SCHEMA' AND crawl_enabled)
+                AS pending_product_schema,
             COUNT(*) FILTER (WHERE NOT crawl_enabled) AS pending_disabled_sources,
             COUNT(*) FILTER (WHERE waits_for_human AND crawl_enabled) AS pending_waiting_for_human,
             COUNT(*) FILTER (WHERE parked) AS pending_parked,
