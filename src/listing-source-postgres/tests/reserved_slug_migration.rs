@@ -222,6 +222,12 @@ async fn should_move_a_source_holding_in_with_its_snapshots_and_reserve_in() {
         product_listing_payload("WATCHLIST", holding_in_2, "in-2"),
     )
     .await;
+    let watchlist_of_deleted_in = insert_watchlist_notification(
+        &pool,
+        user,
+        product_listing_payload("WATCHLIST", Uuid::now_v7(), "in"),
+    )
+    .await;
     let partnership = insert_partnership_notification(
         &pool,
         user,
@@ -234,6 +240,7 @@ async fn should_move_a_source_holding_in_with_its_snapshots_and_reserve_in() {
     let untouched_source_before = source_state(&pool, holding_in_2).await;
     let untouched_watchlist_before = notification_state(&pool, watchlist_of_in_2).await;
     let partnership_before = notification_state(&pool, partnership).await;
+    let deleted_in_before = notification_state(&pool, watchlist_of_deleted_in).await;
 
     rerun_reserve_slug_in_migration(&pool).await;
 
@@ -267,6 +274,11 @@ async fn should_move_a_source_holding_in_with_its_snapshots_and_reserve_in() {
     assert_eq!(
         partnership_before,
         notification_state(&pool, partnership).await
+    );
+    assert_eq!(
+        deleted_in_before,
+        notification_state(&pool, watchlist_of_deleted_in).await,
+        "a deleted source's snapshot keeps its slug"
     );
     let reinsert = sqlx::query(
         "INSERT INTO listing_sources (listing_source_id, listing_source_slug_id, name, operator_party_id, listing_source_type) \
