@@ -390,6 +390,14 @@ waits, so run `SET lock_timeout = '5s';` first and retry on a timeout.
   GROUP BY d.status;
   ```
 
+### Reserved provider slug
+
+[#3337](https://github.com/aura-historia/backend/issues/3337) forbids the ListingSource slug
+`in`, which the webapp's provider directory uses. An earlier release still offers `in` first,
+so creating a ListingSource named "In" fails with an internal error on the newer schema
+instead of falling back to `in-2`. This holds during the deploy and after a rollback; retry
+the creation once the new release serves.
+
 ## Identity
 
 ### Identity setup
