@@ -781,8 +781,8 @@ function funnelStepHtml(name, parts, total, whole) {
 // A breakdown under the rings: `rows` of [name, count, href, title] in two columns, each linked to
 // its list, under a name and the total.
 function funnelBreakdownHtml(name, total, rows) {
-    if (!total) return '';
-    const items = rows.filter(([, count]) => count).map(([row, count, href, title]) =>
+    if (!rows.length) return '';
+    const items = rows.map(([row, count, href, title]) =>
         `<li title="${escapeHtmlAttr(title)}"><a class="funnel-row" href="${escapeHtmlAttr(href)}"><span class="count-label">${escapeHtml(row)}</span><span class="count-value">${count}</span></a></li>`).join('');
     return `<div><div class="failing-urls-title funnel-reasons-title">${escapeHtml(name)} · ${formatCount(total)}</div><ul class="funnel-reasons">${items}</ul></div>`;
 }
@@ -1633,7 +1633,7 @@ function renderListFilters(kind) {
     if (kind === 'sources') {
         // A phase is chosen on the Overview, so it shows only as a chip that clears it.
         const phase = listParameter('phase');
-        const phaseName = phase === 'passed' ? 'Live' : SOURCE_PHASE_NAMES[phase] && `Blocked in ${SOURCE_PHASE_NAMES[phase]}`;
+        const phaseName = phase === 'passed' ? 'Live' : Object.hasOwn(SOURCE_PHASE_NAMES, phase) && `Blocked in ${SOURCE_PHASE_NAMES[phase]}`;
         const phaseChip = phaseName
             ? `<button class="chip badge-kind" onclick="setListParams({phase: ''})" title="Show the sources of every phase" type="button">${escapeHtml(phaseName)} ${closeIcon()}</button>`
             : '';
@@ -2120,13 +2120,15 @@ function renderSourceRow(source) {
 }
 
 // The source's primary blocker with its phase, then its secondary blockers, as the Overview names
-// them; nothing for a live source without a secondary blocker. A parked crawl shows on the cause.
+// them; nothing for a live source without a secondary blocker. A parked crawl shows on the cause
+// it waits for an operator on, primary or not.
 function blockerChips(source) {
     const blockers = source.blockers || [];
     if (!blockers.length) return '';
-    const parked = source.last_crawl_outcome === 'NEEDS_OPERATOR' ? ' · parked' : '';
     const chip = (blocker, primary) => {
-        const text = primary ? `${SOURCE_PHASE_NAMES[source.phase] || source.phase}: ${blockerName(blocker)}${parked}` : blockerName(blocker);
+        const parked = blocker === source.parked_blocker ? ' · parked' : '';
+        const name = `${blockerName(blocker)}${parked}`;
+        const text = primary ? `${SOURCE_PHASE_NAMES[source.phase] || source.phase}: ${name}` : name;
         return `<span class="badge ${primary ? 'badge-warn' : 'badge-kind'}" title="${escapeHtmlAttr(`${primary ? 'Primary' : 'Secondary'} blocker. ${SOURCE_BLOCKER_TITLES[blocker] || ''}`)}">${escapeHtml(text)}</span>`;
     };
     const secondary = blockers.filter(blocker => blocker !== source.blocker);

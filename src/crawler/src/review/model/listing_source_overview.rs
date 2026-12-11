@@ -99,6 +99,9 @@ pub struct ListingSourceOverview {
     /// cause that does not block it on its own, such as a scrape failure streak while other pages
     /// still scrape, shows here as a secondary one.
     pub blockers: Vec<SourceBlocker>,
+    /// The blocker of the failure kind the source's crawl waits for an operator on, one of
+    /// `blockers`; `None` while its crawl is not parked.
+    pub parked_blocker: Option<SourceBlocker>,
     /// Since when the spider has been crawling the source in this process; `None` while it is not.
     #[serde(with = "time::serde::rfc3339::option")]
     pub crawling_since: Option<time::OffsetDateTime>,
@@ -199,6 +202,7 @@ mod tests {
             phase: Some(SourcePhase::Live),
             blocker: Some(SourceBlocker::ServerErrors),
             blockers: vec![SourceBlocker::ServerErrors, SourceBlocker::NothingScraped],
+            parked_blocker: None,
             crawling_since: None,
             scraping_since: None,
             crawl_state: CrawlStateOverview {

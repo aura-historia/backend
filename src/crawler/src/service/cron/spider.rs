@@ -233,14 +233,25 @@ const fn needs_operator_failure_count(profile: CrawlCooldownProfile) -> i32 {
 /// Whether the failure, the `failure_count`th of its streak, stops the ListingSource for an
 /// operator. Unclassified internal or configuration faults are the crawler's own and never do:
 /// they keep their capped exponential retry ([`unclassified_cooldown_for_failure_count`]). Nor
-/// does a rate limit: it is the shop's answer to come back later, not a refusal, and lifts by
-/// itself, so it keeps backing off with its profile's cooldown.
+/// does a rate limit ([`answered_by_a_rate_limit`]).
 fn needs_operator(error: &SpiderServiceError, failure_count: i32) -> bool {
-    if crawl_failure_kind(error) == Some(CrawlFailureKind::RateLimited) {
+    if answered_by_a_rate_limit(error) {
         return false;
     }
     crawl_cooldown_profile(error)
         .is_some_and(|profile| failure_count >= needs_operator_failure_count(profile))
+}
+
+/// Whether a rate limit answered the run, rejecting its preflight or crawl or stopping a crawl
+/// that then failed for too few pages. It is the shop's answer to come back later, not a refusal,
+/// and lifts by itself, so the source keeps backing off. A crawl whose pages were mostly bot
+/// challenges is the exception: the challenges refuse the crawler whatever else stopped it.
+fn answered_by_a_rate_limit(error: &SpiderServiceError) -> bool {
+    match crawl_failure_kind(error) {
+        Some(CrawlFailureKind::RateLimited) => true,
+        Some(CrawlFailureKind::BotProtection) => false,
+        _ => error.rate_limit().is_some(),
+    }
 }
 
 /// Cooldown for the catch-all `spider_run_error` case (internal or config
@@ -2223,6 +2234,26 @@ mod tests {
                 cooldown_for_spider_failure(&error, i32::MAX),
                 TRANSIENT_CRAWL_LONG_COOLDOWN
             );
+        }
+    }
+
+    /// A crawl a rate limit stopped fails for too few pages, which is the rate limit's doing.
+    #[test]
+    fn needs_operator_should_keep_backing_off_a_crawl_a_rate_limit_stopped() {
+        let stopped = |failure| SpiderServiceError::RateLimitedCrawl {
+            rate_limit: RateLimitSignal {
+                status: 429,
+                retry_after: None,
+            },
+            failure: Box::new(failure),
+        };
+        for error in [
+            stopped(insufficient_sample()),
+            stopped(no_product_urls()),
+            stopped(crawl_failed(CrawlFailureKind::TinyCrawl)),
+            stopped(crawl_failed(CrawlFailureKind::EmptyCrawl)),
+        ] {
+            assert!(!needs_operator(&error, i32::MAX), "{error:?}");
         }
     }
 

@@ -29,8 +29,10 @@ pub(super) fn evidence_columns() -> String {
     )
 }
 
-/// `blockers`, every blocker that holds for the row in priority order, and `blocker`, the first
-/// that blocks it, null for a live source; for a select over rows with [`evidence_columns`].
+/// `blockers`, every blocker that holds for the row in priority order, `blocker`, the first that
+/// blocks it, null for a live source, and `parked_blocker`, the blocker of the failure kind a parked
+/// crawl waits for an operator on, which holds whether or not it blocks; for a select over rows
+/// with [`evidence_columns`].
 pub(super) fn blocker_columns() -> String {
     let conditions = SourceBlocker::ALL.map(|blocker| (blocker, blocker_condition(blocker)));
     let holding = conditions
@@ -51,9 +53,14 @@ pub(super) fn blocker_columns() -> String {
         })
         .collect::<Vec<_>>()
         .join("\n");
+    let parking = crawl_error_kind_blockers()
+        .map(|(kind, blocker)| format!("WHEN '{kind}' THEN '{}'", blocker.as_str()))
+        .collect::<Vec<_>>()
+        .join("\n");
     format!(
         "array_remove(ARRAY[{holding}]::text[], NULL) AS blockers,
-         CASE {blocking} END AS blocker"
+         CASE {blocking} END AS blocker,
+         CASE WHEN needs_operator THEN CASE failed_crawl_kind {parking} END END AS parked_blocker"
     )
 }
 
@@ -177,9 +184,7 @@ fn state_condition(blocker: SourceBlocker) -> Option<(String, String)> {
         SourceBlocker::IdentityConflicts => of_most_urls("identity_conflict_urls", "product_urls"),
         SourceBlocker::BlockedByReview => of_most_urls("blocked_urls", "product_urls"),
         SourceBlocker::HeldRemovals => of_most_urls("held_removal_urls", "product_urls"),
-        SourceBlocker::PagesFailing => {
-            of_most_urls("failing_page_urls", "(product_urls - never_scraped)")
-        }
+        SourceBlocker::PagesFailing => of_most_urls("failing_page_urls", "tried_page_urls"),
         SourceBlocker::NothingScraped => both("crawl_enabled AND NOT scraped_recently"),
         SourceBlocker::NotAnEshop
         | SourceBlocker::NotAnAntiqueShop

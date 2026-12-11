@@ -75,7 +75,8 @@ pub struct IdentityConflictedSource {
 /// outcome that waits for an operator, and `$3`, the error kind of a held removal. A URL's
 /// identity conflict run is read only while `SourceListingIdConflict` is its last error kind.
 /// `failing_page_urls` counts the product URLs whose last scrape failed, except those a held
-/// removal, an identity conflict or a pending review keeps, which are counted on their own.
+/// removal, an identity conflict or a pending review keeps, which are counted on their own, and
+/// `tried_page_urls` those scraped or failing, so a page whose first scrape failed is in both.
 pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
     -- The first product-schema review of a ListingSource without a product schema: the
     -- ListingSource scrapes none of its URLs while it is pending. Not materialized, so the
@@ -173,6 +174,7 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
         u.held_since,
         COALESCE(u.identity_conflict_urls, 0) AS identity_conflict_urls,
         COALESCE(u.failing_page_urls, 0) AS failing_page_urls,
+        COALESCE(u.tried_page_urls, 0) AS tried_page_urls,
         u.identity_conflict_since,
         COALESCE(u.page_identity_changed_urls, 0) AS page_identity_changed_urls,
         CASE WHEN s.mass_removal_confirmed_until > NOW() THEN s.mass_removal_confirmed_until END
@@ -206,6 +208,8 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
                    WHERE last_error_kind = 'SourceListingIdConflict') AS identity_conflict_since,
                COUNT(*) FILTER (WHERE last_error_kind NOT IN (
                    $3, 'SourceListingIdConflict', 'PendingSchemaReview')) AS failing_page_urls,
+               COUNT(*) FILTER (WHERE last_scraped IS NOT NULL OR last_error_kind NOT IN (
+                   $3, 'SourceListingIdConflict', 'PendingSchemaReview')) AS tried_page_urls,
                COUNT(*) FILTER (WHERE page_identity_changed_at > (SELECT NOW() - INTERVAL '7 days'))
                    AS page_identity_changed_urls,
                COUNT(*) FILTER (WHERE last_scraped > (SELECT NOW() - INTERVAL '1 hour'))
@@ -683,6 +687,10 @@ fn overview_of_row(
             .iter()
             .map(|name| persisted_blocker(name))
             .collect::<Result<_, _>>()?,
+        parked_blocker: row
+            .try_get::<Option<String>, _>("parked_blocker")?
+            .map(|name| persisted_blocker(&name))
+            .transpose()?,
         crawling_since: running_since(running, WorkLockScope::Spider, listing_source_id, now),
         scraping_since: running_since(running, WorkLockScope::Scraper, listing_source_id, now),
         crawl_state: CrawlStateOverview {

@@ -163,7 +163,7 @@ pub struct BlockerCount {
     pub sources: i64,
     /// Every source it holds for, primary or secondary, as the `blocker` list counts them.
     pub affected: i64,
-    /// Of `sources`, those whose crawl waits for an operator.
+    /// Of `affected`, those whose crawl waits for an operator on it.
     pub parked: i64,
 }
 

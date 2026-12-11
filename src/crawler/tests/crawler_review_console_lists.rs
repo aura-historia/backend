@@ -2123,8 +2123,9 @@ async fn should_list_the_held_removals_of_a_listing_source() {
 
 /// Every source is counted at the first phase it fails, under its primary blocker, and every other
 /// blocker that holds for it stays a secondary one: a label, a qualification and a parked crawl of
-/// one cause land in the same phase, a failure while pages still scrape does not block, and each
-/// count is what its list shows. The page freshness counts the pages of the live sources.
+/// one cause land in the same phase, a failure while pages still scrape does not block, a parked
+/// crawl counts as parked on its cause whether or not that cause blocks, and each count is what its
+/// list shows. The page freshness counts the pages of the live sources.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() {
     let pool = get_postgres_client().await;
@@ -2397,12 +2398,13 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
         phase_blockers(1),
         vec![
             (SourceBlocker::BotProtection, 1, 1, 0),
-            (SourceBlocker::NotConnecting, 1, 2, 1),
+            (SourceBlocker::NotConnecting, 1, 2, 2),
             (SourceBlocker::NoCrawlRoot, 1, 1, 0),
             (SourceBlocker::CrawlingOff, 1, 1, 0),
             (SourceBlocker::StartsNextRefresh, 1, 1, 0),
         ],
-        "a parked crawl that cannot connect blocks only the source whose pages no longer scrape"
+        "a parked crawl that cannot connect blocks only the source whose pages no longer scrape, \
+         and both sources count as parked on it"
     );
     assert_eq!(
         phase_blockers(2),
@@ -2528,5 +2530,103 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
             &row("Rate limited").blockers
         ),
         (None, None, &vec![SourceBlocker::RateLimited])
+    );
+    assert_eq!(
+        ["Parked", "Parked scraping", "Rate limited"].map(|name| row(name).parked_blocker),
+        [
+            Some(SourceBlocker::NotConnecting),
+            Some(SourceBlocker::NotConnecting),
+            None
+        ],
+        "a parked crawl is parked on the cause it failed with, also while it does not block"
+    );
+}
+
+/// Failing pages block a source once they are at least half of the pages the scraper tried, a page
+/// whose first scrape failed included: it counts on both sides of the share.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_block_on_failing_pages_once_they_are_half_of_the_pages_tried() {
+    let pool = get_postgres_client().await;
+    // (name, pages scraped without an error, pages that failed after a scrape, pages whose first
+    // scrape failed)
+    let seeds = [("Mostly scraping", 3, 0, 2), ("Mostly failing", 1, 1, 1)];
+    let mut ids = Vec::new();
+    for (name, scraped, failed_later, failed_first) in seeds {
+        let host = format!("{}.example.com", name.to_lowercase().replace(' ', "-"));
+        let id = source(&pool, name, &host, true).await;
+        ids.push(id);
+        sqlx::query(
+            "UPDATE listing_sources
+             SET in_crawl_scope = TRUE, url_pattern = '/item/', url_pattern_state = 'MATCHED',
+                 url_pattern_matching = 'FULL_URL_SEARCH', qualification = 'QUALIFIED',
+                 qualification_note = 'checked', qualified_at = NOW(), qualified_by = 'HUMAN'
+             WHERE listing_source_id = $1",
+        )
+        .bind(id.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO listing_source_product_schemas
+             (listing_source_id, product_schema, created, updated)
+             VALUES ($1, $2, NOW(), NOW())",
+        )
+        .bind(id.as_uuid())
+        .bind(json!([{ "title": "h1" }]))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let pages = std::iter::repeat_n(("NOW() - INTERVAL '1 hour'", "NULL"), scraped)
+            .chain(std::iter::repeat_n(
+                ("NOW() - INTERVAL '2 hours'", "'Timeout'"),
+                failed_later,
+            ))
+            .chain(std::iter::repeat_n(("NULL", "'Timeout'"), failed_first));
+        for (index, (last_scraped, last_error_kind)) in pages.enumerate() {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "INSERT INTO listing_source_urls
+                 (listing_source_id, url, url_class, raw_source_record_key, last_scraped,
+                  last_error_kind)
+                 VALUES ($1, $2, 'product', $2, {last_scraped}, {last_error_kind})"
+            )))
+            .bind(id.as_uuid())
+            .bind(format!("https://{host}/item/{index}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    let page = list_sources(
+        &pool,
+        ListingSourceQuery {
+            sort: SourceSort::Name,
+            direction: SortDirection::Ascending,
+            ..ListingSourceQuery::default()
+        },
+    )
+    .await;
+
+    let judged = ids
+        .iter()
+        .map(|id| {
+            let row = page
+                .items
+                .iter()
+                .find(|source| source.listing_source_id == *id)
+                .unwrap();
+            (row.blocker, row.blockers.clone())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        judged,
+        vec![
+            (None, vec![SourceBlocker::PagesFailing]),
+            (
+                Some(SourceBlocker::PagesFailing),
+                vec![SourceBlocker::PagesFailing]
+            ),
+        ],
+        "two failing pages of five tried do not block; two of three do"
     );
 }

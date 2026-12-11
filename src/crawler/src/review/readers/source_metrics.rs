@@ -201,7 +201,7 @@ fn blocker_count(row: &PgRow, blocker: SourceBlocker) -> Result<BlockerCount, sq
 
 /// Three counts per blocker over the ranked rows: `blocker_{name}_sources`, the sources it is the
 /// primary blocker of, `blocker_{name}_affected`, those it holds for, and `blocker_{name}_parked`,
-/// of the first those whose crawl waits for an operator.
+/// of the second those whose crawl waits for an operator on it.
 fn blocker_aggregates() -> String {
     SourceBlocker::ALL
         .map(|blocker| {
@@ -209,8 +209,7 @@ fn blocker_aggregates() -> String {
             format!(
                 "COUNT(*) FILTER (WHERE blocker = '{name}') AS blocker_{name}_sources,
                  COUNT(*) FILTER (WHERE '{name}' = ANY(blockers)) AS blocker_{name}_affected,
-                 COUNT(*) FILTER (WHERE blocker = '{name}' AND needs_operator)
-                     AS blocker_{name}_parked"
+                 COUNT(*) FILTER (WHERE parked_blocker = '{name}') AS blocker_{name}_parked"
             )
         })
         .join(",\n")
