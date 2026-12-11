@@ -4599,10 +4599,20 @@ mod tests {
                     .collect()
             }));
         let mut scraper_service = MockScraperService::new();
+        // The other shop's batch outlasts the group's first, so the held-back batch is admitted
+        // once that one ends rather than into the other shop's slot with nothing else to start.
         scraper_service
             .expect_scrape()
             .times(3)
-            .returning(|_| Box::pin(async { successful_scrape_outcome() }));
+            .returning(|request| {
+                let other_shop = request.url.host_str() == Some("busy-plain-shop.example");
+                Box::pin(async move {
+                    if other_shop {
+                        tokio::time::sleep(Duration::from_millis(300)).await;
+                    }
+                    successful_scrape_outcome()
+                })
+            });
         let job = scraper_job(
             CrawlerCronConfig {
                 scraper_domain_delay: Duration::ZERO,
