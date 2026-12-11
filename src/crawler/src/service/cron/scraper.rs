@@ -9579,11 +9579,11 @@ mod tests {
             assert!(record.get("listing_source_id").is_none());
         }
 
-        /// A ListingSource with more due URLs than one batch takes is admitted again while the
-        /// pass waits, and only once its captured URLs are recorded, so no URL is scraped twice.
-        #[tokio::test]
-        async fn should_admit_a_source_again_in_the_tail_once_its_captures_are_recorded() {
-            let (metrics, _guard) = capture_metrics();
+        /// A pass over one ListingSource with five due URLs, two per batch, whose scrapes
+        /// record their URL in `scraped`.
+        fn pass_over_one_big_source(
+            scraped: Arc<std::sync::Mutex<Vec<url::Url>>>,
+        ) -> CrawlerCronJob {
             let due_urls: Vec<url::Url> = (1..=5)
                 .map(|n| url::Url::parse(&format!("https://big-shop.com/product/{n}")).unwrap())
                 .collect();
@@ -9615,11 +9615,9 @@ mod tests {
                     Box::pin(async move { Ok(applied) })
                 });
             expect_due_url_count(&mut scraper_candidates, 5);
-            let scraped = Arc::new(std::sync::Mutex::new(Vec::<url::Url>::new()));
-            let scraped_by_mock = Arc::clone(&scraped);
             let mut scraper_service = MockScraperService::new();
             scraper_service.expect_scrape().returning(move |request| {
-                scraped_by_mock.lock().unwrap().push(request.url.clone());
+                scraped.lock().unwrap().push(request.url.clone());
                 let product = ScrapedProduct {
                     source_listing_id: request.url.path().to_owned(),
                     ..scraped_product(request.url)
@@ -9627,7 +9625,7 @@ mod tests {
                 Box::pin(async move { scrape_outcome(Ok(Some(product))) })
             });
             let (spider_candidates, spider_service) = empty_spider_dependencies();
-            let job = CrawlerCronJob::new(
+            CrawlerCronJob::new(
                 CrawlerCronConfig {
                     scraper_domain_delay: Duration::ZERO,
                     scraper_urls_per_source: 2,
@@ -9641,7 +9639,16 @@ mod tests {
                 Box::new(scraper_service),
                 noop_listing_source_registration(),
                 crate::service::cron::test_support::noop_raw_capture(),
-            );
+            )
+        }
+
+        /// A ListingSource with more due URLs than one batch takes is admitted again while the
+        /// pass waits, and only once its captured URLs are recorded, so no URL is scraped twice.
+        #[tokio::test]
+        async fn should_admit_a_source_again_in_the_tail_once_its_captures_are_recorded() {
+            let (metrics, _guard) = capture_metrics();
+            let scraped = Arc::new(std::sync::Mutex::new(Vec::<url::Url>::new()));
+            let job = pass_over_one_big_source(Arc::clone(&scraped));
 
             job.run_scraper_once().await;
 
