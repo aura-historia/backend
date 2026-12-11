@@ -243,15 +243,27 @@ fn needs_operator(error: &SpiderServiceError, failure_count: i32) -> bool {
 }
 
 /// Whether a rate limit answered the run, rejecting its preflight or crawl or stopping a crawl
-/// that then failed for too few pages. It is the shop's answer to come back later, not a refusal,
-/// and lifts by itself, so the source keeps backing off. A crawl whose pages were mostly bot
-/// challenges is the exception: the challenges refuse the crawler whatever else stopped it.
+/// that then failed for too few pages: too few to keep, to sample or to find a product URL among.
+/// It is the shop's answer to come back later, not a refusal, and lifts by itself, so the source
+/// keeps backing off. Any other failure of a crawl a rate limit stopped keeps its own escalation:
+/// a refused root or a challenge refuses the crawler however it answered, and a classification
+/// that completed without a pattern waits for an operator.
 fn answered_by_a_rate_limit(error: &SpiderServiceError) -> bool {
-    match crawl_failure_kind(error) {
-        Some(CrawlFailureKind::RateLimited) => true,
-        Some(CrawlFailureKind::BotProtection) => false,
-        _ => error.rate_limit().is_some(),
+    if crawl_failure_kind(error) == Some(CrawlFailureKind::RateLimited) {
+        return true;
     }
+    let too_few_pages = match error.cause() {
+        SpiderServiceError::InsufficientInferenceSample { .. }
+        | SpiderServiceError::NoProductUrls { .. } => true,
+        SpiderServiceError::CrawlFailed { kind, .. } => matches!(
+            kind,
+            CrawlFailureKind::EmptyCrawl
+                | CrawlFailureKind::TinyCrawl
+                | CrawlFailureKind::NoAcceptedPages
+        ),
+        _ => false,
+    };
+    too_few_pages && error.rate_limit().is_some()
 }
 
 /// Cooldown for the catch-all `spider_run_error` case (internal or config
@@ -2237,23 +2249,43 @@ mod tests {
         }
     }
 
-    /// A crawl a rate limit stopped fails for too few pages, which is the rate limit's doing.
-    #[test]
-    fn needs_operator_should_keep_backing_off_a_crawl_a_rate_limit_stopped() {
-        let stopped = |failure| SpiderServiceError::RateLimitedCrawl {
+    fn stopped_by_a_rate_limit(failure: SpiderServiceError) -> SpiderServiceError {
+        SpiderServiceError::RateLimitedCrawl {
             rate_limit: RateLimitSignal {
                 status: 429,
                 retry_after: None,
             },
             failure: Box::new(failure),
-        };
+        }
+    }
+
+    /// A crawl a rate limit stopped fails for too few pages, which is the rate limit's doing.
+    #[test]
+    fn needs_operator_should_keep_backing_off_a_crawl_a_rate_limit_stopped() {
         for error in [
-            stopped(insufficient_sample()),
-            stopped(no_product_urls()),
-            stopped(crawl_failed(CrawlFailureKind::TinyCrawl)),
-            stopped(crawl_failed(CrawlFailureKind::EmptyCrawl)),
+            stopped_by_a_rate_limit(insufficient_sample()),
+            stopped_by_a_rate_limit(no_product_urls()),
+            stopped_by_a_rate_limit(crawl_failed(CrawlFailureKind::TinyCrawl)),
+            stopped_by_a_rate_limit(crawl_failed(CrawlFailureKind::EmptyCrawl)),
+            stopped_by_a_rate_limit(crawl_failed(CrawlFailureKind::NoAcceptedPages)),
         ] {
             assert!(!needs_operator(&error, i32::MAX), "{error:?}");
+        }
+    }
+
+    /// A root that refuses the crawler or challenges it with a rate-limit status, or a
+    /// classification that completed without a pattern, still waits for an operator.
+    #[test]
+    fn needs_operator_should_stop_a_refusal_a_rate_limit_answered_at_its_escalation_count() {
+        for (failure, escalation_count) in [
+            (crawl_failed(CrawlFailureKind::CloudflareChallenge), 5),
+            (crawl_failed(CrawlFailureKind::AccessDenied), 2),
+            (crawl_failed(CrawlFailureKind::JavascriptRequired), 2),
+            (no_url_pattern(), 5),
+        ] {
+            let error = stopped_by_a_rate_limit(failure);
+            assert!(!needs_operator(&error, escalation_count - 1), "{error:?}");
+            assert!(needs_operator(&error, escalation_count), "{error:?}");
         }
     }
 

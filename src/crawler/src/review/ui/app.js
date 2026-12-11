@@ -737,7 +737,7 @@ const SOURCE_BLOCKER_TITLES = {
     identity_conflicts: 'At least half of its product URLs are in an identity conflict',
     blocked_by_review: 'At least half of its product URLs wait on a pending product-schema review',
     held_removals: 'The mass-removal guard holds the removal of at least half of its product URLs',
-    pages_failing: 'At least half of its scraped product pages failed their last scrape',
+    pages_failing: 'At least half of the product pages the scraper tried failed their last scrape',
     nothing_scraped: 'No product page was scraped in the last days, whatever else holds'
 };
 
@@ -794,7 +794,9 @@ function phaseBlockersHtml(phase) {
     const rows = phase.blockers.filter(count => count.sources || count.affected).map(count => {
         const affected = count.affected > count.sources ? ` <span class="muted">(${formatCount(count.affected)} affected)</span>` : '';
         const parked = count.parked ? ` <span class="muted">· ${formatCount(count.parked)} parked</span>` : '';
-        const href = count.sources ? `#sources&primary_blocker=${encodeURIComponent(count.blocker)}` : `#sources&blocker=${encodeURIComponent(count.blocker)}`;
+        // The primary list holds every source the row counts unless some count only as affected
+        // or parked.
+        const href = count.sources && count.parked <= count.sources ? `#sources&primary_blocker=${encodeURIComponent(count.blocker)}` : `#sources&blocker=${encodeURIComponent(count.blocker)}`;
         const title = `${SOURCE_BLOCKER_TITLES[count.blocker] || count.blocker}${count.parked ? '. Parked: its crawl waits for an operator' : ''}`;
         return [blockerName(count.blocker), `${formatCount(count.sources)}${affected}${parked}`, href, title];
     });

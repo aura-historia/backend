@@ -2543,15 +2543,20 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
 }
 
 /// Failing pages block a source once they are at least half of the pages the scraper tried, a page
-/// whose first scrape failed included: it counts on both sides of the share.
+/// whose first scrape failed included: it counts on both sides of the share. A page not tried yet
+/// counts on neither.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_block_on_failing_pages_once_they_are_half_of_the_pages_tried() {
     let pool = get_postgres_client().await;
     // (name, pages scraped without an error, pages that failed after a scrape, pages whose first
-    // scrape failed)
-    let seeds = [("Mostly scraping", 3, 0, 2), ("Mostly failing", 1, 1, 1)];
+    // scrape failed, pages not tried yet)
+    let seeds = [
+        ("Mostly scraping", 3, 0, 2, 0),
+        ("Mostly failing", 1, 1, 1, 0),
+        ("Half failing", 1, 0, 1, 1),
+    ];
     let mut ids = Vec::new();
-    for (name, scraped, failed_later, failed_first) in seeds {
+    for (name, scraped, failed_later, failed_first, untried) in seeds {
         let host = format!("{}.example.com", name.to_lowercase().replace(' ', "-"));
         let id = source(&pool, name, &host, true).await;
         ids.push(id);
@@ -2581,7 +2586,8 @@ async fn should_block_on_failing_pages_once_they_are_half_of_the_pages_tried() {
                 ("NOW() - INTERVAL '2 hours'", "'Timeout'"),
                 failed_later,
             ))
-            .chain(std::iter::repeat_n(("NULL", "'Timeout'"), failed_first));
+            .chain(std::iter::repeat_n(("NULL", "'Timeout'"), failed_first))
+            .chain(std::iter::repeat_n(("NULL", "NULL"), untried));
         for (index, (last_scraped, last_error_kind)) in pages.enumerate() {
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO listing_source_urls
@@ -2626,7 +2632,12 @@ async fn should_block_on_failing_pages_once_they_are_half_of_the_pages_tried() {
                 Some(SourceBlocker::PagesFailing),
                 vec![SourceBlocker::PagesFailing]
             ),
+            (
+                Some(SourceBlocker::PagesFailing),
+                vec![SourceBlocker::PagesFailing]
+            ),
         ],
-        "two failing pages of five tried do not block; two of three do"
+        "two failing pages of five tried do not block; two of three do, and one of two tried \
+         does beside a page not tried yet"
     );
 }
