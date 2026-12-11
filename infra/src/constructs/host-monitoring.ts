@@ -26,7 +26,7 @@ export const DISK_HEALTH_METRICS = {
 
 /**
  * The metric counted from the worker's log: the ingestion scope prints one static
- * `{"ingestion_outcome":…}` line per job (src/aura-historia-worker/src/scopes/product_listing_ingestion.rs).
+ * `{"ingestion_outcome":…}` line per job that does not complete (src/aura-historia-worker/src/scopes/product_listing_ingestion.rs).
  */
 export const INGESTION_REJECTED_METRIC = "IngestionRejectedCommands";
 

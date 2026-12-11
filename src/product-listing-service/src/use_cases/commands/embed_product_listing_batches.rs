@@ -568,8 +568,9 @@ where
             Ok(vector) => match self.commit(work, claim, vector, item.staged_image).await {
                 Ok(outcome) => {
                     settlements.count(outcome);
+                    // Debug: one line per listing; the batch and round events count them.
                     if outcome == ProductListingEmbeddingWriteOutcome::Applied {
-                        tracing::info!(
+                        tracing::debug!(
                             event = "product.embedded",
                             actor_type = "system",
                             product_listing_id = %work.product_listing_id,
