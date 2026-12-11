@@ -30,6 +30,7 @@ pub mod sort_direction;
 pub mod source_event;
 pub mod source_label;
 pub mod source_park;
+pub mod source_phase;
 pub mod source_product_url;
 pub mod source_qualification;
 pub mod status;
@@ -37,20 +38,18 @@ pub mod url_pattern_candidate;
 
 pub use artifact::*;
 pub use console_overview::{
-    ACTIVITY_HOURS, ActivityHistory, AgeDistribution, BlockingLabelCount, CRAWL_RUN_HOURS,
-    ConsoleOverview, Coverage, CrawlFreshness, DailyReviewFlow, FailureKindCount, FailureKinds,
-    Freshness, HourlyActivity, HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES, LivenessCounts,
-    PageFreshness, PendingByArtifact, QualificationCounts, REVIEW_FLOW_DAYS, ReachCounts,
-    ReviewCounts, ReviewFlow, SourceCounts, SourceFunnel, SourceStages, Throughput,
+    ACTIVITY_HOURS, ActivityHistory, AgeDistribution, ApproachQuality, BlockerCount,
+    CRAWL_RUN_HOURS, ConsoleOverview, Coverage, CrawlFreshness, DailyReviewFlow, FailureKindCount,
+    FailureKinds, Freshness, HourlyActivity, HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES,
+    PageFreshness, PendingByArtifact, PhaseCounts, REVIEW_FLOW_DAYS, ReviewCounts, ReviewFlow,
+    SourceCounts, SourceFunnel, Throughput,
 };
 pub use list_window::{ListPage, ListWindow};
 pub use listing_source_detail::{
     FAILING_URL_EXAMPLES, FAILING_URL_MESSAGE_CHARS, FailingUrl, ListingSourceDetail,
     NonProductLoopHold, UrlPatternOverview,
 };
-pub use listing_source_filter::{
-    STALE_AFTER_DAYS, SourceActivity, SourceReach, SourceSort, SourceStage, SourceStatus,
-};
+pub use listing_source_filter::{STALE_AFTER_DAYS, SourceActivity, SourceSort, SourceStatus};
 pub use listing_source_overview::{
     CrawlStateOverview, HeldRemovalUrl, ListingSourceOverview, UrlErrorKindCount,
 };
@@ -103,6 +102,10 @@ pub use source_label::{
 pub use source_park::{
     AGENT_NEEDS_HUMAN_BEFORE_FINAL_ROUND, AGENT_NEEDS_HUMAN_RETRY_HOURS, MAX_PARK_INTERVAL_DAYS,
     ParkSchedule, RetriedParkedSource,
+};
+pub use source_phase::{
+    SourceBlocker, SourcePhase, SourcePhaseFilter, crawl_error_kind_blockers, label_blocker,
+    scrape_failure_blocker,
 };
 pub use source_product_url::SourceProductUrl;
 pub use source_qualification::{

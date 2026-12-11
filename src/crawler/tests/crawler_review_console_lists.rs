@@ -12,8 +12,8 @@ use crawler::review::model::{
     ArtifactType, HandoverCategory, HandoverCause, HandoverReason, ListPage, ListWindow,
     ListingSourceOverview, PAGE_ROLE_PRIMARY, ReviewActor, ReviewQueueEntry, ReviewSort,
     ReviewStatus, ReviewWaiting, SchemaReviewPageInput, SearchTerm, SortDirection, SourceActivity,
-    SourceCrawl, SourceEventKind, SourceLabel, SourceLabelRequest, SourceReach, SourceSort,
-    SourceStage, SourceStatus, UrlPatternDecision,
+    SourceBlocker, SourceCrawl, SourceEventKind, SourceLabel, SourceLabelRequest, SourcePhase,
+    SourcePhaseFilter, SourceSort, SourceStatus, UrlPatternDecision,
 };
 use crawler::review::readers::{
     ConsoleOverviewReader, HeldRemovalReader, ListingSourceDetailReader,
@@ -1138,6 +1138,18 @@ async fn should_count_the_sources_and_pending_reviews_of_the_first_page() {
     let activity = counts["activity"].take();
     let oldest_pending = counts["reviews"]["oldest_pending"].take();
     let median_pending_age = counts["reviews"]["median_pending_age_secs"].take();
+    let funnel = counts["funnel"].take();
+    assert_eq!(
+        funnel["phases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|phase| (phase["total"].clone(), phase["passed"].clone()))
+            .collect::<Vec<_>>(),
+        [(4, 3), (3, 0), (0, 0), (0, 0)].map(|(total, passed)| (json!(total), json!(passed))),
+        "the disabled source is out of the scope; the crawl-enabled ones have no crawl root \
+         (the funnel's blockers are proven on their own)"
+    );
     assert_eq!(
         counts,
         json!({
@@ -1152,25 +1164,7 @@ async fn should_count_the_sources_and_pending_reviews_of_the_first_page() {
                 "pages_scraped_1h": 0, "pages_scraped_24h": 0, "product_urls_found_24h": 0,
                 "crawls_finished_1h": 1, "crawls_finished_24h": 1, "crawl_runs_by_hour": null
             },
-            "stages": {
-                "total": 4, "scraping": 0, "not_scraping": 0, "no_product_schema": 0,
-                "no_url_pattern": 3, "labelled": 0, "qualification_needs_human": 0,
-                "awaiting_qualification": 0, "other": 1
-            },
-            "funnel": {
-                "qualification": {
-                    "total": 4, "qualified": 0, "disqualified": 0, "needs_human": 0,
-                    "awaiting_qualification": 0, "not_in_crawl_scope": 4
-                },
-                "reach": {
-                    "total": 0, "reachable": 0, "blocked_by_label": 0, "no_crawl_root": 0,
-                    "out_of_scope": 0, "blocking_labels": []
-                },
-                "liveness": {
-                    "total": 0, "live": 0, "no_url_pattern": 0, "no_product_schema": 0,
-                    "not_scraping": 0, "awaiting_scope_refresh": 0
-                }
-            },
+            "funnel": null,
             "coverage": { "product_urls": 0, "product_urls_scraped": 0 },
             "crawls": {
                 "total": 3, "full_crawl_interval_days": 7, "complete": 0,
@@ -2127,186 +2121,14 @@ async fn should_list_the_held_removals_of_a_listing_source() {
     assert_eq!(second.items[0].url, "https://shop.example.com/older");
 }
 
-/// Every source is in one stage: scraping once every step holds, a crawl-enabled one otherwise at
-/// the first step it misses; and each stage counts what its list shows.
+/// Every source is counted at the first phase it fails, under its primary blocker, and every other
+/// blocker that holds for it stays a secondary one: a label, a qualification and a parked crawl of
+/// one cause land in the same phase, a failure while pages still scrape does not block, and each
+/// count is what its list shows. The page freshness counts the pages of the live sources.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
-async fn should_count_each_source_in_one_stage_as_its_list_shows_it() {
+async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() {
     let pool = get_postgres_client().await;
     let repository = agent_repository(&pool, 1);
-    let scraping = source(&pool, "Scraping", "scraping.example.com", true).await;
-    let unscraped = source(&pool, "Unscraped", "unscraped.example.com", true).await;
-    let lapsed = source(&pool, "Lapsed", "lapsed.example.com", true).await;
-    let failing = source(&pool, "Failing", "failing.example.com", true).await;
-    let no_schema = source(&pool, "No schema", "no-schema.example.com", true).await;
-    let no_pages = source(&pool, "No pages", "no-pages.example.com", true).await;
-    let undecided = source(&pool, "Undecided", "undecided.example.com", true).await;
-    let waiting = source(&pool, "Waiting", "waiting.example.com", false).await;
-    let unsure = source(&pool, "Unsure", "unsure.example.com", false).await;
-    let labelled = source(&pool, "Labelled", "labelled.example.com", false).await;
-    let disqualified = source(&pool, "Disqualified", "disqualified.example.com", false).await;
-    source(&pool, "Outside", "outside.example.com", false).await;
-    let matched = "in_crawl_scope = TRUE, url_pattern = '/item/', url_pattern_state = 'MATCHED', \
-                   url_pattern_matching = 'FULL_URL_SEARCH'";
-    for (id, set) in [
-        (scraping, matched.to_owned()),
-        (unscraped, matched.to_owned()),
-        (lapsed, matched.to_owned()),
-        (
-            failing,
-            format!("{matched}, scrape_failure_streak = 2, last_scrape_error_kind = 'TIMEOUT'"),
-        ),
-        (no_schema, matched.to_owned()),
-        (no_pages, matched.to_owned()),
-        (undecided, "in_crawl_scope = TRUE".to_owned()),
-        (waiting, "in_crawl_scope = TRUE".to_owned()),
-        (unsure, "in_crawl_scope = TRUE".to_owned()),
-        (disqualified, "in_crawl_scope = TRUE".to_owned()),
-        (
-            labelled,
-            "in_crawl_scope = TRUE, source_label = 'NOT_AN_ESHOP', \
-             source_labelled_at = NOW(), source_labelled_by = 'HUMAN'"
-                .to_owned(),
-        ),
-    ] {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE listing_sources SET {set} WHERE listing_source_id = $1"
-        )))
-        .bind(id.as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-    for (id, qualification) in [
-        (labelled, "QUALIFIED"),
-        (unsure, "NEEDS_HUMAN"),
-        (disqualified, "DISQUALIFIED"),
-    ] {
-        sqlx::query(
-            "UPDATE listing_sources
-             SET qualification = $2, qualification_note = 'checked', qualified_at = NOW(),
-                 qualified_by = 'HUMAN'
-             WHERE listing_source_id = $1",
-        )
-        .bind(id.as_uuid())
-        .bind(qualification)
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-    for (id, path, scraped) in [
-        (scraping, "/scraping", Some("2 days")),
-        (unscraped, "/unscraped", None),
-        (lapsed, "/lapsed", Some("4 days")),
-        (failing, "/failing", Some("1 hour")),
-        (no_schema, "/no-schema", None),
-    ] {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO listing_source_urls
-             (listing_source_id, url, url_class, raw_source_record_key, last_scraped)
-             VALUES ($1, $2, 'product', $2, {scraped})",
-            scraped = scraped.map_or("NULL".to_owned(), |age| format!("NOW() - INTERVAL '{age}'")),
-        )))
-        .bind(id.as_uuid())
-        .bind(format!("https://shop.example.com/item{path}"))
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-    for (id, schemas) in [
-        (scraping, json!([{ "title": "h1" }])),
-        (unscraped, json!([{ "title": "h1" }])),
-        (lapsed, json!([{ "title": "h1" }])),
-        (failing, json!([{ "title": "h1" }])),
-        (no_schema, json!([])),
-    ] {
-        sqlx::query(
-            "INSERT INTO listing_source_product_schemas
-             (listing_source_id, product_schema, created, updated)
-             VALUES ($1, $2, NOW(), NOW())",
-        )
-        .bind(id.as_uuid())
-        .bind(schemas)
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-
-    let stages = overview_reader(&pool, &repository)
-        .overview()
-        .await
-        .unwrap()
-        .stages;
-
-    let listed = |stage| {
-        let pool = pool.clone();
-        async move {
-            list_sources(
-                &pool,
-                ListingSourceQuery {
-                    stage,
-                    ..ListingSourceQuery::default()
-                },
-            )
-            .await
-            .total
-        }
-    };
-    assert_eq!(
-        serde_json::to_value(stages).unwrap(),
-        json!({
-            "total": 12, "scraping": 1, "not_scraping": 3, "no_product_schema": 1,
-            "no_url_pattern": 2, "labelled": 1, "qualification_needs_human": 1,
-            "awaiting_qualification": 1, "other": 2
-        }),
-        "scraping was scraped within the stale days; unscraped has no scraped page, lapsed none \
-         within the stale days and failing needs attention; an empty schema list is none; a \
-         pattern that matched no page and an undecided one found no product pages"
-    );
-    for (stage, counted) in [
-        (None, stages.total),
-        (Some(SourceStage::Scraping), stages.scraping),
-        (Some(SourceStage::NotScraping), stages.not_scraping),
-        (Some(SourceStage::NoProductSchema), stages.no_product_schema),
-        (Some(SourceStage::NoUrlPattern), stages.no_url_pattern),
-        (Some(SourceStage::Labelled), stages.labelled),
-        (
-            Some(SourceStage::QualificationNeedsHuman),
-            stages.qualification_needs_human,
-        ),
-        (
-            Some(SourceStage::AwaitingQualification),
-            stages.awaiting_qualification,
-        ),
-        (Some(SourceStage::Other), stages.other),
-    ] {
-        assert_eq!(listed(stage).await, counted, "{stage:?}");
-    }
-}
-
-/// The overview narrows all sources to the qualified, the reachable and the live ones: every
-/// step's parts sum to it, the labels to the blocked sources, each reach counts what its list
-/// shows, and the page freshness counts the pages of the live sources.
-#[aura_integration_test(services = [POSTGRES], isolated = true)]
-async fn should_narrow_the_sources_to_the_qualified_reachable_and_live_ones() {
-    let pool = get_postgres_client().await;
-    let repository = agent_repository(&pool, 1);
-    let live = source(&pool, "Live", "live.example.com", true).await;
-    let lapsed = source(&pool, "Lapsed", "lapsed.example.com", true).await;
-    let no_schema = source(&pool, "No schema", "no-schema.example.com", true).await;
-    let no_pattern = source(&pool, "No pattern", "no-pattern.example.com", true).await;
-    let starting = source(&pool, "Starting", "starting.example.com", false).await;
-    let bot_one = source(&pool, "Bot one", "bot-one.example.com", false).await;
-    let bot_two = source(&pool, "Bot two", "bot-two.example.com", false).await;
-    let login = source(&pool, "Login", "login.example.com", false).await;
-    let rootless = source(&pool, "Rootless", "rootless.example.com", true).await;
-    let off = source(&pool, "Off", "off.example.com", false).await;
-    let disqualified = source(&pool, "Disqualified", "disqualified.example.com", false).await;
-    let junk = source(&pool, "Junk", "junk.example.com", false).await;
-    let unsure = source(&pool, "Unsure", "unsure.example.com", false).await;
-    let waiting = source(&pool, "Waiting", "waiting.example.com", false).await;
-    let backfill = source(&pool, "Backfill", "backfill.example.com", true).await;
-    source(&pool, "Outside", "outside.example.com", false).await;
-    let in_scope = "in_crawl_scope = TRUE";
     let matched = "in_crawl_scope = TRUE, url_pattern = '/item/', url_pattern_state = 'MATCHED', \
                    url_pattern_matching = 'FULL_URL_SEARCH'";
     let labelled = |label: &str| {
@@ -2315,92 +2137,211 @@ async fn should_narrow_the_sources_to_the_qualified_reachable_and_live_ones() {
              source_labelled_by = 'HUMAN'"
         )
     };
-    for (id, set) in [
-        (live, matched.to_owned()),
-        (lapsed, matched.to_owned()),
-        (no_schema, matched.to_owned()),
-        (no_pattern, in_scope.to_owned()),
-        (starting, in_scope.to_owned()),
-        (bot_one, labelled("BOT_PROTECTION")),
-        (bot_two, labelled("BOT_PROTECTION")),
-        (login, labelled("LOGIN_REQUIRED")),
+    let parked_connect = format!(
+        "{matched}, last_crawl_outcome = 'NEEDS_OPERATOR', last_crawl_error_kind = 'ConnectError', \
+         crawl_failure_count = 5"
+    );
+    /// (name, crawl-enabled, qualification, columns, product URLs scraped this long ago, schema)
+    type Seed<'a> = (&'a str, bool, Option<&'a str>, String, Vec<Option<&'a str>>, bool);
+    let sources: Vec<Seed> = vec![
         (
-            rootless,
-            "crawl_root_url = NULL, crawl_host = NULL".to_owned(),
+            "Live",
+            true,
+            Some("QUALIFIED"),
+            matched.to_owned(),
+            vec![Some("1 hour"), Some("2 days"), Some("5 days"), None],
+            true,
         ),
-        (disqualified, in_scope.to_owned()),
-        (junk, labelled("NOT_AN_ANTIQUE_SHOP")),
-        (unsure, in_scope.to_owned()),
-        (waiting, in_scope.to_owned()),
         (
-            backfill,
+            "Backfill",
+            true,
+            None,
             format!("{matched}, qualification_backfill = TRUE"),
+            vec![Some("1 hour")],
+            true,
         ),
-    ] {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE listing_sources SET {set} WHERE listing_source_id = $1"
-        )))
-        .bind(id.as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-    for (qualification, ids) in [
         (
-            "QUALIFIED",
-            vec![
-                live, lapsed, no_schema, no_pattern, starting, bot_one, bot_two, login, rootless,
-                off,
-            ],
+            "Rate limited",
+            true,
+            Some("QUALIFIED"),
+            format!("{matched}, crawl_rate_limited_until = NOW() + INTERVAL '1 hour'"),
+            vec![Some("1 hour")],
+            true,
         ),
-        ("DISQUALIFIED", vec![disqualified, junk]),
-        ("NEEDS_HUMAN", vec![unsure]),
-    ] {
-        sqlx::query(
-            "UPDATE listing_sources
-             SET qualification = $2, qualification_note = 'checked', qualified_at = NOW(),
-                 qualified_by = 'HUMAN'
-             WHERE listing_source_id = ANY($1)",
-        )
-        .bind(ids.iter().map(|id| *id.as_uuid()).collect::<Vec<_>>())
-        .bind(qualification)
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-    for (id, path, scraped) in [
-        (live, "/live-fresh", Some("1 hour")),
-        (live, "/live-due", Some("2 days")),
-        (live, "/live-overdue", Some("5 days")),
-        (live, "/live-new", None),
-        (backfill, "/backfill", Some("1 hour")),
-        (lapsed, "/lapsed", Some("5 days")),
-        (no_schema, "/no-schema", None),
-        (bot_one, "/bot-one", Some("1 hour")),
-    ] {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO listing_source_urls
-             (listing_source_id, url, url_class, raw_source_record_key, last_scraped)
-             VALUES ($1, $2, 'product', $2, {scraped})",
-            scraped = scraped.map_or("NULL".to_owned(), |age| format!("NOW() - INTERVAL '{age}'")),
-        )))
-        .bind(id.as_uuid())
-        .bind(format!("https://shop.example.com/item{path}"))
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-    for id in [live, lapsed, backfill] {
-        sqlx::query(
-            "INSERT INTO listing_source_product_schemas
-             (listing_source_id, product_schema, created, updated)
-             VALUES ($1, $2, NOW(), NOW())",
-        )
-        .bind(id.as_uuid())
-        .bind(json!([{ "title": "h1" }]))
-        .execute(&pool)
-        .await
-        .unwrap();
+        (
+            "Parked scraping",
+            true,
+            Some("QUALIFIED"),
+            parked_connect.clone(),
+            vec![Some("1 hour")],
+            true,
+        ),
+        (
+            "Parked",
+            true,
+            Some("QUALIFIED"),
+            parked_connect,
+            vec![Some("5 days")],
+            true,
+        ),
+        (
+            "Timing out",
+            true,
+            Some("QUALIFIED"),
+            format!("{matched}, scrape_failure_streak = 2, last_scrape_error_kind = 'TIMEOUT'"),
+            vec![Some("5 days")],
+            true,
+        ),
+        (
+            "Lapsed",
+            true,
+            Some("QUALIFIED"),
+            matched.to_owned(),
+            vec![Some("5 days")],
+            true,
+        ),
+        (
+            "No schema",
+            true,
+            Some("QUALIFIED"),
+            matched.to_owned(),
+            vec![None],
+            false,
+        ),
+        (
+            "No pattern",
+            true,
+            Some("QUALIFIED"),
+            "in_crawl_scope = TRUE".to_owned(),
+            vec![],
+            false,
+        ),
+        (
+            "Javascript",
+            false,
+            Some("QUALIFIED"),
+            labelled("JAVASCRIPT_RENDERED"),
+            vec![],
+            false,
+        ),
+        (
+            "Bot",
+            false,
+            Some("QUALIFIED"),
+            labelled("BOT_PROTECTION"),
+            vec![Some("1 hour")],
+            false,
+        ),
+        (
+            "Starting",
+            false,
+            Some("QUALIFIED"),
+            "in_crawl_scope = TRUE".to_owned(),
+            vec![],
+            false,
+        ),
+        (
+            "Rootless",
+            true,
+            Some("QUALIFIED"),
+            "crawl_root_url = NULL, crawl_host = NULL".to_owned(),
+            vec![],
+            false,
+        ),
+        (
+            "Off",
+            false,
+            Some("QUALIFIED"),
+            String::new(),
+            vec![],
+            false,
+        ),
+        (
+            "Contradicting",
+            false,
+            Some("QUALIFIED"),
+            labelled("NOT_AN_ESHOP"),
+            vec![],
+            false,
+        ),
+        (
+            "Disqualified",
+            false,
+            Some("DISQUALIFIED"),
+            labelled("NOT_AN_ANTIQUE_SHOP"),
+            vec![],
+            false,
+        ),
+        (
+            "Unsure",
+            false,
+            Some("NEEDS_HUMAN"),
+            "in_crawl_scope = TRUE".to_owned(),
+            vec![],
+            false,
+        ),
+        (
+            "Waiting",
+            false,
+            None,
+            "in_crawl_scope = TRUE".to_owned(),
+            vec![],
+            false,
+        ),
+        ("Outside", false, None, String::new(), vec![], false),
+    ];
+    let mut ids = std::collections::HashMap::new();
+    for (name, enabled, qualification, set, scraped, schema) in &sources {
+        let host = format!("{}.example.com", name.to_lowercase().replace(' ', "-"));
+        let id = source(&pool, name, &host, *enabled).await;
+        ids.insert(*name, id);
+        if !set.is_empty() {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE listing_sources SET {set} WHERE listing_source_id = $1"
+            )))
+            .bind(id.as_uuid())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        if let Some(qualification) = qualification {
+            sqlx::query(
+                "UPDATE listing_sources
+                 SET qualification = $2, qualification_note = 'checked', qualified_at = NOW(),
+                     qualified_by = 'HUMAN'
+                 WHERE listing_source_id = $1",
+            )
+            .bind(id.as_uuid())
+            .bind(qualification)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        for (index, age) in scraped.iter().enumerate() {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "INSERT INTO listing_source_urls
+                 (listing_source_id, url, url_class, raw_source_record_key, last_scraped)
+                 VALUES ($1, $2, 'product', $2, {scraped})",
+                scraped = age.map_or("NULL".to_owned(), |age| format!("NOW() - INTERVAL '{age}'")),
+            )))
+            .bind(id.as_uuid())
+            .bind(format!("https://{host}/item/{index}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        if *schema {
+            sqlx::query(
+                "INSERT INTO listing_source_product_schemas
+                 (listing_source_id, product_schema, created, updated)
+                 VALUES ($1, $2, NOW(), NOW())",
+            )
+            .bind(id.as_uuid())
+            .bind(json!([{ "title": "h1" }]))
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
     }
 
     let overview = overview_reader(&pool, &repository)
@@ -2408,39 +2349,92 @@ async fn should_narrow_the_sources_to_the_qualified_reachable_and_live_ones() {
         .await
         .unwrap();
 
+    let phase_blockers = |index: usize| -> Vec<(SourceBlocker, i64, i64, i64)> {
+        overview.funnel.phases[index]
+            .blockers
+            .iter()
+            .filter(|count| count.affected > 0)
+            .map(|count| (count.blocker, count.sources, count.affected, count.parked))
+            .collect()
+    };
+    let totals = overview
+        .funnel
+        .phases
+        .iter()
+        .map(|phase| (phase.phase, phase.total, phase.passed))
+        .collect::<Vec<_>>();
     assert_eq!(
-        serde_json::to_value(&overview.funnel).unwrap(),
+        totals,
+        vec![
+            (SourcePhase::AntiqueShop, 19, 14),
+            (SourcePhase::Reachable, 14, 9),
+            (SourcePhase::Extractable, 9, 6),
+            (SourcePhase::Live, 6, 4),
+        ],
+        "the backfill source is crawled before its qualification, so it passes the first phase"
+    );
+    assert_eq!(
+        phase_blockers(0),
+        vec![
+            (SourceBlocker::Disqualified, 1, 1, 0),
+            (SourceBlocker::NotAnEshop, 1, 1, 0),
+            (SourceBlocker::NotAnAntiqueShop, 0, 1, 0),
+            (SourceBlocker::QualificationUndecided, 1, 1, 0),
+            (SourceBlocker::AwaitingQualification, 1, 1, 0),
+            (SourceBlocker::OutOfScope, 1, 1, 0),
+        ],
+        "a disqualified source counts as disqualified, its label as a secondary blocker; a \
+         qualified source with a disqualifying label counts under the label"
+    );
+    assert_eq!(
+        phase_blockers(1),
+        vec![
+            (SourceBlocker::BotProtection, 1, 1, 0),
+            (SourceBlocker::NotConnecting, 1, 2, 1),
+            (SourceBlocker::NoCrawlRoot, 1, 1, 0),
+            (SourceBlocker::CrawlingOff, 1, 1, 0),
+            (SourceBlocker::StartsNextRefresh, 1, 1, 0),
+        ],
+        "a parked crawl that cannot connect blocks only the source whose pages no longer scrape"
+    );
+    assert_eq!(
+        phase_blockers(2),
+        vec![
+            (SourceBlocker::JavascriptRendered, 1, 1, 0),
+            (SourceBlocker::NoUrlPattern, 1, 2, 0),
+            (SourceBlocker::NoProductSchema, 1, 3, 0),
+        ],
+        "the rootless source is crawl-enabled without a pattern or a schema"
+    );
+    assert_eq!(
+        phase_blockers(3),
+        vec![
+            (SourceBlocker::ScrapesTimeOut, 1, 1, 0),
+            (SourceBlocker::RateLimited, 0, 1, 0),
+            (SourceBlocker::NothingScraped, 1, 6, 0),
+        ],
+        "a rate-limited source that still scrapes stays live"
+    );
+    assert_eq!(
+        serde_json::to_value(overview.funnel.approach).unwrap(),
         json!({
-            "qualification": {
-                "total": 16, "qualified": 10, "disqualified": 2, "needs_human": 1,
-                "awaiting_qualification": 2, "not_in_crawl_scope": 1
-            },
-            "reach": {
-                "total": 10, "reachable": 5, "blocked_by_label": 3, "no_crawl_root": 1,
-                "out_of_scope": 1,
-                "blocking_labels": [
-                    { "label": "BOT_PROTECTION", "sources": 2 },
-                    { "label": "LOGIN_REQUIRED", "sources": 1 }
-                ]
-            },
-            "liveness": {
-                "total": 5, "live": 1, "no_url_pattern": 1, "no_product_schema": 1,
-                "not_scraping": 1, "awaiting_scope_refresh": 1
-            }
+            "sources": 9, "url_pattern_found": 7, "full_url_search": 7,
+            "product_schema_found": 6
         }),
-        "the backfill source scrapes without a qualification, so it only awaits one; the \
-         disqualified source's label blocks no qualified source; the rootless source is \
-         crawl-enabled without a crawl root and the off one is out of the scope"
+        "every crawl-enabled source that reached the phase but the one without a pattern has a \
+         FULL_URL_SEARCH pattern that found pages, and all but the one without a schema have one; \
+         the labelled one has none"
     );
     assert_eq!(
         serde_json::to_value(overview.pages).unwrap(),
         json!({
-            "total": 5, "scraped_within_a_day": 2, "due": 1, "overdue": 1, "never_scraped": 1,
-            "pages_of_sources_not_live": 2
+            "total": 7, "scraped_within_a_day": 4, "due": 1, "overdue": 1, "never_scraped": 1,
+            "pages_of_sources_not_live": 4
         }),
-        "the pages of the live and the backfill source; those of the lapsed one and of the one \
-         without a schema are left out, and the labelled source's page counts nowhere"
+        "the pages of the four live sources; those of the crawl-enabled others are left out, \
+         and the labelled source's page counts nowhere"
     );
+
     let listed = |query: ListingSourceQuery| {
         let pool = pool.clone();
         async move {
@@ -2458,46 +2452,74 @@ async fn should_narrow_the_sources_to_the_qualified_reachable_and_live_ones() {
                 Some(page.items.len()),
                 "one window holds them all"
             );
-            source_ids(&page)
+            page
         }
     };
-    let reach = |reach| ListingSourceQuery {
-        reach: Some(reach),
-        ..ListingSourceQuery::default()
-    };
-    for (query, sources) in [
-        (
-            reach(SourceReach::Reachable),
-            vec![lapsed, live, no_pattern, no_schema, starting],
-        ),
-        (
-            reach(SourceReach::BlockedByLabel),
-            vec![bot_one, bot_two, login],
-        ),
-        (reach(SourceReach::NoCrawlRoot), vec![rootless]),
-        (reach(SourceReach::OutOfScope), vec![off]),
-        (
-            ListingSourceQuery {
-                stage: Some(SourceStage::Scraping),
-                ..reach(SourceReach::Reachable)
-            },
-            vec![live],
-        ),
-        (
-            ListingSourceQuery {
-                status: Some(SourceStatus::Disabled),
-                ..reach(SourceReach::Reachable)
-            },
-            vec![starting],
-        ),
-        (
-            ListingSourceQuery {
-                label: Some(SourceLabel::BotProtection),
-                ..reach(SourceReach::BlockedByLabel)
-            },
-            vec![bot_one, bot_two],
-        ),
-    ] {
-        assert_eq!(listed(query.clone()).await, sources, "{query:?}");
+    for phase in &overview.funnel.phases {
+        let blocked = listed(ListingSourceQuery {
+            phase: Some(SourcePhaseFilter::BlockedIn(phase.phase)),
+            ..ListingSourceQuery::default()
+        })
+        .await;
+        assert_eq!(
+            blocked.total,
+            phase.total - phase.passed,
+            "{:?}",
+            phase.phase
+        );
+        for count in &phase.blockers {
+            let primary = listed(ListingSourceQuery {
+                primary_blocker: Some(count.blocker),
+                ..ListingSourceQuery::default()
+            })
+            .await;
+            let affected = listed(ListingSourceQuery {
+                blocker: Some(count.blocker),
+                ..ListingSourceQuery::default()
+            })
+            .await;
+            assert_eq!(
+                (primary.total, affected.total),
+                (count.sources, count.affected),
+                "{:?}",
+                count.blocker
+            );
+        }
     }
+    let live = listed(ListingSourceQuery {
+        phase: Some(SourcePhaseFilter::Passed),
+        ..ListingSourceQuery::default()
+    })
+    .await;
+    assert_eq!(
+        source_ids(&live),
+        ["Backfill", "Live", "Parked scraping", "Rate limited"].map(|name| ids[name])
+    );
+    let rows = listed(ListingSourceQuery::default()).await;
+    let row = |name: &str| {
+        rows.items
+            .iter()
+            .find(|source| source.listing_source_id == ids[name])
+            .unwrap()
+    };
+    assert_eq!(
+        (
+            row("Parked").phase,
+            row("Parked").blocker,
+            &row("Parked").blockers
+        ),
+        (
+            Some(SourcePhase::Reachable),
+            Some(SourceBlocker::NotConnecting),
+            &vec![SourceBlocker::NotConnecting, SourceBlocker::NothingScraped]
+        )
+    );
+    assert_eq!(
+        (
+            row("Rate limited").phase,
+            row("Rate limited").blocker,
+            &row("Rate limited").blockers
+        ),
+        (None, None, &vec![SourceBlocker::RateLimited])
+    );
 }

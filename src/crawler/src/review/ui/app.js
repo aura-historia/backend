@@ -679,60 +679,85 @@ function headNote(text) {
     return `<span class="small muted">${escapeHtml(text)}</span>`;
 }
 
-// The crawl-enabled sources that are not live, whichever step they stopped at.
-function crawlEnabledNotLive(stages) {
-    return stages.not_scraping + stages.no_product_schema + stages.no_url_pattern;
+// The four phases a source passes on its way to live listings, and what blocks it in each, by the
+// names the API and the source list use (`docs/crawler/README.md#source-phases`). A test keeps the
+// tables in step with the crawler's.
+const SOURCE_PHASE_NAMES = {antique_shop: 'Antique shop', reachable: 'Reachable', extractable: 'Extractable', live: 'Live'};
+const SOURCE_PHASE_QUESTIONS = {antique_shop: 'Do we want this shop?', reachable: 'Do we get its pages?',
+    extractable: 'Do we find and read its product pages?', live: 'Are fresh listings coming in?'};
+const SOURCE_BLOCKER_NAMES = {
+    disqualified: 'Disqualified', not_an_eshop: 'Not an e-shop', not_an_antique_shop: 'Not an antique shop', shop_closed: 'Shop closed',
+    qualification_undecided: 'Qualification undecided', awaiting_qualification: 'Not classified yet', out_of_scope: 'Out of scope',
+    bot_protection: 'Bot protection', refuses_crawler: 'Shop refuses the crawler', login_required: 'Login required',
+    robots_disallowed: 'robots.txt refuses the crawler', not_connecting: 'Shop does not connect', tls_error: 'TLS or certificate error',
+    redirects_away: 'Shop redirects away', crawl_server_error: 'Server fails the crawl', no_pages: 'Crawl gets no pages',
+    no_crawl_root: 'No crawl root', crawling_off: 'Crawling switched off', starts_next_refresh: 'Starts next refresh',
+    url_pattern_not_applicable: 'No URL pattern possible', javascript_rendered: 'JavaScript-rendered pages',
+    product_schema_not_applicable: 'No reliable product schema', approach_not_applicable: 'Approach does not fit (retired label)',
+    agents_unresolved: 'Agents could not resolve', other: 'Other', no_product_urls: 'Crawl finds no product URLs',
+    url_pattern_in_review: 'URL pattern in review', no_url_pattern: 'No URL pattern', no_product_schema: 'No product schema',
+    domain_move: 'Moved to another domain', scrapes_time_out: 'Shop answers too slowly', server_errors: 'Shop server errors',
+    rate_limited: 'Rate-limited', identity_conflicts: 'Identity conflicts', blocked_by_review: 'URLs blocked by review',
+    held_removals: 'Removals held', pages_failing: 'Most pages fail', nothing_scraped: 'Nothing scraped lately'
+};
+const SOURCE_BLOCKER_TITLES = {
+    disqualified: 'Disqualified: not an art and antiques e-shop the crawler may reach',
+    not_an_eshop: 'Labelled NOT_AN_ESHOP without being disqualified: a contradiction to decide',
+    not_an_antique_shop: 'Labelled NOT_AN_ANTIQUE_SHOP without being disqualified: a contradiction to decide',
+    shop_closed: 'Labelled SHOP_CLOSED: parked, for sale or gone',
+    qualification_undecided: 'Its qualification is NEEDS_HUMAN: the agents could not decide it, mostly because the site could not be read',
+    awaiting_qualification: 'In the crawl scope, waiting for its qualification',
+    out_of_scope: 'Never classified: the crawl scope does not admit it with a crawl root, so no qualification is due',
+    bot_protection: 'Labelled BOT_PROTECTION, or its crawl fails on a bot or Cloudflare challenge while no page scrapes',
+    refuses_crawler: 'Its crawl is denied access, or its scrapes meet a burst of rejecting statuses or dropped connections, while no page scrapes',
+    login_required: 'Labelled LOGIN_REQUIRED',
+    robots_disallowed: 'Labelled ROBOTS_DISALLOWED, or robots.txt blocks its crawl while no page scrapes',
+    not_connecting: 'Its crawl or its scrapes fail to connect or to resolve the host, while no page scrapes',
+    tls_error: 'Its crawl fails on the certificate or the secure connection, while no page scrapes',
+    redirects_away: 'Its start page or its product pages redirect off its host, while no page scrapes',
+    crawl_server_error: 'Its crawl fails on server errors (5xx), while no page scrapes',
+    no_pages: 'Its crawl gets no pages, too few, or none it accepts, while no page scrapes',
+    no_crawl_root: 'The crawl scope admits it without a crawl root, or its crawl root cannot be crawled',
+    crawling_off: 'Qualified and unlabelled, but the crawl scope does not admit it to crawling',
+    starts_next_refresh: 'Qualified since the last scope refresh: the next one switches its crawling on',
+    url_pattern_not_applicable: 'Labelled URL_PATTERN_APPROACH_NOT_APPLICABLE: no URL pattern tells its product pages apart',
+    javascript_rendered: 'Labelled JAVASCRIPT_RENDERED, or its crawl needs JavaScript while no page scrapes',
+    product_schema_not_applicable: 'Labelled PRODUCT_SCHEMA_APPROACH_NOT_APPLICABLE: no product schema extracts its pages reliably',
+    approach_not_applicable: 'Labelled with the retired APPROACH_NOT_APPLICABLE',
+    agents_unresolved: 'Labelled AGENTS_UNRESOLVED: the review agents could not finish its review',
+    other: 'Labelled OTHER; the note names the reason',
+    no_product_urls: 'Its crawl delivers pages but finds no product URL, while no page scrapes',
+    url_pattern_in_review: 'No live URL pattern found product pages yet, and a URL-pattern review is pending',
+    no_url_pattern: 'No live URL pattern found product pages: undecided, NO_PATTERN, or a pattern that matched none',
+    no_product_schema: 'No live product schema',
+    domain_move: 'Its product pages redirect to the same pages on another host',
+    scrapes_time_out: 'Its scrapes time out, while no page scrapes',
+    server_errors: 'Its scrapes meet server errors (5xx), while no page scrapes',
+    rate_limited: 'The shop rate-limits the crawler, and no page scraped lately',
+    identity_conflicts: 'At least half of its product URLs are in an identity conflict',
+    blocked_by_review: 'At least half of its product URLs wait on a pending product-schema review',
+    held_removals: 'The mass-removal guard holds the removal of at least half of its product URLs',
+    pages_failing: 'At least half of its scraped product pages failed their last scrape',
+    nothing_scraped: 'No product page was scraped in the last days, whatever else holds'
+};
+
+function blockerName(blocker) {
+    return SOURCE_BLOCKER_NAMES[blocker] || blocker;
 }
 
-// The sources card narrows all sources in three steps, each a ring of its whole: the antique shops
-// among all sources, the reachable ones among the antique shops and the live ones among the
-// reachable. A step's parts are {key, name, value, href, title}; the first part is the whole of the
-// next step, and a part links to the list of exactly what it counts.
-function qualificationParts(qualification) {
+// One phase of the sources card as a ring: how many of the phase's sources it passes, its three
+// largest primary blockers and the rest. A ring's first part is the whole of the next phase.
+function phaseParts(phase, last) {
+    const blocking = phase.blockers.filter(count => count.sources).sort((left, right) => right.sources - left.sources);
+    const shown = blocking.slice(0, 3);
+    const rest = blocking.slice(3).reduce((sum, count) => sum + count.sources, 0);
     return [
-        {key: 'funnel-1', name: 'Antique shops', value: qualification.qualified, href: '#sources&status=qualified',
-            title: 'Qualified as an art and antiques e-shop'},
-        {key: 'funnel-2', name: 'Disqualified', value: qualification.disqualified, href: '#sources&status=disqualified',
-            title: 'Not an art and antiques e-shop the crawler may reach'},
-        {key: 'funnel-rest', name: 'Out of scope', value: qualification.not_in_crawl_scope,
-            title: 'Never classified: the crawl scope does not admit the source with a crawl root, so no qualification is due'},
-        {key: 'funnel-4', name: 'Not classified yet', value: qualification.awaiting_qualification, href: '#sources&status=unqualified',
-            title: 'In the crawl scope, waiting for its qualification'},
-        {key: 'funnel-3', name: 'Needs a human', value: qualification.needs_human, href: '#sources&status=qualification_needs_human',
-            title: 'Its qualification could not be decided'}
-    ];
-}
-
-function reachParts(reach) {
-    return [
-        {key: 'funnel-1', name: 'Reachable', value: reach.reachable, href: '#sources&reach=reachable',
-            title: 'No label blocks the shop and the crawl scope admits it with a crawl root'},
-        {key: 'funnel-2', name: 'Blocked by a label', value: reach.blocked_by_label, href: '#sources&reach=blocked_by_label',
-            title: 'A label keeps the shop from being crawled until it is cleared; the labels are listed below'},
-        {key: 'funnel-rest', name: 'No crawl in scope', value: reach.no_crawl_root + reach.out_of_scope,
-            title: 'No label, but the crawl scope gives the shop no crawl; the reasons are listed below'}
-    ];
-}
-
-// What each stage of a crawl-enabled source says, by the stage's name in the lists.
-function crawlEnabledStageTitles(staleAfterDays) {
-    return {
-        scraping: `Its URL pattern finds product pages, it has live product schemas, it needs no attention and a product page was scraped in the last ${staleAfterDays} days: its listings come in`,
-        no_url_pattern: 'No live URL pattern found product pages: undecided, NO_PATTERN, or a pattern that matched none yet',
-        no_product_schema: 'Its URL pattern found product pages, but it has no live product schema',
-        not_scraping: `It needs attention (a failing crawl or scrape, blocked URLs, held removals, identity conflicts or a domain move) or no product page was scraped in the last ${staleAfterDays} days`
-    };
-}
-
-function livenessParts(liveness, staleAfterDays) {
-    const titles = crawlEnabledStageTitles(staleAfterDays);
-    return [
-        {key: 'funnel-1', name: 'Live', value: liveness.live, href: '#sources&reach=reachable&stage=scraping', title: titles.scraping},
-        {key: 'funnel-2', name: 'No URL pattern yet', value: liveness.no_url_pattern, href: '#sources&reach=reachable&stage=no_url_pattern', title: titles.no_url_pattern},
-        {key: 'funnel-3', name: 'No product schema yet', value: liveness.no_product_schema, href: '#sources&reach=reachable&stage=no_product_schema', title: titles.no_product_schema},
-        {key: 'funnel-4', name: 'Scrapes failing or stalled', value: liveness.not_scraping, href: '#sources&reach=reachable&stage=not_scraping', title: titles.not_scraping},
-        {key: 'funnel-rest', name: 'Starts next refresh', value: liveness.awaiting_scope_refresh, href: '#sources&reach=reachable&status=disabled',
-            title: 'Qualified since the last scope refresh: the next one switches its crawling on'}
+        {key: 'funnel-1', name: last ? 'Live' : 'Passed', value: phase.passed, href: last ? '#sources&phase=passed' : '',
+            title: last ? 'No blocker: its listings come in' : `Passed: ${SOURCE_PHASE_QUESTIONS[phase.phase]} Yes`},
+        ...shown.map((count, index) => ({key: `funnel-${index + 2}`, name: blockerName(count.blocker), value: count.sources,
+            href: `#sources&primary_blocker=${encodeURIComponent(count.blocker)}`, title: SOURCE_BLOCKER_TITLES[count.blocker] || ''})),
+        ...(rest ? [{key: 'funnel-rest', name: 'Other blockers', value: rest, href: `#sources&phase=${phase.phase}`,
+            title: 'The smaller blockers, listed below'}] : [])
     ];
 }
 
@@ -740,7 +765,7 @@ function livenessParts(liveness, staleAfterDays) {
 // parts as a legend with their figures.
 function funnelStepHtml(name, parts, total, whole) {
     const passed = parts[0].value;
-    const headline = total ? `${formatCount(passed)} of ${formatCount(total)} ${whole}` : `no ${whole} yet`;
+    const headline = total ? `${formatCount(passed)} of ${formatCount(total)} ${whole}` : `no ${whole}`;
     const label = total ? `${shareText(passed, total)}: ${parts.map(part => `${part.name} ${formatCount(part.value)}`).join(', ')}` : headline;
     const legend = parts.map(part => {
         const body = `<span class="swatch seg-${part.key}"></span><span class="count-label">${escapeHtml(part.name)}</span><span class="count-value">${formatCount(part.value)}</span>`;
@@ -753,67 +778,52 @@ function funnelStepHtml(name, parts, total, whole) {
         <ul class="funnel-legend">${legend}</ul></div>`;
 }
 
-// What a label that blocks an antique shop says, worded as the reason the shop is not crawled.
-const BLOCKING_LABEL_NAMES = {
-    BOT_PROTECTION: 'Bot protection', JAVASCRIPT_RENDERED: 'JavaScript-rendered pages', LOGIN_REQUIRED: 'Login required',
-    URL_PATTERN_APPROACH_NOT_APPLICABLE: 'No URL pattern possible', PRODUCT_SCHEMA_APPROACH_NOT_APPLICABLE: 'No reliable product schema',
-    APPROACH_NOT_APPLICABLE: 'Approach does not fit (retired label)', AGENTS_UNRESOLVED: 'Review agents unresolved',
-    ROBOTS_DISALLOWED: 'robots.txt refuses the crawler', SHOP_CLOSED: 'Shop closed', NOT_AN_ESHOP: 'Not an e-shop',
-    NOT_AN_ANTIQUE_SHOP: 'Not an antique shop', OTHER: 'Other'
-};
-
 // A breakdown under the rings: `rows` of [name, count, href, title] in two columns, each linked to
-// its list, under a name and the total. `key` is the ring part the rows break down, whose swatch
-// the name takes; a breakdown of no part has none.
-function funnelBreakdownHtml(key, name, total, rows) {
+// its list, under a name and the total.
+function funnelBreakdownHtml(name, total, rows) {
     if (!total) return '';
     const items = rows.filter(([, count]) => count).map(([row, count, href, title]) =>
-        `<li title="${escapeHtmlAttr(title)}"><a class="funnel-row" href="${escapeHtmlAttr(href)}"><span class="count-label">${escapeHtml(row)}</span><span class="count-value">${formatCount(count)}</span></a></li>`).join('');
-    const swatch = key ? `<span class="swatch seg-${key}"></span>` : '';
-    return `<div><div class="failing-urls-title funnel-reasons-title">${swatch}${escapeHtml(name)} · ${formatCount(total)}</div><ul class="funnel-reasons">${items}</ul></div>`;
+        `<li title="${escapeHtmlAttr(title)}"><a class="funnel-row" href="${escapeHtmlAttr(href)}"><span class="count-label">${escapeHtml(row)}</span><span class="count-value">${count}</span></a></li>`).join('');
+    return `<div><div class="failing-urls-title funnel-reasons-title">${escapeHtml(name)} · ${formatCount(total)}</div><ul class="funnel-reasons">${items}</ul></div>`;
 }
 
-// All crawl-enabled sources by the stage they reached, whatever their qualification. The Live ring
-// counts the reachable antique shops only, so this shows while the crawler works a source that is
-// none: every source while the qualification gate is off.
-function crawlEnabledStagesHtml(stages, liveness, staleAfterDays) {
-    const crawlEnabled = stages.scraping + crawlEnabledNotLive(stages);
-    if (crawlEnabled === liveness.total - liveness.awaiting_scope_refresh) return '';
-    const titles = crawlEnabledStageTitles(staleAfterDays);
-    return funnelBreakdownHtml('', 'All crawl-enabled sources, antique shop or not', crawlEnabled, [
-        ['Live', stages.scraping, '#sources&stage=scraping', titles.scraping],
-        ['No URL pattern yet', stages.no_url_pattern, '#sources&stage=no_url_pattern', titles.no_url_pattern],
-        ['No product schema yet', stages.no_product_schema, '#sources&stage=no_product_schema', titles.no_product_schema],
-        ['Scrapes failing or stalled', stages.not_scraping, '#sources&stage=not_scraping', titles.not_scraping]
-    ]);
+// The blockers of one phase, each with the sources it is the primary blocker of, which sum to what
+// the phase blocks, and all it affects, primary or secondary; a blocker that blocks none but
+// affects some links the sources it affects.
+function phaseBlockersHtml(phase) {
+    const rows = phase.blockers.filter(count => count.sources || count.affected).map(count => {
+        const affected = count.affected > count.sources ? ` <span class="muted">(${formatCount(count.affected)} affected)</span>` : '';
+        const parked = count.parked ? ` <span class="muted">· ${formatCount(count.parked)} parked</span>` : '';
+        const href = count.sources ? `#sources&primary_blocker=${encodeURIComponent(count.blocker)}` : `#sources&blocker=${encodeURIComponent(count.blocker)}`;
+        const title = `${SOURCE_BLOCKER_TITLES[count.blocker] || count.blocker}${count.parked ? '. Parked: its crawl waits for an operator' : ''}`;
+        return [blockerName(count.blocker), `${formatCount(count.sources)}${affected}${parked}`, href, title];
+    });
+    return funnelBreakdownHtml(`Blocked in ${SOURCE_PHASE_NAMES[phase.phase]}: ${SOURCE_PHASE_QUESTIONS[phase.phase]}`, phase.total - phase.passed, rows);
 }
 
-// All sources narrowed to the antique shops, the reachable and the live ones, each step a ring with
-// its parts linked to their lists; then why antique shops are not reachable, by the labels that
-// block them and by what the crawl scope withholds, and the stages of all crawl-enabled sources
-// while some are not reachable antique shops.
+// How well the URL-pattern and product-schema approach works on the sources that reached the
+// Extractable phase.
+function approachQualityHtml(approach) {
+    if (!approach.sources) return '';
+    const found = approach.url_pattern_found;
+    return `<p class="small muted"><strong>Approach:</strong> a URL pattern finds the product pages of ${formatCount(found)} of ${formatCount(approach.sources)} shops (${shareText(found, approach.sources)}), ${shareText(approach.full_url_search, found)} of them by the full-URL fallback; a product schema reads ${formatCount(approach.product_schema_found)} of those ${formatCount(found)} (${shareText(approach.product_schema_found, found)}).</p>`;
+}
+
+// All sources narrowed through the four phases, each a ring with its largest blockers linked to
+// their lists; then every blocker of each phase with its primary and affected sources, and how well
+// the approach works.
 function sourcesCardHtml(o) {
-    const {qualification, reach, liveness} = o.funnel;
-    const aside = headNote(pluralize(qualification.total, 'source', 'sources'));
-    if (!qualification.total) return overviewCard('Sources', aside, '<p class="small muted">No source yet.</p>');
-    const steps = [funnelStepHtml('Antique shops', qualificationParts(qualification), qualification.total, 'sources')];
-    if (reach.total) {
-        steps.push(funnelStepHtml('Reachable', reachParts(reach), reach.total, 'antique shops'),
-            funnelStepHtml('Live', livenessParts(liveness, o.freshness.stale_after_days), liveness.total, 'reachable shops'));
-    }
-    const note = reach.total
-        ? '<strong>Reachable:</strong> no label blocks the shop and it has a crawl root. <strong>Live:</strong> its product pages are found and scraped without failures, so its listings come in.'
-        : 'No source is qualified as an antique shop yet, so there is no reachable or live antique shop to show.';
-    const labels = reach.blocking_labels.map(({label, sources}) =>
-        [BLOCKING_LABEL_NAMES[label] || sourceLabelName(label), sources, `#sources&reach=blocked_by_label&label=${encodeURIComponent(label)}`, `Label ${label}`]);
+    const {total, phases, approach} = o.funnel;
+    const aside = headNote(pluralize(total, 'source', 'sources'));
+    if (!total) return overviewCard('Sources', aside, '<p class="small muted">No source yet.</p>');
+    const wholes = ['sources', 'antique shops', 'reachable shops', 'extractable shops'];
+    const steps = phases.map((phase, index) =>
+        funnelStepHtml(SOURCE_PHASE_NAMES[phase.phase], phaseParts(phase, index === phases.length - 1), phase.total, wholes[index]));
+    const note = 'A source counts at the first phase it fails, under its primary blocker; a cause that also holds is a secondary blocker. <strong>Live:</strong> no blocker, so its listings come in.';
     return overviewCard('Sources', aside, `<div class="funnel">${steps.join('')}</div>
         <p class="small muted">${note}</p>
-        ${funnelBreakdownHtml('funnel-2', 'Blocked by a label', reach.blocked_by_label, labels)}
-        ${funnelBreakdownHtml('funnel-rest', 'No crawl in scope', reach.no_crawl_root + reach.out_of_scope, [
-            ['No crawl root', reach.no_crawl_root, '#sources&reach=no_crawl_root', 'The crawl scope admits the shop, but it presents no URL, one that names no crawlable host, or a host it shares with another source'],
-            ['Crawling switched off', reach.out_of_scope, '#sources&reach=out_of_scope', 'The crawl scope does not admit the shop to crawling']
-        ])}
-        ${crawlEnabledStagesHtml(o.stages, liveness, o.freshness.stale_after_days)}`);
+        ${phases.map(phaseBlockersHtml).join('')}
+        ${approachQualityHtml(approach)}`);
 }
 
 function overviewCardsHtml() {
@@ -916,12 +926,12 @@ function crawlFreshnessCardHtml(crawls) {
 function pageFreshnessCardHtml(o) {
     const pages = o.pages;
     const aside = headNote(`${pluralize(pages.total, 'product page', 'product pages')} of live sources`);
-    const notLive = crawlEnabledNotLive(o.stages);
-    const leftOutTitle = `A source is live while its URL pattern finds product pages, it has live product schemas, it needs no attention and a product page was scraped in the last ${o.freshness.stale_after_days} days.`;
+    const live = o.funnel.phases[o.funnel.phases.length - 1].passed;
+    const leftOutTitle = 'A source is live while no blocker holds it: its URL pattern finds product pages, it has live product schemas and its pages scrape.';
     const leftOut = pages.pages_of_sources_not_live
-        ? `<p class="small muted" title="${escapeHtmlAttr(leftOutTitle)}">Leaves out ${escapeHtml(pluralize(pages.pages_of_sources_not_live, 'product page', 'product pages'))} of the ${escapeHtml(pluralize(notLive, 'crawl-enabled source', 'crawl-enabled sources'))} that ${notLive === 1 ? 'is' : 'are'} not live.</p>`
+        ? `<p class="small muted" title="${escapeHtmlAttr(leftOutTitle)}">Leaves out ${escapeHtml(pluralize(pages.pages_of_sources_not_live, 'product page', 'product pages'))} of the crawl-enabled sources that are not live.</p>`
         : '';
-    const none = o.stages.scraping ? 'No product page of a live source yet.' : 'No source is live, so no product page is counted.';
+    const none = live ? 'No product page of a live source yet.' : 'No source is live, so no product page is counted.';
     if (!pages.total) return overviewCard('Page freshness', aside, `<p class="small muted">${none}</p>${leftOut}`);
     return overviewCard('Page freshness', aside, freshnessBodyHtml('pages', 'scraped within a day',
         'A page is due for its next scrape a day after its last', pageFreshnessParts(pages, o.freshness.stale_after_days), pages.total) + leftOut);
@@ -1441,12 +1451,6 @@ const lists = {
     reviews: {items: undefined, total: 0, failure: '', sequence: 0, loading: false, unfilteredTotal: null}
 };
 
-// The stages and the reaches of an antique shop the Overview links to, which the source list shows
-// as chips.
-const SOURCE_STAGE_NAMES = {scraping: 'Live', not_scraping: 'Scrapes failing or stalled', no_product_schema: 'No product schema yet',
-    no_url_pattern: 'No URL pattern yet', labelled: 'Labelled, not crawled', qualification_needs_human: 'Qualification needs a human',
-    awaiting_qualification: 'Awaiting qualification', other: 'Out of scope or disqualified'};
-const SOURCE_REACH_NAMES = {reachable: 'Reachable', blocked_by_label: 'Blocked by a label', no_crawl_root: 'No crawl root', out_of_scope: 'Crawling switched off'};
 const SOURCE_STATUS_CHIPS = [['', 'All'], ['needs_attention', 'Needs attention'], ['healthy', 'Healthy'], ['disabled', 'Disabled'], ['labelled', 'Labelled'],
     ['unqualified', 'Unqualified'], ['qualified', 'Qualified'], ['disqualified', 'Disqualified'], ['qualification_needs_human', 'Qualification needs a human'], ['parked', 'Parked'], ['stale', 'Stale'], ['rate_limited', 'Rate-limited'], ['scrape_paused', 'Scrapes paused'], ['truncated', 'Crawl truncated']];
 const REVIEW_STATUS_CHIPS = [['', 'All'], ['PENDING_REVIEW', 'Pending'], ['APPROVED', 'Approved'], ['REJECTED', 'Rejected'], ['SUPERSEDED', 'Superseded']];
@@ -1469,8 +1473,9 @@ function listApiQuery(kind, params) {
     if (kind === 'sources') {
         copy('activity');
         copy('label');
-        copy('stage');
-        copy('reach');
+        copy('phase');
+        copy('blocker');
+        copy('primary_blocker');
     } else {
         copy('artifact');
         copy('waiting');
@@ -1492,7 +1497,7 @@ function listApiPath(kind) {
 }
 
 function listFiltersActive(kind) {
-    const names = kind === 'sources' ? ['q', 'status', 'label', 'stage', 'reach', 'activity'] : ['q', 'status', 'artifact', 'waiting', 'label', 'source_crawl', 'listing_source'];
+    const names = kind === 'sources' ? ['q', 'status', 'label', 'phase', 'blocker', 'primary_blocker', 'activity'] : ['q', 'status', 'artifact', 'waiting', 'label', 'source_crawl', 'listing_source'];
     return names.some(name => listParameter(name));
 }
 
@@ -1598,6 +1603,12 @@ function setListParams(changes, {filters = true} = {}) {
     loadList();
 }
 
+// Filters the sources by `blocker`: those it holds for, or with `primaryOnly` those it is the
+// primary blocker of.
+function setBlockerFilter(blocker, primaryOnly) {
+    setListParams(primaryOnly ? {blocker: '', primary_blocker: blocker} : {blocker, primary_blocker: ''});
+}
+
 let searchTimer = null;
 
 function searchList(value) {
@@ -1620,19 +1631,25 @@ function renderListFilters(kind) {
     const search = `<label class="search"><span class="visually-hidden">${kind === 'sources' ? 'Search sources' : 'Search reviews'}</span>${searchIcon()}<input type="search" value="${escapeHtmlAttr(listParameter('q'))}" placeholder="${kind === 'sources' ? 'Search sources' : 'Search by source'}" oninput="searchList(this.value)"></label>`;
     const reset = `<a class="reset btn-link small" href="#${route.name}"${active ? '' : ' hidden'}>Reset</a>`;
     if (kind === 'sources') {
-        // A stage and a reach are chosen on the Overview, so each shows only as a chip that clears it.
-        const stage = SOURCE_STAGE_NAMES[listParameter('stage')];
-        const stageChip = stage
-            ? `<button class="chip badge-kind" onclick="setListParams({stage: ''})" title="Show the sources of every stage" type="button">Stage: ${escapeHtml(stage)} ${closeIcon()}</button>`
+        // A phase is chosen on the Overview, so it shows only as a chip that clears it.
+        const phase = listParameter('phase');
+        const phaseName = phase === 'passed' ? 'Live' : SOURCE_PHASE_NAMES[phase] && `Blocked in ${SOURCE_PHASE_NAMES[phase]}`;
+        const phaseChip = phaseName
+            ? `<button class="chip badge-kind" onclick="setListParams({phase: ''})" title="Show the sources of every phase" type="button">${escapeHtml(phaseName)} ${closeIcon()}</button>`
             : '';
-        const reach = SOURCE_REACH_NAMES[listParameter('reach')];
-        const reachChip = reach
-            ? `<button class="chip badge-kind" onclick="setListParams({reach: ''})" title="Show every source, antique shop or not" type="button">Antique shops: ${escapeHtml(reach)} ${closeIcon()}</button>`
-            : '';
-        return `${reachChip}${stageChip}${search}
+        // Only a blocker the console names reaches the inline handlers below.
+        const primary = Boolean(listParameter('primary_blocker'));
+        const named = listParameter('primary_blocker') || listParameter('blocker');
+        const blocker = Object.hasOwn(SOURCE_BLOCKER_NAMES, named) ? named : '';
+        const blockerOptions = [['', 'Any blocker'], ...Object.keys(SOURCE_BLOCKER_NAMES).map(key => [key, SOURCE_BLOCKER_NAMES[key]])];
+        const blockerFilter = `<select class="sm" aria-label="Blocker" onchange="setBlockerFilter(this.value, ${primary})">${blockerOptions.map(([value, text]) =>
+            `<option value="${escapeHtmlAttr(value)}"${value === blocker ? ' selected' : ''}>${escapeHtml(text)}</option>`).join('')}</select>`
+            + (blocker ? ` <button class="chip" aria-pressed="${primary}" onclick="setBlockerFilter('${escapeHtmlAttr(blocker)}', ${!primary})" title="Only the sources this blocker is the primary blocker of" type="button">Primary only</button>` : '');
+        return `${phaseChip}${search}
           ${renderChips('Status', SOURCE_STATUS_CHIPS, listParameter('status'), 'status')}
           ${renderSelect('Label', 'label', [['', 'Any label'], ...Object.entries({...SOURCE_LABELS, ...RETIRED_SOURCE_LABELS})], listParameter('label'))}
           ${renderSelect('Activity', 'activity', [['', 'Any activity'], ['crawling', 'Crawling now'], ['scraping', 'Scraping now'], ['idle', 'Idle']], listParameter('activity'))}
+          ${blockerFilter}
           ${reset}`;
     }
     const sourceId = listParameter('listing_source');
@@ -2094,11 +2111,25 @@ function renderSourceRow(source) {
         ? ` · <a href="${reviewHash(blocking)}">its review →</a>` : '';
     return `<tr${rowClasses(source.crawl_enabled ? '' : 'dim', listReturnId() === source.listing_source_id ? 'selected' : '', lists.sources.changes?.added.has(source.listing_source_id) ? 'changed' : '')}>
       <td><a class="row-link" href="${sourceHash(source.listing_source_id)}"><span class="cell-main">${escapeHtml(listingSourceName(source))}</span></a>${sourceSiteLink(source)}</td>
-      <td>${statusKeyBadge(status)}${status.more ? ` <span class="more${status.note ? ' more-note' : ''}"${status.note ? ` title="${escapeHtmlAttr(status.more)}"` : ''}>${escapeHtml(status.more)}${blockingLink}</span>` : ''}${activityBadges(source) ? ` ${activityBadges(source)}` : ''}</td>
+      <td>${statusKeyBadge(status)}${status.more ? ` <span class="more${status.note ? ' more-note' : ''}"${status.note ? ` title="${escapeHtmlAttr(status.more)}"` : ''}>${escapeHtml(status.more)}${blockingLink}</span>` : ''}${activityBadges(source) ? ` ${activityBadges(source)}` : ''}${blockerChips(source)}</td>
       <td class="num">${pending ? `<a href="${escapeHtmlAttr(pendingHref)}">${formatCount(pending)}</a>` : '<span class="muted">0</span>'}</td>
       <td class="col-md">${source.last_successful_scrape ? timeBadge(source.last_successful_scrape, 'Last successful scrape') : '<span class="muted">Never</span>'}</td>
       <td class="col-md">${nextCrawlText(source)}</td>
     </tr>`;
+}
+
+// The source's primary blocker with its phase, then its secondary blockers, as the Overview names
+// them; nothing for a live source without a secondary blocker. A parked crawl shows on the cause.
+function blockerChips(source) {
+    const blockers = source.blockers || [];
+    if (!blockers.length) return '';
+    const parked = source.last_crawl_outcome === 'NEEDS_OPERATOR' ? ' · parked' : '';
+    const chip = (blocker, primary) => {
+        const text = primary ? `${SOURCE_PHASE_NAMES[source.phase] || source.phase}: ${blockerName(blocker)}${parked}` : blockerName(blocker);
+        return `<span class="badge ${primary ? 'badge-warn' : 'badge-kind'}" title="${escapeHtmlAttr(`${primary ? 'Primary' : 'Secondary'} blocker. ${SOURCE_BLOCKER_TITLES[blocker] || ''}`)}">${escapeHtml(text)}</span>`;
+    };
+    const secondary = blockers.filter(blocker => blocker !== source.blocker);
+    return `<div class="blocker-chips">${source.blocker ? chip(source.blocker, true) : ''}${secondary.map(blocker => chip(blocker, false)).join('')}</div>`;
 }
 
 // ───────────────────────────── Reviews table ─────────────────────────────

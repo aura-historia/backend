@@ -741,6 +741,7 @@ a.funnel-row:hover .count-label { color: var(--accent); text-decoration: underli
 .funnel-row.zero { color: var(--muted); }
 .funnel-row.zero .count-value { font-weight: 400; }
 .funnel-reasons-title { display: flex; align-items: center; gap: 6px; }
+.blocker-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .funnel-reasons { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--s-5); margin-top: var(--s-1); font-size: var(--fs-sm); }
 .funnel-reasons li { border-top: 1px solid var(--line); }
 .funnel-reasons .funnel-row { gap: var(--s-2); padding: 4px 0; }

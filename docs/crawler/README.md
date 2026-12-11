@@ -56,6 +56,23 @@ The crawler crawls real art and antiques e-shops only: sites that offer art or a
 - Every decision and clear is appended to the source's append-only qualification history in its transaction.
 - In the other authoring modes no agent qualifies sources and the refresh does not wait for a qualification; humans can still decide one. Switching to `manual` therefore lifts the gate.
 
+## Source phases
+
+The review console narrows every ListingSource through four phases on its way to live listings ([`source_phase.rs`](../../src/crawler/src/review/model/source_phase.rs)). Each phase answers one question, and a blocker belongs to the phase whose question it answers, however it was recorded: a label, a crawl failure kind and a scrape circuit kind of one cause are one blocker.
+
+| Phase | Question | Blocking here |
+|---|---|---|
+| Antique shop | Do we want this shop? | Disqualified; the labels `NOT_AN_ESHOP`, `NOT_AN_ANTIQUE_SHOP` and `SHOP_CLOSED`; a `NEEDS_HUMAN` qualification; no qualification yet, in or out of the scope |
+| Reachable | Do we get its pages? | The labels `BOT_PROTECTION`, `LOGIN_REQUIRED` and `ROBOTS_DISALLOWED`; a crawl failing on a bot challenge, an access denial, robots.txt, a connection, TLS, redirect or server error or too few pages; a scrape streak of refusals, connection failures or redirects off the host; no crawl root, crawling off, or crawling that starts at the next scope refresh |
+| Extractable | Do we find and read its product pages? | The approach labels, `JAVASCRIPT_RENDERED`, `AGENTS_UNRESOLVED` and `OTHER`; crawls that find no product URL; no URL pattern that found product pages, or one in review; no product schema |
+| Live | Are fresh listings coming in? | A domain move; scrape streaks of timeouts, server errors or rate limits; a crawl rate limit; identity conflicts, URLs blocked by review, held removals or failed scrapes on at least half of the source's product URLs; no product page scraped within three days |
+
+- A source counts at the first phase it fails, under its primary blocker: the first blocker that blocks it in the table's order, which runs within a phase from "nothing works" to "partly works". Every other blocker that holds for it stays visible as a secondary one. A source without a blocker is live.
+- A label or a qualification always blocks. A crawl failure or a scrape circuit streak blocks only while no product page of the source was scraped within three days: a scraped page shows the shop answers, whatever the spider's last outcome says. A crawl's error kind is read only while its outcome is `FAILED` or `NEEDS_OPERATOR`. A rate limit is an answer, not a refusal, so it blocks only in Live, and a rate-limited source that still scrapes stays live.
+- "Needs operator" is no cause: a crawl that waits for an operator counts under its failure kind's blocker, as parked.
+- A source crawled before its first qualification, as the qualification backfill and the authoring modes without the gate do, passes the Antique shop phase.
+- The share of the Extractable phase's sources that pass it measures the URL-pattern and product-schema approach; its blockers tell whether the pattern or the schema fails.
+
 ## Local state
 
 Crawler-local Postgres is authoritative for crawler operations:

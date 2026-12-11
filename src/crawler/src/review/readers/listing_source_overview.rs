@@ -3,10 +3,11 @@
 //! order and the count run in SQL over all ListingSources. The first page's numbers are
 //! [aggregated](super::source_metrics) from the same rows.
 
+use super::source_blockers::{blocker_columns, evidence_columns, phase_column};
 use crate::review::model::{
     AppliedQualification, AppliedSourceLabel, CrawlStateOverview, ListPage, ListWindow,
     ListingSourceOverview, Qualification, ReviewActor, SearchTerm, SortDirection, SourceActivity,
-    SourceLabel, SourceReach, SourceSort, SourceStage, SourceStatus, UrlErrorKindCount,
+    SourceBlocker, SourceLabel, SourcePhaseFilter, SourceSort, SourceStatus, UrlErrorKindCount,
 };
 use crate::review::repository::{crawler_review_id_from_uuid, listing_source_id_from_uuid};
 use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
@@ -16,7 +17,7 @@ use listing_source_core::ListingSourceId;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use time::OffsetDateTime;
 
 /// Which window of the ListingSource overview to read.
@@ -28,9 +29,12 @@ pub struct ListingSourceQuery {
     pub status: Option<SourceStatus>,
     /// ListingSources that carry this label.
     pub label: Option<SourceLabel>,
-    pub stage: Option<SourceStage>,
-    /// Qualified ListingSources with this reach.
-    pub reach: Option<SourceReach>,
+    /// ListingSources blocked in this phase, or the live ones.
+    pub phase: Option<SourcePhaseFilter>,
+    /// ListingSources this blocker holds for, as their primary blocker or a secondary one.
+    pub blocker: Option<SourceBlocker>,
+    /// ListingSources whose primary blocker this is.
+    pub primary_blocker: Option<SourceBlocker>,
     pub sort: SourceSort,
     pub direction: SortDirection,
     pub window: ListWindow,
@@ -70,6 +74,8 @@ pub struct IdentityConflictedSource {
 /// the query may list. Binds `$1`, the one ListingSource to read or null for all, `$2`, the crawl
 /// outcome that waits for an operator, and `$3`, the error kind of a held removal. A URL's
 /// identity conflict run is read only while `SourceListingIdConflict` is its last error kind.
+/// `failing_page_urls` counts the product URLs whose last scrape failed, except those a held
+/// removal, an identity conflict or a pending review keeps, which are counted on their own.
 pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
     -- The first product-schema review of a ListingSource without a product schema: the
     -- ListingSource scrapes none of its URLs while it is pending. Not materialized, so the
@@ -127,6 +133,7 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
         s.updated,
         s.crawl_root_url,
         s.url_pattern_state,
+        s.url_pattern_matching,
         s.last_crawled AS last_successful_crawl,
         s.last_complete_crawl_at AS last_complete_crawl,
         EXISTS (
@@ -157,6 +164,7 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
         COALESCE(u.not_scraped_for_a_day, 0) AS not_scraped_for_a_day,
         COALESCE(u.overdue_pages, 0) AS overdue_pages,
         COALESCE(r.pending_reviews, 0) AS pending_reviews,
+        COALESCE(r.pending_url_pattern_reviews, 0) AS pending_url_pattern_reviews,
         COALESCE(u.product_urls, 0) AS product_urls,
         b.blocked_urls,
         CASE WHEN b.blocked_urls > 0 THEN LEAST(w.since, fs.created) END AS blocked_since,
@@ -164,6 +172,7 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
         COALESCE(u.held_removal_urls, 0) AS held_removal_urls,
         u.held_since,
         COALESCE(u.identity_conflict_urls, 0) AS identity_conflict_urls,
+        COALESCE(u.failing_page_urls, 0) AS failing_page_urls,
         u.identity_conflict_since,
         COALESCE(u.page_identity_changed_urls, 0) AS page_identity_changed_urls,
         CASE WHEN s.mass_removal_confirmed_until > NOW() THEN s.mass_removal_confirmed_until END
@@ -175,7 +184,8 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
         s.last_crawl_outcome IS NOT DISTINCT FROM $2 AS needs_operator
     FROM listing_sources s
     LEFT JOIN (
-        SELECT listing_source_id, COUNT(*) AS pending_reviews
+        SELECT listing_source_id, COUNT(*) AS pending_reviews,
+               COUNT(*) FILTER (WHERE artifact_type = 'URL_PATTERN') AS pending_url_pattern_reviews
         FROM crawler_reviews
         WHERE status = 'PENDING_REVIEW'
         GROUP BY listing_source_id
@@ -194,6 +204,8 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
                    AS identity_conflict_urls,
                MIN(identity_conflict_since) FILTER (
                    WHERE last_error_kind = 'SourceListingIdConflict') AS identity_conflict_since,
+               COUNT(*) FILTER (WHERE last_error_kind NOT IN (
+                   $3, 'SourceListingIdConflict', 'PendingSchemaReview')) AS failing_page_urls,
                COUNT(*) FILTER (WHERE page_identity_changed_at > (SELECT NOW() - INTERVAL '7 days'))
                    AS page_identity_changed_urls,
                COUNT(*) FILTER (WHERE last_scraped > (SELECT NOW() - INTERVAL '1 hour'))
@@ -377,8 +389,9 @@ impl ListingSourceOverviewReader {
         .bind(i64::try_from(query.window.offset()).unwrap_or(i64::MAX))
         .bind(i64::try_from(query.window.limit()).unwrap_or(i64::MAX))
         .bind(query.label.map(SourceLabel::as_str))
-        .bind(query.stage.map(stage_name))
-        .bind(query.reach.map(reach_name))
+        .bind(query.phase.map(phase_filter_name))
+        .bind(query.blocker.map(SourceBlocker::as_str))
+        .bind(query.primary_blocker.map(SourceBlocker::as_str))
         .fetch_all(&self.pool)
         .await?;
 
@@ -465,27 +478,11 @@ fn status_name(status: SourceStatus) -> &'static str {
     }
 }
 
-/// The query value of `stage`, as [`RANKED_SELECT`] names a row's stage.
-fn stage_name(stage: SourceStage) -> &'static str {
-    match stage {
-        SourceStage::Scraping => "scraping",
-        SourceStage::NotScraping => "not_scraping",
-        SourceStage::NoProductSchema => "no_product_schema",
-        SourceStage::NoUrlPattern => "no_url_pattern",
-        SourceStage::Labelled => "labelled",
-        SourceStage::QualificationNeedsHuman => "qualification_needs_human",
-        SourceStage::AwaitingQualification => "awaiting_qualification",
-        SourceStage::Other => "other",
-    }
-}
-
-/// The query value of `reach`, as [`RANKED_SELECT`] names a row's reach.
-fn reach_name(reach: SourceReach) -> &'static str {
-    match reach {
-        SourceReach::BlockedByLabel => "blocked_by_label",
-        SourceReach::Reachable => "reachable",
-        SourceReach::NoCrawlRoot => "no_crawl_root",
-        SourceReach::OutOfScope => "out_of_scope",
+/// The query value of `phase`, as [`ranked_select`] names a row's phase, or `passed`.
+fn phase_filter_name(filter: SourcePhaseFilter) -> &'static str {
+    match filter {
+        SourcePhaseFilter::BlockedIn(phase) => phase.as_str(),
+        SourcePhaseFilter::Passed => "passed",
     }
 }
 
@@ -494,35 +491,14 @@ fn reach_name(reach: SourceReach) -> &'static str {
 /// removals, URLs in an identity conflict or a candidate domain move; and whether it is stale
 /// ([`SourceStatus::Stale`], after [`STALE_AFTER_DAYS`](crate::review::model::STALE_AFTER_DAYS)).
 /// A source whose crawl waits for an operator is idle by design and needs attention for it, so
-/// it is not stale. Each row carries its [`SourceStage`] too, as its query value: a crawl-enabled
-/// source is `scraping` when its URL pattern found product pages, it has live product schemas,
-/// needs no attention and the scraper evaluated a product page of it within the stale days, and
-/// otherwise stopped at the first of these steps it misses. A qualified source's row carries its
-/// [`SourceReach`] as well, null for any other source. A crawl-enabled source the scope admits
-/// without a crawl root is the only one whose crawling is on outside `in_crawl_scope`, which is
-/// how its reach tells it from one the scope does not admit.
-pub(super) const RANKED_SELECT: &str = "SELECT judged.*,
-                    CASE WHEN crawl_enabled
-                              AND NOT (url_pattern_state = 'MATCHED' AND product_urls > 0)
-                             THEN 'no_url_pattern'
-                         WHEN crawl_enabled AND NOT has_product_schemas
-                             THEN 'no_product_schema'
-                         WHEN crawl_enabled
-                              AND (needs_attention
-                                   OR last_successful_scrape IS NULL
-                                   OR last_successful_scrape <= NOW() - INTERVAL '3 days')
-                             THEN 'not_scraping'
-                         WHEN crawl_enabled THEN 'scraping'
-                         WHEN source_label IS NOT NULL THEN 'labelled'
-                         WHEN qualification = 'NEEDS_HUMAN' THEN 'qualification_needs_human'
-                         WHEN in_crawl_scope AND qualification IS NULL
-                             THEN 'awaiting_qualification'
-                         ELSE 'other' END AS stage,
-                    CASE WHEN qualification IS DISTINCT FROM 'QUALIFIED' THEN NULL
-                         WHEN source_label IS NOT NULL THEN 'blocked_by_label'
-                         WHEN in_crawl_scope THEN 'reachable'
-                         WHEN crawl_enabled THEN 'no_crawl_root'
-                         ELSE 'out_of_scope' END AS reach
+/// it is not stale. Each row carries its `blockers`, its primary `blocker` and its `phase`
+/// ([`source_blockers`](super::source_blockers)), null while it is live.
+pub(super) fn ranked_select() -> &'static str {
+    static RANKED_SELECT: LazyLock<String> = LazyLock::new(|| {
+        format!(
+            "SELECT blocked.*, {phase}
+         FROM (
+             SELECT judged.*, {blockers}
              FROM (
                  SELECT overview.*,
                         crawl_enabled AND (crawl_failed OR needs_operator OR blocked_urls > 0
@@ -532,24 +508,33 @@ pub(super) const RANKED_SELECT: &str = "SELECT judged.*,
                                            OR domain_move_to_host IS NOT NULL) AS needs_attention,
                         crawl_enabled AND NOT needs_operator
                             AND COALESCE(idle_since, source_created) < NOW() - INTERVAL '3 days'
-                            AS stale
+                            AS stale,
+                        {evidence}
                  FROM overview
-             ) judged";
+             ) judged
+         ) blocked",
+            phase = phase_column(),
+            blockers = blocker_columns(),
+            evidence = evidence_columns(),
+        )
+    });
+    &RANKED_SELECT
+}
 
 /// The ListingSources of `OVERVIEW_CTES` filtered, ranked by `sort` in `direction`, and one window
 /// of them. Binds `$1` to `$3` of [`OVERVIEW_CTES`], `$4` and `$5`, the ListingSources the spider
 /// and the scraper of this process work right now, `$6`, the `ILIKE` pattern of the name or host
 /// or null, `$7`, the activity filter or null, `$8`, the status filter or null, `$9`, the rows to
-/// skip, `$10`, the most rows to answer, `$11`, the label filter or null, `$12`, the stage filter
-/// or null, and `$13`, the reach filter or null. Every row carries the total; an empty window is
-/// one row with the total and no ListingSource.
+/// skip, `$10`, the most rows to answer, `$11`, the label filter or null, `$12`, the phase filter
+/// or null, `$13`, the blocker filter or null, and `$14`, the primary blocker filter or null.
+/// Every row carries the total; an empty window is one row with the total and no ListingSource.
 ///
 /// The SQL is assembled from static fragments only, chosen by `sort` and `direction`, never from
 /// request text.
 fn overview_page_sql(sort: SourceSort, direction: SortDirection) -> String {
     format!(
         "{OVERVIEW_CTES}
-         ), ranked AS ({RANKED_SELECT}),
+         ), ranked AS ({ranked}),
          matching AS (
              SELECT * FROM ranked
              WHERE ($6::text IS NULL
@@ -587,8 +572,11 @@ fn overview_page_sql(sort: SourceSort, direction: SortDirection) -> String {
                     OR ($8 = 'crawl_enabled' AND crawl_enabled)
                     OR ($8 = 'with_schema' AND crawl_enabled AND has_product_schemas))
                AND ($11::text IS NULL OR source_label = $11)
-               AND ($12::text IS NULL OR stage = $12)
-               AND ($13::text IS NULL OR reach = $13)
+               AND ($12::text IS NULL
+                    OR ($12 = 'passed' AND blocker IS NULL)
+                    OR phase = $12)
+               AND ($13::text IS NULL OR $13 = ANY(blockers))
+               AND ($14::text IS NULL OR blocker = $14)
          ), ordered AS (
              SELECT matching.*, ROW_NUMBER() OVER (ORDER BY {order}) AS position FROM matching
          )
@@ -596,6 +584,7 @@ fn overview_page_sql(sort: SourceSort, direction: SortDirection) -> String {
          FROM (SELECT COUNT(*) AS total FROM matching) t
          LEFT JOIN (SELECT * FROM ordered WHERE position > $9 AND position <= $9 + $10) p ON TRUE
          ORDER BY p.position",
+        ranked = ranked_select(),
         order = order_by(sort, direction),
     )
 }
@@ -650,6 +639,10 @@ fn overview_of_row(
 ) -> Result<ListingSourceOverview, sqlx::Error> {
     let listing_source_id =
         listing_source_id_from_uuid(row.try_get::<uuid::Uuid, _>("listing_source_id")?)?;
+    let blocker = row
+        .try_get::<Option<String>, _>("blocker")?
+        .map(|name| persisted_blocker(&name))
+        .transpose()?;
     Ok(ListingSourceOverview {
         listing_source_id,
         listing_source_name: row.try_get("listing_source_name")?,
@@ -683,6 +676,13 @@ fn overview_of_row(
         domain_move_to_host: row.try_get("domain_move_to_host")?,
         domain_move_detected_at: row.try_get("domain_move_detected_at")?,
         url_error_kinds: Vec::new(),
+        phase: blocker.map(SourceBlocker::phase),
+        blocker,
+        blockers: row
+            .try_get::<Vec<String>, _>("blockers")?
+            .iter()
+            .map(|name| persisted_blocker(name))
+            .collect::<Result<_, _>>()?,
         crawling_since: running_since(running, WorkLockScope::Spider, listing_source_id, now),
         scraping_since: running_since(running, WorkLockScope::Scraper, listing_source_id, now),
         crawl_state: CrawlStateOverview {
@@ -711,6 +711,13 @@ fn running_since(
         .iter()
         .find(|work| work.scope == scope && work.listing_source_id == listing_source_id)
         .map(|work| now - work.since.elapsed())
+}
+
+/// The blocker a row's SQL named; an unknown name fails, so the console never shows a blocker it
+/// cannot name.
+fn persisted_blocker(name: &str) -> Result<SourceBlocker, sqlx::Error> {
+    SourceBlocker::from_name(name)
+        .ok_or_else(|| sqlx::Error::Decode(format!("unknown source blocker `{name}`").into()))
 }
 
 /// The actor the persisted `column` names; an unknown name fails, so the console never shows a
@@ -812,7 +819,7 @@ mod tests {
     #[test]
     fn should_rank_sources_stale_after_the_stale_days() {
         assert!(
-            RANKED_SELECT.contains(&format!(
+            ranked_select().contains(&format!(
                 "COALESCE(idle_since, source_created) < NOW() - INTERVAL '{STALE_AFTER_DAYS} days'"
             )),
             "the stale condition names STALE_AFTER_DAYS as a literal"
@@ -820,25 +827,23 @@ mod tests {
     }
 
     #[test]
-    fn should_stop_counting_a_source_as_scraping_after_the_stale_days_without_a_scrape() {
-        assert!(
-            RANKED_SELECT.contains(&format!(
-                "last_successful_scrape <= NOW() - INTERVAL '{STALE_AFTER_DAYS} days'"
-            )),
-            "the scraping stage names STALE_AFTER_DAYS as a literal"
-        );
+    fn should_name_every_phase_as_the_list_accepts_it() {
+        use crate::review::model::QueryValue;
+        let ranked = ranked_select();
+        for (name, filter) in SourcePhaseFilter::VALUES {
+            assert_eq!(phase_filter_name(*filter), *name);
+            if let SourcePhaseFilter::BlockedIn(_) = filter {
+                assert!(ranked.contains(&format!("'{name}'")), "{name}");
+            }
+        }
     }
 
     #[test]
-    fn should_name_every_stage_and_reach_as_the_lists_accept_them() {
-        use crate::review::model::QueryValue;
-        for (name, stage) in SourceStage::VALUES {
-            assert_eq!(stage_name(*stage), *name);
-            assert!(RANKED_SELECT.contains(&format!("'{name}'")), "{name}");
-        }
-        for (name, reach) in SourceReach::VALUES {
-            assert_eq!(reach_name(*reach), *name);
-            assert!(RANKED_SELECT.contains(&format!("'{name}'")), "{name}");
-        }
+    fn should_refuse_a_blocker_it_does_not_know() {
+        assert!(persisted_blocker("moved_away").is_err());
+        assert_eq!(
+            persisted_blocker("rate_limited").ok(),
+            Some(SourceBlocker::RateLimited)
+        );
     }
 }

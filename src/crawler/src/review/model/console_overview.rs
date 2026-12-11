@@ -1,7 +1,7 @@
 //! `GET /api/overview`: the counts of the console's first page. The contract is in
 //! `docs/crawler/operations.md` (review service).
 
-use super::SourceLabel;
+use super::{SourceBlocker, SourcePhase};
 use listing_source_core::ListingSourceId;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -14,7 +14,6 @@ pub struct ConsoleOverview {
     pub sources: SourceCounts,
     pub freshness: Freshness,
     pub throughput: Throughput,
-    pub stages: SourceStages,
     pub funnel: SourceFunnel,
     pub coverage: Coverage,
     pub crawls: CrawlFreshness,
@@ -129,90 +128,63 @@ pub struct HourlyCrawlRuns {
     pub sources: i64,
 }
 
-/// All ListingSources by how far they got towards being scraped, each in its one
-/// [`SourceStage`](super::SourceStage), as the `stage` list counts it, so the stages sum to
-/// `total`: how many sources the crawler scrapes, and at which step the others stop.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct SourceStages {
-    pub total: i64,
-    pub scraping: i64,
-    pub not_scraping: i64,
-    pub no_product_schema: i64,
-    pub no_url_pattern: i64,
-    pub labelled: i64,
-    pub qualification_needs_human: i64,
-    pub awaiting_qualification: i64,
-    pub other: i64,
-}
-
-/// All ListingSources narrowed in three steps to those whose listings come in: the sources
-/// qualified as art and antiques e-shops, of those the ones the crawler can reach, and of those
-/// the live ones. Each step counts the sources of its `total` once, so its parts sum to it, and
-/// its first part is the `total` of the next step.
+/// All ListingSources narrowed through the four [phases](SourcePhase) to the live ones, those
+/// without a blocker. Each source is counted at the first phase it fails, under its primary
+/// blocker, so each phase's blockers sum to the sources it blocks, and those it passes are the
+/// `total` of the next phase.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SourceFunnel {
-    pub qualification: QualificationCounts,
-    pub reach: ReachCounts,
-    pub liveness: LivenessCounts,
-}
-
-/// All ListingSources by their qualification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct QualificationCounts {
+    /// Every ListingSource.
     pub total: i64,
-    /// Qualified as art and antiques e-shops, as the `qualified` list counts them.
-    pub qualified: i64,
-    pub disqualified: i64,
-    /// Their qualification waits for a human, or for the agents' next try.
-    pub needs_human: i64,
-    /// Without a qualification, in the crawl scope with a crawl root, as the `unqualified`
-    /// list counts them.
-    pub awaiting_qualification: i64,
-    /// Without a qualification and not in the crawl scope with a crawl root, so none is due:
-    /// not admitted by the scope, or admitted without a crawl root.
-    pub not_in_crawl_scope: i64,
+    /// The four phases in order.
+    pub phases: [PhaseCounts; 4],
+    /// How well the URL-pattern and product-schema approach works on the sources that reached the
+    /// Extractable phase.
+    pub approach: ApproachQuality,
 }
 
-/// The qualified ListingSources by their [`SourceReach`](super::SourceReach), as the `reach` list
-/// counts each.
+/// One phase of the [`SourceFunnel`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ReachCounts {
-    /// [`QualificationCounts::qualified`].
+pub struct PhaseCounts {
+    pub phase: SourcePhase,
+    /// The sources that passed every earlier phase.
     pub total: i64,
-    pub reachable: i64,
-    pub blocked_by_label: i64,
-    pub no_crawl_root: i64,
-    pub out_of_scope: i64,
-    /// The labels of the `blocked_by_label` sources, the most frequent first; they sum to it.
-    pub blocking_labels: Vec<BlockingLabelCount>,
+    /// Of `total`, those this phase does not block.
+    pub passed: i64,
+    /// Every blocker of the phase in priority order; their `sources` sum to `total - passed`.
+    pub blockers: Vec<BlockerCount>,
 }
 
-/// How many qualified ListingSources one label keeps from being crawled.
+/// How many ListingSources one blocker holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct BlockingLabelCount {
-    pub label: SourceLabel,
+pub struct BlockerCount {
+    pub blocker: SourceBlocker,
+    /// The sources it is the primary blocker of, as the `primary_blocker` list counts them.
     pub sources: i64,
+    /// Every source it holds for, primary or secondary, as the `blocker` list counts them.
+    pub affected: i64,
+    /// Of `sources`, those whose crawl waits for an operator.
+    pub parked: i64,
 }
 
-/// The reachable qualified ListingSources by how far they got towards being scraped. A
-/// crawl-enabled one is in its [`SourceStage`](super::SourceStage), `live` being the stage
-/// `scraping`.
+/// The sources that reached the Extractable phase by how far the approach got with them: a URL
+/// pattern that found product pages, of those how many match the full URL as the fallback, and a
+/// live product schema next to the pattern.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct LivenessCounts {
-    /// [`ReachCounts::reachable`].
-    pub total: i64,
-    pub live: i64,
-    pub no_url_pattern: i64,
-    pub no_product_schema: i64,
-    pub not_scraping: i64,
-    /// Not crawl-enabled yet: the next scope refresh switches their crawling on.
-    pub awaiting_scope_refresh: i64,
+pub struct ApproachQuality {
+    /// [`PhaseCounts::total`] of the Extractable phase.
+    pub sources: i64,
+    pub url_pattern_found: i64,
+    /// Of `url_pattern_found`, the patterns matched with `FULL_URL_SEARCH`.
+    pub full_url_search: i64,
+    /// Of `url_pattern_found`, those with live product schemas.
+    pub product_schema_found: i64,
 }
 
 /// How much of the product URLs the crawler knows it has scraped. They are those the spider
 /// found, so a shop it never crawled completely contributes a lower bound of its catalogue. The
-/// share of the sources scraping is [`SourceStages::scraping`], and that of the live sources'
-/// product pages is read from [`PageFreshness`].
+/// live sources are the last phase's [`PhaseCounts::passed`], and the freshness of their product
+/// pages is read from [`PageFreshness`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Coverage {
     /// The product URLs of all sources, crawl-enabled or not.
@@ -240,8 +212,8 @@ pub struct CrawlFreshness {
     pub last_run_truncated: i64,
 }
 
-/// The product pages of the live ListingSources, those in the stage
-/// [`Scraping`](super::SourceStage::Scraping), by their last scrape. A page is due for its next
+/// The product pages of the live ListingSources, those without a [blocker](SourceBlocker), by their
+/// last scrape. A page is due for its next
 /// scrape a day after its last, so the four parts say how well the scraper keeps up where it
 /// works; they sum to `total`. The pages of a source that is not live say where it stopped, not
 /// how the scraper keeps up, so they are counted apart.
@@ -383,6 +355,26 @@ mod tests {
     use serde_json::json;
     use time::macros::datetime;
 
+    fn phase(
+        phase: SourcePhase,
+        total: i64,
+        passed: i64,
+        blocker: SourceBlocker,
+        sources: i64,
+    ) -> PhaseCounts {
+        PhaseCounts {
+            phase,
+            total,
+            passed,
+            blockers: vec![BlockerCount {
+                blocker,
+                sources,
+                affected: sources + 2,
+                parked: 1,
+            }],
+        }
+    }
+
     #[test]
     fn should_serialize_the_counts_as_the_contract_names_them() {
         let first_hour = datetime!(2026-11-26 13:00 UTC);
@@ -474,50 +466,37 @@ mod tests {
                 crawls_finished_24h: 30,
                 crawl_runs_by_hour,
             },
-            stages: SourceStages {
-                total: 120,
-                scraping: 22,
-                not_scraping: 4,
-                no_product_schema: 3,
-                no_url_pattern: 11,
-                labelled: 15,
-                qualification_needs_human: 2,
-                awaiting_qualification: 12,
-                other: 51,
-            },
             funnel: SourceFunnel {
-                qualification: QualificationCounts {
-                    total: 120,
-                    qualified: 60,
-                    disqualified: 20,
-                    needs_human: 2,
-                    awaiting_qualification: 12,
-                    not_in_crawl_scope: 26,
-                },
-                reach: ReachCounts {
-                    total: 60,
-                    reachable: 42,
-                    blocked_by_label: 13,
-                    no_crawl_root: 3,
-                    out_of_scope: 2,
-                    blocking_labels: vec![
-                        BlockingLabelCount {
-                            label: SourceLabel::BotProtection,
-                            sources: 9,
-                        },
-                        BlockingLabelCount {
-                            label: SourceLabel::LoginRequired,
-                            sources: 4,
-                        },
-                    ],
-                },
-                liveness: LivenessCounts {
-                    total: 42,
-                    live: 22,
-                    no_url_pattern: 11,
-                    no_product_schema: 3,
-                    not_scraping: 4,
-                    awaiting_scope_refresh: 2,
+                total: 120,
+                phases: [
+                    phase(
+                        SourcePhase::AntiqueShop,
+                        120,
+                        60,
+                        SourceBlocker::Disqualified,
+                        60,
+                    ),
+                    phase(
+                        SourcePhase::Reachable,
+                        60,
+                        42,
+                        SourceBlocker::BotProtection,
+                        18,
+                    ),
+                    phase(
+                        SourcePhase::Extractable,
+                        42,
+                        30,
+                        SourceBlocker::NoUrlPattern,
+                        12,
+                    ),
+                    phase(SourcePhase::Live, 30, 22, SourceBlocker::RateLimited, 8),
+                ],
+                approach: ApproachQuality {
+                    sources: 42,
+                    url_pattern_found: 31,
+                    full_url_search: 4,
+                    product_schema_found: 30,
                 },
             },
             coverage: Coverage {
@@ -608,27 +587,17 @@ mod tests {
                     "product_urls_found_24h": 35, "crawls_finished_1h": 2,
                     "crawls_finished_24h": 30, "crawl_runs_by_hour": null
                 },
-                "stages": {
-                    "total": 120, "scraping": 22, "not_scraping": 4, "no_product_schema": 3,
-                    "no_url_pattern": 11, "labelled": 15,
-                    "qualification_needs_human": 2, "awaiting_qualification": 12, "other": 51
-                },
                 "funnel": {
-                    "qualification": {
-                        "total": 120, "qualified": 60, "disqualified": 20, "needs_human": 2,
-                        "awaiting_qualification": 12, "not_in_crawl_scope": 26
-                    },
-                    "reach": {
-                        "total": 60, "reachable": 42, "blocked_by_label": 13,
-                        "no_crawl_root": 3, "out_of_scope": 2,
-                        "blocking_labels": [
-                            { "label": "BOT_PROTECTION", "sources": 9 },
-                            { "label": "LOGIN_REQUIRED", "sources": 4 }
-                        ]
-                    },
-                    "liveness": {
-                        "total": 42, "live": 22, "no_url_pattern": 11, "no_product_schema": 3,
-                        "not_scraping": 4, "awaiting_scope_refresh": 2
+                    "total": 120,
+                    "phases": [
+                        { "phase": "antique_shop", "total": 120, "passed": 60, "blockers": [{ "blocker": "disqualified", "sources": 60, "affected": 62, "parked": 1 }] },
+                        { "phase": "reachable", "total": 60, "passed": 42, "blockers": [{ "blocker": "bot_protection", "sources": 18, "affected": 20, "parked": 1 }] },
+                        { "phase": "extractable", "total": 42, "passed": 30, "blockers": [{ "blocker": "no_url_pattern", "sources": 12, "affected": 14, "parked": 1 }] },
+                        { "phase": "live", "total": 30, "passed": 22, "blockers": [{ "blocker": "rate_limited", "sources": 8, "affected": 10, "parked": 1 }] }
+                    ],
+                    "approach": {
+                        "sources": 42, "url_pattern_found": 31, "full_url_search": 4,
+                        "product_schema_found": 30
                     }
                 },
                 "coverage": { "product_urls": 3500, "product_urls_scraped": 3100 },

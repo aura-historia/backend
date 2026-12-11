@@ -1,4 +1,4 @@
-use super::{AppliedQualification, AppliedSourceLabel, ReviewActor};
+use super::{AppliedQualification, AppliedSourceLabel, ReviewActor, SourceBlocker, SourcePhase};
 use crate::CrawlerReviewId;
 use listing_source_core::ListingSourceId;
 use serde::Serialize;
@@ -89,6 +89,16 @@ pub struct ListingSourceOverview {
     /// Only on the ListingSource's own page; the list leaves it out.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub url_error_kinds: Vec<UrlErrorKindCount>,
+    /// The phase the source stopped in, the phase of its `blocker`; `None` while it is live
+    /// (`docs/crawler/README.md#source-phases`).
+    pub phase: Option<SourcePhase>,
+    /// What keeps the source from being live, the first of `blockers`'s blocking ones; `None`
+    /// while it is live.
+    pub blocker: Option<SourceBlocker>,
+    /// Every blocker that holds for the source in priority order, the primary one included: a
+    /// cause that does not block it on its own, such as a scrape failure streak while other pages
+    /// still scrape, shows here as a secondary one.
+    pub blockers: Vec<SourceBlocker>,
     /// Since when the spider has been crawling the source in this process; `None` while it is not.
     #[serde(with = "time::serde::rfc3339::option")]
     pub crawling_since: Option<time::OffsetDateTime>,
@@ -186,6 +196,9 @@ mod tests {
             domain_move_to_host: None,
             domain_move_detected_at: None,
             url_error_kinds: Vec::new(),
+            phase: Some(SourcePhase::Live),
+            blocker: Some(SourceBlocker::ServerErrors),
+            blockers: vec![SourceBlocker::ServerErrors, SourceBlocker::NothingScraped],
             crawling_since: None,
             scraping_since: None,
             crawl_state: CrawlStateOverview {
@@ -236,6 +249,18 @@ mod tests {
         assert_eq!(json["held_removal_urls"], 2);
         assert_eq!(json["url_error_kinds"][0]["kind"], "MassRemovalHeld");
         assert_eq!(json["url_error_kinds"][0]["count"], 2);
+    }
+
+    #[test]
+    fn should_serialize_the_phase_and_the_blockers_by_their_names() {
+        let json = serde_json::to_value(overview(None)).unwrap();
+
+        assert_eq!(json["phase"], "live");
+        assert_eq!(json["blocker"], "server_errors");
+        assert_eq!(
+            json["blockers"],
+            serde_json::json!(["server_errors", "nothing_scraped"])
+        );
     }
 
     #[test]

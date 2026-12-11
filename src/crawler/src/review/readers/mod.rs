@@ -11,6 +11,7 @@ mod listing_source_overview;
 mod persisted_row;
 mod qualification_queue;
 mod review_queue;
+mod source_blockers;
 mod source_events;
 mod source_metrics;
 mod source_product_urls;
