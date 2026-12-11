@@ -109,5 +109,19 @@ listeners without changing anything.
 
 ## Disks
 
-To check the wear of both NVMe drives, with `nvme-cli` installed, run `sudo nvme smart-log /dev/nvme0n1` and `/dev/nvme1n1` (`percentage_used`,
-`media_errors`, `critical_warning`), and `cat /proc/mdstat` for the RAID state.
+Every 15 minutes `aura-prod-disk-health` ([script](prod/disk-health.sh)) reads
+`/proc/mdstat` and each NVMe drive's SMART log, logs the figures to its journal, and publishes
+two metrics, whose alarms are in [monitoring](../docs/infra.md#monitoring):
+`DiskFaults` (missing RAID members, drives with a critical warning, and anything it could not
+read) and `DiskWearPercent` (the highest `percentage_used`). It needs `nvme-cli`, `jq` and the
+AWS CLI. To read the figures by hand: `sudo nvme smart-log /dev/nvme0` and `/dev/nvme1`
+(`percentage_used`, `available_spare`, `media_errors`, `critical_warning`) and
+`cat /proc/mdstat`.
+
+When a drive fails or nears its rated endurance, the hosting provider replaces it; the other
+drive keeps prod running. Before the swap, `mdadm --manage /dev/mdN --fail <partition>
+--remove <partition>` for each array on that drive and note the drive's serial number
+(`nvme list`). After it, copy the partition table from the healthy drive
+(`sfdisk -d /dev/<healthy> | sfdisk /dev/<new>`), `mdadm --manage /dev/mdN --add <partition>` for
+each array, install the boot loader on the new drive, and wait until `/proc/mdstat` shows every
+array `[UU]` again.

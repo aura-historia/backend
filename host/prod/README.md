@@ -168,8 +168,9 @@ which tests the notification path only, and confirm the email arrives, then the 
 | backup stale | Clears with `backup.sh diff`; before the first backup it is in alarm already |
 | parked jobs | Fires when custody grows and clears 5 minutes later; `ops inspect` shows what is kept |
 | scheduled job stale | `systemctl start aura-prod-ops@<job>` touches its marker and clears it; before the worker mounts the markers every job alarm fires |
+| disk faults | Fires an hour after `systemctl stop aura-prod-disk-health.timer` (missing data breaches); clears within an hour of `systemctl start` |
 | crawler scraper pass stalled, no captures | Fire while the crawler is stopped, and clear once its passes record again; a stopped `crawler-logs` fires them too |
-| PostgreSQL unreachable, backlog age, ingestion rejected, low free disk, crawler spider runs failing, CloudFront 5xx | `aws cloudwatch set-alarm-state --alarm-name <name> --state-value ALARM --state-reason test` (the 5xx alarms in `us-east-1`); the next evaluation resets it |
+| PostgreSQL unreachable, backlog age, ingestion rejected, low free disk, disk wear, crawler spider runs failing, CloudFront 5xx | `aws cloudwatch set-alarm-state --alarm-name <name> --state-value ALARM --state-reason test` (the 5xx alarms in `us-east-1`); the next evaluation resets it |
 
 ## First start
 
@@ -290,6 +291,7 @@ going when the next is due is not started twice.
 | `aura-prod-backup-full` | full backup, Sundays 02:30 |
 | `aura-prod-backup-diff` | differential backup, Monday to Saturday 02:30 |
 | `aura-prod-secrets-copy` | encrypted copy of `/etc/aura-historia/prod`, 04:00 |
+| `aura-prod-disk-health` | RAID and NVMe health metrics ([disks](../README.md#disks)), every 15 minutes from :03 |
 
 `systemctl list-timers 'aura-prod-*'` shows the next and last runs; failed runs show in
 `systemctl --failed 'aura-prod-*'` and `journalctl -u 'aura-prod-*'`. After each success an

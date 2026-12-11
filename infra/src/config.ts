@@ -108,6 +108,8 @@ export interface MonitoringConfig {
   /** The oldest waiting job may be this old before its class alarms. */
   readonly backlogAgeThresholdSeconds: { readonly normal: number; readonly bulk: number };
   readonly minimumFreeDiskPercent: number;
+  /** The highest NVMe "percentage used" (rated endurance consumed) before it alarms. */
+  readonly maximumDiskWearPercent: number;
   readonly maximumBackupAgeSeconds: number;
   /**
    * Each scheduled ops job's longest time since its last success before it alarms, by the job
@@ -198,6 +200,8 @@ export function stageConfig(stage: StageName): StageConfig {
       backlogAgeThresholdSeconds: { normal: 15 * 60, bulk: 12 * 60 * 60 },
       // Above OpenSearch's low disk watermark (85% used), which stops shard allocation.
       minimumFreeDiskPercent: 20,
+      // Time to order a replacement drive before the rated endurance runs out.
+      maximumDiskWearPercent: 80,
       // A daily backup plus two hours' slack.
       maximumBackupAgeSeconds: 26 * 60 * 60,
       // One missed run of the twice-daily FX refresh or the daily matching (which stops itself

@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createApplicationStacks } from "../src/application-stack";
 import { CONTAINER_LOG_SERVICES, stageConfig } from "../src/config";
-import { CRAWLER_METRICS, HOST_METRICS, INGESTION_REJECTED_METRIC } from "../src/constructs/host-monitoring";
+import { CRAWLER_METRICS, DISK_HEALTH_METRICS, HOST_METRICS, INGESTION_REJECTED_METRIC } from "../src/constructs/host-monitoring";
 
 type Resource = { readonly Properties: Record<string, any>; readonly DeletionPolicy?: string };
 
@@ -77,14 +77,14 @@ describe("monitoring stacks", () => {
     const worker = readFileSync(join(__dirname, "../../src/aura-historia-worker/src/health_metrics.rs"), "utf8");
     for (const name of Object.values(HOST_METRICS)) expect(worker).toContain(`: &str = "${name}";`);
     const hostAlarms = alarmsIn(monitoring, config.host.metricNamespace);
-    expect(hostAlarms).toHaveLength(13);
+    expect(hostAlarms).toHaveLength(15);
     for (const resource of hostAlarms) {
       expect(resource.Properties.AlarmName.startsWith("aura-historia-prod-host-")).toBe(true);
       const metrics = resource.Properties.Metrics
         ? (resource.Properties.Metrics as any[]).filter((query) => query.MetricStat).map((query) => query.MetricStat.Metric)
         : [resource.Properties];
       for (const watched of metrics) {
-        expect([...Object.values(HOST_METRICS), INGESTION_REJECTED_METRIC]).toContain(watched.MetricName);
+        expect([...Object.values(HOST_METRICS), ...Object.values(DISK_HEALTH_METRICS), INGESTION_REJECTED_METRIC]).toContain(watched.MetricName);
       }
     }
   });
@@ -106,6 +106,21 @@ describe("monitoring stacks", () => {
     expect(alarm(monitoring, "aura-historia-prod-crawler-spider-runs-failing").Properties).toMatchObject({
       MetricName: "CrawlRunsFailed", Statistic: "Sum", Period: 3600, Threshold: crawler.spiderRunFailuresPerHour,
       ComparisonOperator: "GreaterThanThreshold", EvaluationPeriods: 1, TreatMissingData: "notBreaching",
+    });
+  });
+
+  test("alarm on the disk health the host's timer publishes; a check that stops publishing is a fault", () => {
+    const script = readFileSync(join(__dirname, "../../host/prod/disk-health.sh"), "utf8");
+    expect(script).toContain(`readonly NAMESPACE=${config.host.metricNamespace}\n`);
+    for (const name of Object.values(DISK_HEALTH_METRICS)) expect(script).toContain(`"MetricName=${name},`);
+    expect(readFileSync(join(__dirname, "../../host/install.sh"), "utf8")).toContain("aura-prod-disk-health.timer");
+    expect(alarm(monitoring, "aura-historia-prod-host-disk-faults").Properties).toMatchObject({
+      MetricName: "DiskFaults", Statistic: "Maximum", Period: 3600, Threshold: 1,
+      ComparisonOperator: "GreaterThanOrEqualToThreshold", EvaluationPeriods: 1, TreatMissingData: "breaching",
+    });
+    expect(alarm(monitoring, "aura-historia-prod-host-disk-wear").Properties).toMatchObject({
+      MetricName: "DiskWearPercent", Statistic: "Maximum", Period: 3600, Threshold: 80,
+      ComparisonOperator: "GreaterThanOrEqualToThreshold", EvaluationPeriods: 1, TreatMissingData: "notBreaching",
     });
   });
 
@@ -222,7 +237,7 @@ describe("monitoring stacks", () => {
       const paths = stack.node.findAll().map((construct) => construct.node.path);
       expect(paths.filter((path) => path.includes("resolve"))).toEqual([]);
     }
-    expect(resources(monitoring, "AWS::CloudWatch::Alarm")).toHaveLength(16);
+    expect(resources(monitoring, "AWS::CloudWatch::Alarm")).toHaveLength(18);
     expect(resources(edge, "AWS::CloudWatch::Alarm")).toHaveLength(2);
   });
 });
