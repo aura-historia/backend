@@ -305,7 +305,7 @@ interval to succeed.
 pgBackRest ([config](postgres/pgbackrest.conf)) archives WAL continuously and keeps its
 repository under `pgbackrest/` in the backup bucket, encrypted with the passphrase in
 `pgbackrest.env` before upload. Weekly full and daily differential backups keep every point of
-the last 14 days restorable; pgBackRest expires older backups and WAL itself. If S3 is
+the last 7 days restorable; pgBackRest expires older backups and WAL itself. If S3 is
 unreachable, WAL queues up to 16 GiB and is then dropped rather than filling the disk, which
 breaks point-in-time recovery until the next backup. `sudo host/prod/backup.sh info` shows
 the backups and the WAL range. Each successful full or differential backup touches the marker

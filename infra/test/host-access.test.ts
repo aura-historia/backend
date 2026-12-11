@@ -1,5 +1,7 @@
 import * as cdk from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createApplicationStacks } from "../src/application-stack";
 import { stageConfig } from "../src/config";
 
@@ -74,8 +76,11 @@ describe("host access stack", () => {
       ExpiredObjectDeleteMarker: true,
       AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 },
     }]);
-    // Old versions must outlive pgBackRest's 14 days of retained backups.
-    expect(config.host.backupNoncurrentVersionRetentionDays).toBeGreaterThan(14);
+    // Old versions must outlive pgBackRest's point-in-time recovery window.
+    const pgbackrest = readFileSync(join(__dirname, "../../host/prod/postgres/pgbackrest.conf"), "utf8");
+    expect(pgbackrest).toMatch(/^repo1-retention-full-type=time$/m);
+    const recoveryDays = Number(pgbackrest.match(/^repo1-retention-full=(\d+)$/m)?.[1]);
+    expect(config.host.backupNoncurrentVersionRetentionDays).toBeGreaterThan(recoveryDays);
 
     const [, policy] = only(host, "AWS::S3::BucketPolicy");
     expect(policy.Properties.Bucket).toEqual({ Ref: bucketId });
