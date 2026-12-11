@@ -56,7 +56,7 @@ pub(super) fn operations(
     let detail = OperationDefinition::new(
         "getPublicListingSourceBySlug",
         "Get listing source",
-        "Get the public profile of one provider (a dealer, auction house, marketplace or auction platform) by its listingSourceSlugId, the last segment of an Aura Historia provider page URL (/shops/{slug}): name, type, country and subdivision where it is located, operator, website, image and, when known, its location (country, subdivision, site roles, and a point only for business premises; show `location.attribution` next to it when present).",
+        "Get the public profile of one provider (a dealer, auction house, marketplace or auction platform) by its listingSourceSlugId, the last segment of an Aura Historia provider page URL (/providers/{slug}): name, type, country and subdivision where it is located, operator, website, image and, when known, its location (country, subdivision, site roles, and a point only for business premises; show `location.attribution` next to it when present).",
         read_policy(),
         move |input: GetPublicListingSourceBySlugData, invocation| {
             let get = services.get_by_slug.clone();

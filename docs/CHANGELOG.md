@@ -2,6 +2,11 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-11 — Provider slug `in` reserved for the webapp's provider directory (#3337)
+
+- **Changed:** a ListingSource never gets the `listingSourceSlugId` `in`, because the webapp serves provider pages at `/providers/{slug}` and its country and region directory at `/providers/in/{country}/{region}`. A source whose name slugifies to `in` gets the first free of `in-2`, `in-3`, and so on, as when the slug is taken. This applies to `POST /v1/admin/listing-sources` and to the ListingSource created when a proposed-source partnership application is approved. A source that already holds `in` moves to the first free of those when this release migrates. `GET /v1/listing-sources/by-slug/in` returns `404`.
+- **MCP:** the `getPublicListingSourceBySlug` description names the provider page URL as `/providers/{slug}` instead of `/shops/{slug}`. [`mcp-tools.json`](mcp-tools.json) is updated; no tool was renamed or removed.
+
 ## 2026-12-10 — Newsletter confirmation email sent after the request (#2964)
 
 - **Changed:** `PUT /v1/newsletter-subscriptions` (`putNewsletterSubscription`) queues the confirmation email with the request and sends it afterwards. It answers `204` once the request is stored, so the `503 NEWSLETTER_TEMPORARILY_UNAVAILABLE` and `500 NEWSLETTER_INTERNAL_ERROR` answers for email provider failures no longer occur; both remain for storage failures. A provider failure is retried instead of costing one of the address's attempts.
