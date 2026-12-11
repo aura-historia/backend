@@ -3114,7 +3114,6 @@ impl CrawlerCronJob {
                     for listing_source_id in &ready {
                         seen_sources.remove(listing_source_id);
                     }
-                    no_more_candidates = false;
                 }
 
                 let mut excluded_listing_source_ids = seen_sources.clone();
@@ -3124,8 +3123,7 @@ impl CrawlerCronJob {
                 let excluded_listing_source_ids: Vec<ListingSourceId> =
                     excluded_listing_source_ids.into_iter().collect();
                 let source_limit = self.config.effective_scraper_batch_size();
-                let mut every_due_source_handed_out = false;
-                let candidates = match self
+                let (candidates, every_due_source_handed_out) = match self
                     .scraper_candidates
                     .get_candidates(
                         source_limit as i64,
@@ -3135,9 +3133,12 @@ impl CrawlerCronJob {
                     .await
                 {
                     Ok(candidates) => {
-                        every_due_source_handed_out =
+                        let every_due_source_handed_out =
                             hands_out_every_due_source(&candidates, source_limit);
-                        tail_refill.new_candidates(candidates)
+                        (
+                            tail_refill.new_candidates(candidates),
+                            every_due_source_handed_out,
+                        )
                     }
                     Err(e) => {
                         warn!(error = %e, "Failed to retrieve scraper candidates");
