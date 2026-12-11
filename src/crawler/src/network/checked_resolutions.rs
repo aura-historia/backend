@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 /// so a host that moves is followed about as soon as a resolver's cache would follow it.
 const REUSE_FOR: Duration = Duration::from_secs(30);
 
-/// Hosts kept at most; once full, expired entries are dropped, and every entry when none expired.
+/// Hosts kept at most; once full, every entry is dropped, so a full set costs one round of fresh
+/// resolutions rather than a scan of every entry on each new host.
 const MAX_HOSTS: usize = 10_000;
 
 struct CheckedResolution {
@@ -55,11 +56,7 @@ impl CheckedResolutions {
     /// Keeps `addresses`, which passed the public-address check at `now`, for `host` and `port`.
     pub(super) fn remember(&self, host: &str, port: u16, addresses: &[SocketAddr], now: Instant) {
         if self.by_host.len() >= MAX_HOSTS {
-            self.by_host
-                .retain(|_, entry| now.saturating_duration_since(entry.checked_at) < REUSE_FOR);
-            if self.by_host.len() >= MAX_HOSTS {
-                self.by_host.clear();
-            }
+            self.by_host.clear();
         }
         self.by_host.insert(
             (host.to_owned(), port),
