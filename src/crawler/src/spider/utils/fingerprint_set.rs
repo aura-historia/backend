@@ -1,10 +1,16 @@
 use std::collections::HashSet;
-use std::hash::{BuildHasher, RandomState};
+use std::hash::{BuildHasher, Hash, RandomState};
 use std::sync::LazyLock;
 
-/// The keys every [`FingerprintSet`] of the process fingerprints its entries with, chosen at
-/// random so a shop cannot pick URLs whose fingerprints collide.
+/// The keys every fingerprint of the process is taken with, chosen at random so a shop cannot
+/// pick URLs whose fingerprints collide.
 static FINGERPRINT_KEYS: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+
+/// The 64-bit fingerprint a crawl holds `value` by instead of `value` itself: equal values, as
+/// their [`Hash`] defines equality, give equal fingerprints.
+pub fn fingerprint<T: Hash + ?Sized>(value: &T) -> u64 {
+    FINGERPRINT_KEYS.hash_one(value)
+}
 
 /// A set of the URLs a crawl met, each held as a 64-bit fingerprint instead of the URL: a crawl
 /// of a large shop meets hundreds of thousands of pages, and these sets only answer whether one
@@ -14,17 +20,13 @@ static FINGERPRINT_KEYS: LazyLock<RandomState> = LazyLock::new(RandomState::new)
 pub struct FingerprintSet(HashSet<u64>);
 
 impl FingerprintSet {
-    fn fingerprint(entry: &str) -> u64 {
-        FINGERPRINT_KEYS.hash_one(entry)
-    }
-
     /// Adds `entry`; whether it was not in the set before.
     pub fn insert(&mut self, entry: &str) -> bool {
-        self.0.insert(Self::fingerprint(entry))
+        self.0.insert(fingerprint(entry))
     }
 
     pub fn contains(&self, entry: &str) -> bool {
-        self.0.contains(&Self::fingerprint(entry))
+        self.0.contains(&fingerprint(entry))
     }
 
     pub fn len(&self) -> usize {
