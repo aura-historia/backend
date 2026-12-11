@@ -137,7 +137,8 @@ impl DomainFailureKind {
     }
 }
 
-/// A DNS target resolved immediately before an outbound request.
+/// A DNS target resolved for an outbound request, at most 30 seconds before it
+/// ([`checked_resolutions`](super::checked_resolutions)).
 ///
 /// Every returned address is public and is pinned into the reqwest client that
 /// makes the request, preventing a later DNS rebind from changing the peer.
@@ -265,9 +266,9 @@ pub fn shop_client_builder(
         )])))
 }
 
-/// A shop client for `url`, pinned to the public addresses its host resolves to now. The process
-/// reuses the client, and its idle connections, for later requests that resolve to the same
-/// addresses ([`pinned_clients`](super::pinned_clients)).
+/// A shop client for `url`, pinned to the public addresses its host resolved to within the last
+/// 30 seconds. The process reuses the client, and its idle connections, for later requests that
+/// resolve to the same addresses ([`pinned_clients`](super::pinned_clients)).
 pub async fn public_http_client(
     url: &Url,
     timeouts: RequestTimeouts,

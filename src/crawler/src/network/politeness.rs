@@ -10,8 +10,8 @@
 //!
 //! A shop on its own domain shares a group with the other shops of a listed
 //! shared edge once the crawler resolved its host, or its `www.` twin, to the
-//! edge's addresses: the resolution every request makes before it connects
-//! records it ([`observe_resolution`]).
+//! edge's addresses: every fresh resolution of a host records it
+//! ([`observe_resolution`]); a request that reuses a recent one records nothing new.
 
 use crate::network::policy::canonical_crawl_host;
 use dashmap::DashMap;

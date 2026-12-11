@@ -8098,7 +8098,7 @@ mod tests {
         assert_eq!(
             admitted,
             pages.len(),
-            "no new page is taken for a duplicate"
+            "a new page is taken for a duplicate only when their fingerprints collide"
         );
         assert_eq!(admitted_again, 0);
     }

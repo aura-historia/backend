@@ -1338,12 +1338,10 @@ impl SpiderService for SpiderServiceImpl {
     }
 }
 
-/// Adds the fetched pages among `pages` the product pattern matches to `matched` by their page
-/// spelling, so a page a shop links with and without its trailing slash, in one batch or two,
-/// counts once. A product page a sitemap listed matches the pattern by construction and is no
-/// evidence that the pattern still fits what the shop serves; the crawl is judged on the pages it
-/// fetched and the known product pages they link (`docs/crawler/networking.md#sitemaps`).
-/// Whether the pattern matches a page among `pages` the crawl fetched.
+/// Whether the pattern matches a page among `pages` the crawl fetched. A product page a sitemap
+/// listed matches the pattern by construction and is no evidence that the pattern still fits what
+/// the shop serves; the crawl is judged on the pages it fetched and the known product pages they
+/// link (`docs/crawler/networking.md#sitemaps`).
 fn has_pattern_match(pages: &[CrawledPage], pattern: &ProductListingPattern) -> bool {
     pattern.as_pattern().is_some_and(|regex| {
         pages
