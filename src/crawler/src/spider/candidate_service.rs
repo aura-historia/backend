@@ -33,6 +33,19 @@ pub const AWAITING_URL_PATTERN_REVIEW_CRAWL_OUTCOME: &str = "AWAITING_URL_PATTER
 /// presentation URL, which moves it to another crawl root and clears its crawl state.
 pub const NEEDS_OPERATOR_CRAWL_OUTCOME: &str = "NEEDS_OPERATOR";
 
+/// Persisted `last_crawl_error_kind` of the failures whose run delivered pages but found no
+/// product URL (`SpiderServiceError::found_no_product_urls`). They are not
+/// [`CrawlFailureKind`](crate::spider::discovery::website_spider::CrawlFailureKind)s, and they
+/// count as one failure streak, so a site without a catalogue whose runs alternate between them is
+/// escalated like one that repeats a single kind: each such run moves the ListingSource's crawl
+/// frontier on, and the streak bounds how often it does
+/// (`docs/crawler/scheduling-and-retries.md#discovery-coverage`).
+pub const NO_PRODUCT_URL_ERROR_KINDS: [&str; 3] = [
+    "InsufficientInferenceSample",
+    "NoProductUrls",
+    "NoUrlPattern",
+];
+
 /// Whether [`SpiderCandidateService::mark_crawl_awaiting_url_pattern_review`] recorded the wait.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UrlPatternReviewWaitWrite {

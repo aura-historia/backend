@@ -9,8 +9,8 @@ use crate::network::policy::{
 use crate::service::activity_history::{ActivityCounts, CrawlRunClass};
 use crate::spider::candidate_service::{
     AWAITING_URL_PATTERN_REVIEW_CRAWL_OUTCOME, CrawlRateLimitWrite, FAILED_CRAWL_OUTCOME,
-    NEEDS_OPERATOR_CRAWL_OUTCOME, RATE_LIMITED_CRAWL_OUTCOME, SPIDER_RECRAWL_INTERVAL,
-    SpiderCandidate, SpiderCandidateService, UrlPatternReviewWaitWrite,
+    NEEDS_OPERATOR_CRAWL_OUTCOME, NO_PRODUCT_URL_ERROR_KINDS, RATE_LIMITED_CRAWL_OUTCOME,
+    SPIDER_RECRAWL_INTERVAL, SpiderCandidate, SpiderCandidateService, UrlPatternReviewWaitWrite,
 };
 use crate::spider::classification::url_pattern_service::UrlPatternServiceError;
 use crate::spider::crawled_root::CrawlOutcomeWrite;
@@ -159,17 +159,6 @@ fn next_truncation_count(candidate: &SpiderCandidate, result: &SpiderRunResult) 
         0
     }
 }
-
-/// Persisted error kinds of the failures whose run delivered pages but found no product URL
-/// ([`SpiderServiceError::found_no_product_urls`]). They count as one failure streak, so a site
-/// without a catalogue whose runs alternate between them is escalated like one that repeats a
-/// single kind: each such run moves the ListingSource's crawl frontier on, and the streak bounds
-/// how often it does (`docs/crawler/scheduling-and-retries.md#discovery-coverage`).
-const NO_PRODUCT_URL_ERROR_KINDS: [&str; 3] = [
-    "InsufficientInferenceSample",
-    "NoProductUrls",
-    "NoUrlPattern",
-];
 
 /// Whether `error_kind` belongs to the one shared streak: the kinds that found no product URL
 /// and `BotProtection`. A shop that challenges its crawls keeps its product pages away as a
