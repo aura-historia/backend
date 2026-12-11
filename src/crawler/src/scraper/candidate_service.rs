@@ -751,7 +751,9 @@ pub trait ScraperCandidateService: Send + Sync {
     /// round: a URL completed more than once is completed again in a later round, as if each
     /// completion were written on its own. Returns each completion's outcome, in their order;
     /// a completion whose row moved on since its scrape began is
-    /// [stale](CrawlerUrlWriteOutcome::NoopStale).
+    /// [stale](CrawlerUrlWriteOutcome::NoopStale). An error leaves the statements before it
+    /// committed, so a completion it reports as failed may have been recorded; its retry is then
+    /// stale.
     async fn mark_as_scraped(
         &self,
         completions: Vec<ScrapeCompletion>,
@@ -1882,15 +1884,20 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
     ) -> Result<Vec<CrawlerUrlWriteOutcome>, sqlx::Error> {
         let mut outcomes = vec![CrawlerUrlWriteOutcome::NoopStale; completions.len()];
         for round in completion_rounds(&completions) {
-            let mut held_elsewhere = Vec::new();
+            let mut not_locked = Vec::new();
             for (position, write) in mark_round_as_scraped(&self.pool, &completions, &round).await?
             {
                 match write {
                     RoundWrite::Applied => outcomes[position] = CrawlerUrlWriteOutcome::Applied,
-                    RoundWrite::HeldElsewhere => held_elsewhere.push(position),
+                    RoundWrite::NotLocked => not_locked.push(position),
                 }
             }
-            for position in held_elsewhere {
+            // A round of one waited for its row, so it found none; a larger round skipped the
+            // rows other transactions held, which are written on their own, waiting for them.
+            if round.len() == 1 {
+                continue;
+            }
+            for position in not_locked {
                 let written = mark_round_as_scraped(&self.pool, &completions, &[position]).await?;
                 if written.contains(&(position, RoundWrite::Applied)) {
                     outcomes[position] = CrawlerUrlWriteOutcome::Applied;
@@ -2945,13 +2952,13 @@ macro_rules! mark_round_as_scraped_statement {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RoundWrite {
     Applied,
-    /// Another transaction held the row, so the round left it to be written on its own.
-    HeldElsewhere,
+    /// The round locked no row of the URL: another transaction held it, which a round of
+    /// several completions skips, or the URL has none.
+    NotLocked,
 }
 
 /// Writes the completions at `round`'s positions, which name each URL once, and answers for
-/// every position it applied or left to another writer's lock; a position it does not answer for
-/// is stale. A round of several completions skips the rows another transaction holds instead of
+/// every position it applied or locked no row for; a position it does not answer for is stale. A round of several completions skips the rows another transaction holds instead of
 /// waiting for them while it holds the others, since the spider's and the review's writes lock a
 /// source's URL rows in no single order and would otherwise wait on it in a cycle. A round of one
 /// holds no other row, so it waits for the row like any single write.
@@ -3040,7 +3047,7 @@ async fn mark_round_as_scraped(
             let write = if applied {
                 RoundWrite::Applied
             } else {
-                RoundWrite::HeldElsewhere
+                RoundWrite::NotLocked
             };
             Ok((position, write))
         })
