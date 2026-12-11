@@ -21,9 +21,11 @@ use url::Url;
 /// so a request is seldom written onto a connection the shop is closing.
 const IDLE_CONNECTION_TIMEOUT: Duration = Duration::from_secs(4);
 
-/// Idle connections kept per host: the scraper requests one page of a shop at a time, and a review
-/// inspection of the same shop may run beside it.
-const IDLE_CONNECTIONS_PER_HOST: usize = 2;
+/// Idle connections kept per host: as many as a shop's busiest client opens at once, so the next
+/// product's requests find every connection the last one opened. The scraper requests one page of
+/// a shop at a time, but validates up to four of its images at once, and a review inspection of
+/// the same shop may run beside them.
+const IDLE_CONNECTIONS_PER_HOST: usize = 5;
 
 /// A shop client pinned to a target's checked public addresses, which applies the request timeout
 /// its caller asked for to every request it builds.
@@ -230,6 +232,68 @@ mod tests {
             }
         });
         port
+    }
+
+    /// A loopback shop that keeps its connections alive and answers every request with 204 after
+    /// a short pause, so requests sent together each need a connection; its port and the
+    /// connections it accepted.
+    async fn spawn_keep_alive_shop() -> (u16, Arc<AtomicU64>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = Arc::new(AtomicU64::new(0));
+        let counted = Arc::clone(&accepted);
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                counted.fetch_add(1, Ordering::Relaxed);
+                tokio::spawn(async move {
+                    let mut request = [0_u8; 1024];
+                    while matches!(socket.read(&mut request).await, Ok(read) if read > 0) {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        if socket
+                            .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        (port, accepted)
+    }
+
+    #[tokio::test]
+    async fn should_keep_every_connection_a_products_images_opened_for_the_next_product() {
+        let (port, accepted) = spawn_keep_alive_shop().await;
+        let client = PinnedClients::default()
+            .client(
+                &target("pinned-shop.test", &[&format!("127.0.0.1:{port}")]),
+                timeouts(2, 2),
+            )
+            .unwrap();
+        let images_at_once = |client: PinnedClient| async move {
+            let requests = (0..4).map(|image| {
+                client
+                    .get(
+                        Url::parse(&format!("http://pinned-shop.test:{port}/{image}.jpg")).unwrap(),
+                    )
+                    .send()
+            });
+            for answer in futures::future::join_all(requests).await {
+                assert_eq!(answer.unwrap().status(), reqwest::StatusCode::NO_CONTENT);
+            }
+        };
+
+        images_at_once(client.clone()).await;
+        images_at_once(client).await;
+
+        assert_eq!(
+            accepted.load(Ordering::Relaxed),
+            4,
+            "the second product's images reuse the four connections of the first"
+        );
     }
 
     #[tokio::test]
