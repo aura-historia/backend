@@ -1,0 +1,13 @@
+[Unit]
+Description=Aura Historia prod RAID and NVMe health metrics, every 15 minutes
+Documentation=https://github.com/aura-historia/backend/blob/develop/host/prod/README.md
+
+[Timer]
+# Four runs an hour, so the hourly alarm sees missing data only when every run failed.
+OnCalendar=*-*-* *:03/15:00 UTC
+Unit=aura-prod-disk-health.service
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

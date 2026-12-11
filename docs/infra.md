@@ -246,8 +246,8 @@ An update that intentionally replaces or removes an `identity` resource other th
 
 The alarms watch the host from AWS, so they fire when the host itself is gone. The worker
 publishes the host's [health metrics](../src/aura-historia-worker/README.md#health-metrics) to
-`AuraHistoria/Host` once a minute, and a metric filter counts rejected ingestion commands in the
-worker's log; Docker ships each service's [logs](../host/prod/README.md#logs)
+`AuraHistoria/Host` once a minute, a root timer adds the [disk health](../host/README.md#disks)
+every 15 minutes, and a metric filter counts rejected ingestion commands in the worker's log; Docker ships each service's [logs](../host/prod/README.md#logs)
 to `/aura-historia/prod/host/<service>`, kept 30 days at the `warn` level. The crawler's metric
 records become `AuraHistoria/Crawler` metrics when its journal reaches
 `/aura-historia/prod/host/crawler` ([crawler logs](../host/prod/README.md#crawler-logs)). Thresholds are in
@@ -263,6 +263,8 @@ records become `AuraHistoria/Crawler` metrics when its journal reaches
 | `…-host-low-free-disk` | The host filesystem has at most 20% free, above OpenSearch's low watermark |
 | `…-host-embedding-backlog-age` | Product embedding work that is neither committed nor parked is at least 36 hours old ([recovery](durable-worker-runbook.md#product-embedding-recovery)) |
 | `…-host-backend-cleanup-stale`, `…-host-fx-refresh-stale`, `…-host-periodic-match-stale`, `…-host-marketing-lifecycle-sync-stale` | The [scheduled job](../host/prod/README.md#scheduled-jobs) has not succeeded for 2.5 hours (cleanup), 13 hours (FX refresh), 27 hours (matching) or 2 hours (Loops lifecycle sync): a missed FX refresh or matching run, two missed cleanups, or eight failed lifecycle syncs; a missing figure counts as stale |
+| `…-host-disk-faults` | In the last hour a RAID member was missing, an NVMe drive reported a critical warning, or the [disk-health check](../host/README.md#disks) could not read a drive; an hour without a figure breaches |
+| `…-host-disk-wear` | An NVMe drive has used at least 80% of its rated endurance |
 | `…-host-backup-stale` | The last successful backup is at least 26 hours old; no recorded backup counts as stale |
 | `…-crawler-scraper-pass-stalled`, `…-crawler-no-captures`, `…-crawler-spider-runs-failing` | The crawler stalls, captures nothing for a day, or fails unusually many spider runs ([crawler alarms](crawler/operations.md#metrics-and-alarms)); the first two fire while the crawler is stopped |
 | `…-api-cloudfront-5xx-rate`, `…-mcp-cloudfront-5xx-rate` | At least 5% of a distribution's requests failed with 5xx in two consecutive 5-minute periods of at least 10 requests |

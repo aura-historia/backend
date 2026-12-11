@@ -18,6 +18,12 @@ export const HOST_METRICS = {
   sinceLastJobSuccess: "SecondsSinceLastSuccess",
 } as const;
 
+/** The metric names the host's disk-health timer publishes (host/prod/disk-health.sh). */
+export const DISK_HEALTH_METRICS = {
+  faults: "DiskFaults",
+  wear: "DiskWearPercent",
+} as const;
+
 /**
  * The metric counted from the worker's log: the ingestion scope prints one static
  * `{"ingestion_outcome":…}` line per job (src/aura-historia-worker/src/scopes/product_listing_ingestion.rs).
@@ -167,6 +173,23 @@ export class HostMonitoring extends Construct {
       metric: metric(HOST_METRICS.freeDisk, "Minimum", fiveMinutes),
       threshold: monitoring.minimumFreeDiskPercent,
       comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    // The timer publishes four times an hour; an hour without a figure means the check itself
+    // broke, which hides a failing disk as well as a fault does.
+    const hour = cdk.Duration.hours(1);
+    alarm("disk-faults", "A RAID member is missing, an NVMe drive reports a critical warning, or the disk-health check could not run; see Disks in host/README.md and journalctl -u aura-prod-disk-health.", {
+      metric: metric(DISK_HEALTH_METRICS.faults, "Maximum", hour),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+    });
+    alarm("disk-wear", `An NVMe drive has used at least ${monitoring.maximumDiskWearPercent}% of its rated endurance; plan its replacement (Disks in host/README.md).`, {
+      metric: metric(DISK_HEALTH_METRICS.wear, "Maximum", hour),
+      threshold: monitoring.maximumDiskWearPercent,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
       evaluationPeriods: 1,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
