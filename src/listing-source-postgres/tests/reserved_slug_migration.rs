@@ -154,10 +154,9 @@ async fn notification_state(pool: &PgPool, notification_id: Uuid) -> (Value, Off
         .unwrap_or_else(|error| panic!("read notification: {error}"))
 }
 
-async fn digest_member_snapshot_slug(pool: &PgPool, notification_id: Uuid) -> Value {
+async fn digest_member_snapshot(pool: &PgPool, notification_id: Uuid) -> Value {
     sqlx::query_scalar(
-        "SELECT snapshot->'payload'->'snapshot'->'listing_source_slug_id' \
-         FROM saved_search_digest_members WHERE notification_id = $1",
+        "SELECT snapshot FROM saved_search_digest_members WHERE notification_id = $1",
     )
     .bind(notification_id)
     .fetch_one(pool)
@@ -231,7 +230,10 @@ async fn should_move_a_source_holding_in_with_its_snapshots_and_reserve_in() {
     let partnership = insert_partnership_notification(
         &pool,
         user,
-        json!({"type": "PARTNERSHIP_APPLICATION", "snapshot": {"listing_source_slug_id": "in"}}),
+        json!({
+            "type": "PARTNERSHIP_APPLICATION",
+            "snapshot": {"listing_source_id": holding_in.to_string(), "listing_source_slug_id": "in"},
+        }),
     )
     .await;
     let (_, source_version_before, source_updated_before) = source_state(&pool, holding_in).await;
@@ -241,6 +243,7 @@ async fn should_move_a_source_holding_in_with_its_snapshots_and_reserve_in() {
     let untouched_watchlist_before = notification_state(&pool, watchlist_of_in_2).await;
     let partnership_before = notification_state(&pool, partnership).await;
     let deleted_in_before = notification_state(&pool, watchlist_of_deleted_in).await;
+    let digest_copy_before = digest_member_snapshot(&pool, search_filter_of_in).await;
 
     rerun_reserve_slug_in_migration(&pool).await;
 
@@ -263,9 +266,12 @@ async fn should_move_a_source_holding_in_with_its_snapshots_and_reserve_in() {
         assert_eq!(json!("in-3"), payload["snapshot"]["listing_source_slug_id"]);
         assert_advanced(updated_before, updated, "rewritten notification");
     }
+    let mut expected_digest_copy = digest_copy_before;
+    expected_digest_copy["payload"]["snapshot"]["listing_source_slug_id"] = json!("in-3");
     assert_eq!(
-        json!("in-3"),
-        digest_member_snapshot_slug(&pool, search_filter_of_in).await
+        expected_digest_copy,
+        digest_member_snapshot(&pool, search_filter_of_in).await,
+        "only the digest copy's slug follows the move"
     );
     assert_eq!(
         untouched_watchlist_before,

@@ -16,7 +16,8 @@ WITH moved AS (
     UPDATE listing_sources
     SET listing_source_slug_id = (
             SELECT 'in-' || ordinal
-            FROM generate_series(2, 1000000) AS ordinal
+            -- Some ordinal up to the number of sources plus one is free.
+            FROM generate_series(2, (SELECT count(*) + 1 FROM listing_sources)::int) AS ordinal
             WHERE NOT EXISTS (
                 SELECT 1 FROM listing_sources taken
                 WHERE taken.listing_source_slug_id = 'in-' || ordinal
@@ -49,6 +50,7 @@ SET payload = jsonb_set(
     updated = aura_advance_updated(n.updated)
 FROM moved_listing_sources moved
 WHERE EXISTS (SELECT 1 FROM moved_listing_sources)
+    AND n.payload_version = 1
     AND n.payload->>'type' IN ('WATCHLIST', 'SEARCH_FILTER')
     AND n.payload->'snapshot'->>'listing_source_slug_id' = 'in'
     AND n.payload->'snapshot'->>'listing_source_id' = moved.listing_source_id::text;
@@ -61,5 +63,6 @@ SET snapshot = jsonb_set(
     )
 FROM moved_listing_sources moved
 WHERE EXISTS (SELECT 1 FROM moved_listing_sources)
+    AND (m.snapshot->>'payload_version')::int = 1
     AND m.snapshot->'payload'->'snapshot'->>'listing_source_slug_id' = 'in'
     AND m.snapshot->'payload'->'snapshot'->>'listing_source_id' = moved.listing_source_id::text;
