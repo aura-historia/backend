@@ -2106,6 +2106,24 @@ fn auto_throttle_config(delay_millis: u64) -> AutoThrottleConfig {
     }
 }
 
+/// Fewest slots of the page broadcast a crawl subscribes to.
+const MIN_PAGE_BROADCAST_SLOTS: usize = 16;
+
+/// Slots of Spider's page broadcast: twice the crawl's fetch concurrency, and at least
+/// [`MIN_PAGE_BROADCAST_SLOTS`].
+///
+/// Every slot keeps its page, the whole HTML body included, until the broadcast overwrites it:
+/// `Website` holds a receiver of its own that it never reads, so a slot is not freed once the
+/// relay has read it. The relay reads ahead of everything else and only parks small URLs, so a
+/// few pages per concurrent fetch keep it from lagging without pinning hundreds of bodies per
+/// crawl.
+fn page_broadcast_capacity(concurrency_limit: usize) -> usize {
+    concurrency_limit
+        .max(1)
+        .saturating_mul(2)
+        .max(MIN_PAGE_BROADCAST_SLOTS)
+}
+
 fn duration_millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
@@ -2363,7 +2381,7 @@ impl SpiderImpl {
             website.with_shared_fetch_engine(known_pages.clone());
         }
 
-        let spider_rx = website.subscribe(512);
+        let spider_rx = website.subscribe(page_broadcast_capacity(self.config.concurrency_limit));
 
         let found_links = FoundLinks::new(
             follow_rules,
@@ -2634,9 +2652,9 @@ async fn relay_library_pages(
     };
     let mut first_page_seen = false;
     // Accepted URLs wait here instead of blocking the broadcast
-    // subscription: Spider's 512-slot broadcast drops pages once the
-    // subscriber falls behind, while this queue only holds small
-    // normalized URLs and is bounded by the crawl page budget.
+    // subscription: Spider's broadcast, a few slots per concurrent fetch,
+    // drops pages once the subscriber falls behind, while this queue only
+    // holds small normalized URLs and is bounded by the crawl page budget.
     let PageDelivery {
         tx,
         mut sitemap_products,
@@ -8278,8 +8296,8 @@ mod tests {
             .await
             .unwrap();
 
-        // Let Spider finish the whole site (well past the 512-slot broadcast
-        // capacity) while nobody drains the page channel.
+        // Let Spider finish the whole site (well past the broadcast capacity)
+        // while nobody drains the page channel.
         let served = |site: &TestSite| {
             let requests = site.requests.clone();
             async move { requests.lock().await.len() }
@@ -8304,6 +8322,17 @@ mod tests {
         assert_eq!(received, LINKS + 1);
         assert_eq!(received, diagnostics.accepted);
         assert!(diagnostics.failure_kind.is_none());
+    }
+
+    #[test]
+    fn should_size_the_page_broadcast_by_fetch_concurrency() {
+        assert_eq!(page_broadcast_capacity(0), MIN_PAGE_BROADCAST_SLOTS);
+        assert_eq!(
+            page_broadcast_capacity(CrawlerConfig::default().concurrency_limit),
+            MIN_PAGE_BROADCAST_SLOTS
+        );
+        assert_eq!(page_broadcast_capacity(16), 32);
+        assert_eq!(page_broadcast_capacity(usize::MAX), usize::MAX);
     }
 
     #[test]
