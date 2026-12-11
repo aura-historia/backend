@@ -3195,7 +3195,9 @@ impl CrawlerCronJob {
                 no_more_candidates = every_due_source_handed_out;
             }
 
-            if no_more_candidates {
+            // Every slot busy, a held-back batch waits for its group's next free batch; with slots
+            // free and nothing left to start, it would hold the pass open.
+            if no_more_candidates && join_set.len() < scraper_concurrency {
                 for (_, candidates) in shared_group_batches.take_held_back(&mut pending_sources) {
                     totals.defer_batch(&candidates, DeferralReason::SharedGroupFull);
                 }
@@ -4558,6 +4560,66 @@ mod tests {
         };
 
         assert_pass_defers_shared_group_batches(config, hosts, 2).await;
+    }
+
+    /// A batch its shared group holds back while every slot is busy waits for the group, even
+    /// when the last selection found every due ListingSource: only a pass with free slots and
+    /// nothing else to start defers it.
+    #[tokio::test]
+    async fn should_keep_a_held_back_shared_group_batch_while_the_slots_are_busy() {
+        let (events, _guard) = crate::test_support::logged_events::LoggedEvents::capture();
+        let hosts: Vec<String> = ["busy-shopify-0.example", "busy-shopify-1.example"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        for (index, host) in hosts.iter().enumerate() {
+            crate::network::politeness::observe_resolution(
+                host,
+                &[std::net::SocketAddr::from((
+                    [23, 227, 38, 120 + index as u8],
+                    443,
+                ))],
+            );
+        }
+        let mut scraper_candidates = MockScraperCandidateService::new();
+        scraper_candidates
+            .expect_get_candidates()
+            .returning(get_candidates_once_by_source(move || {
+                hosts
+                    .iter()
+                    .map(String::as_str)
+                    .chain(["busy-plain-shop.example"])
+                    .map(|host| {
+                        scraper_candidate(
+                            "Busy pass shop",
+                            url::Url::parse(&format!("https://{host}/product/1")).unwrap(),
+                        )
+                    })
+                    .collect()
+            }));
+        let mut scraper_service = MockScraperService::new();
+        scraper_service
+            .expect_scrape()
+            .times(3)
+            .returning(|_| Box::pin(async { successful_scrape_outcome() }));
+        let job = scraper_job(
+            CrawlerCronConfig {
+                scraper_domain_delay: Duration::ZERO,
+                scraper_concurrency: 2,
+                scraper_batch_size: Some(10),
+                shopify_scraper_batches: std::num::NonZeroUsize::new(1).unwrap(),
+                ..CrawlerCronConfig::default()
+            },
+            scraper_candidates,
+            scraper_service,
+        );
+
+        job.run_scraper_once().await;
+
+        let passes = events.named(PASS_COMPLETED_EVENT);
+        assert_eq!(passes.len(), 1);
+        assert_eq!(passes[0].field("total"), Some("3"));
+        assert_eq!(passes[0].field("deferred_batches"), Some("0"));
     }
 
     /// Runs one pass over a one-URL batch per host, all of one shared group, and asserts that
