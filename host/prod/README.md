@@ -114,6 +114,24 @@ everything else, including any request while the secret is unset, gets 403. The 
 removed before the request is forwarded. The API is balanced over both replicas, and a replica
 that fails `/v1/health` is taken out until it passes again.
 
+Caddy writes one access line per request to `api.` and `mcp.` (logger `http.log.access`) with
+only the method, host, path, status, `duration` in seconds and response `size`: the query
+string is cut to `?`, and headers and addresses are dropped, because they hold credentials,
+signatures, OAuth codes and the viewer's address. At about 230 bytes a line, a day of today's
+traffic is well under 200 MB of the `caddy` group. The applications log failures only, so this
+is the one record of request latency. Logs Insights on `/aura-historia/prod/host/caddy`:
+
+```
+filter logger = "http.log.access"
+| parse request.uri /^\/(?<version>v1\/)?(?<resource>[^\/?]*)/
+| stats count(*) as requests, pct(duration, 50) as p50, pct(duration, 95) as p95,
+  max(duration) as slowest by request.host, request.method, resource, status
+| sort requests desc
+```
+
+Narrow it to one route with `filter request.uri like /\/similar/`, or to failures with
+`filter status >= 400`.
+
 ## Logs
 
 Every service logs to its own CloudWatch Logs group, `/aura-historia/prod/host/<service>`, kept
