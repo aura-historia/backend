@@ -147,11 +147,20 @@ impl CrawlerCronJob {
         }
     }
 
+    /// Starts a scraper pass every `scraper_interval`, or as soon as the last one ends when it
+    /// ran longer: a pass ends with every slot idle, so a further wait would only leave them idle.
     #[tracing::instrument(name = "crawler_scraper_loop", skip(self))]
     async fn scraper_loop(&self) {
         while !self.stop.is_requested() {
+            let pass_started = tokio::time::Instant::now();
             self.run_scraper_once().await;
-            self.stop.sleep(self.config.scraper_interval).await;
+            self.stop
+                .sleep(
+                    self.config
+                        .scraper_interval
+                        .saturating_sub(pass_started.elapsed()),
+                )
+                .await;
         }
     }
 
@@ -299,6 +308,64 @@ mod tests {
         );
 
         job.run_listing_source_sync_once().await;
+    }
+
+    /// A scraper pass that runs longer than the interval is followed by the next one at once,
+    /// and a short one waits out the rest of the interval from its start.
+    #[tokio::test(start_paused = true)]
+    async fn should_start_scraper_passes_an_interval_apart_or_at_once_after_a_longer_pass() {
+        const LONG_PASS: Duration = Duration::from_secs(90);
+        let pass_starts = Arc::new(std::sync::Mutex::new(Vec::<tokio::time::Instant>::new()));
+        let mut scraper_candidates = MockScraperCandidateService::new();
+        scraper_candidates
+            .expect_count_due_urls()
+            .returning(|| Box::pin(async { Ok(0) }));
+        scraper_candidates
+            .expect_rearm_declared_copies_of_gone_carriers()
+            .returning(|| Box::pin(async { Ok(Vec::new()) }));
+        let starts = Arc::clone(&pass_starts);
+        scraper_candidates
+            .expect_get_candidates()
+            .returning(move |_, _, _| {
+                let mut starts = starts.lock().unwrap();
+                starts.push(tokio::time::Instant::now());
+                let pass_time = if starts.len() == 1 {
+                    LONG_PASS
+                } else {
+                    Duration::ZERO
+                };
+                Box::pin(async move {
+                    tokio::time::sleep(pass_time).await;
+                    Ok(vec![])
+                })
+            });
+        let job = Arc::new(CrawlerCronJob::new(
+            CrawlerCronConfig {
+                scraper_interval: Duration::from_secs(60),
+                ..CrawlerCronConfig::default()
+            },
+            Arc::new(LocalLockManager::new()),
+            Box::new(MockSpiderCandidateService::new()),
+            Box::new(MockSpiderService::new()),
+            Box::new(scraper_candidates),
+            Box::new(MockScraperService::new()),
+            noop_listing_source_registration(),
+            noop_raw_capture(),
+        ));
+        let stop = job.stop_handle();
+        let running = tokio::spawn({
+            let job = Arc::clone(&job);
+            async move { job.scraper_loop().await }
+        });
+        while pass_starts.lock().unwrap().len() < 3 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        stop.request();
+        running.await.unwrap();
+
+        let starts = pass_starts.lock().unwrap().clone();
+        assert_eq!(starts[1] - starts[0], LONG_PASS);
+        assert_eq!(starts[2] - starts[1], Duration::from_secs(60));
     }
 
     #[tokio::test(start_paused = true)]
