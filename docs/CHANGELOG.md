@@ -2,6 +2,10 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-10 — Password reset after Cognito's email changed (#3308)
+
+- **Fixed:** a password reset no longer fails when the account's email in Cognito changed after sign-up, through a Google or Facebook sign-in that brought a changed provider address or through `UpdateUserAttributes`. The account keeps the email it registered with, which `email` of `GET /v1/me/account` (`getUserAccount`) returns and the backend's emails and newsletter consent use; Cognito signs the user in and sends its codes with its own copy. Changing the account's email is not supported; changing the sign-in email in Cognito does not change it.
+
 ## 2026-12-10 — Newsletter confirmation email sent after the request (#2964)
 
 - **Changed:** `PUT /v1/newsletter-subscriptions` (`putNewsletterSubscription`) queues the confirmation email with the request and sends it afterwards. It answers `204` once the request is stored, so the `503 NEWSLETTER_TEMPORARILY_UNAVAILABLE` and `500 NEWSLETTER_INTERNAL_ERROR` answers for email provider failures no longer occur; both remain for storage failures. A provider failure is retried instead of costing one of the address's attempts.

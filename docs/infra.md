@@ -192,7 +192,9 @@ for the configured user pool, and any failure, refusal or timeout fails the sign
 confirmation. The endpoints are not part of the public OpenAPI contract.
 
 - **Post-confirmation** forwards each confirmation event to
-  `/internal/cognito/post-confirmation`, which registers the user.
+  `/internal/cognito/post-confirmation`, which registers the user. Cognito also runs it for a
+  password reset, so an identity the backend already registered replays it. A replay keeps the
+  account's email whatever address the event carries.
 - **Pre-sign-up** refuses every sign-up, native, admin-created or federated, whose email is
   invalid or has non-ASCII characters before the `@`: SES, which sends Cognito's codes and the
   backend's transactional emails, cannot address such a local part. The account keeps an
@@ -203,17 +205,28 @@ confirmation. The endpoints are not part of the public OpenAPI contract.
   admin-created sign-up, and a federated one that would link, must submit the domain in that
   form already (as the WHATWG URL host parser converts it) and is refused otherwise; a new
   federated account is converted. No account may hold an email outside that form: a converting
-  client could not sign it in, a first federated sign-in would create a separate account for
-  its mailbox, and a replay of its confirmation can fail. The trigger runs only when an account
-  or a federated identity is created; Cognito's copy can still change afterwards, through a
-  provider's attribute mapping or `UpdateUserAttributes`. It then returns early for native and
-  admin-created sign-ups. For a federated sign-up it applies the provider policy,
-  then asks `/internal/cognito/pre-sign-up` whether the email already has an account; the
+  client could not sign it in, and a first federated sign-in would create a separate account
+  for its mailbox. The trigger runs only when an account or a federated identity is created,
+  and returns early for native and admin-created sign-ups. For a federated sign-up it applies
+  the provider policy, then asks `/internal/cognito/pre-sign-up` whether the email already has an account; the
   host answers only the decision (allow, reject, or link to the persisted Cognito identity
   and canonical email). The trigger performs the link itself with its own Cognito grant,
   so the host user needs none. The lookup must answer within 2.5 seconds so that the link call
   still fits Cognito's five-second limit. The answer reveals whether an email has an account, so
   only signed requests get one, and neither side logs the email or the decision.
+
+Cognito's copy of an email can change after sign-up without either trigger: a provider's
+attribute mapping writes it at every federated sign-in, also onto an account a provider identity
+was linked to, and `UpdateUserAttributes` writes it with the user's access token. The account
+keeps its own email, which the backend's emails, Loops and newsletter consent use, while Cognito
+signs the user in and sends its codes with its copy. The public client keeps write access to
+`email`, because Cognito writes a provider's mapped attributes through it and fails the
+federated sign-in otherwise, and `email` stays mapped, because it is required. Linking compares
+Cognito's copy with the account's email, so once they differ a federated sign-up for either
+address cannot link: the account's address is refused, and Cognito's creates another account.
+Because a signed-in user can verify a new address in Cognito, a stolen access token can redirect
+password recovery to the holder's mailbox; registration does not prevent it
+([#3311](https://github.com/aura-historia/backend/issues/3311)).
 
 Their code is the zips the [Deploy workflow](../host/prod/README.md#deploys) published for the
 commit `identity` names in `CognitoTriggersRevision`; each new commit publishes a function version,

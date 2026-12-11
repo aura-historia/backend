@@ -139,8 +139,8 @@ fn verification_error(error: SignatureError) -> ApiError {
 
 fn registration_error(error: &RegisterCognitoUserError) -> Response {
     match error {
-        RegisterCognitoUserError::IdentityConflict
-        | RegisterCognitoUserError::EmailConflict { .. }
+        RegisterCognitoUserError::EmailWithoutAccountForm => invalid_event().into_response(),
+        RegisterCognitoUserError::EmailConflict { .. }
         | RegisterCognitoUserError::IdentityPersistenceConflict { .. } => {
             ApiError::conflict(POST_CONFIRMATION_CONFLICT).into_response()
         }
@@ -221,7 +221,7 @@ mod tests {
                 Some(failure) => Err(failure()),
                 None => Ok(RegisterCognitoUserResult {
                     user_id: UserId::new(),
-                    email: command.email,
+                    email: serde_email::Email::try_from("ada@example.com").unwrap(),
                 }),
             }
         }
@@ -390,8 +390,14 @@ mod tests {
                 StatusCode::SERVICE_UNAVAILABLE,
             ),
             (
-                || RegisterCognitoUserError::IdentityConflict,
+                || RegisterCognitoUserError::EmailConflict {
+                    source: application::error::static_error("duplicate email"),
+                },
                 StatusCode::CONFLICT,
+            ),
+            (
+                || RegisterCognitoUserError::EmailWithoutAccountForm,
+                StatusCode::BAD_REQUEST,
             ),
             (
                 || RegisterCognitoUserError::Internal {
