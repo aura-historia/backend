@@ -9,6 +9,7 @@ use crate::spider::classification::product_url_pattern::{ProductUrlPattern, UrlP
 use async_trait::async_trait;
 use listing_source_core::ListingSourceId;
 use sqlx::PgPool;
+use std::collections::HashMap;
 use time::OffsetDateTime;
 use url::Url;
 
@@ -1692,6 +1693,36 @@ const DUE_SCRAPER_URL_COUNT_QUERY: &str = concat!(
     due_url_conditions!()
 );
 
+/// The product URL pattern of each ListingSource a candidate query returned, compiled once for
+/// all of its rows: a refill returns up to a hundred URLs per source, and every compiled pattern
+/// holds its automata until the candidate is scraped. A candidate gets a clone, which shares
+/// the compiled pattern.
+#[derive(Default)]
+struct SourceUrlPatterns(HashMap<uuid::Uuid, Option<ProductUrlPattern>>);
+
+impl SourceUrlPatterns {
+    /// The pattern the ListingSource's row stores, `None` without one or for one that does not
+    /// decode. The query reads one row of `listing_sources` per source, so every row of a source
+    /// carries the same pattern.
+    fn of(
+        &mut self,
+        listing_source_id: uuid::Uuid,
+        include: Option<&str>,
+        exclude: Option<&str>,
+        matching: Option<&str>,
+    ) -> Option<ProductUrlPattern> {
+        self.0
+            .entry(listing_source_id)
+            .or_insert_with(|| {
+                UrlPatternMatching::from_persisted_column(matching)
+                    .and_then(|matching| ProductUrlPattern::from_stored(include, exclude, matching))
+                    .ok()
+                    .flatten()
+            })
+            .clone()
+    }
+}
+
 #[async_trait]
 impl ScraperCandidateService for ScraperCandidateServiceImpl {
     async fn get_candidates(
@@ -1713,6 +1744,7 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
             .await?;
 
         let mut candidates = Vec::new();
+        let mut url_patterns = SourceUrlPatterns::default();
         for row in rows {
             let Some(url) = Url::parse(&row.url).ok() else {
                 continue;
@@ -1740,18 +1772,12 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
                     .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
                 crawl_host: row.crawl_host,
                 listing_source_name: row.listing_source_name,
-                url_pattern: UrlPatternMatching::from_persisted_column(
+                url_pattern: url_patterns.of(
+                    row.listing_source_id,
+                    row.url_pattern.as_deref(),
+                    row.url_pattern_exclude.as_deref(),
                     row.url_pattern_matching.as_deref(),
-                )
-                .and_then(|matching| {
-                    ProductUrlPattern::from_stored(
-                        row.url_pattern.as_deref(),
-                        row.url_pattern_exclude.as_deref(),
-                        matching,
-                    )
-                })
-                .ok()
-                .flatten(),
+                ),
                 url,
                 source_record_key: row.source_record_key,
                 last_scraped_hash: row.last_scraped_hash,
@@ -3044,6 +3070,31 @@ mod tests {
 
     fn url(value: &str) -> Url {
         Url::parse(value).unwrap()
+    }
+
+    #[test]
+    fn should_give_every_row_of_a_source_its_stored_url_pattern() {
+        let mut patterns = SourceUrlPatterns::default();
+        let shop = uuid::Uuid::now_v7();
+        let unmatched = uuid::Uuid::now_v7();
+
+        for _ in 0..2 {
+            let pattern = patterns
+                .of(shop, Some("/product/"), None, Some("FULL_URL_SEARCH"))
+                .expect("a stored pattern with its matching decodes");
+            assert_eq!(pattern.include_source(), "/product/");
+        }
+        assert!(
+            patterns
+                .of(unmatched, Some("/product/"), None, None)
+                .is_none(),
+            "a pattern without its matching decodes to none, as before"
+        );
+        assert!(
+            patterns
+                .of(uuid::Uuid::now_v7(), None, None, None)
+                .is_none()
+        );
     }
 
     #[test]
