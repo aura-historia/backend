@@ -4599,16 +4599,30 @@ mod tests {
                     .collect()
             }));
         let mut scraper_service = MockScraperService::new();
-        // The other shop's batch outlasts the group's first, so the held-back batch is admitted
-        // once that one ends rather than into the other shop's slot with nothing else to start.
+        // The other shop's batch ends only once the group's second batch has started, so the
+        // held-back batch is admitted when the group's first ends, never into the other shop's
+        // slot with nothing else to start. A held-back batch deferred instead never starts, and
+        // the other shop's batch then ends after its wait.
+        let shopify_scrapes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let second_shopify_batch = Arc::new(tokio::sync::Notify::new());
         scraper_service
             .expect_scrape()
             .times(3)
-            .returning(|request| {
+            .returning(move |request| {
                 let other_shop = request.url.host_str() == Some("busy-plain-shop.example");
+                if !other_shop
+                    && shopify_scrapes.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1
+                {
+                    second_shopify_batch.notify_one();
+                }
+                let second_shopify_batch = Arc::clone(&second_shopify_batch);
                 Box::pin(async move {
                     if other_shop {
-                        tokio::time::sleep(Duration::from_millis(300)).await;
+                        let _ = tokio::time::timeout(
+                            Duration::from_secs(5),
+                            second_shopify_batch.notified(),
+                        )
+                        .await;
                     }
                     successful_scrape_outcome()
                 })
