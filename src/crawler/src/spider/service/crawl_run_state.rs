@@ -1,61 +1,15 @@
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use crate::spider::classification::url_metadata::{CrawlerDisposition, UrlClass};
 use crate::spider::classification::url_metadata_repository::SpiderUrlRecord;
-use std::collections::HashSet;
-use std::hash::{BuildHasher, RandomState};
-use std::sync::LazyLock;
 use std::time::Duration;
 
 use crate::CrawlerReviewId;
 use crate::logging::SourceLogContext;
 use crate::spider::discovery::website_spider::CrawledPage;
 use crate::spider::service::product_pattern::ProductListingPattern;
+use crate::spider::utils::fingerprint_set::FingerprintSet;
 use crate::spider::utils::url::CrawledUrl;
 use crate::spider::utils::url::canonical::ShopPlatform;
-
-/// The keys every [`PageSet`] of the process fingerprints its pages with, chosen at random so a
-/// shop cannot pick URLs whose fingerprints collide.
-static PAGE_FINGERPRINT_KEYS: LazyLock<RandomState> = LazyLock::new(RandomState::new);
-
-/// A set of the pages a crawl met, each held as a 64-bit fingerprint of its URL instead of the
-/// URL: a crawl of a large shop meets hundreds of thousands of product pages, and these sets only
-/// count them. Two pages share a fingerprint with a chance of about one in 10^9 for a crawl of a
-/// million pages, and then count once.
-#[derive(Debug, Default)]
-pub struct PageSet(HashSet<u64>);
-
-impl PageSet {
-    fn fingerprint(page: &url::Url) -> u64 {
-        PAGE_FINGERPRINT_KEYS.hash_one(page.as_str())
-    }
-
-    pub fn insert(&mut self, page: &url::Url) {
-        self.0.insert(Self::fingerprint(page));
-    }
-
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// How many of this set's pages `other` does not hold.
-    pub fn count_missing_from(&self, other: &Self) -> usize {
-        self.0.difference(&other.0).count()
-    }
-}
-
-impl FromIterator<url::Url> for PageSet {
-    fn from_iter<I: IntoIterator<Item = url::Url>>(pages: I) -> Self {
-        let mut set = Self::default();
-        for page in pages {
-            set.insert(&page);
-        }
-        set
-    }
-}
 
 pub struct CrawlRunState {
     /// The ListingSource the crawl runs for, which its outcome events log.
@@ -70,13 +24,13 @@ pub struct CrawlRunState {
     /// The [page spelling](CrawledUrl::page_spelling) of each page the crawl stored as a product
     /// URL, so a page the shop links with and without its trailing slash counts once: a page the
     /// pattern matches unless storage keeps it `other`, such as a page an operator rejected.
-    pub stored_product_pages: PageSet,
+    pub stored_product_pages: FingerprintSet,
     /// The page spelling of each product page of `stored_product_pages` the crawl stored for the
     /// first time.
-    pub new_product_pages: PageSet,
+    pub new_product_pages: FingerprintSet,
     /// The page spelling of each product page the shop's sitemaps listed, which the crawl
     /// stores without fetching it (`docs/crawler/networking.md#sitemaps`).
-    pub sitemap_product_pages: PageSet,
+    pub sitemap_product_pages: FingerprintSet,
     pub pattern: ProductListingPattern,
     pub classification_done: bool,
     pub pattern_loaded_from_store: bool,
@@ -156,9 +110,9 @@ impl CrawlRunState {
             query_url_pages: 0,
             challenged_pages: 0,
             pattern_matched: false,
-            stored_product_pages: PageSet::default(),
-            new_product_pages: PageSet::default(),
-            sitemap_product_pages: PageSet::default(),
+            stored_product_pages: FingerprintSet::default(),
+            new_product_pages: FingerprintSet::default(),
+            sitemap_product_pages: FingerprintSet::default(),
             pattern,
             classification_done,
             pattern_loaded_from_store,
@@ -191,9 +145,9 @@ impl CrawlRunState {
         }) {
             let page = CrawledUrl::new(record.url.clone()).page_spelling();
             if record.newly_stored {
-                self.new_product_pages.insert(&page);
+                self.new_product_pages.insert(page.as_str());
             }
-            self.stored_product_pages.insert(&page);
+            self.stored_product_pages.insert(page.as_str());
         }
     }
 
@@ -216,7 +170,8 @@ impl CrawlRunState {
     /// Counts a product page a sitemap listed. It was not fetched, so it is neither a crawled
     /// page nor part of the inference sample.
     pub fn record_sitemap_product(&mut self, page: &CrawledPage) {
-        self.sitemap_product_pages.insert(&page.url.page_spelling());
+        self.sitemap_product_pages
+            .insert(page.url.page_spelling().as_str());
     }
 
     /// How many product URLs the crawl stored from pages it fetched that its sitemaps did not
