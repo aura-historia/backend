@@ -2848,6 +2848,155 @@ struct PersistedListingSourceIdError {
     source: domain_primitives::object_id::ObjectIdError,
 }
 
+/// The positions of `completions` in the rounds they are written in: each URL's first completion
+/// in the first round, its second in the second, and so on, each round in the order given.
+fn completion_rounds(completions: &[ScrapeCompletion]) -> Vec<Vec<usize>> {
+    let mut rounds: Vec<Vec<usize>> = Vec::new();
+    let mut written: HashMap<&str, usize> = HashMap::new();
+    for (position, completion) in completions.iter().enumerate() {
+        let round = written.entry(completion.url.as_str()).or_default();
+        if *round == rounds.len() {
+            rounds.push(Vec::new());
+        }
+        rounds[*round].push(position);
+        *round += 1;
+    }
+    rounds
+}
+
+/// Writes the completions at `round`'s positions, which name each URL once, and returns the
+/// positions it applied. The rows are locked in URL order first, as the spider's URL writes lock
+/// them, so the two never wait on each other in a cycle.
+async fn mark_round_as_scraped(
+    pool: &PgPool,
+    completions: &[ScrapeCompletion],
+    round: &[usize],
+) -> Result<Vec<usize>, sqlx::Error> {
+    let completions_in_round = || round.iter().map(|&position| &completions[position]);
+    let positions: Vec<i32> = round
+        .iter()
+        .map(|&position| i32::try_from(position).unwrap_or(i32::MAX))
+        .collect();
+    let listing_source_ids: Vec<uuid::Uuid> = completions_in_round()
+        .map(|completion| completion.listing_source_id.into())
+        .collect();
+    let urls: Vec<String> = completions_in_round()
+        .map(|completion| completion.url.to_string())
+        .collect();
+    let rows = sqlx::query(
+        "WITH completion AS (
+             SELECT *
+             FROM UNNEST($1::int4[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::bytea[],
+                         $7::text[], $8::text[], $9::bytea[], $10::text[], $11::text[],
+                         $12::bool[])
+                  AS completion(position, listing_source_id, url, hash, schema_fingerprint,
+                                raw_input_sha256, source_listing_id, disposition,
+                                expected_raw_input_sha256, title, extracted_source_listing_id,
+                                page_identity_changed)
+         ), locked AS (
+             SELECT url
+             FROM listing_source_urls
+             WHERE url = ANY($3::text[])
+             ORDER BY url
+             FOR UPDATE
+         )
+         UPDATE listing_source_urls AS stored
+         SET last_scraped = NOW(),
+             last_scraped_hash = completion.hash,
+             last_scraped_schema_fingerprint = completion.schema_fingerprint,
+             last_captured_raw_input_sha256 = completion.raw_input_sha256,
+             last_source_listing_id = completion.source_listing_id,
+             last_extracted_source_listing_id = COALESCE(completion.extracted_source_listing_id,
+                                                         stored.last_extracted_source_listing_id),
+             page_identity_changed_at = CASE WHEN completion.page_identity_changed THEN NOW()
+                                             ELSE stored.page_identity_changed_at END,
+             last_captured_title = COALESCE(completion.title, stored.last_captured_title),
+             removed_by_templates = NULL,
+             removed_by_redirect_target = NULL,
+             crawler_disposition = completion.disposition,
+             failure_count = 0,
+             page_error_streak = 0,
+             page_directive_refusal_streak = 0,
+             page_directive_refused_since = NULL,
+             last_error_kind = NULL,
+             last_error_message = NULL,
+             last_status_code = NULL,
+             next_retry_at = NULL,
+             schema_review_waited_on = NULL,
+             schema_review_wait_streak = 0,
+             updated = NOW()
+         FROM completion
+         WHERE stored.url IN (SELECT url FROM locked)
+           AND stored.listing_source_id = completion.listing_source_id
+           AND stored.url = completion.url
+           AND stored.url_class = 'product'
+           AND stored.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
+           AND stored.last_captured_raw_input_sha256
+               IS NOT DISTINCT FROM completion.expected_raw_input_sha256
+         RETURNING completion.position",
+    )
+    .bind(&positions)
+    .bind(&listing_source_ids)
+    .bind(&urls)
+    .bind(
+        completions_in_round()
+            .map(|completion| completion.hash.as_str())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        completions_in_round()
+            .map(|completion| completion.schema_fingerprint.as_str())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        completions_in_round()
+            .map(|completion| completion.raw_input_sha256.as_slice())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        completions_in_round()
+            .map(|completion| completion.source_listing_id.as_str())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        completions_in_round()
+            .map(|completion| completion.disposition.as_str())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        completions_in_round()
+            .map(|completion| {
+                completion
+                    .expected_last_captured_raw_input_sha256
+                    .as_deref()
+            })
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        completions_in_round()
+            .map(|completion| completion.title.as_deref())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        completions_in_round()
+            .map(|completion| completion.extracted_source_listing_id.as_deref())
+            .collect::<Vec<_>>(),
+    )
+    .bind(
+        completions_in_round()
+            .map(|completion| completion.page_identity_changed)
+            .collect::<Vec<_>>(),
+    )
+    .fetch_all(pool)
+    .await?;
+    rows.iter()
+        .map(|row| {
+            let position: i32 = sqlx::Row::try_get(row, "position")?;
+            usize::try_from(position).map_err(|error| sqlx::Error::Decode(Box::new(error)))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod candidate_query_tests {
     use super::{
@@ -3008,155 +3157,6 @@ mod candidate_query_tests {
             assert!(!is_page_error_kind(kind), "{kind}");
         }
     }
-}
-
-/// The positions of `completions` in the rounds they are written in: each URL's first completion
-/// in the first round, its second in the second, and so on, each round in the order given.
-fn completion_rounds(completions: &[ScrapeCompletion]) -> Vec<Vec<usize>> {
-    let mut rounds: Vec<Vec<usize>> = Vec::new();
-    let mut written: HashMap<&str, usize> = HashMap::new();
-    for (position, completion) in completions.iter().enumerate() {
-        let round = written.entry(completion.url.as_str()).or_default();
-        if *round == rounds.len() {
-            rounds.push(Vec::new());
-        }
-        rounds[*round].push(position);
-        *round += 1;
-    }
-    rounds
-}
-
-/// Writes the completions at `round`'s positions, which name each URL once, and returns the
-/// positions it applied. The rows are locked in URL order first, as the spider's URL writes lock
-/// them, so the two never wait on each other in a cycle.
-async fn mark_round_as_scraped(
-    pool: &PgPool,
-    completions: &[ScrapeCompletion],
-    round: &[usize],
-) -> Result<Vec<usize>, sqlx::Error> {
-    let completions_in_round = || round.iter().map(|&position| &completions[position]);
-    let positions: Vec<i32> = round
-        .iter()
-        .map(|&position| i32::try_from(position).unwrap_or(i32::MAX))
-        .collect();
-    let listing_source_ids: Vec<uuid::Uuid> = completions_in_round()
-        .map(|completion| completion.listing_source_id.into())
-        .collect();
-    let urls: Vec<String> = completions_in_round()
-        .map(|completion| completion.url.to_string())
-        .collect();
-    let rows = sqlx::query(
-        "WITH completion AS (
-             SELECT *
-             FROM UNNEST($1::int4[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::bytea[],
-                         $7::text[], $8::text[], $9::bytea[], $10::text[], $11::text[],
-                         $12::bool[])
-                  AS completion(position, listing_source_id, url, hash, schema_fingerprint,
-                                raw_input_sha256, source_listing_id, disposition,
-                                expected_raw_input_sha256, title, extracted_source_listing_id,
-                                page_identity_changed)
-         ), locked AS (
-             SELECT url
-             FROM listing_source_urls
-             WHERE url = ANY($3::text[])
-             ORDER BY url
-             FOR UPDATE
-         )
-         UPDATE listing_source_urls AS stored
-         SET last_scraped = NOW(),
-             last_scraped_hash = completion.hash,
-             last_scraped_schema_fingerprint = completion.schema_fingerprint,
-             last_captured_raw_input_sha256 = completion.raw_input_sha256,
-             last_source_listing_id = completion.source_listing_id,
-             last_extracted_source_listing_id = COALESCE(completion.extracted_source_listing_id,
-                                                         stored.last_extracted_source_listing_id),
-             page_identity_changed_at = CASE WHEN completion.page_identity_changed THEN NOW()
-                                             ELSE stored.page_identity_changed_at END,
-             last_captured_title = COALESCE(completion.title, stored.last_captured_title),
-             removed_by_templates = NULL,
-             removed_by_redirect_target = NULL,
-             crawler_disposition = completion.disposition,
-             failure_count = 0,
-             page_error_streak = 0,
-             page_directive_refusal_streak = 0,
-             page_directive_refused_since = NULL,
-             last_error_kind = NULL,
-             last_error_message = NULL,
-             last_status_code = NULL,
-             next_retry_at = NULL,
-             schema_review_waited_on = NULL,
-             schema_review_wait_streak = 0,
-             updated = NOW()
-         FROM completion
-         WHERE stored.url IN (SELECT url FROM locked)
-           AND stored.listing_source_id = completion.listing_source_id
-           AND stored.url = completion.url
-           AND stored.url_class = 'product'
-           AND stored.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
-           AND stored.last_captured_raw_input_sha256
-               IS NOT DISTINCT FROM completion.expected_raw_input_sha256
-         RETURNING completion.position",
-    )
-    .bind(&positions)
-    .bind(&listing_source_ids)
-    .bind(&urls)
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.hash.as_str())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.schema_fingerprint.as_str())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.raw_input_sha256.as_slice())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.source_listing_id.as_str())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.disposition.as_str())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| {
-                completion
-                    .expected_last_captured_raw_input_sha256
-                    .as_deref()
-            })
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.title.as_deref())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.extracted_source_listing_id.as_deref())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.page_identity_changed)
-            .collect::<Vec<_>>(),
-    )
-    .fetch_all(pool)
-    .await?;
-    rows.iter()
-        .map(|row| {
-            let position: i32 = sqlx::Row::try_get(row, "position")?;
-            usize::try_from(position).map_err(|error| sqlx::Error::Decode(Box::new(error)))
-        })
-        .collect()
 }
 
 #[cfg(test)]
