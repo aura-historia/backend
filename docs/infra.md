@@ -135,7 +135,9 @@ The `host` stack deploys independently of the others and before the host serves 
 - **Backup bucket.** pgBackRest's repository lives under `pgbackrest/` and the encrypted copy of
   the host's secret files under `secrets/`. The bucket is versioned, TLS-only and private, and is
   retained on deletion. pgBackRest expires its own backups; a replaced or deleted object stays
-  recoverable as a noncurrent version for the configured number of days. The host user may read,
+  recoverable as a noncurrent version for the configured number of days, just longer than
+  pgBackRest's retention: the window to notice that a compromised host deleted the backups, and
+  the bucket's main size factor after the WAL rate. The host user may read,
   write and delete current objects under those prefixes; the bucket policy denies it removing
   object versions or changing versioning, lifecycle or the policy itself.
 - **Host IAM user.** One user with least privilege: SES `SendEmail` through the managed

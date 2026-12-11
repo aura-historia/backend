@@ -118,6 +118,14 @@ AWS CLI. To read the figures by hand: `sudo nvme smart-log /dev/nvme0` and `/dev
 (`percentage_used`, `available_spare`, `media_errors`, `critical_warning`) and
 `cat /proc/mdstat`.
 
+**Capacity.** The root filesystem holds Docker's volumes (PostgreSQL, OpenSearch, the crawler's
+database), images and build cache, the pgBackRest spool and operators' working files. The
+`low-free-disk` alarm fires at 20% free; start freeing space or plan a larger disk at 30%.
+`docker system df -v` shows volumes, images and build cache; `deploy.sh` already removes
+application images older than 30 days, while other images and the build cache need an
+occasional `docker image prune --all --filter until=720h` and `docker builder prune`. Operator
+working files under `/tmp` hold prod data only while their task runs; delete them afterwards.
+
 When a drive fails or nears its rated endurance, the hosting provider replaces it; the other
 drive keeps prod running. Before the swap, `mdadm --manage /dev/mdN --fail <partition>
 --remove <partition>` for each array on that drive and note the drive's serial number

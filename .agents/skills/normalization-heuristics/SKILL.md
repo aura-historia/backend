@@ -30,7 +30,8 @@ Optional inputs (natural language, never interpolated into commands):
   corpus moves only over the `docker exec` pipe into a `0600` file.
 - **Never read a secret value.** The container's local socket authenticates; no credential is read.
 - Keep all working data under `/tmp/aura-normalization/<YYYY-MM-DD>/` (created `0700`), never in
-  the repository. Reviewed fixtures are minimized synthetic cases, never prod payloads.
+  the repository, and delete that directory once the run's findings are reported: it holds a
+  prod corpus of many GB on the prod host's disk. Reviewed fixtures are minimized synthetic cases, never prod payloads.
 
 ## Preconditions
 
