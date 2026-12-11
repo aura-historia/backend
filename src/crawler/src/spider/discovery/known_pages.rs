@@ -9,6 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use url::Url;
 
 use super::frontier::CrawlSeeds;
+use crate::spider::utils::fingerprint_set::fingerprint;
 use crate::spider::utils::url::CrawledUrl;
 use crate::spider::utils::url::canonical::{ShopPlatform, platform_product_url};
 
@@ -25,42 +26,44 @@ pub(super) enum KnownPage {
 /// linked with and without its trailing slash is one page
 /// (`docs/crawler/networking.md#stored-urls`). Never the crawl root under any spelling that
 /// names it ([`root_page`]), so the root stays crawlable.
+///
+/// A crawl of a large shop knows hundreds of thousands of pages for its whole run, so each
+/// spelling is held as a [fingerprint] of the spelling as Spider compares links, ignoring ASCII
+/// case; Spider's visited set holds the spellings themselves ([`Self::spellings`]).
 #[derive(Debug, Default)]
 pub(super) struct KnownPages {
     /// The crawl root's page, as [`root_page`] spells it.
     root: CaseInsensitiveString,
-    spellings: HashMap<CaseInsensitiveString, KnownPage>,
+    spellings: HashMap<u64, KnownPage>,
 }
 
 impl KnownPages {
     /// The known product pages and retired pages of `seeds`, without the pages that name
     /// `root`. A page both stored as a product and retired counts as a product.
     pub(super) fn new(root: &Url, seeds: &CrawlSeeds) -> Self {
-        let root = root_page(root);
-        let spellings_of = |urls: &[Url], page: KnownPage| {
-            urls.iter()
-                .filter(|url| root_page(url) != root)
-                .flat_map(|url| CrawledUrl::new(url.clone()).page_spellings())
-                .map(|url| (CaseInsensitiveString::from(url.as_str()), page))
-                .collect::<Vec<_>>()
-        };
-        let spellings = spellings_of(&seeds.retired, KnownPage::Retired)
-            .into_iter()
-            .chain(spellings_of(&seeds.known, KnownPage::Product))
+        let spellings = known_spellings(root, seeds)
+            .map(|(spelling, page)| (fingerprint(&spelling), page))
             .collect();
-        Self { root, spellings }
+        Self {
+            root: root_page(root),
+            spellings,
+        }
     }
 
-    /// Every spelling of every known page, as Spider compares links.
-    pub(super) fn spellings(&self) -> impl Iterator<Item = &CaseInsensitiveString> {
-        self.spellings.keys()
+    /// Every spelling of every page [`Self::new`] knows from `root` and `seeds`, as Spider
+    /// compares links.
+    pub(super) fn spellings(
+        root: &Url,
+        seeds: &CrawlSeeds,
+    ) -> impl Iterator<Item = CaseInsensitiveString> {
+        known_spellings(root, seeds).map(|(spelling, _)| spelling)
     }
 
     /// Whether `link` is one of the [spellings](Self::spellings) or names the crawl root: the
     /// links Spider counts visited without a fetch of the crawl's own, or under more spellings
     /// than the one it fetched.
     pub(super) fn spells_known_page_or_root(&self, link: &CaseInsensitiveString) -> bool {
-        self.spellings.contains_key(link)
+        self.spellings.contains_key(&fingerprint(link))
             || Url::parse(link.inner()).is_ok_and(|url| root_page(&url) == self.root)
     }
 
@@ -88,9 +91,38 @@ impl KnownPages {
 
     fn stored_page(&self, url: &CrawledUrl) -> Option<(Url, KnownPage)> {
         self.spellings
-            .get(&CaseInsensitiveString::from(url.as_url().as_str()))
+            .get(&fingerprint(&CaseInsensitiveString::from(
+                url.as_url().as_str(),
+            )))
             .map(|page| (url.page_spelling(), *page))
     }
+}
+
+/// Every spelling of the retired and then the known product pages of `seeds`, with what each is
+/// to the crawl, without the pages that name `root`: a later spelling of a page overrides an
+/// earlier one, so a page both retired and stored as a product counts as a product.
+fn known_spellings(
+    root: &Url,
+    seeds: &CrawlSeeds,
+) -> impl Iterator<Item = (CaseInsensitiveString, KnownPage)> {
+    let root = root_page(root);
+    spellings_of(&seeds.retired, KnownPage::Retired, root.clone()).chain(spellings_of(
+        &seeds.known,
+        KnownPage::Product,
+        root,
+    ))
+}
+
+/// Every spelling of each of `urls` that does not name `root`, as the known `page`.
+fn spellings_of(
+    urls: &[Url],
+    page: KnownPage,
+    root: CaseInsensitiveString,
+) -> impl Iterator<Item = (CaseInsensitiveString, KnownPage)> {
+    urls.iter()
+        .filter(move |url| root_page(url) != root)
+        .flat_map(|url| CrawledUrl::new(url.clone()).page_spellings())
+        .map(move |url| (CaseInsensitiveString::from(url.as_str()), page))
 }
 
 /// The page `url` names, spelled so that every spelling of the crawl root gives the root's: the
@@ -220,6 +252,29 @@ mod tests {
         }
     }
 
+    /// Spider compares links ignoring ASCII case, so the crawl knows a page under every case
+    /// Spider would take for it, and no other page.
+    #[test]
+    fn should_know_a_page_linked_in_another_ascii_case_and_no_other_page() {
+        let known = known(&["/Product/Vase-1"], &[]);
+
+        assert_eq!(
+            known.page_of(&url("/product/vase-1")),
+            Some((url("/product/vase-1"), KnownPage::Product))
+        );
+        assert!(
+            known.spells_known_page_or_root(&CaseInsensitiveString::from(
+                "https://shop.example/PRODUCT/VASE-1/"
+            ))
+        );
+        assert_eq!(known.page_of(&url("/product/vase-2")), None);
+        assert!(
+            !known.spells_known_page_or_root(&CaseInsensitiveString::from(
+                "https://shop.example/product/vase-2"
+            ))
+        );
+    }
+
     #[test]
     fn should_tell_retired_pages_from_product_pages_and_never_know_the_root() {
         let known = known(&["/", "/product/1"], &["/old/1", "/product/1"]);
@@ -279,10 +334,20 @@ mod tests {
         for spelling in root_spellings.iter().chain(&["/en/", "/en/default.asp"]) {
             assert_eq!(known.page_of(&url(spelling)), None, "{spelling}");
         }
-        let marked_visited = known
-            .spellings()
-            .map(ToString::to_string)
-            .collect::<HashSet<_>>();
+        let marked_visited = KnownPages::spellings(
+            &url("/en/"),
+            &CrawlSeeds {
+                known: products
+                    .iter()
+                    .chain(&root_spellings)
+                    .map(|path| url(path))
+                    .collect(),
+                retired: vec![url("/en/default.asp")],
+                ..CrawlSeeds::default()
+            },
+        )
+        .map(|spelling| spelling.to_string())
+        .collect::<HashSet<_>>();
         let product_spellings = products
             .iter()
             .flat_map(|path| CrawledUrl::new(url(path)).page_spellings())

@@ -2369,7 +2369,8 @@ impl SpiderImpl {
             .build()
             .map_err(|_| SpiderDiscoveryError::Config("Failed to build website".to_string()))?;
         let known_pages = Arc::new(KnownPageAnswers::new(KnownPages::new(&root_url, &seeds)));
-        let known_link_count = mark_known_links_visited(&mut website, known_pages.known()).await;
+        let known_link_count =
+            mark_known_links_visited(&mut website, KnownPages::spellings(&root_url, &seeds)).await;
         if !known_pages.known().is_empty() {
             website.with_shared_fetch_engine(known_pages.clone());
         }
@@ -2598,13 +2599,17 @@ async fn crawl_rules(
 /// links only when the crawl continues an earlier state, so the website is
 /// marked as such. Returns how many links Spider now counts as visited, which
 /// its page count includes.
-async fn mark_known_links_visited(website: &mut Website, known: &KnownPages) -> usize {
-    if known.is_empty() {
+async fn mark_known_links_visited(
+    website: &mut Website,
+    spellings: impl Iterator<Item = CaseInsensitiveString>,
+) -> usize {
+    let mut spellings = spellings.peekable();
+    if spellings.peek().is_none() {
         return 0;
     }
     website.persist_links();
-    for link in known.spellings() {
-        website.insert_link(link).await;
+    for link in spellings {
+        website.insert_link(&link).await;
     }
     website.size()
 }
