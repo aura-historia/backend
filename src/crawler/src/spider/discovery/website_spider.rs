@@ -2639,8 +2639,11 @@ impl UndeliveredPages {
     /// Queues the sitemap products ahead of the pages fetched after the root, without copying
     /// them.
     fn release_sitemap_products(&mut self, products: Vec<CrawledUrl>) {
-        debug_assert!(self.sitemap_products.is_empty());
-        self.sitemap_products = VecDeque::from(products);
+        if self.sitemap_products.is_empty() {
+            self.sitemap_products = VecDeque::from(products);
+        } else {
+            self.sitemap_products.extend(products);
+        }
     }
 
     fn push_fetched(&mut self, page: CrawledPage) {
@@ -3375,6 +3378,31 @@ mod tests {
             ]
         );
         assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn should_keep_the_undelivered_sitemap_products_when_a_root_is_accepted_again() {
+        let url = |path: &str| {
+            CrawledUrl::new(url::Url::parse(&format!("https://shop.example{path}")).unwrap())
+        };
+        let mut pending = UndeliveredPages::default();
+        pending.release_sitemap_products(vec![url("/product/1"), url("/product/2")]);
+        let first = pending.pop_front().map(|page| page.url.to_string());
+
+        pending.release_sitemap_products(Vec::new());
+        pending.release_sitemap_products(vec![url("/product/3")]);
+
+        let rest: Vec<_> = std::iter::from_fn(|| pending.pop_front())
+            .map(|page| page.url.to_string())
+            .collect();
+        assert_eq!(first.as_deref(), Some("https://shop.example/product/1"));
+        assert_eq!(
+            rest,
+            [
+                "https://shop.example/product/2",
+                "https://shop.example/product/3"
+            ]
+        );
     }
 
     fn diagnostics_from_library_page(
