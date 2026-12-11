@@ -8363,30 +8363,34 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn should_not_lose_pages_while_the_consumer_is_slow() {
         assert_no_page_lost_while_the_consumer_is_slow(16).await;
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn should_not_lose_pages_while_the_consumer_is_slow_at_the_default_fetch_concurrency() {
         assert_no_page_lost_while_the_consumer_is_slow(CrawlerConfig::default().concurrency_limit)
             .await;
     }
 
-    /// Spider crawls a site of 700 pages unpaced, `concurrency_limit` fetches at once, while
-    /// nobody drains the crawl's page channel: the relay must still read every page Spider
-    /// broadcasts before its slot is overwritten.
+    /// Spider crawls a site of 700 pages of a shop page's size unpaced, `concurrency_limit`
+    /// fetches at once on several threads, while nobody drains the crawl's page channel: the
+    /// relay must still read every page Spider broadcasts before its slot is overwritten.
     async fn assert_no_page_lost_while_the_consumer_is_slow(concurrency_limit: usize) {
         const LINKS: usize = 700;
-        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| {
+        let page = format!(
+            r#"<html><head><title>p</title><meta name="robots" content="index, follow"></head><body>{}</body></html>"#,
+            "<p>product description</p>".repeat(8_000)
+        );
+        let site = TestSite::spawn(Arc::new(move |target: &str, _: usize| {
             if target == "/" {
                 let links: String = (0..LINKS)
                     .map(|i| format!(r#"<a href="/page/{i}">p</a>"#))
                     .collect();
                 SiteResponse::Html("200 OK", links)
             } else {
-                SiteResponse::Html("200 OK", "<p>page</p>".to_string())
+                SiteResponse::Html("200 OK", page.clone())
             }
         }))
         .await;
