@@ -30,6 +30,9 @@ pub(super) enum KnownPage {
 /// A crawl of a large shop knows hundreds of thousands of pages for its whole run, so each
 /// spelling is held as a [fingerprint] of the spelling as Spider compares links, ignoring ASCII
 /// case; Spider's visited set holds the spellings themselves ([`Self::spellings`]).
+/// Two spellings with one fingerprint would make an unknown link look known, so the crawl would
+/// skip it or answer it as the known page; at 64 bits and with keys drawn per process that takes
+/// billions of known pages, and no collision repeats after a restart.
 #[derive(Debug, Default)]
 pub(super) struct KnownPages {
     /// The crawl root's page, as [`root_page`] spells it.

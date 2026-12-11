@@ -1882,8 +1882,19 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
     ) -> Result<Vec<CrawlerUrlWriteOutcome>, sqlx::Error> {
         let mut outcomes = vec![CrawlerUrlWriteOutcome::NoopStale; completions.len()];
         for round in completion_rounds(&completions) {
-            for position in mark_round_as_scraped(&self.pool, &completions, &round).await? {
-                outcomes[position] = CrawlerUrlWriteOutcome::Applied;
+            let mut held_elsewhere = Vec::new();
+            for (position, write) in mark_round_as_scraped(&self.pool, &completions, &round).await?
+            {
+                match write {
+                    RoundWrite::Applied => outcomes[position] = CrawlerUrlWriteOutcome::Applied,
+                    RoundWrite::HeldElsewhere => held_elsewhere.push(position),
+                }
+            }
+            for position in held_elsewhere {
+                let written = mark_round_as_scraped(&self.pool, &completions, &[position]).await?;
+                if written.contains(&(position, RoundWrite::Applied)) {
+                    outcomes[position] = CrawlerUrlWriteOutcome::Applied;
+                }
             }
         }
         Ok(outcomes)
@@ -2864,27 +2875,11 @@ fn completion_rounds(completions: &[ScrapeCompletion]) -> Vec<Vec<usize>> {
     rounds
 }
 
-/// Writes the completions at `round`'s positions, which name each URL once, and returns the
-/// positions it applied. The rows are locked in URL order first, as the spider's URL writes lock
-/// them, so the two never wait on each other in a cycle.
-async fn mark_round_as_scraped(
-    pool: &PgPool,
-    completions: &[ScrapeCompletion],
-    round: &[usize],
-) -> Result<Vec<usize>, sqlx::Error> {
-    let completions_in_round = || round.iter().map(|&position| &completions[position]);
-    let positions: Vec<i32> = round
-        .iter()
-        .map(|&position| i32::try_from(position).unwrap_or(i32::MAX))
-        .collect();
-    let listing_source_ids: Vec<uuid::Uuid> = completions_in_round()
-        .map(|completion| completion.listing_source_id.into())
-        .collect();
-    let urls: Vec<String> = completions_in_round()
-        .map(|completion| completion.url.to_string())
-        .collect();
-    let rows = sqlx::query(
-        "WITH completion AS (
+/// The statement of [`mark_round_as_scraped`], locking its rows with `$row_lock`.
+macro_rules! mark_round_as_scraped_statement {
+    ($row_lock:literal) => {
+        concat!(
+            "WITH completion AS (
              SELECT *
              FROM UNNEST($1::int4[], $2::uuid[], $3::text[], $4::text[], $5::text[], $6::bytea[],
                          $7::text[], $8::text[], $9::bytea[], $10::text[], $11::text[],
@@ -2898,8 +2893,10 @@ async fn mark_round_as_scraped(
              FROM listing_source_urls
              WHERE url = ANY($3::text[])
              ORDER BY url
-             FOR UPDATE
-         )
+             ",
+            $row_lock,
+            "
+         ), written AS (
          UPDATE listing_source_urls AS stored
          SET last_scraped = NOW(),
              last_scraped_hash = completion.hash,
@@ -2933,66 +2930,119 @@ async fn mark_round_as_scraped(
            AND stored.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
            AND stored.last_captured_raw_input_sha256
                IS NOT DISTINCT FROM completion.expected_raw_input_sha256
-         RETURNING completion.position",
-    )
-    .bind(&positions)
-    .bind(&listing_source_ids)
-    .bind(&urls)
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.hash.as_str())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.schema_fingerprint.as_str())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.raw_input_sha256.as_slice())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.source_listing_id.as_str())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.disposition.as_str())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| {
-                completion
-                    .expected_last_captured_raw_input_sha256
-                    .as_deref()
-            })
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.title.as_deref())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.extracted_source_listing_id.as_deref())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        completions_in_round()
-            .map(|completion| completion.page_identity_changed)
-            .collect::<Vec<_>>(),
-    )
-    .fetch_all(pool)
-    .await?;
+         RETURNING completion.position
+         )
+         SELECT position, TRUE AS applied FROM written
+         UNION ALL
+         SELECT position, FALSE AS applied
+         FROM completion
+         WHERE completion.url NOT IN (SELECT url FROM locked)"
+        )
+    };
+}
+
+/// What [`mark_round_as_scraped`] did with one completion it answers for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RoundWrite {
+    Applied,
+    /// Another transaction held the row, so the round left it to be written on its own.
+    HeldElsewhere,
+}
+
+/// Writes the completions at `round`'s positions, which name each URL once, and answers for
+/// every position it applied or left to another writer's lock; a position it does not answer for
+/// is stale. A round of several completions skips the rows another transaction holds instead of
+/// waiting for them while it holds the others, since the spider's and the review's writes lock a
+/// source's URL rows in no single order and would otherwise wait on it in a cycle. A round of one
+/// holds no other row, so it waits for the row like any single write.
+async fn mark_round_as_scraped(
+    pool: &PgPool,
+    completions: &[ScrapeCompletion],
+    round: &[usize],
+) -> Result<Vec<(usize, RoundWrite)>, sqlx::Error> {
+    let completions_in_round = || round.iter().map(|&position| &completions[position]);
+    let positions: Vec<i32> = round
+        .iter()
+        .map(|&position| i32::try_from(position).unwrap_or(i32::MAX))
+        .collect();
+    let listing_source_ids: Vec<uuid::Uuid> = completions_in_round()
+        .map(|completion| completion.listing_source_id.into())
+        .collect();
+    let urls: Vec<String> = completions_in_round()
+        .map(|completion| completion.url.to_string())
+        .collect();
+    let statement = if round.len() == 1 {
+        mark_round_as_scraped_statement!("FOR UPDATE")
+    } else {
+        mark_round_as_scraped_statement!("FOR UPDATE SKIP LOCKED")
+    };
+    let rows = sqlx::query(statement)
+        .bind(&positions)
+        .bind(&listing_source_ids)
+        .bind(&urls)
+        .bind(
+            completions_in_round()
+                .map(|completion| completion.hash.as_str())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            completions_in_round()
+                .map(|completion| completion.schema_fingerprint.as_str())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            completions_in_round()
+                .map(|completion| completion.raw_input_sha256.as_slice())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            completions_in_round()
+                .map(|completion| completion.source_listing_id.as_str())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            completions_in_round()
+                .map(|completion| completion.disposition.as_str())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            completions_in_round()
+                .map(|completion| {
+                    completion
+                        .expected_last_captured_raw_input_sha256
+                        .as_deref()
+                })
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            completions_in_round()
+                .map(|completion| completion.title.as_deref())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            completions_in_round()
+                .map(|completion| completion.extracted_source_listing_id.as_deref())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            completions_in_round()
+                .map(|completion| completion.page_identity_changed)
+                .collect::<Vec<_>>(),
+        )
+        .fetch_all(pool)
+        .await?;
     rows.iter()
         .map(|row| {
             let position: i32 = sqlx::Row::try_get(row, "position")?;
-            usize::try_from(position).map_err(|error| sqlx::Error::Decode(Box::new(error)))
+            let applied: bool = sqlx::Row::try_get(row, "applied")?;
+            let position =
+                usize::try_from(position).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+            let write = if applied {
+                RoundWrite::Applied
+            } else {
+                RoundWrite::HeldElsewhere
+            };
+            Ok((position, write))
         })
         .collect()
 }
@@ -3162,6 +3212,30 @@ mod candidate_query_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_write_each_further_completion_of_a_url_in_a_later_round() {
+        let completion = |path: &str| ScrapeCompletion {
+            listing_source_id: ListingSourceId::new(),
+            url: url(&format!("https://shop.example{path}")),
+            hash: String::new(),
+            schema_fingerprint: String::new(),
+            raw_input_sha256: Vec::new(),
+            source_listing_id: String::new(),
+            extracted_source_listing_id: None,
+            page_identity_changed: false,
+            title: None,
+            disposition: CrawlerDisposition::Active,
+            expected_last_captured_raw_input_sha256: None,
+        };
+        let completions = ["/a", "/b", "/a", "/c", "/a", "/b"].map(completion);
+
+        assert_eq!(
+            completion_rounds(&completions),
+            [vec![0, 1, 3], vec![2, 5], vec![4]]
+        );
+        assert!(completion_rounds(&[]).is_empty());
+    }
 
     fn url(value: &str) -> Url {
         Url::parse(value).unwrap()

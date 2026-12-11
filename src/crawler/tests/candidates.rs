@@ -3968,6 +3968,83 @@ async fn scraper_mark_as_scraped_should_write_a_urls_completions_of_one_batch_in
     assert_eq!(raw, Some(vec![3; 32]));
 }
 
+/// A batch never waits for a row another transaction holds while it holds the batch's other
+/// rows: it records those at once and the held one when the other transaction lets go, so a
+/// transaction that holds one of the batch's rows and then wants another can finish.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_mark_as_scraped_should_record_the_free_rows_while_another_transaction_holds_one() {
+    let pool = get_postgres_client().await;
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "batch-held.example.com").await;
+    let free = url::Url::parse("https://batch-held.example.com/p/a").unwrap();
+    let held = url::Url::parse("https://batch-held.example.com/p/b").unwrap();
+    for url in [&free, &held] {
+        insert_product_url(&pool, listing_source_id, url.as_str()).await;
+    }
+    let completion = |url: &url::Url, sku: &str| {
+        scrape_completion(
+            listing_source_id,
+            url.clone(),
+            (
+                "hash",
+                "schemas",
+                vec![1; 32],
+                sku,
+                CrawlerDisposition::Active,
+                None,
+            ),
+        )
+    };
+    let lock_row = "SELECT 1 FROM listing_source_urls WHERE url = $1 FOR UPDATE";
+    let mut other = pool.begin().await.unwrap();
+    sqlx::query(lock_row)
+        .bind(held.as_str())
+        .execute(&mut *other)
+        .await
+        .unwrap();
+
+    let batch = tokio::spawn({
+        let service = ScraperCandidateServiceImpl::new(pool.clone());
+        let completions = vec![completion(&free, "SKU-A"), completion(&held, "SKU-B")];
+        async move { service.mark_as_scraped(completions).await }
+    });
+    let scraped_hash = |url: url::Url| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<String>>(
+                "SELECT last_scraped_hash FROM listing_source_urls WHERE url = $1",
+            )
+            .bind(url.as_str())
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    while scraped_hash(free.clone()).await.is_none() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the free row is recorded while the other transaction holds the other row"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    sqlx::query(lock_row)
+        .bind(free.as_str())
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    other.commit().await.unwrap();
+
+    assert_eq!(
+        batch.await.unwrap().unwrap(),
+        [
+            CrawlerUrlWriteOutcome::Applied,
+            CrawlerUrlWriteOutcome::Applied
+        ]
+    );
+    assert_eq!(scraped_hash(held).await.as_deref(), Some("hash"));
+}
+
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn scraper_normal_fallback_identity_should_remain_stable_across_completions() {
     let pool = get_postgres_client().await;
