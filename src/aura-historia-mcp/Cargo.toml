@@ -40,6 +40,7 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "sig
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 tower = { workspace = true, features = ["util"] }
+tower-http = { workspace = true }
 url = { workspace = true }
 user-core = { workspace = true }
 user-service = { workspace = true }
@@ -66,4 +67,5 @@ sqlx = { workspace = true }
 test-api = { workspace = true, features = ["postgres"] }
 time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber = { workspace = true }
 watchlist-core = { workspace = true }

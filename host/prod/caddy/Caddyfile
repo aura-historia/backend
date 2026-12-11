@@ -6,20 +6,24 @@
 	# no HTTP listener is needed and port 80 stays closed.
 	acme_dns cloudflare {env.CLOUDFLARE_DNS_API_TOKEN}
 	auto_https disable_redirects
-	# Error logs record the request headers; keep the origin secret, viewer credentials and
-	# webhook and trigger signatures out: a logged signature replays its request.
+	# Access and error logs carry the request; keep only method, host, path, status, duration
+	# and size. Headers hold the origin secret, viewer credentials, signatures (a logged one
+	# replays its request) and the viewer's address; the query string can hold OAuth codes and
+	# search terms; addresses are CloudFront's. Trimmed, a line costs about 300 bytes of log
+	# ingestion (host/prod/README.md#logs).
 	log default {
 		output stderr
 		format filter {
-			request>headers>X-Origin-Verify delete
-			request>headers>Authorization delete
-			request>headers>Cookie delete
-			request>headers>X-Api-Key delete
-			request>headers>Stripe-Signature delete
-			request>headers>X-Shopify-Hmac-Sha256 delete
-			request>headers>X-Wc-Webhook-Signature delete
-			request>headers>Webhook-Signature delete
-			request>headers>X-Aura-Signature delete
+			request>headers delete
+			request>uri regexp \?.* ?
+			request>tls delete
+			request>remote_ip delete
+			request>remote_port delete
+			request>client_ip delete
+			request>proto delete
+			bytes_read delete
+			user_id delete
+			resp_headers delete
 		}
 	}
 	servers {
@@ -42,6 +46,7 @@
 }
 
 api.aura-historia.com {
+	log
 	import cloudfront_only
 	handle @from_cloudfront {
 		reverse_proxy api-a:8080 api-b:8080 {
@@ -62,6 +67,7 @@ api.aura-historia.com {
 }
 
 mcp.aura-historia.com {
+	log
 	import cloudfront_only
 	handle @from_cloudfront {
 		reverse_proxy mcp:8080 {
