@@ -1960,7 +1960,8 @@ const FAILURES = {
     TinyCrawl: {label: 'Too few pages', cause: 'The crawl reached only a handful of pages, too few to trust.', profile: 'transient'},
     NoAcceptedPages: {label: 'No pages accepted', cause: 'Every page the crawl fetched was rejected.', profile: 'transient'},
     RobotsBlocked: {label: 'Blocked by robots.txt', cause: "The shop's robots.txt forbids crawling its start page, or asks for a Crawl-delay above the 60 seconds the crawler honours.", profile: 'recoverable'},
-    RateLimited: {label: 'Rate limited', cause: 'The shop asked the crawler to slow down.', profile: 'transient'},
+    RateLimited: {label: 'Rate limited', cause: 'The shop asked the crawler to slow down.', profile: 'transient',
+        next: 'Retried automatically with a growing delay of up to a day; it never waits for an operator, since the shop lets the crawler in again by itself.'},
     AccessDenied: {label: 'Access denied', cause: 'The shop refuses the crawler with a 401 or 403, or closes its connections without answering.', profile: 'durable'},
     CloudflareChallenge: {label: 'Cloudflare challenge', cause: 'A Cloudflare check stops the crawler before it reaches the shop.', profile: 'transient'},
     BotProtection: {label: 'Bot protection', cause: "The shop's bot protection blocks the request.", profile: 'transient'},
@@ -2023,7 +2024,7 @@ function describeFailure(kind, statusCode = null) {
     return {
         label,
         cause: text === 'HttpError' && code ? statusCause(code) : entry.cause,
-        next: FAILURE_NEXT[entry.profile]
+        next: entry.next || FAILURE_NEXT[entry.profile]
     };
 }
 

@@ -211,7 +211,8 @@ fn crawl_cooldown_profile(error: &SpiderServiceError) -> Option<CrawlCooldownPro
 /// short retries and then the long cooldown, the fifth failure comes about two and a half days
 /// after the first for a transient kind (`ConnectError`, `CloudflareChallenge`,
 /// `BotProtection`, ...) and about a week after it for a recoverable one (a TLS, robots.txt or
-/// redirect problem, or a crawl without product URLs).
+/// redirect problem, or a crawl without product URLs). A rate limit is the exception
+/// ([`needs_operator`]).
 const NEEDS_OPERATOR_FAILURE_COUNT: i32 = 5;
 
 /// A shop that refuses the crawler (`AccessDenied`, `JavascriptRequired`) does not let it in
@@ -231,8 +232,13 @@ const fn needs_operator_failure_count(profile: CrawlCooldownProfile) -> i32 {
 
 /// Whether the failure, the `failure_count`th of its streak, stops the ListingSource for an
 /// operator. Unclassified internal or configuration faults are the crawler's own and never do:
-/// they keep their capped exponential retry ([`unclassified_cooldown_for_failure_count`]).
+/// they keep their capped exponential retry ([`unclassified_cooldown_for_failure_count`]). Nor
+/// does a rate limit: it is the shop's answer to come back later, not a refusal, and lifts by
+/// itself, so it keeps backing off with its profile's cooldown.
 fn needs_operator(error: &SpiderServiceError, failure_count: i32) -> bool {
+    if crawl_failure_kind(error) == Some(CrawlFailureKind::RateLimited) {
+        return false;
+    }
     crawl_cooldown_profile(error)
         .is_some_and(|profile| failure_count >= needs_operator_failure_count(profile))
 }
@@ -2186,6 +2192,9 @@ mod tests {
     #[test]
     fn needs_operator_should_stop_every_classified_failure_kind_at_its_escalation_count() {
         for kind in ALL_KINDS {
+            if kind == CrawlFailureKind::RateLimited {
+                continue;
+            }
             let escalation_count = match kind {
                 CrawlFailureKind::AccessDenied | CrawlFailureKind::JavascriptRequired => 2,
                 _ => 5,
@@ -2200,6 +2209,20 @@ mod tests {
                     "{kind} waits for an operator at {escalation_count}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn needs_operator_should_keep_backing_off_a_rate_limited_shop() {
+        for error in [
+            crawl_failed(CrawlFailureKind::RateLimited),
+            preflight_failed(CrawlFailureKind::RateLimited),
+        ] {
+            assert!(!needs_operator(&error, i32::MAX));
+            assert_eq!(
+                cooldown_for_spider_failure(&error, i32::MAX),
+                TRANSIENT_CRAWL_LONG_COOLDOWN
+            );
         }
     }
 

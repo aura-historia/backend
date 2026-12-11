@@ -2142,7 +2142,14 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
          crawl_failure_count = 5"
     );
     /// (name, crawl-enabled, qualification, columns, product URLs scraped this long ago, schema)
-    type Seed<'a> = (&'a str, bool, Option<&'a str>, String, Vec<Option<&'a str>>, bool);
+    type Seed<'a> = (
+        &'a str,
+        bool,
+        Option<&'a str>,
+        String,
+        Vec<Option<&'a str>>,
+        bool,
+    );
     let sources: Vec<Seed> = vec![
         (
             "Live",
