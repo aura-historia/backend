@@ -189,7 +189,9 @@ export function stageConfig(stage: StageName): StageConfig {
     host: {
       userName: `aura-historia-${stage}-host`,
       backupBucketName: `aura-historia-${stage}-backups-eu-central-1`,
-      backupNoncurrentVersionRetentionDays: 30,
+      // Just longer than pgBackRest's 14 days of retained backups; every extra day keeps another
+      // day of expired WAL and backups (tens of GB) in the bucket.
+      backupNoncurrentVersionRetentionDays: 15,
       containerLogGroupPrefix: `/aura-historia/${stage}/host/`,
       metricNamespace: "AuraHistoria/Host",
     },
