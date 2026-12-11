@@ -10,7 +10,8 @@
 #   prod      the prod Compose project's socket and state directories, external volumes,
 #             units and Docker's log credentials; run from the stable checkout the units
 #             should use (host/prod/README.md)
-#   prod-timers  enable the prod ops, backup, secrets-copy and disk-health timers once the stack runs
+#   prod-timers  enable the prod ops, backup, secrets-copy, disk-health and resource-health timers
+#             once the stack runs
 #   deploy    the deploy user, which may only run the prod deploy, and the deploy script; reads
 #             the deploy key's public half from stdin (host/prod/README.md#deploys)
 #   check     print the effective state without changing anything
@@ -34,7 +35,8 @@ readonly UFW_BLOCK_END='# END aura-historia docker ingress'
 readonly PROD_VOLUMES=(aura-historia-prod-postgres-data aura-historia-prod-caddy-data)
 readonly PROD_TIMERS=(aura-prod-backend-cleanup.timer aura-prod-fx-refresh.timer aura-prod-periodic-match.timer
   aura-prod-marketing-lifecycle-sync.timer
-  aura-prod-backup-full.timer aura-prod-backup-diff.timer aura-prod-secrets-copy.timer aura-prod-disk-health.timer)
+  aura-prod-backup-full.timer aura-prod-backup-diff.timer aura-prod-secrets-copy.timer aura-prod-disk-health.timer
+  aura-prod-resource-health.timer)
 # The ops jobs those timers run; each touches its marker after a success.
 readonly PROD_OPS_JOBS=(backend-cleanup fx-refresh periodic-match marketing-lifecycle-sync)
 readonly PROD_JOB_MARKERS=/var/lib/aura-historia/prod/jobs

@@ -24,6 +24,19 @@ export const DISK_HEALTH_METRICS = {
   wear: "DiskWearPercent",
 } as const;
 
+/** The metric names the host's resource-health timer publishes (host/prod/resource-health.sh). */
+export const RESOURCE_HEALTH_METRICS = {
+  oomKills: "OomKills",
+  containerRestarts: "ContainerRestarts",
+  memoryPressure: "MemoryPressurePercent",
+  ioPressure: "IoPressurePercent",
+} as const;
+
+/** Search and similar-listing request durations, from Caddy's access log of the API. */
+export const SEARCH_LATENCY_METRIC = "SearchLatencySeconds";
+const SEARCH_LATENCY_FILTER =
+  '{ $.logger = "http.log.access" && ($.request.uri = "/v1/product-listings" || $.request.uri = "/v1/product-listings/*/similar") }';
+
 /**
  * The metric counted from the worker's log: the ingestion scope prints one static
  * `{"ingestion_outcome":…}` line per job that does not complete (src/aura-historia-worker/src/scopes/product_listing_ingestion.rs).
@@ -191,6 +204,48 @@ export class HostMonitoring extends Construct {
       threshold: monitoring.maximumDiskWearPercent,
       comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
       evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    // The timer publishes three times per period; a period without a figure means the check
+    // itself broke, which would hide OOM kills.
+    const quarterHour = cdk.Duration.minutes(15);
+    alarm("oom-kills", "The OOM killer ended a process in the serving or pipeline tier, or the resource-health check did not run; see Memory plan in host/README.md and journalctl -u aura-prod-resource-health.", {
+      metric: metric(RESOURCE_HEALTH_METRICS.oomKills, "Sum", quarterHour),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+    });
+    // A deploy recreates containers, which restarts none; Docker's backoff keeps a crash loop
+    // above this.
+    alarm("container-restarts", `Containers restarted at least ${monitoring.maximumContainerRestarts} times in 15 minutes: one is crash-looping; see docker ps -a and its log.`, {
+      metric: metric(RESOURCE_HEALTH_METRICS.containerRestarts, "Sum", quarterHour),
+      threshold: monitoring.maximumContainerRestarts,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    alarm("serving-io-pressure", `Serving-tier tasks waited for I/O at least ${monitoring.maximumServingIoPressurePercent}% of the time for 15 minutes; see Memory plan and Disks in host/README.md.`, {
+      metric: metric(RESOURCE_HEALTH_METRICS.ioPressure, "Average", fiveMinutes, { Tier: "serving" }),
+      threshold: monitoring.maximumServingIoPressurePercent,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 3,
+      datapointsToAlarm: 3,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    const searches = new logs.MetricFilter(this, "SearchLatencyFilter", {
+      logGroup: this.logGroups[CONTAINER_LOG_SERVICES.indexOf("caddy")],
+      filterPattern: logs.FilterPattern.literal(SEARCH_LATENCY_FILTER),
+      metricNamespace: config.host.metricNamespace,
+      metricName: SEARCH_LATENCY_METRIC,
+      metricValue: "$.duration",
+    });
+    alarm("search-latency", `Search and similar-listing requests took ${monitoring.maximumSearchLatencySeconds} s on average for 15 minutes at the origin; check OpenSearch memory and kNN (host/README.md#memory-plan).`, {
+      metric: searches.metric({ statistic: "Average", period: fiveMinutes }),
+      threshold: monitoring.maximumSearchLatencySeconds,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 3,
+      datapointsToAlarm: 3,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     // install.sh creates each marker when it schedules the job, so a missing figure means the

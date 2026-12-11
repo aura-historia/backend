@@ -1,0 +1,12 @@
+[Unit]
+Description=Aura Historia prod resource health metrics, every 5 minutes
+Documentation=https://github.com/aura-historia/backend/blob/develop/host/prod/README.md
+
+[Timer]
+OnCalendar=*-*-* *:01/5:00 UTC
+Unit=aura-prod-resource-health.service
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

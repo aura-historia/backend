@@ -55,6 +55,17 @@ The plan for 64 GB; tune it from observed usage.
 `mem_reservation` becomes the container's `memory.low`, so it protects only while
 the parent slice's `MemoryLow` covers it: raise both together.
 
+## Resource health
+
+Every 5 minutes `aura-prod-resource-health` ([script](prod/resource-health.sh)) publishes, as
+root, `OomKills` (OOM-killer kills in the serving and pipeline tiers since its last run, from
+each slice's hierarchical `memory.events`), `ContainerRestarts` (Docker restart-policy restarts
+since its last run, per container ID) and the serving tier's `MemoryPressurePercent` and
+`IoPressurePercent` (PSI "some" avg300, with dimension `Tier=serving`). Its counters are in
+`/var/lib/aura-historia/prod/resource-health`; the first run only records them. Use the pressure
+series to tune the memory plan. The batch and user tiers are left out: the crawler and
+interactive sessions hit their caps by design.
+
 ## Joining a tier
 
 - **Containers** set `cgroup_parent: <tier>.slice` and a `mem_limit`; without a

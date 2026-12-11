@@ -267,6 +267,10 @@ records become `AuraHistoria/Crawler` metrics when its journal reaches
 | `…-host-backend-cleanup-stale`, `…-host-fx-refresh-stale`, `…-host-periodic-match-stale`, `…-host-marketing-lifecycle-sync-stale` | The [scheduled job](../host/prod/README.md#scheduled-jobs) has not succeeded for 2.5 hours (cleanup), 13 hours (FX refresh), 27 hours (matching) or 2 hours (Loops lifecycle sync): a missed FX refresh or matching run, two missed cleanups, or eight failed lifecycle syncs; a missing figure counts as stale |
 | `…-host-disk-faults` | In the last hour a RAID member was missing, an NVMe drive reported a critical warning, or the [disk-health check](../host/README.md#disks) could not read a drive; an hour without a figure breaches |
 | `…-host-disk-wear` | An NVMe drive has used at least 80% of its rated endurance |
+| `…-host-oom-kills` | In the last 15 minutes the OOM killer ended a process in the serving or pipeline tier, or the [resource-health check](../host/README.md#resource-health) published nothing |
+| `…-host-container-restarts` | Containers restarted at least 3 times in 15 minutes by their restart policy; deploys recreate containers and count no restart |
+| `…-host-serving-io-pressure` | Serving-tier tasks waited for I/O at least 25% of the time in three consecutive 5-minute periods |
+| `…-host-search-latency` | Product search and similar-listing requests took at least 2 s on average at the origin in three consecutive 5-minute periods, as Caddy's [access log](../host/prod/README.md#caddy) records them |
 | `…-host-backup-stale` | The last successful backup is at least 26 hours old; no recorded backup counts as stale |
 | `…-crawler-scraper-pass-stalled`, `…-crawler-no-captures`, `…-crawler-spider-runs-failing` | The crawler stalls, captures nothing for a day, or fails unusually many spider runs ([crawler alarms](crawler/operations.md#metrics-and-alarms)); the first two fire while the crawler is stopped |
 | `…-api-cloudfront-5xx-rate`, `…-mcp-cloudfront-5xx-rate` | At least 5% of a distribution's requests failed with 5xx in two consecutive 5-minute periods of at least 10 requests |
