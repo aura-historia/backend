@@ -146,6 +146,6 @@ An operator who has verified a real bulk clearance confirms it in the review con
 
 ## Throughput and ordering
 
-Scraper workers hand observations to one bounded collector per scheduler pass. Producers wait for capacity. The collector flushes a partial batch when it reaches its size limit, its maximum age, or channel close, and never overlaps flushes.
+Scraper workers hand observations to one bounded collector per scheduler pass. Producers wait for capacity. The collector flushes a partial batch when it reaches its size limit, its maximum age, or channel close, and never overlaps flushes. A flush records the captures it completed in place in one write per batch, so the local mark costs one statement rather than one per URL; a URL captured twice in one batch is marked in its order, each mark against the state the one before it left. The write locks its rows in URL order, as the spider's URL writes do.
 
 Within a `(ListingSourceId, candidate URL)` raw stream, submission order is preserved: one ListingSource's observations are submitted in input order, one bounded submission at a time, and only different ListingSources run in parallel. An accepted submission followed by a failed local mark is safely retried through the unchanged path, because the consumer deduplicates raw input.

@@ -163,6 +163,43 @@ enum RawCaptureSuccessAction {
     MarkRemoved(RemovalCompletion),
 }
 
+impl CandidateMeta {
+    /// The completion that records this scrape on its URL where it was scraped.
+    fn completion(&self) -> ScrapeCompletion {
+        ScrapeCompletion {
+            listing_source_id: self.listing_source_id,
+            url: self.original_url.clone(),
+            hash: self.hash.clone(),
+            schema_fingerprint: self.schema_fingerprint.clone(),
+            raw_input_sha256: self.raw_input_sha256.clone(),
+            source_listing_id: self.source_listing_id.clone(),
+            extracted_source_listing_id: self.extracted_source_listing_id.clone(),
+            page_identity_changed: self.page_identity_change.is_some(),
+            title: self.title.clone(),
+            disposition: SCRAPED_URL_DISPOSITION,
+            expected_last_captured_raw_input_sha256: self
+                .expected_last_captured_raw_input_sha256
+                .clone(),
+        }
+    }
+}
+
+/// The completion `queued` writes on its own URL once its capture came to `outcome`: a durable
+/// capture of a page served where it was requested.
+fn in_place_completion(
+    queued: &QueuedRawCapture,
+    outcome: ProductListingRawCaptureOutcome,
+) -> Option<ScrapeCompletion> {
+    match (outcome, &queued.request.on_success) {
+        (
+            ProductListingRawCaptureOutcome::Persisted
+            | ProductListingRawCaptureOutcome::DiscardedUnsendable,
+            RawCaptureSuccessAction::MarkScraped(meta),
+        ) if meta.original_url == meta.effective_url => Some(meta.completion()),
+        _ => None,
+    }
+}
+
 enum RawCaptureFailureAction {
     None,
     MarkScraperFailure {
@@ -506,7 +543,23 @@ async fn flush_batch(
     let mut stale_completion_count = 0;
     let mut mark_as_scraped_failure_count = 0;
 
-    for (queued, outcome) in batch.into_iter().zip(outcomes) {
+    // The captures completed in place are written together; the batch's other writes, rare
+    // redirect moves, removals and failures among them, stay one per URL.
+    let in_place_completions: Vec<Option<ScrapeCompletion>> = batch
+        .iter()
+        .zip(&outcomes)
+        .map(|(queued, outcome)| in_place_completion(queued, *outcome))
+        .collect();
+    let completed_in_place: Vec<bool> = in_place_completions.iter().map(Option::is_some).collect();
+    let completions: Vec<ScrapeCompletion> = in_place_completions.into_iter().flatten().collect();
+    let in_place_outcomes = if completions.is_empty() {
+        Ok(Vec::new())
+    } else {
+        scraper_candidates.mark_as_scraped(completions).await
+    };
+    let mut in_place_written = 0;
+
+    for ((queued, outcome), in_place) in batch.into_iter().zip(outcomes).zip(completed_in_place) {
         match (
             outcome,
             queued.request.on_success,
@@ -520,26 +573,19 @@ async fn flush_batch(
                 RawCaptureSuccessAction::MarkScraped(mut meta),
                 _,
             ) => {
-                let write_result = if meta.original_url == meta.effective_url {
-                    scraper_candidates
-                        .mark_as_scraped(ScrapeCompletion {
-                            listing_source_id: meta.listing_source_id,
-                            url: meta.original_url.clone(),
-                            hash: meta.hash.clone(),
-                            schema_fingerprint: meta.schema_fingerprint.clone(),
-                            raw_input_sha256: meta.raw_input_sha256.clone(),
-                            source_listing_id: meta.source_listing_id.clone(),
-                            extracted_source_listing_id: meta.extracted_source_listing_id.clone(),
-                            page_identity_changed: meta.page_identity_change.is_some(),
-                            title: meta.title.clone(),
-                            disposition: SCRAPED_URL_DISPOSITION,
-                            expected_last_captured_raw_input_sha256: meta
-                                .expected_last_captured_raw_input_sha256
-                                .clone(),
-                        })
-                        .await
+                let redirect_move;
+                let write_result = if in_place {
+                    let written = in_place_written;
+                    in_place_written += 1;
+                    match &in_place_outcomes {
+                        Ok(outcomes) => Ok(outcomes
+                            .get(written)
+                            .copied()
+                            .unwrap_or(CrawlerUrlWriteOutcome::NoopStale)),
+                        Err(error) => Err(error),
+                    }
                 } else {
-                    scraper_candidates
+                    redirect_move = scraper_candidates
                         .move_redirected_url(RedirectUrlMove {
                             listing_source_id: meta.listing_source_id,
                             original_url: meta.original_url.clone(),
@@ -555,7 +601,8 @@ async fn flush_batch(
                                 .expected_last_captured_raw_input_sha256
                                 .clone(),
                         })
-                        .await
+                        .await;
+                    redirect_move.as_ref().copied()
                 };
                 report_page_identity_change(meta.page_identity_change.as_deref(), &write_result);
                 if matches!(write_result, Ok(CrawlerUrlWriteOutcome::Applied))
@@ -1374,23 +1421,18 @@ async fn handle_successful_scrape(
     {
         let write_result = ctx
             .scraper_candidates
-            .mark_as_scraped(ScrapeCompletion {
-                listing_source_id: meta.listing_source_id,
-                url: meta.original_url.clone(),
-                hash: meta.hash.clone(),
-                schema_fingerprint: meta.schema_fingerprint.clone(),
-                raw_input_sha256: meta.raw_input_sha256.clone(),
-                source_listing_id: meta.source_listing_id.clone(),
-                extracted_source_listing_id: meta.extracted_source_listing_id.clone(),
-                page_identity_changed: meta.page_identity_change.is_some(),
-                title: meta.title.clone(),
-                disposition: SCRAPED_URL_DISPOSITION,
-                expected_last_captured_raw_input_sha256: meta
-                    .expected_last_captured_raw_input_sha256
-                    .clone(),
-            })
-            .await;
-        report_page_identity_change(meta.page_identity_change.as_deref(), &write_result);
+            .mark_as_scraped(vec![meta.completion()])
+            .await
+            .map(|outcomes| {
+                outcomes
+                    .first()
+                    .copied()
+                    .unwrap_or(CrawlerUrlWriteOutcome::NoopStale)
+            });
+        report_page_identity_change(
+            meta.page_identity_change.as_deref(),
+            &write_result.as_ref().copied(),
+        );
         return match write_result {
             Ok(CrawlerUrlWriteOutcome::Applied) => {
                 if let Some(claim) = meta.identity_claim {
@@ -3516,7 +3558,10 @@ mod tests {
         scraper_candidates
             .expect_mark_as_scraped()
             .once()
-            .withf(move |completion| {
+            .withf(move |completions| {
+                let [completion] = completions.as_slice() else {
+                    return false;
+                };
                 completion.listing_source_id == first_listing_source_id
                     && completion.url == first_url
                     && completion.hash == "first"
@@ -3526,7 +3571,10 @@ mod tests {
                         .as_deref()
                         == Some(observed_raw_input_sha256_for_mark.as_slice())
             })
-            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            .returning(|completions| {
+                let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                Box::pin(async move { Ok(applied) })
+            });
 
         let push_service: Arc<dyn ProductListingRawCaptureService> = Arc::new(push_service);
         let scraper_candidates: Arc<dyn ScraperCandidateService> = Arc::new(scraper_candidates);
@@ -3627,7 +3675,10 @@ mod tests {
         let mut scraper_candidates = MockScraperCandidateService::new();
         scraper_candidates
             .expect_mark_as_scraped()
-            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            .returning(|completions| {
+                let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                Box::pin(async move { Ok(applied) })
+            });
         let push_service: Arc<dyn ProductListingRawCaptureService> = Arc::new(push_service);
         let scraper_candidates: Arc<dyn ScraperCandidateService> = Arc::new(scraper_candidates);
 
@@ -3646,6 +3697,77 @@ mod tests {
         assert_eq!(batches.len(), 1);
         assert_eq!(batches[0].level, tracing::Level::INFO);
         assert_eq!(batches[0].field("persisted_count"), Some("1"));
+    }
+
+    /// The captures a batch completes in place are recorded in one write, and each keeps its own
+    /// outcome, also around a redirected capture the batch moves on its own.
+    #[tokio::test]
+    async fn should_record_a_batchs_in_place_captures_in_one_write_and_keep_each_outcome() {
+        let (events, _guard) = crate::test_support::logged_events::LoggedEvents::capture();
+        let listing_source_id = ListingSourceId::new();
+        let mut raw_capture = MockProductListingRawCaptureService::new();
+        raw_capture.expect_capture().once().returning(|products| {
+            let persisted = vec![ProductListingRawCaptureOutcome::Persisted; products.len()];
+            Box::pin(async move { persisted })
+        });
+        let mut scraper_candidates = MockScraperCandidateService::new();
+        scraper_candidates
+            .expect_mark_as_scraped()
+            .once()
+            .withf(|completions| {
+                completions
+                    .iter()
+                    .map(|completion| completion.url.path())
+                    .eq(["/product/applied", "/product/stale"])
+            })
+            .returning(|_| {
+                Box::pin(async {
+                    Ok(vec![
+                        CrawlerUrlWriteOutcome::Applied,
+                        CrawlerUrlWriteOutcome::NoopStale,
+                    ])
+                })
+            });
+        scraper_candidates
+            .expect_move_redirected_url()
+            .once()
+            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+        let mut redirected = meta(listing_source_id, "https://example.com/product/old", "old");
+        redirected.effective_url = url::Url::parse("https://example.com/product/new").unwrap();
+        let raw_capture: Arc<dyn ProductListingRawCaptureService> = Arc::new(raw_capture);
+        let scraper_candidates: Arc<dyn ScraperCandidateService> = Arc::new(scraper_candidates);
+
+        flush_batch(
+            &raw_capture,
+            &scraper_candidates,
+            vec![
+                queued(
+                    item(listing_source_id, "applied"),
+                    meta(
+                        listing_source_id,
+                        "https://example.com/product/applied",
+                        "applied",
+                    ),
+                ),
+                queued(item(listing_source_id, "moved"), redirected),
+                queued(
+                    item(listing_source_id, "stale"),
+                    meta(
+                        listing_source_id,
+                        "https://example.com/product/stale",
+                        "stale",
+                    ),
+                ),
+            ],
+            0,
+        )
+        .await;
+
+        let batches = events.named("crawler.raw_capture.batch");
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].field("mark_as_scraped_count"), Some("2"));
+        assert_eq!(batches[0].field("stale_completion_count"), Some("1"));
+        assert_eq!(batches[0].field("mark_as_scraped_failure_count"), Some("0"));
     }
 
     /// The batch's counters decide what a URL's one outcome log says.
@@ -3760,13 +3882,19 @@ mod tests {
         scraper_candidates
             .expect_mark_as_scraped()
             .once()
-            .withf(move |completion| {
+            .withf(move |completions| {
+                let [completion] = completions.as_slice() else {
+                    return false;
+                };
                 completion.listing_source_id == first_listing_source_id
                     && completion.url == first_url
                     && completion.hash == "first"
                     && completion.expected_last_captured_raw_input_sha256.is_none()
             })
-            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            .returning(|completions| {
+                let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                Box::pin(async move { Ok(applied) })
+            });
 
         let push_service: Arc<dyn ProductListingRawCaptureService> = Arc::new(push_service);
         let scraper_candidates: Arc<dyn ScraperCandidateService> = Arc::new(scraper_candidates);
@@ -3867,7 +3995,10 @@ mod tests {
         scraper_candidates
             .expect_mark_as_scraped()
             .once()
-            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            .returning(|completions| {
+                let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                Box::pin(async move { Ok(applied) })
+            });
 
         let (tx, rx) = mpsc::channel(2);
         let collector = tokio::spawn(run_raw_capture_collector(
@@ -3913,10 +4044,11 @@ mod tests {
         let mut scraper_candidates = MockScraperCandidateService::new();
         scraper_candidates
             .expect_mark_as_scraped()
-            .times(2)
-            .returning(move |_| {
-                marked_by_mock.fetch_add(1, Ordering::SeqCst);
-                Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
+            .once()
+            .returning(move |completions| {
+                marked_by_mock.fetch_add(completions.len(), Ordering::SeqCst);
+                let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                Box::pin(async move { Ok(applied) })
             });
 
         let (tx, rx) = mpsc::channel(4);
@@ -3982,8 +4114,11 @@ mod tests {
         let mut scraper_candidates = MockScraperCandidateService::new();
         scraper_candidates
             .expect_mark_as_scraped()
-            .times(2)
-            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            .once()
+            .returning(|completions| {
+                let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                Box::pin(async move { Ok(applied) })
+            });
 
         let (tx, rx) = mpsc::channel(2);
         let collector = tokio::spawn(run_raw_capture_collector(
@@ -4921,14 +5056,20 @@ mod tests {
         scraper_candidates
             .expect_mark_as_scraped()
             .once()
-            .withf(|completion| {
+            .withf(|completions| {
+                let [completion] = completions.as_slice() else {
+                    return false;
+                };
                 completion.disposition == CrawlerDisposition::Active
                     && completion
                         .expected_last_captured_raw_input_sha256
                         .as_deref()
                         == Some(&[3_u8; 32][..])
             })
-            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            .returning(|completions| {
+                let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                Box::pin(async move { Ok(applied) })
+            });
         let ctx = scrape_candidate_context(scraper_candidates, scraper_service);
 
         let outcome = scrape_candidate(candidate, &ctx).await;
@@ -6214,7 +6355,10 @@ mod tests {
         scraper_candidates
             .expect_mark_as_scraped()
             .once()
-            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            .returning(|completions| {
+                let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                Box::pin(async move { Ok(applied) })
+            });
 
         let scrape_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let scrape_count_for_mock = Arc::clone(&scrape_count);
@@ -7216,7 +7360,10 @@ mod tests {
         let mut scraper_candidates = MockScraperCandidateService::new();
         scraper_candidates
             .expect_mark_as_scraped()
-            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            .returning(|completions| {
+                let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                Box::pin(async move { Ok(applied) })
+            });
         let mut scraper_service = MockScraperService::new();
         scraper_service
             .expect_scrape()
@@ -7245,7 +7392,10 @@ mod tests {
         let mut scraper_candidates = MockScraperCandidateService::new();
         scraper_candidates
             .expect_mark_as_scraped()
-            .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            .returning(|completions| {
+                let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                Box::pin(async move { Ok(applied) })
+            });
         let mut scraper_service = MockScraperService::new();
         let stop_during_scrape = stop.clone();
         scraper_service.expect_scrape().once().returning(move |_| {
@@ -9273,7 +9423,10 @@ mod tests {
             let mut scraper_candidates = MockScraperCandidateService::new();
             scraper_candidates
                 .expect_mark_as_scraped()
-                .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+                .returning(|completions| {
+                    let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                    Box::pin(async move { Ok(applied) })
+                });
             let raw_capture: Arc<dyn ProductListingRawCaptureService> = Arc::new(raw_capture);
             let scraper_candidates: Arc<dyn ScraperCandidateService> = Arc::new(scraper_candidates);
 
@@ -9313,7 +9466,10 @@ mod tests {
             scraper_candidates
                 .expect_mark_as_scraped()
                 .once()
-                .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+                .returning(|completions| {
+                    let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                    Box::pin(async move { Ok(applied) })
+                });
             let raw_capture: Arc<dyn ProductListingRawCaptureService> = Arc::new(raw_capture);
             let scraper_candidates: Arc<dyn ScraperCandidateService> = Arc::new(scraper_candidates);
 
@@ -9359,7 +9515,10 @@ mod tests {
             scraper_candidates
                 .expect_mark_as_scraped()
                 .once()
-                .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+                .returning(|completions| {
+                    let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
+                    Box::pin(async move { Ok(applied) })
+                });
             expect_due_url_count(&mut scraper_candidates, 7);
             let mut scraper_service = MockScraperService::new();
             scraper_service
@@ -9447,12 +9606,13 @@ mod tests {
             let recorded_by_completion = Arc::clone(&recorded);
             scraper_candidates
                 .expect_mark_as_scraped()
-                .returning(move |completion| {
+                .returning(move |completions| {
+                    let applied = vec![CrawlerUrlWriteOutcome::Applied; completions.len()];
                     recorded_by_completion
                         .lock()
                         .unwrap()
-                        .insert(completion.url);
-                    Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
+                        .extend(completions.into_iter().map(|completion| completion.url));
+                    Box::pin(async move { Ok(applied) })
                 });
             expect_due_url_count(&mut scraper_candidates, 5);
             let scraped = Arc::new(std::sync::Mutex::new(Vec::<url::Url>::new()));

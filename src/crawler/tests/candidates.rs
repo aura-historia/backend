@@ -40,6 +40,25 @@ use tokio::sync::Barrier;
 
 const POSTGRES: Postgres = Postgres::new("src/crawler/migrations");
 
+/// One completion written as the scraper writes a batch of one.
+trait MarkOneAsScraped {
+    async fn mark_one_as_scraped(
+        &self,
+        completion: ScrapeCompletion,
+    ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error>;
+}
+
+impl<T: ScraperCandidateService + ?Sized> MarkOneAsScraped for T {
+    async fn mark_one_as_scraped(
+        &self,
+        completion: ScrapeCompletion,
+    ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error> {
+        let outcomes = self.mark_as_scraped(vec![completion]).await?;
+        assert_eq!(outcomes.len(), 1, "one outcome per completion");
+        Ok(outcomes[0])
+    }
+}
+
 fn raw_input_hash() -> Vec<u8> {
     vec![7; 32]
 }
@@ -2439,7 +2458,7 @@ async fn scraper_mark_removed_should_forget_the_page_hash_of_the_last_product_sc
     insert_product_url(&pool, listing_source_id, url.as_str()).await;
     let product_capture = raw_input_hash();
     service
-        .mark_as_scraped(scrape_completion(
+        .mark_one_as_scraped(scrape_completion(
             listing_source_id,
             url.clone(),
             (
@@ -2531,7 +2550,7 @@ async fn scraper_mark_removed_should_record_the_templates_until_a_product_captur
     assert_eq!(recorded().await, Some(serde_json::json!([template])));
 
     service
-        .mark_as_scraped(scrape_completion(
+        .mark_one_as_scraped(scrape_completion(
             listing_source_id,
             url.clone(),
             (
@@ -2581,11 +2600,11 @@ async fn scraper_mark_as_scraped_should_keep_the_recorded_title_when_a_capture_h
     };
 
     service
-        .mark_as_scraped(completion(Some("Captured title"), None))
+        .mark_one_as_scraped(completion(Some("Captured title"), None))
         .await
         .unwrap();
     service
-        .mark_as_scraped(completion(None, Some(raw_input_hash())))
+        .mark_one_as_scraped(completion(None, Some(raw_input_hash())))
         .await
         .unwrap();
 
@@ -2629,7 +2648,10 @@ async fn scraper_forget_capture_before_removal_should_not_leave_the_url_on_the_p
             ),
         )
     };
-    service.mark_as_scraped(product_completion()).await.unwrap();
+    service
+        .mark_one_as_scraped(product_completion())
+        .await
+        .unwrap();
 
     assert_eq!(
         service
@@ -2664,7 +2686,10 @@ async fn scraper_forget_capture_before_removal_should_not_leave_the_url_on_the_p
     .unwrap();
     assert_eq!(row, (None, None, None, None));
     assert_eq!(
-        service.mark_as_scraped(product_completion()).await.unwrap(),
+        service
+            .mark_one_as_scraped(product_completion())
+            .await
+            .unwrap(),
         CrawlerUrlWriteOutcome::Applied,
         "the returning page's capture completes against the forgotten state"
     );
@@ -3286,7 +3311,7 @@ async fn scraper_page_directive_refusal_run_should_last_until_another_outcome() 
     assert_eq!(run.since, first.since);
 
     service
-        .mark_as_scraped(scrape_completion(
+        .mark_one_as_scraped(scrape_completion(
             listing_source_id,
             parsed_url.clone(),
             (
@@ -3359,7 +3384,7 @@ async fn scraper_identity_conflict_run_should_hold_the_url_until_the_schemas_cha
     insert_product_url(&pool, listing_source_id, url).await;
     insert_cached_product_schemas(&pool, listing_source_id, serde_json::json!([{}])).await;
     service
-        .mark_as_scraped(scrape_completion(
+        .mark_one_as_scraped(scrape_completion(
             listing_source_id,
             parsed_url.clone(),
             (
@@ -3779,7 +3804,7 @@ async fn scraper_mark_as_scraped_should_set_last_scraped_and_hash() {
     let scraped_hash = "m".repeat(64);
 
     service
-        .mark_as_scraped(scrape_completion(
+        .mark_one_as_scraped(scrape_completion(
             listing_source_id,
             url.clone(),
             (
@@ -3812,6 +3837,138 @@ async fn scraper_mark_as_scraped_should_set_last_scraped_and_hash() {
 }
 
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_mark_as_scraped_should_answer_each_completion_of_a_batch_in_its_order() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "batch-mark.example.com").await;
+    let moved_on = url::Url::parse("https://batch-mark.example.com/p/moved-on").unwrap();
+    let due = url::Url::parse("https://batch-mark.example.com/p/due").unwrap();
+    insert_product_url(&pool, listing_source_id, moved_on.as_str()).await;
+    insert_product_url(&pool, listing_source_id, due.as_str()).await;
+    sqlx::query(
+        "UPDATE listing_source_urls SET last_captured_raw_input_sha256 = $2 WHERE url = $1",
+    )
+    .bind(moved_on.as_str())
+    .bind(vec![1_u8; 32])
+    .execute(&pool)
+    .await
+    .unwrap();
+    let completion = |url: &url::Url, hash: &str| {
+        scrape_completion(
+            listing_source_id,
+            url.clone(),
+            (
+                hash,
+                "schemas",
+                raw_input_hash(),
+                "SKU-1",
+                CrawlerDisposition::Active,
+                None,
+            ),
+        )
+    };
+
+    let outcomes = service
+        .mark_as_scraped(vec![
+            completion(&moved_on, "stale"),
+            completion(&due, "due"),
+        ])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        outcomes,
+        [
+            CrawlerUrlWriteOutcome::NoopStale,
+            CrawlerUrlWriteOutcome::Applied
+        ]
+    );
+    let hashes: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT url, last_scraped_hash FROM listing_source_urls \
+         WHERE listing_source_id = $1 ORDER BY url",
+    )
+    .bind(uuid::Uuid::from(listing_source_id))
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        hashes,
+        [
+            (due.to_string(), Some("due".to_owned())),
+            (moved_on.to_string(), None)
+        ]
+    );
+}
+
+/// A URL completed twice in one batch is completed as if each completion were written on its
+/// own, in the batch's order: the second sees the capture the first recorded.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_mark_as_scraped_should_write_a_urls_completions_of_one_batch_in_order() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "batch-twice.example.com").await;
+    let url = url::Url::parse("https://batch-twice.example.com/p/1").unwrap();
+    insert_product_url(&pool, listing_source_id, url.as_str()).await;
+    let completion = |hash: &str, raw: u8, expected: Option<u8>| {
+        scrape_completion(
+            listing_source_id,
+            url.clone(),
+            (
+                hash,
+                "schemas",
+                vec![raw; 32],
+                "SKU-1",
+                CrawlerDisposition::Active,
+                expected.map(|expected| vec![expected; 32]),
+            ),
+        )
+    };
+
+    let in_order = service
+        .mark_as_scraped(vec![
+            completion("first", 1, None),
+            completion("second", 2, Some(1)),
+        ])
+        .await
+        .unwrap();
+    let out_of_order = service
+        .mark_as_scraped(vec![
+            completion("late", 4, Some(3)),
+            completion("third", 3, Some(2)),
+        ])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        in_order,
+        [
+            CrawlerUrlWriteOutcome::Applied,
+            CrawlerUrlWriteOutcome::Applied
+        ]
+    );
+    assert_eq!(
+        out_of_order,
+        [
+            CrawlerUrlWriteOutcome::NoopStale,
+            CrawlerUrlWriteOutcome::Applied
+        ],
+        "a completion that expects a capture recorded later in its batch is stale"
+    );
+    let (hash, raw): (Option<String>, Option<Vec<u8>>) = sqlx::query_as(
+        "SELECT last_scraped_hash, last_captured_raw_input_sha256 \
+         FROM listing_source_urls WHERE url = $1",
+    )
+    .bind(url.as_str())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(hash.as_deref(), Some("third"));
+    assert_eq!(raw, Some(vec![3; 32]));
+}
+
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn scraper_normal_fallback_identity_should_remain_stable_across_completions() {
     let pool = get_postgres_client().await;
     let service = ScraperCandidateServiceImpl::new(pool.clone());
@@ -3826,7 +3983,7 @@ async fn scraper_normal_fallback_identity_should_remain_stable_across_completion
 
     assert_eq!(
         service
-            .mark_as_scraped(scrape_completion(
+            .mark_one_as_scraped(scrape_completion(
                 listing_source_id,
                 url.clone(),
                 (
@@ -3844,7 +4001,7 @@ async fn scraper_normal_fallback_identity_should_remain_stable_across_completion
     );
     assert_eq!(
         service
-            .mark_as_scraped(scrape_completion(
+            .mark_one_as_scraped(scrape_completion(
                 listing_source_id,
                 url.clone(),
                 (
@@ -4237,7 +4394,7 @@ async fn redirected_scrape_should_reject_identity_conflict_and_stale_fence() {
     insert_product_url(&pool, listing_source_id, original_url.as_str()).await;
 
     service
-        .mark_as_scraped(scrape_completion(
+        .mark_one_as_scraped(scrape_completion(
             listing_source_id,
             original_url.clone(),
             (
@@ -4308,7 +4465,7 @@ async fn scraper_completion_should_not_overwrite_newer_dormant_scrape_metadata()
     let dormant_raw_input_hash = vec![9; 32];
     assert_eq!(
         service
-            .mark_as_scraped(scrape_completion(
+            .mark_one_as_scraped(scrape_completion(
                 listing_source_id,
                 url.clone(),
                 (
@@ -4327,7 +4484,7 @@ async fn scraper_completion_should_not_overwrite_newer_dormant_scrape_metadata()
 
     assert_eq!(
         service
-            .mark_as_scraped(scrape_completion(
+            .mark_one_as_scraped(scrape_completion(
                 listing_source_id,
                 url.clone(),
                 (
@@ -4373,7 +4530,7 @@ async fn scraper_newer_active_completion_should_fence_delayed_active_completion_
 
     assert_eq!(
         service
-            .mark_as_scraped(scrape_completion(
+            .mark_one_as_scraped(scrape_completion(
                 listing_source_id,
                 url.clone(),
                 (
@@ -4392,7 +4549,7 @@ async fn scraper_newer_active_completion_should_fence_delayed_active_completion_
 
     assert_eq!(
         service
-            .mark_as_scraped(scrape_completion(
+            .mark_one_as_scraped(scrape_completion(
                 listing_source_id,
                 url.clone(),
                 (
@@ -4449,7 +4606,7 @@ async fn scraper_newer_active_completion_should_fence_delayed_sold_completion() 
     let observed_raw_input_sha256 = vec![1; 32];
     assert_eq!(
         service
-            .mark_as_scraped(scrape_completion(
+            .mark_one_as_scraped(scrape_completion(
                 listing_source_id,
                 url.clone(),
                 (
@@ -4469,7 +4626,7 @@ async fn scraper_newer_active_completion_should_fence_delayed_sold_completion() 
     let newer_raw_input_sha256 = vec![2; 32];
     assert_eq!(
         service
-            .mark_as_scraped(scrape_completion(
+            .mark_one_as_scraped(scrape_completion(
                 listing_source_id,
                 url.clone(),
                 (
@@ -4488,7 +4645,7 @@ async fn scraper_newer_active_completion_should_fence_delayed_sold_completion() 
 
     assert_eq!(
         service
-            .mark_as_scraped(scrape_completion(
+            .mark_one_as_scraped(scrape_completion(
                 listing_source_id,
                 url.clone(),
                 (
@@ -4537,7 +4694,7 @@ async fn scraper_newer_active_completion_should_fence_delayed_disposition_change
     let observed_raw_input_sha256 = vec![4; 32];
     assert_eq!(
         service
-            .mark_as_scraped(scrape_completion(
+            .mark_one_as_scraped(scrape_completion(
                 listing_source_id,
                 url.clone(),
                 (
@@ -4557,7 +4714,7 @@ async fn scraper_newer_active_completion_should_fence_delayed_disposition_change
     let newer_raw_input_sha256 = vec![5; 32];
     assert_eq!(
         service
-            .mark_as_scraped(scrape_completion(
+            .mark_one_as_scraped(scrape_completion(
                 listing_source_id,
                 url.clone(),
                 (
@@ -4632,7 +4789,7 @@ async fn scraper_should_fence_delayed_observer_local_writes_when_newer_active_ca
     let observed_raw_input_sha256 = vec![6; 32];
     assert_eq!(
         service
-            .mark_as_scraped(scrape_completion(
+            .mark_one_as_scraped(scrape_completion(
                 listing_source_id,
                 url.clone(),
                 (
@@ -4666,7 +4823,7 @@ async fn scraper_should_fence_delayed_observer_local_writes_when_newer_active_ca
             start.wait().await;
             assert_eq!(
                 service
-                    .mark_as_scraped(scrape_completion(
+                    .mark_one_as_scraped(scrape_completion(
                         newer_listing_source_id,
                         url.clone(),
                         (
@@ -4807,7 +4964,7 @@ async fn scraper_mark_as_scraped_should_exclude_url_from_subsequent_get_candidat
 
     let url = url::Url::parse(url_str).unwrap();
     service
-        .mark_as_scraped(scrape_completion(
+        .mark_one_as_scraped(scrape_completion(
             listing_source_id,
             url,
             (
@@ -6796,19 +6953,19 @@ async fn scraper_should_keep_the_recorded_page_identity_when_a_capture_shows_non
     };
 
     service
-        .mark_as_scraped(capture(1, Some("J054")))
+        .mark_one_as_scraped(capture(1, Some("J054")))
         .await
         .unwrap();
     let mut sold = capture(2, None);
     sold.expected_last_captured_raw_input_sha256 = Some(vec![1; 32]);
     assert_eq!(
-        service.mark_as_scraped(sold).await.unwrap(),
+        service.mark_one_as_scraped(sold).await.unwrap(),
         CrawlerUrlWriteOutcome::Applied
     );
     assert_eq!(recorded().await, Some("J054".to_owned()));
     let mut swapped = capture(3, Some("J055"));
     swapped.expected_last_captured_raw_input_sha256 = Some(vec![2; 32]);
-    service.mark_as_scraped(swapped).await.unwrap();
+    service.mark_one_as_scraped(swapped).await.unwrap();
     assert_eq!(recorded().await, Some("J055".to_owned()));
 }
 
@@ -6837,7 +6994,7 @@ async fn scraper_should_record_a_page_identity_change_and_count_it_in_the_source
     changed.extracted_source_listing_id = Some("SKU-2".to_owned());
     changed.page_identity_changed = true;
     assert_eq!(
-        service.mark_as_scraped(changed).await.unwrap(),
+        service.mark_one_as_scraped(changed).await.unwrap(),
         CrawlerUrlWriteOutcome::Applied
     );
     let unchanged = scrape_completion(
@@ -6853,7 +7010,7 @@ async fn scraper_should_record_a_page_identity_change_and_count_it_in_the_source
         ),
     );
     assert_eq!(
-        service.mark_as_scraped(unchanged).await.unwrap(),
+        service.mark_one_as_scraped(unchanged).await.unwrap(),
         CrawlerUrlWriteOutcome::Applied
     );
 

@@ -142,7 +142,7 @@ fn log_parked(candidate: &ScraperCandidate, change: &PageIdentityChange) {
 /// or failed write, which the next pass repeats, logs nothing; answers whether it logged.
 pub(super) fn report_page_identity_change(
     change: Option<&PageIdentityChange>,
-    write_result: &Result<CrawlerUrlWriteOutcome, sqlx::Error>,
+    write_result: &Result<CrawlerUrlWriteOutcome, &sqlx::Error>,
 ) -> bool {
     let (Some(change), Ok(CrawlerUrlWriteOutcome::Applied)) = (change, write_result) else {
         return false;
@@ -262,7 +262,7 @@ mod tests {
         ));
         assert!(!report_page_identity_change(
             change.as_ref(),
-            &Err(sqlx::Error::PoolTimedOut)
+            &Err(&sqlx::Error::PoolTimedOut)
         ));
         assert!(!report_page_identity_change(
             None,
