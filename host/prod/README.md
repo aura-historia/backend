@@ -90,6 +90,24 @@ every other role uses its password. On first initialization the image creates
 The settings and connection budget are in [`postgresql.conf`](postgres/postgresql.conf); keep
 `max_connections` above the sum of the pools.
 
+### Statement statistics
+
+`pg_stat_statements` counts every top-level statement, with I/O and WAL timing. A database
+initialized before it was preloaded needs `CREATE EXTENSION pg_stat_statements;` once, as the
+superuser. The top statements by total time, with their reads and WAL:
+
+```sql
+SELECT round(total_exec_time) AS total_ms, calls, round(mean_exec_time::numeric, 1) AS mean_ms,
+       shared_blks_read AS blocks_read, round(blk_read_time) AS read_ms,
+       pg_size_pretty(wal_bytes) AS wal, left(query, 120) AS query
+FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
+```
+
+Order by `wal_bytes` or `blk_read_time` for the largest writers or readers. Around a
+measurement, run `SELECT pg_stat_statements_reset();` first and read the view after; the
+statistics also restart with the database. Statements over a second are logged with their text,
+without bind parameters, to the `postgres` log group.
+
 ### Crawler
 
 The crawler runs on the host, outside Compose. PostgreSQL also listens on a socket in
