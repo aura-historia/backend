@@ -1167,8 +1167,9 @@ async fn should_count_the_sources_and_pending_reviews_of_the_first_page() {
             "funnel": null,
             "coverage": { "product_urls": 0, "product_urls_scraped": 0 },
             "crawls": {
-                "total": 3, "full_crawl_interval_days": 7, "complete": 0,
-                "complete_before": 0, "never_complete": 3, "last_run_truncated": 0
+                "total": 0, "full_crawl_interval_days": 7, "complete": 0,
+                "complete_before": 0, "never_complete": 0, "last_run_truncated": 0,
+                "sources_blocked_in_reachable": 3
             },
             "pages": {
                 "total": 0, "scraped_within_a_day": 0, "due": 0, "overdue": 0,
@@ -1398,9 +1399,10 @@ async fn should_sum_the_activity_added_in_each_clock_hour_and_forget_expired_hou
     );
 }
 
-/// The Overview's freshness, throughput, page freshness and coverage, and its stale count, which
-/// the `stale` list shows longest idle first as `longest_idle` names them. A source whose crawl
-/// waits for an operator is not stale, however long it has been idle.
+/// The Overview's freshness, throughput, crawl and page freshness and coverage, and its stale
+/// count, which the `stale` list shows longest idle first as `longest_idle` names them. A source
+/// whose crawl waits for an operator is not stale, however long it has been idle. The crawl
+/// freshness leaves out a source blocked in the Reachable phase, here one without a crawl scope.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources() {
     let pool = get_postgres_client().await;
@@ -1419,6 +1421,15 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
         )
         .await
         .unwrap();
+    for id in [fresh, idle, new, stopped] {
+        sqlx::query(
+            "UPDATE listing_sources SET in_crawl_scope = TRUE WHERE listing_source_id = $1",
+        )
+        .bind(id.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
     for (id, set) in [
         (
             fresh,
@@ -1648,10 +1659,25 @@ async fn should_report_freshness_throughput_page_freshness_and_the_stale_sources
     assert_eq!(
         serde_json::to_value(overview.crawls).unwrap(),
         json!({
-            "total": 5, "full_crawl_interval_days": 7, "complete": 1, "complete_before": 1,
-            "never_complete": 3, "last_run_truncated": 2
+            "total": 4, "full_crawl_interval_days": 7, "complete": 1, "complete_before": 1,
+            "never_complete": 2, "last_run_truncated": 2, "sources_blocked_in_reachable": 1
         }),
-        "the crawl-enabled sources by their last complete crawl"
+        "the crawl-enabled sources past Reachable by their last complete crawl, the one without \
+         a crawl scope left out"
+    );
+    let left_out = list_sources(
+        &pool,
+        ListingSourceQuery {
+            status: Some(SourceStatus::CrawlEnabled),
+            phase: Some(SourcePhaseFilter::BlockedIn(SourcePhase::Reachable)),
+            ..ListingSourceQuery::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        (left_out.total, source_ids(&left_out)),
+        (overview.crawls.sources_blocked_in_reachable, vec![never]),
+        "the list the note links counts the sources it leaves out"
     );
     let truncated = list_sources(
         &pool,

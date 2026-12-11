@@ -911,15 +911,21 @@ function freshnessBodyHtml(chart, headline, title, parts, total) {
         <ul class="count-list legend-list">${rows}</ul>`;
 }
 
+// How well the spider keeps up where it receives a shop's pages: the crawl-enabled sources that
+// passed the Reachable phase. Those blocked in it say where they stopped, which the sources card
+// shows, so they are only counted in a note.
 function crawlFreshnessCardHtml(crawls) {
-    const aside = headNote(`${pluralize(crawls.total, 'crawl-enabled source', 'crawl-enabled sources')}`);
-    if (!crawls.total) return overviewCard('Crawl freshness', aside, '<p class="small muted">No crawl-enabled source yet.</p>');
+    const aside = headNote(`${pluralize(crawls.total, 'crawl-enabled source', 'crawl-enabled sources')} past Reachable`);
     const truncated = crawls.last_run_truncated
-        ? `<p class="small muted"><a href="#sources&status=truncated">${escapeHtml(pluralize(crawls.last_run_truncated, 'source', 'sources'))}</a> whose latest run was cut short by its time budget or stopped at its page budget.</p>`
+        ? `<p class="small muted"><a href="#sources&status=truncated">${escapeHtml(pluralize(crawls.last_run_truncated, 'crawl-enabled source', 'crawl-enabled sources'))}</a> whose latest run was cut short by its time budget or stopped at its page budget.</p>`
         : '';
+    const leftOut = crawls.sources_blocked_in_reachable
+        ? `<p class="small muted">Leaves out <a href="#sources&status=crawl_enabled&phase=reachable">${escapeHtml(pluralize(crawls.sources_blocked_in_reachable, 'crawl-enabled source', 'crawl-enabled sources'))}</a> blocked in Reachable: the spider does not get their pages.</p>`
+        : '';
+    if (!crawls.total) return overviewCard('Crawl freshness', aside, `<p class="small muted">No crawl-enabled source passed Reachable yet.</p>${truncated}${leftOut}`);
     return overviewCard('Crawl freshness', aside, freshnessBodyHtml('crawl-freshness', `crawled completely in the last ${crawls.full_crawl_interval_days} days`,
         `A complete crawl is a full crawl that followed every link: not cut short by its time budget and not stopped at its page budget. A full crawl is due every ${crawls.full_crawl_interval_days} days.`,
-        crawlFreshnessParts(crawls), crawls.total) + truncated);
+        crawlFreshnessParts(crawls), crawls.total) + truncated + leftOut);
 }
 
 // How well the scraper keeps up where it works: the product pages of the live sources. The pages

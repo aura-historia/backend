@@ -58,8 +58,8 @@ pub struct SourceMetrics {
 impl ListingSourceOverviewReader {
     /// The first page's numbers over all ListingSources, in one pass over their product URLs:
     /// how many are in each condition that needs an operator, how much of them is scraped, how
-    /// many each phase passes and blocks with what, how fresh the crawl-enabled ones and the live
-    /// ones' pages are, the longest idle stale ones and the recent work.
+    /// many each phase passes and blocks with what, how fresh the crawls of those that passed the
+    /// Reachable phase and the pages of the live ones are, the longest idle stale ones and the recent work.
     pub async fn source_metrics(&self) -> Result<SourceMetrics, sqlx::Error> {
         let row = sqlx::query(sqlx::AssertSqlSafe(source_metrics_sql()))
             .bind(None::<uuid::Uuid>)
@@ -111,6 +111,7 @@ impl ListingSourceOverviewReader {
                 complete_before,
                 never_complete,
                 last_run_truncated: row.try_get("last_run_truncated")?,
+                sources_blocked_in_reachable: row.try_get("crawl_sources_blocked_in_reachable")?,
             },
             pages: page_freshness(&row)?,
         })
@@ -235,7 +236,8 @@ fn page_freshness(row: &PgRow) -> Result<PageFreshness, sqlx::Error> {
 /// The one row of [`ListingSourceOverviewReader::source_metrics`], aggregated over the ranked
 /// overview rows; binds `$1` to `$3` of [`OVERVIEW_CTES`]. It names `ranked` once, so Postgres
 /// plans the URL pass for the columns read here only. A live source is one without a blocker; a
-/// source reached the Extractable phase when it is blocked there or later, or is live.
+/// source reached the Extractable phase when it is blocked there or later, or is live. The crawl
+/// freshness counts the crawl-enabled sources that reached it, whose pages the spider receives.
 fn source_metrics_sql() -> String {
     format!(
         "{OVERVIEW_CTES}
@@ -280,7 +282,9 @@ fn source_metrics_sql() -> String {
                     AS pages_overdue,
                 COALESCE(SUM(product_urls) FILTER (WHERE crawl_enabled AND blocker IS NOT NULL),
                          0)::BIGINT AS pages_of_sources_not_live,
-                COUNT(*) FILTER (WHERE crawl_enabled) AS crawl_sources,
+                COUNT(*) FILTER (WHERE crawl_enabled AND {reached_extractable}) AS crawl_sources,
+                COUNT(*) FILTER (WHERE crawl_enabled AND phase = 'reachable')
+                    AS crawl_sources_blocked_in_reachable,
                 COUNT(*) AS sources_total,
                 {blockers},
                 COUNT(*) FILTER (WHERE {reached_extractable} AND pattern_found)
@@ -294,9 +298,10 @@ fn source_metrics_sql() -> String {
                 COALESCE(SUM(product_urls), 0)::BIGINT AS coverage_product_urls,
                 COALESCE(SUM(product_urls - never_scraped), 0)::BIGINT
                     AS coverage_product_urls_scraped,
-                COUNT(*) FILTER (WHERE crawl_enabled AND last_complete_crawl IS NULL)
+                COUNT(*) FILTER (WHERE crawl_enabled AND {reached_extractable}
+                                   AND last_complete_crawl IS NULL)
                     AS never_complete,
-                COUNT(*) FILTER (WHERE crawl_enabled
+                COUNT(*) FILTER (WHERE crawl_enabled AND {reached_extractable}
                                    AND last_complete_crawl
                                        <= NOW() - INTERVAL '{FULL_CRAWL_INTERVAL_DAYS} days')
                     AS complete_before,

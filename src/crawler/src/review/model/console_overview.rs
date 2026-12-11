@@ -193,10 +193,12 @@ pub struct Coverage {
     pub product_urls_scraped: i64,
 }
 
-/// The crawl-enabled ListingSources by their last complete crawl: a full crawl that ran out of
-/// links to follow, neither cut short by its time budget nor bounded by its page budget. A full
-/// crawl is due every `full_crawl_interval_days`, so the three parts, which sum to `total`, say
-/// how many shops the spider covers completely.
+/// The crawl-enabled ListingSources that passed the Reachable phase by their last complete crawl:
+/// a full crawl that ran out of links to follow, neither cut short by its time budget nor bounded
+/// by its page budget. A full crawl is due every `full_crawl_interval_days`, so the three parts,
+/// which sum to `total`, say how many shops the spider covers completely. A source blocked in the
+/// Reachable phase sends no pages to complete a crawl with, which the sources card shows, so it is
+/// counted apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct CrawlFreshness {
     pub total: i64,
@@ -207,9 +209,11 @@ pub struct CrawlFreshness {
     pub complete_before: i64,
     /// Never crawled completely.
     pub never_complete: i64,
-    /// Of `total`, those whose latest spider run was cut short by its time budget or bounded by
-    /// its page budget, as the `truncated` list counts them.
+    /// Of all crawl-enabled sources, those whose latest spider run was cut short by its time
+    /// budget or bounded by its page budget, as the `truncated` list counts them.
     pub last_run_truncated: i64,
+    /// The crawl-enabled sources blocked in the Reachable phase, which `total` leaves out.
+    pub sources_blocked_in_reachable: i64,
 }
 
 /// The product pages of the live ListingSources, those without a [blocker](SourceBlocker), by their
@@ -510,6 +514,7 @@ mod tests {
                 complete_before: 6,
                 never_complete: 4,
                 last_run_truncated: 5,
+                sources_blocked_in_reachable: 3,
             },
             pages: PageFreshness {
                 total: 3_000,
@@ -603,7 +608,8 @@ mod tests {
                 "coverage": { "product_urls": 3500, "product_urls_scraped": 3100 },
                 "crawls": {
                     "total": 40, "full_crawl_interval_days": 7, "complete": 30,
-                    "complete_before": 6, "never_complete": 4, "last_run_truncated": 5
+                    "complete_before": 6, "never_complete": 4, "last_run_truncated": 5,
+                    "sources_blocked_in_reachable": 3
                 },
                 "pages": {
                     "total": 3000, "scraped_within_a_day": 2400, "due": 440, "overdue": 100,
