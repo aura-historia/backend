@@ -2993,6 +2993,19 @@ async fn flush_queued_captures(flush_tx: &mpsc::Sender<oneshot::Sender<()>>) {
     }
 }
 
+/// Whether the candidates of a query for at most `source_limit` ListingSources name fewer
+/// sources than that: the query then handed out every source with a due URL that it did not
+/// leave out, so the same query again would find only sources that became due since. The pass
+/// leaves those to its next refill, or to the next pass, instead of a query that finds nothing
+/// but still has to look at every scrapable source.
+fn hands_out_every_due_source(candidates: &[ScraperCandidate], source_limit: usize) -> bool {
+    let sources: HashSet<ListingSourceId> = candidates
+        .iter()
+        .map(|candidate| candidate.listing_source_id)
+        .collect();
+    sources.len() < source_limit
+}
+
 impl CrawlerCronJob {
     #[tracing::instrument(name = "crawler_run_scraper_once", skip(self))]
     pub(super) async fn run_scraper_once(&self) {
@@ -3110,16 +3123,22 @@ impl CrawlerCronJob {
                     .extend(pending_sources.iter().map(|(source, _)| *source));
                 let excluded_listing_source_ids: Vec<ListingSourceId> =
                     excluded_listing_source_ids.into_iter().collect();
+                let source_limit = self.config.effective_scraper_batch_size();
+                let mut every_due_source_handed_out = false;
                 let candidates = match self
                     .scraper_candidates
                     .get_candidates(
-                        self.config.effective_scraper_batch_size() as i64,
+                        source_limit as i64,
                         self.config.scraper_urls_per_source.max(1),
                         &excluded_listing_source_ids,
                     )
                     .await
                 {
-                    Ok(candidates) => tail_refill.new_candidates(candidates),
+                    Ok(candidates) => {
+                        every_due_source_handed_out =
+                            hands_out_every_due_source(&candidates, source_limit);
+                        tail_refill.new_candidates(candidates)
+                    }
                     Err(e) => {
                         warn!(error = %e, "Failed to retrieve scraper candidates");
                         no_more_candidates = true;
@@ -3173,6 +3192,7 @@ impl CrawlerCronJob {
                     "Candidates grouped by ListingSource"
                 );
                 pending_sources.extend(by_source.into_iter());
+                no_more_candidates = every_due_source_handed_out;
             }
 
             if no_more_candidates {
@@ -9579,9 +9599,10 @@ mod tests {
             assert!(record.get("listing_source_id").is_none());
         }
 
-        /// A pass over one ListingSource with five due URLs, two per batch, whose scrapes
-        /// record their URL in `scraped`.
+        /// A pass over one ListingSource with five due URLs, two per batch, whose candidate
+        /// queries count themselves in `queries` and whose scrapes record their URL in `scraped`.
         fn pass_over_one_big_source(
+            queries: Arc<std::sync::atomic::AtomicUsize>,
             scraped: Arc<std::sync::Mutex<Vec<url::Url>>>,
         ) -> CrawlerCronJob {
             let due_urls: Vec<url::Url> = (1..=5)
@@ -9592,6 +9613,7 @@ mod tests {
             let recorded_by_query = Arc::clone(&recorded);
             scraper_candidates.expect_get_candidates().returning(
                 move |_, urls_per_source, excluded| {
+                    queries.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     let recorded = recorded_by_query.lock().unwrap().clone();
                     let candidates: Vec<ScraperCandidate> = due_urls
                         .iter()
@@ -9648,7 +9670,7 @@ mod tests {
         async fn should_admit_a_source_again_in_the_tail_once_its_captures_are_recorded() {
             let (metrics, _guard) = capture_metrics();
             let scraped = Arc::new(std::sync::Mutex::new(Vec::<url::Url>::new()));
-            let job = pass_over_one_big_source(Arc::clone(&scraped));
+            let job = pass_over_one_big_source(Arc::default(), Arc::clone(&scraped));
 
             job.run_scraper_once().await;
 
@@ -9663,6 +9685,20 @@ mod tests {
                 metrics.records()[0][CrawlerMetric::ProductsCaptured.name()],
                 5
             );
+        }
+
+        /// A query that names fewer ListingSources than it may has handed out every due source,
+        /// so neither the pass's start nor a refill of its tail queries again only to find
+        /// nothing: the three batches of the source take one query each.
+        #[tokio::test]
+        async fn should_query_once_per_batch_when_each_query_hands_out_every_due_source() {
+            let (_metrics, _guard) = capture_metrics();
+            let queries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let job = pass_over_one_big_source(Arc::clone(&queries), Arc::default());
+
+            job.run_scraper_once().await;
+
+            assert_eq!(queries.load(std::sync::atomic::Ordering::SeqCst), 3);
         }
 
         #[tokio::test]
