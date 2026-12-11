@@ -1,6 +1,5 @@
 use crate::spider::crawled_root::FullCrawlCoverage;
 use application::error::BoxError;
-use bloomfilter::Bloom;
 use hyper::body::Bytes;
 use regex::{Regex, RegexSet};
 use reqwest::header::{ACCEPT_ENCODING, HeaderMap, HeaderValue};
@@ -56,6 +55,7 @@ use crate::spider::discovery::sitemap::reader::{
 };
 use crate::spider::discovery::sitemap::register;
 use crate::spider::discovery::url_shape::ShapeYields;
+use crate::spider::utils::fingerprint_set::FingerprintSet;
 use crate::spider::utils::url::CrawledUrl;
 use crate::spider::utils::url::canonical::PageIdentityEvidence;
 
@@ -689,8 +689,6 @@ pub struct CrawlerConfig {
     pub delay_millis: u64,
     pub request_timeout_secs: u64,
     pub concurrency_limit: usize,
-    pub bloom_capacity: usize,
-    pub bloom_fp_rate: f64,
     pub channel_size: usize,
     /// Maximum pages accepted in one crawl, including the root page.
     pub max_pages_per_crawl: u32,
@@ -716,9 +714,6 @@ impl Default for CrawlerConfig {
             delay_millis: DEFAULT_DELAY_MILLIS,
             request_timeout_secs: 15,
             concurrency_limit: 8,
-            // Twice the page budget keeps false "duplicate" drops near `bloom_fp_rate`.
-            bloom_capacity: 1_000_000,
-            bloom_fp_rate: 0.001,
             channel_size: 1000,
             max_pages_per_crawl: 500_000,
             max_crawl_duration: Duration::from_secs(10 * 60),
@@ -2004,7 +1999,8 @@ struct LocalFilter {
     refused_links: RefusedLinks,
     /// Spider's deny list, so a page's canonical link counts only when the crawl may fetch it.
     deny_list: Arc<RegexSet>,
-    seen: Bloom<String>,
+    /// The pages the crawl admitted, in both spellings, so a page it meets again is a duplicate.
+    seen: FingerprintSet,
     /// The links on every delivered page, for the crawl's frontier.
     found_links: FoundLinks,
     /// The pages an incremental crawl knows, and the links to them it answered itself.
@@ -2059,13 +2055,13 @@ impl LocalFilter {
         if normalized.is_blacklisted() {
             return Err(LocalRejection::Blacklist);
         }
-        if self.seen.check(&admission_key(&normalized)) {
+        if self.seen.contains(&admission_key(&normalized)) {
             return Err(LocalRejection::Duplicate);
         }
         let page = normalized.page_spelling().to_string();
-        self.seen.set(&page);
+        self.seen.insert(&page);
         if normalized.as_url().as_str() != page {
-            self.seen.set(&normalized.to_string());
+            self.seen.insert(normalized.as_url().as_str());
         }
         Ok(normalized)
     }
@@ -2456,8 +2452,7 @@ impl SpiderImpl {
             root_redirect_rejected: false,
             refused_links,
             deny_list,
-            seen: Bloom::new_for_fp_rate(self.config.bloom_capacity, self.config.bloom_fp_rate)
-                .expect("bloom filter init failed"),
+            seen: FingerprintSet::default(),
             found_links: found_links.clone(),
             known_pages: Arc::clone(&known_pages),
             redirects: RedirectFollower::new(redirect_queue, robots.clone()),
@@ -8003,7 +7998,7 @@ mod tests {
                 )
                 .unwrap(),
             ),
-            seen: Bloom::new_for_fp_rate(1_000, 0.0001).unwrap(),
+            seen: FingerprintSet::default(),
             found_links: FoundLinks::new(
                 Arc::new(FollowRules::new(
                     Url::parse("https://example.com/").unwrap(),
@@ -8060,6 +8055,24 @@ mod tests {
             .collect();
 
         assert_eq!(results, admitted, "{delivered:?}");
+    }
+
+    #[test]
+    fn should_admit_every_distinct_page_of_a_large_crawl_once() {
+        let mut filter = local_filter();
+        let pages: Vec<String> = (0..50_000)
+            .map(|page| format!("https://example.com/product/{page}"))
+            .collect();
+
+        let admitted = pages.iter().filter(|url| filter.admit(url).is_ok()).count();
+        let admitted_again = pages.iter().filter(|url| filter.admit(url).is_ok()).count();
+
+        assert_eq!(
+            admitted,
+            pages.len(),
+            "no new page is taken for a duplicate"
+        );
+        assert_eq!(admitted_again, 0);
     }
 
     #[test]
@@ -8459,7 +8472,6 @@ mod tests {
 
         assert_eq!(config.concurrency_limit, 8);
         assert_eq!(config.max_pages_per_crawl, 500_000);
-        assert!(config.bloom_capacity >= 2 * config.max_pages_per_crawl as usize);
         assert_eq!(config.max_response_body_bytes, 8 * 1024 * 1024);
         assert_eq!(config.max_crawl_duration, Duration::from_secs(10 * 60));
         assert_eq!(config.retry_count, 2);

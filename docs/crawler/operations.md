@@ -80,7 +80,7 @@ Each raises the connections the crawler holds:
 
 The process's memory grows mostly with its concurrency. A spider crawl holds the last pages Spider fetched, bodies included, for the whole crawl: Spider keeps a receiver of its own on the crawl's page broadcast that never reads, so a slot is freed only when a later page overwrites it. The broadcast has two slots for each fetch the crawl may run at once and at least 16, 16 at the default of eight fetches, so at the default pace of two pages a second the crawl's relay has about 8 seconds before it loses a page (`lagged` in the crawl diagnostics). Raise the slots per fetch in [`website_spider.rs`](../../src/crawler/src/spider/discovery/website_spider.rs) only with that cost in mind: it multiplies with the page size, the fetches per crawl and `CRAWLER_SPIDER_CONCURRENCY`.
 
-What a crawl holds beyond that grows with the shop's catalogue, so it is kept small per page: the product URLs its sitemaps list wait for delivery as bare URLs, and the product pages it stored are counted by a 64-bit fingerprint of their URL, not by the URL.
+What a crawl holds beyond that grows with the shop's catalogue, so it is kept small per page: the product URLs its sitemaps list wait for delivery as bare URLs, and the pages it admitted and the product pages it stored are kept as a 64-bit fingerprint of their URL, not as the URL, in sets that grow with the pages the crawl meets.
 
 ## Postgres pools
 
