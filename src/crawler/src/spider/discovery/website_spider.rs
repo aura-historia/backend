@@ -2471,17 +2471,12 @@ impl SpiderImpl {
         if let Some(signal) = sitemap_rate_limit {
             apply_rate_limit_signal(&mut diagnostics, signal);
         }
-        let listed_products = registration
-            .products
-            .into_iter()
-            .map(CrawledPage::listed_in_sitemap)
-            .collect();
         tokio::spawn(async move {
             let stop_requested = relay_library_pages(
                 spider_rx,
                 PageDelivery {
                     tx: &tx,
-                    sitemap_products: listed_products,
+                    sitemap_products: registration.products,
                 },
                 filter,
                 &mut diagnostics,
@@ -2615,7 +2610,43 @@ struct PageDelivery<'a> {
     /// was accepted and lets the crawl follow its links: a root that fails, refuses the crawl or
     /// opts out of it with its robots directives, and a crawl stopped before Spider fetched its
     /// root, store none of them (`docs/crawler/networking.md#sitemaps`).
-    sitemap_products: Vec<CrawledPage>,
+    sitemap_products: Vec<CrawledUrl>,
+}
+
+/// The pages a crawl accepted and has not yet delivered, in delivery order: the sitemap products
+/// the root released, then the fetched pages.
+///
+/// The sitemap products wait as bare URLs, the form the sitemap listed them in, and become pages
+/// only as they are delivered: a shop's sitemaps can list far more products than the crawl fetches
+/// pages, and a page carries room for the identity evidence a listed product never has.
+#[derive(Default)]
+struct UndeliveredPages {
+    sitemap_products: VecDeque<CrawledUrl>,
+    fetched: VecDeque<CrawledPage>,
+}
+
+impl UndeliveredPages {
+    fn is_empty(&self) -> bool {
+        self.sitemap_products.is_empty() && self.fetched.is_empty()
+    }
+
+    /// Queues the sitemap products ahead of the pages fetched after the root, without copying
+    /// them.
+    fn release_sitemap_products(&mut self, products: Vec<CrawledUrl>) {
+        debug_assert!(self.sitemap_products.is_empty());
+        self.sitemap_products = VecDeque::from(products);
+    }
+
+    fn push_fetched(&mut self, page: CrawledPage) {
+        self.fetched.push_back(page);
+    }
+
+    fn pop_front(&mut self) -> Option<CrawledPage> {
+        match self.sitemap_products.pop_front() {
+            Some(url) => Some(CrawledPage::listed_in_sitemap(url)),
+            None => self.fetched.pop_front(),
+        }
+    }
 }
 
 /// Relays the pages Spider broadcasts through the local filter, and the sitemap products once
@@ -2647,7 +2678,7 @@ async fn relay_library_pages(
         tx,
         mut sitemap_products,
     } = delivery;
-    let mut pending: VecDeque<CrawledPage> = VecDeque::new();
+    let mut pending = UndeliveredPages::default();
     let mut root_accepted = false;
     let mut broadcast_open = true;
 
@@ -2758,7 +2789,7 @@ async fn relay_library_pages(
             diagnostics.root_directives_forbid_crawl = true;
         }
         if is_root && root_accepted && !directives.forbids_following() {
-            pending.extend(sitemap_products.drain(..));
+            pending.release_sitemap_products(std::mem::take(&mut sitemap_products));
         }
         // A page whose directives forbid following its links has them neither crawled (Spider's
         // should-crawl hook refused them) nor kept for the frontier.
@@ -2822,7 +2853,7 @@ async fn relay_library_pages(
                 } else {
                     PageIdentityEvidence::default()
                 };
-                pending.push_back(
+                pending.push_fetched(
                     CrawledPage::new(url)
                         .with_identity(identity)
                         .challenged(challenge.is_some()),
@@ -3309,6 +3340,36 @@ mod tests {
     use std::net::SocketAddr;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn should_deliver_the_released_sitemap_products_ahead_of_the_pages_fetched_after_them() {
+        let url = |path: &str| {
+            CrawledUrl::new(url::Url::parse(&format!("https://shop.example{path}")).unwrap())
+        };
+        let mut pending = UndeliveredPages::default();
+        pending.release_sitemap_products(vec![url("/product/1"), url("/product/2")]);
+        pending.push_fetched(CrawledPage::new(url("/")));
+
+        let delivered: Vec<_> = std::iter::from_fn(|| pending.pop_front())
+            .map(|page| (page.url.to_string(), page.origin))
+            .collect();
+
+        assert_eq!(
+            delivered,
+            [
+                (
+                    "https://shop.example/product/1".to_owned(),
+                    PageOrigin::Sitemap
+                ),
+                (
+                    "https://shop.example/product/2".to_owned(),
+                    PageOrigin::Sitemap
+                ),
+                ("https://shop.example/".to_owned(), PageOrigin::Fetched),
+            ]
+        );
+        assert!(pending.is_empty());
+    }
 
     fn diagnostics_from_library_page(
         crawl_root_url: &str,
