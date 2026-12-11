@@ -182,6 +182,10 @@ pub async fn resolve_public_http_target(
 ) -> Result<PublicTarget, PublicTargetError> {
     let (host, port) = validate_public_http_url(url)?;
     let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let checked = super::checked_resolutions::checked_resolutions();
+    if let Some(addresses) = checked.reusable(&host, port, std::time::Instant::now()) {
+        return Ok(PublicTarget { host, addresses });
+    }
     let addresses = tokio::time::timeout(timeout, tokio::net::lookup_host((host.as_str(), port)))
         .await
         .map_err(|_| PublicTargetError::ResolutionTimeout)?
@@ -196,6 +200,7 @@ pub async fn resolve_public_http_target(
         return Err(PublicTargetError::UnsafeResolution);
     }
     crate::network::politeness::observe_resolution(&host, &addresses);
+    checked.remember(&host, port, &addresses, std::time::Instant::now());
 
     Ok(PublicTarget { host, addresses })
 }

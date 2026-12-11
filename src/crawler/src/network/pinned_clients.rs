@@ -1,10 +1,10 @@
 //! Shop clients kept across requests, so a shop's next page or image reuses the connection of the
 //! last one instead of paying DNS, TCP and TLS set-up again.
 //!
-//! Every request still resolves its host and checks each address first
-//! ([`resolve_public_http_target`](super::policy::resolve_public_http_target)); a client is reused
-//! only for the same host and the same checked addresses, to which it is pinned, so a pooled
-//! connection never reaches an address the current resolution did not admit.
+//! Every request still takes its host's checked addresses first, resolved anew once a resolution
+//! is 30 seconds old ([`resolve_public_http_target`](super::policy::resolve_public_http_target));
+//! a client is reused only for the same host and the same checked addresses, to which it is
+//! pinned, so a pooled connection never reaches an address the current resolution did not admit.
 
 use super::policy::{CrawlerClientError, PublicTarget, RequestTimeouts, shop_client_builder};
 use super::politeness::evict_oldest;
