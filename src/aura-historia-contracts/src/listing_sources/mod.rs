@@ -256,8 +256,8 @@ impl From<PublicListingSourceProfile> for PublicListingSourceProfileData {
 }
 
 /// Normalized geography of the site the provider's location default selects. `point` and
-/// `precision` appear only for a business premises located at `PREMISES` precision; there is
-/// never address text.
+/// `precision` appear only at `PREMISES` precision, for a business premises or a dealer's site
+/// that is not only a correspondence address; there is never address text.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicListingSourceLocationData {

@@ -56,21 +56,32 @@ pub struct PublicListingSourceLocation {
     pub country: Option<CountryCode>,
     pub subdivision: Option<SubdivisionCode>,
     pub roles: BTreeSet<PartyLocationRole>,
-    /// Only a business premises located at premises precision, so a profile never pins a
-    /// private, warehouse or correspondence address, or an approximate point, on a map.
+    /// Only a site the profile may pin ([`pins_site`]) located at premises precision, so a
+    /// profile never puts a correspondence address or an approximate point on a map.
     pub position: Option<SpatialPosition>,
     /// Present whenever a returned value, after withholding the point, is provider-derived.
     pub attribution: Option<PublicLocationAttribution>,
 }
 
-impl From<PublicPartyLocation> for PublicListingSourceLocation {
-    fn from(location: PublicPartyLocation) -> Self {
-        let business_premises = location
-            .roles
-            .contains(&PartyLocationRole::BusinessPremises);
-        let position = location.position.filter(|position| {
-            business_premises && position.precision() == SpatialPrecision::Premises
-        });
+/// Whether a source's profile may pin its site on a map: a business premises, and for a dealer
+/// also any other site that can hold its stock, such as its imprint address. A dealer sells
+/// from the address it publishes, and the dealer inventory policy already places its stock
+/// there (`docs/geography.md`). A site whose only use is correspondence is never pinned.
+fn pins_site(source_type: ListingSourceType, roles: &BTreeSet<PartyLocationRole>) -> bool {
+    roles.contains(&PartyLocationRole::BusinessPremises)
+        || (source_type == ListingSourceType::Dealer
+            && roles
+                .iter()
+                .any(|role| *role != PartyLocationRole::Correspondence))
+}
+
+impl PublicListingSourceLocation {
+    /// The public location of the site a source of `source_type` selects.
+    pub fn of_source(source_type: ListingSourceType, location: PublicPartyLocation) -> Self {
+        let pinned = pins_site(source_type, &location.roles);
+        let position = location
+            .position
+            .filter(|position| pinned && position.precision() == SpatialPrecision::Premises);
         let derived = location.derived;
         let returns_derived =
             derived.country || derived.subdivision || (derived.position && position.is_some());
@@ -120,29 +131,71 @@ mod tests {
         }
     }
 
-    #[test]
-    fn should_keep_point_when_business_premises_is_located_at_premises_precision() {
-        let location = PublicListingSourceLocation::from(party_location(
-            [
-                PartyLocationRole::BusinessPremises,
-                PartyLocationRole::Warehouse,
-            ],
-            SpatialPrecision::Premises,
-        ));
-
-        assert!(location.position.is_some());
-        assert_eq!(Some(CountryCode::DEU), location.country);
-        assert_eq!(
-            Some("DE-BY"),
-            location.subdivision.as_ref().map(|s| s.as_str())
-        );
-        assert!(location.attribution.is_some());
+    fn located(
+        source_type: ListingSourceType,
+        roles: impl IntoIterator<Item = PartyLocationRole>,
+        precision: SpatialPrecision,
+    ) -> PublicListingSourceLocation {
+        PublicListingSourceLocation::of_source(source_type, party_location(roles, precision))
     }
 
     #[test]
-    fn should_withhold_point_when_site_is_not_business_premises_or_point_is_approximate() {
-        for (roles, precision) in [
+    fn should_keep_point_when_business_premises_is_located_at_premises_precision() {
+        for source_type in [ListingSourceType::Dealer, ListingSourceType::AuctionHouse] {
+            let location = located(
+                source_type,
+                [
+                    PartyLocationRole::BusinessPremises,
+                    PartyLocationRole::Warehouse,
+                ],
+                SpatialPrecision::Premises,
+            );
+
+            assert!(location.position.is_some(), "{source_type:?}");
+            assert_eq!(Some(CountryCode::DEU), location.country);
+            assert_eq!(
+                Some("DE-BY"),
+                location.subdivision.as_ref().map(|s| s.as_str())
+            );
+            assert!(location.attribution.is_some());
+        }
+    }
+
+    #[test]
+    fn should_keep_point_when_a_dealer_site_can_hold_stock() {
+        for roles in [
+            vec![PartyLocationRole::RegisteredAddress],
+            vec![
+                PartyLocationRole::RegisteredAddress,
+                PartyLocationRole::Correspondence,
+            ],
+            vec![PartyLocationRole::Warehouse],
+        ] {
+            let location = located(
+                ListingSourceType::Dealer,
+                roles.clone(),
+                SpatialPrecision::Premises,
+            );
+
+            assert!(location.position.is_some(), "{roles:?}");
+        }
+    }
+
+    #[test]
+    fn should_withhold_point_when_site_is_not_pinned_or_point_is_approximate() {
+        for (source_type, roles, precision) in [
             (
+                ListingSourceType::Dealer,
+                vec![PartyLocationRole::Correspondence],
+                SpatialPrecision::Premises,
+            ),
+            (
+                ListingSourceType::Dealer,
+                vec![],
+                SpatialPrecision::Premises,
+            ),
+            (
+                ListingSourceType::AuctionHouse,
                 vec![
                     PartyLocationRole::Warehouse,
                     PartyLocationRole::RegisteredAddress,
@@ -150,19 +203,28 @@ mod tests {
                 ],
                 SpatialPrecision::Premises,
             ),
-            (vec![], SpatialPrecision::Premises),
             (
+                ListingSourceType::Marketplace,
+                vec![PartyLocationRole::RegisteredAddress],
+                SpatialPrecision::Premises,
+            ),
+            (
+                ListingSourceType::Dealer,
                 vec![PartyLocationRole::BusinessPremises],
                 SpatialPrecision::Street,
             ),
             (
-                vec![PartyLocationRole::BusinessPremises],
+                ListingSourceType::Dealer,
+                vec![PartyLocationRole::RegisteredAddress],
                 SpatialPrecision::Locality,
             ),
         ] {
-            let location = PublicListingSourceLocation::from(party_location(roles, precision));
+            let location = located(source_type, roles.clone(), precision);
 
-            assert_eq!(None, location.position, "{precision:?}");
+            assert_eq!(
+                None, location.position,
+                "{source_type:?} {roles:?} {precision:?}"
+            );
             assert_eq!(Some(CountryCode::DEU), location.country);
         }
     }
@@ -181,10 +243,11 @@ mod tests {
 
         assert_eq!(
             None,
-            PublicListingSourceLocation::from(warehouse).attribution
+            PublicListingSourceLocation::of_source(ListingSourceType::AuctionHouse, warehouse)
+                .attribution
         );
         assert!(
-            PublicListingSourceLocation::from(pinned)
+            PublicListingSourceLocation::of_source(ListingSourceType::AuctionHouse, pinned)
                 .attribution
                 .is_some()
         );

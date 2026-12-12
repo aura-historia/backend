@@ -4,7 +4,8 @@ use application::{
     transaction::{Transaction, TransactionError, UnitOfWork},
 };
 use listing_source_core::{
-    ListingSourceId, ListingSourceSlugId, location_default::SourceLocationMeaning,
+    ListingSourceId, ListingSourceSlugId, ListingSourceType,
+    location_default::SourceLocationMeaning,
 };
 use party_service::discovery::{
     DiscoverPartyLocationsError, PublicPartyLocationReader, PublicPartyLocationReaderFactory,
@@ -116,7 +117,14 @@ where
             .await?;
         let profile = match source {
             None => None,
-            Some(source) => match self.location(&mut tx, source.listing_source_id).await? {
+            Some(source) => match self
+                .location(
+                    &mut tx,
+                    source.listing_source_id,
+                    source.listing_source_type,
+                )
+                .await?
+            {
                 Err(InconsistentSnapshot) => return Ok(Err(InconsistentSnapshot)),
                 Ok(location) => Some(PublicListingSourceProfile { source, location }),
             },
@@ -133,6 +141,7 @@ where
         &self,
         tx: &mut U::Tx,
         source_id: ListingSourceId,
+        source_type: ListingSourceType,
     ) -> Result<
         Result<Option<PublicListingSourceLocation>, InconsistentSnapshot>,
         GetPublicListingSourceBySlugError,
@@ -157,7 +166,9 @@ where
         {
             Err(DiscoverPartyLocationsError::InconsistentSnapshot) => Ok(Err(InconsistentSnapshot)),
             Err(error) => Err(error.into()),
-            Ok(location) => Ok(Ok(location.map(Into::into))),
+            Ok(location) => Ok(Ok(location.map(|location| {
+                PublicListingSourceLocation::of_source(source_type, location)
+            }))),
         }
     }
 }
@@ -650,6 +661,34 @@ mod tests {
             location.roles
         );
         assert_eq!(1, lock(&state).commits);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn should_pin_the_registered_address_a_dealer_source_selects()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let location_id = PartyLocationId::new();
+        let mut registered = party_location(location_id);
+        registered.roles = BTreeSet::from([PartyLocationRole::RegisteredAddress]);
+        registered.position = Some(geo::SpatialPosition::new(
+            geo::GeoPoint::new(48.137, 11.575)?,
+            geo::SpatialPrecision::Premises,
+            None,
+        )?);
+        let handler = located_handler(
+            Arc::new(Mutex::new(State::default())),
+            SelectedLocationEligibility::Active,
+            FakeLocations::new(Some(registered), 0),
+        )?;
+
+        let profile = handler
+            .execute(&context(Principal::Anonymous), request()?)
+            .await?;
+
+        let location = profile
+            .location
+            .ok_or("the selected site should be located")?;
+        assert!(location.position.is_some());
         Ok(())
     }
 
