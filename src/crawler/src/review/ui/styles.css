@@ -620,16 +620,16 @@ details:not([open]) > summary .chev svg, [aria-expanded="false"] > .chev svg { t
 }
 
 /* ───────────────────────────── 19. Overview ───────────────────────────── */
-/* Six tiles, the sources card across the page, then three columns: what needs a human (attention,
-   review queue), how the crawler keeps up (crawl and page freshness, over the recent-activity
-   feed) and what it did (activity). The cards are replaced on every refresh and the feed loads on
-   its own, so both are children of one grid that places them by area. Under 1320px the activity
-   card runs across under two columns; under 900px everything is one column. */
+/* Six tiles, the sources card across the page, how the crawler keeps up (crawl and page freshness
+   side by side) across it, then three columns: what needs a human (attention, review queue), the
+   recent-activity feed and what it did (activity). The cards are replaced on every refresh and the
+   feed loads on its own, so both are children of one grid that places them by area. Under 1320px
+   the activity card runs across under two columns; under 900px everything is one column. */
 .tiles.tiles-six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .tile-static { cursor: default; }
 .tile-static:hover { border-color: var(--line); }
-.overview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto 1fr; gap: var(--s-4); align-items: start;
-    grid-template-areas: "sources sources sources" "human fresh work" "human feed work"; }
+.overview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); align-items: start;
+    grid-template-areas: "sources sources sources" "fresh fresh fresh" "human feed work"; }
 .overview-cards { display: contents; }
 .overview-sources { grid-area: sources; }
 .overview-human { grid-area: human; }
@@ -641,6 +641,9 @@ details:not([open]) > summary .chev svg, [aria-expanded="false"] > .chev svg { t
 .overview-grid:not(:has(.overview-card)) .card { grid-area: auto; }
 .overview-feed .feed { max-height: 520px; overflow-y: auto; }
 .overview-col { display: grid; gap: var(--s-4); min-width: 0; }
+@media (min-width: 900px) { .overview-fresh { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.overview-fresh > .card { display: flex; flex-direction: column; }
+.overview-fresh > .card > .card-body { flex: 1; align-content: start; }
 .overview-card .card-head h2, .overview-feed .card-head h2 { font-size: var(--fs-md); }
 .overview-card > .card-body { grid-template-columns: minmax(0, 1fr); }
 /* A card's notes: what it leaves out and how to read it, in its foot, present but quiet. */
@@ -728,11 +731,11 @@ rect.chart-mark:hover { opacity: 0.8; }
 .tip-key { display: inline-block; width: 10px; height: 3px; margin-right: 6px; border-radius: 1px; vertical-align: middle; }
 @media (max-width: 1099px) { .tiles.tiles-six { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1319px) {
-    .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto auto 1fr auto; grid-template-areas: "sources sources" "human fresh" "human feed" "work work"; }
+    .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "sources sources" "fresh fresh" "human feed" "work work"; }
 }
 @media (min-width: 900px) and (max-width: 1319px) { .activity-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 899px) {
-    .overview-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "sources" "human" "fresh" "work" "feed"; }
+    .overview-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "sources" "fresh" "human" "work" "feed"; }
 }
 @media (max-width: 719px) {
     .tiles.tiles-six { grid-template-columns: repeat(2, minmax(0, 1fr)); }
