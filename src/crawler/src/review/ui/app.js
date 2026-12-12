@@ -1011,9 +1011,10 @@ function activityCardHtml(o) {
     const runs = sum('crawl_runs_completed') + sum('crawl_runs_failed') + sum('crawl_runs_other');
     const hourCell = (entry, index) => hourSpanText(entry.hour, index === hours.length - 1);
     const partial = activity.recording_since && Date.parse(activity.recording_since) > Date.parse(hours[0].hour)
-        ? `<p class="small muted">Recording since ${escapeHtml(formatDate(activity.recording_since))}; the hours before have no counts.</p>`
+        ? `Recording since ${formatDate(activity.recording_since)}; the hours before have no counts.`
         : '';
-    return overviewCard('Crawler activity, last 24 hours', headNote('per clock hour, the running one last'), `${partial}
+    const aside = `<span class="small muted"${partial ? ` title="${escapeHtmlAttr(partial)}"` : ''}>per clock hour, the running one last</span>`;
+    return overviewCard('Crawler activity, last 24 hours', aside, `
         <div class="metric-grid">
           ${metric(formatCount(sum('pages_scraped')), 'Pages scraped', {sub: `${formatCount(sum('page_scrapes_failed'))} scrapes failed`, title: 'Product pages the scraper evaluated without a failure: new, changed, removed, unchanged or skipped. A page scraped twice counts twice.'})}
           ${metric(formatCount(runs), 'Crawl runs', {sub: `${formatCount(sum('crawl_runs_completed'))} completed · ${formatCount(sum('crawl_runs_failed'))} failed · ${formatCount(sum('crawl_runs_other'))} other`, title: 'Spider runs that ended, of any outcome; other: cut short, rate-limited, stopped or waiting on a review'})}
@@ -1023,12 +1024,12 @@ function activityCardHtml(o) {
         <div>
           <div class="chart-title">Pages scraped per hour, last 24 h</div>
           ${scrapedPagesLegendHtml(hours)}
-          <div class="chart" data-chart="pages-scraped" tabindex="0" role="group" aria-label="Pages scraped by outcome and scrapes failed in each of the last 24 clock hours. Use the arrow keys to read an hour."></div>
+          <div class="chart chart-fill" data-chart="pages-scraped" tabindex="0" role="group" aria-label="Pages scraped by outcome and scrapes failed in each of the last 24 clock hours. Use the arrow keys to read an hour."></div>
           ${scrapedPagesTableHtml(hours, hourCell)}
         </div>
         <div>
           <div class="chart-title">Crawl runs per hour<span class="chart-legend"><span><i class="swatch series-1"></i>Completed</span><span><i class="swatch series-2"></i>Failed</span></span></div>
-          <div class="chart" data-chart="crawls" tabindex="0" role="group" aria-label="Crawl runs completed and failed in each of the last 24 clock hours. Use the arrow keys to read an hour."></div>
+          <div class="chart chart-fill" data-chart="crawls" tabindex="0" role="group" aria-label="Crawl runs completed and failed in each of the last 24 clock hours. Use the arrow keys to read an hour."></div>
           ${chartTableHtml('crawls', ['Hour', 'Completed', 'Failed', 'Other', 'New product URLs'], hours.map((entry, index) => [hourCell(entry, index), formatCount(entry.crawl_runs_completed), formatCount(entry.crawl_runs_failed), formatCount(entry.crawl_runs_other), formatCount(entry.product_urls_found)]))}
         </div>
         </div>`, {area: 'work'});
@@ -1080,12 +1081,12 @@ const CHART_TOP = 6;
 const CHARTS = {
     // An hour that holds pages scraped before the split names only the counts it has: its zeros
     // by outcome would claim what it never counted.
-    'pages-scraped': (o, width) => hourlyChartSvg(width, o.activity.by_hour, entry => {
+    'pages-scraped': (o, width, height) => hourlyChartSvg(width, height, o.activity.by_hour, entry => {
         const parts = scrapedPageParts(entry);
         const unsplit = parts.some(part => part.key === 'unsplit' && part.value);
         return {stack: parts.filter(part => unsplit ? part.value : part.key !== 'unsplit').map(part => ({...part, name: part.name.toLowerCase()}))};
     }, entry => [[formatCount(entry.pages_scraped), entry.pages_scraped === 1 ? 'page scraped in all' : 'pages scraped in all']]),
-    crawls: (o, width) => hourlyChartSvg(width, o.activity.by_hour, entry => ({bars: [
+    crawls: (o, width, height) => hourlyChartSvg(width, height, o.activity.by_hour, entry => ({bars: [
         {value: entry.crawl_runs_completed, series: 1, name: 'completed'},
         {value: entry.crawl_runs_failed, series: 2, name: 'failed'}
     ]}), entry => [[formatCount(entry.crawl_runs_other), 'other: cut short, rate-limited, stopped or waiting on a review']]),
@@ -1106,7 +1107,7 @@ const CHARTS = {
 
 // Columns of the clock hours `hours`, the running one last and drawn as partial: `marks` gives an
 // hour's `bars` or `stack` and `notes` its figures that only the tooltip names.
-function hourlyChartSvg(width, hours, marks, notes = () => []) {
+function hourlyChartSvg(width, plotHeight, hours, marks, notes = () => []) {
     return columnChartSvg(width, hours.map((entry, index) => {
         const running = index === hours.length - 1;
         return {
@@ -1116,7 +1117,7 @@ function hourlyChartSvg(width, hours, marks, notes = () => []) {
             ...marks(entry),
             notes: notes(entry)
         };
-    }));
+    }), plotHeight);
 }
 
 function drawCharts() {
@@ -1124,8 +1125,15 @@ function drawCharts() {
     for (const element of document.querySelectorAll('.chart[data-chart]')) {
         const width = Math.floor(element.clientWidth);
         const draw = CHARTS[element.dataset.chart];
-        if (draw && width >= 120) element.innerHTML = draw(overviewCounts, width);
+        if (draw && width >= 120) element.innerHTML = draw(overviewCounts, width, chartPlotHeight(element));
     }
+}
+
+// A chart that fills its card (`chart-fill`) draws its plot as tall as the space the layout gives
+// it, never shorter than the others.
+function chartPlotHeight(element) {
+    if (!element.classList.contains('chart-fill')) return CHART_PLOT_HEIGHT;
+    return Math.max(CHART_PLOT_HEIGHT, Math.floor(element.clientHeight) - CHART_TOP - CHART_AXIS_BAND);
 }
 
 let chartResize = 0;
@@ -1178,20 +1186,20 @@ function countAxisTicks(max) {
 // or of one `stack` ({value, key, name} from the axis up), each group with its `title` for the
 // tooltip, `partial` while its figures still grow, optional `notes` ([value, name]) the tooltip
 // adds without a column, and its `tick` label under the axis, empty for none.
-function columnChartSvg(width, groups) {
+function columnChartSvg(width, groups, plotHeight = CHART_PLOT_HEIGHT) {
     const groupTop = group => group.stack ? group.stack.reduce((total, part) => total + part.value, 0) : Math.max(...group.bars.map(bar => bar.value));
     const ticks = countAxisTicks(Math.max(...groups.map(groupTop)));
     const top = ticks[ticks.length - 1];
     const gutter = Math.max(22, formatCount(top).length * 7 + 10);
     const plotWidth = width - gutter - 2;
-    const bottom = CHART_TOP + CHART_PLOT_HEIGHT;
+    const bottom = CHART_TOP + plotHeight;
     const slot = plotWidth / groups.length;
     const perGroup = groups[0].stack ? 1 : groups[0].bars.length;
     const barWidth = groups[0].stack
         ? Math.max(2, Math.min(24, Math.floor(slot * 0.7)))
         : Math.max(2, Math.min(perGroup > 1 ? 16 : 24, Math.floor((slot - (perGroup > 1 ? 10 : 2)) / perGroup) - (perGroup > 1 ? 1 : 0)));
     const groupWidth = perGroup * barWidth + (perGroup - 1) * 2;
-    const y = value => bottom - value / top * CHART_PLOT_HEIGHT;
+    const y = value => bottom - value / top * plotHeight;
     const grid = ticks.map(value => `${value ? `<line class="chart-grid" x1="${gutter}" x2="${width}" y1="${y(value)}" y2="${y(value)}"/>` : ''}<text class="chart-tick" x="${gutter - 6}" y="${y(value) + 4}" text-anchor="end">${formatCount(value)}</text>`).join('');
     const partialClass = group => group.partial ? ' partial' : '';
     const marks = groups.map((group, index) => {
@@ -1199,7 +1207,7 @@ function columnChartSvg(width, groups) {
         const start = left + (slot - groupWidth) / 2;
         const bars = group.stack ? stackedColumnSvg(group.stack, start, barWidth, bottom, y, partialClass(group)) : group.bars.map((bar, position) => {
             if (!bar.value) return '';
-            const height = Math.max(2, bar.value / top * CHART_PLOT_HEIGHT);
+            const height = Math.max(2, bar.value / top * plotHeight);
             const x = start + position * (barWidth + 2);
             return `<path class="chart-bar series-${bar.series}${partialClass(group)}" d="${columnPath(x, barWidth, bottom, height)}"/>`;
         }).join('');
@@ -1208,7 +1216,7 @@ function columnChartSvg(width, groups) {
         const center = left + slot / 2;
         const anchor = center < 24 ? 'start' : center > width - 24 ? 'end' : 'middle';
         const tick = group.tick ? `<text class="chart-tick" x="${anchor === 'middle' ? center : anchor === 'start' ? left : left + slot}" y="${bottom + 15}" text-anchor="${anchor}">${escapeHtml(group.tick)}</text>` : '';
-        return `<g class="chart-mark" data-tip="${escapeHtmlAttr(JSON.stringify(tip))}"><rect class="chart-hit" x="${left}" y="${CHART_TOP}" width="${slot}" height="${CHART_PLOT_HEIGHT}"/>${bars}</g>${tick}`;
+        return `<g class="chart-mark" data-tip="${escapeHtmlAttr(JSON.stringify(tip))}"><rect class="chart-hit" x="${left}" y="${CHART_TOP}" width="${slot}" height="${plotHeight}"/>${bars}</g>${tick}`;
     }).join('');
     return `<svg width="${width}" height="${bottom + CHART_AXIS_BAND}" viewBox="0 0 ${width} ${bottom + CHART_AXIS_BAND}" aria-hidden="true" focusable="false">${grid}${marks}<line class="chart-axis" x1="${gutter}" x2="${width}" y1="${bottom}" y2="${bottom}"/></svg>`;
 }
