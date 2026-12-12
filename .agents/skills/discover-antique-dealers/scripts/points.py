@@ -190,9 +190,12 @@ def main():
     by_country = {}
     for plan in plans:
         by_country.setdefault(plan["country"] or "", Counter())[plan["reason"]] += 1
+    pending = sum(1 for p in plans if p["candidateIndex"] is not None)
+    if args.apply and args.limit is not None and pending > args.limit:
+        print("LIMIT reached:", pending - args.limit, "selections left; rerun after the queues drain", flush=True)
     print(json.dumps({"parties": len(parties), "locations": len(plans),
                       "byCountry": {k: dict(v) for k, v in sorted(by_country.items())},
-                      "pending": sum(1 for p in plans if p["candidateIndex"] is not None),
+                      "pending": pending,
                       "written": written, "failures": failures}))
     return bool(failures)
 

@@ -324,6 +324,33 @@ class PremisesDefaultTest(unittest.TestCase):
         self.check("ploc_reviewed", None)
         self.check("ploc_premises", "ploc_premises")
 
+    def premises(self, selected, row=None, partner=False):
+        sites = [{"id": "ploc_reviewed", "lifecycle": "ACTIVE", "roles": ["REGISTERED_ADDRESS"]},
+                 {"id": "ploc_premises", "lifecycle": "ACTIVE", "roles": ["BUSINESS_PREMISES"]},
+                 {"id": "ploc_second", "lifecycle": "ACTIVE", "roles": ["BUSINESS_PREMISES", "CORRESPONDENCE"]},
+                 {"id": "ploc_warehouse", "lifecycle": "ACTIVE", "roles": ["WAREHOUSE"]},
+                 {"id": "ploc_retired", "lifecycle": "RETIRED", "roles": ["BUSINESS_PREMISES"]}]
+
+        class Api:
+            def request(self, method, path, body=None):
+                return {"items": sites}
+        source = {"operator": {"partyId": "pty_a", "partner": partner}}
+        return verify.policy_premises(Api(), row or self.ROW, source, selected)
+
+    def test_should_accept_any_active_business_premises_of_a_non_partner_without_evidence(self):
+        # A second premises appearing after the move does not undo it.
+        for selected in ("ploc_premises", "ploc_second"):
+            with self.subTest(selected=selected):
+                self.assertEqual(selected, self.premises(selected))
+
+    def test_should_not_accept_sites_the_policy_never_moves_a_default_to(self):
+        evidence = self.ROW | {"inventoryEvidence": "https://dealer.example/showroom"}
+        for selected, row, partner in [("ploc_warehouse", None, False), ("ploc_retired", None, False),
+                                       ("ploc_unknown", None, False), ("ploc_premises", evidence, False),
+                                       ("ploc_premises", None, True)]:
+            with self.subTest(selected=selected, evidence=row is not None, partner=partner):
+                self.assertIsNone(self.premises(selected, row, partner))
+
     def test_should_reject_any_other_unreviewed_site(self):
         for premises_id in (None, "ploc_premises"):
             with self.subTest(premises_id=premises_id), self.assertRaisesRegex(ValueError, "default differs"):

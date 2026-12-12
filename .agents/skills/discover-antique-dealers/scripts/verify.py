@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 from api import AuraApi, PRODUCTION, read_ledger
-from inventory import active_locations, can_hold_stock, expected_inventory, premises_site, same_inventory
+from inventory import active_locations, can_hold_stock, expected_inventory, same_inventory
 from postal_subdivisions import reconciled_geography
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -74,10 +74,21 @@ def check_location(api, row, ids, index):
             and len(location["roles"]) == len(expected["roles"]), "Location roles differ")
 
 
+def policy_premises(api, row, source, selected):
+    """`selected` when the dealer inventory policy may have moved the default there: an active
+    business premises of a non-partner operator, for a row without first-party inventory evidence.
+    The policy then keeps it there whatever premises the operator adds later."""
+    if row.get("inventoryEvidence") or source["operator"].get("partner"):
+        return None
+    site = next((l for l in active_locations(api, source["operator"]["partyId"]) if l["id"] == selected), None)
+    premises = site is not None and can_hold_stock(site) and "BUSINESS_PREMISES" in site["roles"]
+    return selected if premises else None
+
+
 def check_location_default(current, row, ids, inventory, premises_id=None):
     """The default selects a reviewed location, one that can hold stock when any can, or
-    `premises_id`, the operator's only business premises the inventory policy may move it to;
-    and it carries the expected inventory assertion (the policy may move or coarsen it)."""
+    `premises_id` (policy_premises); and it carries the expected inventory assertion (the policy
+    may move or coarsen it)."""
     expected = ids.get("partyLocationIds", [])
     assignment = current.get("assignment")
     if not expected:
@@ -150,9 +161,7 @@ def verify_dealer(api, row):
     current_default = api.request("GET", "/v1/admin/listing-sources/"
                                   + ids["listingSourceId"] + "/location-default")
     selected = (current_default.get("assignment") or {}).get("partyLocationId")
-    premises = None
-    if selected and selected not in locations:
-        premises = (premises_site(active_locations(api, ids["partyId"])) or {}).get("id")
+    premises = policy_premises(api, row, source, selected) if selected and selected not in locations else None
     check_location_default(current_default, row, ids, expected_inventory(api, row, ids, selected), premises)
     default = api.request("GET", "/v1/listing-sources/" + ids["listingSourceId"] + "/shipping-default")
     require(bool(ids.get("shippingProfileId")) == bool(value(row, "shippingTerms")),

@@ -263,7 +263,8 @@ def main():
     parser.add_argument("--apply", action="store_true", help="Write changes; default is a read-only plan")
     parser.add_argument("--source", action="append", help="Restrict to listing source IDs; repeatable")
     parser.add_argument("--party", action="append", help="Restrict to operator Party IDs; repeatable")
-    parser.add_argument("--limit", type=int, help="Maximum number of writes in this run")
+    parser.add_argument("--limit", type=int, default=400,
+                        help="Maximum number of writes in this run (default 400: one paced batch)")
     parser.add_argument("--workers", type=int, default=2, help="Concurrent read workers")
     args = parser.parse_args()
     api = AuraApi(credential_file=args.credential_file)

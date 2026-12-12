@@ -193,11 +193,10 @@ retiring or correcting a location outside onboarding (enrichment, admin edits). 
 coarsens, refines or removes only policy assertions, moves a non-partner default off a
 correspondence-only site, moves the default of an operator's only source onto the operator's
 only business premises once geocoding has given that site a point (run `points.py` first), and
-never changes first-party inventory evidence. Every move or assertion change re-derives the
-source's listings, so pace bulk runs like `points.py` below: `--limit` batches, waiting for the
-queues to drain. It is read-only
+never changes first-party inventory evidence. A run writes at most `--limit` (default 400)
+changes; wait for the queues to drain before the next, as for `points.py` below. It is read-only
 by default; `--apply` writes, `--source`, `--party` and `--limit` bound a run. Each write
-re-derives geography for all of the source's listings, so pace bulk runs.
+re-derives geography for all of the source's listings.
 
 ```sh
 python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credential-file FILE --party PARTY

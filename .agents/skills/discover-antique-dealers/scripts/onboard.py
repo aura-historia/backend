@@ -313,7 +313,8 @@ def main():
         except Exception as error:
             failures += 1
             # The dealers are added; only their point selection stopped.
-            print("STOP points", type(error).__name__, "rerun points.py --party for the added dealers", flush=True)
+            message = str(error) if isinstance(error, (ValueError, RuntimeError)) else type(error).__name__
+            print("STOP points", message, "- rerun points.py --party for the added dealers", flush=True)
         return bool(failures)
 
 
