@@ -30,8 +30,9 @@ SELECT = "UNIQUE_POSTAL_MATCH"
 
 
 def postal(country, code):
-    """Postal code compared without spaces or case, a US ZIP+4 as its ZIP; None when absent."""
-    key = "".join((code or "").split()).upper() or None
+    """Postal code compared without spaces, hyphens or case, a US ZIP+4 as its ZIP; None when
+    absent."""
+    key = "".join((code or "").replace("-", " ").split()).upper() or None
     return key[:5] if key and country == "US" else key
 
 
@@ -148,7 +149,8 @@ def write(api, plans, limit=None, pause=0.0, log=print):
 
 
 def settle(api, parties, timeout, poll=5.0):
-    """Plans for `parties` once no site waits for its resolution, or the last plans at `timeout`."""
+    """Plans for `parties` once no site waits for a PENDING resolution, or the last plans at
+    `timeout`. A failed resolution is retried by the worker; rerun the reconciler for it."""
     deadline = time.monotonic() + timeout
     while True:
         plans = plan_parties(api, parties)
@@ -162,7 +164,8 @@ def main():
     parser.add_argument("--credential-file")
     parser.add_argument("--apply", action="store_true", help="Write changes; default is a read-only plan")
     parser.add_argument("--party", action="append", help="Restrict to Party IDs; repeatable")
-    parser.add_argument("--limit", type=int, help="Maximum number of selections in this run")
+    parser.add_argument("--limit", type=int, default=400,
+                        help="Maximum number of selections in this run (default 400: one paced batch)")
     parser.add_argument("--workers", type=int, default=4, help="Concurrent read workers")
     parser.add_argument("--pause", type=float, default=1.0, help="Seconds between selections")
     parser.add_argument("--report", help="Write every plan and outcome as JSON lines to this file")

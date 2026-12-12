@@ -192,8 +192,10 @@ source, including ones not created through this ledger. Run it with `--party` af
 retiring or correcting a location outside onboarding (enrichment, admin edits). It adds,
 coarsens, refines or removes only policy assertions, moves a non-partner default off a
 correspondence-only site, moves the default of an operator's only source onto the operator's
-only business premises once that site has a point (run `points.py` first), and never changes
-first-party inventory evidence. It is read-only
+only business premises once geocoding has given that site a point (run `points.py` first), and
+never changes first-party inventory evidence. Every move or assertion change re-derives the
+source's listings, so pace bulk runs like `points.py` below: `--limit` batches, waiting for the
+queues to drain. It is read-only
 by default; `--apply` writes, `--source`, `--party` and `--limit` bound a run. Each write
 re-derives geography for all of the source's listings, so pace bulk runs.
 

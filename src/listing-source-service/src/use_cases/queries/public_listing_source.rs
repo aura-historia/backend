@@ -64,9 +64,10 @@ pub struct PublicListingSourceLocation {
 }
 
 /// Whether a source's profile may pin its site on a map: a business premises, and for a dealer
-/// also any other site that can hold its stock, such as its imprint address. A dealer sells
-/// from the address it publishes, and the dealer inventory policy already places its stock
-/// there (`docs/geography.md`). A site whose only use is correspondence is never pinned.
+/// also any site with another role than correspondence, such as its imprint address. A dealer
+/// sells from the address it publishes, and the dealer inventory policy already places its stock
+/// there (`docs/geography.md`). A site without roles or used only for correspondence is never
+/// pinned.
 fn pins_site(source_type: ListingSourceType, roles: &BTreeSet<PartyLocationRole>) -> bool {
     roles.contains(&PartyLocationRole::BusinessPremises)
         || (source_type == ListingSourceType::Dealer

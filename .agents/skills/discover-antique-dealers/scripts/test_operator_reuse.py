@@ -309,5 +309,26 @@ class OperatorReuseTest(unittest.TestCase):
         self.assertEqual(2, len(self.api.parties))
 
 
+
+class PremisesDefaultTest(unittest.TestCase):
+    """verify accepts a default the inventory policy moved onto the operator's only premises."""
+
+    ROW = {"facts": {"locations": {"value": [{"roles": ["REGISTERED_ADDRESS"]}]}}}
+    IDS = {"partyLocationIds": ["ploc_reviewed"]}
+
+    def check(self, selected, premises_id):
+        current = {"eligibility": "ACTIVE", "assignment": {"partyLocationId": selected}}
+        verify.check_location_default(current, self.ROW, self.IDS, None, premises_id)
+
+    def test_should_accept_a_reviewed_site_or_the_operators_only_premises(self):
+        self.check("ploc_reviewed", None)
+        self.check("ploc_premises", "ploc_premises")
+
+    def test_should_reject_any_other_unreviewed_site(self):
+        for premises_id in (None, "ploc_premises"):
+            with self.subTest(premises_id=premises_id), self.assertRaisesRegex(ValueError, "default differs"):
+                self.check("ploc_other", premises_id)
+
+
 if __name__ == "__main__":
     unittest.main()

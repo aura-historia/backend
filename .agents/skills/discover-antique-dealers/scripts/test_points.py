@@ -49,6 +49,8 @@ class DecideTest(unittest.TestCase):
         self.assertEqual((0, SELECT), decide(location(postal="10118", country="US"), zip_plus_four))
         self.assertEqual((None, "NO_POSTAL_MATCH"),
                          decide(location(postal="10118"), zip_plus_four))
+        hyphenated = resolution(candidate(0, postal="1000-001"), administrative_copy(1), accepted=1)
+        self.assertEqual((0, SELECT), decide(location(postal="1000 001", country="PT"), hyphenated))
 
     def test_should_leave_sites_the_rule_cannot_decide(self):
         for site, found, reason in [

@@ -172,9 +172,9 @@ selecting a site that can hold stock. The
 [reconciler](../.agents/skills/discover-antique-dealers/scripts/inventory.py) keeps policy
 assertions current as locations change: it adds, coarsens, refines or removes only policy
 assertions, and moves a default that selects a correspondence-only site to a site that can
-hold stock, keeping its business evidence, except for a partner's default. The default of an
-operator's only source also moves to the operator's only `BUSINESS_PREMISES` site once that site
-has a point, so the profile shows where the dealer sells (#3352).
+hold stock, keeping its business evidence, except for a partner's default. The default of a
+non-partner operator's only source also moves to the operator's only `BUSINESS_PREMISES` site
+once geocoding has given that site a point, so the profile shows where the dealer sells (#3352).
 
 Current unsuspended administrators/internal callers may manage defaults; other users need
 active operator-partnership membership and the exact source grant. Delegated credentials

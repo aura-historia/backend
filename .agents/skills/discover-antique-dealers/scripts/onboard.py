@@ -310,9 +310,10 @@ def main():
         try:
             if parties and select_points(api, parties, args.point_timeout):
                 failures += 1
-        except RuntimeError as error:
+        except Exception as error:
             failures += 1
-            print("STOP points", error, flush=True)
+            # The dealers are added; only their point selection stopped.
+            print("STOP points", type(error).__name__, "rerun points.py --party for the added dealers", flush=True)
         return bool(failures)
 
 
