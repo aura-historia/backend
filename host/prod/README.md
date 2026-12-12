@@ -349,7 +349,10 @@ the last 7 days restorable; pgBackRest expires older backups and WAL itself. If 
 unreachable, WAL queues up to 16 GiB and is then dropped rather than filling the disk, which
 breaks point-in-time recovery until the next backup. `sudo host/prod/backup.sh info` shows
 the backups and the WAL range. Each successful full or differential backup touches the marker
-the [backup alarm](#monitoring) watches. OpenSearch is not backed up; `ops reproject-all` rebuilds it.
+the [backup alarm](#monitoring) watches. OpenSearch is not backed up; `ops reproject-all` rebuilds it
+from PostgreSQL ([rebuild](../../docs/durable-worker-runbook.md#projection-fences-and-rebuild)). The
+worker drained about 110 listings per second in the 2026-11-19 cutover rehearsal, so rebuilding
+4 million listings takes about 10 hours, during which search is incomplete.
 
 ### Restore
 

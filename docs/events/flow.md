@@ -277,8 +277,9 @@ ProductListing projections use externally versioned, content-free
 `projectionDeleted: true` tombstones for withdrawn and otherwise undiscoverable listings.
 Readers exclude them; older/equal writes cannot resurrect deleted state. A tombstone replaces
 a document of the same version: one version changes eligibility only through a narrowed
-projection rule, so reprojection removes what the earlier rule indexed. Tombstones must
-outlive physical-delete version memory.
+projection rule, so reprojection removes what the earlier rule indexed. A tombstone must
+outlive every write in flight when it was written; older ones may be
+[purged](../durable-worker-runbook.md#tombstone-purge).
 [Rebuild and deletion recovery](../durable-worker-runbook.md#projection-fences-and-rebuild)
 require authoritative facts and fenced writers, not an index reset.
 
