@@ -118,6 +118,12 @@ export interface MonitoringConfig {
   readonly maximumJobAgeSeconds: Readonly<Record<string, number>>;
   /** The oldest product embedding work that is neither committed nor parked may be this old. */
   readonly maximumPendingEmbeddingAgeSeconds: number;
+  /** Container restarts within 15 minutes before it alarms. */
+  readonly maximumContainerRestarts: number;
+  /** The serving tier's I/O pressure (PSI "some") sustained for 15 minutes before it alarms. */
+  readonly maximumServingIoPressurePercent: number;
+  /** The average origin duration of search requests sustained for 15 minutes before it alarms. */
+  readonly maximumSearchLatencySeconds: number;
   readonly crawler: CrawlerMonitoringConfig;
   /**
    * The `api` stack's distributions. CloudFormation cannot reference them from the edge region,
@@ -219,6 +225,12 @@ export function stageConfig(stage: StageName): StageConfig {
       // A batch job's 24-hour target turnaround, the 30-minute round interval and half a day's
       // slack; only a stuck round, or jobs that keep failing, let work get this old.
       maximumPendingEmbeddingAgeSeconds: 36 * 60 * 60,
+      // The worker's OOM loop of 2026-12-02 restarted about four times in 15 minutes.
+      maximumContainerRestarts: 3,
+      // Typically 1-5%; the crawler's database I/O is what raises it.
+      maximumServingIoPressurePercent: 25,
+      // Filtered kNN took 3-4 s while OpenSearch evicted its graphs on 2026-12-10.
+      maximumSearchLatencySeconds: 2,
       crawler: {
         logGroupName: `/aura-historia/${stage}/host/crawler`,
         logRetentionDays: 7,

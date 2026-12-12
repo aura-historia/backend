@@ -205,8 +205,10 @@ which tests the notification path only, and confirm the email arrives, then the 
 | parked jobs | Fires when custody grows and clears 5 minutes later; `ops inspect` shows what is kept |
 | scheduled job stale | `systemctl start aura-prod-ops@<job>` touches its marker and clears it; before the worker mounts the markers every job alarm fires |
 | disk faults | Fires an hour after `systemctl stop aura-prod-disk-health.timer` (missing data breaches); clears within an hour of `systemctl start` |
+| OOM kills | Fires 15 minutes after `systemctl stop aura-prod-resource-health.timer` (missing data breaches); clears after `systemctl start` |
+| container restarts | `docker run -d --name restart-test --restart always busybox false` for a few minutes, then `docker rm -f restart-test` |
 | crawler scraper pass stalled, no captures | Fire while the crawler is stopped, and clear once its passes record again; a stopped `crawler-logs` fires them too |
-| PostgreSQL unreachable, backlog age, ingestion rejected, low free disk, disk wear, crawler spider runs failing, CloudFront 5xx | `aws cloudwatch set-alarm-state --alarm-name <name> --state-value ALARM --state-reason test` (the 5xx alarms in `us-east-1`); the next evaluation resets it |
+| PostgreSQL unreachable, backlog age, ingestion rejected, low free disk, disk wear, serving I/O pressure, search latency, crawler spider runs failing, CloudFront 5xx | `aws cloudwatch set-alarm-state --alarm-name <name> --state-value ALARM --state-reason test` (the 5xx alarms in `us-east-1`); the next evaluation resets it |
 
 ## First start
 
@@ -328,6 +330,7 @@ going when the next is due is not started twice.
 | `aura-prod-backup-diff` | differential backup, Monday to Saturday 02:30 |
 | `aura-prod-secrets-copy` | encrypted copy of `/etc/aura-historia/prod`, 04:00 |
 | `aura-prod-disk-health` | RAID and NVMe health metrics ([disks](../README.md#disks)), every 15 minutes from :03 |
+| `aura-prod-resource-health` | OOM kills, container restarts and serving-tier pressure ([resource health](../README.md#resource-health)), every 5 minutes from :01 |
 
 `systemctl list-timers 'aura-prod-*'` shows the next and last runs; failed runs show in
 `systemctl --failed 'aura-prod-*'` and `journalctl -u 'aura-prod-*'`. After each success an
