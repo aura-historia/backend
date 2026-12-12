@@ -4,14 +4,18 @@
 //! parses through it.
 
 pub use domain_primitives::email_address::AsciiAddressError;
-use domain_primitives::email_address::ascii_address;
+use domain_primitives::email_address::{ascii_address, is_bare_address};
 use serde_email::Email;
 
 /// Parses an account's email address in its ASCII form. An ASCII address is kept as given; an
 /// international domain becomes its punycode form, with the IDNA mapping that can also change
 /// a lookalike spelling to the domain it resolves to. A non-ASCII local part has no ASCII form
-/// and is rejected.
+/// and is rejected, as is an address with display text or spaces, which the email provider
+/// cannot send to.
 pub fn account_email(value: &str) -> Result<Email, AsciiAddressError> {
+    if !is_bare_address(value) {
+        return Err(AsciiAddressError::Invalid);
+    }
     let address = ascii_address(value)?;
     Email::try_from(address.as_ref()).map_err(|_| AsciiAddressError::Invalid)
 }
@@ -103,6 +107,25 @@ mod tests {
         for value in ["dörte@example.com", "jane\u{200B}@example.com"] {
             assert_eq!(
                 Err(AsciiAddressError::NonAsciiLocalPart),
+                account_email(value),
+                "{value:?}"
+            );
+        }
+    }
+
+    /// The email provider takes only a bare address, and display text would hide the mailbox's
+    /// domain from every rule that reads it.
+    #[test]
+    fn should_reject_an_address_with_display_text_or_spaces() {
+        for value in [
+            "Jane <jane@example.com>",
+            " <jane@example.com>",
+            "\"Jane\" <jane@example.com>",
+            "x <y> <jane@example.com>",
+            "jane@example.com ",
+        ] {
+            assert_eq!(
+                Err(AsciiAddressError::Invalid),
                 account_email(value),
                 "{value:?}"
             );

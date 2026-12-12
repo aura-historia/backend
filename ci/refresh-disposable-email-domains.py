@@ -2,15 +2,21 @@
 """Refresh the vendored upstream list of disposable email domains that sign-up refuses.
 
 Replaces src/user-core/disposable-email-domains/upstream.txt with the current upstream list and
-prints how many domains it gained and lost. The list is refused only if it fails the same shape
-the crate's tests require, so a broken download never reaches the file. With --check, nothing is
-written and the exit status is 1 when the vendored list is behind. docs/infra.md owns the upkeep.
+prints how many domains it gained and lost. A download that is not a list of distinct lowercase
+domains, holds implausibly few or drops more than a tenth of the vendored ones is refused and
+nothing is written; --allow-shrink accepts a large drop after review. The crate's tests then
+check the result, including that no common mailbox provider is refused.
+
+Exit status: 0 when the vendored list is current or was updated, 3 when --check finds it behind,
+2 on any failure. docs/infra.md#disposable-email-domains owns the upkeep.
 """
 
 import argparse
+import os
 import pathlib
 import re
 import sys
+import tempfile
 import urllib.request
 
 UPSTREAM_URL = (
@@ -22,6 +28,10 @@ LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 DOMAIN = re.compile(rf"{LABEL}(?:\.{LABEL})+")
 # The upstream list holds several thousand domains; far fewer means a truncated download.
 MINIMUM_DOMAINS = 1_000
+# Upstream removes domains a few at a time; losing more than this share needs a reviewer's eye.
+MAXIMUM_LOSS = 0.1
+BEHIND = 3
+FAILED = 2
 
 
 def fetch(url):
@@ -41,9 +51,16 @@ def domains(text):
     return entries
 
 
+def write_atomically(path, text):
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as temporary:
+        temporary.write(text)
+    os.replace(temporary.name, path)
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true", help="only report whether the list is behind")
+    parser.add_argument("--allow-shrink", action="store_true", help="accept losing more than a tenth of the domains")
     args = parser.parse_args()
 
     current = domains(fetch(UPSTREAM_URL))
@@ -54,8 +71,10 @@ def main():
     if current == vendored:
         return 0
     if args.check:
-        return 1
-    VENDORED.write_text("\n".join(current) + "\n")
+        return BEHIND
+    if len(lost) > MAXIMUM_LOSS * len(vendored) and not args.allow_shrink:
+        raise ValueError(f"upstream dropped {len(lost)} of {len(vendored)} domains; review it, then pass --allow-shrink")
+    write_atomically(VENDORED, "\n".join(current) + "\n")
     print(f"updated {VENDORED}")
     return 0
 
@@ -63,6 +82,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError) as error:
+    except Exception as error:  # noqa: BLE001 - every failure must exit FAILED, never look like BEHIND
         print(f"refresh-disposable-email-domains: {error}", file=sys.stderr)
-        sys.exit(2)
+        sys.exit(FAILED)

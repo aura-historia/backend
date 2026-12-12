@@ -19,6 +19,8 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Compare the vendored list with upstream
         id: compare
@@ -28,10 +30,11 @@ jobs:
           status=$?
           set -e
           echo "$summary"
+          # 0: current, 3: behind; anything else is a failure, never a reason for an issue.
           case "$status" in
             0) echo "behind=false" >> "$GITHUB_OUTPUT" ;;
-            1) echo "behind=true" >> "$GITHUB_OUTPUT" ;;
-            *) exit "$status" ;;
+            3) echo "behind=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
           esac
           echo "summary=$summary" >> "$GITHUB_OUTPUT"
 

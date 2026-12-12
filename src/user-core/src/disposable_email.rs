@@ -35,10 +35,11 @@ impl DisposableDomains {
     }
 
     fn cover(&self, email: &Email) -> bool {
+        // A valid address always has a domain; refuse rather than pass one that does not.
         let Some((_, domain)) = email.as_str().rsplit_once('@') else {
-            return false;
+            return true;
         };
-        let domain = domain.trim_end_matches('.').to_ascii_lowercase();
+        let domain = domain.to_ascii_lowercase();
         let mut candidate = domain.as_str();
         loop {
             if self.0.contains(candidate) {

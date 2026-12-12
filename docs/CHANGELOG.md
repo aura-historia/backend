@@ -4,7 +4,8 @@ Only document REST API contract and user-visible behavior changes here. No inter
 
 ## 2026-12-12 — Sign-up refuses disposable email addresses (#3360)
 
-- **Changed:** sign-up refuses an email at a disposable email domain, a throwaway mailbox such as `byom.de` or `mailinator.com`, or at a subdomain of one, in any letter case, native and through Google or Facebook alike, before the account is created. Cognito reports it as a pre-sign-up failure whose message contains `disposable email addresses are not accepted`: a `UserLambdaValidationException` for native sign-up, the `error_description` of the redirect for a federated one. Existing accounts and their sign-in are unaffected; addresses with a `+` tag are still accepted.
+- **Changed:** sign-up refuses an email at a disposable email domain, a throwaway mailbox such as `byom.de` or `mailinator.com`, or at a subdomain of one, in any letter case, native and through Google or Facebook alike, before the account is created. Cognito reports it as a pre-sign-up failure whose message contains `disposable email addresses are not accepted`: a `UserLambdaValidationException` for native sign-up, the `error_description` of the redirect for a federated one. Existing accounts are not checked and keep signing in as before, but a first Google or Facebook sign-in that would link to an account at such a domain is refused the same way. Addresses with a `+` tag are still accepted.
+- **Changed:** sign-up refuses an email with display text or spaces, such as `Jane <jane@example.com>`, as `email address is invalid`.
 
 ## 2026-12-12 — Dealer profiles pin every stock site (#3352)
 

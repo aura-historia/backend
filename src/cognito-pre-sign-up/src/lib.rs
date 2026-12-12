@@ -594,6 +594,7 @@ mod tests {
                 ),
                 ("invalid-email", PreSignUpError::InvalidEmail),
                 ("jane@müller..example", PreSignUpError::InvalidEmail),
+                ("Jane <test@byom.de>", PreSignUpError::InvalidEmail),
             ] {
                 let result = handler(
                     event(
@@ -638,7 +639,8 @@ mod tests {
             ("PreSignUp_AdminCreateUser", None),
             ("PreSignUp_ExternalProvider", Some("Google_subject-opaque")),
         ] {
-            for email in ["test@byom.de", "Test@Mail.BYOM.de"] {
+            // Refused in the account form, whatever spelling converts to it.
+            for email in ["test@byom.de", "test@ｂｙｏｍ.de"] {
                 let result = handler(
                     event(
                         trigger,

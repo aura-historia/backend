@@ -425,13 +425,15 @@ callback migration; never silently replace a production pool.
 
 Sign-up refuses an email whose domain, or a parent domain of it, is disposable: a throwaway
 mailbox that expires or that anyone can read. The refusal applies to new accounts and new
-federated identities only; existing accounts are not checked. The list lives in
+federated identities only: existing accounts are not checked and keep signing in, but a Google or
+Facebook identity that would link to one is refused. The list lives in
 [`src/user-core/disposable-email-domains/`](../src/user-core/disposable-email-domains/):
 
 - `upstream.txt` is the community list
   [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains)
   (CC0), vendored verbatim. Refresh it with `python3 ci/refresh-disposable-email-domains.py`,
-  which refuses a download that is not a list of domains. The
+  which writes nothing when the download is not a list of domains or drops more than a tenth of
+  them; review such a drop, then pass `--allow-shrink`. The
   [Disposable email domains workflow](../.github/workflows/disposable-email-domains.yml) opens an
   issue each month the upstream list has changed.
 - `added.txt` holds domains Aura refuses beyond upstream, such as one seen in a sign-up that
