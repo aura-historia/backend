@@ -68,7 +68,9 @@ fn shipping_failure(error: &ShippingProjectionError) -> (&'static str, FailureDi
         ShippingProjectionError::InvalidInput => return rejected("INVALID_INPUT", "invalid_input"),
         ShippingProjectionError::Deferred => return rejected("DEFERRED", "claimed_elsewhere"),
         ShippingProjectionError::Superseded => return rejected("SUPERSEDED", "claim_superseded"),
-        ShippingProjectionError::Storage(_) => "shipping_projection",
+        ShippingProjectionError::Storage(_) | ShippingProjectionError::Conflict(_) => {
+            "shipping_projection"
+        }
         ShippingProjectionError::Transaction(_) => "shipping_transaction",
         ShippingProjectionError::Assessment(_) => "shipping_assessment",
     };

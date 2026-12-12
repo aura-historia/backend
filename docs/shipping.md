@@ -203,6 +203,13 @@ per-item amounts retain their own currency/minor units; other price knowledge st
 The bounded offer cap retains a conditional flag on truncation. Missing offers never prove
 unavailability. No sites, private evidence, buyer data or full policies enter the public index.
 
+A page reads and writes in one repeatable-read transaction, locking its dependencies in the
+management order, so a summary never mixes state from before and after a concurrent change.
+Every listing is also written by its other enrichments, usually within milliseconds, and a
+write to a row the page read aborts the page (SQLSTATE `40001`) before it writes anything. The
+use case runs the page again on a fresh snapshot a bounded number of times; only then does
+the job retry.
+
 Changed summaries advance [listing freshness](product-listing.md#freshness) and the existing
 complete-listing projection fence and emit shipping enrichment; unchanged summaries refresh
 dependencies only. A shared profile or default change therefore advances only listings whose
