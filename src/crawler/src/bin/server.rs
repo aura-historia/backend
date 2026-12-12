@@ -144,11 +144,10 @@ fn start_review_agent_runner_child(console_port: u16) -> Option<RunnerChild> {
 
 const SCRAPER_URLS_PER_SOURCE_ENV: &str = "CRAWLER_SCRAPER_URLS_PER_SOURCE";
 const SCRAPER_BATCH_TIME_BUDGET_SECS_ENV: &str = "CRAWLER_SCRAPER_BATCH_TIME_BUDGET_SECS";
-/// The longest scraper batch budget an operator may set, the pass-stalled alarm's 15 minutes: a
-/// batch that uses a longer budget breaches the alarm on its own, and a mistyped value such as
-/// `3000` fails startup instead of letting one shop hold its scraper slot for hours. A budget well
-/// below it can breach the alarm too, since a pass starts batches in rounds while more sources
-/// are due than run at once (`docs/crawler/operations.md#throughput`).
+/// The longest scraper batch budget an operator may set, 15 minutes: a mistyped value such as
+/// `3000` fails startup instead of letting one shop hold its scraper slot for hours. A pass starts
+/// batches in rounds while more sources are due than run at once, so a long budget can stretch a
+/// pass towards the pass-stalled alarm's hour (`docs/crawler/operations.md#throughput`).
 const MAX_SCRAPER_BATCH_TIME_BUDGET_SECS: u32 = 15 * 60;
 const SPIDER_CONCURRENCY_ENV: &str = "CRAWLER_SPIDER_CONCURRENCY";
 const SPIDER_CRAWL_BUDGET_SECS_ENV: &str = "CRAWLER_SPIDER_CRAWL_BUDGET_SECS";
