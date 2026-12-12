@@ -238,9 +238,13 @@ mod tests {
     }
 
     fn dimension(country: &str) -> serde_json::Value {
+        dimension_with_basis(country, "SOURCE_DEFAULT_DERIVED")
+    }
+
+    fn dimension_with_basis(country: &str, basis: &str) -> serde_json::Value {
         serde_json::json!({
             "location_id": uuid::Uuid::now_v7(),
-            "basis": "SOURCE_DEFAULT_DERIVED",
+            "basis": basis,
             "reference_release": "iso-codes-4.20.1",
             "country": country,
             "subdivision": null,
@@ -274,9 +278,9 @@ mod tests {
     }
 
     #[test]
-    fn should_reject_an_effective_geography_with_an_invalid_dimension() {
+    fn should_reject_an_effective_geography_whose_business_dimension_has_an_unknown_basis() {
         let Err(error) = inventory_geography(Some(serde_json::json!({
-            "business": { "basis": "UNKNOWN" },
+            "business": dimension_with_basis("AT", "UNKNOWN"),
             "inventory": dimension("DE"),
         }))) else {
             panic!("an invalid business dimension must fail the read");

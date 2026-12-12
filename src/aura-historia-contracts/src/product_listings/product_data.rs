@@ -124,7 +124,7 @@ pub struct ProductListingDetailsData<
     lot: Option<ProductListingLotData>,
     /// Where the listing's provider advertises its inventory: the effective advertised-inventory
     /// geography that geographic search summaries return, without `point`, `precision` and
-    /// `distanceKm`. Omitted when the listing has none.
+    /// `distanceKm`. Omitted when the listing has none, or when only coordinates locate it.
     #[serde(skip_serializing_if = "Option::is_none")]
     geography: Option<crate::geographic_search::ListingGeographyData>,
     #[serde(with = "time::serde::rfc3339")]
@@ -444,7 +444,7 @@ where
             lot: view.lot.map(Into::into),
             geography: view
                 .geography
-                .map(crate::geographic_search::ListingGeographyData::without_position),
+                .and_then(crate::geographic_search::ListingGeographyData::place),
             created: view.created,
             updated: view.updated,
         }

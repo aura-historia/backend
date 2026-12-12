@@ -3311,7 +3311,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none."
+              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none, or when only coordinates locate it."
             },
             "image": {
               "anyOf": [
@@ -5714,7 +5714,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none."
+              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none, or when only coordinates locate it."
             },
             "images": {
               "items": {
@@ -8233,7 +8233,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none."
+              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none, or when only coordinates locate it."
             },
             "images": {
               "items": {
@@ -15528,7 +15528,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none."
+              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none, or when only coordinates locate it."
             },
             "image": {
               "anyOf": [
@@ -18643,7 +18643,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none."
+              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none, or when only coordinates locate it."
             },
             "image": {
               "anyOf": [
@@ -21248,7 +21248,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none."
+              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none, or when only coordinates locate it."
             },
             "images": {
               "items": {

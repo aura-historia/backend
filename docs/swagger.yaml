@@ -23721,7 +23721,8 @@ components:
             Where the provider advertises the listing's inventory: the same advertised-inventory
             geography, selected by the backend, that geographic search summaries return, with the
             same `locationId`, `basis`, `referenceRelease`, `country` and `subdivision`. It never
-            carries `point`, `precision` or `distanceKm`. Omitted when the listing has none.
+            carries `point`, `precision` or `distanceKm`. Omitted when the listing has none, or when
+            only coordinates locate its inventory, so neither `country` nor `subdivision` is known.
           allOf: [{$ref: '#/components/schemas/ListingGeographyData'}]
           example:
             locationId: ploc_01kcd2r7hsfvbs4t2y3kz6m8qa
@@ -23816,7 +23817,8 @@ components:
             Where the provider advertises the listing's inventory: the same advertised-inventory
             geography, selected by the backend, that geographic search summaries return, with the
             same `locationId`, `basis`, `referenceRelease`, `country` and `subdivision`. It never
-            carries `point`, `precision` or `distanceKm`. Omitted when the listing has none.
+            carries `point`, `precision` or `distanceKm`. Omitted when the listing has none, or when
+            only coordinates locate its inventory, so neither `country` nor `subdivision` is known.
           allOf: [{$ref: '#/components/schemas/ListingGeographyData'}]
           example:
             locationId: ploc_01kcd2r7hsfvbs4t2y3kz6m8qa
