@@ -620,16 +620,17 @@ details:not([open]) > summary .chev svg, [aria-expanded="false"] > .chev svg { t
 }
 
 /* ───────────────────────────── 19. Overview ───────────────────────────── */
-/* Six tiles, the sources card across the page, how the crawler keeps up (crawl and page freshness
-   side by side) across it, then three columns: what needs a human (attention, review queue), the
-   recent-activity feed and what it did (activity). The cards are replaced on every refresh and the
-   feed loads on its own, so both are children of one grid that places them by area. Under 1320px
-   the activity card runs across under two columns; under 900px everything is one column. */
+/* Six tiles, the sources card across the page, then two columns beside the recent-activity feed:
+   how the crawler keeps up (crawl and page freshness side by side) over what needs a human
+   (attention, review queue) and what it did (activity). The cards are replaced on every refresh and
+   the feed loads on its own, so both are children of one grid that places them by area. Under
+   1320px freshness runs across, the feed sits beside what needs a human and the activity card runs
+   across under both; under 900px everything is one column. */
 .tiles.tiles-six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .tile-static { cursor: default; }
 .tile-static:hover { border-color: var(--line); }
 .overview-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); align-items: start;
-    grid-template-areas: "sources sources sources" "fresh fresh fresh" "human feed work"; }
+    grid-template-areas: "sources sources sources" "fresh fresh feed" "human work feed"; }
 .overview-cards { display: contents; }
 .overview-sources { grid-area: sources; }
 .overview-human { grid-area: human; }
@@ -640,6 +641,12 @@ details:not([open]) > summary .chev svg, [aria-expanded="false"] > .chev svg { t
 .overview-grid:not(:has(.overview-card)) { grid-template: none / minmax(0, 1fr); }
 .overview-grid:not(:has(.overview-card)) .card { grid-area: auto; }
 .overview-feed .feed { max-height: 520px; overflow-y: auto; }
+/* From 900px the feed runs down beside the cards to the end of the last one and scrolls inside:
+   its list grows from no height, so it never makes the grid taller. */
+@media (min-width: 900px) {
+    .overview-feed { align-self: stretch; display: flex; flex-direction: column; min-height: 320px; }
+    .overview-feed > .feed { flex: 1 1 0; min-height: 0; max-height: none; }
+}
 .overview-col { display: grid; gap: var(--s-4); min-width: 0; }
 @media (min-width: 900px) { .overview-fresh { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .overview-fresh > .card { display: flex; flex-direction: column; }
