@@ -4,6 +4,7 @@ use aws_lambda_events::cognito::{
     CognitoEventUserPoolsPreSignup, CognitoEventUserPoolsPreSignupTriggerSource,
 };
 use lambda_runtime::LambdaEvent;
+use serde_email::Email;
 use std::{collections::HashSet, time::Instant};
 use user_cognito::{CognitoAccountLinkError, CognitoAccountLinker};
 use user_core::account_email::{AsciiAddressError, account_email};
@@ -185,17 +186,10 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
     let started_at = Instant::now();
     let request_id = event.context.request_id.clone();
     let payload = event.payload;
-    // Every kind of sign-up: the backend's account email never changes after it, so this is the
-    // only place to refuse one. Cognito keeps the address as submitted; the account keeps its ASCII
-    // form.
     let submitted = payload.request.user_attributes.get("email");
     let email = submitted
-        .map(|email| account_email(email))
-        .transpose()
-        .map_err(|error| match error {
-            AsciiAddressError::Invalid => PreSignUpError::InvalidEmail,
-            AsciiAddressError::NonAsciiLocalPart => PreSignUpError::NonAsciiLocalPart,
-        })?;
+        .map(|email| admissible_account_email(email))
+        .transpose()?;
     // Cognito sends a native account's codes to the submitted address, and copies a linked
     // provider's email onto the account it links to.
     let submitted_in_account_form = email
@@ -313,6 +307,17 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
             Ok(payload)
         }
     }
+}
+
+/// The account form of a sign-up's email, or the refusal of an address no account may keep. Every
+/// kind of sign-up passes here: the backend's account email never changes after it, so this is
+/// the only place to refuse one. Cognito keeps the address as submitted; the account keeps its
+/// ASCII form.
+fn admissible_account_email(submitted: &str) -> Result<Email, PreSignUpError> {
+    account_email(submitted).map_err(|error| match error {
+        AsciiAddressError::Invalid => PreSignUpError::InvalidEmail,
+        AsciiAddressError::NonAsciiLocalPart => PreSignUpError::NonAsciiLocalPart,
+    })
 }
 
 fn map_resolver_error(error: ResolveFederatedAccountError) -> PreSignUpError {
