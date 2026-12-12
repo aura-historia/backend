@@ -813,29 +813,31 @@ function phaseBlockersHtml(phase) {
 }
 
 // How well the URL-pattern and product-schema approach works on the sources that reached the
-// Extractable phase.
-function approachQualityHtml(approach) {
-    if (!approach.sources) return '';
+// Extractable phase, short for the card head and in full for its tooltip.
+function approachQuality(approach) {
+    if (!approach.sources) return null;
     const found = approach.url_pattern_found;
-    return `<p><strong>Approach:</strong> a URL pattern finds the product pages of ${formatCount(found)} of ${formatCount(approach.sources)} shops (${shareText(found, approach.sources)}), ${shareText(approach.full_url_search, found)} of them by the full-URL fallback; a product schema reads ${formatCount(approach.product_schema_found)} of those ${formatCount(found)} (${shareText(approach.product_schema_found, found)}).</p>`;
+    return {
+        short: `URL pattern ${shareText(found, approach.sources)} · product schema ${shareText(approach.product_schema_found, found)}`,
+        full: `A URL pattern finds the product pages of ${formatCount(found)} of ${formatCount(approach.sources)} extractable shops, ${shareText(approach.full_url_search, found)} of them by the full-URL fallback; a product schema reads ${formatCount(approach.product_schema_found)} of those ${formatCount(found)}.`,
+    };
 }
 
 // All sources narrowed through the four phases, side by side: each a ring with its largest blockers
 // linked to their lists over every blocker of the phase with its primary, affected and parked
-// sources; how to read them and how well the approach works are the card's notes.
+// sources. The head says how well the approach works; how to read the phases is its tooltip.
 function sourcesCardHtml(o) {
     const {total, phases, approach} = o.funnel;
-    const aside = headNote(pluralize(total, 'source', 'sources'));
+    const reading = 'A source counts at the first phase it fails, under its primary blocker; a cause that also holds is a secondary blocker. Live: no blocker, so its listings come in.';
+    const quality = approachQuality(approach);
+    const aside = `<span class="head-notes"><span class="small muted" title="${escapeHtmlAttr(reading)}">${escapeHtml(pluralize(total, 'source', 'sources'))}</span>${quality ? `<span class="small muted" title="${escapeHtmlAttr(quality.full)}">Approach: ${escapeHtml(quality.short)}</span>` : ''}</span>`;
     if (!total) return overviewCard('Sources', aside, '<p class="small muted">No source yet.</p>', {area: 'sources'});
     const wholes = ['sources', 'antique shops', 'reachable shops', 'extractable shops'];
     const steps = phases.map((phase, index) =>
         funnelStepHtml(phase, index, phaseParts(phase, index === phases.length - 1), wholes[index]));
-    const note = '<p>A source counts at the first phase it fails, under its primary blocker; a cause that also holds is a secondary blocker. <strong>Live:</strong> no blocker, so its listings come in.</p>';
-    return overviewCard('Sources', aside, `<div class="funnel">${steps.join('')}</div>`, {area: 'sources', notes: `${note}${approachQualityHtml(approach)}`});
+    return overviewCard('Sources', aside, `<div class="funnel">${steps.join('')}</div>`, {area: 'sources'});
 }
 
-// The sources card across the page, then three columns: what needs a human, how the crawler keeps
-// up, and what it did. The recent-activity feed, which loads on its own, sits under the second.
 function overviewCardsHtml() {
     if (overviewCounts === undefined) return `<div class="card overview-sources">${stateBlock('loading', 'Loading')}</div>`;
     if (overviewCounts === null) return '';
