@@ -1,6 +1,6 @@
 use super::listing_row_values::{
-    InvalidListingRowValue, availability, content_policy, images, lifecycle, localized_title,
-    price, product_listing_price,
+    InvalidListingRowValue, availability, content_policy, images, inventory_geography, lifecycle,
+    localized_title, price, product_listing_price,
 };
 use crate::{
     listing_source_operator::listing_source_operator,
@@ -96,6 +96,7 @@ pub(super) struct ProductListingDetailsRow {
     auction_lots_begin_closing_at: Option<OffsetDateTime>,
     auction_scheduled_end_at: Option<OffsetDateTime>,
     auction_reported_status: Option<String>,
+    effective_geography: Option<serde_json::Value>,
     created: OffsetDateTime,
     updated: OffsetDateTime,
     personalization_user_id: Option<uuid::Uuid>,
@@ -238,6 +239,7 @@ pub(super) const SELECT_PRODUCT_DETAILS: &str = r#"
         a.lots_begin_closing_at AS auction_lots_begin_closing_at,
         a.scheduled_end_at AS auction_scheduled_end_at,
         a.reported_status AS auction_reported_status,
+        listing_geography.geography AS effective_geography,
         p.created, p.updated,
         $2::uuid AS personalization_user_id,
         authenticated_user.show_unassessed_or_sensitive_content AS user_show_unassessed_or_sensitive_content,
@@ -256,7 +258,8 @@ pub(super) const SELECT_PRODUCT_DETAILS: &str = r#"
         AND listing_source_operator_partnership.business_state = 'ACTIVE'
     LEFT JOIN auctions a
         ON a.auction_id = p.auction_id
-
+    LEFT JOIN product_listing_geographies listing_geography
+        ON listing_geography.product_listing_id = p.product_listing_id
     LEFT JOIN product_listing_content_assessments assessment
         ON assessment.product_listing_id = p.product_listing_id
         AND assessment.source_event_id = p.content_source_event_id
@@ -442,6 +445,7 @@ impl TryFrom<ProductListingDetailsRow> for PersonalizedProductListingDetailsRead
                 content_policy,
                 auction,
                 lot,
+                geography: inventory_geography(row.effective_geography)?,
                 created: row.created,
                 updated: row.updated,
             },

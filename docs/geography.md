@@ -322,7 +322,10 @@ The [worker runbook](durable-worker-runbook.md#geographic-resolution-recovery) o
 
 The backend retains source business association and advertised-inventory applicability
 separately. Public listing `geography` uses eligible advertised inventory, reduced to its
-granularity: a business-only association supplies none. Source-derived basis is labelled
+granularity: a business-only association supplies none. Listing detail reads, including the
+detail-shaped listings of collections, name only its country and subdivision, and omit a
+dimension known only by coordinates: they have no search origin, and coordinates stay off the
+publicly cached detail. Source-derived basis is labelled
 `SOURCE_DEFAULT_DERIVED`; it never claims individually verified custody. Submitted geography
 precedes current permitted resolution. Missing, retired or wholly unresolved sites supply
 absence. Granularity limits only listing geography: the source's own location (profile, search

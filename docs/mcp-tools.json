@@ -2725,6 +2725,61 @@
           },
           "type": "object"
         },
+        "ListingGeographyData": {
+          "properties": {
+            "basis": {
+              "type": "string"
+            },
+            "country": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "distanceKm": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "locationId": {
+              "pattern": "^ploc_[0-7][0-9a-hjkmnp-tv-z]{9}[ef][0-9a-hjkmnp-tv-z]{2}[89abrstv][0-9a-hjkmnp-tv-z]{12}$",
+              "type": "string"
+            },
+            "point": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OriginData"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "precision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "referenceRelease": {
+              "type": "string"
+            },
+            "subdivision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "locationId",
+            "basis",
+            "referenceRelease"
+          ],
+          "type": "object"
+        },
         "ListingShippingPriceData": {
           "description": "Every advertised price kind. On-request and externally calculated prices stay explicit\nrather than becoming an absent or zero price.",
           "oneOf": [
@@ -3057,6 +3112,26 @@
           ],
           "type": "object"
         },
+        "OriginData": {
+          "additionalProperties": false,
+          "properties": {
+            "latitude": {
+              "description": "Latitude in decimal degrees.",
+              "format": "double",
+              "type": "number"
+            },
+            "longitude": {
+              "description": "Longitude in decimal degrees.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "latitude",
+            "longitude"
+          ],
+          "type": "object"
+        },
         "PersonalizedData": {
           "properties": {
             "item": {
@@ -3226,6 +3301,17 @@
             "eventId": {
               "pattern": "^evt_[0-7][0-9a-hjkmnp-tv-z]{9}[ef][0-9a-hjkmnp-tv-z]{2}[89abrstv][0-9a-hjkmnp-tv-z]{12}$",
               "type": "string"
+            },
+            "geography": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ListingGeographyData"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none, or when only coordinates locate it."
             },
             "image": {
               "anyOf": [
@@ -4143,7 +4229,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Get the full details of one listing by its productListingId: text, prices, images, provider, availability, auction and shipping, in the requested language and currency. Use it when the user wants more than a search result shows. For a signed-in user, each result also carries userState sections for which the token has the read scope: watchlist:read, search-filters:read, notifications:read or users:read. Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address. Amounts are always integers in the currency's minor unit when one exists (EUR `119199` = €1,191.99; USD in cents). For currencies without minor units, such as JPY, the amount is whole units (`211453` = ¥211,453). Follow ISO 4217 exponents.",
+    "description": "Get the full details of one listing by its productListingId: text, prices, images, provider, the country and region where the provider advertises the listing's inventory, availability, auction and shipping, in the requested language and currency. Use it when the user wants more than a search result shows. For a signed-in user, each result also carries userState sections for which the token has the read scope: watchlist:read, search-filters:read, notifications:read or users:read. Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address. Amounts are always integers in the currency's minor unit when one exists (EUR `119199` = €1,191.99; USD in cents). For currencies without minor units, such as JPY, the amount is whole units (`211453` = ¥211,453). Follow ISO 4217 exponents.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -4669,6 +4755,61 @@
               "uniqueItems": true
             }
           },
+          "type": "object"
+        },
+        "ListingGeographyData": {
+          "properties": {
+            "basis": {
+              "type": "string"
+            },
+            "country": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "distanceKm": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "locationId": {
+              "pattern": "^ploc_[0-7][0-9a-hjkmnp-tv-z]{9}[ef][0-9a-hjkmnp-tv-z]{2}[89abrstv][0-9a-hjkmnp-tv-z]{12}$",
+              "type": "string"
+            },
+            "point": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OriginData"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "precision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "referenceRelease": {
+              "type": "string"
+            },
+            "subdivision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "locationId",
+            "basis",
+            "referenceRelease"
+          ],
           "type": "object"
         },
         "ListingShippingApplicabilityData": {
@@ -5384,6 +5525,26 @@
           ],
           "type": "object"
         },
+        "OriginData": {
+          "additionalProperties": false,
+          "properties": {
+            "latitude": {
+              "description": "Latitude in decimal degrees.",
+              "format": "double",
+              "type": "number"
+            },
+            "longitude": {
+              "description": "Longitude in decimal degrees.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "latitude",
+            "longitude"
+          ],
+          "type": "object"
+        },
         "PersonalizedShippingDetailData": {
           "description": "Assessment for the caller's selected browsing destination.",
           "minProperties": 1,
@@ -5543,6 +5704,17 @@
             "eventId": {
               "pattern": "^evt_[0-7][0-9a-hjkmnp-tv-z]{9}[ef][0-9a-hjkmnp-tv-z]{2}[89abrstv][0-9a-hjkmnp-tv-z]{12}$",
               "type": "string"
+            },
+            "geography": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ListingGeographyData"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none, or when only coordinates locate it."
             },
             "images": {
               "items": {
@@ -7104,6 +7276,61 @@
           },
           "type": "object"
         },
+        "ListingGeographyData": {
+          "properties": {
+            "basis": {
+              "type": "string"
+            },
+            "country": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "distanceKm": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "locationId": {
+              "pattern": "^ploc_[0-7][0-9a-hjkmnp-tv-z]{9}[ef][0-9a-hjkmnp-tv-z]{2}[89abrstv][0-9a-hjkmnp-tv-z]{12}$",
+              "type": "string"
+            },
+            "point": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OriginData"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "precision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "referenceRelease": {
+              "type": "string"
+            },
+            "subdivision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "locationId",
+            "basis",
+            "referenceRelease"
+          ],
+          "type": "object"
+        },
         "ListingShippingApplicabilityData": {
           "description": "Present only when at least one condition is asserted; every asserted condition must hold.",
           "minProperties": 1,
@@ -7817,6 +8044,26 @@
           ],
           "type": "object"
         },
+        "OriginData": {
+          "additionalProperties": false,
+          "properties": {
+            "latitude": {
+              "description": "Latitude in decimal degrees.",
+              "format": "double",
+              "type": "number"
+            },
+            "longitude": {
+              "description": "Longitude in decimal degrees.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "latitude",
+            "longitude"
+          ],
+          "type": "object"
+        },
         "PersonalizedShippingDetailData": {
           "description": "Assessment for the caller's selected browsing destination.",
           "minProperties": 1,
@@ -7976,6 +8223,17 @@
             "eventId": {
               "pattern": "^evt_[0-7][0-9a-hjkmnp-tv-z]{9}[ef][0-9a-hjkmnp-tv-z]{2}[89abrstv][0-9a-hjkmnp-tv-z]{12}$",
               "type": "string"
+            },
+            "geography": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ListingGeographyData"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none, or when only coordinates locate it."
             },
             "images": {
               "items": {
@@ -14684,6 +14942,61 @@
           },
           "type": "object"
         },
+        "ListingGeographyData": {
+          "properties": {
+            "basis": {
+              "type": "string"
+            },
+            "country": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "distanceKm": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "locationId": {
+              "pattern": "^ploc_[0-7][0-9a-hjkmnp-tv-z]{9}[ef][0-9a-hjkmnp-tv-z]{2}[89abrstv][0-9a-hjkmnp-tv-z]{12}$",
+              "type": "string"
+            },
+            "point": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OriginData"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "precision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "referenceRelease": {
+              "type": "string"
+            },
+            "subdivision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "locationId",
+            "basis",
+            "referenceRelease"
+          ],
+          "type": "object"
+        },
         "ListingShippingPriceData": {
           "description": "Every advertised price kind. On-request and externally calculated prices stay explicit\nrather than becoming an absent or zero price.",
           "oneOf": [
@@ -15016,6 +15329,26 @@
           ],
           "type": "object"
         },
+        "OriginData": {
+          "additionalProperties": false,
+          "properties": {
+            "latitude": {
+              "description": "Latitude in decimal degrees.",
+              "format": "double",
+              "type": "number"
+            },
+            "longitude": {
+              "description": "Longitude in decimal degrees.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "latitude",
+            "longitude"
+          ],
+          "type": "object"
+        },
         "PersonalizedData": {
           "properties": {
             "item": {
@@ -15185,6 +15518,17 @@
             "eventId": {
               "pattern": "^evt_[0-7][0-9a-hjkmnp-tv-z]{9}[ef][0-9a-hjkmnp-tv-z]{2}[89abrstv][0-9a-hjkmnp-tv-z]{12}$",
               "type": "string"
+            },
+            "geography": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ListingGeographyData"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none, or when only coordinates locate it."
             },
             "image": {
               "anyOf": [
@@ -17713,6 +18057,61 @@
           },
           "type": "object"
         },
+        "ListingGeographyData": {
+          "properties": {
+            "basis": {
+              "type": "string"
+            },
+            "country": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "distanceKm": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "locationId": {
+              "pattern": "^ploc_[0-7][0-9a-hjkmnp-tv-z]{9}[ef][0-9a-hjkmnp-tv-z]{2}[89abrstv][0-9a-hjkmnp-tv-z]{12}$",
+              "type": "string"
+            },
+            "point": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OriginData"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "precision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "referenceRelease": {
+              "type": "string"
+            },
+            "subdivision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "locationId",
+            "basis",
+            "referenceRelease"
+          ],
+          "type": "object"
+        },
         "ListingShippingPriceData": {
           "description": "Every advertised price kind. On-request and externally calculated prices stay explicit\nrather than becoming an absent or zero price.",
           "oneOf": [
@@ -18045,6 +18444,26 @@
           ],
           "type": "object"
         },
+        "OriginData": {
+          "additionalProperties": false,
+          "properties": {
+            "latitude": {
+              "description": "Latitude in decimal degrees.",
+              "format": "double",
+              "type": "number"
+            },
+            "longitude": {
+              "description": "Longitude in decimal degrees.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "latitude",
+            "longitude"
+          ],
+          "type": "object"
+        },
         "PersonalizedData": {
           "properties": {
             "item": {
@@ -18214,6 +18633,17 @@
             "eventId": {
               "pattern": "^evt_[0-7][0-9a-hjkmnp-tv-z]{9}[ef][0-9a-hjkmnp-tv-z]{2}[89abrstv][0-9a-hjkmnp-tv-z]{12}$",
               "type": "string"
+            },
+            "geography": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ListingGeographyData"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none, or when only coordinates locate it."
             },
             "image": {
               "anyOf": [
@@ -19861,6 +20291,61 @@
           },
           "type": "object"
         },
+        "ListingGeographyData": {
+          "properties": {
+            "basis": {
+              "type": "string"
+            },
+            "country": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "distanceKm": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "locationId": {
+              "pattern": "^ploc_[0-7][0-9a-hjkmnp-tv-z]{9}[ef][0-9a-hjkmnp-tv-z]{2}[89abrstv][0-9a-hjkmnp-tv-z]{12}$",
+              "type": "string"
+            },
+            "point": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OriginData"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "precision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "referenceRelease": {
+              "type": "string"
+            },
+            "subdivision": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "locationId",
+            "basis",
+            "referenceRelease"
+          ],
+          "type": "object"
+        },
         "ListingShippingApplicabilityData": {
           "description": "Present only when at least one condition is asserted; every asserted condition must hold.",
           "minProperties": 1,
@@ -20574,6 +21059,26 @@
           ],
           "type": "object"
         },
+        "OriginData": {
+          "additionalProperties": false,
+          "properties": {
+            "latitude": {
+              "description": "Latitude in decimal degrees.",
+              "format": "double",
+              "type": "number"
+            },
+            "longitude": {
+              "description": "Longitude in decimal degrees.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "latitude",
+            "longitude"
+          ],
+          "type": "object"
+        },
         "PersonalizedShippingDetailData": {
           "description": "Assessment for the caller's selected browsing destination.",
           "minProperties": 1,
@@ -20733,6 +21238,17 @@
             "eventId": {
               "pattern": "^evt_[0-7][0-9a-hjkmnp-tv-z]{9}[ef][0-9a-hjkmnp-tv-z]{2}[89abrstv][0-9a-hjkmnp-tv-z]{12}$",
               "type": "string"
+            },
+            "geography": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ListingGeographyData"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the listing's provider advertises its inventory: the effective advertised-inventory\ngeography that geographic search summaries return, without `point`, `precision` and\n`distanceKm`. Omitted when the listing has none, or when only coordinates locate it."
             },
             "images": {
               "items": {
