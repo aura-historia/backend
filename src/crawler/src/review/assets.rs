@@ -397,27 +397,22 @@ mod tests {
             .collect()
     }
 
-    /// The console names every stage and reach the source list accepts and every label that can
-    /// block a source, so no chip or reason shows a raw value.
+    /// The console names and explains every phase and blocker the source list accepts, so no
+    /// ring, reason or chip shows a raw value.
     #[test]
-    fn should_name_every_stage_reach_and_blocking_label() {
-        use crate::review::model::{QueryValue, SourceReach, SourceStage};
+    fn should_name_every_phase_and_blocker() {
+        use crate::review::model::{SourceBlocker, SourcePhase};
         let sorted = |mut names: Vec<&'static str>| {
             names.sort_unstable();
             names
         };
+        let blockers = sorted(SourceBlocker::ALL.map(SourceBlocker::as_str).to_vec());
 
+        assert_eq!(sorted(table_keys("SOURCE_BLOCKER_NAMES")), blockers);
+        assert_eq!(sorted(table_keys("SOURCE_BLOCKER_TITLES")), blockers);
         assert_eq!(
-            sorted(table_keys("SOURCE_STAGE_NAMES")),
-            sorted(SourceStage::VALUES.iter().map(|(name, _)| *name).collect())
-        );
-        assert_eq!(
-            sorted(table_keys("SOURCE_REACH_NAMES")),
-            sorted(SourceReach::VALUES.iter().map(|(name, _)| *name).collect())
-        );
-        assert_eq!(
-            sorted(table_keys("BLOCKING_LABEL_NAMES")),
-            sorted(SourceLabel::ALL.map(SourceLabel::as_str).to_vec())
+            sorted(table_keys("SOURCE_PHASE_NAMES")),
+            sorted(SourcePhase::ALL.map(SourcePhase::as_str).to_vec())
         );
     }
 
@@ -445,8 +440,8 @@ mod tests {
     #[test]
     fn should_link_only_to_source_lists_the_console_serves() {
         use crate::review::model::{
-            QueryValue, SortDirection, SourceActivity, SourceReach, SourceSort, SourceStage,
-            SourceStatus,
+            QueryValue, SortDirection, SourceActivity, SourceBlocker, SourcePhaseFilter,
+            SourceSort, SourceStatus,
         };
         fn accepts<T: QueryValue>(value: &str) -> bool {
             T::VALUES.iter().any(|(name, _)| *name == value)
@@ -455,8 +450,8 @@ mod tests {
         for (name, value) in source_list_links().into_iter().flatten() {
             let accepted = match name {
                 "status" => accepts::<SourceStatus>(value),
-                "reach" => accepts::<SourceReach>(value),
-                "stage" => accepts::<SourceStage>(value),
+                "phase" => accepts::<SourcePhaseFilter>(value),
+                "blocker" | "primary_blocker" => accepts::<SourceBlocker>(value),
                 "activity" => accepts::<SourceActivity>(value),
                 "sort" => accepts::<SourceSort>(value),
                 "dir" => accepts::<SortDirection>(value),
@@ -466,27 +461,14 @@ mod tests {
         }
     }
 
-    /// The Live ring counts the reachable antique shops only, so the Overview also links every
-    /// stage of all crawl-enabled sources: with the qualification gate off none is qualified.
+    /// The last ring's passing part is the live sources, and its list is the one the Overview
+    /// links them to.
     #[test]
-    fn should_link_each_stage_of_the_reachable_shops_and_of_all_crawl_enabled_sources() {
-        let links = source_list_links();
-
-        for stage in [
-            "scraping",
-            "no_url_pattern",
-            "no_product_schema",
-            "not_scraping",
-        ] {
-            assert!(
-                links.contains(&vec![("reach", "reachable"), ("stage", stage)]),
-                "the Live ring must link the reachable sources in the stage {stage}"
-            );
-            assert!(
-                links.contains(&vec![("stage", stage)]),
-                "the Overview must link all sources in the stage {stage}"
-            );
-        }
+    fn should_link_the_live_sources() {
+        assert!(
+            source_list_links().contains(&vec![("phase", "passed")]),
+            "the Live ring must link the live sources"
+        );
     }
 
     /// A crawl-enabled source that needs no attention is not live once its last scraped page is
