@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { createApplicationStacks } from "../src/application-stack";
 import { CONTAINER_LOG_SERVICES, stageConfig } from "../src/config";
 import {
-  CRAWLER_METRICS, DISK_HEALTH_METRICS, HOST_METRICS, INGESTION_REJECTED_METRIC, RESOURCE_HEALTH_METRICS, SEARCH_LATENCY_METRIC,
+  CRAWLER_METRICS, DISK_HEALTH_METRICS, HOST_METRICS, INGESTION_REJECTED_METRIC, ORIGIN_5XX_METRIC, RESOURCE_HEALTH_METRICS,
+  SEARCH_LATENCY_METRIC,
 } from "../src/constructs/host-monitoring";
 
 type Resource = { readonly Properties: Record<string, any>; readonly DeletionPolicy?: string };
@@ -86,7 +87,7 @@ describe("monitoring stacks", () => {
     const worker = readFileSync(join(__dirname, "../../src/aura-historia-worker/src/health_metrics.rs"), "utf8");
     for (const name of Object.values(HOST_METRICS)) expect(worker).toContain(`: &str = "${name}";`);
     const hostAlarms = alarmsIn(monitoring, config.host.metricNamespace);
-    expect(hostAlarms).toHaveLength(19);
+    expect(hostAlarms).toHaveLength(20);
     for (const resource of hostAlarms) {
       expect(resource.Properties.AlarmName.startsWith("aura-historia-prod-host-")).toBe(true);
       const metrics = resource.Properties.Metrics
@@ -95,7 +96,7 @@ describe("monitoring stacks", () => {
       for (const watched of metrics) {
         expect([
           ...Object.values(HOST_METRICS), ...Object.values(DISK_HEALTH_METRICS), ...Object.values(RESOURCE_HEALTH_METRICS),
-          INGESTION_REJECTED_METRIC, SEARCH_LATENCY_METRIC,
+          INGESTION_REJECTED_METRIC, SEARCH_LATENCY_METRIC, ORIGIN_5XX_METRIC,
         ]).toContain(watched.MetricName);
       }
     }
@@ -106,10 +107,11 @@ describe("monitoring stacks", () => {
     expect(records).toContain(`METRICS_NAMESPACE: &str = "${crawler.metricNamespace}";`);
     for (const name of Object.values(CRAWLER_METRICS)) expect(records).toMatch(new RegExp(`^\\s+${name} => \\w+,$`, "m"));
     expect(alarmsIn(monitoring, crawler.metricNamespace)).toHaveLength(3);
-    // A pass records its duration and capture count even when it finds no work, so silence is a stall.
+    // A pass records its duration even when it finds no work, but only when it ends: 90 minutes
+    // without one is a stall, however long a pass takes.
     expect(alarm(monitoring, "aura-historia-prod-crawler-scraper-pass-stalled").Properties).toMatchObject({
-      MetricName: "ScraperPassDuration", Statistic: "Maximum", Period: 900, Threshold: 900000,
-      ComparisonOperator: "GreaterThanThreshold", EvaluationPeriods: 1, TreatMissingData: "breaching",
+      MetricName: "ScraperPassDuration", Statistic: "SampleCount", Period: 900, Threshold: 1,
+      ComparisonOperator: "LessThanThreshold", EvaluationPeriods: 6, DatapointsToAlarm: 6, TreatMissingData: "breaching",
     });
     expect(alarm(monitoring, "aura-historia-prod-crawler-no-captures").Properties).toMatchObject({
       MetricName: "ScrapesSucceeded", Statistic: "Sum", Period: 86400, Threshold: 0,
@@ -167,6 +169,20 @@ describe("monitoring stacks", () => {
     expect(alarm(monitoring, "aura-historia-prod-host-search-latency").Properties).toMatchObject({
       MetricName: SEARCH_LATENCY_METRIC, Statistic: "Average", Period: 300, Threshold: config.monitoring.maximumSearchLatencySeconds,
       EvaluationPeriods: 3, DatapointsToAlarm: 3, TreatMissingData: "notBreaching",
+    });
+  });
+
+  test("count origin 5xx from Caddy's access log, so one failing endpoint alarms", () => {
+    const caddy = Object.entries(monitoring.findResources("AWS::Logs::LogGroup"))
+      .find(([, group]) => group.Properties.LogGroupName === "/aura-historia/prod/host/caddy")![0];
+    expect(metricFilter(monitoring, ORIGIN_5XX_METRIC).Properties).toMatchObject({
+      LogGroupName: { Ref: caddy },
+      FilterPattern: '{ $.logger = "http.log.access" && $.status >= 500 }',
+      MetricTransformations: [{ MetricNamespace: "AuraHistoria/Host", MetricValue: "1" }],
+    });
+    expect(alarm(monitoring, "aura-historia-prod-host-origin-5xx").Properties).toMatchObject({
+      MetricName: ORIGIN_5XX_METRIC, Statistic: "Sum", Period: 300, Threshold: config.monitoring.maximumOrigin5xxPer5Minutes,
+      ComparisonOperator: "GreaterThanOrEqualToThreshold", EvaluationPeriods: 2, DatapointsToAlarm: 2, TreatMissingData: "notBreaching",
     });
   });
 
@@ -282,7 +298,7 @@ describe("monitoring stacks", () => {
       const paths = stack.node.findAll().map((construct) => construct.node.path);
       expect(paths.filter((path) => path.includes("resolve"))).toEqual([]);
     }
-    expect(resources(monitoring, "AWS::CloudWatch::Alarm")).toHaveLength(22);
+    expect(resources(monitoring, "AWS::CloudWatch::Alarm")).toHaveLength(23);
     expect(resources(edge, "AWS::CloudWatch::Alarm")).toHaveLength(2);
   });
 });

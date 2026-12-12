@@ -124,6 +124,8 @@ export interface MonitoringConfig {
   readonly maximumServingIoPressurePercent: number;
   /** The average origin duration of search requests sustained for 15 minutes before it alarms. */
   readonly maximumSearchLatencySeconds: number;
+  /** 5xx responses at the origin in 5 minutes, sustained for 10 minutes, before it alarms. */
+  readonly maximumOrigin5xxPer5Minutes: number;
   readonly crawler: CrawlerMonitoringConfig;
   /**
    * The `api` stack's distributions. CloudFormation cannot reference them from the edge region,
@@ -145,8 +147,8 @@ export interface CrawlerMonitoringConfig {
   readonly logGroupName: string;
   readonly logRetentionDays: number;
   readonly metricNamespace: string;
-  /** The longest scraper pass in a 15-minute period before it alarms. */
-  readonly maximumScraperPassMilliseconds: number;
+  /** Minutes without a finished scraper pass before it alarms; a multiple of 15. */
+  readonly scraperPassSilenceMinutes: number;
   /** Failed spider runs in an hour above which it alarms; above the failures history shows as normal. */
   readonly spiderRunFailuresPerHour: number;
 }
@@ -231,11 +233,16 @@ export function stageConfig(stage: StageName): StageConfig {
       maximumServingIoPressurePercent: 25,
       // Filtered kNN took 3-4 s while OpenSearch evicted its graphs on 2026-12-10.
       maximumSearchLatencySeconds: 2,
+      // At most 4 in any 5 minutes outside incidents (2026-12-09 to 12-12); the /similar outage
+      // of 12-09 failed 16 to 49 requests in every 5 minutes, 0.19% of all requests.
+      maximumOrigin5xxPer5Minutes: 10,
       crawler: {
         logGroupName: `/aura-historia/${stage}/host/crawler`,
         logRetentionDays: 7,
         metricNamespace: "AuraHistoria/Crawler",
-        maximumScraperPassMilliseconds: 15 * 60 * 1000,
+        // A pass records its metrics only when it ends. From 2026-11-28 to 12-12 the longest
+        // pass took 50 minutes (p99 31) and the longest gap between finished passes was 45.
+        scraperPassSilenceMinutes: 90,
         // Each evening of 13 to 15 November 2026 had one hour of 79 to 163 failed runs; every
         // other hour had at most 54.
         spiderRunFailuresPerHour: 200,

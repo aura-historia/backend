@@ -37,6 +37,10 @@ export const SEARCH_LATENCY_METRIC = "SearchLatencySeconds";
 const SEARCH_LATENCY_FILTER =
   '{ $.logger = "http.log.access" && ($.request.uri = "/v1/product-listings" || $.request.uri = "/v1/product-listings/*/similar") }';
 
+/** 5xx responses from Caddy's access log: the API and MCP replicas' own, and Caddy's when none answers. */
+export const ORIGIN_5XX_METRIC = "Origin5xxResponses";
+const ORIGIN_5XX_FILTER = '{ $.logger = "http.log.access" && $.status >= 500 }';
+
 /**
  * The metric counted from the worker's log: the ingestion scope prints one static
  * `{"ingestion_outcome":…}` line per job that does not complete (src/aura-historia-worker/src/scopes/product_listing_ingestion.rs).
@@ -248,6 +252,23 @@ export class HostMonitoring extends Construct {
       datapointsToAlarm: 3,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
+    // CloudFront's 5xx rate alarm needs a share of all traffic; one failing endpoint, such as
+    // /similar on 2026-12-09, stays far below it.
+    const failures = new logs.MetricFilter(this, "Origin5xxFilter", {
+      logGroup: this.logGroups[CONTAINER_LOG_SERVICES.indexOf("caddy")],
+      filterPattern: logs.FilterPattern.literal(ORIGIN_5XX_FILTER),
+      metricNamespace: config.host.metricNamespace,
+      metricName: ORIGIN_5XX_METRIC,
+      metricValue: "1",
+    });
+    alarm("origin-5xx", `At least ${monitoring.maximumOrigin5xxPer5Minutes} requests in 5 minutes failed with 5xx at the origin for 10 minutes; the paths are in Caddy's access log (host/prod/README.md#caddy).`, {
+      metric: failures.metric({ statistic: "Sum", period: fiveMinutes }),
+      threshold: monitoring.maximumOrigin5xxPer5Minutes,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 2,
+      datapointsToAlarm: 2,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
     // install.sh creates each marker when it schedules the job, so a missing figure means the
     // worker cannot see the markers, which is as stale as an old one.
     for (const [job, threshold] of Object.entries(monitoring.maximumJobAgeSeconds)) {
@@ -303,11 +324,15 @@ export class CrawlerMonitoring extends Construct {
         ...alarmProps,
       }));
 
-    alarm("scraper-pass-stalled", `A scraper pass took more than ${crawler.maximumScraperPassMilliseconds} ms, or none finished in 15 minutes: the crawler, its log shipper or its database stalled.`, {
-      metric: metric(CRAWLER_METRICS.scraperPassDuration, "Maximum", cdk.Duration.minutes(15)),
-      threshold: crawler.maximumScraperPassMilliseconds,
-      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
-      evaluationPeriods: 1,
+    // A pass records its duration only when it ends, so a duration threshold fired on every long
+    // pass. A finished pass always records one; silence well beyond the longest pass is a stall.
+    const silentPeriods = crawler.scraperPassSilenceMinutes / 15;
+    alarm("scraper-pass-stalled", `No scraper pass finished in ${crawler.scraperPassSilenceMinutes} minutes: the crawler, its log shipper or its database stalled, or the crawler is stopped.`, {
+      metric: metric(CRAWLER_METRICS.scraperPassDuration, "SampleCount", cdk.Duration.minutes(15)),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+      evaluationPeriods: silentPeriods,
+      datapointsToAlarm: silentPeriods,
       treatMissingData: cloudwatch.TreatMissingData.BREACHING,
     });
     alarm("no-captures", "No scraped URL produced a capture in 24 hours; see crawler.scraper.pass_completed in the crawler log.", {

@@ -148,7 +148,8 @@ filter logger = "http.log.access"
 ```
 
 Narrow it to one route with `filter request.uri like /\/similar/`, or to failures with
-`filter status >= 400`.
+`filter status >= 400`. A metric filter on the same lines counts `status >= 500` for the
+`…-host-origin-5xx` alarm; `filter status >= 500` in the query names the failing routes.
 
 ## Logs
 
