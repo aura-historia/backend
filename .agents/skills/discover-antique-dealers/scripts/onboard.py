@@ -12,6 +12,7 @@ from urllib.parse import urlencode, urlsplit
 
 from api import AuraApi, canonical_host, read_ledger
 from inventory import can_hold_stock, cached_locations, default_site, expected_inventory, reconcile
+from points import dealer_parties, settle, write
 from postal_subdivisions import with_derived_subdivision
 from verify import (LEDGER, check_identity, check_location, check_location_default, check_party_fields,
                     check_profile, check_shipping_default, now, require, shipping_terms,
@@ -215,11 +216,23 @@ def ensure_shipping(api, ledger, row, ids):
     ids["shippingDefaultRevision"] = current["revision"]
 
 
+def select_points(api, parties, timeout):
+    """Select the points of the onboarded operators' sites once their resolutions settle, by the
+    point rule (points.py); returns whether a selection failed."""
+    plans = settle(api, parties, timeout)
+    _, failures = write(api, plans)
+    unsettled = sum(1 for plan in plans if plan["reason"] == "PENDING")
+    if unsettled:
+        print("POINTS", unsettled, "sites still resolving; rerun points.py --party for them", flush=True)
+    return bool(failures)
+
+
 def onboard(api, ledger, row, sources, dry_run):
+    """Onboard one reviewed dealer; returns its operator Party ID once it is added."""
     validate_observation(row)
     if row["status"] == "ADDED":
         print("SKIP added", row["domain"], flush=True)
-        return
+        return None
     ids = copy.deepcopy(row.get("backend", {}))
     if row.get("existingOperator"):
         prepare_existing_operator(api, ledger, row, ids)
@@ -240,7 +253,7 @@ def onboard(api, ledger, row, sources, dry_run):
               "deliveryProfile": bool(value(row, "shippingTerms")), "ingestionMethods": [],
               "existingOperatorPartyId": ids.get("partyId") if row.get("existingOperator") else None}),
               flush=True)
-        return
+        return None
     if not ids.get("listingSourceId"):
         create_source(api, ledger, row, ids, sources)
     if row.get("existingOperator"):
@@ -255,6 +268,7 @@ def onboard(api, ledger, row, sources, dry_run):
     verify_dealer(api, row | {"backend": ids})
     checkpoint(ledger, row, ids, status="ADDED", verifiedAt=now(), pendingOperation=None)
     print("ADDED", row["domain"], json.dumps(ids), flush=True)
+    return ids["partyId"]
 
 
 def main():
@@ -265,6 +279,8 @@ def main():
     parser.add_argument("--ledger", type=Path, default=LEDGER)
     parser.add_argument("--credential-file")
     parser.add_argument("--dry-run", action="store_true", help="Live identity checks; no API or journal writes")
+    parser.add_argument("--point-timeout", type=float, default=180,
+                        help="Seconds to wait for new sites' geocoding before selecting their points")
     args = parser.parse_args()
     # All onboarding processes must use the same ledger inode; other writers must wait.
     with args.ledger.open("r", encoding="utf-8") as lock:
@@ -279,10 +295,10 @@ def main():
         require(selected, "Selection has no reviewed dealers")
         api = AuraApi(credential_file=args.credential_file)
         sources = api.collection("/v1/admin/listing-sources")
-        failures = 0
+        failures, added = 0, set()
         for row in selected:
             try:
-                onboard(api, args.ledger, row, sources, args.dry_run)
+                added.add(onboard(api, args.ledger, row, sources, args.dry_run))
             except Exception as error:
                 failures += 1
                 # Public observation payloads and API response bodies are deliberately omitted.
@@ -290,6 +306,13 @@ def main():
                 print("STOP", row["domain"], type(error).__name__, message, flush=True)
                 if "HTTP 401" in message or "HTTP 403" in message:
                     break
+        parties = [party for party in dealer_parties(sources) if party in added]
+        try:
+            if parties and select_points(api, parties, args.point_timeout):
+                failures += 1
+        except RuntimeError as error:
+            failures += 1
+            print("STOP points", error, flush=True)
         return bool(failures)
 
 

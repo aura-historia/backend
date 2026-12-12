@@ -204,6 +204,21 @@ After a backend release that changes the policy, deploy first (an older API reje
 `granularity`), then run the reconciler with `--apply` and `verify.py`, which fails for
 dealers whose assertion the new policy would change until then.
 
+Geocoding accepts only a site's country and subdivision on its own, so a dealer site gets
+its map point and proximity search through a candidate selection. Onboarding runs the
+[point reconciler](scripts/points.py) for the dealers it added, once their new sites'
+resolutions settle (`--point-timeout`). The reconciler selects the one candidate that
+carries the site's postal code when it is at premises precision
+([rule](../../../docs/geography.md#durable-resolution-and-party-integration-2002)); it never
+makes a provider call. Run it with `--party` after a location changes outside onboarding,
+or when onboarding reports sites still resolving. It is read-only by default; `--apply`
+writes, `--party` and `--limit` bound a run, and `--report` lists the sites left for review.
+Each selection re-derives geography for the listings stocked at the site, so pace bulk runs.
+
+```sh
+python3 .agents/skills/discover-antique-dealers/scripts/points.py --credential-file FILE --party PARTY --apply
+```
+
 Onboarding adds the top-level ISO 3166-2 subdivision that a location's postal code derives
 ([postal_subdivisions.py](scripts/postal_subdivisions.py)); keep the ledger's reviewed
 geography as observed. The [subdivision reconciler](scripts/subdivisions.py) does the same
