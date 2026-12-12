@@ -343,6 +343,7 @@ mod tests {
         assert!(body["item"].get("priceEstimateMax").is_none());
         assert!(body["item"].get("currency").is_none());
         assert!(body["item"].get("availability").is_none());
+        assert!(body["item"].get("geography").is_none());
         assert!(body.get("userState").is_none());
         assert!(matches!(
             lock(&calls)[0].1,
@@ -352,6 +353,49 @@ mod tests {
                 currency: Currency::Eur,
             } if actual == product_listing_id
         ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn should_return_the_listing_region_without_coordinates_on_the_cached_detail()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let location_id = party_core::party_location_id::PartyLocationId::new();
+        let release = geo::reference::ReferenceRelease::CURRENT;
+        let mut view = product_details_view()?;
+        view.item.geography = Some(product_listing_service::geography::GeographicDimension {
+            location_id,
+            reference_release: release,
+            country: Some(geo::CountryCode::DEU),
+            subdivision: Some(geo::SubdivisionCode::from_code("DE-BY", release)?),
+            position: Some(geo::SpatialPosition::new(
+                geo::GeoPoint::new(48.137, 11.575)?,
+                geo::SpatialPrecision::Premises,
+                None,
+            )?),
+        });
+        let (app, _) = app(view, false, None);
+
+        let response = app
+            .oneshot(
+                Request::get("/v1/product-listings/by-slug/cabinet-abcdef").body(Body::empty())?,
+            )
+            .await?;
+
+        assert_eq!(StatusCode::OK, response.status());
+        assert_eq!(
+            "public, max-age=0, s-maxage=120, stale-if-error=0",
+            response.headers()[header::CACHE_CONTROL]
+        );
+        assert_eq!(
+            json!({
+                "locationId": location_id.to_string(),
+                "basis": "SOURCE_DEFAULT_DERIVED",
+                "referenceRelease": release.as_str(),
+                "country": "DE",
+                "subdivision": "DE-BY",
+            }),
+            body_json(response).await?["item"]["geography"]
+        );
         Ok(())
     }
 
@@ -780,6 +824,7 @@ mod tests {
                 content_policy: None,
                 auction: None,
                 lot: None,
+                geography: None,
                 created: OffsetDateTime::UNIX_EPOCH,
                 updated: OffsetDateTime::UNIX_EPOCH,
             },

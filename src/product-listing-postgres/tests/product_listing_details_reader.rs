@@ -428,6 +428,50 @@ async fn should_select_earliest_search_filter_match_deterministically() {
     );
 }
 
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_read_the_advertised_inventory_geography_and_none_without_a_projection() {
+    let pool = get_postgres_client().await;
+    let located = persist_product(&pool, "details-geography", None, None).await;
+    let unlocated = persist_product(&pool, "details-no-geography", None, None).await;
+    let inventory_location = uuid::Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO product_listing_geographies (product_listing_id, dependency, geography, geography_version) VALUES ($1, '{}', $2, 1)",
+    )
+    .bind(located.id().as_uuid())
+    .bind(serde_json::json!({
+        "business": {
+            "location_id": uuid::Uuid::now_v7(),
+            "basis": "SOURCE_DEFAULT_DERIVED",
+            "reference_release": "iso-codes-4.20.1",
+            "country": "AT",
+            "subdivision": null,
+            "position": null,
+        },
+        "inventory": {
+            "location_id": inventory_location,
+            "basis": "SOURCE_DEFAULT_DERIVED",
+            "reference_release": "iso-codes-4.20.1",
+            "country": "DE",
+            "subdivision": "DE-BY",
+            "position": null,
+        },
+    }))
+    .execute(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("failed to seed listing geography: {error}"));
+
+    let geography = find_details(&pool, details_request(located.id(), None))
+        .await
+        .geography
+        .unwrap_or_else(|| panic!("the inventory geography must be read"));
+    let unlocated = find_details(&pool, details_request(unlocated.id(), None)).await;
+
+    assert_eq!(inventory_location, geography.location_id.into_uuid());
+    assert_eq!(Some("DE"), geography.country.map(|c| c.alpha2()));
+    assert_eq!(Some("DE-BY"), geography.subdivision.map(|s| s.as_str()));
+    assert!(unlocated.geography.is_none());
+}
+
 fn details_request(
     product_listing_id: ProductListingId,
     user_id: Option<UserId>,

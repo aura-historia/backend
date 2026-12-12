@@ -2,6 +2,11 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-12 — Listing geography on listing details (#3354)
+
+- **Additive:** the listing `item` of `GET /v1/product-listings/{productListingId}` (`getProductListing`) and `GET /v1/product-listings/by-slug/{productListingTitleSlugId}` (`getProductListingByTitleSlug`), for anonymous and signed-in requests alike, carries `geography` (`ListingGeographyData`) when the listing has an advertised-inventory geography: the same `locationId`, `basis`, `referenceRelease`, `country` and `subdivision` that geographic search summaries return for it. It never carries `point`, `precision` or `distanceKm`, and is omitted when the listing has none or when only coordinates locate its inventory (neither `country` nor `subdivision` is known). The detail-shaped listings of the watchlist, saved-search matches and the auction catalogue carry it the same way. Caching is unchanged; a geography change already advances `updated`.
+- **MCP:** `getProductListing` and `getProductListingByTitleSlug` return the same `geography`, as do the listings of `getWatchlistProductListings`, `patchWatchlistProduct`, `listSearchFilterMatches` and `getAuctionCatalogue`. [`mcp-tools.json`](mcp-tools.json) is updated; no tool was renamed or removed.
+
 ## 2026-12-11 — Provider slug `in` reserved for the webapp's provider directory (#3337)
 
 - **Changed:** a ListingSource never gets the `listingSourceSlugId` `in`, because the webapp serves provider pages at `/providers/{slug}` and its country and region directory at `/providers/in/{country}/{region}`. A source whose name slugifies to `in` gets the first free of `in-2`, `in-3`, and so on, as when the slug is taken. This applies to `POST /v1/admin/listing-sources` and to the ListingSource created when a proposed-source partnership application is approved. A source that already holds `in` moves to the first free of those when this release migrates, and its watchlist and saved-search notifications carry the new `listingSourceSlugId`.
