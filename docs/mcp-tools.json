@@ -10444,7 +10444,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Get the public profile of one provider (a dealer, auction house, marketplace or auction platform) by its listingSourceSlugId, the last segment of an Aura Historia provider page URL (/providers/{slug}): name, type, country and subdivision where it is located, operator, website, image and, when known, its location (country, subdivision, site roles, and a point only for business premises; show `location.attribution` next to it when present). Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address.",
+    "description": "Get the public profile of one provider (a dealer, auction house, marketplace or auction platform) by its listingSourceSlugId, the last segment of an Aura Historia provider page URL (/providers/{slug}): name, type, country and subdivision where it is located, operator, website, image and, when known, its location (country, subdivision, site roles, and a point for business premises and for a dealer's other sites except mail-only addresses; show `location.attribution` next to it when present). Each result's `viewLink.url` is the provider link meant to be shared with people: it carries Aura Historia's referral tagging, which is lost when its query parameters are changed. `viewLink.affiliate` is `true` when that link is an affiliate link, which can earn Aura Historia a commission. `url` is the provider's untagged address.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -10506,7 +10506,7 @@
           "type": "object"
         },
         "PublicListingSourceLocationData": {
-          "description": "Normalized geography of the site the provider's location default selects. `point` and\n`precision` appear only for a business premises located at `PREMISES` precision; there is\nnever address text.",
+          "description": "Normalized geography of the site the provider's location default selects. `point` and\n`precision` appear only at `PREMISES` precision, for a business premises or a dealer's site\nthat is not only a correspondence address; there is never address text.",
           "properties": {
             "attribution": {
               "anyOf": [

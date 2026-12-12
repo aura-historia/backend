@@ -172,7 +172,10 @@ selecting a site that can hold stock. The
 [reconciler](../.agents/skills/discover-antique-dealers/scripts/inventory.py) keeps policy
 assertions current as locations change: it adds, coarsens, refines or removes only policy
 assertions, and moves a default that selects a correspondence-only site to a site that can
-hold stock, keeping its business evidence, except for a partner's default.
+hold stock, keeping its business evidence, except for a partner's default. The default of a
+non-partner operator's only source also moves to the operator's only `BUSINESS_PREMISES` site
+once geocoding has given that site a point, when the policy asserts inventory and no first-party
+evidence does, so the profile shows where the dealer sells (#3352).
 
 Current unsuspended administrators/internal callers may manage defaults; other users need
 active operator-partnership membership and the exact source grant. Delegated credentials
@@ -185,9 +188,12 @@ location content; public inheritance excludes them.
 A source's public profile shows where the source is located: the public geography and roles
 of the active site its default selects, once the default asserts either meaning there; a
 selection without evidence establishes nothing. Eligibility is public discovery's. A profile
-pins a point only for a `BUSINESS_PREMISES` site located at premises precision, so it never
-puts a private, warehouse or correspondence address, or an approximate point, on a map;
-attribution follows the values actually returned.
+pins a point only at premises precision, and only for a `BUSINESS_PREMISES` site or, for a
+`DEALER`, a site with any role other than `CORRESPONDENCE`. A dealer sells
+from the address it publishes, usually its imprint (legal notice) address, which it already
+makes public. A profile never puts a correspondence address, another source type's warehouse
+or registered address, or an approximate point on a map; attribution follows the values
+actually returned.
 
 Assignment, applicability changes and clear require the current independent CAS revision.
 No-ops are silent; clear retains a revision tombstone. Assignment and applicability changes
@@ -296,6 +302,14 @@ Responses expose normalized candidate geography and attribution only, never prov
 references.
 Explicit point selection requires premises evidence. A selected candidate applies only to its
 binding, not other locations reusing the result; submitted assertions always retain precedence.
+
+Operators select points by one rule instead of reviewing each dealer site (#3352). The
+[point reconciler](../.agents/skills/discover-antique-dealers/scripts/points.py) selects a
+candidate for an unreviewed, active site of a non-partner `DEALER` operator that can hold
+stock, when that candidate is the only one carrying the submitted postal code (a US ZIP+4
+counts as its ZIP) and it is acceptable at premises precision. A site without a submitted
+postal code, or with several such candidates, stays for review. Selection reuses the retained evidence and costs no provider call; dealer onboarding
+runs the same rule once the new sites' resolutions settle.
 
 Evidence has no time limit, since the [provider terms](#provider-terms-and-retention-gate)
 impose none: time alone never causes another paid call or a repeated review. Only changed

@@ -32330,8 +32330,9 @@ components:
         the default asserts business association or advertised inventory there. Omitted when the
         source has no default, the default asserts neither, the site is retired or the site has
         no public geography. There is never address text, label or applicability evidence.
-        `point` and `precision` appear only when the site's roles include `BUSINESS_PREMISES` and
-        the point has `PREMISES` precision. `attribution` follows the returned values, so a
+        `point` and `precision` appear only when the point has `PREMISES` precision and the
+        site's roles include `BUSINESS_PREMISES` or, for a `DEALER`, any role other than
+        `CORRESPONDENCE`. `attribution` follows the returned values, so a
         withheld derived point needs none.
       properties:
         country: {type: string, description: ISO 3166-1 alpha-2 code.}

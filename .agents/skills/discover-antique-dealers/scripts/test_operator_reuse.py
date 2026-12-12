@@ -180,6 +180,7 @@ class OperatorReuseTest(unittest.TestCase):
         self.assertEqual("ploc_1", second["partyLocationId"])
         self.assertEqual(policy_evidence("COUNTRY"), second["advertisedInventory"])
         self.assertEqual(policy_evidence("COUNTRY"), owner["advertisedInventory"])
+        self.assertEqual("ploc_owner", owner["partyLocationId"])
 
     def test_should_select_a_stock_site_instead_of_a_correspondence_address(self):
         self.row.pop("existingOperator")
@@ -306,6 +307,54 @@ class OperatorReuseTest(unittest.TestCase):
         self.run_onboard()
         self.assertEqual("NEW", self.api.writes()[0][2]["operator"]["type"])
         self.assertEqual(2, len(self.api.parties))
+
+
+
+class PremisesDefaultTest(unittest.TestCase):
+    """verify accepts a default the inventory policy moved onto the operator's only premises."""
+
+    ROW = {"facts": {"locations": {"value": [{"roles": ["REGISTERED_ADDRESS"]}]}}}
+    IDS = {"partyLocationIds": ["ploc_reviewed"]}
+
+    def check(self, selected, premises_id):
+        current = {"eligibility": "ACTIVE", "assignment": {"partyLocationId": selected}}
+        verify.check_location_default(current, self.ROW, self.IDS, None, premises_id)
+
+    def test_should_accept_a_reviewed_site_or_the_policy_premises(self):
+        self.check("ploc_reviewed", None)
+        self.check("ploc_premises", "ploc_premises")
+
+    def premises(self, selected, inventory=None):
+        sites = [{"id": "ploc_reviewed", "lifecycle": "ACTIVE", "roles": ["REGISTERED_ADDRESS"]},
+                 {"id": "ploc_premises", "lifecycle": "ACTIVE", "roles": ["BUSINESS_PREMISES"]},
+                 {"id": "ploc_second", "lifecycle": "ACTIVE", "roles": ["BUSINESS_PREMISES", "CORRESPONDENCE"]},
+                 {"id": "ploc_warehouse", "lifecycle": "ACTIVE", "roles": ["WAREHOUSE"]},
+                 {"id": "ploc_retired", "lifecycle": "RETIRED", "roles": ["BUSINESS_PREMISES"]}]
+
+        class Api:
+            def request(self, method, path, body=None):
+                return {"items": sites}
+        assignment = {"partyLocationId": selected} | ({"advertisedInventory": inventory} if inventory else {})
+        return verify.policy_premises(Api(), "pty_a", assignment)
+
+    def test_should_accept_any_active_business_premises_with_policy_or_no_inventory(self):
+        # A second premises, or a partnership, appearing after the move does not undo it.
+        for selected, inventory in [("ploc_premises", None), ("ploc_second", None),
+                                    ("ploc_premises", policy_evidence("SITE")), ("ploc_premises", LEGACY)]:
+            with self.subTest(selected=selected, inventory=inventory):
+                self.assertEqual(selected, self.premises(selected, inventory))
+
+    def test_should_not_accept_sites_the_policy_never_moves_a_default_to(self):
+        explicit = {"reference": "https://dealer.example/showroom", "scope": "ADVERTISED_INVENTORY"}
+        for selected, inventory in [("ploc_warehouse", None), ("ploc_retired", None),
+                                    ("ploc_unknown", None), ("ploc_premises", explicit)]:
+            with self.subTest(selected=selected, inventory=inventory):
+                self.assertIsNone(self.premises(selected, inventory))
+
+    def test_should_reject_any_other_unreviewed_site(self):
+        for premises_id in (None, "ploc_premises"):
+            with self.subTest(premises_id=premises_id), self.assertRaisesRegex(ValueError, "default differs"):
+                self.check("ploc_other", premises_id)
 
 
 if __name__ == "__main__":
