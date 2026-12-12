@@ -122,6 +122,11 @@ pub struct ProductListingDetailsData<
     auction: Option<AuctionSummaryData>,
     #[serde(skip_serializing_if = "Option::is_none")]
     lot: Option<ProductListingLotData>,
+    /// Where the listing's provider advertises its inventory: the effective advertised-inventory
+    /// geography that geographic search summaries return, without `point`, `precision` and
+    /// `distanceKm`. Omitted when the listing has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    geography: Option<crate::geographic_search::ListingGeographyData>,
     #[serde(with = "time::serde::rfc3339")]
     #[schemars(schema_with = "crate::wire::schema::datetime")]
     created: OffsetDateTime,
@@ -437,6 +442,9 @@ where
             content_policy: view.content_policy.map(Into::into),
             auction: view.auction.map(Into::into),
             lot: view.lot.map(Into::into),
+            geography: view
+                .geography
+                .map(crate::geographic_search::ListingGeographyData::without_position),
             created: view.created,
             updated: view.updated,
         }

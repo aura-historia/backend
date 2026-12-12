@@ -138,22 +138,37 @@ pub struct ListingGeographyData {
     #[serde(skip_serializing_if = "Option::is_none")]
     distance_km: Option<f64>,
 }
+impl ListingGeographyData {
+    /// The place of a listing read without a search origin: country and subdivision only. Its
+    /// coordinates stay off detail responses, which are public and cached (#3354).
+    pub(crate) fn without_position(
+        d: product_listing_service::geography::GeographicDimension,
+    ) -> Self {
+        Self {
+            location_id: d.location_id,
+            basis: product_listing_service::geography::GeographicDimension::BASIS,
+            reference_release: d.reference_release.as_str(),
+            country: d.country.map(|c| c.alpha2()),
+            subdivision: d.subdivision.map(|s| s.as_str()),
+            point: None,
+            precision: None,
+            distance_km: None,
+        }
+    }
+}
 impl From<product_listing_service::geographic_search::ListingDiscoveryGeography>
     for ListingGeographyData
 {
     fn from(d: product_listing_service::geographic_search::ListingDiscoveryGeography) -> Self {
+        let position = d.geography.position;
         Self {
-            location_id: d.geography.location_id,
-            basis: product_listing_service::geography::GeographicDimension::BASIS,
-            reference_release: d.geography.reference_release.as_str(),
-            country: d.geography.country.map(|c| c.alpha2()),
-            subdivision: d.geography.subdivision.map(|s| s.as_str()),
-            point: d.geography.position.map(|p| OriginData {
+            point: position.map(|p| OriginData {
                 latitude: p.point().latitude_degrees(),
                 longitude: p.point().longitude_degrees(),
             }),
-            precision: d.geography.position.map(|p| p.precision().as_str()),
+            precision: position.map(|p| p.precision().as_str()),
             distance_km: d.distance_km,
+            ..Self::without_position(d.geography)
         }
     }
 }

@@ -13,6 +13,7 @@ use product_listing_core::listing_lifecycle::ListingLifecycle;
 use product_listing_core::product_listing_image::ProductListingImage;
 use product_listing_core::product_listing_price::{PriceRange, ProductListingPrice};
 use product_listing_core::title::Title;
+use product_listing_service::geography::GeographicDimension;
 use serde::Deserialize;
 use url::Url;
 
@@ -179,6 +180,20 @@ pub(super) fn lifecycle(value: &str) -> Decoded<ListingLifecycle> {
         .ok_or_else(|| InvalidListingRowValue::rejected("lifecycle", "unknown lifecycle code"))
 }
 
+/// Selects the advertised-inventory dimension of the persisted effective geography, the one
+/// public listing `geography` reports. The whole projection is decoded, so an invalid business
+/// dimension fails the read as well.
+pub(super) fn inventory_geography(
+    effective_geography: Option<serde_json::Value>,
+) -> Decoded<Option<GeographicDimension>> {
+    let Some(value) = effective_geography else {
+        return Ok(None);
+    };
+    Ok(crate::geography::decode(value)
+        .map_err(InvalidListingRowValue::of("effective geography"))?
+        .inventory)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,6 +234,57 @@ mod tests {
             error
                 .source()
                 .is_some_and(|source| source.is::<std::num::TryFromIntError>())
+        );
+    }
+
+    fn dimension(country: &str) -> serde_json::Value {
+        serde_json::json!({
+            "location_id": uuid::Uuid::now_v7(),
+            "basis": "SOURCE_DEFAULT_DERIVED",
+            "reference_release": "iso-codes-4.20.1",
+            "country": country,
+            "subdivision": null,
+            "position": null,
+        })
+    }
+
+    #[test]
+    fn should_select_the_inventory_dimension_of_the_effective_geography() {
+        let geography = inventory_geography(Some(serde_json::json!({
+            "business": dimension("AT"),
+            "inventory": dimension("DE"),
+        })))
+        .expect("valid effective geography");
+
+        assert_eq!(
+            Some("DE"),
+            geography.and_then(|d| d.country).map(|c| c.alpha2())
+        );
+    }
+
+    #[test]
+    fn should_read_no_geography_when_only_a_business_association_applies() {
+        let geography = inventory_geography(Some(serde_json::json!({
+            "business": dimension("AT"),
+            "inventory": null,
+        })))
+        .expect("valid effective geography");
+
+        assert!(geography.is_none());
+    }
+
+    #[test]
+    fn should_reject_an_effective_geography_with_an_invalid_dimension() {
+        let Err(error) = inventory_geography(Some(serde_json::json!({
+            "business": { "basis": "UNKNOWN" },
+            "inventory": dimension("DE"),
+        }))) else {
+            panic!("an invalid business dimension must fail the read");
+        };
+
+        assert_eq!(
+            "invalid persisted listing effective geography",
+            error.to_string()
         );
     }
 

@@ -23716,6 +23716,19 @@ components:
         lot:
           $ref: '#/components/schemas/ProductListingLotData'
           description: Listing-owned lot facts. Omitted when the listing has no lot facts.
+        geography:
+          description: >-
+            Where the provider advertises the listing's inventory: the same advertised-inventory
+            geography, selected by the backend, that geographic search summaries return, with the
+            same `locationId`, `basis`, `referenceRelease`, `country` and `subdivision`. It never
+            carries `point`, `precision` or `distanceKm`. Omitted when the listing has none.
+          allOf: [{$ref: '#/components/schemas/ListingGeographyData'}]
+          example:
+            locationId: ploc_01kcd2r7hsfvbs4t2y3kz6m8qa
+            basis: SOURCE_DEFAULT_DERIVED
+            referenceRelease: iso-codes-4.20.1
+            country: DE
+            subdivision: DE-BY
         created:
           type: string
           format: date-time
@@ -23798,6 +23811,19 @@ components:
         lot:
           $ref: '#/components/schemas/ProductListingLotData'
           description: Listing-owned lot facts. Omitted when the listing has no lot facts.
+        geography:
+          description: >-
+            Where the provider advertises the listing's inventory: the same advertised-inventory
+            geography, selected by the backend, that geographic search summaries return, with the
+            same `locationId`, `basis`, `referenceRelease`, `country` and `subdivision`. It never
+            carries `point`, `precision` or `distanceKm`. Omitted when the listing has none.
+          allOf: [{$ref: '#/components/schemas/ListingGeographyData'}]
+          example:
+            locationId: ploc_01kcd2r7hsfvbs4t2y3kz6m8qa
+            basis: SOURCE_DEFAULT_DERIVED
+            referenceRelease: iso-codes-4.20.1
+            country: DE
+            subdivision: DE-BY
         created:
           type: string
           format: date-time
