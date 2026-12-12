@@ -240,9 +240,9 @@ export function stageConfig(stage: StageName): StageConfig {
         logGroupName: `/aura-historia/${stage}/host/crawler`,
         logRetentionDays: 7,
         metricNamespace: "AuraHistoria/Crawler",
-        // A pass takes 8 to 20 minutes and records its metrics only when it ends; an hour
-        // without one is a stall, not a long pass.
-        scraperPassSilenceMinutes: 60,
+        // A pass records its metrics only when it ends. From 2026-11-28 to 12-12 the longest
+        // pass took 50 minutes (p99 31) and the longest gap between finished passes was 45.
+        scraperPassSilenceMinutes: 90,
         // Each evening of 13 to 15 November 2026 had one hour of 79 to 163 failed runs; every
         // other hour had at most 54.
         spiderRunFailuresPerHour: 200,

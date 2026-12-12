@@ -272,7 +272,7 @@ records become `AuraHistoria/Crawler` metrics when its journal reaches
 | `…-host-serving-io-pressure` | Serving-tier tasks waited for I/O at least 25% of the time in three consecutive 5-minute periods |
 | `…-host-search-latency` | Product search and similar-listing requests took at least 2 s on average at the origin in three consecutive 5-minute periods, as Caddy's [access log](../host/prod/README.md#caddy) records them |
 | `…-host-backup-stale` | The last successful backup is at least 26 hours old; no recorded backup counts as stale |
-| `…-crawler-scraper-pass-stalled`, `…-crawler-no-captures`, `…-crawler-spider-runs-failing` | No scraper pass finishes for an hour, the crawler captures nothing for a day, or fails unusually many spider runs ([crawler alarms](crawler/operations.md#metrics-and-alarms)); the first two fire while the crawler is stopped |
+| `…-crawler-scraper-pass-stalled`, `…-crawler-no-captures`, `…-crawler-spider-runs-failing` | No scraper pass finishes for 90 minutes, the crawler captures nothing for a day, or fails unusually many spider runs ([crawler alarms](crawler/operations.md#metrics-and-alarms)); the first two fire while the crawler is stopped |
 | `…-host-origin-5xx` | At least 10 requests to `api.` or `mcp.` failed with 5xx at the origin in two consecutive 5-minute periods, counted from Caddy's [access log](../host/prod/README.md#caddy); one failing endpoint fires it, which the CloudFront rate alarms miss |
 | `…-api-cloudfront-5xx-rate`, `…-mcp-cloudfront-5xx-rate` | At least 5% of a distribution's requests failed with 5xx in two consecutive 5-minute periods of at least 10 requests |
 

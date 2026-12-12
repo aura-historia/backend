@@ -107,11 +107,11 @@ describe("monitoring stacks", () => {
     expect(records).toContain(`METRICS_NAMESPACE: &str = "${crawler.metricNamespace}";`);
     for (const name of Object.values(CRAWLER_METRICS)) expect(records).toMatch(new RegExp(`^\\s+${name} => \\w+,$`, "m"));
     expect(alarmsIn(monitoring, crawler.metricNamespace)).toHaveLength(3);
-    // A pass records its duration even when it finds no work, but only when it ends: an hour
+    // A pass records its duration even when it finds no work, but only when it ends: 90 minutes
     // without one is a stall, however long a pass takes.
     expect(alarm(monitoring, "aura-historia-prod-crawler-scraper-pass-stalled").Properties).toMatchObject({
       MetricName: "ScraperPassDuration", Statistic: "SampleCount", Period: 900, Threshold: 1,
-      ComparisonOperator: "LessThanThreshold", EvaluationPeriods: 4, DatapointsToAlarm: 4, TreatMissingData: "breaching",
+      ComparisonOperator: "LessThanThreshold", EvaluationPeriods: 6, DatapointsToAlarm: 6, TreatMissingData: "breaching",
     });
     expect(alarm(monitoring, "aura-historia-prod-crawler-no-captures").Properties).toMatchObject({
       MetricName: "ScrapesSucceeded", Statistic: "Sum", Period: 86400, Threshold: 0,

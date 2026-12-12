@@ -147,7 +147,7 @@ const SCRAPER_BATCH_TIME_BUDGET_SECS_ENV: &str = "CRAWLER_SCRAPER_BATCH_TIME_BUD
 /// The longest scraper batch budget an operator may set, 15 minutes: a mistyped value such as
 /// `3000` fails startup instead of letting one shop hold its scraper slot for hours. A pass starts
 /// batches in rounds while more sources are due than run at once, so a long budget can stretch a
-/// pass towards the pass-stalled alarm's hour (`docs/crawler/operations.md#throughput`).
+/// pass towards the pass-stalled alarm's 90 minutes (`docs/crawler/operations.md#throughput`).
 const MAX_SCRAPER_BATCH_TIME_BUDGET_SECS: u32 = 15 * 60;
 const SPIDER_CONCURRENCY_ENV: &str = "CRAWLER_SPIDER_CONCURRENCY";
 const SPIDER_CRAWL_BUDGET_SECS_ENV: &str = "CRAWLER_SPIDER_CRAWL_BUDGET_SECS";

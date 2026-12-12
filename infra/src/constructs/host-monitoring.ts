@@ -325,7 +325,7 @@ export class CrawlerMonitoring extends Construct {
       }));
 
     // A pass records its duration only when it ends, so a duration threshold fired on every long
-    // pass. A finished pass always records one; an hour of silence is a stall.
+    // pass. A finished pass always records one; silence well beyond the longest pass is a stall.
     const silentPeriods = crawler.scraperPassSilenceMinutes / 15;
     alarm("scraper-pass-stalled", `No scraper pass finished in ${crawler.scraperPassSilenceMinutes} minutes: the crawler, its log shipper or its database stalled, or the crawler is stopped.`, {
       metric: metric(CRAWLER_METRICS.scraperPassDuration, "SampleCount", cdk.Duration.minutes(15)),
