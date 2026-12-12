@@ -665,7 +665,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_pin_the_registered_address_a_dealer_source_selects()
+    async fn should_pin_a_registered_address_only_for_a_dealer_source()
     -> Result<(), Box<dyn std::error::Error>> {
         let location_id = PartyLocationId::new();
         let mut registered = party_location(location_id);
@@ -675,20 +675,26 @@ mod tests {
             geo::SpatialPrecision::Premises,
             None,
         )?);
-        let handler = located_handler(
-            Arc::new(Mutex::new(State::default())),
-            SelectedLocationEligibility::Active,
-            FakeLocations::new(Some(registered), 0),
-        )?;
+        for (source_type, pinned) in [
+            (ListingSourceType::Dealer, true),
+            (ListingSourceType::AuctionHouse, false),
+        ] {
+            let mut handler = located_handler(
+                Arc::new(Mutex::new(State::default())),
+                SelectedLocationEligibility::Active,
+                FakeLocations::new(Some(registered.clone()), 0),
+            )?;
+            handler.reader.summary.listing_source_type = source_type;
 
-        let profile = handler
-            .execute(&context(Principal::Anonymous), request()?)
-            .await?;
+            let profile = handler
+                .execute(&context(Principal::Anonymous), request()?)
+                .await?;
 
-        let location = profile
-            .location
-            .ok_or("the selected site should be located")?;
-        assert!(location.position.is_some());
+            let location = profile
+                .location
+                .ok_or("the selected site should be located")?;
+            assert_eq!(pinned, location.position.is_some(), "{source_type:?}");
+        }
         Ok(())
     }
 

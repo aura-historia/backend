@@ -4,7 +4,8 @@ import unittest
 
 from unittest.mock import patch
 
-from inventory import (LEGACY_REFERENCE, POLICY_REFERENCE, apply, decide, default_site,
+from inventory import (LEGACY_REFERENCE, POLICY_REFERENCE, apply, decide, default_site, inspect,
+                       sole_source_parties,
                        policy_evidence, read, same_inventory)
 
 EXPLICIT = {"reference": "https://dealer.example/showroom", "scope": "ADVERTISED_INVENTORY", "granularity": "SITE"}
@@ -115,7 +116,9 @@ class DecideTest(unittest.TestCase):
         for inventory in (None, policy_evidence("SUBDIVISION")):
             with self.subTest(inventory=inventory):
                 self.assertEqual(("MOVE", "PREFER_BUSINESS_PREMISES"),
-                                 decide("DEALER", locations, default(inventory=inventory)))
+                                 decide("DEALER", locations, default(inventory=inventory),
+                                        may_move_to_premises=True))
+        self.assertEqual("SET", decide("DEALER", locations, default())[0])
 
     def test_should_keep_a_default_when_business_premises_are_not_one_other_site(self):
         registered = site("ploc_a", ("REGISTERED_ADDRESS",))
@@ -126,13 +129,50 @@ class DecideTest(unittest.TestCase):
             ([site("ploc_a"), site("ploc_b", ("WAREHOUSE",))], False),
         ]:
             with self.subTest(locations=[l["id"] for l in locations], partner=partner):
-                self.assertEqual("SET", decide("DEALER", locations, default(), partner=partner)[0])
+                self.assertEqual("SET", decide("DEALER", locations, default(), partner=partner,
+                                               may_move_to_premises=True)[0])
 
     def test_should_never_change_explicit_evidence(self):
         for locations in ([site("ploc_a")], [site("ploc_a"), site("ploc_b", country="FR")], [],
                           [site("ploc_a", MAIL), site("ploc_b")]):
             self.assertEqual((None, "EXPLICIT_EVIDENCE"),
                              decide("DEALER", locations, default(inventory=EXPLICIT)))
+
+
+class PremisesMoveTest(unittest.TestCase):
+    """Inspecting a source whose default selects a registered address beside one premises."""
+
+    SOURCE = {"listingSourceId": "ls_a", "listingSourceType": "DEALER", "operator": {"partyId": "pty_a"}}
+    LOCATIONS = [site("ploc_a", ("REGISTERED_ADDRESS",)), site("ploc_b")]
+
+    def plan(self, premises_precision, movable=frozenset({"pty_a"})):
+        candidate = {"index": 0, "acceptable": True, "geography": {"country": "DE"}}
+        if premises_precision:
+            candidate["position"] = {"precision": premises_precision}
+        responses = {
+            "/v1/admin/listing-sources/ls_a/location-default": default(),
+            "/v1/admin/parties/pty_a/locations/ploc_b/resolution": {"resolution": {
+                "status": "ACCEPTED", "candidates": [candidate], "selectedCandidateIndex": 0}},
+        }
+
+        class Api:
+            def request(self, method, path, body=None):
+                return responses[path]
+        return inspect(Api(), self.SOURCE, lambda _: self.LOCATIONS, movable)
+
+    def test_should_move_onto_premises_that_have_a_map_point(self):
+        plan = self.plan("PREMISES")
+        self.assertEqual(("MOVE", "ploc_b"), (plan["action"], plan["partyLocationId"]))
+
+    def test_should_keep_the_default_when_the_premises_have_no_point_or_the_operator_is_not_movable(self):
+        for precision, movable in [(None, frozenset({"pty_a"})), ("STREET", frozenset({"pty_a"})),
+                                   ("PREMISES", frozenset())]:
+            with self.subTest(precision=precision, movable=movable):
+                self.assertEqual("SET", self.plan(precision, movable)["action"])
+
+    def test_should_allow_the_move_only_for_operators_with_one_source(self):
+        sources = [{"operator": {"partyId": p}} for p in ("pty_a", "pty_b", "pty_b")]
+        self.assertEqual(frozenset({"pty_a"}), sole_source_parties(sources))
 
 
 class DefaultSiteTest(unittest.TestCase):

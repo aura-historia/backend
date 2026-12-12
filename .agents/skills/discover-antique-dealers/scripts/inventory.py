@@ -6,9 +6,11 @@ hold stock: every location except one whose only role is CORRESPONDENCE (PO box,
 owner decision 2026-11-28). One such site gets inventory at SITE granularity; several sites that
 share a subdivision get SUBDIVISION, several in one country COUNTRY (#3189). Sites in several
 countries, or none that can hold stock, get no policy assertion. The source's default must select
-a site that can hold stock; a default on a correspondence-only site is moved to one. A non-partner
-default on another site moves to the operator's business premises when it has exactly one, so
-the source is shown where it sells (#3352).
+a site that can hold stock; a default on a correspondence-only site is moved to one. The default
+of an operator's only source, when not a partner's, moves from another site to the operator's
+business premises when it has exactly one and that site has a map point, so the profile shows
+where the dealer sells (#3352). Run points.py first. Onboarding's sibling reconciliation never
+makes this move: a ledger row's default must stay on one of its own reviewed sites.
 
 Assertions carry POLICY_REFERENCE so they stay distinguishable from first-party inventory
 evidence. LEGACY_REFERENCE assertions remain current where the policy asserts SITE. Only policy
@@ -115,8 +117,9 @@ def asserts(inventory, granularity):
     return current == granularity
 
 
-def decide(source_type, locations, default, partner=False):
-    """Return (action, reason); action is SET, CLEAR, MOVE or None."""
+def decide(source_type, locations, default, partner=False, may_move_to_premises=False):
+    """Return (action, reason); action is SET, CLEAR, MOVE or None. `may_move_to_premises` says
+    whether the default may move from another stock site to the operator's only premises."""
     assignment = default.get("assignment")
     inventory = (assignment or {}).get("advertisedInventory")
     if inventory and not is_policy(inventory):
@@ -133,7 +136,7 @@ def decide(source_type, locations, default, partner=False):
         return None, "DEFAULT_SELECTS_UNKNOWN_LOCATION"
     if not can_hold_stock(selected):
         return (None, "PARTNER_DEFAULT_ON_CORRESPONDENCE") if partner else ("MOVE", reason)
-    if not partner and premises_site(locations) not in (None, selected):
+    if may_move_to_premises and not partner and premises_site(locations) not in (None, selected):
         return "MOVE", "PREFER_BUSINESS_PREMISES"
     if inventory and asserts(inventory, granularity):
         return None, "POLICY_CURRENT"
@@ -167,12 +170,24 @@ def default_path(source_id):
     return "/v1/admin/listing-sources/" + source_id + "/location-default"
 
 
-def inspect(api, source, party_locations):
+def has_point(api, party_id, location_id):
+    """Whether the location's selected or accepted candidate carries a premises point."""
+    # Imported here: points.py builds on this module.
+    from points import pinned_point
+    from subdivisions import current_resolution
+    return pinned_point(current_resolution(api, party_id, location_id))
+
+
+def inspect(api, source, party_locations, movable_parties=frozenset()):
     source_id = source["listingSourceId"]
+    party_id = source["operator"]["partyId"]
     default = read(api, default_path(source_id))
-    locations = party_locations(source["operator"]["partyId"])
-    action, reason = decide(source["listingSourceType"], locations, default,
-                            partner=bool(source["operator"].get("partner")))
+    locations = party_locations(party_id)
+    partner = bool(source["operator"].get("partner"))
+    action, reason = decide(source["listingSourceType"], locations, default, partner,
+                            may_move_to_premises=party_id in movable_parties)
+    if reason == "PREFER_BUSINESS_PREMISES" and not has_point(api, party_id, premises_site(locations)["id"]):
+        action, reason = decide(source["listingSourceType"], locations, default, partner)
     granularity, _ = policy_granularity(source["listingSourceType"], locations)
     assignment = default.get("assignment") or {}
     plan = {"listingSourceId": source_id, "action": action, "reason": reason,
@@ -203,10 +218,12 @@ def apply(api, plan):
         raise ValueError("Advertised inventory readback differs")
 
 
-def reconcile(api, sources, party_locations, apply_changes, limit=None, workers=2, log=print):
-    """Plan every source and, when asked, write pending changes; returns (plans, written, failures)."""
+def reconcile(api, sources, party_locations, apply_changes, limit=None, workers=2, log=print,
+              movable_parties=frozenset()):
+    """Plan every source and, when asked, write pending changes; returns (plans, written, failures).
+    Only defaults of `movable_parties` may move to their operator's premises."""
     with ThreadPoolExecutor(max_workers=workers) as executor:
-        plans = list(executor.map(lambda s: inspect(api, s, party_locations), sources))
+        plans = list(executor.map(lambda s: inspect(api, s, party_locations, movable_parties), sources))
     pending = [p for p in plans if p["action"]]
     written, failures = Counter(), 0
     if apply_changes:
@@ -221,6 +238,12 @@ def reconcile(api, sources, party_locations, apply_changes, limit=None, workers=
                 if "HTTP 401" in str(error) or "HTTP 403" in str(error):
                     break
     return plans, written, failures
+
+
+def sole_source_parties(sources):
+    """Operator Parties with exactly one listing source."""
+    counts = Counter(source["operator"]["partyId"] for source in sources)
+    return frozenset(party for party, count in counts.items() if count == 1)
 
 
 def cached_locations(api):
@@ -245,12 +268,13 @@ def main():
     args = parser.parse_args()
     api = AuraApi(credential_file=args.credential_file)
     sources = api.collection("/v1/admin/listing-sources")
+    movable = sole_source_parties(sources)
     if args.source:
         sources = [s for s in sources if s["listingSourceId"] in set(args.source)]
     if args.party:
         sources = [s for s in sources if s["operator"]["partyId"] in set(args.party)]
     plans, written, failures = reconcile(api, sources, cached_locations(api), args.apply,
-                                         args.limit, args.workers)
+                                         args.limit, args.workers, movable_parties=movable)
     pending = Counter(p["action"] + ":" + (p["granularity"] or "-") for p in plans if p["action"])
     print(json.dumps({"listingSources": len(plans),
                       "byReason": dict(Counter(p["reason"] for p in plans)),

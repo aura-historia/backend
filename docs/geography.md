@@ -172,7 +172,9 @@ selecting a site that can hold stock. The
 [reconciler](../.agents/skills/discover-antique-dealers/scripts/inventory.py) keeps policy
 assertions current as locations change: it adds, coarsens, refines or removes only policy
 assertions, and moves a default that selects a correspondence-only site to a site that can
-hold stock, keeping its business evidence, except for a partner's default.
+hold stock, keeping its business evidence, except for a partner's default. The default of an
+operator's only source also moves to the operator's only `BUSINESS_PREMISES` site once that site
+has a point, so the profile shows where the dealer sells (#3352).
 
 Current unsuspended administrators/internal callers may manage defaults; other users need
 active operator-partnership membership and the exact source grant. Delegated credentials
@@ -186,7 +188,7 @@ A source's public profile shows where the source is located: the public geograph
 of the active site its default selects, once the default asserts either meaning there; a
 selection without evidence establishes nothing. Eligibility is public discovery's. A profile
 pins a point only at premises precision, and only for a `BUSINESS_PREMISES` site or, for a
-`DEALER`, a site that can hold stock as the inventory policy below counts it. A dealer sells
+`DEALER`, a site with any role other than `CORRESPONDENCE`. A dealer sells
 from the address it publishes, usually its imprint (legal notice) address, which it already
 makes public. A profile never puts a correspondence address, another source type's warehouse
 or registered address, or an approximate point on a map; attribution follows the values

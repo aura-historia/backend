@@ -180,6 +180,7 @@ class OperatorReuseTest(unittest.TestCase):
         self.assertEqual("ploc_1", second["partyLocationId"])
         self.assertEqual(policy_evidence("COUNTRY"), second["advertisedInventory"])
         self.assertEqual(policy_evidence("COUNTRY"), owner["advertisedInventory"])
+        self.assertEqual("ploc_owner", owner["partyLocationId"])
 
     def test_should_select_a_stock_site_instead_of_a_correspondence_address(self):
         self.row.pop("existingOperator")

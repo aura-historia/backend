@@ -9,8 +9,10 @@ no reviewed selection, and exactly one candidate carries the submitted postal co
 as its ZIP) and is acceptable at PREMISES precision. Everything else is reported and left for review.
 
 Selection reuses the retained evidence, so it costs no provider call. It re-derives the listing
-geography of every source whose inventory sits at the site, so pace bulk runs. Read-only by
-default; --apply writes, --party and --limit bound a run.
+geography of every source whose inventory sits at the site and reindexes those listings: run
+bulk changes in batches of at most 400 selections, waiting between batches until the
+listing-geography work and the OpenSearch queue have drained. Read-only by default; --apply
+writes, --party and --limit bound a run.
 """
 
 import argparse
@@ -37,6 +39,19 @@ def premises(candidate):
     return bool(candidate) and (candidate.get("position") or {}).get("precision") == "PREMISES"
 
 
+def candidate_at(resolution, index):
+    return next((c for c in resolution["candidates"] if c["index"] == index), None) \
+        if index is not None else None
+
+
+def pinned_point(resolution):
+    """Whether the selected, else the accepted, candidate carries a premises point."""
+    if not resolution:
+        return False
+    index = resolution.get("selectedCandidateIndex")
+    return premises(candidate_at(resolution, resolution.get("acceptedCandidateIndex") if index is None else index))
+
+
 def decide(location, resolution):
     """Return (candidate index to select or None, reason)."""
     if location["lifecycle"] != "ACTIVE":
@@ -51,15 +66,13 @@ def decide(location, resolution):
         return None, resolution["status"]
     if resolution.get("selectedCandidateIndex") is not None:
         return None, "REVIEWED"
-    candidates = resolution["candidates"]
-    accepted = next((c for c in candidates if c["index"] == resolution.get("acceptedCandidateIndex")), None)
-    if premises(accepted):
+    if pinned_point(resolution):
         return None, "POINT_ACCEPTED"
     geography = location.get("geography") or {}
     submitted = postal(geography.get("country"), geography.get("postalCode"))
     if not submitted:
         return None, "NO_SUBMITTED_POSTAL_CODE"
-    matches = [c for c in candidates if postal(geography.get("country"),
+    matches = [c for c in resolution["candidates"] if postal(geography.get("country"),
                                                (c.get("geography") or {}).get("postalCode")) == submitted]
     if not matches:
         return None, "NO_POSTAL_MATCH"
@@ -95,14 +108,17 @@ def apply(api, plan):
     api.request("POST", selection, {"expectedRevision": location["revision"],
                                     "resolutionId": resolution["resolutionId"],
                                     "generation": resolution["generation"], "candidateIndex": index})
-    if current_resolution(api, plan["partyId"], plan["partyLocationId"]).get("selectedCandidateIndex") != index:
+    selected = (current_resolution(api, plan["partyId"], plan["partyLocationId"]) or {}).get("selectedCandidateIndex")
+    if selected != index:
         raise ValueError("Candidate selection readback differs")
 
 
 def dealer_parties(sources):
-    """Operator Parties of DEALER sources whose operator has no active partnership."""
+    """Operator Parties of DEALER sources, without any Party one of its sources reports as a partner
+    (a source created in this run does not carry the flag)."""
+    partners = {s["operator"]["partyId"] for s in sources if s["operator"].get("partner")}
     return sorted({s["operator"]["partyId"] for s in sources
-                   if s["listingSourceType"] == "DEALER" and not s["operator"].get("partner")})
+                   if s["listingSourceType"] == "DEALER"} - partners)
 
 
 def plan_parties(api, parties, workers=4):
@@ -148,19 +164,26 @@ def main():
     parser.add_argument("--party", action="append", help="Restrict to Party IDs; repeatable")
     parser.add_argument("--limit", type=int, help="Maximum number of selections in this run")
     parser.add_argument("--workers", type=int, default=4, help="Concurrent read workers")
-    parser.add_argument("--pause", type=float, default=0.2, help="Seconds between selections")
+    parser.add_argument("--pause", type=float, default=1.0, help="Seconds between selections")
     parser.add_argument("--report", help="Write every plan and outcome as JSON lines to this file")
     args = parser.parse_args()
     api = AuraApi(credential_file=args.credential_file)
     parties = dealer_parties(api.collection("/v1/admin/listing-sources"))
     if args.party:
+        ignored = sorted(set(args.party) - set(parties))
+        if ignored:
+            print("IGNORED partner or non-dealer Parties:", " ".join(ignored), flush=True)
         parties = [p for p in parties if p in set(args.party)]
     plans = plan_parties(api, parties, args.workers)
-    written, failures = write(api, plans, args.limit, args.pause) if args.apply else (0, 0)
-    if args.report:
-        with open(args.report, "w", encoding="utf-8") as stream:
-            for plan in plans:
-                stream.write(json.dumps(plan, ensure_ascii=False) + "\n")
+    written, failures = 0, 0
+    try:
+        if args.apply:
+            written, failures = write(api, plans, args.limit, args.pause)
+    finally:
+        if args.report:
+            with open(args.report, "w", encoding="utf-8") as stream:
+                for plan in plans:
+                    stream.write(json.dumps(plan, ensure_ascii=False) + "\n")
     by_country = {}
     for plan in plans:
         by_country.setdefault(plan["country"] or "", Counter())[plan["reason"]] += 1

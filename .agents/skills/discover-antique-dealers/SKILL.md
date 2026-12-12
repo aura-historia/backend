@@ -191,7 +191,8 @@ it also reconciles the operator's other sources, whose granularity may change. T
 source, including ones not created through this ledger. Run it with `--party` after adding,
 retiring or correcting a location outside onboarding (enrichment, admin edits). It adds,
 coarsens, refines or removes only policy assertions, moves a non-partner default off a
-correspondence-only site or onto the operator's only business premises, and never changes
+correspondence-only site, moves the default of an operator's only source onto the operator's
+only business premises once that site has a point (run `points.py` first), and never changes
 first-party inventory evidence. It is read-only
 by default; `--apply` writes, `--source`, `--party` and `--limit` bound a run. Each write
 re-derives geography for all of the source's listings, so pace bulk runs.
@@ -214,7 +215,9 @@ carries the site's postal code when it is at premises precision
 makes a provider call. Run it with `--party` after a location changes outside onboarding,
 or when onboarding reports sites still resolving. It is read-only by default; `--apply`
 writes, `--party` and `--limit` bound a run, and `--report` lists the sites left for review.
-Each selection re-derives geography for the listings stocked at the site, so pace bulk runs.
+Each selection re-derives geography for the listings stocked at the site and reindexes them:
+run bulk changes in batches of at most 400 selections, waiting between batches until
+`listing_geography_work` and the `product-listing-opensearch` queue have drained.
 
 ```sh
 python3 .agents/skills/discover-antique-dealers/scripts/points.py --credential-file FILE --party PARTY --apply

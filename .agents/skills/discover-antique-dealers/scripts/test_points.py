@@ -2,7 +2,9 @@
 
 import unittest
 
-from points import SELECT, decide, dealer_parties
+import copy
+
+from points import SELECT, apply, decide, dealer_parties, plan_parties, write
 
 
 def location(roles=("REGISTERED_ADDRESS",), postal="80331", country="DE", **extra):
@@ -78,9 +80,80 @@ class DealerPartiesTest(unittest.TestCase):
             {"listingSourceType": "DEALER", "operator": {"partyId": "pty_a", "partner": False}},
             {"listingSourceType": "DEALER", "operator": {"partyId": "pty_a"}},
             {"listingSourceType": "DEALER", "operator": {"partyId": "pty_p", "partner": True}},
+            {"listingSourceType": "DEALER", "operator": {"partyId": "pty_p"}},
             {"listingSourceType": "AUCTION_HOUSE", "operator": {"partyId": "pty_h"}},
         ]
         self.assertEqual(["pty_a", "pty_b"], dealer_parties(sources))
+
+
+LOCATION_PATH = "/v1/parties/pty_a/locations/ploc_a"
+RESOLUTION_PATH = "/v1/admin/parties/pty_a/locations/ploc_a/resolution"
+
+
+class FakeApi:
+    """The location, its resolution and accept-candidate, with an optional failure per path."""
+
+    def __init__(self, site, found):
+        self.site, self.found, self.posts, self.fail = site, found, [], {}
+
+    def request(self, method, path, body=None):
+        if path in self.fail:
+            raise RuntimeError(self.fail[path])
+        if method == "POST" and path == RESOLUTION_PATH + "/accept-candidate":
+            self.posts.append(body)
+            self.found = self.found | {"selectedCandidateIndex": body["candidateIndex"]}
+            return {"resolution": self.found}
+        if path == RESOLUTION_PATH:
+            return {"resolution": self.found}
+        if path == LOCATION_PATH:
+            return self.site
+        if path.startswith("/v1/parties/pty_a/locations?"):
+            return {"items": [self.site]}
+        raise AssertionError(f"unexpected {method} {path}")
+
+
+def unique_match():
+    return resolution(candidate(0), administrative_copy(1), accepted=1)
+
+
+class WriteTest(unittest.TestCase):
+    def plans(self, api):
+        return plan_parties(api, ["pty_a"], workers=1)
+
+    def test_should_select_the_planned_candidate_with_the_current_location_revision(self):
+        api = FakeApi(location(), unique_match())
+        plans = self.plans(api)
+        api.site = api.site | {"revision": 4}
+
+        self.assertEqual((1, 0), write(api, plans, log=lambda *_, **__: None))
+        self.assertEqual([{"expectedRevision": 4, "resolutionId": "res_a", "generation": 1,
+                           "candidateIndex": 0}], api.posts)
+
+    def test_should_not_select_when_the_resolution_changed_since_planning(self):
+        api = FakeApi(location(), unique_match())
+        plans = self.plans(api)
+        api.found = api.found | {"generation": 2}
+
+        with self.assertRaisesRegex(ValueError, "changed since planning"):
+            apply(api, plans[0])
+        self.assertEqual([], api.posts)
+
+    def test_should_fail_when_the_selection_does_not_read_back(self):
+        api = FakeApi(location(), unique_match())
+        plan = self.plans(api)[0]
+        api.request = (lambda original: lambda method, path, body=None: (
+            None if method == "POST" else original(method, path, body)))(api.request)
+
+        with self.assertRaisesRegex(ValueError, "readback"):
+            apply(api, plan)
+
+    def test_should_stop_writing_on_an_authorization_failure(self):
+        api = FakeApi(location(), unique_match())
+        plans = self.plans(api)
+        plans = plans + [copy.deepcopy(plans[0])]
+        api.fail[LOCATION_PATH] = "Aura API returned HTTP 401; reconcile before retrying writes"
+
+        self.assertEqual((0, 1), write(api, plans, log=lambda *_, **__: None))
 
 
 if __name__ == "__main__":
