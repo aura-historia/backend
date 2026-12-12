@@ -519,8 +519,8 @@ function updateNav() {
 function renderOverviewPage() {
     showPage(`<div id="overviewTiles">${overviewTilesHtml()}</div>
       <div class="overview-grid">
-        <div id="overviewCards">${overviewCardsHtml()}</div>
-        <div class="card" id="activityFeed">${activityHtml()}</div>
+        <div class="overview-cards" id="overviewCards">${overviewCardsHtml()}</div>
+        <div class="card overview-feed" id="activityFeed">${activityHtml()}</div>
       </div>`);
     drawCharts();
 }
@@ -670,9 +670,10 @@ function metric(value, label, {sub = '', title = ''} = {}) {
     return `<div class="metric"${title ? ` title="${escapeHtmlAttr(title)}"` : ''}><span class="metric-value">${value}</span><span class="metric-label">${escapeHtml(label)}</span>${sub ? `<span class="metric-sub">${escapeHtml(sub)}</span>` : ''}</div>`;
 }
 
-// A card of the Overview; `aside` is HTML for the right of its head.
-function overviewCard(title, aside, body) {
-    return `<section class="card overview-card"><div class="card-head"><h2>${escapeHtml(title)}</h2>${aside}</div><div class="card-body stack">${body}</div></section>`;
+// A card of the Overview; `aside` is HTML for the right of its head, `notes` the paragraphs of its
+// quiet foot (what it leaves out, how to read it) and `area` its place in the page's grid.
+function overviewCard(title, aside, body, {notes = '', area = ''} = {}) {
+    return `<section class="card overview-card${area ? ` overview-${area}` : ''}"><div class="card-head"><h2>${escapeHtml(title)}</h2>${aside}</div><div class="card-body stack">${body}</div>${notes ? `<div class="card-foot card-notes">${notes}</div>` : ''}</section>`;
 }
 
 function headNote(text) {
@@ -761,9 +762,12 @@ function phaseParts(phase, last) {
     ];
 }
 
-// One step of the sources card: its name over how many of the whole pass it, the ring, and the
-// parts as a legend with their figures.
-function funnelStepHtml(name, parts, total, whole) {
+// One phase of the sources card, a column of three parts the card lines up across its phases: the
+// phase's number, name and question; the ring beside how many of the whole pass it and the parts as
+// a legend with their figures; and every blocker of the phase.
+function funnelStepHtml(phase, index, parts, whole) {
+    const name = SOURCE_PHASE_NAMES[phase.phase];
+    const total = phase.total;
     const passed = parts[0].value;
     const headline = total ? `${formatCount(passed)} of ${formatCount(total)} ${whole}` : `no ${whole}`;
     const label = total ? `${shareText(passed, total)}: ${parts.map(part => `${part.name} ${formatCount(part.value)}`).join(', ')}` : headline;
@@ -773,34 +777,39 @@ function funnelStepHtml(name, parts, total, whole) {
             ? `<a class="funnel-row" href="${escapeHtmlAttr(part.href)}">${body}</a>`
             : `<div class="funnel-row${part.value ? '' : ' zero'}">${body}</div>`}</li>`;
     }).join('');
-    return `<div class="funnel-step"><div class="funnel-head"><h3>${escapeHtml(name)}</h3><span class="funnel-sub">${escapeHtml(headline)}</span></div>
-        ${donutSvg(parts, total, whole, `${name}, ${label}`)}
-        <ul class="funnel-legend">${legend}</ul></div>`;
+    return `<section class="funnel-step" aria-label="${escapeHtmlAttr(`Phase ${index + 1}: ${name}`)}">
+        <div class="funnel-head"><span class="funnel-index" aria-hidden="true">${index + 1}</span><div><h3>${escapeHtml(name)}</h3><span class="funnel-sub">${escapeHtml(SOURCE_PHASE_QUESTIONS[phase.phase])}</span></div></div>
+        <div class="funnel-ring">${donutSvg(parts, total, whole, `${name}, ${label}`)}
+          <div class="funnel-key"><div class="funnel-passed">${escapeHtml(headline)}</div><ul class="funnel-legend">${legend}</ul></div></div>
+        ${phaseBlockersHtml(phase)}</section>`;
 }
 
-// A breakdown under the rings: `rows` of [name, count, href, title] in two columns, each linked to
-// its list, under a name and the total.
-function funnelBreakdownHtml(name, total, rows) {
-    if (!rows.length) return '';
-    const items = rows.map(([row, count, href, title]) =>
-        `<li title="${escapeHtmlAttr(title)}"><a class="funnel-row" href="${escapeHtmlAttr(href)}"><span class="count-label">${escapeHtml(row)}</span><span class="count-value">${count}</span></a></li>`).join('');
-    return `<div><div class="failing-urls-title funnel-reasons-title">${escapeHtml(name)} · ${formatCount(total)}</div><ul class="funnel-reasons">${items}</ul></div>`;
-}
+// What the three figures of a blocker's row count; the head of the rows and each figure say it.
+const BLOCKER_FIGURES = [
+    ['primary', 'Primary', 'Sources it is the primary blocker of: the first that blocks them. These sum to what the phase blocks.'],
+    ['affected', 'Affected', 'Sources it holds for, as their primary or a secondary blocker'],
+    ['parked', 'Parked', 'Sources it holds for whose crawl waits for an operator']
+];
 
 // The blockers of one phase, each with the sources it is the primary blocker of, which sum to what
-// the phase blocks, and all it affects, primary or secondary; a blocker that blocks none but
-// affects some links the sources it affects.
+// the phase blocks, all it affects, primary or secondary, and those parked; a row links its list,
+// and a blocker that blocks none but affects some links the sources it affects.
 function phaseBlockersHtml(phase) {
-    const rows = phase.blockers.filter(count => count.sources || count.affected).map(count => {
-        const affected = count.affected > count.sources ? ` <span class="muted">(${formatCount(count.affected)} affected)</span>` : '';
-        const parked = count.parked ? ` <span class="muted">· ${formatCount(count.parked)} parked</span>` : '';
+    const rows = phase.blockers.filter(count => count.sources || count.affected);
+    if (!rows.length) return '';
+    const figure = (value, [key]) => `<span class="blocker-figure${value ? '' : ' zero'}">${formatCount(value)}<span class="visually-hidden"> ${key}</span></span>`;
+    const items = rows.map(count => {
         // The primary list holds every source the row counts unless some count only as affected
         // or parked.
         const href = count.sources && count.parked <= count.sources ? `#sources&primary_blocker=${encodeURIComponent(count.blocker)}` : `#sources&blocker=${encodeURIComponent(count.blocker)}`;
         const title = `${SOURCE_BLOCKER_TITLES[count.blocker] || count.blocker}${count.parked ? '. Parked: its crawl waits for an operator' : ''}`;
-        return [blockerName(count.blocker), `${formatCount(count.sources)}${affected}${parked}`, href, title];
-    });
-    return funnelBreakdownHtml(`Blocked in ${SOURCE_PHASE_NAMES[phase.phase]}: ${SOURCE_PHASE_QUESTIONS[phase.phase]}`, phase.total - phase.passed, rows);
+        const figures = [count.sources, count.affected, count.parked].map((value, index) => figure(value, BLOCKER_FIGURES[index])).join('');
+        return `<li title="${escapeHtmlAttr(title)}"><a class="blocker-row" href="${escapeHtmlAttr(href)}"><span class="count-label">${escapeHtml(blockerName(count.blocker))}</span>${figures}</a></li>`;
+    }).join('');
+    const heads = BLOCKER_FIGURES.map(([, name, title]) => `<span class="blocker-figure" title="${escapeHtmlAttr(title)}">${name}</span>`).join('');
+    return `<div class="funnel-blockers">
+        <div class="blocker-row blocker-head"><span class="failing-urls-title">Blocked<span class="visually-hidden"> in ${escapeHtml(SOURCE_PHASE_NAMES[phase.phase])}</span> · ${formatCount(phase.total - phase.passed)}</span><span class="blocker-heads" aria-hidden="true">${heads}</span></div>
+        <ul class="blocker-rows">${items}</ul></div>`;
 }
 
 // How well the URL-pattern and product-schema approach works on the sources that reached the
@@ -808,34 +817,33 @@ function phaseBlockersHtml(phase) {
 function approachQualityHtml(approach) {
     if (!approach.sources) return '';
     const found = approach.url_pattern_found;
-    return `<p class="small muted"><strong>Approach:</strong> a URL pattern finds the product pages of ${formatCount(found)} of ${formatCount(approach.sources)} shops (${shareText(found, approach.sources)}), ${shareText(approach.full_url_search, found)} of them by the full-URL fallback; a product schema reads ${formatCount(approach.product_schema_found)} of those ${formatCount(found)} (${shareText(approach.product_schema_found, found)}).</p>`;
+    return `<p><strong>Approach:</strong> a URL pattern finds the product pages of ${formatCount(found)} of ${formatCount(approach.sources)} shops (${shareText(found, approach.sources)}), ${shareText(approach.full_url_search, found)} of them by the full-URL fallback; a product schema reads ${formatCount(approach.product_schema_found)} of those ${formatCount(found)} (${shareText(approach.product_schema_found, found)}).</p>`;
 }
 
-// All sources narrowed through the four phases, each a ring with its largest blockers linked to
-// their lists; then every blocker of each phase with its primary and affected sources, and how well
-// the approach works.
+// All sources narrowed through the four phases, side by side: each a ring with its largest blockers
+// linked to their lists over every blocker of the phase with its primary, affected and parked
+// sources; how to read them and how well the approach works are the card's notes.
 function sourcesCardHtml(o) {
     const {total, phases, approach} = o.funnel;
     const aside = headNote(pluralize(total, 'source', 'sources'));
-    if (!total) return overviewCard('Sources', aside, '<p class="small muted">No source yet.</p>');
+    if (!total) return overviewCard('Sources', aside, '<p class="small muted">No source yet.</p>', {area: 'sources'});
     const wholes = ['sources', 'antique shops', 'reachable shops', 'extractable shops'];
     const steps = phases.map((phase, index) =>
-        funnelStepHtml(SOURCE_PHASE_NAMES[phase.phase], phaseParts(phase, index === phases.length - 1), phase.total, wholes[index]));
-    const note = 'A source counts at the first phase it fails, under its primary blocker; a cause that also holds is a secondary blocker. <strong>Live:</strong> no blocker, so its listings come in.';
-    return overviewCard('Sources', aside, `<div class="funnel">${steps.join('')}</div>
-        <p class="small muted">${note}</p>
-        ${phases.map(phaseBlockersHtml).join('')}
-        ${approachQualityHtml(approach)}`);
+        funnelStepHtml(phase, index, phaseParts(phase, index === phases.length - 1), wholes[index]));
+    const note = '<p>A source counts at the first phase it fails, under its primary blocker; a cause that also holds is a secondary blocker. <strong>Live:</strong> no blocker, so its listings come in.</p>';
+    return overviewCard('Sources', aside, `<div class="funnel">${steps.join('')}</div>`, {area: 'sources', notes: `${note}${approachQualityHtml(approach)}`});
 }
 
+// The sources card across the page, then three columns: what needs a human, how the crawler keeps
+// up, and what it did. The recent-activity feed, which loads on its own, sits under the second.
 function overviewCardsHtml() {
-    if (overviewCounts === undefined) return `<div class="card">${stateBlock('loading', 'Loading')}</div>`;
+    if (overviewCounts === undefined) return `<div class="card overview-sources">${stateBlock('loading', 'Loading')}</div>`;
     if (overviewCounts === null) return '';
     const o = overviewCounts;
-    return `<div class="overview-cols">
-        <div class="overview-col">${crawlFreshnessCardHtml(o.crawls)}${sourcesCardHtml(o)}${attentionCardHtml(o)}</div>
-        <div class="overview-col">${pageFreshnessCardHtml(o)}${activityCardHtml(o)}${reviewQueueCardHtml(o)}</div>
-      </div>`;
+    return `${sourcesCardHtml(o)}
+        <div class="overview-col overview-human">${attentionCardHtml(o)}${reviewQueueCardHtml(o)}</div>
+        <div class="overview-col overview-fresh">${crawlFreshnessCardHtml(o.crawls)}${pageFreshnessCardHtml(o)}</div>
+        ${activityCardHtml(o)}`;
 }
 
 // One condition with how many it holds, a link to their list unless none is in it, and
@@ -917,15 +925,16 @@ function freshnessBodyHtml(chart, headline, title, parts, total) {
 function crawlFreshnessCardHtml(crawls) {
     const aside = headNote(`${pluralize(crawls.total, 'crawl-enabled source', 'crawl-enabled sources')} past Reachable`);
     const truncated = crawls.last_run_truncated
-        ? `<p class="small muted"><a href="#sources&status=truncated">${escapeHtml(pluralize(crawls.last_run_truncated, 'crawl-enabled source', 'crawl-enabled sources'))}</a> whose latest run was cut short by its time budget or stopped at its page budget.</p>`
+        ? `<p><a href="#sources&status=truncated">${escapeHtml(pluralize(crawls.last_run_truncated, 'crawl-enabled source', 'crawl-enabled sources'))}</a> whose latest run was cut short by its time budget or stopped at its page budget.</p>`
         : '';
     const leftOut = crawls.sources_blocked_in_reachable
-        ? `<p class="small muted">Leaves out <a href="#sources&status=crawl_enabled&phase=reachable">${escapeHtml(pluralize(crawls.sources_blocked_in_reachable, 'crawl-enabled source', 'crawl-enabled sources'))}</a> blocked in Reachable: the spider does not get their pages.</p>`
+        ? `<p>Leaves out <a href="#sources&status=crawl_enabled&phase=reachable">${escapeHtml(pluralize(crawls.sources_blocked_in_reachable, 'crawl-enabled source', 'crawl-enabled sources'))}</a> blocked in Reachable: the spider does not get their pages.</p>`
         : '';
-    if (!crawls.total) return overviewCard('Crawl freshness', aside, `<p class="small muted">No crawl-enabled source passed Reachable yet.</p>${truncated}${leftOut}`);
+    const notes = {notes: truncated + leftOut};
+    if (!crawls.total) return overviewCard('Crawl freshness', aside, '<p class="small muted">No crawl-enabled source passed Reachable yet.</p>', notes);
     return overviewCard('Crawl freshness', aside, freshnessBodyHtml('crawl-freshness', `crawled completely in the last ${crawls.full_crawl_interval_days} days`,
         `A complete crawl is a full crawl that followed every link: not cut short by its time budget and not stopped at its page budget. A full crawl is due every ${crawls.full_crawl_interval_days} days.`,
-        crawlFreshnessParts(crawls), crawls.total) + truncated + leftOut);
+        crawlFreshnessParts(crawls), crawls.total), notes);
 }
 
 // How well the scraper keeps up where it works: the product pages of the live sources. The pages
@@ -937,12 +946,12 @@ function pageFreshnessCardHtml(o) {
     const live = o.funnel.phases[o.funnel.phases.length - 1].passed;
     const leftOutTitle = 'A source is live while no blocker holds it: its URL pattern finds product pages, it has live product schemas and its pages scrape.';
     const leftOut = pages.pages_of_sources_not_live
-        ? `<p class="small muted" title="${escapeHtmlAttr(leftOutTitle)}">Leaves out ${escapeHtml(pluralize(pages.pages_of_sources_not_live, 'product page', 'product pages'))} of the crawl-enabled sources that are not live.</p>`
+        ? `<p title="${escapeHtmlAttr(leftOutTitle)}">Leaves out ${escapeHtml(pluralize(pages.pages_of_sources_not_live, 'product page', 'product pages'))} of the crawl-enabled sources that are not live.</p>`
         : '';
     const none = live ? 'No product page of a live source yet.' : 'No source is live, so no product page is counted.';
-    if (!pages.total) return overviewCard('Page freshness', aside, `<p class="small muted">${none}</p>${leftOut}`);
+    if (!pages.total) return overviewCard('Page freshness', aside, `<p class="small muted">${none}</p>`, {notes: leftOut});
     return overviewCard('Page freshness', aside, freshnessBodyHtml('pages', 'scraped within a day',
-        'A page is due for its next scrape a day after its last', pageFreshnessParts(pages, o.freshness.stale_after_days), pages.total) + leftOut);
+        'A page is due for its next scrape a day after its last', pageFreshnessParts(pages, o.freshness.stale_after_days), pages.total), {notes: leftOut});
 }
 
 // What a scraped page came to, in the order the pages chart stacks them from its axis up: what
@@ -1008,6 +1017,7 @@ function activityCardHtml(o) {
           ${metric(formatCount(runs), 'Crawl runs', {sub: `${formatCount(sum('crawl_runs_completed'))} completed · ${formatCount(sum('crawl_runs_failed'))} failed · ${formatCount(sum('crawl_runs_other'))} other`, title: 'Spider runs that ended, of any outcome; other: cut short, rate-limited, stopped or waiting on a review'})}
           ${metric(formatCount(o.throughput.product_urls_found_24h), 'New product URLs', {title: 'Product URLs first stored in the last 24 hours that are product URLs now'})}
         </div>
+        <div class="activity-charts">
         <div>
           <div class="chart-title">Pages scraped per hour, last 24 h</div>
           ${scrapedPagesLegendHtml(hours)}
@@ -1018,7 +1028,8 @@ function activityCardHtml(o) {
           <div class="chart-title">Crawl runs per hour<span class="chart-legend"><span><i class="swatch series-1"></i>Completed</span><span><i class="swatch series-2"></i>Failed</span></span></div>
           <div class="chart" data-chart="crawls" tabindex="0" role="group" aria-label="Crawl runs completed and failed in each of the last 24 clock hours. Use the arrow keys to read an hour."></div>
           ${chartTableHtml('crawls', ['Hour', 'Completed', 'Failed', 'Other', 'New product URLs'], hours.map((entry, index) => [hourCell(entry, index), formatCount(entry.crawl_runs_completed), formatCount(entry.crawl_runs_failed), formatCount(entry.crawl_runs_other), formatCount(entry.product_urls_found)]))}
-        </div>`);
+        </div>
+        </div>`, {area: 'work'});
 }
 
 function signedCount(value) {
@@ -1034,12 +1045,12 @@ function reviewQueueCardHtml(o) {
         ? timeSpan(reviews.oldest_pending, 'bare', `Opened ${formatDate(reviews.oldest_pending)}`)
         : '—';
     const parked = o.agent_mode && reviews.parked
-        ? `<p class="small muted"><a href="#reviews&waiting=parked">${escapeHtml(pluralize(reviews.parked, 'pending review', 'pending reviews'))}</a> of parked sources wait for the agents' retry.</p>`
+        ? `<p><a href="#reviews&waiting=parked">${escapeHtml(pluralize(reviews.parked, 'pending review', 'pending reviews'))}</a> of parked sources wait for the agents' retry.</p>`
         : '';
     // The queue is that of the crawl-enabled sources; a review of a disabled one holds back no
     // crawl or scrape until crawling is enabled again, so it is only counted in a note.
     const leftOut = reviews.pending_disabled_sources
-        ? `<p class="small muted">Leaves out ${escapeHtml(pluralize(reviews.pending_disabled_sources, 'pending review', 'pending reviews'))} of crawl-disabled sources.</p>`
+        ? `<p>Leaves out ${escapeHtml(pluralize(reviews.pending_disabled_sources, 'pending review', 'pending reviews'))} of crawl-disabled sources.</p>`
         : '';
     return overviewCard('Review queue', headNote(`${pluralize(reviews.pending_by_artifact.PRODUCT_SCHEMA, 'product schema', 'product schemas')} · ${pluralize(reviews.pending_by_artifact.URL_PATTERN, 'URL pattern', 'URL patterns')} pending`), `
         <div class="metric-grid two">
@@ -1052,9 +1063,7 @@ function reviewQueueCardHtml(o) {
           <div class="chart-title">Opened and decided per 24 hours<span class="chart-legend"><span><i class="swatch series-1"></i>Opened</span><span><i class="swatch series-2"></i>Decided</span></span></div>
           <div class="chart" data-chart="reviews" tabindex="0" role="group" aria-label="Reviews opened and decided in each of the last seven 24-hour windows. Use the arrow keys to read a window."></div>
           ${chartTableHtml('reviews', ['24 hours ending', 'Opened', 'Approved', 'Rejected'], days.map((day, index) => [dayWindowText(days.length - 1 - index), formatCount(day.opened), formatCount(day.approved), formatCount(day.rejected)]))}
-        </div>
-        ${leftOut}
-        ${parked}`);
+        </div>`, {notes: leftOut + parked});
 }
 
 // ───────────────────────────── Overview charts ─────────────────────────────
