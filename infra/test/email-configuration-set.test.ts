@@ -34,15 +34,7 @@ describe.each(STAGES)("%s managed SES configuration set", (stage) => {
     expect(set.Properties).toEqual({
       Name: `aura-historia-${stage}-email`,
       ReputationOptions: { ReputationMetricsEnabled: true },
-      SuppressionOptions: {
-        SuppressedReasons: ["BOUNCE", "COMPLAINT"],
-        ValidationOptions: {
-          ConditionThreshold: {
-            ConditionThresholdEnabled: "ENABLED",
-            OverallConfidenceThreshold: { ConfidenceVerdictThreshold: "MANAGED" },
-          },
-        },
-      },
+      SuppressionOptions: expect.anything(),
     });
     expect(set.DeletionPolicy).toBe("Retain");
     expect(set.UpdateReplacePolicy).toBe("Retain");
@@ -58,6 +50,18 @@ describe.each(STAGES)("%s managed SES configuration set", (stage) => {
       }
       expect(JSON.stringify(template.toJSON())).not.toContain("my-first");
     }
+  });
+
+  test("suppresses bounced and complaining addresses and drops sends SES rates unlikely to deliver", () => {
+    expect(set.Properties.SuppressionOptions).toEqual({
+      SuppressedReasons: ["BOUNCE", "COMPLAINT"],
+      ValidationOptions: {
+        ConditionThreshold: {
+          ConditionThresholdEnabled: "ENABLED",
+          OverallConfidenceThreshold: { ConfidenceVerdictThreshold: "MEDIUM" },
+        },
+      },
+    });
   });
 
   test("publishes only the existing event types as CloudWatch metrics with a stage message-tag default", () => {

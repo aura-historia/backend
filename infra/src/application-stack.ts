@@ -83,12 +83,15 @@ export class ApplicationIdentityStack extends cdk.Stack {
     this.emailConfigurationSet = new ses.ConfigurationSet(this, "EmailConfigurationSet", {
       configurationSetName: config.emailSending.configurationSet,
       reputationMetrics: true,
-      // Every email of Cognito and the host goes through this set. Pinned here rather than
-      // inherited from the account, so that the template states what suppresses a send.
+      // Every email of Cognito and the host goes through this set (docs/infra.md#email-deliverability).
+      // Required while Auto Validation is set: the set's suppression options then override the
+      // account's, and without reasons the set would suppress nothing. To end Auto Validation,
+      // set disableAutoValidation and keep the reasons; never delete both props.
       suppressionReasons: ses.SuppressionReasons.BOUNCES_AND_COMPLAINTS,
-      // SES drops a send to an address it judges undeliverable instead of letting it bounce
-      // against the account's reputation (docs/infra.md#email-deliverability).
-      autoValidationThreshold: ses.AutoValidationThreshold.MANAGED,
+      // SES drops a send to an address it rates unlikely to be deliverable, instead of letting
+      // it bounce against the account's reputation. A fixed MEDIUM, not the SES-managed
+      // threshold that can tighten, keeps role addresses such as a dealer's info@ deliverable.
+      autoValidationThreshold: ses.AutoValidationThreshold.MEDIUM,
     });
     // Outstanding sender versions and the host may still reference this set.
     this.emailConfigurationSet.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);

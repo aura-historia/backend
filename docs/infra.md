@@ -137,19 +137,32 @@ therefore states its suppression in CDK instead of inheriting the account's sett
 
 - Addresses that hard-bounced or complained join the account's suppression list, and SES drops
   later sends to them.
-- [Auto Validation](https://docs.aws.amazon.com/ses/latest/dg/email-validation-auto.html) checks
-  each recipient before sending, with the SES-managed threshold, and drops a send to an address
-  it judges undeliverable: a domain without mail servers, a reserved name such as
-  `example.com`, a mailbox that does not exist. It costs $0.01 per 1,000 sends; a dropped send
-  is still billed as a send.
+- [Auto Validation](https://docs.aws.amazon.com/ses/latest/dg/email-validation-auto.html) rates
+  each recipient before every send of the set, to new and confirmed users alike, and drops the
+  send when it rates the address unlikely to be deliverable, such as a domain that receives no
+  mail or a mailbox it predicts does not exist. The threshold is a fixed `MEDIUM`: an address of
+  medium confidence, such as a dealer's role address `info@…`, is still sent to, while the
+  SES-managed threshold could tighten to high confidence only. It costs $0.01 per 1,000
+  validations, one per recipient, and a dropped send still counts as a send for billing and the
+  daily quota.
 
 A dropped send is reported as a `Permanent` bounce with subtype `EmailValidationSuppressed`. It
 appears in the `AWS/SES` `Bounce` metric and the configuration set's bounce events, but not in
-`Reputation.BounceRate`. For a sign-up this means the address gets no verification code, as
-when the code bounced, and the account never confirms. Sign-up does not call the paid
+`Reputation.BounceRate`, and SES adds the address to the account's suppression list, so later
+mail to it is dropped as well. For a sign-up this means the address gets no verification code
+and the account never confirms. When a user reports missing mail, look the address up with
+`aws sesv2 get-suppressed-destination --email-address …`; `get-email-address-insights` shows how
+SES rates it (one paid validation), and `delete-suppressed-destination` lets mail through again
+until the next validation drops it. Sign-up itself does not call the paid
 [Email Validation API](https://docs.aws.amazon.com/ses/latest/dg/email-validation-api.html):
 it costs $0.01 per call, which anyone who scripts sign-ups could spend while sign-up has no bot
 protection.
+
+Deleting the options from the template need not return the set to the account's settings, and
+without reasons the set could suppress nothing. To end Auto Validation, set
+`disableAutoValidation` and keep the suppression reasons. After deploying or rolling back
+`identity`, `aws sesv2 get-configuration-set --configuration-set-name aura-historia-prod-email`
+must show the reasons `BOUNCE` and `COMPLAINT` and the validation threshold the template states.
 
 ### Host access
 
