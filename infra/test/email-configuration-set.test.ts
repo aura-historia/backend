@@ -52,7 +52,7 @@ describe.each(STAGES)("%s managed SES configuration set", (stage) => {
     }
   });
 
-  test("suppresses bounced and complaining addresses and drops sends SES rates unlikely to deliver", () => {
+  test("pins bounce and complaint suppression and a MEDIUM Auto Validation threshold", () => {
     expect(set.Properties.SuppressionOptions).toEqual({
       SuppressedReasons: ["BOUNCE", "COMPLAINT"],
       ValidationOptions: {
