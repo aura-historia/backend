@@ -1,0 +1,56 @@
+name: Disposable email domains
+
+# Sign-up refuses the disposable email domains of a vendored community list. Once a month, this
+# opens an issue when the upstream list has changed, so that someone refreshes the vendored copy
+# (docs/infra.md#disposable-email-domains). It changes no code itself.
+on:
+  schedule:
+    - cron: "23 4 3 * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    name: Compare with upstream
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare the vendored list with upstream
+        id: compare
+        run: |
+          set +e
+          summary=$(python3 ci/refresh-disposable-email-domains.py --check)
+          status=$?
+          set -e
+          echo "$summary"
+          case "$status" in
+            0) echo "behind=false" >> "$GITHUB_OUTPUT" ;;
+            1) echo "behind=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
+          echo "summary=$summary" >> "$GITHUB_OUTPUT"
+
+      - name: Open a refresh issue unless one is open
+        if: steps.compare.outputs.behind == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ steps.compare.outputs.summary }}
+        run: |
+          title="Refresh the disposable email domain list"
+          open=$(gh api -X GET search/issues \
+            -f q="repo:${GITHUB_REPOSITORY} is:issue is:open in:title \"${title}\"" \
+            --jq '.total_count')
+          if [ "$open" -gt 0 ]; then
+            echo "An open issue already asks for the refresh."
+            exit 0
+          fi
+          body="The upstream list of disposable email domains has changed (${SUMMARY}).
+
+          Refresh the vendored copy as [the infrastructure guide](https://github.com/${GITHUB_REPOSITORY}/blob/develop/docs/infra.md#disposable-email-domains) describes:
+          run \`python3 ci/refresh-disposable-email-domains.py\` and \`cargo test --locked -p user-core disposable_email\`, then open a pull request."
+          gh api "repos/${GITHUB_REPOSITORY}/issues" -f title="$title" -f body="$body"

@@ -7,7 +7,10 @@ use lambda_runtime::LambdaEvent;
 use serde_email::Email;
 use std::{collections::HashSet, time::Instant};
 use user_cognito::{CognitoAccountLinkError, CognitoAccountLinker};
-use user_core::account_email::{AsciiAddressError, account_email};
+use user_core::{
+    account_email::{AsciiAddressError, account_email},
+    disposable_email,
+};
 use user_service::{
     ports::{CognitoIssuer, CognitoSubject},
     use_cases::{
@@ -47,6 +50,10 @@ pub enum PreSignUpError {
     /// account's form already: a client converts an international domain first.
     #[error("email address domain must be in punycode form")]
     UnconvertedDomain,
+    /// A throwaway mailbox, which expires or which anyone can read, cannot be an account's lasting
+    /// contact and lets one person hold many accounts.
+    #[error("disposable email addresses are not accepted")]
+    DisposableEmail,
 }
 
 impl PreSignUpError {
@@ -60,6 +67,7 @@ impl PreSignUpError {
             Self::InvalidEmail => "invalid_email",
             Self::NonAsciiLocalPart => "non_ascii_local_part",
             Self::UnconvertedDomain => "unconverted_domain",
+            Self::DisposableEmail => "disposable_email",
         }
     }
 }
@@ -314,10 +322,14 @@ pub async fn handler<R: ResolveFederatedAccountUseCase, L: FederatedIdentityLink
 /// the only place to refuse one. Cognito keeps the address as submitted; the account keeps its
 /// ASCII form.
 fn admissible_account_email(submitted: &str) -> Result<Email, PreSignUpError> {
-    account_email(submitted).map_err(|error| match error {
+    let email = account_email(submitted).map_err(|error| match error {
         AsciiAddressError::Invalid => PreSignUpError::InvalidEmail,
         AsciiAddressError::NonAsciiLocalPart => PreSignUpError::NonAsciiLocalPart,
-    })
+    })?;
+    if disposable_email::is_disposable(&email) {
+        return Err(PreSignUpError::DisposableEmail);
+    }
+    Ok(email)
 }
 
 fn map_resolver_error(error: ResolveFederatedAccountError) -> PreSignUpError {
@@ -612,6 +624,54 @@ mod tests {
         assert!(calls(&linker).is_empty());
     }
 
+    #[tokio::test]
+    async fn every_kind_of_sign_up_with_a_disposable_email_is_refused_before_any_lookup() {
+        let resolver = FakeResolver::new(FederatedAccountDecision::LinkExistingAccount {
+            identity: identity("canonical-sub"),
+            canonical_email: "test@byom.de"
+                .try_into()
+                .unwrap_or_else(|error| panic!("invalid test email: {error}")),
+        });
+        let linker = FakeLinker::default();
+        for (trigger, username) in [
+            ("PreSignUp_SignUp", None),
+            ("PreSignUp_AdminCreateUser", None),
+            ("PreSignUp_ExternalProvider", Some("Google_subject-opaque")),
+        ] {
+            for email in ["test@byom.de", "Test@Mail.BYOM.de"] {
+                let result = handler(
+                    event(
+                        trigger,
+                        username,
+                        serde_json::json!({ "email": email, "email_verified": "true" }),
+                    ),
+                    &[policy(
+                        "Google",
+                        ExistingEmailAction::LinkVerified,
+                        Some("Cognito_Subject"),
+                    )],
+                    &resolver,
+                    &linker,
+                )
+                .await;
+
+                assert_eq!(
+                    Err(PreSignUpError::DisposableEmail),
+                    result.map(|_| ()),
+                    "{trigger} {email:?}"
+                );
+            }
+        }
+        assert!(
+            resolver
+                .commands
+                .lock()
+                .expect("resolver commands")
+                .is_empty()
+        );
+        assert!(calls(&linker).is_empty());
+    }
+
     /// Cognito sends a native account's codes to the address as submitted.
     #[tokio::test]
     async fn native_and_admin_created_sign_ups_must_submit_the_domain_in_punycode() {
@@ -695,6 +755,10 @@ mod tests {
             (
                 PreSignUpError::UnconvertedDomain,
                 "email address domain must be in punycode form",
+            ),
+            (
+                PreSignUpError::DisposableEmail,
+                "disposable email addresses are not accepted",
             ),
         ] {
             assert_eq!(message, error.to_string());

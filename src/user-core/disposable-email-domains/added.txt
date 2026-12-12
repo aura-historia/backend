@@ -1,0 +1,4 @@
+# Disposable email domains Aura refuses at sign-up in addition to upstream.txt, one lowercase
+# ASCII domain per line; a domain also covers its subdomains. Propose an addition upstream too
+# (github.com/disposable-email-domains/disposable-email-domains) and remove it here once a
+# refresh brings it in. See docs/infra.md#disposable-email-domains.
