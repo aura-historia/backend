@@ -18,6 +18,10 @@ use shipping_service::assessment::{
 use uuid::Uuid;
 
 pub const POLICY: &str = "EFFECTIVE_SHIPPING_V1";
+/// Each conflict is a distinct listing write that committed after the attempt's snapshot, so every
+/// attempt outlives one rival. A new listing has two within its first second (content assessment
+/// and geography); the next enrichment arrives minutes later.
+const CONFLICT_ATTEMPTS: u32 = 5;
 pub const MAX_COUNTRY_OFFERS: usize = 256;
 domain_primitives::object_id_newtype!(ShippingWorkId, "swork");
 
@@ -151,6 +155,10 @@ pub struct ShippingWrite {
 pub enum ShippingProjectionError {
     #[error("effective shipping persistence failed")]
     Storage(#[source] BoxError),
+    /// A concurrent write to a row this page read aborted its snapshot transaction. Nothing was
+    /// written, so the page can run again.
+    #[error("effective shipping page conflicted with a concurrent write")]
+    Conflict(#[source] BoxError),
     #[error("effective shipping transaction failed")]
     Transaction(
         #[from]
@@ -229,11 +237,37 @@ where
         let Some(claim) = claim else {
             return Ok(0);
         };
+        // Other enrichments of the listing write its row while this page runs. A page that loses
+        // that race has written nothing; by the time it fails the rival write has committed, so it
+        // runs again at once on a snapshot that includes it instead of waiting for the job retry.
+        let mut attempt = 1;
+        loop {
+            match self.project_page(&claim, limit).await {
+                Err(ShippingProjectionError::Conflict(_)) if attempt < CONFLICT_ATTEMPTS => {
+                    attempt += 1;
+                }
+                result => return result,
+            }
+        }
+    }
+}
+
+impl<U, S> ProjectListingShippingHandler<U, S>
+where
+    U: UnitOfWork,
+    S: ShippingProjectionStoreFactory<U::Tx>,
+{
+    /// One snapshot transaction: read the page, write its summaries and move the checkpoint.
+    async fn project_page(
+        &self,
+        claim: &ShippingClaim,
+        limit: u16,
+    ) -> Result<u32, ShippingProjectionError> {
         let mut tx = self.uow.begin().await?;
         let page = self
             .store
             .in_transaction(&mut tx)
-            .page(&claim, limit)
+            .page(claim, limit)
             .await?;
         let views = assess_snapshot(
             &page.dependencies,
@@ -284,7 +318,7 @@ where
         let changed = self.store.in_transaction(&mut tx).apply(&writes).await?;
         self.store
             .in_transaction(&mut tx)
-            .checkpoint(&claim, &page)
+            .checkpoint(claim, &page)
             .await?;
         tx.commit().await?;
         tracing::info!(
@@ -608,5 +642,116 @@ mod tests {
             .country_offers
             .is_empty()
         );
+    }
+
+    use application::error::static_error;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    struct NoTransaction;
+    #[async_trait::async_trait]
+    impl Transaction for NoTransaction {
+        async fn commit(self) -> Result<(), TransactionError> {
+            Ok(())
+        }
+    }
+    struct NoUnitOfWork;
+    #[async_trait::async_trait]
+    impl UnitOfWork for NoUnitOfWork {
+        type Tx = NoTransaction;
+        async fn begin(&self) -> Result<NoTransaction, TransactionError> {
+            Ok(NoTransaction)
+        }
+    }
+    /// Its pages conflict a set number of times before one succeeds.
+    struct ConflictingPages {
+        conflicts: AtomicU32,
+        pages: AtomicU32,
+    }
+    impl ShippingProjectionStoreFactory<NoTransaction> for ConflictingPages {
+        fn in_transaction<'a>(
+            &'a self,
+            _: &'a mut NoTransaction,
+        ) -> impl ShippingProjectionStore + 'a {
+            ConflictingPagesStore(self)
+        }
+    }
+    struct ConflictingPagesStore<'a>(&'a ConflictingPages);
+    #[async_trait::async_trait]
+    impl ShippingProjectionStore for ConflictingPagesStore<'_> {
+        async fn claim(
+            &mut self,
+            work: ShippingWorkId,
+        ) -> Result<Option<ShippingClaim>, ShippingProjectionError> {
+            Ok(Some(ShippingClaim {
+                work_id: work,
+                generation: 1,
+                token: Uuid::new_v4(),
+                kind: "LISTING".into(),
+                dependency_id: Uuid::new_v4().to_string(),
+                after_listing: None,
+            }))
+        }
+        async fn page(
+            &mut self,
+            _: &ShippingClaim,
+            _: u16,
+        ) -> Result<ShippingPage, ShippingProjectionError> {
+            self.0.pages.fetch_add(1, Ordering::SeqCst);
+            let conflicting = self
+                .0
+                .conflicts
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .is_ok();
+            if conflicting {
+                return Err(ShippingProjectionError::Conflict(static_error(
+                    "serialization failure",
+                )));
+            }
+            Ok(ShippingPage {
+                dependencies: AssessmentDependencies {
+                    evaluated_at: time::OffsetDateTime::now_utc(),
+                    listings: vec![],
+                    profiles: vec![],
+                    defaults: vec![],
+                    locations: vec![],
+                },
+                listing_ids: vec![],
+                after_listing: None,
+                complete: true,
+            })
+        }
+        async fn apply(&mut self, _: &[ShippingWrite]) -> Result<u32, ShippingProjectionError> {
+            Ok(0)
+        }
+        async fn checkpoint(
+            &mut self,
+            _: &ShippingClaim,
+            _: &ShippingPage,
+        ) -> Result<(), ShippingProjectionError> {
+            Ok(())
+        }
+    }
+    async fn run(conflicts: u32) -> (Result<u32, ShippingProjectionError>, u32) {
+        let pages = ConflictingPages {
+            conflicts: AtomicU32::new(conflicts),
+            pages: AtomicU32::new(0),
+        };
+        let handler = ProjectListingShippingHandler::new(NoUnitOfWork, pages);
+        let result = handler.execute(ShippingWorkId::new(), 100).await;
+        (result, handler.store.pages.load(Ordering::SeqCst))
+    }
+
+    #[tokio::test]
+    async fn a_page_that_loses_a_race_runs_again_on_a_fresh_snapshot() {
+        let (result, pages) = run(CONFLICT_ATTEMPTS - 1).await;
+        assert!(result.is_ok());
+        assert_eq!(CONFLICT_ATTEMPTS, pages);
+    }
+
+    #[tokio::test]
+    async fn a_page_that_keeps_losing_gives_up_after_a_bounded_number_of_attempts() {
+        let (result, pages) = run(u32::MAX).await;
+        assert!(matches!(result, Err(ShippingProjectionError::Conflict(_))));
+        assert_eq!(CONFLICT_ATTEMPTS, pages);
     }
 }

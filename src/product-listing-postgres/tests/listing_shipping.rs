@@ -1086,3 +1086,89 @@ async fn a_hundred_inline_listings_batch_two_hundred_independent_sites_in_one_sn
             <= 100
     );
 }
+
+/// Another enrichment of the same listing holds its row until the returned transaction ends.
+async fn write_listing_concurrently(
+    pool: &PgPool,
+    id: ProductListingId,
+) -> sqlx::Transaction<'static, sqlx::Postgres> {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("UPDATE product_listings SET projection_version=projection_version+1,updated=aura_advance_updated(updated) WHERE product_listing_id=$1")
+        .bind(id.into_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx
+}
+async fn listing_work(pool: &PgPool, id: ProductListingId) -> ShippingWorkId {
+    sqlx::query_scalar::<_, Uuid>("SELECT work_id FROM listing_shipping_work WHERE dependency_kind='LISTING' AND dependency_id=$1")
+        .bind(id.into_uuid().to_string())
+        .fetch_one(pool)
+        .await
+        .unwrap()
+        .try_into()
+        .unwrap()
+}
+/// Lets the concurrent write commit only once the projection waits for the listing's row lock,
+/// so its snapshot is older than the write.
+async fn commit_when_a_session_waits(
+    pool: &PgPool,
+    writer: sqlx::Transaction<'static, sqlx::Postgres>,
+) {
+    for _ in 0..250 {
+        let waiting: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND datname=current_database())").fetch_one(pool).await.unwrap();
+        if waiting {
+            writer.commit().await.unwrap();
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("the projection never waited for the listing lock");
+}
+#[aura_integration_test(services=[SCHEMA], isolated = true)]
+async fn a_listing_written_after_the_snapshot_is_a_conflict_that_changed_nothing() {
+    let pool = get_postgres_client().await;
+    let (_, _, ids) = seed(&pool).await;
+    let work = listing_work(&pool, ids[0]).await;
+    let mut tx = SqlxUnitOfWork::new(pool.clone()).begin().await.unwrap();
+    let claim = SqlxShippingProjectionStoreFactory
+        .in_transaction(&mut tx)
+        .claim(work)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    let writer = write_listing_concurrently(&pool, ids[0]).await;
+    let mut tx = SqlxUnitOfWork::new(pool.clone()).begin().await.unwrap();
+    let mut store = SqlxShippingProjectionStoreFactory.in_transaction(&mut tx);
+    let (page, ()) = tokio::join!(
+        store.page(&claim, 100),
+        commit_when_a_session_waits(&pool, writer)
+    );
+    assert!(matches!(page, Err(ShippingProjectionError::Conflict(_))));
+    drop(store);
+    drop(tx);
+    assert!(
+        !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM product_listing_shipping WHERE product_listing_id=$1)"
+        )
+        .bind(ids[0].into_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    );
+}
+#[aura_integration_test(services=[SCHEMA], isolated = true)]
+async fn a_projection_that_loses_the_race_to_another_enrichment_runs_again() {
+    let pool = get_postgres_client().await;
+    let (_, _, ids) = seed(&pool).await;
+    let work = listing_work(&pool, ids[0]).await;
+    let writer = write_listing_concurrently(&pool, ids[0]).await;
+    let projector = projector(&pool);
+    let (projected, ()) = tokio::join!(
+        projector.execute(work, 100),
+        commit_when_a_session_waits(&pool, writer)
+    );
+    projected.unwrap();
+    assert_eq!(fixture("painting8000"), summary(&pool, ids[0]).await);
+}
