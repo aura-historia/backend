@@ -603,6 +603,12 @@ mod tests {
                 ("Jane <test@byom.de>", PreSignUpError::InvalidEmail),
                 ("\"<jane>\"@byom.de", PreSignUpError::InvalidEmail),
                 ("\"jane doe\"@example.test", PreSignUpError::InvalidEmail),
+                // account_email's refusals come first, the bare-address refusal before the punycode one.
+                (
+                    "\"dörte doe\"@example.test",
+                    PreSignUpError::NonAsciiLocalPart,
+                ),
+                ("\"<jane>\"@müller.example", PreSignUpError::InvalidEmail),
             ] {
                 let result = handler(
                     event(

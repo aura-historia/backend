@@ -109,6 +109,15 @@ mod tests {
         }
     }
 
+    /// Sign-up refuses display text and angle brackets itself. An older account may hold such an
+    /// address, and post-confirmation replays, password resets included, parse it through here.
+    #[test]
+    fn should_keep_an_address_that_is_not_bare() {
+        for value in ["\"<jane>\"@example.com", "Jane <jane@example.com>"] {
+            assert_eq!(value, account_email(value).unwrap().as_str(), "{value:?}");
+        }
+    }
+
     #[test]
     fn should_reject_an_address_that_is_invalid_in_its_ascii_form() {
         for value in ["jane", "jane@müller..example", "jane@１２７.０.０.１"] {

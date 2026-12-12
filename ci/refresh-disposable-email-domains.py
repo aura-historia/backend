@@ -12,6 +12,7 @@ Exit status: 0 when the vendored list is current or was updated, 3 when --check 
 """
 
 import argparse
+import contextlib
 import os
 import pathlib
 import re
@@ -62,7 +63,8 @@ def write_atomically(path, text):
             shutil.copymode(path, temporary.name)
             os.replace(temporary.name, path)
         except BaseException:
-            os.unlink(temporary.name)
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(temporary.name)
             raise
 
 

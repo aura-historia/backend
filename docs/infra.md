@@ -206,7 +206,10 @@ confirmation. The endpoints are not part of the public OpenAPI contract.
   form already (as the WHATWG URL host parser converts it) and is refused otherwise; a new
   federated account is converted. No account may hold an email outside that form: a converting
   client could not sign it in, a first federated sign-in would create a separate account for
-  its mailbox, and a replay of its confirmation can fail. It refuses every kind of sign-up at a
+  its mailbox, and a replay of its confirmation can fail. It refuses every kind of sign-up whose
+  email is not bare (display text, spaces or angle brackets), which the provider cannot address
+  either; the trigger checks this itself, because an older account may hold such an address and
+  its confirmation replays must still parse. It refuses every kind of sign-up at a
   [disposable email domain](#disposable-email-domains) too. The trigger runs only when an account
   or a federated identity is created; Cognito's copy can still change afterwards, through a
   provider's attribute mapping or `UpdateUserAttributes`. It then returns early for native and
