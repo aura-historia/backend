@@ -425,8 +425,8 @@ callback migration; never silently replace a production pool.
 
 Sign-up refuses an email whose domain, or a parent domain of it, is disposable: a throwaway
 mailbox that expires or that anyone can read. The refusal applies to new accounts and new
-federated identities only: existing accounts are not checked and keep signing in, but a Google or
-Facebook identity that would link to one is refused. The list lives in
+federated identities only: existing accounts are not checked and keep signing in, but a Google
+identity that would link to one is refused. The list lives in
 [`src/user-core/disposable-email-domains/`](../src/user-core/disposable-email-domains/):
 
 - `upstream.txt` is the community list

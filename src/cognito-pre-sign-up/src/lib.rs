@@ -8,7 +8,7 @@ use serde_email::Email;
 use std::{collections::HashSet, time::Instant};
 use user_cognito::{CognitoAccountLinkError, CognitoAccountLinker};
 use user_core::{
-    account_email::{AsciiAddressError, account_email},
+    account_email::{AsciiAddressError, account_email, is_bare_address},
     disposable_email,
 };
 use user_service::{
@@ -326,6 +326,12 @@ fn admissible_account_email(submitted: &str) -> Result<Email, PreSignUpError> {
         AsciiAddressError::Invalid => PreSignUpError::InvalidEmail,
         AsciiAddressError::NonAsciiLocalPart => PreSignUpError::NonAsciiLocalPart,
     })?;
+    // The email provider sends only to a bare address, and the domain rules read the text after
+    // the last `@`. account_email itself accepts display text, because an older account may hold
+    // such an address and its post-confirmation replays must still parse.
+    if !is_bare_address(submitted) {
+        return Err(PreSignUpError::InvalidEmail);
+    }
     if disposable_email::is_disposable(&email) {
         return Err(PreSignUpError::DisposableEmail);
     }
@@ -595,6 +601,8 @@ mod tests {
                 ("invalid-email", PreSignUpError::InvalidEmail),
                 ("jane@müller..example", PreSignUpError::InvalidEmail),
                 ("Jane <test@byom.de>", PreSignUpError::InvalidEmail),
+                ("\"<jane>\"@byom.de", PreSignUpError::InvalidEmail),
+                ("\"jane doe\"@example.test", PreSignUpError::InvalidEmail),
             ] {
                 let result = handler(
                     event(

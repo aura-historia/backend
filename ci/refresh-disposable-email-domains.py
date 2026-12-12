@@ -2,19 +2,20 @@
 """Refresh the vendored upstream list of disposable email domains that sign-up refuses.
 
 Replaces src/user-core/disposable-email-domains/upstream.txt with the current upstream list and
-prints how many domains it gained and lost. A download that is not a list of distinct lowercase
-domains, holds implausibly few or drops more than a tenth of the vendored ones is refused and
-nothing is written; --allow-shrink accepts a large drop after review. The crate's tests then
-check the result, including that no common mailbox provider is refused.
+prints how many domains it gained and lost. A download that is not a complete list of distinct
+lowercase domains, holds implausibly few or drops more than a tenth of the vendored ones is
+refused and nothing is written; --allow-shrink accepts a large drop after review. The crate's
+tests then check the result, including that no common mailbox provider is refused.
 
 Exit status: 0 when the vendored list is current or was updated, 3 when --check finds it behind,
-2 on any failure. docs/infra.md#disposable-email-domains owns the upkeep.
+2 when the refresh fails. docs/infra.md#disposable-email-domains owns the upkeep.
 """
 
 import argparse
 import os
 import pathlib
 import re
+import shutil
 import sys
 import tempfile
 import urllib.request
@@ -40,6 +41,8 @@ def fetch(url):
 
 
 def domains(text):
+    if not text.endswith("\n"):
+        raise ValueError("upstream list does not end with a newline, so its last line may be cut")
     entries = [line.strip() for line in text.splitlines() if line.strip()]
     invalid = [entry for entry in entries if not DOMAIN.fullmatch(entry)]
     if invalid:
@@ -53,8 +56,14 @@ def domains(text):
 
 def write_atomically(path, text):
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as temporary:
-        temporary.write(text)
-    os.replace(temporary.name, path)
+        try:
+            temporary.write(text)
+            temporary.close()
+            shutil.copymode(path, temporary.name)
+            os.replace(temporary.name, path)
+        except BaseException:
+            os.unlink(temporary.name)
+            raise
 
 
 def main():
