@@ -172,7 +172,11 @@ consumption, and do not run concurrent immediate capture of the same observation
 ## Projection fences and rebuild
 
 ProductListing withdrawals use content-free, externally versioned
-`projectionDeleted: true` tombstones. Never TTL or physically delete tombstones: remote physical-delete version memory expires.
+`projectionDeleted: true` tombstones. The projector never physically deletes: OpenSearch forgets a
+deleted document's version after `index.gc_deletes` (60 s). A tombstone only has to outlive writes
+already in flight when it was written, because the projector rereads PostgreSQL immediately before
+each write and its OpenSearch client gives up after 4 s. Older tombstones may be
+[purged](#tombstone-purge).
 
 Rebuild into an isolated index generation: fence old writers, reconstruct authoritative
 facts, catch up commits, verify IDs/source versions/deletion visibility, then switch the
@@ -223,6 +227,24 @@ GET product-listings/_count
 
 Listings changing during the comparison and outstanding projector jobs account for small
 differences; compare again once the scope's queue is empty.
+
+### Tombstone purge
+
+Tombstones never match a query; they only add root documents. Purge them when they are a
+large share of the index, for example after a bulk withdrawal. Reprojection writes them again.
+The index has one shard, so its `_seq_no` orders every write. Through the
+[administration endpoint](opensearch-stage.md), note the index's `max_seq_no`, and at least an
+hour later delete the tombstones written up to it, throttled and skipping any that changed since:
+
+```
+GET product-listings/_stats/docs?level=shards&filter_path=**.max_seq_no
+POST product-listings/_delete_by_query?conflicts=proceed&wait_for_completion=false&requests_per_second=1000
+{"query": {"bool": {"filter": [{"term": {"projectionDeleted": true}},
+                               {"range": {"_seq_no": {"lte": <noted max_seq_no>}}}]}}}
+```
+
+Follow the returned task with `GET _tasks/<task>` and watch search latency meanwhile;
+`POST _delete_by_query/<task>/_rethrottle?requests_per_second=<lower>` slows it down.
 
 ## Title translation recovery
 
