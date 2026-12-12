@@ -6,7 +6,9 @@ hold stock: every location except one whose only role is CORRESPONDENCE (PO box,
 owner decision 2026-11-28). One such site gets inventory at SITE granularity; several sites that
 share a subdivision get SUBDIVISION, several in one country COUNTRY (#3189). Sites in several
 countries, or none that can hold stock, get no policy assertion. The source's default must select
-a site that can hold stock; a default on a correspondence-only site is moved to one.
+a site that can hold stock; a default on a correspondence-only site is moved to one. A non-partner
+default on another site moves to the operator's business premises when it has exactly one, so
+the source is shown where it sells (#3352).
 
 Assertions carry POLICY_REFERENCE so they stay distinguishable from first-party inventory
 evidence. LEGACY_REFERENCE assertions remain current where the policy asserts SITE. Only policy
@@ -82,6 +84,13 @@ def policy_granularity(source_type, locations):
     return COUNTRY, "SHARED_COUNTRY"
 
 
+def premises_site(locations):
+    """The operator's business premises that can hold stock when it has exactly one, else None."""
+    premises = [location for location in locations
+                if can_hold_stock(location) and "BUSINESS_PREMISES" in location["roles"]]
+    return premises[0] if len(premises) == 1 else None
+
+
 def default_site(locations):
     """Site a default should select: the first business premises that can hold stock, else the
     first site that can hold stock, else None."""
@@ -124,6 +133,8 @@ def decide(source_type, locations, default, partner=False):
         return None, "DEFAULT_SELECTS_UNKNOWN_LOCATION"
     if not can_hold_stock(selected):
         return (None, "PARTNER_DEFAULT_ON_CORRESPONDENCE") if partner else ("MOVE", reason)
+    if not partner and premises_site(locations) not in (None, selected):
+        return "MOVE", "PREFER_BUSINESS_PREMISES"
     if inventory and asserts(inventory, granularity):
         return None, "POLICY_CURRENT"
     return "SET", reason

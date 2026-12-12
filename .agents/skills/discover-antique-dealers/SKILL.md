@@ -191,7 +191,8 @@ it also reconciles the operator's other sources, whose granularity may change. T
 source, including ones not created through this ledger. Run it with `--party` after adding,
 retiring or correcting a location outside onboarding (enrichment, admin edits). It adds,
 coarsens, refines or removes only policy assertions, moves a non-partner default off a
-correspondence-only site, and never changes first-party inventory evidence. It is read-only
+correspondence-only site or onto the operator's only business premises, and never changes
+first-party inventory evidence. It is read-only
 by default; `--apply` writes, `--source`, `--party` and `--limit` bound a run. Each write
 re-derives geography for all of the source's listings, so pace bulk runs.
 

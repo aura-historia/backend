@@ -110,6 +110,24 @@ class DecideTest(unittest.TestCase):
         self.assertEqual((None, "PARTNER_DEFAULT_ON_CORRESPONDENCE"),
                          decide("DEALER", locations, default(), partner=True))
 
+    def test_should_move_a_non_partner_default_to_the_only_business_premises(self):
+        locations = [site("ploc_a", ("REGISTERED_ADDRESS",)), site("ploc_b")]
+        for inventory in (None, policy_evidence("SUBDIVISION")):
+            with self.subTest(inventory=inventory):
+                self.assertEqual(("MOVE", "PREFER_BUSINESS_PREMISES"),
+                                 decide("DEALER", locations, default(inventory=inventory)))
+
+    def test_should_keep_a_default_when_business_premises_are_not_one_other_site(self):
+        registered = site("ploc_a", ("REGISTERED_ADDRESS",))
+        for locations, partner in [
+            ([registered, site("ploc_b")], True),
+            ([registered, site("ploc_b"), site("ploc_c")], False),
+            ([registered, site("ploc_b", ("WAREHOUSE",))], False),
+            ([site("ploc_a"), site("ploc_b", ("WAREHOUSE",))], False),
+        ]:
+            with self.subTest(locations=[l["id"] for l in locations], partner=partner):
+                self.assertEqual("SET", decide("DEALER", locations, default(), partner=partner)[0])
+
     def test_should_never_change_explicit_evidence(self):
         for locations in ([site("ploc_a")], [site("ploc_a"), site("ploc_b", country="FR")], [],
                           [site("ploc_a", MAIL), site("ploc_b")]):
