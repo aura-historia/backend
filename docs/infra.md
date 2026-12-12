@@ -117,7 +117,7 @@ for `prod` in `eu-central-1`, except the CloudFront alarms; there is no AWS stag
 | Stack suffix under `application-prod` | Ownership |
 | --- | --- |
 | `host` | The host's IAM user, the versioned backup bucket, the CloudFront origin secret, the Cognito triggers' signing key and the role that publishes their code |
-| `identity` | Cognito pool, client, domains, identity providers and both Cognito triggers; the SES configuration set; the host user's Cognito admin grant |
+| `identity` | Cognito pool, client, domains, identity providers and both Cognito triggers; the SES configuration set and its [suppression](#email-deliverability); the host user's Cognito admin grant |
 | `api` | CloudFront distributions and Web ACLs for `api.` and `mcp.`, both on the host origin |
 | `monitoring` | The host's container log groups, its health alarms and their email topic |
 | `edge-monitoring` | In `us-east-1`: the CloudFront 5xx alarms and their own email topic |
@@ -127,6 +127,29 @@ externally owned; CDK does not reconcile them. The two consent-evidence log grou
 (`/aws/lambda/aura-historia-api-prod` and `/aws/lambda/cognito-post-confirmation-prod`) never
 expire and are retained when the stack that created them is deleted. The app only references
 them by name, in the host user's policy; never delete them.
+
+### Email deliverability
+
+Cognito's codes and every email of the host go through the configuration set
+`aura-historia-prod-email`, so its sends carry the SES account's sender reputation. A hard bounce
+counts against the account's bounce rate, and a high rate puts sending under review. The set
+therefore states its suppression in CDK instead of inheriting the account's settings:
+
+- Addresses that hard-bounced or complained join the account's suppression list, and SES drops
+  later sends to them.
+- [Auto Validation](https://docs.aws.amazon.com/ses/latest/dg/email-validation-auto.html) checks
+  each recipient before sending, with the SES-managed threshold, and drops a send to an address
+  it judges undeliverable: a domain without mail servers, a reserved name such as
+  `example.com`, a mailbox that does not exist. It costs $0.01 per 1,000 sends; a dropped send
+  is still billed as a send.
+
+A dropped send is reported as a `Permanent` bounce with subtype `EmailValidationSuppressed`. It
+appears in the `AWS/SES` `Bounce` metric and the configuration set's bounce events, but not in
+`Reputation.BounceRate`. For a sign-up this means the address gets no verification code, as
+when the code bounced, and the account never confirms. Sign-up does not call the paid
+[Email Validation API](https://docs.aws.amazon.com/ses/latest/dg/email-validation-api.html):
+it costs $0.01 per call, which anyone who scripts sign-ups could spend while sign-up has no bot
+protection.
 
 ### Host access
 

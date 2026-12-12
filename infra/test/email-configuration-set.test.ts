@@ -34,6 +34,15 @@ describe.each(STAGES)("%s managed SES configuration set", (stage) => {
     expect(set.Properties).toEqual({
       Name: `aura-historia-${stage}-email`,
       ReputationOptions: { ReputationMetricsEnabled: true },
+      SuppressionOptions: {
+        SuppressedReasons: ["BOUNCE", "COMPLAINT"],
+        ValidationOptions: {
+          ConditionThreshold: {
+            ConditionThresholdEnabled: "ENABLED",
+            OverallConfidenceThreshold: { ConfidenceVerdictThreshold: "MANAGED" },
+          },
+        },
+      },
     });
     expect(set.DeletionPolicy).toBe("Retain");
     expect(set.UpdateReplacePolicy).toBe("Retain");
