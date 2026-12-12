@@ -277,6 +277,9 @@ def main():
     plans, written, failures = reconcile(api, sources, cached_locations(api), args.apply,
                                          args.limit, args.workers, movable_parties=movable)
     pending = Counter(p["action"] + ":" + (p["granularity"] or "-") for p in plans if p["action"])
+    left = sum(pending.values()) - sum(written.values())
+    if args.apply and left > 0:
+        print("LEFT", left, "changes; rerun after the queues drain", flush=True)
     print(json.dumps({"listingSources": len(plans),
                       "byReason": dict(Counter(p["reason"] for p in plans)),
                       "pending": dict(pending), "written": dict(written), "failures": failures}))

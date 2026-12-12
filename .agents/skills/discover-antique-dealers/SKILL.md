@@ -194,7 +194,8 @@ coarsens, refines or removes only policy assertions, moves a non-partner default
 correspondence-only site, moves the default of an operator's only source onto the operator's
 only business premises once geocoding has given that site a point (run `points.py` first), and
 never changes first-party inventory evidence. A run writes at most `--limit` (default 400)
-changes; wait for the queues to drain before the next, as for `points.py` below. It is read-only
+changes and reports what it left; wait for the queues to drain and rerun until nothing is
+pending, as for `points.py` below. It is read-only
 by default; `--apply` writes, `--source`, `--party` and `--limit` bound a run. Each write
 re-derives geography for all of the source's listings.
 

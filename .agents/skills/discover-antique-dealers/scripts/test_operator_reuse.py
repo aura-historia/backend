@@ -320,11 +320,11 @@ class PremisesDefaultTest(unittest.TestCase):
         current = {"eligibility": "ACTIVE", "assignment": {"partyLocationId": selected}}
         verify.check_location_default(current, self.ROW, self.IDS, None, premises_id)
 
-    def test_should_accept_a_reviewed_site_or_the_operators_only_premises(self):
+    def test_should_accept_a_reviewed_site_or_the_policy_premises(self):
         self.check("ploc_reviewed", None)
         self.check("ploc_premises", "ploc_premises")
 
-    def premises(self, selected, row=None, partner=False):
+    def premises(self, selected, inventory=None):
         sites = [{"id": "ploc_reviewed", "lifecycle": "ACTIVE", "roles": ["REGISTERED_ADDRESS"]},
                  {"id": "ploc_premises", "lifecycle": "ACTIVE", "roles": ["BUSINESS_PREMISES"]},
                  {"id": "ploc_second", "lifecycle": "ACTIVE", "roles": ["BUSINESS_PREMISES", "CORRESPONDENCE"]},
@@ -334,22 +334,22 @@ class PremisesDefaultTest(unittest.TestCase):
         class Api:
             def request(self, method, path, body=None):
                 return {"items": sites}
-        source = {"operator": {"partyId": "pty_a", "partner": partner}}
-        return verify.policy_premises(Api(), row or self.ROW, source, selected)
+        assignment = {"partyLocationId": selected} | ({"advertisedInventory": inventory} if inventory else {})
+        return verify.policy_premises(Api(), "pty_a", assignment)
 
-    def test_should_accept_any_active_business_premises_of_a_non_partner_without_evidence(self):
-        # A second premises appearing after the move does not undo it.
-        for selected in ("ploc_premises", "ploc_second"):
-            with self.subTest(selected=selected):
-                self.assertEqual(selected, self.premises(selected))
+    def test_should_accept_any_active_business_premises_with_policy_or_no_inventory(self):
+        # A second premises, or a partnership, appearing after the move does not undo it.
+        for selected, inventory in [("ploc_premises", None), ("ploc_second", None),
+                                    ("ploc_premises", policy_evidence("SITE")), ("ploc_premises", LEGACY)]:
+            with self.subTest(selected=selected, inventory=inventory):
+                self.assertEqual(selected, self.premises(selected, inventory))
 
     def test_should_not_accept_sites_the_policy_never_moves_a_default_to(self):
-        evidence = self.ROW | {"inventoryEvidence": "https://dealer.example/showroom"}
-        for selected, row, partner in [("ploc_warehouse", None, False), ("ploc_retired", None, False),
-                                       ("ploc_unknown", None, False), ("ploc_premises", evidence, False),
-                                       ("ploc_premises", None, True)]:
-            with self.subTest(selected=selected, evidence=row is not None, partner=partner):
-                self.assertIsNone(self.premises(selected, row, partner))
+        explicit = {"reference": "https://dealer.example/showroom", "scope": "ADVERTISED_INVENTORY"}
+        for selected, inventory in [("ploc_warehouse", None), ("ploc_retired", None),
+                                    ("ploc_unknown", None), ("ploc_premises", explicit)]:
+            with self.subTest(selected=selected, inventory=inventory):
+                self.assertIsNone(self.premises(selected, inventory))
 
     def test_should_reject_any_other_unreviewed_site(self):
         for premises_id in (None, "ploc_premises"):
