@@ -205,10 +205,10 @@ unavailability. No sites, private evidence, buyer data or full policies enter th
 
 A page reads and writes in one repeatable-read transaction, locking its dependencies in the
 management order, so a summary never mixes state from before and after a concurrent change.
-Every listing is also written by its other enrichments, usually within milliseconds, and a
-write to a row the page read aborts the page (SQLSTATE `40001`) before it writes anything. The
-use case runs the page again on a fresh snapshot a bounded number of times; only then does
-the job retry.
+Other enrichments write the same listing row (content assessment and geography within the first
+second of a new listing), and a write to a row the page read aborts the page (SQLSTATE `40001`)
+with nothing written. The rival has committed by then, so the use case reruns the page at once on
+a fresh snapshot, a bounded number of times, before the job retry takes over.
 
 Changed summaries advance [listing freshness](product-listing.md#freshness) and the existing
 complete-listing projection fence and emit shipping enrichment; unchanged summaries refresh

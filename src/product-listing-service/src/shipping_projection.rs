@@ -18,9 +18,10 @@ use shipping_service::assessment::{
 use uuid::Uuid;
 
 pub const POLICY: &str = "EFFECTIVE_SHIPPING_V1";
-/// A conflicting write finishes within milliseconds; the last retry waits about a second in total.
+/// Each conflict is a distinct listing write that committed after the attempt's snapshot, so every
+/// attempt outlives one rival. A new listing has two within its first second (content assessment
+/// and geography); the next enrichment arrives minutes later.
 const CONFLICT_ATTEMPTS: u32 = 5;
-const CONFLICT_BACKOFF: std::time::Duration = std::time::Duration::from_millis(100);
 pub const MAX_COUNTRY_OFFERS: usize = 256;
 domain_primitives::object_id_newtype!(ShippingWorkId, "swork");
 
@@ -236,14 +237,13 @@ where
         let Some(claim) = claim else {
             return Ok(0);
         };
-        // Every listing is also written by its other enrichments, which usually land within
-        // milliseconds of this projection. A page that loses that race has written nothing and
-        // is run again on a fresh snapshot, so the work is not re-queued and delayed.
+        // Other enrichments of the listing write its row while this page runs. A page that loses
+        // that race has written nothing; by the time it fails the rival write has committed, so it
+        // runs again at once on a snapshot that includes it instead of waiting for the job retry.
         let mut attempt = 1;
         loop {
             match self.project_page(&claim, limit).await {
                 Err(ShippingProjectionError::Conflict(_)) if attempt < CONFLICT_ATTEMPTS => {
-                    tokio::time::sleep(CONFLICT_BACKOFF * attempt).await;
                     attempt += 1;
                 }
                 result => return result,
@@ -741,14 +741,14 @@ mod tests {
         (result, handler.store.pages.load(Ordering::SeqCst))
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_page_that_loses_a_race_runs_again_on_a_fresh_snapshot() {
         let (result, pages) = run(CONFLICT_ATTEMPTS - 1).await;
         assert!(result.is_ok());
         assert_eq!(CONFLICT_ATTEMPTS, pages);
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn a_page_that_keeps_losing_gives_up_after_a_bounded_number_of_attempts() {
         let (result, pages) = run(u32::MAX).await;
         assert!(matches!(result, Err(ShippingProjectionError::Conflict(_))));
