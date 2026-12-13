@@ -54,10 +54,11 @@ A withdrawn source is refused by every ingestion path. A refusal is a final skip
 retried, never parked in failure custody and never counted as a rejection, because every
 withdrawal leaves commands in flight.
 
-- **Ingestion worker.** Before it applies any command, the worker locks the source's lifecycle
-  in the command's transaction. A command of a withdrawn source completes without effect or
-  receipt (`skipped_withdrawn_source`). This covers asynchronous partner writes and the
-  crawler's, Shopify's and WooCommerce's commands, whenever they were submitted.
+- **Ingestion worker.** Before it looks up or applies any command, the worker locks the source's
+  lifecycle in the command's transaction. A command of a withdrawn source completes without
+  effect or receipt (`skipped_withdrawn_source`), also when it is redelivered after it was
+  applied. This covers asynchronous partner writes and the crawler's, Shopify's and
+  WooCommerce's commands, whenever they were submitted.
 - **Raw normalization.** A revision of a withdrawn source's stream, captured before the
   withdrawal, completes as `IGNORED` and changes no listing; reapplication skips the stream
   (`LISTING_SOURCE_WITHDRAWN`).

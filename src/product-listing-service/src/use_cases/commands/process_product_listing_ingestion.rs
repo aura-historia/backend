@@ -570,6 +570,19 @@ where
             let mut tx = self.unit_of_work.begin().await.map_err(|source| {
                 ProductListingIngestionError::BeginTransactionFailed(Box::new(source))
             })?;
+            // The lock holds the source's lifecycle until this transaction ends, so a
+            // withdrawal waits for this command, and a command after it is skipped, a
+            // redelivered one included, whose replay would recheck its effect.
+            if self
+                .sources
+                .in_transaction(&mut tx)
+                .lock_lifecycle(metadata.listing_source_id)
+                .await
+                .map_err(ProductListingIngestionError::ListingSourceLifecycle)?
+                == Some(ListingSourceLifecycle::Withdrawn)
+            {
+                return Ok(ProductListingIngestionCompletion::SkippedWithdrawnSource);
+            }
             let receipt = self
                 .receipts
                 .in_transaction(&mut tx)
@@ -599,19 +612,6 @@ where
                     ProductListingIngestionError::CommitTransactionFailed(Box::new(source))
                 })?;
                 return Ok(ProductListingIngestionCompletion::AlreadyCompleted);
-            }
-
-            // The lock holds the source's lifecycle until this transaction ends, so a
-            // withdrawal waits for this command, and a command after it is skipped.
-            if self
-                .sources
-                .in_transaction(&mut tx)
-                .lock_lifecycle(metadata.listing_source_id)
-                .await
-                .map_err(ProductListingIngestionError::ListingSourceLifecycle)?
-                == Some(ListingSourceLifecycle::Withdrawn)
-            {
-                return Ok(ProductListingIngestionCompletion::SkippedWithdrawnSource);
             }
 
             // No separately committing use case may participate here. These operations only

@@ -1974,9 +1974,15 @@ async fn withdrawn_source_skips_every_command_for_good_without_effect_or_receipt
     )
     .await
     .remove(0);
-    handler(&pool).execute(created).await.unwrap();
+    handler(&pool).execute(created.clone()).await.unwrap();
     assert_eq!(counts(&pool).await, (1, 1, 1));
     withdraw_source(&pool, source).await;
+    // A redelivered command that was applied before is skipped as well, so its replay rechecks
+    // nothing that would refuse it as a rejection.
+    assert_eq!(
+        ProductListingIngestionCompletion::SkippedWithdrawnSource,
+        handler(&pool).execute(created).await.unwrap()
+    );
 
     let mut envelopes = prepared(
         source,
