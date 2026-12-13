@@ -1,5 +1,7 @@
 use super::streamed_segments::place_streamed_segments;
-use crate::scraper::css_selector::rule::{has_known_image_extension, srcset_descriptor_width};
+use crate::scraper::css_selector::rule::{
+    has_known_image_extension, path_names_image_location, srcset_descriptor_width,
+};
 use crate::scraper::css_selector::srcset::srcset_candidates;
 use kuchiki::traits::*;
 use kuchiki::{NodeRef, parse_html};
@@ -341,7 +343,7 @@ fn is_image_like_anchor_context(
     tag == "a"
         && (anchor_wraps_image(node)
             || attrs_have_image_context(attrs)
-            || path_has_image_context(href))
+            || path_names_image_location(href))
 }
 
 fn anchor_wraps_image(node: &NodeRef) -> bool {
@@ -385,15 +387,6 @@ fn attrs_have_image_context(attrs: &kuchiki::Attributes) -> bool {
     IMAGE_CONTEXT_TERMS
         .iter()
         .any(|term| attr_text.contains(term))
-}
-
-fn path_has_image_context(href: &str) -> bool {
-    let lower = href.to_ascii_lowercase();
-    [
-        "/photo", "/photos", "/image", "/images", "/media", "/uploads", "/cdn/", "cdn.",
-    ]
-    .iter()
-    .any(|term| lower.contains(term))
 }
 
 fn projected_attr_value(name: &str, value: &str) -> String {

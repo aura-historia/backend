@@ -6,7 +6,8 @@ use std::collections::HashSet;
 use visible_text::{TextLayout, has_visible_text, visible_text};
 
 pub(crate) use image_url::{
-    element_has_image_like_evidence, has_known_image_extension, srcset_descriptor_width,
+    element_has_image_like_evidence, has_known_image_extension, path_names_image_location,
+    srcset_descriptor_width,
 };
 
 mod image_url;
@@ -2132,6 +2133,8 @@ mod tests {
                     <img src="https://img.youtube.com/vi/abc/hqdefault.jpg"></a>
                 <a data-fancybox="g" href="https://www.youtube.com/watch?v=def">
                     <img src="https://img.youtube.com/vi/def/hqdefault.jpg"></a>
+                <a class="fancybox" href="https://youtu.be/ghi">
+                    <img src="https://img.youtube.com/vi/ghi/hqdefault.jpg"></a>
             </div></body></html>"#,
         );
 
@@ -2160,6 +2163,19 @@ mod tests {
         r#"<a data-fancybox="gallery" data-type="video" href="https://shop.example/cdn/shop/videos/abc.HD-720p.mp4">"#
     )]
     #[case::ajax_type(r#"<a class="lightbox" data-type="ajax" href="/products/vase-123">"#)]
+    #[case::hover_zoom_card(r#"<a class="product-card hover-zoom" href="/products/vase-123">"#)]
+    #[case::gallery_menu(r#"<a class="gallery-menu-item" href="/gallery">"#)]
+    #[case::fancybox_class_youtube(
+        r#"<a class="fancybox" href="https://www.youtube.com/watch?v=abc">"#
+    )]
+    #[case::lightbox_vimeo(r#"<a class="lightbox" href="https://vimeo.com/12345">"#)]
+    #[case::lightbox_video_file(r#"<a class="lightbox" href="/uploads/2024/05/vase.mp4">"#)]
+    #[case::photographs_category(
+        r#"<a href="/collections/photographs/products/albumen-print-123">"#
+    )]
+    #[case::mediaeval_slug(r#"<a href="https://shop.example/mediaeval-oak-chest">"#)]
+    #[case::photo_frame_slug(r#"<a href="/product/photo-frame-victorian/">"#)]
+    #[case::image_named_query(r#"<a href="/view.php?back=/images/list">"#)]
     #[case::image_type_on_card_link(
         r#"<a class="card" data-type="image" href="https://shop.example/item/1">"#
     )]
@@ -2201,6 +2217,33 @@ mod tests {
             image_candidates(&result[0]),
             vec!["https://acme.imgix.net/products/vase-123?w=1600"]
         );
+    }
+
+    /// A link whose path names an image location, by a directory segment such as `/images/`
+    /// or `/uploads/` or by its host, opens the image, whatever its URL ends in.
+    #[rstest::rstest]
+    #[case::photos_directory("/photos/51996")]
+    #[case::photos_listing_directory("/photos/")]
+    #[case::resized_without_extension("/images/resized/l_03_Loetz_Vase_1jpg")]
+    #[case::image_gallery_directory("https://shop.example/image-gallery/5")]
+    #[case::spanish_directory("/imagenes/productos/5487")]
+    #[case::magento_media("/media/catalog/product/v/a/vase")]
+    #[case::wordpress_uploads("/wp-content/uploads/2024/05/vase")]
+    #[case::cdn_directory("/cdn/shop/files/vase")]
+    #[case::cloudflare_resizing("/cdn-cgi/image/width=800/vase")]
+    #[case::image_host("https://images.squarespace-cdn.com/content/v1/abc/vase")]
+    #[case::cdn_host("//cdn.shopify.com/s/files/1/vase")]
+    #[case::cdn_suffixed_host("https://image.jimcdn.com/app/cms/image/transf/none/path/x/image/y")]
+    fn should_accept_the_extensionless_parent_href_of_an_image_location_for_image_url_extraction(
+        #[case] href: &str,
+    ) {
+        let doc = Html::parse_document(&format!(
+            r#"<html><body><a href="{href}"><img class="product" src="/t/51996.jpg"></a></body></html>"#
+        ));
+
+        let r = rule("img.product", image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(image_candidates(&result[0]), vec![href, "/t/51996.jpg"]);
     }
 
     /// A gallery, zoom or lightbox link opens the image itself, whatever its URL looks like.

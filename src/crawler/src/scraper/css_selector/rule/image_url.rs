@@ -120,11 +120,14 @@ fn image_url_candidates_for_element(element: &scraper::ElementRef<'_>) -> Vec<St
 /// Whether the link `element`, which opens no image, links to a page, such as a product
 /// card's link to the item. A link without a page to open (`#`, `javascript:;`, `mailto:`),
 /// such as a gallery thumbnail a script drives, is none, and neither is a lightbox slide,
-/// which opens a video or other content in place.
+/// which opens a video or other content in place, nor a link to a video.
 fn links_to_a_page(element: &scraper::ElementRef<'_>) -> bool {
     viewer_opens_image(element).is_none()
         && element.value().attr("data-fancybox").is_none()
-        && element.value().attr("href").is_some_and(names_a_page)
+        && element
+            .value()
+            .attr("href")
+            .is_some_and(|href| names_a_page(href) && !names_a_video(href))
 }
 
 fn names_a_page(href: &str) -> bool {
@@ -141,12 +144,13 @@ fn names_a_page(href: &str) -> bool {
 /// The `href` of a link whose attributes name an image context (`image`, `photo`, `thumb`,
 /// `full`) when it wraps no picture to take instead: the answer such a link gave before card
 /// links were told apart, so a schema that selects it keeps fitting the page. Empty for any
-/// other link, and for a link whose viewer `data-type` names other content.
+/// other link, and for a link to a video or whose viewer `data-type` names other content.
 fn image_named_link_href(element: &scraper::ElementRef<'_>) -> Vec<String> {
     let Some(href) = element.value().attr("href").map(str::trim) else {
         return Vec::new();
     };
     if viewer_opens_image(element) == Some(false)
+        || names_a_video(href)
         || !names_image_context_or_full(element)
         || !is_probably_image_url(href, ImageCandidateSource::ImageLikeLink)
     {
@@ -236,10 +240,12 @@ fn nearest_anchor_href(
     None
 }
 
-/// Whether the `href` of `element` opens an image. For an `<a>`, a viewer `data-type` decides
+/// Whether the `href` of `element` opens an image. A video ([`names_a_video`]) never does.
+/// For an `<a>`, a viewer `data-type` decides
 /// first: one of [`NON_IMAGE_VIEWER_TYPES`] opens no image, whatever the link's path or names
 /// say, and `image` on a lightbox link opens one. Otherwise the link opens an image when its
-/// path names an image location or the link itself is a gallery or zoom link
+/// path names an image location ([`path_names_image_location`]) or the link itself is a gallery
+/// or zoom link
 /// ([`link_opens_image`]); any other `<a>` counts only when it names an image file, so a
 /// product card's link around its picture, which opens the item's page, is no image. Only an
 /// `<a>` is such a card link: another element with an `href`, such as `<link rel="image_src">`,
@@ -248,6 +254,9 @@ fn image_link_source_for_element(
     element: &scraper::ElementRef<'_>,
     href: Option<&str>,
 ) -> ImageCandidateSource {
+    if href.is_some_and(names_a_video) {
+        return ImageCandidateSource::GenericLink;
+    }
     let names_image = if is_link(element) {
         match viewer_opens_image(element) {
             Some(false) => return ImageCandidateSource::GenericLink,
@@ -257,7 +266,7 @@ fn image_link_source_for_element(
     } else {
         names_image_context_or_full(element)
     };
-    if href.is_some_and(path_has_image_context) || names_image {
+    if href.is_some_and(path_names_image_location) || names_image {
         ImageCandidateSource::ImageLikeLink
     } else {
         ImageCandidateSource::GenericLink
@@ -345,7 +354,7 @@ fn is_viewer_link(element: &scraper::ElementRef<'_>) -> bool {
 /// [`IMAGE_LINK_TERMS`], [`FULL_SIZE_IMAGE_TERMS`] and [`GALLERY_LINK_ATTRIBUTES`]).
 fn link_opens_image(element: &scraper::ElementRef<'_>) -> bool {
     let attr_text = link_attr_text(element);
-    IMAGE_LINK_TERMS.iter().any(|term| attr_text.contains(term))
+    attr_text.split_whitespace().any(names_image_viewer)
         || attr_text.split_whitespace().any(names_full_size_image)
         || GALLERY_LINK_ATTRIBUTES
             .iter()
@@ -359,6 +368,20 @@ fn link_attr_text(element: &scraper::ElementRef<'_>) -> String {
         element,
         &["class", "id", "rel", "data-gallery", "data-lightbox"],
     )
+}
+
+/// Parts of a class or id token that name what the link does on the page rather than what it
+/// opens: a card's zoom effect on hover (`hover-zoom`), a menu or navigation entry
+/// (`gallery-menu-item`, `nav-gallery`). A token that holds one names no image viewer.
+const NON_VIEWER_TOKEN_PARTS: &[&str] = &["hover", "menu", "nav"];
+
+/// Whether a class, id or `rel` token names an image viewer: it holds one of
+/// [`IMAGE_LINK_TERMS`] and none of [`NON_VIEWER_TOKEN_PARTS`].
+fn names_image_viewer(token: &str) -> bool {
+    IMAGE_LINK_TERMS.iter().any(|term| token.contains(term))
+        && !NON_VIEWER_TOKEN_PARTS
+            .iter()
+            .any(|part| token.contains(part))
 }
 
 fn names_full_size_image(token: &str) -> bool {
@@ -411,13 +434,100 @@ fn names_image_context(attr_text: &str) -> bool {
         .any(|term| attr_text.contains(term))
 }
 
-fn path_has_image_context(href: &str) -> bool {
-    let lower = href.to_ascii_lowercase();
-    [
-        "/photo", "/photos", "/image", "/images", "/media", "/uploads", "/cdn/", "cdn.",
-    ]
-    .iter()
-    .any(|term| lower.contains(term))
+/// Words that name an image location as a URL's directory (`/images/`, `/wp-content/uploads/`)
+/// or as the first label of its host (`images.squarespace-cdn.com`).
+const IMAGE_LOCATION_TERMS: &[&str] = &[
+    "photo", "photos", "image", "images", "imagen", "imagenes", "imagens", "media", "uploads",
+    "cdn",
+];
+
+/// Whether `href` names an image location: a directory of its path, or the first label of its
+/// host, is one of [`IMAGE_LOCATION_TERMS`] or starts with one followed by a character that is
+/// no letter (`image-gallery`, `images_resized`, `cdn-cgi`), or a host label ends in `cdn`
+/// (`cdn.shopify.com`, `image.jimcdn.com`). The last path segment, which names the page, counts
+/// only when it is such a word itself (`/photos/`): a product slug that starts with one
+/// (`/photo-frame-victorian/`, `/mediaeval-oak-chest`) or a directory that only begins with one
+/// (`/photographs/`) names no image location, and neither does the query.
+pub(crate) fn path_names_image_location(href: &str) -> bool {
+    let link = LinkParts::of(href);
+    let host_names_location = link.host.as_deref().is_some_and(|host| {
+        host.split('.')
+            .next()
+            .is_some_and(starts_with_image_location_term)
+            || host.split('.').any(|label| label.ends_with("cdn"))
+    });
+    let mut segments = link.path.split('/').filter(|segment| !segment.is_empty());
+    let last = segments.next_back();
+    host_names_location
+        || segments.any(starts_with_image_location_term)
+        || last.is_some_and(|segment| IMAGE_LOCATION_TERMS.contains(&segment))
+}
+
+fn starts_with_image_location_term(word: &str) -> bool {
+    IMAGE_LOCATION_TERMS.iter().any(|term| {
+        word.strip_prefix(term)
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphabetic()))
+    })
+}
+
+/// Hosts that serve videos, whose pages a lightbox opens in a player.
+const VIDEO_HOSTS: &[&str] = &[
+    "youtube.com",
+    "youtube-nocookie.com",
+    "youtu.be",
+    "vimeo.com",
+    "dailymotion.com",
+];
+
+/// File extensions of videos.
+const VIDEO_EXTENSIONS: &[&str] = &[".mp4", ".webm", ".mov", ".m4v", ".ogv"];
+
+/// Whether `href` opens a video: its host is one of [`VIDEO_HOSTS`] or a subdomain of one, or
+/// its path ends in one of [`VIDEO_EXTENSIONS`]. A video is no image, whatever the link around
+/// it is called, and its poster is no product photo.
+fn names_a_video(href: &str) -> bool {
+    let link = LinkParts::of(href);
+    link.host.is_some_and(|host| {
+        VIDEO_HOSTS.iter().any(|video_host| {
+            host == *video_host
+                || host
+                    .strip_suffix(video_host)
+                    .is_some_and(|subdomain| subdomain.ends_with('.'))
+        })
+    }) || VIDEO_EXTENSIONS
+        .iter()
+        .any(|extension| link.path.ends_with(extension))
+}
+
+/// The base a relative link resolves against, whose host ([`RELATIVE_LINK_HOST`]) no link
+/// names.
+const RELATIVE_LINK_BASE: &str = "http://relative-link.invalid/";
+const RELATIVE_LINK_HOST: &str = "relative-link.invalid";
+
+/// The host and lowercased path of a link, without its query and fragment. A relative link,
+/// or one that does not parse, has no host.
+struct LinkParts {
+    host: Option<String>,
+    path: String,
+}
+
+impl LinkParts {
+    fn of(href: &str) -> Self {
+        let Ok(url) = Url::parse(RELATIVE_LINK_BASE).and_then(|base| base.join(href.trim())) else {
+            return Self {
+                host: None,
+                path: String::new(),
+            };
+        };
+        let host = url
+            .host_str()
+            .filter(|host| *host != RELATIVE_LINK_HOST)
+            .map(str::to_owned);
+        Self {
+            host,
+            path: url.path().to_ascii_lowercase(),
+        }
+    }
 }
 
 fn picture_source_srcsets<'a>(element: &scraper::ElementRef<'a>) -> Vec<&'a str> {
