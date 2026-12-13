@@ -39,6 +39,8 @@ For the same local trial, `server` with `CRAWLER_START_REVIEW_AGENT_RUNNER=true`
 
 The container runs Postgres with `max_connections=300`. The crawler's [pools](#postgres-pools) together default to the sum of the spider and scraper concurrency plus 18, which is 128 for `dev`, and stock PostgreSQL's 100 connections make a large `dev` run fail with `too many clients already`. A Postgres you point `LOCAL_DB_URL` at instead needs `max_connections` above the pools' sum plus the sessions you open yourself.
 
+Checkpoints run every 15 minutes rather than whenever 1 GB of WAL has been written, so a page the crawl keeps updating is rewritten to WAL in full once per checkpoint instead of every few minutes. The container's log rotates at 50 MB and keeps three files.
+
 The container is capped at 3 GiB. On the production host, set `CRAWLER_POSTGRES_CGROUP_PARENT=aura_batch.slice` in the environment or the compose project's `.env` before `db-up`, so the database runs in the host's batch tier with the crawler units ([host tiers](../../host/README.md)).
 
 The local workflow requires Docker and `sqlx-cli` with PostgreSQL support. From `src/crawler`, use the matching scripts in `scripts/linux/` or `scripts/windows/`:
@@ -52,6 +54,10 @@ The local workflow requires Docker and `sqlx-cli` with PostgreSQL support. From 
 To run `server` against this container, start it with `db-up` and set `LOCAL_DB_URL=postgres://postgres:postgres@localhost:5432/crawler_server`; `server` never starts Docker itself.
 
 The `dev` entry points wait for this container while it starts: a server on a Unix socket or on a host that resolves only to loopback addresses is retried 30 times with back-off. They fail at once on answers that waiting cannot change, an unknown database or a refused login, and on a `LOCAL_DB_URL` host that does not resolve. A server on any other host, which no dev run starts, fails startup when it has not accepted a connection within 30 seconds. A wrong port on a loopback host is indistinguishable from a starting container and still waits the full 30 attempts.
+
+### Statement statistics
+
+The container preloads `pg_stat_statements`, which counts every top-level statement with its reads and I/O time. A volume created before it was preloaded needs a restart of the container and `CREATE EXTENSION pg_stat_statements;` once in the database you read it from, as the superuser. The queries in the [business database's runbook](../../host/prod/README.md#statement-statistics) apply unchanged; order by `shared_blks_read` for the statements that read the most, and compare `seq_scan` and `seq_tup_read` in `pg_stat_user_tables` for the tables they scan.
 
 ## Throughput
 
