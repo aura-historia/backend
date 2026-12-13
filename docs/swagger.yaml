@@ -589,7 +589,7 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: "Bounded Auction directory, newest-created-first by default. Scheduled order uses the chosen role instant, with Auction ID as the final tie-breaker. Anonymous successful 200 responses without Authorization use `public, max-age=0, s-maxage=60, stale-if-error=0`; requests with any Authorization header and all non-200 responses use `private, no-store`."
+          description: "Bounded Auction directory, newest-created-first by default, without the Auctions of withdrawn ListingSources. Scheduled order uses the chosen role instant, with Auction ID as the final tie-breaker. Anonymous successful 200 responses without Authorization use `public, max-age=0, s-maxage=60, stale-if-error=0`; requests with any Authorization header and all non-200 responses use `private, no-store`."
           content:
             application/json:
               schema:
@@ -615,7 +615,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PublicAuctionData"
         "400": { description: Invalid Auction ID (`INVALID_OBJECT_ID`). }
-        "404": { description: Auction missing (`AUCTION_NOT_FOUND`). }
+        "404": { description: Auction missing, or its ListingSource is withdrawn (`AUCTION_NOT_FOUND`). }
   /v1/auctions/{auctionId}/product-listings:
     get:
       summary: Get public Auction catalogue
@@ -669,7 +669,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PublicAuctionCatalogueData"
         "400": { description: Invalid Auction ID or cursor. }
-        "404": { description: Auction missing (`AUCTION_NOT_FOUND`). }
+        "404": { description: Auction missing, or its ListingSource is withdrawn (`AUCTION_NOT_FOUND`). }
   /v1/admin/product-listings:
     get:
       summary: Search ProductListings for administration
@@ -1280,7 +1280,7 @@ paths:
           description: Missing/invalid credential (`INVALID_CREDENTIALS`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "403":
-          description: Partnership source grant or delegated capability missing (`FORBIDDEN`).
+          description: Partnership source grant or delegated capability missing, or the ListingSource is withdrawn (`FORBIDDEN`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "503":
           description: Temporary authorization/read/persistence dependency failure (`PRODUCT_LISTING_TEMPORARILY_UNAVAILABLE`).
@@ -2053,7 +2053,7 @@ paths:
           description: Missing/invalid credential (`INVALID_CREDENTIALS`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "403":
-          description: Partnership source grant or delegated capability missing (`FORBIDDEN`).
+          description: Partnership source grant or delegated capability missing, or the ListingSource is withdrawn (`FORBIDDEN`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "404":
           description: Target listing not present under the authorized path ListingSource (`PRODUCT_LISTING_NOT_FOUND`).
@@ -2091,7 +2091,7 @@ paths:
           description: Missing/invalid credential (`INVALID_CREDENTIALS`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "403":
-          description: Partnership source grant or delegated capability missing (`FORBIDDEN`).
+          description: Partnership source grant or delegated capability missing, or the ListingSource is withdrawn (`FORBIDDEN`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "404":
           description: Target listing not present under the authorized path ListingSource, or referenced Auction not found (`PRODUCT_LISTING_NOT_FOUND`, `AUCTION_NOT_FOUND`).
@@ -2131,7 +2131,7 @@ paths:
           description: Missing/invalid credential (`INVALID_CREDENTIALS`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "403":
-          description: Partnership source grant or delegated capability missing (`FORBIDDEN`).
+          description: Partnership source grant or delegated capability missing, or the ListingSource is withdrawn (`FORBIDDEN`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "404":
           description: Target listing not present under the authorized path ListingSource (`PRODUCT_LISTING_NOT_FOUND`).
@@ -2173,7 +2173,7 @@ paths:
           description: Missing/invalid credential (`INVALID_CREDENTIALS`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "403":
-          description: Partnership source grant or delegated capability missing (`FORBIDDEN`).
+          description: Partnership source grant or delegated capability missing, or the ListingSource is withdrawn (`FORBIDDEN`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "404":
           description: Target listing not present under the authorized path ListingSource (`PRODUCT_LISTING_NOT_FOUND`).
@@ -6365,7 +6365,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: ListingSource or provider configuration conflicts with current state, or every generated slug candidate for a name is already taken.
+          description: ListingSource or provider configuration conflicts with current state, or every generated slug candidate for a name is already taken (`CONFLICT`). A withdrawn ListingSource already lists the site of `url`, compared without case, a trailing dot or a leading `www.` (`LISTING_SOURCE_WITHDRAWN`, its ID in `detail`); reinstate it instead.
           content:
             application/problem+json:
               schema:
@@ -6410,7 +6410,8 @@ paths:
         Responses always use `Cache-Control: no-store`.
 
         The result contains only safe business-resource fields: ListingSource identity and name,
-        operator Party reference, ListingSource type, active ingestion methods, optional platform technology, presentation URLs, and referral summary.
+        operator Party reference, ListingSource type, active ingestion methods, optional platform technology, presentation URLs, referral summary and lifecycle.
+        Withdrawn ListingSources are included unless `lifecycle` filters them out.
         Provider credentials, webhook secrets, and crawler-local configuration are never returned.
       operationId: adminSearchListingSources
       tags:
@@ -6483,6 +6484,13 @@ paths:
             type: string
             pattern: "^[A-Z]{2}$"
           example: DE
+        - name: lifecycle
+          in: query
+          required: false
+          description: Optional exact lifecycle filter. The crawler reads its scope with `ACTIVE`.
+          schema:
+            $ref: "#/components/schemas/ListingSourceLifecycleData"
+          example: ACTIVE
         - name: sort
           in: query
           required: false
@@ -11389,7 +11397,9 @@ paths:
 
         `listingSourceId` must be a valid ListingSource ID. The response uses the canonical ListingSource detail
         representation and never exposes provider credentials, webhook secrets, or crawler-local
-        configuration.
+        configuration. A withdrawn ListingSource is returned with its `withdrawal`; `listingJob`
+        shows the progress of the job of its latest withdrawal or reinstatement, and `version` is
+        what those commands expect.
       operationId: adminGetListingSource
       tags:
         - ListingSources
@@ -11674,6 +11684,189 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "503":
           description: Temporary authorization or persistence failure.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /v1/admin/listing-sources/{listingSourceId}/withdraw:
+    post:
+      summary: Withdraw a ListingSource as admin
+      description: |
+        Delegated Aura access tokens require `listing-sources:write`; missing scope returns `403 FORBIDDEN`.
+        Takes the provider off Aura Historia without deleting anything ([listing sources](listing-sources.md)).
+        The withdrawal records the reason `ADMIN`, its time and the deciding administrator; an
+        internal principal has no administrator to record and is refused with `403`. From the
+        commit, every public read answers as if the source did not exist, the auctions of a
+        withdrawn auction house are hidden, and every ingestion path refuses the source while its
+        ingestion configuration, webhook secrets and partnership grants are kept. A background job
+        then withdraws the source's active listings in paced batches; the administrator detail
+        (`adminGetListingSource`) shows its progress as `listingJob`.
+
+        `expectedVersion` is the `version` of the administrator detail. Another version returns
+        `409 LISTING_SOURCE_CONCURRENCY_CONFLICT`, even when the source is already withdrawn; with
+        the current version, withdrawing a withdrawn source is a no-op (`UNCHANGED`) that keeps its
+        first withdrawal. Responses always use `Cache-Control: no-store`.
+      operationId: adminWithdrawListingSource
+      tags:
+        - ListingSources
+      security:
+        - BearerAuth: []
+        - AccessTokenAuth: []
+      parameters:
+        - name: listingSourceId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: ls_7h03ebvas3fhj9qb5pr5s22029
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ListingSourceLifecycleCommandData"
+            example:
+              expectedVersion: 4
+      responses:
+        "200":
+          description: The ListingSource's resulting lifecycle and version, and whether this request changed it.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingSourceLifecycleChangeData"
+        "400":
+          description: Invalid ListingSource ID (`INVALID_OBJECT_ID`) or body (`BAD_BODY_VALUE`, `source.field` `expectedVersion` for a missing or non-positive version).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Missing or invalid bearer credentials.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Administrator authority is required (`FORBIDDEN`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: ListingSource was not found (`LISTING_SOURCE_NOT_FOUND`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: "`expectedVersion` is not the current version (`LISTING_SOURCE_CONCURRENCY_CONFLICT`)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          description: Invalid persisted state or internal failure (`LISTING_SOURCE_INTERNAL_ERROR`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Temporary authorization or persistence failure (`LISTING_SOURCE_TEMPORARILY_UNAVAILABLE`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /v1/admin/listing-sources/{listingSourceId}/reinstate:
+    post:
+      summary: Reinstate a withdrawn ListingSource as admin
+      description: |
+        Delegated Aura access tokens require `listing-sources:write`; missing scope returns `403 FORBIDDEN`.
+        Lists a withdrawn provider again ([listing sources](listing-sources.md)). The withdrawal is
+        cleared and ingestion resumes with the unchanged configuration. A background job restores
+        exactly the listings the withdrawal withdrew that nothing changed since; listings withdrawn
+        for another reason stay withdrawn. Restored listings start with unknown availability until
+        the next crawl or sync. An internal principal is refused with `403`.
+
+        `expectedVersion` is the `version` of the administrator detail. Another version returns
+        `409 LISTING_SOURCE_CONCURRENCY_CONFLICT`, even when the source is already active; with the
+        current version, reinstating an active source is a no-op (`UNCHANGED`). Responses always
+        use `Cache-Control: no-store`.
+      operationId: adminReinstateListingSource
+      tags:
+        - ListingSources
+      security:
+        - BearerAuth: []
+        - AccessTokenAuth: []
+      parameters:
+        - name: listingSourceId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: ls_7h03ebvas3fhj9qb5pr5s22029
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ListingSourceLifecycleCommandData"
+            example:
+              expectedVersion: 4
+      responses:
+        "200":
+          description: The ListingSource's resulting lifecycle and version, and whether this request changed it.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingSourceLifecycleChangeData"
+        "400":
+          description: Invalid ListingSource ID (`INVALID_OBJECT_ID`) or body (`BAD_BODY_VALUE`, `source.field` `expectedVersion` for a missing or non-positive version).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          description: Missing or invalid bearer credentials.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "403":
+          description: Administrator authority is required (`FORBIDDEN`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: ListingSource was not found (`LISTING_SOURCE_NOT_FOUND`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "409":
+          description: "`expectedVersion` is not the current version (`LISTING_SOURCE_CONCURRENCY_CONFLICT`)."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          description: Invalid persisted state or internal failure (`LISTING_SOURCE_INTERNAL_ERROR`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: Temporary authorization or persistence failure (`LISTING_SOURCE_TEMPORARILY_UNAVAILABLE`).
           content:
             application/problem+json:
               schema:
@@ -13500,7 +13693,7 @@ paths:
   /v1/listing-sources:
     get:
       summary: Search public ListingSources
-      description: Anonymous, literal partial-name search and browse of every persisted ListingSource, optionally narrowed by `type`, `country`, `subdivision` and `ingested`; filters combine with each other and with `query`. Browsing is alphabetical; text matches keep their ranking. Every page carries the exact `total` of matching sources. Optional valid credentials never widen the public representation; invalid supplied credentials are rejected. Query values are NFC/Unicode-whitespace canonicalized. One scalar and punctuation-only input return a terminal empty collection with `total` 0.
+      description: Anonymous, literal partial-name search and browse of every persisted ListingSource that is not withdrawn, optionally narrowed by `type`, `country`, `subdivision` and `ingested`; filters combine with each other and with `query`. Browsing is alphabetical; text matches keep their ranking. Every page carries the exact `total` of matching sources. Optional valid credentials never widen the public representation; invalid supplied credentials are rejected. Query values are NFC/Unicode-whitespace canonicalized. One scalar and punctuation-only input return a terminal empty collection with `total` 0.
       operationId: searchPublicListingSources
       tags:
         - ListingSources
@@ -13648,7 +13841,7 @@ paths:
   /v1/listing-sources/by-slug/{listingSourceSlugId}:
     get:
       summary: Get a public ListingSource by immutable slug
-      description: Anonymous exact immutable-slug lookup returning the provider's public profile, including its location when known. This route accepts no query parameters. Optional valid credentials never widen the public representation; invalid supplied credentials are rejected.
+      description: Anonymous exact immutable-slug lookup returning the provider's public profile, including its location when known. A withdrawn ListingSource is not found, as if it did not exist. This route accepts no query parameters. Optional valid credentials never widen the public representation; invalid supplied credentials are rejected.
       operationId: getPublicListingSourceBySlug
       tags:
         - ListingSources
@@ -16941,7 +17134,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "409":
-          description: Conflict - the PartnershipApplication is not in a decisionable state or was changed concurrently, or every generated slug candidate for the new Party or ListingSource name is already taken.
+          description: Conflict - the PartnershipApplication is not in a decisionable state or was changed concurrently, or every generated slug candidate for the new Party or ListingSource name is already taken. Approving a proposed ListingSource whose site a withdrawn ListingSource already lists, compared without case, a trailing dot or a leading `www.`, returns `LISTING_SOURCE_WITHDRAWN` with that source's ID in `detail`; an administrator reinstates it instead.
           headers:
             Cache-Control:
               description: Error responses are never stored.
@@ -30214,6 +30407,8 @@ components:
         - listingSourceType
         - operator
         - ingestionMethods
+        - lifecycle
+        - version
         - created
         - updated
       properties:
@@ -30242,12 +30437,104 @@ components:
         image:
           type: string
           format: uri
+        lifecycle:
+          $ref: "#/components/schemas/ListingSourceLifecycleData"
+        withdrawal:
+          allOf:
+            - $ref: "#/components/schemas/ListingSourceWithdrawalData"
+          description: Present exactly while the ListingSource is withdrawn.
+        listingJob:
+          allOf:
+            - $ref: "#/components/schemas/ListingSourceListingJobData"
+          description: Omitted before the ListingSource's first withdrawal.
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The `expectedVersion` of the withdraw and reinstate commands.
         created:
           type: string
           format: date-time
         updated:
           type: string
           format: date-time
+    ListingSourceLifecycleData:
+      type: string
+      enum: [ACTIVE, WITHDRAWN]
+      description: Whether the ListingSource is listed. A withdrawn source is hidden publicly and refused by every ingestion path.
+    ListingSourceWithdrawalData:
+      type: object
+      description: The decision that withdrew the ListingSource.
+      required: [reason, withdrawnAt, withdrawnBy]
+      properties:
+        reason:
+          type: string
+          enum: [ADMIN, CONTENT_NOTICE]
+        contentNoticeId:
+          type: string
+          pattern: ^ntc_
+          description: The content notice the withdrawal carries out; present exactly for `CONTENT_NOTICE`. A plain identifier that may name a notice that no longer exists.
+        withdrawnAt:
+          type: string
+          format: date-time
+        withdrawnBy:
+          type: string
+          pattern: ^usr_
+          description: The deciding administrator. A plain identifier that may name a deleted account.
+    ListingSourceListingJobData:
+      type: object
+      description: >-
+        Progress of the background job of the ListingSource's latest lifecycle change: a
+        withdrawal withdraws its active listings, a reinstatement restores the listings that
+        withdrawal withdrew.
+      required: [action, state, processed, scheduledAt]
+      properties:
+        action:
+          type: string
+          enum: [WITHDRAW_LISTINGS, RESTORE_LISTINGS]
+        state:
+          type: string
+          enum: [PENDING, RUNNING, COMPLETED]
+        processed:
+          type: integer
+          minimum: 0
+          description: Listings the job has visited.
+        total:
+          type: integer
+          minimum: 0
+          description: Listings the job visits, counted by its first batch; omitted while `PENDING`.
+        scheduledAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+    ListingSourceLifecycleCommandData:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion]
+      properties:
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The `version` of the administrator detail.
+    ListingSourceLifecycleChangeData:
+      type: object
+      required: [listingSourceId, lifecycle, expectedVersion, outcome]
+      properties:
+        listingSourceId:
+          type: string
+        lifecycle:
+          $ref: "#/components/schemas/ListingSourceLifecycleData"
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The resulting version, which the next lifecycle command expects.
+        outcome:
+          type: string
+          enum: [CHANGED, UNCHANGED]
     AdministeredListingSourcesPageData:
       type: object
       required: [items]
@@ -30351,6 +30638,7 @@ components:
         - operator
         - ingestionMethods
         - presentation
+        - lifecycle
         - created
         - updated
       properties:
@@ -30382,6 +30670,8 @@ components:
           allOf:
             - $ref: "#/components/schemas/ReferralConfigurationData"
           description: Safe referral summary; provider credentials are never included.
+        lifecycle:
+          $ref: "#/components/schemas/ListingSourceLifecycleData"
         created:
           type: string
           format: date-time

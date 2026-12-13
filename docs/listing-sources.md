@@ -1,0 +1,111 @@
+# Listing sources: withdrawal and reinstatement
+
+A ListingSource (a shop, auction house or marketplace) is `ACTIVE` or `WITHDRAWN`. Withdrawing
+takes a provider off Aura Historia without deleting anything: the source is hidden publicly,
+every ingestion path refuses it, and a background job withdraws its listings. Reinstating lists
+it again with its configuration unchanged and restores the listings the withdrawal withdrew.
+Deletion (`DELETE /v1/admin/listing-sources/{id}`) is unchanged and still refuses a source with
+listings. The [OpenAPI document](swagger.yaml) owns the request and error contract.
+
+## Lifecycle
+
+- **Withdrawal record.** A withdrawal records its reason, `ADMIN` or `CONTENT_NOTICE` with the
+  notice ID, its time and the deciding administrator's user ID. Like the
+  [targets of content notices](content-notices.md#targets-and-snapshots), the notice ID and the
+  user ID are plain identifiers without foreign keys. Reinstating clears the record;
+  withdrawing a withdrawn source keeps the first one.
+- **Commands.** `POST /v1/admin/listing-sources/{id}/withdraw` (reason `ADMIN`) and
+  `/reinstate` take `expectedVersion`, the version of the administrator detail. They require
+  the `ADMIN` role and `listing-sources:write`, and a user must decide: internal principals
+  have no administrator to record and are refused. A stale version returns `409`, even when
+  the source is already in the requested state; with the current version that state is a
+  no-op (`UNCHANGED`) that schedules nothing. A content notice decision withdraws through
+  `change_listing_source_lifecycle` inside its own transaction, with reason `CONTENT_NOTICE`.
+- **Configuration is kept.** Ingestion methods, Shopify and WooCommerce configuration
+  (including the webhook secret) and partnership grants stay as they are, so reinstating needs
+  no reconfiguration.
+- **Serialization.** A lifecycle change locks the source row exclusively. Every ingestion write
+  reads the lifecycle under a key-share lock in its own transaction, so a write that read
+  `ACTIVE` commits before the withdrawal, whose job then finds it, and every later write sees
+  `WITHDRAWN`.
+
+## Hidden publicly
+
+A withdrawn source answers every public read as if it did not exist (`404`, or absent from a
+collection): its profile by slug (with its map point), the directory search (items and
+`total`), the by-IDs read behind saved searches, coverage, the public overview counts and the
+MCP tools built on them. The auctions of a withdrawn auction house are hidden from the
+directory, the auction detail and its catalogue the same way.
+
+- The public overview is a stored calculation; the withdrawal shows there after its next
+  refresh.
+- An anonymous profile response is shared-cacheable and may stay at the CDN until it expires.
+- Its listings stay public until the [listings job](#listings-job) has withdrawn them.
+- Administrator search-filter views read source names through the same by-IDs read, so they
+  omit a withdrawn source like an unknown one.
+- Public Party location discovery is Party-level and unchanged.
+
+Administrator reads show the source with its `lifecycle`, `withdrawal`, `version` and the
+progress of its listings job, and the administrator search filters by `lifecycle`.
+
+## Ingestion refused
+
+A withdrawn source is refused by every ingestion path. A refusal is a final skip: never
+retried, never parked in failure custody and never counted as a rejection, because every
+withdrawal leaves commands in flight.
+
+- **Ingestion worker.** Before it applies any command, the worker locks the source's lifecycle
+  in the command's transaction. A command of a withdrawn source completes without effect or
+  receipt (`skipped_withdrawn_source`). This covers asynchronous partner writes and the
+  crawler's, Shopify's and WooCommerce's commands, whenever they were submitted.
+- **Raw normalization.** A revision of a withdrawn source's stream, captured before the
+  withdrawal, completes as `IGNORED` and changes no listing; reapplication skips the stream
+  (`LISTING_SOURCE_WITHDRAWN`).
+- **Partner writes.** Synchronous partner writes are refused with `403`, by the same check that
+  requires the partner's grant; the batch check holds the lifecycle lock until the write
+  commits.
+- **Shopify and WooCommerce webhooks.** A Shopify webhook finds no source to ingest into and is
+  acknowledged without effect. A signed WooCommerce delivery is acknowledged without effect, so
+  WooCommerce neither retries it nor disables the webhook a reinstatement relies on.
+- **Crawler.** The crawler's scope refresh requests `ACTIVE` sources only, and a source that
+  left the scope is no longer crawled. Observations already in flight for it are discarded
+  unsubmitted; the ingestion worker covers the time until the next refresh.
+
+## Listings job
+
+Each lifecycle change restarts the source's one job row (`listing_source_listing_jobs`) in the
+transaction that commits the change, so the job is durable from the moment the change is. Every
+worker that consumes `product-listing-ingestion` runs it in paced rounds: one bounded batch of
+listings per transaction, which commits the listing writes, the record of withdrawn listings and
+the job's progress together, then a pause. Withdrawing and restoring a listing reprojects it and
+churns the search index's vector cache, so the pause bounds that rate; the batch size and pauses
+are constants of the [worker](../src/aura-historia-worker/src/listing_source_listing_jobs.rs).
+A batch interrupted by a restart commits nothing and is repeated.
+
+- **Withdrawal.** The job of a withdrawn source withdraws its `ACTIVE` listings in ID order
+  through the ordinary withdraw change: a change event, a search tombstone and no watchlist
+  notification, as for any withdrawal. It records each listing with the version the withdrawal
+  left it at (`listing_source_withdrawn_listings`).
+- **Reinstatement.** The job of a reinstated source visits the recorded listings and restores a
+  listing only while it is still `WITHDRAWN` at its recorded version. A listing that changed
+  since, such as one withdrawn again for another reason or taken down, stays as it is, and so
+  does every listing the withdrawal did not withdraw. Each visited record is consumed. A
+  restored listing starts with unknown availability, like any restore; the next crawl or sync
+  refreshes its facts.
+- **Convergence.** The job follows the source's current lifecycle, so withdrawing during a
+  reinstatement's job withdraws the listings it already restored again, and the records of the
+  others stay for the next reinstatement.
+- **Progress.** The first batch counts the listings to visit; the administrator detail shows
+  them with the processed count, as `PENDING`, `RUNNING` or `COMPLETED`.
+
+## No duplicate sources
+
+Creating a ListingSource, by an administrator or by approving a partnership application that
+proposes a new source, is refused with `409 LISTING_SOURCE_WITHDRAWN` when a withdrawn source
+lists the same site: the same host of `url`, compared without case, a trailing dot or a
+leading `www.`. Bringing the provider back is a reinstatement of that source.
+
+## Partners
+
+A withdrawn partner source refuses partner writes and keeps its partnership grants. A statement
+of reasons to the partner (DSA Art. 17) is out of scope.

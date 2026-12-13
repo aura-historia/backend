@@ -33,6 +33,11 @@ consumes the scope runs an [embedding round](../../docs/product-listing.md#embed
 jobs; it needs `VERTEX_AI_PROJECT_ID`, `VERTEX_AI_LOCATION` and
 `VERTEX_AI_EMBEDDING_BATCH_BUCKET`.
 
+Every worker that consumes `product-listing-ingestion` also runs the
+[listing source listing job](../../docs/listing-sources.md#listings-job): after a ListingSource is
+withdrawn or reinstated it withdraws or restores the source's listings, one bounded batch per
+transaction with a pause between batches.
+
 Leases, retry delays and retry budgets come from the
 [scope catalogue](../platform-worker-queue-contract/src/job_queue.rs). A projection generation
 consumer (`product-listing-opensearch-<g>`) writes only the index `product-listings-<g>`; it is
@@ -64,7 +69,8 @@ credentials come from the file `GOOGLE_APPLICATION_CREDENTIALS` names. Notificat
 rendered from the compiled templates under `MAIL_TEMPLATE_DIR`, which the image sets to its
 baked-in [templates](../../mjml/README.md); every template is loaded at startup.
 
-If a consumer, the dispatcher, the wake-up listener or the translation or embedding rounds stop
+If a consumer, the dispatcher, the wake-up listener or the translation, embedding or listing job
+rounds stop
 on their own, the worker shuts down every other task and exits non-zero, so the container is restarted
 rather than running with a scope that no longer consumes.
 
@@ -94,9 +100,9 @@ publish only to the configured namespace ([host access](../../docs/infra.md#host
 
 ## PostgreSQL pool
 
-The worker's fixed pool is one connection per concurrent job plus seven for the two wake-up
-listeners, the dispatcher, settlement, the health metrics and the translation and embedding
-rounds: 79 with every scope at its default. Override it with `POSTGRES_MAX_CONNECTIONS` only together with the
+The worker's fixed pool is one connection per concurrent job plus eight for the two wake-up
+listeners, the dispatcher, settlement, the health metrics and the translation, embedding and
+listing job rounds: 80 with every scope at its default. Override it with `POSTGRES_MAX_CONNECTIONS` only together with the
 concurrency.
 
 ## Tests
