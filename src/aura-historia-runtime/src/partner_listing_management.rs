@@ -41,6 +41,7 @@ impl PartnerListingManagement {
             SqlxProductListingEventAppenderFactory::new(),
             authorization.clone(),
             SqlxAuctionReferenceValidatorFactory::new(),
+            product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
         ));
         Self {
             sources: Arc::new(ListAdministeredListingSourcesHandler::new(

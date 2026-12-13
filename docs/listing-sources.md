@@ -24,10 +24,10 @@ listings. The [OpenAPI document](swagger.yaml) owns the request and error contra
 - **Configuration is kept.** Ingestion methods, Shopify and WooCommerce configuration
   (including the webhook secret) and partnership grants stay as they are, so reinstating needs
   no reconfiguration.
-- **Serialization.** A lifecycle change locks the source row exclusively. Every ingestion write
-  reads the lifecycle under a key-share lock in its own transaction, so a write that read
-  `ACTIVE` commits before the withdrawal, whose job then finds it, and every later write sees
-  `WITHDRAWN`.
+- **Serialization.** A lifecycle change locks the source row exclusively. Every ingestion and
+  partner write reads the lifecycle under a key-share lock in its own transaction, so a write
+  that read `ACTIVE` commits before the withdrawal, whose job then finds it, and every later
+  write sees `WITHDRAWN`.
 
 ## Hidden publicly
 
@@ -61,9 +61,11 @@ withdrawal leaves commands in flight.
 - **Raw normalization.** A revision of a withdrawn source's stream, captured before the
   withdrawal, completes as `IGNORED` and changes no listing; reapplication skips the stream
   (`LISTING_SOURCE_WITHDRAWN`).
-- **Partner writes.** Synchronous partner writes are refused with `403`, by the same check that
-  requires the partner's grant; the batch check holds the lifecycle lock until the write
-  commits.
+- **Partner and administrator writes.** Synchronous partner writes, delivery commands included,
+  are refused with `403`, by the same check that requires the partner's grant; partner reads keep
+  working. Every such write also locks the lifecycle in its own transaction, so a withdrawal that
+  commits after the check still refuses it. No listing of a withdrawn source is restored, by an
+  administrator either (`409 LISTING_SOURCE_WITHDRAWN`), before the source is reinstated.
 - **Shopify and WooCommerce webhooks.** A Shopify webhook finds no source to ingest into and is
   acknowledged without effect. A signed WooCommerce delivery is acknowledged without effect, so
   WooCommerce neither retries it nor disables the webhook a reinstatement relies on.

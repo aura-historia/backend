@@ -858,7 +858,7 @@ paths:
           description: Target listing not found (`PRODUCT_LISTING_NOT_FOUND`).
           content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "409":
-          description: Stale expectedVersion or racing write (`PRODUCT_LISTING_CONCURRENCY_CONFLICT`).
+          description: Stale expectedVersion or racing write (`PRODUCT_LISTING_CONCURRENCY_CONFLICT`), or the listing's ListingSource is withdrawn and must be reinstated first (`LISTING_SOURCE_WITHDRAWN`).
           content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "503":
           description: Temporary authorization/read/persistence dependency failure (`PRODUCT_LISTING_TEMPORARILY_UNAVAILABLE`).
@@ -20946,6 +20946,7 @@ paths:
         and current administrator or active operator Partnership source authority. Responses and errors
         are no-store. Commands never create or restore listings. Current references are validated at
         execution. SET/UNCHANGED/CLEAR and coherent whole-policy replacement preserve unrelated facts.
+        A withdrawn ListingSource refuses delivery commands with `403 FORBIDDEN`.
       requestBody:
         required: true
         content:

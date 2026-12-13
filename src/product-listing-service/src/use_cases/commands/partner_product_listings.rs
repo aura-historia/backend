@@ -5,8 +5,8 @@ use super::{
 };
 use crate::{
     ports::{
-        ProductListingEventAppenderFactory, ProductListingRepositoryFactory,
-        ProductListingStorageVersion,
+        ListingSourceLifecycleGuardFactory, ProductListingEventAppenderFactory,
+        ProductListingRepositoryFactory, ProductListingStorageVersion,
     },
     use_cases::partner_product_listing_error::{PartnerProductListingError, authorize_partner},
 };
@@ -58,17 +58,18 @@ pub trait RestorePartnerProductListingUseCase: Send + Sync {
     ) -> Result<AdminProductListingMutationResult, PartnerProductListingError>;
 }
 
-pub struct PartnerProductListingMutationHandler<U, R, E, A, V> {
-    mutation: ProductListingManagementMutation<U, R, E, V>,
+pub struct PartnerProductListingMutationHandler<U, R, E, A, V, G> {
+    mutation: ProductListingManagementMutation<U, R, E, V, G>,
     authorization: A,
 }
-impl<U, R, E, A, V> PartnerProductListingMutationHandler<U, R, E, A, V> {
+impl<U, R, E, A, V, G> PartnerProductListingMutationHandler<U, R, E, A, V, G> {
     pub fn new(
         unit_of_work: U,
         products: R,
         events: E,
         authorization: A,
         auction_references: V,
+        sources: G,
     ) -> Self {
         Self {
             mutation: ProductListingManagementMutation::new(
@@ -76,18 +77,20 @@ impl<U, R, E, A, V> PartnerProductListingMutationHandler<U, R, E, A, V> {
                 products,
                 events,
                 auction_references,
+                sources,
             ),
             authorization,
         }
     }
 }
-impl<U, R, E, A, V> PartnerProductListingMutationHandler<U, R, E, A, V>
+impl<U, R, E, A, V, G> PartnerProductListingMutationHandler<U, R, E, A, V, G>
 where
     U: UnitOfWork,
     R: ProductListingRepositoryFactory<U::Tx>,
     E: ProductListingEventAppenderFactory<U::Tx>,
     A: ListingSourceAuthorization,
     V: AuctionReferenceValidatorFactory<U::Tx>,
+    G: ListingSourceLifecycleGuardFactory<U::Tx>,
 {
     #[tracing::instrument(name = "mutate_partner_product_listing", skip_all, fields(listing_source_id = %source, product_listing_id = %id, expected_version = %expected_version, principal_type = context.principal.kind(), request_id = %context.request_id, correlation_id = %context.correlation_id))]
     async fn mutate(
@@ -120,14 +123,15 @@ where
 }
 
 #[async_trait::async_trait]
-impl<U, R, E, A, V> UpdatePartnerProductListingUseCase
-    for PartnerProductListingMutationHandler<U, R, E, A, V>
+impl<U, R, E, A, V, G> UpdatePartnerProductListingUseCase
+    for PartnerProductListingMutationHandler<U, R, E, A, V, G>
 where
     U: UnitOfWork,
     R: ProductListingRepositoryFactory<U::Tx>,
     E: ProductListingEventAppenderFactory<U::Tx>,
     A: ListingSourceAuthorization,
     V: AuctionReferenceValidatorFactory<U::Tx>,
+    G: ListingSourceLifecycleGuardFactory<U::Tx>,
 {
     async fn execute(
         &self,
@@ -145,14 +149,15 @@ where
     }
 }
 #[async_trait::async_trait]
-impl<U, R, E, A, V> WithdrawPartnerProductListingUseCase
-    for PartnerProductListingMutationHandler<U, R, E, A, V>
+impl<U, R, E, A, V, G> WithdrawPartnerProductListingUseCase
+    for PartnerProductListingMutationHandler<U, R, E, A, V, G>
 where
     U: UnitOfWork,
     R: ProductListingRepositoryFactory<U::Tx>,
     E: ProductListingEventAppenderFactory<U::Tx>,
     A: ListingSourceAuthorization,
     V: AuctionReferenceValidatorFactory<U::Tx>,
+    G: ListingSourceLifecycleGuardFactory<U::Tx>,
 {
     async fn execute(
         &self,
@@ -170,14 +175,15 @@ where
     }
 }
 #[async_trait::async_trait]
-impl<U, R, E, A, V> RestorePartnerProductListingUseCase
-    for PartnerProductListingMutationHandler<U, R, E, A, V>
+impl<U, R, E, A, V, G> RestorePartnerProductListingUseCase
+    for PartnerProductListingMutationHandler<U, R, E, A, V, G>
 where
     U: UnitOfWork,
     R: ProductListingRepositoryFactory<U::Tx>,
     E: ProductListingEventAppenderFactory<U::Tx>,
     A: ListingSourceAuthorization,
     V: AuctionReferenceValidatorFactory<U::Tx>,
+    G: ListingSourceLifecycleGuardFactory<U::Tx>,
 {
     async fn execute(
         &self,

@@ -1698,6 +1698,7 @@ async fn app_state_from_config_and_runtime(
         SqlxProductListingEventAppenderFactory::new(),
         CheckUserAdminHandler::new(unit_of_work.clone(), SqlxUserAdminReaderFactory::new()),
         auction_postgres::SqlxAuctionReferenceValidatorFactory::new(),
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     ));
     let public_auctions = runtime.public_auctions();
     let address_book = runtime.private_addresses();

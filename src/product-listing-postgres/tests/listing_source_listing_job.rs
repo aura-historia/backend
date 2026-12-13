@@ -286,6 +286,7 @@ fn admin(
     SqlxProductListingEventAppenderFactory,
     Admin,
     SqlxAuctionReferenceValidatorFactory,
+    product_listing_postgres::SqlxListingSourceLifecycleGuardFactory,
 > {
     AdminProductListingMutationHandler::new(
         SqlxUnitOfWork::new(pool.clone()),
@@ -293,6 +294,7 @@ fn admin(
         SqlxProductListingEventAppenderFactory::new(),
         Admin,
         SqlxAuctionReferenceValidatorFactory::new(),
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     )
 }
 

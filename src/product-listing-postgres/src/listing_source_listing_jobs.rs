@@ -19,7 +19,7 @@ use product_listing_service::ports::{
 };
 use sqlx::PgConnection;
 
-const LOCK_SOURCE_LIFECYCLE: &str =
+pub(crate) const LOCK_SOURCE_LIFECYCLE: &str =
     "SELECT lifecycle FROM listing_sources WHERE listing_source_id = $1 FOR KEY SHARE";
 
 #[derive(Debug, Clone, Copy, Default)]

@@ -6698,6 +6698,7 @@ dependencies = [
  "localization",
  "money",
  "notification-core",
+ "partnership-service",
  "party-core",
  "platform-postgres",
  "product-listing-core",

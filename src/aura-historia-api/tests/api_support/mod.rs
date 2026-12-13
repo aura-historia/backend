@@ -1356,6 +1356,7 @@ async fn test_state(
             user_postgres::SqlxUserAdminReaderFactory::new(),
         ),
         SqlxAuctionReferenceValidatorFactory::new(),
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     ));
     let admin_product_listings_state = aura_historia_api::state::AdminProductListingsState::new(
         Arc::new(GetAdminProductListingHandler::new(
@@ -1384,6 +1385,7 @@ async fn test_state(
         SqlxProductListingEventAppenderFactory::new(),
         partnership_postgres::SqlxListingSourceAuthorization::new(pool.clone()),
         SqlxAuctionReferenceValidatorFactory::new(),
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     ));
     let partner_product_listing_management_state =
         aura_historia_api::state::PartnerProductListingManagementState::new(

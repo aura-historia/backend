@@ -196,6 +196,7 @@ async fn fixture() -> Fixture {
         SqlxProductListingEventAppenderFactory,
         authorization(),
         auction_postgres::SqlxAuctionReferenceValidatorFactory,
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     ));
     let authenticator = Arc::new(Auth {
         admin: ids[0],
@@ -1138,6 +1139,7 @@ async fn independent_management_sessions_surface_cas_race_as_conflict() {
         SqlxProductListingEventAppenderFactory,
         auth(),
         auction_postgres::SqlxAuctionReferenceValidatorFactory,
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     ));
     let router = app(AppState::new().with_partner_product_listing_management(
         PartnerProductListingManagementState::new(
@@ -1293,6 +1295,7 @@ async fn authorization_dependencies_fail_closed_without_exposing_causes_or_touch
             SqlxProductListingEventAppenderFactory,
             authorization,
             auction_postgres::SqlxAuctionReferenceValidatorFactory,
+            product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
         ));
         let router = app(AppState::new().with_partner_product_listing_management(
             PartnerProductListingManagementState::new(

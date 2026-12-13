@@ -140,6 +140,10 @@ impl From<AdminProductListingError> for ApiError {
                 Self::conflict(PRODUCT_LISTING_CONCURRENCY_CONFLICT)
             }
             AdminProductListingError::ListingWithdrawn => Self::conflict(PRODUCT_LISTING_WITHDRAWN),
+            AdminProductListingError::ListingSourceWithdrawn => {
+                Self::conflict(LISTING_SOURCE_WITHDRAWN)
+                    .with_detail("The listing's source is withdrawn; reinstate the source first.")
+            }
             AdminProductListingError::InvalidPatch { .. } => Self::bad_request(BAD_BODY_VALUE),
             AdminProductListingError::AuctionNotFound => {
                 Self::not_found(AUCTION_NOT_FOUND).with_body_field("auction.auctionId")

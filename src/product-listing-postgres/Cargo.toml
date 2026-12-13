@@ -45,6 +45,7 @@ url = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+partnership-service = { workspace = true }
 shipping-core = { workspace = true, features = ["test-data"] }
 user-service = { workspace = true }
 geo-postgres = { workspace = true }

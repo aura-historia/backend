@@ -1785,3 +1785,42 @@ async fn integration_replacement_requires_new_acquisition_and_explicit_owned_com
     assert!(d.listings[0].integration_current);
     assert_eq!(new_profile.id, d.profiles[0].profile.id());
 }
+
+#[aura_integration_test(services=[SCHEMA], isolated = true)]
+async fn withdrawn_source_refuses_delivery_changes_of_its_active_listings() {
+    let pool = get_postgres_client().await;
+    let source = seed_source(&pool).await;
+    let profile = create_profile(&pool, source, 8000).await;
+    let key = listing(&pool, source, "painting").await;
+    sqlx::query(
+        "UPDATE listing_sources SET lifecycle = 'WITHDRAWN', withdrawal_reason = 'ADMIN', \
+         withdrawn_at = now(), withdrawn_by = $2 WHERE listing_source_id = $1",
+    )
+    .bind(source.into_uuid())
+    .bind(uuid::Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let before = events(&pool, &key).await;
+
+    let result = changer(&pool)
+        .execute(
+            &context(),
+            ChangeProductListingDeliveryCommand {
+                import: None,
+                product_key: key.clone(),
+                expected_version: ProductListingStorageVersion::INITIAL,
+                delivery: PatchField::Set(ProductListingDeliveryPatch {
+                    selection: PatchField::Set(ProfileSelection::Explicit(profile.id)),
+                    ..Default::default()
+                }),
+            },
+        )
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(ProductListingDeliveryError::Forbidden)
+    ));
+    assert_eq!(before, events(&pool, &key).await);
+}
