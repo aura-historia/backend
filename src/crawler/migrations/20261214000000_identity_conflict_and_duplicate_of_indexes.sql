@@ -10,9 +10,10 @@ CREATE INDEX idx_listing_source_urls_identity_conflicts
       AND url_class = 'product'
       AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD');
 
--- Renaming a stored URL repoints the retirement records of the duplicates that name it
--- (`repoint_duplicates`, a domain move). `idx_listing_source_urls_declared_copy_of` holds only the
--- declared copies, so the repoint read every URL of the ListingSource to change a few (#3378).
+-- Renaming a stored URL repoints the retirement records of the duplicates that name it: after a
+-- scrape's redirect or a spelling adoption or collapse (`repoint_duplicates`), and in a domain
+-- move. `idx_listing_source_urls_declared_copy_of` holds only the declared copies, so each repoint
+-- read every URL of the ListingSource to change a few (#3378).
 CREATE INDEX idx_listing_source_urls_duplicate_of
     ON listing_source_urls (listing_source_id, duplicate_of_url)
     WHERE duplicate_of_url IS NOT NULL;

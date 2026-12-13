@@ -3095,6 +3095,55 @@ async fn scraper_should_randomize_selected_sources_across_repeated_fetches() {
 }
 
 // ---------------------------------------------------------------------------
+// get_candidates - sources without a due URL never take a selected slot
+// ---------------------------------------------------------------------------
+
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_select_only_sources_with_a_due_url_when_most_have_none() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+
+    for i in 0..8u32 {
+        let listing_source_id = ListingSourceId::new();
+        let crawl_host = format!("scraped-today-{i}.example.com");
+        insert_listing_source(&pool, listing_source_id, &crawl_host).await;
+        let url = format!("https://{crawl_host}/p/1");
+        insert_product_url(&pool, listing_source_id, &url).await;
+        sqlx::query(
+            "UPDATE listing_source_urls SET last_scraped = NOW() - INTERVAL '1 hour' WHERE url = $1",
+        )
+        .bind(&url)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let due_hosts = ["due-0.example.com", "due-1.example.com"];
+    for crawl_host in due_hosts {
+        let listing_source_id = ListingSourceId::new();
+        insert_listing_source(&pool, listing_source_id, crawl_host).await;
+        insert_product_url(
+            &pool,
+            listing_source_id,
+            &format!("https://{crawl_host}/p/1"),
+        )
+        .await;
+    }
+
+    for _ in 0..20 {
+        let candidates = service.get_candidates(2, 1, &[]).await.unwrap();
+        let mut hosts: Vec<&str> = candidates
+            .iter()
+            .filter_map(|candidate| candidate.url.host_str())
+            .collect();
+        hosts.sort_unstable();
+        assert_eq!(
+            hosts, due_hosts,
+            "every call should select both sources with a due URL, whatever the shuffle"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
 // get_candidates - selected URLs inside one ListingSource are oldest first
 // ---------------------------------------------------------------------------
 

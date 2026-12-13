@@ -1617,10 +1617,11 @@ const SCRAPER_CANDIDATE_QUERY: &str = concat!(
     r#",
     selected_sources AS (
         SELECT s.*
-        FROM (SELECT * FROM scrapable_sources ORDER BY random()) s
+        FROM (SELECT *, random() AS shuffle FROM scrapable_sources ORDER BY shuffle) s
         -- One due URL per source, looked up source by source in the shuffled order until the
         -- limit is reached: an `EXISTS` here is planned as a join over every due URL of every
-        -- source, and ordering the joined rows by `random()` looks up every source.
+        -- source, and drawing `random()` after the join looks up every source. The order by
+        -- the drawn value is the one the nested loop already returns, so it adds no sort.
         CROSS JOIN LATERAL (
             SELECT 1
             FROM listing_source_urls su
@@ -1630,6 +1631,7 @@ const SCRAPER_CANDIDATE_QUERY: &str = concat!(
     r#"
             LIMIT 1
         ) due
+        ORDER BY s.shuffle
         LIMIT $3
     )
     SELECT
