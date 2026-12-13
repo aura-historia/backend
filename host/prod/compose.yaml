@@ -93,7 +93,7 @@ x-listing-environment: &listing-environment
 
 x-classifier-environment: &classifier-environment
   CLASSIFIER_MODEL_PROVIDER: cloudflare
-  CLASSIFIER_MODEL: clef
+  CLASSIFIER_MODEL: clef-2
   SEARCH_FILTER_MATCH_SHOULD_SHOW_THRESHOLD_BPS: "7000"
 
 x-email-environment: &email-environment

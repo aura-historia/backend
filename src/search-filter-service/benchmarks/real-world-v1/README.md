@@ -52,7 +52,7 @@ the prod host, from the checkout of the deployed release, with root access for
 `host/prod/compose.sh` (directly or through passwordless `sudo`) and an AWS CLI that can
 write the temporary images. It needs an admin bearer file and a state directory, both
 outside the repository, and an empty active catalogue. It reads the matcher settings from
-the rendered Compose configuration and measures the model prod runs, `clef`. The manifest's
+the rendered Compose configuration and measures the model prod runs, `clef-2`. The manifest's
 `classifier_model` names that model only so its neuron conversion and budget stay right:
 the run refuses when prod's model differs, and then the manifest's model, conversion and
 `max_estimated_neurons` change together. It runs one bounded matcher exactly like the scheduled job,
