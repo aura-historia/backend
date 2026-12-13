@@ -726,20 +726,25 @@ pub trait ScraperCandidateService: Send + Sync {
     /// Counts the URLs due for scraping, by the same eligibility rule as
     /// [`ScraperCandidateService::get_candidates`].
     async fn count_due_urls(&self) -> Result<u64, sqlx::Error>;
-    /// The end of the operator's confirmation of the ListingSource's mass removal while it is still
-    /// in the future, else `None`: the mass-removal guard captures the source's removals until then
-    /// (`docs/crawler/scheduling-and-retries.md#mass-removal-guard`). Read when a batch's removals
-    /// are a mass removal, so a confirmation or its revocation applies to the next batch.
+    /// The end of the confirmation of the ListingSource's mass removal that admits `batch`, while
+    /// it is still in the future, else `None`: the mass-removal guard captures the batch's
+    /// removals under it (`docs/crawler/scheduling-and-retries.md#mass-removal-guard`). An
+    /// operator's confirmation admits every batch; the scraper's own, given on the shop's answers,
+    /// admits only a batch whose removals are [all the shop's answers](HeldBatch::shop_answered).
+    /// Read when a batch's removals are a mass removal, so a confirmation or its revocation applies
+    /// to the next batch.
     async fn mass_removal_confirmed_until(
         &self,
         listing_source_id: &ListingSourceId,
+        batch: HeldBatch,
     ) -> Result<Option<OffsetDateTime>, sqlx::Error>;
     /// Records that `batch` of the ListingSource held a mass removal now, in the source's
     /// [episode](MassRemovalEpisode) of holds, and, once the episode
     /// [confirms itself](MassRemovalEpisode::confirms_itself), confirms the mass removal as
     /// `SYSTEM` for [`MASS_REMOVAL_SELF_CONFIRMATION_HOURS`], ends the episode and makes the
     /// source's held removals due at once, in one transaction under the source's row lock. A
-    /// confirmation another batch or an operator gave meanwhile is answered as it stands, and an
+    /// confirmation that [admits](ScraperCandidateService::mass_removal_confirmed_until) `batch`,
+    /// given meanwhile by another batch or an operator, is answered as it stands, and an
     /// operator's veto records nothing.
     async fn record_mass_removal_hold(
         &self,
@@ -2839,10 +2844,12 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
             "SELECT NOW() AS now, mass_removal_held_since, mass_removal_last_held, \
                     mass_removal_live_pages, mass_removal_self_confirmation_vetoed, \
                     CASE WHEN mass_removal_confirmed_until > NOW() \
+                              AND (mass_removal_confirmed_by <> 'SYSTEM' OR $2) \
                          THEN mass_removal_confirmed_until END AS confirmed_until \
              FROM listing_sources WHERE listing_source_id = $1 FOR UPDATE",
         )
         .bind(uuid::Uuid::from(*listing_source_id))
+        .bind(batch.shop_answered)
         .fetch_one(&mut *transaction)
         .await?;
         if let Some(confirmed_until) = row.try_get("confirmed_until")? {
@@ -2895,14 +2902,17 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
     async fn mass_removal_confirmed_until(
         &self,
         listing_source_id: &ListingSourceId,
+        batch: HeldBatch,
     ) -> Result<Option<OffsetDateTime>, sqlx::Error> {
         sqlx::query_scalar::<_, OffsetDateTime>(
             "SELECT mass_removal_confirmed_until
              FROM listing_sources
              WHERE listing_source_id = $1
-               AND mass_removal_confirmed_until > NOW()",
+               AND mass_removal_confirmed_until > NOW()
+               AND (mass_removal_confirmed_by <> 'SYSTEM' OR $2)",
         )
         .bind(uuid::Uuid::from(*listing_source_id))
+        .bind(batch.shop_answered)
         .fetch_optional(&self.pool)
         .await
     }

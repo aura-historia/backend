@@ -1857,7 +1857,7 @@ async fn scraper_should_confirm_a_mass_removal_its_batches_held_for_three_days()
     assert_eq!(stored, (Some("SYSTEM".to_owned()), true, true));
     assert!(
         service
-            .mass_removal_confirmed_until(&listing_source_id)
+            .mass_removal_confirmed_until(&listing_source_id, shop_answered_batch())
             .await
             .unwrap()
             .is_some()
@@ -1930,6 +1930,94 @@ async fn scraper_should_honour_a_veto_and_a_confirmation_given_meanwhile() {
     ));
 }
 
+/// The scraper's own confirmation admits only what earned it, the shop's own answers: a batch
+/// whose held removals the crawler judged by its own rules, such as declared copies on live
+/// pages, is held under it and ends the episode, while an operator's confirmation admits it.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_admit_only_the_shops_answers_under_its_own_confirmation() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let declared_copies = HeldBatch::of(4, [RemovalEvidenceKind::DeclaredCopy; 12]);
+    let confirm = |listing_source_id: ListingSourceId, by: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "UPDATE listing_sources \
+                 SET mass_removal_confirmed_until = NOW() + INTERVAL '1 hour', \
+                     mass_removal_confirmed_by = $2 \
+                 WHERE listing_source_id = $1",
+            )
+            .bind(listing_source_id.as_uuid())
+            .bind(by)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    };
+    let self_confirmed = source_with_a_held_url(&pool, "self-confirmed.example.com").await;
+    confirm(self_confirmed, "SYSTEM").await;
+    store_episode(&pool, self_confirmed, 30, 1, 5).await;
+    let operator_confirmed = source_with_a_held_url(&pool, "operator-confirmed.example.com").await;
+    confirm(operator_confirmed, "HUMAN").await;
+
+    let read = |listing_source_id: ListingSourceId, batch: HeldBatch| {
+        let service = &service;
+        async move {
+            service
+                .mass_removal_confirmed_until(&listing_source_id, batch)
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(read(self_confirmed, declared_copies).await, None);
+    assert!(read(self_confirmed, shop_answered_batch()).await.is_some());
+    assert!(read(operator_confirmed, declared_copies).await.is_some());
+    assert_eq!(
+        service
+            .record_mass_removal_hold(&self_confirmed, declared_copies)
+            .await
+            .unwrap(),
+        MassRemovalHold::Held(None)
+    );
+    assert_eq!(
+        stored_episode(&pool, self_confirmed).await,
+        (None, None, None)
+    );
+    assert!(matches!(
+        service
+            .record_mass_removal_hold(&self_confirmed, shop_answered_batch())
+            .await
+            .unwrap(),
+        MassRemovalHold::Confirmed { .. }
+    ));
+    assert!(matches!(
+        service
+            .record_mass_removal_hold(&operator_confirmed, declared_copies)
+            .await
+            .unwrap(),
+        MassRemovalHold::Confirmed { .. }
+    ));
+}
+
+/// The source's stored episode: when it began, when it last held, and its offered pages.
+async fn stored_episode(
+    pool: &sqlx::PgPool,
+    listing_source_id: ListingSourceId,
+) -> (
+    Option<time::OffsetDateTime>,
+    Option<time::OffsetDateTime>,
+    Option<i64>,
+) {
+    sqlx::query_as(
+        "SELECT mass_removal_held_since, mass_removal_last_held, mass_removal_live_pages \
+         FROM listing_sources WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 /// The guard reads only a confirmation that is still in the future, so an expired one, a revoked
 /// one and an unknown source all read as none.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
@@ -1957,7 +2045,7 @@ async fn scraper_mass_removal_confirmed_until_should_read_only_a_live_confirmati
 
     assert_eq!(
         service
-            .mass_removal_confirmed_until(&listing_source_id)
+            .mass_removal_confirmed_until(&listing_source_id, shop_answered_batch())
             .await
             .unwrap(),
         None
@@ -1965,7 +2053,7 @@ async fn scraper_mass_removal_confirmed_until_should_read_only_a_live_confirmati
     set_confirmation(3600).await;
     assert!(
         service
-            .mass_removal_confirmed_until(&listing_source_id)
+            .mass_removal_confirmed_until(&listing_source_id, shop_answered_batch())
             .await
             .unwrap()
             .is_some()
@@ -1973,14 +2061,14 @@ async fn scraper_mass_removal_confirmed_until_should_read_only_a_live_confirmati
     set_confirmation(-1).await;
     assert_eq!(
         service
-            .mass_removal_confirmed_until(&listing_source_id)
+            .mass_removal_confirmed_until(&listing_source_id, shop_answered_batch())
             .await
             .unwrap(),
         None
     );
     assert_eq!(
         service
-            .mass_removal_confirmed_until(&ListingSourceId::new())
+            .mass_removal_confirmed_until(&ListingSourceId::new(), shop_answered_batch())
             .await
             .unwrap(),
         None

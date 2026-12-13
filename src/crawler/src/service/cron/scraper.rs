@@ -2559,8 +2559,9 @@ async fn clear_undecided_domain_move(ctx: &ScrapeBatchContext) {
 }
 
 /// Captures a scraper batch's new removals, or holds every one back when they are a mass removal
-/// of the URLs the batch scraped and no confirmation of the ListingSource's mass removal is live,
-/// an operator's or the scraper's own once its holds [confirm it](self_confirmed_mass_removal)
+/// of the URLs the batch scraped and no confirmation of the ListingSource's mass removal that
+/// admits them is live: an operator's admits every batch, the scraper's own, given once its holds
+/// [confirm it](self_confirmed_mass_removal), only one whose removals are all the shop's answers
 /// (`docs/crawler/scheduling-and-retries.md#mass-removal-guard`). The confirmation is read when the
 /// batch's removals are a mass removal; a read that fails holds the batch.
 async fn settle_new_removals(
@@ -2592,23 +2593,23 @@ async fn settle_new_removals(
     let scraped_urls = scraped.urls.saturating_sub(listingless.len());
     capture_removals(listingless, ctx, outcome).await;
     if let Some(mass_removal) = MassRemoval::of(removals.len(), scraped_urls) {
+        let batch = HeldBatch::of(
+            scraped.offered,
+            removals.iter().map(|removal| removal.removal.evidence.kind),
+        );
         let confirmed_until = match ctx
             .scraper_candidates
-            .mass_removal_confirmed_until(&ctx.listing_source_id)
+            .mass_removal_confirmed_until(&ctx.listing_source_id, batch)
             .await
         {
             Ok(Some(confirmed_until)) => confirmed_until,
-            Ok(None) => {
-                match self_confirmed_mass_removal(mass_removal, scraped.offered, &removals, ctx)
-                    .await
-                {
-                    Some(confirmed_until) => confirmed_until,
-                    None => {
-                        hold_mass_removal(removals, mass_removal, ctx, outcome).await;
-                        return;
-                    }
+            Ok(None) => match self_confirmed_mass_removal(mass_removal, batch, ctx).await {
+                Some(confirmed_until) => confirmed_until,
+                None => {
+                    hold_mass_removal(removals, mass_removal, ctx, outcome).await;
+                    return;
                 }
-            }
+            },
             Err(error) => {
                 warn!(
                     event = "crawler.scraper.mass_removal_confirmation_unreadable",
@@ -2643,22 +2644,16 @@ struct BatchPages {
     offered: u64,
 }
 
-/// Records the batch's held mass removal, `removals`, which left `offered_pages` pages offered,
-/// in the ListingSource's episode of holds and answers the end of the confirmation the scraper
-/// gave itself once the episode
+/// Records the batch's held mass removal, which `batch` shows, in the ListingSource's episode of
+/// holds and answers the end of the confirmation the scraper gave itself once the episode
 /// [confirms it](crate::scraper::removal_guard::MassRemovalEpisode::confirms_itself), or one given
-/// since the batch read it; `None` while the removal stays held. A record that fails holds the
-/// batch.
+/// since the batch read it that admits the batch; `None` while the removal stays held. A record
+/// that fails holds the batch.
 async fn self_confirmed_mass_removal(
     mass_removal: MassRemoval,
-    offered_pages: u64,
-    removals: &[NewRemoval],
+    batch: HeldBatch,
     ctx: &ScrapeBatchContext,
 ) -> Option<time::OffsetDateTime> {
-    let batch = HeldBatch::of(
-        offered_pages,
-        removals.iter().map(|removal| removal.removal.evidence.kind),
-    );
     match ctx
         .scraper_candidates
         .record_mass_removal_hold(&ctx.listing_source_id, batch)
@@ -7528,7 +7523,7 @@ mod tests {
             scraper_candidates
                 .expect_mass_removal_confirmed_until()
                 .times(1)
-                .returning(move |_| Box::pin(async move { Ok(confirmed_until) }));
+                .returning(move |_, _| Box::pin(async move { Ok(confirmed_until) }));
             scraper_candidates
                 .expect_record_mass_removal_hold()
                 .times(usize::from(confirmed_until.is_none()))
@@ -7822,16 +7817,23 @@ mod tests {
             assert_eq!(outcome.succeeded, 12);
         }
 
-        /// The batch records its hold with what the shop answered: 12 gone statuses among 16
-        /// scraped URLs leave 4 pages offered.
+        /// The batch reads the confirmation that admits it and records its hold with what the
+        /// shop answered: 12 gone statuses among 16 scraped URLs leave 4 pages offered.
         #[tokio::test]
         async fn should_record_the_held_batch_with_the_shops_answers_and_its_offered_pages() {
             let (candidates, listing_source_id) = captured_batch(16);
             let mut scraper_candidates = MockScraperCandidateService::new();
             scraper_candidates
                 .expect_mass_removal_confirmed_until()
+                .withf(|_, batch| {
+                    *batch
+                        == HeldBatch {
+                            live_pages: 4,
+                            shop_answered: true,
+                        }
+                })
                 .times(1)
-                .returning(|_| Box::pin(async { Ok(None) }));
+                .returning(|_, _| Box::pin(async { Ok(None) }));
             scraper_candidates
                 .expect_record_mass_removal_hold()
                 .withf(|_, batch| {
@@ -7870,7 +7872,7 @@ mod tests {
             scraper_candidates
                 .expect_mass_removal_confirmed_until()
                 .times(1)
-                .returning(|_| Box::pin(async { Ok(None) }));
+                .returning(|_, _| Box::pin(async { Ok(None) }));
             scraper_candidates
                 .expect_record_mass_removal_hold()
                 .withf(|_, batch| {
@@ -7940,7 +7942,7 @@ mod tests {
             scraper_candidates
                 .expect_mass_removal_confirmed_until()
                 .times(1)
-                .returning(|_| Box::pin(async { Ok(None) }));
+                .returning(|_, _| Box::pin(async { Ok(None) }));
             scraper_candidates
                 .expect_record_mass_removal_hold()
                 .times(1)
@@ -7972,7 +7974,7 @@ mod tests {
             scraper_candidates
                 .expect_mass_removal_confirmed_until()
                 .times(1)
-                .returning(|_| Box::pin(async { Err(sqlx::Error::PoolClosed) }));
+                .returning(|_, _| Box::pin(async { Err(sqlx::Error::PoolClosed) }));
             scraper_candidates
                 .expect_mark_scraped_without_capture()
                 .times(12)
@@ -8178,7 +8180,7 @@ mod tests {
             scraper_candidates
                 .expect_mass_removal_confirmed_until()
                 .times(1)
-                .returning(|_| Box::pin(async { Ok(None) }));
+                .returning(|_, _| Box::pin(async { Ok(None) }));
             scraper_candidates
                 .expect_record_mass_removal_hold()
                 .withf(|_, batch| batch.live_pages == 0)
