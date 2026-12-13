@@ -359,8 +359,32 @@ async fn should_cancel_operation_when_native_http_connection_is_closed() {
     assert!(cancelled.is_ok(), "native disconnect did not cancel work");
 }
 
+/// Collects formatted log output for assertions.
+#[derive(Clone, Default)]
+struct CapturedLogs(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for CapturedLogs {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[tokio::test]
-async fn should_bound_concurrent_request_admission_before_business_work() {
+async fn should_bound_concurrent_request_admission_before_business_work_and_log_the_rejection() {
+    let logs = CapturedLogs::default();
+    let writer = logs.clone();
+    let _subscriber = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::INFO)
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish(),
+    );
     let entered = Arc::new(tokio::sync::Notify::new());
     let notify = entered.clone();
     let op = OperationDefinition::new(
@@ -396,6 +420,12 @@ async fn should_bound_concurrent_request_admission_before_business_work() {
         app.oneshot(request(&body)).await.unwrap().status()
     );
     task.abort();
+    let logged = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    assert!(logged.contains("response failed"), "{logged}");
+    assert!(logged.contains("503"), "{logged}");
+    assert!(logged.contains("path=/v1"), "{logged}");
+    assert!(!logged.contains("testOperation"), "{logged}");
+    assert!(!logged.contains("pending"), "{logged}");
 }
 
 #[tokio::test]

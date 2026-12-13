@@ -1,7 +1,7 @@
 //! Durable shipping fan-out and compact read state. No provider I/O or listing rewrites.
 use super::shipping_projection_codec::{decode, encode};
 use application::error::{box_error, static_error};
-use platform_postgres::SqlxTransaction;
+use platform_postgres::{PostgresFailure, SqlxTransaction};
 use product_listing_service::shipping_projection::{
     EffectiveListingShipping, POLICY, ShippingClaim, ShippingPage, ShippingProjectionError,
     ShippingProjectionStore, ShippingProjectionStoreFactory, ShippingWorkId, ShippingWrite,
@@ -25,8 +25,18 @@ impl ShippingProjectionStoreFactory<SqlxTransaction> for SqlxShippingProjectionS
 struct Store<'a> {
     connection: &'a mut PgConnection,
 }
+/// SQLSTATE 40001: a concurrent write aborted the snapshot transaction. It rolls back as a whole,
+/// so the use case can run the page again.
 fn storage(e: impl std::error::Error + Send + Sync + 'static) -> ShippingProjectionError {
-    ShippingProjectionError::Storage(box_error(e))
+    let error = box_error(e);
+    let conflict = PostgresFailure::find(error.as_ref())
+        .and_then(|failure| failure.sqlstate())
+        .is_some_and(|sqlstate| sqlstate.as_str() == "40001");
+    if conflict {
+        ShippingProjectionError::Conflict(error)
+    } else {
+        ShippingProjectionError::Storage(error)
+    }
 }
 fn invalid() -> ShippingProjectionError {
     ShippingProjectionError::Storage(static_error("invalid persisted shipping projection work"))

@@ -3,8 +3,8 @@
 //! form, so an account matches the consent for its own mailbox. Every sign-up entry point
 //! parses through it.
 
-pub use domain_primitives::email_address::AsciiAddressError;
 use domain_primitives::email_address::ascii_address;
+pub use domain_primitives::email_address::{AsciiAddressError, is_bare_address};
 use serde_email::Email;
 
 /// Parses an account's email address in its ASCII form. An ASCII address is kept as given; an
@@ -63,6 +63,15 @@ mod tests {
                 account_email(value),
                 "{value:?}"
             );
+        }
+    }
+
+    /// Sign-up refuses display text and angle brackets itself. An older account may hold such an
+    /// address, and post-confirmation replays, password resets included, parse it through here.
+    #[test]
+    fn should_keep_an_address_that_is_not_bare() {
+        for value in ["\"<jane>\"@example.com", "Jane <jane@example.com>"] {
+            assert_eq!(value, account_email(value).unwrap().as_str(), "{value:?}");
         }
     }
 

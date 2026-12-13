@@ -57,6 +57,13 @@ class ReadMigrations(unittest.TestCase):
             migration_plan.read_migrations(directory)
 
 
+class RepositoryMigrations(unittest.TestCase):
+    def test_should_deploy_every_business_migration_in_a_transaction(self):
+        # The deploy refuses a migration that runs outside a transaction; the test fixtures do not.
+        outside = [v for v, m in migration_plan.read_migrations(ROOT / "migrations").items() if not m.transactional]
+        self.assertEqual([], outside)
+
+
 class Plan(unittest.TestCase):
     migrations = transactional(v1="one", v2="two", v3="three")
 

@@ -12,4 +12,6 @@ psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER}" --dbname "${POSTGRES_DB}" 
 CREATE ROLE aura_admin LOGIN CREATEROLE NOSUPERUSER NOCREATEDB NOREPLICATION NOBYPASSRLS
     PASSWORD :'password';
 ALTER DATABASE :"database" OWNER TO aura_admin;
+-- Statement statistics for operators (host/prod/README.md#statement-statistics).
+CREATE EXTENSION pg_stat_statements;
 SQL

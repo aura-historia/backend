@@ -191,9 +191,13 @@ it also reconciles the operator's other sources, whose granularity may change. T
 source, including ones not created through this ledger. Run it with `--party` after adding,
 retiring or correcting a location outside onboarding (enrichment, admin edits). It adds,
 coarsens, refines or removes only policy assertions, moves a non-partner default off a
-correspondence-only site, and never changes first-party inventory evidence. It is read-only
+correspondence-only site, moves the default of an operator's only source onto the operator's
+only business premises once geocoding has given that site a point (run `points.py` first), and
+never changes first-party inventory evidence. A run writes at most `--limit` (default 400)
+changes and reports what it left; wait for the queues to drain and rerun until nothing is
+pending, as for `points.py` below. It is read-only
 by default; `--apply` writes, `--source`, `--party` and `--limit` bound a run. Each write
-re-derives geography for all of the source's listings, so pace bulk runs.
+re-derives geography for all of the source's listings.
 
 ```sh
 python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credential-file FILE --party PARTY
@@ -203,6 +207,23 @@ python3 .agents/skills/discover-antique-dealers/scripts/inventory.py --credentia
 After a backend release that changes the policy, deploy first (an older API rejects
 `granularity`), then run the reconciler with `--apply` and `verify.py`, which fails for
 dealers whose assertion the new policy would change until then.
+
+Geocoding accepts only a site's country and subdivision on its own, so a dealer site gets
+its map point and proximity search through a candidate selection. Onboarding runs the
+[point reconciler](scripts/points.py) for the dealers it added, once their new sites'
+resolutions settle (`--point-timeout`). The reconciler selects the one candidate that
+carries the site's postal code when it is at premises precision
+([rule](../../../docs/geography.md#durable-resolution-and-party-integration-2002)); it never
+makes a provider call. Run it with `--party` after a location changes outside onboarding,
+or when onboarding reports sites still resolving. It is read-only by default; `--apply`
+writes, `--party` and `--limit` bound a run, and `--report` lists the sites left for review.
+Each selection re-derives geography for the listings stocked at the site and reindexes them:
+run bulk changes in batches of at most 400 selections, waiting between batches until
+`listing_geography_work` and the `product-listing-opensearch` queue have drained.
+
+```sh
+python3 .agents/skills/discover-antique-dealers/scripts/points.py --credential-file FILE --party PARTY --apply
+```
 
 Onboarding adds the top-level ISO 3166-2 subdivision that a location's postal code derives
 ([postal_subdivisions.py](scripts/postal_subdivisions.py)); keep the ledger's reviewed

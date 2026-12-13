@@ -37,8 +37,9 @@ so every retained reference replays. Seeding recovers history from retained raw 
 ## CloudWatch events
 
 The worker emits one versioned `product_listing_normalization_unsolved` event per issue after
-commit, so events describe committed handling: WARN for candidate-data gaps, ERROR for system
-failures. Events carry the case ID, input hash, issue fields,
+commit, so events describe committed handling: ERROR for system failures, WARN for
+candidate-data gaps whose evidence could not be recorded, and DEBUG for the rest, which the case
+table holds. Events carry the case ID, input hash, issue fields,
 outcome, source/stream/revision references, versions and the build Git SHA. They support
 discovery only; the case table is the replay corpus. Post-commit shipping application
 failures are operational errors, logged separately from heuristic misses.

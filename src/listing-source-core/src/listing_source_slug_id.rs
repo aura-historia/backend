@@ -16,6 +16,9 @@ pub struct ListingSourceSlugId(String);
 
 impl ListingSourceSlugId {
     const FALLBACK_BASE: &str = "listing-source";
+    /// Slugs that address a webapp path instead of a provider: the webapp serves provider pages
+    /// at `/providers/{slug}` and its country and region directory at `/providers/in/…`.
+    const RESERVED: [&str; 1] = ["in"];
 
     pub fn raw(value: impl AsRef<str>) -> Result<Self, InvalidListingSourceSlug> {
         let value = value.as_ref();
@@ -37,7 +40,8 @@ impl ListingSourceSlugId {
 
     /// Slugs a new ListingSource named `name` may take, in preference order: the slugified name
     /// (`listing-source` when nothing of it survives slugification), then that base followed by `-2`,
-    /// `-3` and so on for when the earlier candidates are already taken.
+    /// `-3` and so on for when the earlier candidates are already taken. Reserved slugs are skipped
+    /// as if taken.
     pub fn candidates(name: &ListingSourceName) -> impl Iterator<Item = Self> + use<> {
         let base = match slug::slugify(name.as_ref()) {
             base if base.is_empty() => Self::FALLBACK_BASE.to_owned(),
@@ -47,7 +51,9 @@ impl ListingSourceSlugId {
             let base = base.clone();
             move |ordinal| Self(format!("{base}-{ordinal}"))
         });
-        iter::once(Self(base)).chain(disambiguated)
+        iter::once(Self(base))
+            .chain(disambiguated)
+            .filter(|candidate| !Self::RESERVED.contains(&candidate.0.as_str()))
     }
 }
 
@@ -90,6 +96,16 @@ mod tests {
             vec!["listing-source", "listing-source-2"],
             candidates("\u{10FFFF}", 2)
         );
+    }
+
+    #[test]
+    fn should_skip_reserved_slug_in_favour_of_its_numbered_variants() {
+        assert_eq!(vec!["in-2", "in-3"], candidates("In", 2));
+    }
+
+    #[test]
+    fn should_keep_names_that_only_start_with_a_reserved_slug() {
+        assert_eq!(vec!["in-situ", "in-situ-2"], candidates("In Situ", 2));
     }
 
     #[test]

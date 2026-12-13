@@ -9,8 +9,8 @@ use crate::network::policy::{
 use crate::service::activity_history::{ActivityCounts, CrawlRunClass};
 use crate::spider::candidate_service::{
     AWAITING_URL_PATTERN_REVIEW_CRAWL_OUTCOME, CrawlRateLimitWrite, FAILED_CRAWL_OUTCOME,
-    NEEDS_OPERATOR_CRAWL_OUTCOME, RATE_LIMITED_CRAWL_OUTCOME, SPIDER_RECRAWL_INTERVAL,
-    SpiderCandidate, SpiderCandidateService, UrlPatternReviewWaitWrite,
+    NEEDS_OPERATOR_CRAWL_OUTCOME, NO_PRODUCT_URL_ERROR_KINDS, RATE_LIMITED_CRAWL_OUTCOME,
+    SPIDER_RECRAWL_INTERVAL, SpiderCandidate, SpiderCandidateService, UrlPatternReviewWaitWrite,
 };
 use crate::spider::classification::url_pattern_service::UrlPatternServiceError;
 use crate::spider::crawled_root::CrawlOutcomeWrite;
@@ -160,17 +160,6 @@ fn next_truncation_count(candidate: &SpiderCandidate, result: &SpiderRunResult) 
     }
 }
 
-/// Persisted error kinds of the failures whose run delivered pages but found no product URL
-/// ([`SpiderServiceError::found_no_product_urls`]). They count as one failure streak, so a site
-/// without a catalogue whose runs alternate between them is escalated like one that repeats a
-/// single kind: each such run moves the ListingSource's crawl frontier on, and the streak bounds
-/// how often it does (`docs/crawler/scheduling-and-retries.md#discovery-coverage`).
-const NO_PRODUCT_URL_ERROR_KINDS: [&str; 3] = [
-    "InsufficientInferenceSample",
-    "NoProductUrls",
-    "NoUrlPattern",
-];
-
 /// Whether `error_kind` belongs to the one shared streak: the kinds that found no product URL
 /// and `BotProtection`. A shop that challenges its crawls keeps its product pages away as a
 /// missing catalogue does, so a run alternating between the two escalates like either alone.
@@ -222,7 +211,8 @@ fn crawl_cooldown_profile(error: &SpiderServiceError) -> Option<CrawlCooldownPro
 /// short retries and then the long cooldown, the fifth failure comes about two and a half days
 /// after the first for a transient kind (`ConnectError`, `CloudflareChallenge`,
 /// `BotProtection`, ...) and about a week after it for a recoverable one (a TLS, robots.txt or
-/// redirect problem, or a crawl without product URLs).
+/// redirect problem, or a crawl without product URLs). A rate limit is the exception
+/// ([`needs_operator`]).
 const NEEDS_OPERATOR_FAILURE_COUNT: i32 = 5;
 
 /// A shop that refuses the crawler (`AccessDenied`, `JavascriptRequired`) does not let it in
@@ -242,10 +232,38 @@ const fn needs_operator_failure_count(profile: CrawlCooldownProfile) -> i32 {
 
 /// Whether the failure, the `failure_count`th of its streak, stops the ListingSource for an
 /// operator. Unclassified internal or configuration faults are the crawler's own and never do:
-/// they keep their capped exponential retry ([`unclassified_cooldown_for_failure_count`]).
+/// they keep their capped exponential retry ([`unclassified_cooldown_for_failure_count`]). Nor
+/// does a rate limit ([`answered_by_a_rate_limit`]).
 fn needs_operator(error: &SpiderServiceError, failure_count: i32) -> bool {
+    if answered_by_a_rate_limit(error) {
+        return false;
+    }
     crawl_cooldown_profile(error)
         .is_some_and(|profile| failure_count >= needs_operator_failure_count(profile))
+}
+
+/// Whether a rate limit answered the run, rejecting its preflight or crawl or stopping a crawl
+/// that then failed for too few pages: too few to keep, to sample or to find a product URL among.
+/// It is the shop's answer to come back later, not a refusal, and lifts by itself, so the source
+/// keeps backing off. Any other failure of a crawl a rate limit stopped keeps its own escalation:
+/// a refused root or a challenge refuses the crawler however it answered, and a classification
+/// that completed without a pattern waits for an operator.
+fn answered_by_a_rate_limit(error: &SpiderServiceError) -> bool {
+    if crawl_failure_kind(error) == Some(CrawlFailureKind::RateLimited) {
+        return true;
+    }
+    let too_few_pages = match error.cause() {
+        SpiderServiceError::InsufficientInferenceSample { .. }
+        | SpiderServiceError::NoProductUrls { .. } => true,
+        SpiderServiceError::CrawlFailed { kind, .. } => matches!(
+            kind,
+            CrawlFailureKind::EmptyCrawl
+                | CrawlFailureKind::TinyCrawl
+                | CrawlFailureKind::NoAcceptedPages
+        ),
+        _ => false,
+    };
+    too_few_pages && error.rate_limit().is_some()
 }
 
 /// Cooldown for the catch-all `spider_run_error` case (internal or config
@@ -2197,6 +2215,9 @@ mod tests {
     #[test]
     fn needs_operator_should_stop_every_classified_failure_kind_at_its_escalation_count() {
         for kind in ALL_KINDS {
+            if kind == CrawlFailureKind::RateLimited {
+                continue;
+            }
             let escalation_count = match kind {
                 CrawlFailureKind::AccessDenied | CrawlFailureKind::JavascriptRequired => 2,
                 _ => 5,
@@ -2211,6 +2232,60 @@ mod tests {
                     "{kind} waits for an operator at {escalation_count}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn needs_operator_should_keep_backing_off_a_rate_limited_shop() {
+        for error in [
+            crawl_failed(CrawlFailureKind::RateLimited),
+            preflight_failed(CrawlFailureKind::RateLimited),
+        ] {
+            assert!(!needs_operator(&error, i32::MAX));
+            assert_eq!(
+                cooldown_for_spider_failure(&error, i32::MAX),
+                TRANSIENT_CRAWL_LONG_COOLDOWN
+            );
+        }
+    }
+
+    fn stopped_by_a_rate_limit(failure: SpiderServiceError) -> SpiderServiceError {
+        SpiderServiceError::RateLimitedCrawl {
+            rate_limit: RateLimitSignal {
+                status: 429,
+                retry_after: None,
+            },
+            failure: Box::new(failure),
+        }
+    }
+
+    /// A crawl a rate limit stopped fails for too few pages, which is the rate limit's doing.
+    #[test]
+    fn needs_operator_should_keep_backing_off_a_crawl_a_rate_limit_stopped() {
+        for error in [
+            stopped_by_a_rate_limit(insufficient_sample()),
+            stopped_by_a_rate_limit(no_product_urls()),
+            stopped_by_a_rate_limit(crawl_failed(CrawlFailureKind::TinyCrawl)),
+            stopped_by_a_rate_limit(crawl_failed(CrawlFailureKind::EmptyCrawl)),
+            stopped_by_a_rate_limit(crawl_failed(CrawlFailureKind::NoAcceptedPages)),
+        ] {
+            assert!(!needs_operator(&error, i32::MAX), "{error:?}");
+        }
+    }
+
+    /// A root that refuses the crawler or challenges it with a rate-limit status, or a
+    /// classification that completed without a pattern, still waits for an operator.
+    #[test]
+    fn needs_operator_should_stop_a_refusal_a_rate_limit_answered_at_its_escalation_count() {
+        for (failure, escalation_count) in [
+            (crawl_failed(CrawlFailureKind::CloudflareChallenge), 5),
+            (crawl_failed(CrawlFailureKind::AccessDenied), 2),
+            (crawl_failed(CrawlFailureKind::JavascriptRequired), 2),
+            (no_url_pattern(), 5),
+        ] {
+            let error = stopped_by_a_rate_limit(failure);
+            assert!(!needs_operator(&error, escalation_count - 1), "{error:?}");
+            assert!(needs_operator(&error, escalation_count), "{error:?}");
         }
     }
 

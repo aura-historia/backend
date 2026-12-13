@@ -348,7 +348,7 @@ async fn saved_search_requirement_checks_benchmark() {
         .ok()
         .map_or(4, |value| value.parse().expect("concurrency"));
     let model_name: CloudflareModel = std::env::var("AURA_BENCH_CLASSIFIER_MODEL")
-        .unwrap_or_else(|_| "clef".to_owned())
+        .unwrap_or_else(|_| "clef-2".to_owned())
         .parse()
         .expect("supported classifier model");
     let model = CloudflareClassifierModel::new(

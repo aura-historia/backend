@@ -121,6 +121,7 @@ impl ListingFixture {
                 )),
                 auction: None,
                 lot: None,
+                geography: None,
                 created: OffsetDateTime::UNIX_EPOCH,
                 updated: OffsetDateTime::UNIX_EPOCH,
             },

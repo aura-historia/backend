@@ -6,7 +6,8 @@ use std::collections::HashSet;
 use visible_text::{TextLayout, has_visible_text, visible_text};
 
 pub(crate) use image_url::{
-    element_has_image_like_evidence, has_known_image_extension, srcset_descriptor_width,
+    element_has_image_like_evidence, has_known_image_extension, path_names_image_location,
+    srcset_descriptor_width,
 };
 
 mod image_url;
@@ -1990,6 +1991,307 @@ mod tests {
         assert_eq!(
             image_candidates(&result[0]),
             vec!["https://cdn.example.com/images/product/abc123"]
+        );
+    }
+
+    /// A product card names the link around its picture for the image, and the link opens the
+    /// item's page (Jimdo's store rows): the picture's own sources are the candidates.
+    #[test]
+    fn should_ignore_a_product_card_link_named_for_its_image_for_image_url_extraction() {
+        let doc = Html::parse_document(
+            r#"
+            <html><body>
+                <a class="cc-webview-product-image j-catalog-product-image-link"
+                   href="https://www.maisondora.de//app/module/webproduct/goto/m/m600c6d982db56ed5">
+                    <img class="j-webview-product-image"
+                         srcset="https://image.jimcdn.com/app/cms/image/transf/dimension=375x270:format=png/path/s3a/image/i4b/version/1/image.png 375w,
+                                 https://image.jimcdn.com/app/cms/image/transf/dimension=200x150:format=png/path/s3a/image/i4b/version/1/image.png 200w"
+                         src="https://image.jimcdn.com/app/cms/image/transf/dimension=200x150:format=png/path/s3a/image/i4b/version/1/image.png">
+                </a>
+            </body></html>
+            "#,
+        );
+
+        let r = rule(
+            "img.j-webview-product-image",
+            image_url_kind(),
+            ExtractionCardinality::All,
+        );
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(
+            image_candidates(&result[0]),
+            vec![
+                "https://image.jimcdn.com/app/cms/image/transf/dimension=375x270:format=png/path/s3a/image/i4b/version/1/image.png",
+                "https://image.jimcdn.com/app/cms/image/transf/dimension=200x150:format=png/path/s3a/image/i4b/version/1/image.png",
+            ]
+        );
+    }
+
+    /// A card link the schema selects itself holds no image of its own: the picture it wraps
+    /// is the image, so the page is captured instead of failing the rule.
+    #[rstest::rstest]
+    #[case::jimdo_card(
+        "a.j-catalog-product-image-link",
+        r#"<a class="cc-webview-product-image j-catalog-product-image-link"
+              href="https://www.maisondora.de//app/module/webproduct/goto/m/m600c6d982db56ed5">
+               <img class="j-webview-product-image"
+                    srcset="https://image.jimcdn.com/i/375.png 375w, https://image.jimcdn.com/i/200.png 200w"
+                    src="https://image.jimcdn.com/i/200.png"></a>"#,
+        vec!["https://image.jimcdn.com/i/375.png", "https://image.jimcdn.com/i/200.png"]
+    )]
+    #[case::thumb_link(
+        "a.thumb",
+        r#"<a class="thumb" href="/artikel.php?id=5"><img src="/thumbs/5.jpg"></a>"#,
+        vec!["/thumbs/5.jpg"]
+    )]
+    #[case::relative_card_link(
+        "a.product-image",
+        r#"<a class="product-image" href="artikel.php?id=5"><img src="/thumbs/5.jpg"></a>"#,
+        vec!["/thumbs/5.jpg"]
+    )]
+    #[case::lazy_placeholder_first(
+        "a.card",
+        r#"<a class="card" href="/p/1"><img src="data:image/gif;base64,R0lG"><img src="/p1.jpg"></a>"#,
+        vec!["/p1.jpg"]
+    )]
+    fn should_take_the_picture_inside_a_selected_card_link_for_image_url_extraction(
+        #[case] selector: &str,
+        #[case] card: &str,
+        #[case] expected: Vec<&str>,
+    ) {
+        let doc = Html::parse_document(&format!("<html><body>{card}</body></html>"));
+
+        let r = rule(selector, image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(image_candidates(&result[0]), expected);
+    }
+
+    /// A gallery thumbnail whose link names no URL (`javascript:;`, `#`) is a script control,
+    /// not a card link to a page: the thumbnail it wraps is not taken in its place, so the
+    /// gallery keeps only the photos its links open.
+    #[test]
+    fn should_not_take_the_picture_inside_a_script_thumbnail_link_for_image_url_extraction() {
+        let doc = Html::parse_document(
+            r##"<html><body>
+                <a class="cc-product-superzoom" rel="lightbox"
+                   href="https://image.jimcdn.com/app/cms/image/transf/none/path/s3a/image/i03/version/1/image.png">
+                    <img src="https://image.jimcdn.com/app/cms/image/transf/dimension=266x355/path/s3a/image/i03/version/1/image.png"></a>
+                <a class="cc-shop-product-thumbnail" rel="lightbox" href="javascript:;">
+                    <img src="https://image.jimcdn.com/app/cms/image/transf/dimension=50x50:mode=crop/path/s3a/image/i18/version/1/image.png"></a>
+                <a class="cc-shop-product-thumbnail" rel="lightbox" href="#">
+                    <img src="https://image.jimcdn.com/app/cms/image/transf/dimension=50x50:mode=crop/path/s3a/image/i27/version/1/image.png"></a>
+            </body></html>"##,
+        );
+
+        let r = rule(
+            ".cc-product-superzoom, .cc-shop-product-thumbnail",
+            image_url_kind(),
+            ExtractionCardinality::All,
+        );
+        let result = r.apply_image_url_candidate_groups(&doc).unwrap().values;
+        assert_eq!(
+            result,
+            vec![
+                "https://image.jimcdn.com/app/cms/image/transf/none/path/s3a/image/i03/version/1/image.png"
+            ]
+        );
+    }
+
+    /// A link named for its image that wraps no picture keeps the answer it had before card
+    /// links were told apart: its `href`, so a schema that selected it still fits the page.
+    #[rstest::rstest]
+    #[case::extensionless_photo_link(
+        "a.product-photo",
+        r#"<a class="product-photo" href="https://shop.example/bild/123?size=xl">Vergroessern</a>"#,
+        "https://shop.example/bild/123?size=xl"
+    )]
+    #[case::text_link_develop_took_by_its_path(
+        ".gallery a",
+        r#"<div class="gallery"><a href="/bilder/photographs/123">Bild 1</a></div>"#,
+        "/bilder/photographs/123"
+    )]
+    #[case::background_image_card(
+        "a.product-image",
+        r#"<a class="product-image" href="https://shop.example/item/1"><div style="background-image:url(/p.jpg)"></div></a>"#,
+        "https://shop.example/item/1"
+    )]
+    fn should_keep_the_href_of_an_image_named_link_without_a_picture_for_image_url_extraction(
+        #[case] selector: &str,
+        #[case] link: &str,
+        #[case] expected: &str,
+    ) {
+        let doc = Html::parse_document(&format!("<html><body>{link}</body></html>"));
+
+        let r = rule(selector, image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(image_candidates(&result[0]), vec![expected]);
+    }
+
+    /// A lightbox slide that opens a video is no card link: its poster is not taken in its
+    /// place, so the gallery keeps only its photos.
+    #[test]
+    fn should_not_take_the_poster_inside_a_video_viewer_link_for_image_url_extraction() {
+        let doc = Html::parse_document(
+            r#"<html><body><div class="gallery">
+                <a data-fancybox="g" href="/uploads/1.jpg"><img src="/uploads/1-400.jpg"></a>
+                <a data-fancybox="g" data-type="video" href="https://www.youtube.com/watch?v=abc">
+                    <img src="https://img.youtube.com/vi/abc/hqdefault.jpg"></a>
+                <a data-fancybox="g" href="https://www.youtube.com/watch?v=def">
+                    <img src="https://img.youtube.com/vi/def/hqdefault.jpg"></a>
+                <a class="fancybox" href="https://youtu.be/ghi">
+                    <img src="https://img.youtube.com/vi/ghi/hqdefault.jpg"></a>
+            </div></body></html>"#,
+        );
+
+        let r = rule(".gallery a", image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply_image_url_candidate_groups(&doc).unwrap().values;
+        assert_eq!(result, vec!["/uploads/1.jpg"]);
+    }
+
+    /// A link named for layout (`w-full`) or for the picture it wraps (`thumb`, `photo`,
+    /// `img`), or a lightbox link that opens a video, opens no image.
+    #[rstest::rstest]
+    #[case::tailwind_width(r#"<a class="block w-full" href="/products/vase-123">"#)]
+    #[case::tailwind_rounded(r#"<a class="rounded-full" href="/products/vase-123">"#)]
+    #[case::thumb_class(r#"<a class="product-thumb" href="/products/vase-123">"#)]
+    #[case::photo_class(r#"<a class="photo" href="/products/vase-123">"#)]
+    #[case::img_class(r#"<a class="img-wrap" href="/products/vase-123">"#)]
+    #[case::fancybox_video(r#"<a data-fancybox href="https://www.youtube.com/watch?v=abc">"#)]
+    #[case::fancybox_iframe(
+        r#"<a class="lightbox" data-fancybox="gallery" data-type="iframe" href="/products/vase-123">"#
+    )]
+    #[case::fancybox_gallery_video(
+        r#"<a data-fancybox="gallery" href="https://www.youtube.com/watch?v=abc">"#
+    )]
+    #[case::fancybox_gallery_page(r#"<a data-fancybox="gallery" href="/products/vase-123">"#)]
+    #[case::video_type_on_cdn_path(
+        r#"<a data-fancybox="gallery" data-type="video" href="https://shop.example/cdn/shop/videos/abc.HD-720p.mp4">"#
+    )]
+    #[case::ajax_type(r#"<a class="lightbox" data-type="ajax" href="/products/vase-123">"#)]
+    #[case::hover_zoom_card(r#"<a class="product-card hover-zoom" href="/products/vase-123">"#)]
+    #[case::gallery_menu(r#"<a class="gallery-menu-item" href="/gallery">"#)]
+    #[case::fancybox_class_youtube(
+        r#"<a class="fancybox" href="https://www.youtube.com/watch?v=abc">"#
+    )]
+    #[case::lightbox_vimeo(r#"<a class="lightbox" href="https://vimeo.com/12345">"#)]
+    #[case::lightbox_video_file(r#"<a class="lightbox" href="/uploads/2024/05/vase.mp4">"#)]
+    #[case::photographs_category(
+        r#"<a href="/collections/photographs/products/albumen-print-123">"#
+    )]
+    #[case::mediaeval_slug(r#"<a href="https://shop.example/mediaeval-oak-chest">"#)]
+    #[case::photo_frame_slug(r#"<a href="/product/photo-frame-victorian/">"#)]
+    #[case::image_named_query(r#"<a href="/view.php?back=/images/list">"#)]
+    #[case::photo_frames_category(r#"<a href="/collections/photo-frames/products/silver-frame">"#)]
+    #[case::media_consoles_category(
+        r#"<a href="/collections/media-consoles/products/oak-console">"#
+    )]
+    #[case::photo_albums_category(r#"<a href="/de/photo_albums/123-victorian-album.html">"#)]
+    #[case::cloudflare_email(r#"<a href="/cdn-cgi/l/email-protection#7a1b0e">"#)]
+    #[case::navigation_token(r#"<a class="gallery-nav__item" href="/products/vase-123">"#)]
+    #[case::image_type_on_card_link(
+        r#"<a class="card" data-type="image" href="https://shop.example/item/1">"#
+    )]
+    fn should_ignore_a_link_that_opens_no_image_for_image_url_extraction(#[case] link: &str) {
+        let doc = Html::parse_document(&format!(
+            r#"<html><body>{link}<img class="product" src="/i/vase-400.jpg"></a></body></html>"#
+        ));
+
+        let r = rule("img.product", image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(image_candidates(&result[0]), vec!["/i/vase-400.jpg"]);
+    }
+
+    /// Only an `<a>` can be a product card's link: another element whose `href` its attributes
+    /// tie to an image, such as `<link rel="image_src">`, still names its image.
+    #[rstest::rstest]
+    #[case::image_src(
+        "link[rel=image_src]",
+        r#"<link rel="image_src" href="https://acme.imgix.net/products/vase-123?w=1600">"#
+    )]
+    #[case::video_type_on_image_src(
+        "link[rel=image_src]",
+        r#"<link rel="image_src" data-type="video" href="https://acme.imgix.net/products/vase-123?w=1600">"#
+    )]
+    #[case::full_class(
+        "link.hero-full",
+        r#"<link rel="preload" class="hero-full" href="https://acme.imgix.net/products/vase-123?w=1600">"#
+    )]
+    fn should_accept_the_extensionless_href_of_an_image_link_element_for_image_url_extraction(
+        #[case] selector: &str,
+        #[case] element: &str,
+    ) {
+        let doc =
+            Html::parse_document(&format!("<html><head>{element}</head><body></body></html>"));
+
+        let r = rule(selector, image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(
+            image_candidates(&result[0]),
+            vec!["https://acme.imgix.net/products/vase-123?w=1600"]
+        );
+    }
+
+    /// A link whose path names an image location, by a directory segment such as `/images/`
+    /// or `/uploads/` or by its host, opens the image, whatever its URL ends in.
+    #[rstest::rstest]
+    #[case::photos_directory("/photos/51996")]
+    #[case::photos_listing_directory("/photos/")]
+    #[case::resized_without_extension("/images/resized/l_03_Loetz_Vase_1jpg")]
+    #[case::image_gallery_directory("https://shop.example/image-gallery/5")]
+    #[case::spanish_directory("/imagenes/productos/5487")]
+    #[case::magento_media("/media/catalog/product/v/a/vase")]
+    #[case::wordpress_uploads("/wp-content/uploads/2024/05/vase")]
+    #[case::cdn_directory("/cdn/shop/files/vase")]
+    #[case::cloudflare_resizing("/cdn-cgi/image/width=800/vase")]
+    #[case::image_host("https://images.squarespace-cdn.com/content/v1/abc/vase")]
+    #[case::cdn_host("//cdn.shopify.com/s/files/1/vase")]
+    #[case::cdn_suffixed_host("https://acme-1a2b.kxcdn.com/p/vase")]
+    #[case::image_script("/image.php?id=123&size=xl")]
+    #[case::image_handler("/ImageHandler.ashx?id=55&size=large")]
+    #[case::image_with_session("/servlet/image;jsessionid=1A2B?id=4")]
+    #[case::photo_gallery_directory("/photogallery/123")]
+    #[case::image_cache_directory("/imagecache/x/vase")]
+    #[case::numbered_cdn_host("https://cdn11.bigcommerce.com/s-abc/products/1/vase")]
+    #[case::image_delivery_host("https://imagedelivery.net/Ab12/9a8b-77/public")]
+    #[case::media_server_host("https://mediaserver.example.de/p/vase")]
+    fn should_accept_the_extensionless_parent_href_of_an_image_location_for_image_url_extraction(
+        #[case] href: &str,
+    ) {
+        let doc = Html::parse_document(&format!(
+            r#"<html><body><a href="{href}"><img class="product" src="/t/51996.jpg"></a></body></html>"#
+        ));
+
+        let r = rule("img.product", image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(image_candidates(&result[0]), vec![href, "/t/51996.jpg"]);
+    }
+
+    /// A gallery, zoom or lightbox link opens the image itself, whatever its URL looks like.
+    #[rstest::rstest]
+    #[case::lightbox_class(r#"<a class="product-lightbox" href="/bild/51996">"#)]
+    #[case::zoom_class(r#"<a class="zoom" href="/bild/51996">"#)]
+    #[case::lightbox_attribute(r#"<a data-lightbox="vase" href="/bild/51996">"#)]
+    #[case::gallery_attribute(r#"<a data-gallery href="/bild/51996">"#)]
+    #[case::fancybox_image(r#"<a data-fancybox data-type="image" href="/bild/51996">"#)]
+    #[case::full_size_class(r#"<a class="link-full-size" href="/bild/51996">"#)]
+    #[case::fullscreen_class(r#"<a class="fullscreen" href="/bild/51996">"#)]
+    #[case::image_full_class(r#"<a class="image-full" href="/bild/51996">"#)]
+    #[case::full_view_class(r#"<a class="full-view" href="/bild/51996">"#)]
+    #[case::zoom_token_with_a_word_holding_nav(
+        r#"<a class="zoom-unavailable" href="/bild/51996">"#
+    )]
+    fn should_accept_the_extensionless_parent_href_of_a_gallery_link_for_image_url_extraction(
+        #[case] link: &str,
+    ) {
+        let doc = Html::parse_document(&format!(
+            r#"<html><body>{link}<img class="product" src="/t/51996.jpg"></a></body></html>"#
+        ));
+
+        let r = rule("img.product", image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(
+            image_candidates(&result[0]),
+            vec!["/bild/51996", "/t/51996.jpg"]
         );
     }
 

@@ -108,12 +108,13 @@ impl AttemptDisposition {
         }
     }
 
-    const fn metric(self) -> IngestionMetricOutcome {
+    /// A completed command prints no line: it is nearly every job, and nothing counts it.
+    const fn metric(self) -> Option<IngestionMetricOutcome> {
         match self {
-            Self::Completed => IngestionMetricOutcome::Completed,
-            Self::Rejected => IngestionMetricOutcome::Rejected,
-            Self::Unprocessable => IngestionMetricOutcome::Unprocessable,
-            Self::Retained | Self::Contended => IngestionMetricOutcome::Failed,
+            Self::Completed => None,
+            Self::Rejected => Some(IngestionMetricOutcome::Rejected),
+            Self::Unprocessable => Some(IngestionMetricOutcome::Unprocessable),
+            Self::Retained | Self::Contended => Some(IngestionMetricOutcome::Failed),
         }
     }
 }
@@ -168,7 +169,9 @@ fn log_attempt(
             }
         };
     }
-    disposition.metric().emit();
+    if let Some(outcome) = disposition.metric() {
+        outcome.emit();
+    }
     match disposition {
         AttemptDisposition::Completed => {
             log_with_command!(info, outcome, "Ingestion command completed")
@@ -219,7 +222,6 @@ struct CommandCorrelation {
 
 #[derive(Clone, Copy)]
 enum IngestionMetricOutcome {
-    Completed,
     Rejected,
     Unprocessable,
     Failed,
@@ -231,7 +233,6 @@ impl IngestionMetricOutcome {
     // one JSON line static and payload-free.
     const fn json(self) -> &'static str {
         match self {
-            Self::Completed => r#"{"ingestion_outcome":"completed"}"#,
             Self::Rejected => r#"{"ingestion_outcome":"rejected"}"#,
             Self::Unprocessable => r#"{"ingestion_outcome":"unprocessable"}"#,
             Self::Failed => r#"{"ingestion_outcome":"failed"}"#,
@@ -451,7 +452,6 @@ mod tests {
     #[test]
     fn metric_lines_have_only_the_root_level_cdk_outcome_field() {
         for (outcome, value) in [
-            (IngestionMetricOutcome::Completed, "completed"),
             (IngestionMetricOutcome::Rejected, "rejected"),
             (IngestionMetricOutcome::Unprocessable, "unprocessable"),
             (IngestionMetricOutcome::Failed, "failed"),

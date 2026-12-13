@@ -203,7 +203,7 @@ mod tests {
     fn should_default_to_the_scheduled_matching_classifier_settings() {
         let config = config(&[]).unwrap();
 
-        assert_eq!(CloudflareModel::Clef, config.classifier.model());
+        assert_eq!(CloudflareModel::Clef2, config.classifier.model());
         assert_eq!(0.7, config.should_show_threshold.get());
     }
 

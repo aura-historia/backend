@@ -40,7 +40,8 @@ pub struct NormalizationUnsolvedEventContext<'a> {
     pub evidence_recorded: bool,
 }
 
-/// Emits one event per issue. Candidate-data gaps log at WARN, system failures at ERROR.
+/// Emits one event per issue. System failures log at ERROR, candidate-data gaps at WARN unless
+/// their evidence was recorded: the case table then holds them, so they log at DEBUG.
 pub fn log_normalization_unsolved(
     context: &NormalizationUnsolvedEventContext<'_>,
     issues: &[NormalizationIssue],
@@ -78,6 +79,7 @@ pub fn log_normalization_unsolved(
         }
         match issue.scope {
             NormalizationIssueScope::System => emit!(error),
+            NormalizationIssueScope::CandidateData if context.evidence_recorded => emit!(debug),
             NormalizationIssueScope::CandidateData => emit!(warn),
         }
     }

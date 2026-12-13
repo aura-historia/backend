@@ -1,0 +1,4 @@
+# Entries of upstream.txt that Aura accepts at sign-up anyway, because the upstream list refuses
+# a domain whose mailboxes are real; one lowercase ASCII domain per line, exactly as upstream
+# lists it. Report the false positive upstream too, and remove the exemption once a refresh drops
+# the entry. See docs/infra.md#disposable-email-domains.

@@ -55,6 +55,17 @@ The plan for 64 GB; tune it from observed usage.
 `mem_reservation` becomes the container's `memory.low`, so it protects only while
 the parent slice's `MemoryLow` covers it: raise both together.
 
+## Resource health
+
+Every 5 minutes `aura-prod-resource-health` ([script](prod/resource-health.sh)) publishes, as
+root, `OomKills` (OOM-killer kills in the serving and pipeline tiers since its last run, from
+each slice's hierarchical `memory.events`), `ContainerRestarts` (Docker restart-policy restarts
+since its last run, per container ID) and the serving tier's `MemoryPressurePercent` and
+`IoPressurePercent` (PSI "some" avg300, with dimension `Tier=serving`). Its counters are in
+`/var/lib/aura-historia/prod/resource-health`; the first run only records them. Use the pressure
+series to tune the memory plan. The batch and user tiers are left out: the crawler and
+interactive sessions hit their caps by design.
+
 ## Joining a tier
 
 - **Containers** set `cgroup_parent: <tier>.slice` and a `mem_limit`; without a
@@ -109,5 +120,27 @@ listeners without changing anything.
 
 ## Disks
 
-To check the wear of both NVMe drives, with `nvme-cli` installed, run `sudo nvme smart-log /dev/nvme0n1` and `/dev/nvme1n1` (`percentage_used`,
-`media_errors`, `critical_warning`), and `cat /proc/mdstat` for the RAID state.
+Every 15 minutes `aura-prod-disk-health` ([script](prod/disk-health.sh)) reads
+`/proc/mdstat` and each NVMe drive's SMART log, logs the figures to its journal, and publishes
+two metrics, whose alarms are in [monitoring](../docs/infra.md#monitoring):
+`DiskFaults` (missing RAID members, drives with a critical warning, and anything it could not
+read) and `DiskWearPercent` (the highest `percentage_used`). It needs `nvme-cli`, `jq` and the
+AWS CLI. To read the figures by hand: `sudo nvme smart-log /dev/nvme0` and `/dev/nvme1`
+(`percentage_used`, `available_spare`, `media_errors`, `critical_warning`) and
+`cat /proc/mdstat`.
+
+**Capacity.** The root filesystem holds Docker's volumes (PostgreSQL, OpenSearch, the crawler's
+database), images and build cache, the pgBackRest spool and operators' working files. The
+`low-free-disk` alarm fires at 20% free; start freeing space or plan a larger disk at 30%.
+`docker system df -v` shows volumes, images and build cache; `deploy.sh` already removes
+application images older than 30 days, while other images and the build cache need an
+occasional `docker image prune --all --filter until=720h` and `docker builder prune`. Operator
+working files under `/tmp` hold prod data only while their task runs; delete them afterwards.
+
+When a drive fails or nears its rated endurance, the hosting provider replaces it; the other
+drive keeps prod running. Before the swap, `mdadm --manage /dev/mdN --fail <partition>
+--remove <partition>` for each array on that drive and note the drive's serial number
+(`nvme list`). After it, copy the partition table from the healthy drive
+(`sfdisk -d /dev/<healthy> | sfdisk /dev/<new>`), `mdadm --manage /dev/mdN --add <partition>` for
+each array, install the boot loader on the new drive, and wait until `/proc/mdstat` shows every
+array `[UU]` again.

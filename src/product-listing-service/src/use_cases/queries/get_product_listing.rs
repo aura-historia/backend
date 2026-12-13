@@ -173,6 +173,7 @@ pub struct ProductListingDetailsView {
     pub content_policy: Option<ContentPolicyDecision>,
     pub auction: Option<ProductListingAuctionSummary>,
     pub lot: Option<ProductListingLot>,
+    pub geography: Option<crate::geography::GeographicDimension>,
     pub created: OffsetDateTime,
     pub updated: OffsetDateTime,
 }
@@ -407,6 +408,7 @@ pub fn present_product_details(
             content_policy: item.content_policy,
             auction: item.auction,
             lot: item.lot,
+            geography: item.geography,
             created: item.created,
             updated: item.updated,
         },
@@ -818,6 +820,7 @@ mod tests {
                 content_policy: None,
                 auction: None,
                 lot: None,
+                geography: None,
                 created: OffsetDateTime::UNIX_EPOCH,
                 updated: OffsetDateTime::UNIX_EPOCH,
             },
@@ -903,6 +906,25 @@ mod tests {
             },
             presentation.valuation
         );
+        Ok(())
+    }
+
+    #[test]
+    fn should_present_the_listing_geography_read_with_the_details()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut details = factual_details()?;
+        let geography = crate::geography::GeographicDimension {
+            location_id: party_core::party_location_id::PartyLocationId::new(),
+            reference_release: geo::reference::ReferenceRelease::CURRENT,
+            country: Some(geo::CountryCode::DEU),
+            subdivision: None,
+            position: None,
+        };
+        details.item.geography = Some(geography.clone());
+
+        let presented = present_product_details(details, &snapshot()?, Currency::Eur)?;
+
+        assert_eq!(Some(geography), presented.item.geography);
         Ok(())
     }
 

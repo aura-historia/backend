@@ -94,10 +94,6 @@ async fn should_apply_intentional_secondary_index_definitions() {
             "(listing_source_id)",
         ),
         (
-            "product_listings_lifecycle_updated_idx",
-            "(lifecycle, updated DESC)",
-        ),
-        (
             "product_listing_events_product_listing_time_event_idx",
             "(product_listing_id, event_time, event_id)",
         ),
@@ -123,6 +119,11 @@ async fn should_apply_intentional_secondary_index_definitions() {
         "product_listing_events_product_time_idx",
         "product_listing_watchlist_product_listing_id_idx",
         "product_listing_watchlist_user_created_idx",
+        "product_listings_admin_updated_id_idx",
+        "product_listings_admin_source_updated_id_idx",
+        "product_listings_lifecycle_updated_idx",
+        "product_listing_events_type_time_idx",
+        "product_listing_translations_language_idx",
     ])
     .fetch_all(&pool)
     .await

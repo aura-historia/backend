@@ -243,6 +243,11 @@ stack configuration, changed only under platform maintenance. Do not rely on
 or change the shared identity's externally owned default to configure a stage.
 Configuration and mocks do not prove live provider acceptance.
 
+The CDK-owned set drops sends to addresses SES rates unlikely to be deliverable, newsletter
+confirmations included, and puts them on the account-wide suppression list, which the legacy set
+shares ([email deliverability](infra.md#email-deliverability)). After an `identity` rollback,
+check its [suppression options](infra.md#email-suppression-options).
+
 Keep the legacy SES configuration set/default for other consumers until their ownership and usage are reviewed.
 CloudWatch event metrics use a non-sensitive stage dimension; update monitoring to
 that dimension rather than mixing environments. Reputation/event metrics retain

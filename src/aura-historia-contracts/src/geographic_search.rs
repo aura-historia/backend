@@ -138,22 +138,95 @@ pub struct ListingGeographyData {
     #[serde(skip_serializing_if = "Option::is_none")]
     distance_km: Option<f64>,
 }
+impl ListingGeographyData {
+    /// The place of a listing read without a search origin: its country and subdivision, never
+    /// its coordinates (#3354). A dimension known only by its coordinates names no place, so it
+    /// has none.
+    pub(crate) fn place(
+        d: product_listing_service::geography::GeographicDimension,
+    ) -> Option<Self> {
+        (d.country.is_some() || d.subdivision.is_some()).then(|| Self::without_position(d))
+    }
+
+    fn without_position(d: product_listing_service::geography::GeographicDimension) -> Self {
+        Self {
+            location_id: d.location_id,
+            basis: product_listing_service::geography::GeographicDimension::BASIS,
+            reference_release: d.reference_release.as_str(),
+            country: d.country.map(|c| c.alpha2()),
+            subdivision: d.subdivision.map(|s| s.as_str()),
+            point: None,
+            precision: None,
+            distance_km: None,
+        }
+    }
+}
 impl From<product_listing_service::geographic_search::ListingDiscoveryGeography>
     for ListingGeographyData
 {
     fn from(d: product_listing_service::geographic_search::ListingDiscoveryGeography) -> Self {
+        let position = d.geography.position;
         Self {
-            location_id: d.geography.location_id,
-            basis: product_listing_service::geography::GeographicDimension::BASIS,
-            reference_release: d.geography.reference_release.as_str(),
-            country: d.geography.country.map(|c| c.alpha2()),
-            subdivision: d.geography.subdivision.map(|s| s.as_str()),
-            point: d.geography.position.map(|p| OriginData {
+            point: position.map(|p| OriginData {
                 latitude: p.point().latitude_degrees(),
                 longitude: p.point().longitude_degrees(),
             }),
-            precision: d.geography.position.map(|p| p.precision().as_str()),
+            precision: position.map(|p| p.precision().as_str()),
             distance_km: d.distance_km,
+            ..Self::without_position(d.geography)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use product_listing_service::geography::GeographicDimension;
+
+    fn premises() -> geo::SpatialPosition {
+        geo::SpatialPosition::new(
+            GeoPoint::new(48.137, 11.575).unwrap(),
+            geo::SpatialPrecision::Premises,
+            None,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn should_name_a_listing_place_without_its_coordinates() {
+        let release = ReferenceRelease::CURRENT;
+        let location_id = party_core::party_location_id::PartyLocationId::new();
+
+        let place = ListingGeographyData::place(GeographicDimension {
+            location_id,
+            reference_release: release,
+            country: Some(geo::CountryCode::DEU),
+            subdivision: Some(SubdivisionCode::from_code("DE-BY", release).unwrap()),
+            position: Some(premises()),
+        });
+
+        assert_eq!(
+            serde_json::json!({
+                "locationId": location_id.to_string(),
+                "basis": "SOURCE_DEFAULT_DERIVED",
+                "referenceRelease": release.as_str(),
+                "country": "DE",
+                "subdivision": "DE-BY",
+            }),
+            serde_json::to_value(place).unwrap()
+        );
+    }
+
+    #[test]
+    fn should_have_no_listing_place_when_only_coordinates_locate_the_inventory() {
+        let place = ListingGeographyData::place(GeographicDimension {
+            location_id: party_core::party_location_id::PartyLocationId::new(),
+            reference_release: ReferenceRelease::CURRENT,
+            country: None,
+            subdivision: None,
+            position: Some(premises()),
+        });
+
+        assert!(place.is_none());
     }
 }

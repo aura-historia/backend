@@ -33,6 +33,7 @@ use std::{error::Error, sync::Arc};
 use tokio::{sync::Semaphore, time::Instant};
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
+use tower_http::trace::TraceLayer;
 
 type SdkService = StreamableHttpService<ProtocolHandler, NeverSessionManager>;
 
@@ -112,11 +113,22 @@ pub fn router(
         Some(bucket) => router.layer(axum::middleware::from_fn_with_state(bucket, limit_rate)),
         None => router,
     };
-    Ok(
-        router.layer(axum::middleware::map_response(move |response| {
+    Ok(router
+        .layer(axum::middleware::map_response(move |response| {
             finalize_response(response, response_limit)
-        })),
-    )
+        }))
+        // Outermost, so it sees the final status: a 5xx logs `response failed` with its status
+        // and latency, as in the API. Successful requests are not logged here; the host's
+        // access log records them. The span names only the method and path, never a payload.
+        .layer(
+            TraceLayer::new_for_http().make_span_with(|request: &Request| {
+                tracing::info_span!(
+                    "http.request",
+                    method = %request.method(),
+                    path = %request.uri().path(),
+                )
+            }),
+        ))
 }
 
 /// Answers `429` with `Retry-After: 1` once the process's request-rate limit is exhausted,

@@ -128,7 +128,7 @@ fn get(
     OperationDefinition::new(
         "getProductListing",
         "Get listing",
-        "Get the full details of one listing by its productListingId: text, prices, images, provider, availability, auction and shipping, in the requested language and currency. Use it when the user wants more than a search result shows. For a signed-in user, each result also carries userState sections for which the token has the read scope: watchlist:read, search-filters:read, notifications:read or users:read.",
+        "Get the full details of one listing by its productListingId: text, prices, images, provider, the country and region where the provider advertises the listing's inventory, availability, auction and shipping, in the requested language and currency. Use it when the user wants more than a search result shows. For a signed-in user, each result also carries userState sections for which the token has the read scope: watchlist:read, search-filters:read, notifications:read or users:read.",
         policy(),
         move |input: ListingInput, context| {
             let service = service.clone();
@@ -945,6 +945,7 @@ mod tests {
                 ),
                 auction: None,
                 lot: None,
+                geography: None,
                 created: OffsetDateTime::UNIX_EPOCH,
                 updated: OffsetDateTime::UNIX_EPOCH,
             },

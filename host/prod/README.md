@@ -90,6 +90,24 @@ every other role uses its password. On first initialization the image creates
 The settings and connection budget are in [`postgresql.conf`](postgres/postgresql.conf); keep
 `max_connections` above the sum of the pools.
 
+### Statement statistics
+
+`pg_stat_statements` counts every top-level statement, with I/O and WAL timing. A database
+initialized before it was preloaded needs `CREATE EXTENSION pg_stat_statements;` once, as the
+superuser. The top statements by total time, with their reads and WAL:
+
+```sql
+SELECT round(total_exec_time) AS total_ms, calls, round(mean_exec_time::numeric, 1) AS mean_ms,
+       shared_blks_read AS blocks_read, round(blk_read_time) AS read_ms,
+       pg_size_pretty(wal_bytes) AS wal, left(query, 120) AS query
+FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
+```
+
+Order by `wal_bytes` or `blk_read_time` for the largest writers or readers. Around a
+measurement, run `SELECT pg_stat_statements_reset();` first and read the view after; the
+statistics also restart with the database. Statements over a second are logged with their text,
+without bind parameters, to the `postgres` log group.
+
 ### Crawler
 
 The crawler runs on the host, outside Compose. PostgreSQL also listens on a socket in
@@ -113,6 +131,25 @@ with the current origin secret in `X-Origin-Verify` (or, while rotating, `ORIGIN
 everything else, including any request while the secret is unset, gets 403. The header is
 removed before the request is forwarded. The API is balanced over both replicas, and a replica
 that fails `/v1/health` is taken out until it passes again.
+
+Caddy writes one access line per request to `api.` and `mcp.` (logger `http.log.access`) with
+only the method, host, path, status, `duration` in seconds and response `size`: the query
+string is cut to `?`, and headers and addresses are dropped, because they hold credentials,
+signatures, OAuth codes and the viewer's address. At about 230 bytes a line, a day of today's
+traffic is well under 200 MB of the `caddy` group. The applications log failures only, so this
+is the one record of request latency. Logs Insights on `/aura-historia/prod/host/caddy`:
+
+```
+filter logger = "http.log.access"
+| parse request.uri /^\/(?<version>v1\/)?(?<resource>[^\/?]*)/
+| stats count(*) as requests, pct(duration, 50) as p50, pct(duration, 95) as p95,
+  max(duration) as slowest by request.host, request.method, resource, status
+| sort requests desc
+```
+
+Narrow it to one route with `filter request.uri like /\/similar/`, or to failures with
+`filter status >= 400`. A metric filter on the same lines counts `status >= 500` for the
+`…-host-origin-5xx` alarm; `filter status >= 500` in the query names the failing routes.
 
 ## Logs
 
@@ -168,8 +205,11 @@ which tests the notification path only, and confirm the email arrives, then the 
 | backup stale | Clears with `backup.sh diff`; before the first backup it is in alarm already |
 | parked jobs | Fires when custody grows and clears 5 minutes later; `ops inspect` shows what is kept |
 | scheduled job stale | `systemctl start aura-prod-ops@<job>` touches its marker and clears it; before the worker mounts the markers every job alarm fires |
+| disk faults | Fires an hour after `systemctl stop aura-prod-disk-health.timer` (missing data breaches); clears within an hour of `systemctl start` |
+| OOM kills | Fires 15 minutes after `systemctl stop aura-prod-resource-health.timer` (missing data breaches); clears after `systemctl start` |
+| container restarts | `docker run -d --name restart-test --restart always busybox false` for a few minutes, then `docker rm -f restart-test` |
 | crawler scraper pass stalled, no captures | Fire while the crawler is stopped, and clear once its passes record again; a stopped `crawler-logs` fires them too |
-| PostgreSQL unreachable, backlog age, ingestion rejected, low free disk, crawler spider runs failing, CloudFront 5xx | `aws cloudwatch set-alarm-state --alarm-name <name> --state-value ALARM --state-reason test` (the 5xx alarms in `us-east-1`); the next evaluation resets it |
+| PostgreSQL unreachable, backlog age, ingestion rejected, low free disk, disk wear, serving I/O pressure, search latency, crawler spider runs failing, CloudFront 5xx | `aws cloudwatch set-alarm-state --alarm-name <name> --state-value ALARM --state-reason test` (the 5xx alarms in `us-east-1`); the next evaluation resets it |
 
 ## First start
 
@@ -290,6 +330,8 @@ going when the next is due is not started twice.
 | `aura-prod-backup-full` | full backup, Sundays 02:30 |
 | `aura-prod-backup-diff` | differential backup, Monday to Saturday 02:30 |
 | `aura-prod-secrets-copy` | encrypted copy of `/etc/aura-historia/prod`, 04:00 |
+| `aura-prod-disk-health` | RAID and NVMe health metrics ([disks](../README.md#disks)), every 15 minutes from :03 |
+| `aura-prod-resource-health` | OOM kills, container restarts and serving-tier pressure ([resource health](../README.md#resource-health)), every 5 minutes from :01 |
 
 `systemctl list-timers 'aura-prod-*'` shows the next and last runs; failed runs show in
 `systemctl --failed 'aura-prod-*'` and `journalctl -u 'aura-prod-*'`. After each success an
@@ -303,11 +345,14 @@ interval to succeed.
 pgBackRest ([config](postgres/pgbackrest.conf)) archives WAL continuously and keeps its
 repository under `pgbackrest/` in the backup bucket, encrypted with the passphrase in
 `pgbackrest.env` before upload. Weekly full and daily differential backups keep every point of
-the last 14 days restorable; pgBackRest expires older backups and WAL itself. If S3 is
+the last 7 days restorable; pgBackRest expires older backups and WAL itself. If S3 is
 unreachable, WAL queues up to 16 GiB and is then dropped rather than filling the disk, which
 breaks point-in-time recovery until the next backup. `sudo host/prod/backup.sh info` shows
 the backups and the WAL range. Each successful full or differential backup touches the marker
-the [backup alarm](#monitoring) watches. OpenSearch is not backed up; `ops reproject-all` rebuilds it.
+the [backup alarm](#monitoring) watches. OpenSearch is not backed up; `ops reproject-all` rebuilds it
+from PostgreSQL ([rebuild](../../docs/durable-worker-runbook.md#projection-fences-and-rebuild)). The
+worker drained about 110 listings per second in the 2026-11-19 cutover rehearsal, so rebuilding
+4 million listings takes about 10 hours, during which search is incomplete.
 
 ### Restore
 

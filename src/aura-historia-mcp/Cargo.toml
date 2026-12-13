@@ -40,6 +40,7 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "sig
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 tower = { workspace = true, features = ["util"] }
+tower-http = { workspace = true }
 url = { workspace = true }
 user-core = { workspace = true }
 user-service = { workspace = true }
@@ -54,7 +55,7 @@ embedding = { workspace = true }
 domain-primitives = { workspace = true }
 fxrate-core = { workspace = true }
 geo = { workspace = true }
-jsonschema = { version = "0.64.0", default-features = false }
+jsonschema = { version = "0.65.0", default-features = false }
 localization = { workspace = true }
 money = { workspace = true }
 rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }
@@ -66,4 +67,5 @@ sqlx = { workspace = true }
 test-api = { workspace = true, features = ["postgres"] }
 time = { workspace = true, features = ["macros"] }
 tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber = { workspace = true }
 watchlist-core = { workspace = true }

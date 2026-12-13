@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+use crate::geography::GeographicDimension;
 use crate::listing_text::ListingText;
 use crate::use_cases::queries::get_product_listing::ProductListingLookup;
 use crate::{ports::ListingSourceSummary, user_state::ProductListingUserState};
@@ -72,6 +73,9 @@ pub struct ProductListingDetailsReadModel {
     pub content_policy: Option<ContentPolicyDecision>,
     pub auction: Option<ProductListingAuctionSummary>,
     pub lot: Option<ProductListingLot>,
+    /// Effective advertised-inventory geography, absent when no eligible inventory applies
+    /// (docs/geography.md#effective-listing-geography-2003).
+    pub geography: Option<GeographicDimension>,
     pub created: OffsetDateTime,
     pub updated: OffsetDateTime,
 }

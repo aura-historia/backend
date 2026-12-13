@@ -117,7 +117,7 @@ for `prod` in `eu-central-1`, except the CloudFront alarms; there is no AWS stag
 | Stack suffix under `application-prod` | Ownership |
 | --- | --- |
 | `host` | The host's IAM user, the versioned backup bucket, the CloudFront origin secret, the Cognito triggers' signing key and the role that publishes their code |
-| `identity` | Cognito pool, client, domains, identity providers and both Cognito triggers; the SES configuration set; the host user's Cognito admin grant |
+| `identity` | Cognito pool, client, domains, identity providers and both Cognito triggers; the SES configuration set and its [suppression](#email-deliverability); the host user's Cognito admin grant |
 | `api` | CloudFront distributions and Web ACLs for `api.` and `mcp.`, both on the host origin |
 | `monitoring` | The host's container log groups, its health alarms and their email topic |
 | `edge-monitoring` | In `us-east-1`: the CloudFront 5xx alarms and their own email topic |
@@ -128,6 +128,54 @@ externally owned; CDK does not reconcile them. The two consent-evidence log grou
 expire and are retained when the stack that created them is deleted. The app only references
 them by name, in the host user's policy; never delete them.
 
+### Email deliverability
+
+Cognito's codes and every email of the host go through the configuration set
+`aura-historia-prod-email`, so its sends carry the SES account's sender reputation. A hard bounce
+counts against the account's bounce rate, and a high rate puts sending under review. The set
+therefore states its suppression in CDK instead of inheriting the account's settings:
+
+- Addresses that hard-bounced or complained join the account's suppression list, and SES drops
+  later sends to them.
+- [Auto Validation](https://docs.aws.amazon.com/ses/latest/dg/email-validation-auto.html) rates
+  every recipient before every send of the set and drops the send when it rates the address
+  `LOW`, unlikely to be deliverable, such as a domain that receives no mail or a mailbox it
+  predicts does not exist. The threshold is a fixed `MEDIUM`, the only one whose effect AWS
+  documents in a way that suits us: it drops only `LOW` and still sends to a `MEDIUM` address
+  such as a dealer's role address `info@…`, which `HIGH` would drop; what the SES-managed
+  threshold drops is not documented. It costs $0.01 per 1,000 validations, one per recipient,
+  and a dropped send still counts as a send for billing and the daily quota.
+
+A dropped send is reported as a `Permanent` bounce with subtype `EmailValidationSuppressed`. It
+appears in the `AWS/SES` `Bounce` metric under the dimension `stage` `prod` and in the set's
+bounce events, but not in `Reputation.BounceRate`. As a permanent bounce, with `BOUNCE` among the
+reasons, it puts the address on the account's suppression list, which AWS also describes for Auto
+Validation; the list is account-wide and keeps an entry until someone removes it. No alarm watches
+the drops, so check the SES console's Email Validation dashboard and the `Bounce` metric after a
+deploy and when users report missing mail, as AWS advises for a fixed threshold.
+
+When a user reports missing mail, in `eu-central-1`:
+
+1. `aws sesv2 get-suppressed-destination --region eu-central-1 --email-address …` shows whether
+   and why the address is suppressed. Never remove a `COMPLAINT` entry.
+2. `aws sesv2 get-email-address-insights --region eu-central-1 --email-address …` shows how the
+   Email Validation API rates the address, for one paid validation; AWS does not document that
+   Auto Validation uses the same verdict. If it is `LOW`, the user needs another address:
+   removing the entry would only let the next send be dropped again.
+3. Only for a `BOUNCE` entry whose address now rates `MEDIUM` or `HIGH`,
+   `aws sesv2 delete-suppressed-destination --region eu-central-1 --email-address …` lets mail
+   through again.
+
+Sign-up itself does not call the paid
+[Email Validation API](https://docs.aws.amazon.com/ses/latest/dg/email-validation-api.html):
+it costs $0.01 per call, which anyone who scripts sign-ups could spend while sign-up has no bot
+protection.
+
+The set's suppression options replace the account's, and without reasons the set would suppress
+nothing. To end Auto Validation, remove `autoValidationThreshold`, set `disableAutoValidation:
+true` and keep `suppressionReasons`. After every deploy or rollback of `identity`, check the set
+as [release compatibility](#email-suppression-options) describes.
+
 ### Host access
 
 The `host` stack deploys independently of the others and before the host serves traffic.
@@ -135,7 +183,9 @@ The `host` stack deploys independently of the others and before the host serves 
 - **Backup bucket.** pgBackRest's repository lives under `pgbackrest/` and the encrypted copy of
   the host's secret files under `secrets/`. The bucket is versioned, TLS-only and private, and is
   retained on deletion. pgBackRest expires its own backups; a replaced or deleted object stays
-  recoverable as a noncurrent version for the configured number of days. The host user may read,
+  recoverable as a noncurrent version for the configured number of days, just longer than
+  pgBackRest's retention: the window to notice that a compromised host deleted the backups, and
+  the bucket's main size factor after the WAL rate. The host user may read,
   write and delete current objects under those prefixes; the bucket policy denies it removing
   object versions or changing versioning, lifecycle or the policy itself.
 - **Host IAM user.** One user with least privilege: SES `SendEmail` through the managed
@@ -206,9 +256,13 @@ confirmation. The endpoints are not part of the public OpenAPI contract.
   form already (as the WHATWG URL host parser converts it) and is refused otherwise; a new
   federated account is converted. No account may hold an email outside that form: a converting
   client could not sign it in, and a first federated sign-in would create a separate account
-  for its mailbox. The trigger runs only when an account or a federated identity is created,
-  and returns early for native and admin-created sign-ups. For a federated sign-up it applies
-  the provider policy, then asks `/internal/cognito/pre-sign-up` whether the email already has an account; the
+  for its mailbox. It refuses every kind of sign-up whose email is not bare (display text,
+  spaces or angle brackets), which the provider cannot address either; the trigger checks this
+  itself, because an older account may hold such an address. It refuses every kind of sign-up
+  at a [disposable email domain](#disposable-email-domains) too. The trigger runs only when an
+  account or a federated identity is created, and returns early for native and admin-created
+  sign-ups. For a federated sign-up it applies the provider policy, then asks
+  `/internal/cognito/pre-sign-up` whether the email already has an account; the
   host answers only the decision (allow, reject, or link to the persisted Cognito identity
   and canonical email). The trigger performs the link itself with its own Cognito grant,
   so the host user needs none. The lookup must answer within 2.5 seconds so that the link call
@@ -261,8 +315,8 @@ An update that intentionally replaces or removes an `identity` resource other th
 
 The alarms watch the host from AWS, so they fire when the host itself is gone. The worker
 publishes the host's [health metrics](../src/aura-historia-worker/README.md#health-metrics) to
-`AuraHistoria/Host` once a minute, and a metric filter counts rejected ingestion commands in the
-worker's log; Docker ships each service's [logs](../host/prod/README.md#logs)
+`AuraHistoria/Host` once a minute, a root timer adds the [disk health](../host/README.md#disks)
+every 15 minutes, and a metric filter counts rejected ingestion commands in the worker's log; Docker ships each service's [logs](../host/prod/README.md#logs)
 to `/aura-historia/prod/host/<service>`, kept 30 days at the `warn` level. The crawler's metric
 records become `AuraHistoria/Crawler` metrics when its journal reaches
 `/aura-historia/prod/host/crawler` ([crawler logs](../host/prod/README.md#crawler-logs)). Thresholds are in
@@ -278,8 +332,15 @@ records become `AuraHistoria/Crawler` metrics when its journal reaches
 | `…-host-low-free-disk` | The host filesystem has at most 20% free, above OpenSearch's low watermark |
 | `…-host-embedding-backlog-age` | Product embedding work that is neither committed nor parked is at least 36 hours old ([recovery](durable-worker-runbook.md#product-embedding-recovery)) |
 | `…-host-backend-cleanup-stale`, `…-host-fx-refresh-stale`, `…-host-periodic-match-stale`, `…-host-marketing-lifecycle-sync-stale` | The [scheduled job](../host/prod/README.md#scheduled-jobs) has not succeeded for 2.5 hours (cleanup), 13 hours (FX refresh), 27 hours (matching) or 2 hours (Loops lifecycle sync): a missed FX refresh or matching run, two missed cleanups, or eight failed lifecycle syncs; a missing figure counts as stale |
+| `…-host-disk-faults` | In the last hour a RAID member was missing, an NVMe drive reported a critical warning, or the [disk-health check](../host/README.md#disks) could not read a drive; an hour without a figure breaches |
+| `…-host-disk-wear` | An NVMe drive has used at least 80% of its rated endurance |
+| `…-host-oom-kills` | In the last 15 minutes the OOM killer ended a process in the serving or pipeline tier, or the [resource-health check](../host/README.md#resource-health) published nothing |
+| `…-host-container-restarts` | Containers restarted at least 3 times in 15 minutes by their restart policy; deploys recreate containers and count no restart |
+| `…-host-serving-io-pressure` | Serving-tier tasks waited for I/O at least 25% of the time in three consecutive 5-minute periods |
+| `…-host-search-latency` | Product search and similar-listing requests took at least 2 s on average at the origin in three consecutive 5-minute periods, as Caddy's [access log](../host/prod/README.md#caddy) records them |
 | `…-host-backup-stale` | The last successful backup is at least 26 hours old; no recorded backup counts as stale |
-| `…-crawler-scraper-pass-stalled`, `…-crawler-no-captures`, `…-crawler-spider-runs-failing` | The crawler stalls, captures nothing for a day, or fails unusually many spider runs ([crawler alarms](crawler/operations.md#metrics-and-alarms)); the first two fire while the crawler is stopped |
+| `…-crawler-scraper-pass-stalled`, `…-crawler-no-captures`, `…-crawler-spider-runs-failing` | No scraper pass finishes for 90 minutes, the crawler captures nothing for a day, or fails unusually many spider runs ([crawler alarms](crawler/operations.md#metrics-and-alarms)); the first two fire while the crawler is stopped |
+| `…-host-origin-5xx` | At least 10 requests to `api.` or `mcp.` failed with 5xx at the origin in two consecutive 5-minute periods, counted from Caddy's [access log](../host/prod/README.md#caddy); one failing endpoint fires it, which the CloudFront rate alarms miss |
 | `…-api-cloudfront-5xx-rate`, `…-mcp-cloudfront-5xx-rate` | At least 5% of a distribution's requests failed with 5xx in two consecutive 5-minute periods of at least 10 requests |
 
 Every alarm emails its topic when it fires and when it clears. Each stack's topic subscribes the
@@ -325,6 +386,29 @@ changes use new forward migrations without rewriting applied history.
 
 Address ID tombstones, identity guards and private-resolution erasure/fences are required
 by the baseline.
+
+### Email suppression options
+
+Templates from before the configuration set's [suppression options](#email-deliverability) declare
+none. Do not deploy `identity` from such a commit: removing the options from the template need not
+return the set to the account's settings and may leave it suppressing nothing. After
+every deploy or rollback of `identity`, including CloudFormation's own rollback of a failed
+update,
+
+```sh
+aws sesv2 get-configuration-set --region eu-central-1 --configuration-set-name aura-historia-prod-email
+```
+
+must show `SuppressionOptions` with the reasons `BOUNCE` and `COMPLAINT` and a validation
+threshold of `MEDIUM`, enabled. If it does not, restore them, then redeploy `identity` from the
+current commit:
+
+```sh
+aws sesv2 put-configuration-set-suppression-options --region eu-central-1 \
+  --configuration-set-name aura-historia-prod-email \
+  --suppressed-reasons BOUNCE COMPLAINT \
+  --validation-options '{"ConditionThreshold":{"ConditionThresholdEnabled":"ENABLED","OverallConfidenceThreshold":{"ConfidenceVerdictThreshold":"MEDIUM"}}}'
+```
 
 ### Local Cognito session revocation
 
@@ -401,6 +485,14 @@ waits, so run `SET lock_timeout = '5s';` first and retry on a timeout.
   GROUP BY d.status;
   ```
 
+### Reserved provider slug
+
+[#3337](https://github.com/aura-historia/backend/issues/3337) forbids the ListingSource slug
+`in`, which the webapp's provider directory uses. An earlier release still offers `in` first,
+so creating a ListingSource named "In" fails with an internal error on the newer schema
+instead of falling back to `in-2`. This holds during the deploy and after a rollback; retry
+the creation once the new release serves.
+
 ## Identity
 
 ### Identity setup
@@ -417,6 +509,30 @@ frontend app callbacks are separate from these provider-to-Cognito redirects.
 For federated login, verify the provider's enabled/live use case and required scopes.
 Review the pinned provider version in configuration and test hosted sign-in. User-pool/schema/client replacement needs an explicit identity and
 callback migration; never silently replace a production pool.
+
+### Disposable email domains
+
+Sign-up refuses an email whose domain, or a parent domain of it, is disposable: a throwaway
+mailbox that expires or that anyone can read. The refusal applies to new accounts and new
+federated identities only: existing accounts are not checked and keep signing in, but a Google
+identity that would link to one is refused. The list lives in
+[`src/user-core/disposable-email-domains/`](../src/user-core/disposable-email-domains/):
+
+- `upstream.txt` is the community list
+  [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains)
+  (CC0), vendored verbatim. Refresh it with `python3 ci/refresh-disposable-email-domains.py`,
+  which writes nothing when the download is not a list of domains or drops more than a tenth of
+  them; review such a drop, then pass `--allow-shrink`. The
+  [Disposable email domains workflow](../.github/workflows/disposable-email-domains.yml) opens an
+  issue each month the upstream list has changed.
+- `added.txt` holds domains Aura refuses beyond upstream, such as one seen in a sign-up that
+  upstream does not list yet; `exempted.txt` holds upstream entries Aura accepts anyway, for a
+  false positive. Report either upstream as well.
+
+`cargo test --locked -p user-core disposable_email` fails when a list entry is not a lowercase
+ASCII domain or is listed twice, when a common mailbox provider is refused, and when an addition
+or exemption is stale after a refresh. A change takes effect when the deploy publishes the
+pre-sign-up trigger.
 
 ### Federated registration conflicts
 
@@ -501,7 +617,8 @@ stack may be deployed after inspecting resource ownership and completeness; stat
 prove readiness. Failed creation cannot simply be updated. Inventory retained buckets, log groups,
 secrets and SES configuration sets before cleanup or import; never delete or import them to get a
 deployment through. Stage-owned email configuration-set recovery is documented in
-[marketing consent](marketing-consent.md#operations-and-recovery).
+[marketing consent](marketing-consent.md#operations-and-recovery); check the set's
+[suppression options](#email-suppression-options) after any `identity` rollback.
 
 Cognito schema additions are **forward-only**: custom attributes cannot be removed
 or redefined after creation, including during CloudFormation rollback. Retain the

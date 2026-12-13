@@ -70,7 +70,8 @@ export class Identity extends Construct {
     const identityProviders = createIdentityProviders(this, this.userPool, props.config);
 
     this.userPool.addTrigger(cognito.UserPoolOperation.POST_CONFIRMATION, props.postConfirmationTrigger);
-    // Before every sign-up: refuses an email SES cannot address, then runs federated account-collision checks.
+    // Before every sign-up: refuses an email SES cannot address or at a disposable domain, then runs
+    // federated account-collision checks.
     this.userPool.addTrigger(cognito.UserPoolOperation.PRE_SIGN_UP, props.preSignUpTrigger);
 
     this.publicClient = this.userPool.addClient("PrimaryUserPoolClientPublic", {
