@@ -1682,15 +1682,8 @@ const SCRAPER_CANDIDATE_QUERY: &str = concat!(
     "#
 );
 
-const DUE_SCRAPER_URL_COUNT_QUERY: &str = concat!(
-    scrapable_sources_cte!(),
-    r#"
-    SELECT COUNT(*)
-    FROM scrapable_sources s
-    JOIN listing_source_urls su ON su.listing_source_id = s.listing_source_id
-    WHERE "#,
-    due_url_conditions!()
-);
+// Declared after the query macros above, which its queries expand.
+mod due_url_count;
 
 #[async_trait]
 impl ScraperCandidateService for ScraperCandidateServiceImpl {
@@ -1780,22 +1773,7 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
     }
 
     async fn count_due_urls(&self) -> Result<u64, sqlx::Error> {
-        // The count visits every due URL. Walking `idx_listing_source_urls_scrape_due_since` in
-        // key order fetches them in random table order, which the production planner settings
-        // (`random_page_cost = 1.1`) prefer and which takes about twice as long on a backlog of
-        // millions as a bitmap scan of the same index, which fetches them in table order. The
-        // setting ends with this transaction.
-        let mut transaction = self.pool.begin().await?;
-        sqlx::query("SET LOCAL enable_indexscan = off")
-            .execute(&mut *transaction)
-            .await?;
-        let count: i64 = sqlx::query_scalar(DUE_SCRAPER_URL_COUNT_QUERY)
-            .bind(self.max_llm_calls_per_listing_source)
-            .bind(Vec::<uuid::Uuid>::new())
-            .fetch_one(&mut *transaction)
-            .await?;
-        transaction.commit().await?;
-        u64::try_from(count).map_err(|error| sqlx::Error::Decode(Box::new(error)))
+        due_url_count::count_due_urls(&self.pool, self.max_llm_calls_per_listing_source).await
     }
 
     async fn get_random_product_urls_for_schema_seed(
