@@ -98,10 +98,12 @@ A batch interrupted by a restart commits nothing and is repeated.
   A restored listing starts with unknown availability, like any restore.
 - **Facts after reinstatement.** Observations captured while the source was withdrawn were
   refused and never applied, so reinstating reopens the source's raw capture in the reinstating
-  transaction: the next observation of each listing is captured and applied even when it
-  repeats the last one. The crawler likewise scrapes and captures a source that returns to its
-  scope afresh. The next crawl, or a provider's next webhook, so brings each listing's facts
-  up to date, including a removal or a sale that happened meanwhile.
+  transaction: the next observation of each stream is captured and applied even when it
+  repeats the last one. The streams of listings withdrawn for another reason stay closed to a
+  repeated observation, so an unchanged page does not bring such a listing back. The crawler
+  likewise scrapes and captures a source that returns to its scope afresh. The next crawl, or a
+  provider's next webhook, so brings each listing's facts up to date, including a removal or a
+  sale that happened meanwhile.
 - **Convergence.** The job follows the source's current lifecycle, so withdrawing during a
   reinstatement's job withdraws the listings it already restored again, and the records of the
   others stay for the next reinstatement.

@@ -519,39 +519,84 @@ async fn should_postpone_only_the_job_whose_batch_fails_and_record_the_failure()
     );
 }
 
+/// Raw capture drops an observation equal to its stream's last input (see the raw capture writer
+/// tests), so a cleared input makes the next repeated observation count.
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_reopen_raw_capture_of_a_reinstated_source_so_a_repeated_observation_counts() {
+async fn should_reopen_raw_capture_on_reinstatement_except_for_listings_withdrawn_for_another_reason()
+ {
     let pool = get_postgres_client().await;
     let source = seed_source(&pool).await;
+    let restored = seed_listing(&pool, source, "restored").await;
+    let withdrawn_before = seed_listing(&pool, source, "withdrawn-before").await;
+    admin_withdraw(&pool, withdrawn_before).await;
+    let restored_stream = seed_raw_stream(&pool, source, Some((restored, "restored"))).await;
+    let withdrawn_before_stream =
+        seed_raw_stream(&pool, source, Some((withdrawn_before, "withdrawn-before"))).await;
+    let unbound_stream = seed_raw_stream(&pool, source, None).await;
+    let jobs = job(&pool);
+    change_lifecycle(&pool, source, withdraw()).await;
+    while run(&jobs, 10).await != ListingSourceListingJobRound::Idle {}
+    assert_eq!(
+        Some(vec![7_u8; 32]),
+        latest_input(&pool, restored_stream).await
+    );
+
+    change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
+
+    assert_eq!(None, latest_input(&pool, restored_stream).await);
+    assert_eq!(None, latest_input(&pool, unbound_stream).await);
+    assert_eq!(
+        Some(vec![7_u8; 32]),
+        latest_input(&pool, withdrawn_before_stream).await
+    );
+}
+
+/// A crawled raw stream whose last captured input is `[7; 32]`, bound to the listing if given.
+async fn seed_raw_stream(
+    pool: &sqlx::PgPool,
+    source: ListingSourceId,
+    listing: Option<(ProductListingId, &str)>,
+) -> uuid::Uuid {
     let stream = uuid::Uuid::now_v7();
     sqlx::query(
         "INSERT INTO product_listing_raw_streams (product_listing_raw_stream_id, \
              listing_source_id, ingestion_method, source_record_key, source_record_key_sha256, \
              latest_revision, latest_input_sha256) \
-         VALUES ($1, $2, 'WEB_CRAWL', 'https://source.example.test/a', $3, 1, $3)",
+         VALUES ($1, $2, 'WEB_CRAWL', $3, $4, 1, $5)",
     )
     .bind(stream)
     .bind(source.into_uuid())
+    .bind(format!("https://source.example.test/{stream}"))
+    .bind(stream.as_bytes().repeat(2))
     .bind(vec![7_u8; 32])
-    .execute(&pool)
+    .execute(pool)
     .await
     .unwrap_or_else(|error| panic!("insert raw stream: {error}"));
-    let latest_input = || async {
-        sqlx::query_scalar::<_, Option<Vec<u8>>>(
-            "SELECT latest_input_sha256 FROM product_listing_raw_streams \
-             WHERE product_listing_raw_stream_id = $1",
+    if let Some((listing, key)) = listing {
+        sqlx::query(
+            "INSERT INTO product_listing_raw_normalization_heads (product_listing_raw_stream_id, \
+                 last_processed_revision, product_listing_id, source_listing_id) \
+             VALUES ($1, 1, $2, $3)",
         )
         .bind(stream)
-        .fetch_one(&pool)
+        .bind(listing.into_uuid())
+        .bind(key)
+        .execute(pool)
         .await
-        .unwrap_or_else(|error| panic!("read raw stream: {error}"))
-    };
+        .unwrap_or_else(|error| panic!("bind raw stream: {error}"));
+    }
+    stream
+}
 
-    change_lifecycle(&pool, source, withdraw()).await;
-    assert_eq!(Some(vec![7_u8; 32]), latest_input().await);
-
-    change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
-    assert_eq!(None, latest_input().await);
+async fn latest_input(pool: &sqlx::PgPool, stream: uuid::Uuid) -> Option<Vec<u8>> {
+    sqlx::query_scalar(
+        "SELECT latest_input_sha256 FROM product_listing_raw_streams \
+         WHERE product_listing_raw_stream_id = $1",
+    )
+    .bind(stream)
+    .fetch_one(pool)
+    .await
+    .unwrap_or_else(|error| panic!("read raw stream: {error}"))
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]

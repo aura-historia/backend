@@ -126,9 +126,22 @@ impl ListingSourceListingJobs for SqlxListingSourceListingJobs<'_> {
             // Raw capture drops an observation equal to its stream's last one. The last one may
             // never have been applied (it was refused while withdrawn), and the reinstated
             // listings start without availability, so the next observation must count again.
+            // A listing withdrawn for another reason keeps its stream's last observation, so an
+            // unchanged page does not bring it back.
             sqlx::query(
-                "UPDATE product_listing_raw_streams SET latest_input_sha256 = NULL \
-                 WHERE listing_source_id = $1 AND latest_input_sha256 IS NOT NULL",
+                "UPDATE product_listing_raw_streams stream SET latest_input_sha256 = NULL \
+                 WHERE stream.listing_source_id = $1 AND stream.latest_input_sha256 IS NOT NULL \
+                   AND NOT EXISTS ( \
+                       SELECT 1 FROM product_listing_raw_normalization_heads head \
+                       JOIN product_listings listing \
+                         ON listing.product_listing_id = head.product_listing_id \
+                       WHERE head.product_listing_raw_stream_id = \
+                             stream.product_listing_raw_stream_id \
+                         AND listing.lifecycle = 'WITHDRAWN' \
+                         AND NOT EXISTS ( \
+                             SELECT 1 FROM listing_source_withdrawn_listings record \
+                             WHERE record.listing_source_id = stream.listing_source_id \
+                               AND record.product_listing_id = listing.product_listing_id))",
             )
             .bind(listing_source_id.into_uuid())
             .execute(&mut *self.connection)

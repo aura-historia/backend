@@ -464,7 +464,10 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
 
         // A source that returns to the scope, such as a reinstated one, is observed afresh: its
         // pages are scraped and captured again even when unchanged, because what was captured
-        // while it was leaving the scope may have been refused and never applied.
+        // while it was leaving the scope may have been refused and never applied. A scraped
+        // page is sent again anyway, so only a removal forgets its capture, which the recheck
+        // of a removed page would otherwise not send again; a captured listing stays recorded
+        // for its copy pages and reclassification.
         let admitted_ids = listing_sources
             .iter()
             .filter(|listing_source| {
@@ -475,7 +478,9 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
         sqlx::query(
             "UPDATE listing_source_urls u \
              SET last_scraped_hash = NULL, last_scraped_schema_fingerprint = NULL, \
-                 last_captured_raw_input_sha256 = NULL, updated = NOW() \
+                 last_captured_raw_input_sha256 = CASE WHEN u.last_captured_title IS NULL \
+                     THEN NULL ELSE u.last_captured_raw_input_sha256 END, \
+                 updated = NOW() \
              FROM listing_sources s \
              WHERE s.listing_source_id = u.listing_source_id \
                AND NOT s.in_crawl_scope AND s.listing_source_id = ANY($1)",
