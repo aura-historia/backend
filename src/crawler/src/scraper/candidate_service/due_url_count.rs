@@ -24,10 +24,8 @@ macro_rules! due_url_count_query {
 const EXACT_DUE_URL_COUNT_QUERY: &str = due_url_count_query!("COUNT(*)", "listing_source_urls su");
 
 /// Binds `$3`, the percentage of the table's pages to read.
-const SAMPLED_DUE_URL_COUNT_QUERY: &str = due_url_count_query!(
-    "round(COUNT(*) * 100 / $3::float8)::bigint",
-    "listing_source_urls su TABLESAMPLE SYSTEM ($3)"
-);
+const SAMPLED_DUE_URL_COUNT_QUERY: &str =
+    due_url_count_query!("COUNT(*)", "listing_source_urls su TABLESAMPLE SYSTEM ($3)");
 
 /// The size of `listing_source_urls` up to which every due URL is counted: 1 GiB.
 const EXACT_COUNT_MAX_TABLE_BYTES: i64 = 1 << 30;
@@ -35,34 +33,18 @@ const EXACT_COUNT_MAX_TABLE_BYTES: i64 = 1 << 30;
 /// The percentage of the table's pages a sampled count reads.
 const SAMPLED_PAGE_PERCENT: f32 = 1.0;
 
-/// How the due URLs are counted. Each scraper pass counts them, and an exact count reads every
-/// page of `listing_source_urls`: at nine million URLs, 9 GB every pass (#3321). A large table is
-/// therefore sampled, which estimates the gauge within a few percent from a hundredth of the reads.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum DueUrlCount {
-    /// Reads every due URL.
-    Exact,
-    /// Reads about `page_percent` of the table's pages, chosen at random, and scales the due URLs
-    /// on them by the share it read.
-    Sampled { page_percent: f32 },
-}
+/// The due URLs a sample must find for its estimate to stand: at a 1 % sample, a backlog of
+/// about 100,000. A sample that finds fewer would swing by tens of percent from pass to pass,
+/// and an exact count of so few due URLs reads only the pages that hold them.
+const MIN_SAMPLED_DUE_URLS: u64 = 1_000;
 
-impl DueUrlCount {
-    /// The count for a `listing_source_urls` table of `table_bytes`.
-    fn for_table_bytes(table_bytes: i64) -> Self {
-        if table_bytes <= EXACT_COUNT_MAX_TABLE_BYTES {
-            Self::Exact
-        } else {
-            Self::Sampled {
-                page_percent: SAMPLED_PAGE_PERCENT,
-            }
-        }
-    }
-}
-
-/// Counts the URLs due for scraping, exactly while `listing_source_urls` is small and as a
-/// [sampled](DueUrlCount::Sampled) estimate once it is large; `max_llm_calls_per_listing_source`
-/// is the per-ListingSource LLM call cap candidate selection applies.
+/// Counts the URLs due for scraping; `max_llm_calls_per_listing_source` is the per-ListingSource
+/// LLM call cap candidate selection applies. Each scraper pass counts them, and an exact count
+/// reads every page of `listing_source_urls` that holds a due URL: with a backlog of millions,
+/// every page of the table, 9 GB at nine million URLs (#3321). Once the table is larger than
+/// [`EXACT_COUNT_MAX_TABLE_BYTES`], the count therefore reads a random [`SAMPLED_PAGE_PERCENT`] of
+/// its pages and scales the due URLs on them up; when that sample finds too few to estimate from,
+/// it counts exactly.
 pub(super) async fn count_due_urls(
     pool: &PgPool,
     max_llm_calls_per_listing_source: i64,
@@ -70,48 +52,57 @@ pub(super) async fn count_due_urls(
     let table_bytes: i64 = sqlx::query_scalar("SELECT pg_relation_size('listing_source_urls')")
         .fetch_one(pool)
         .await?;
-    count_due_urls_by(
-        pool,
-        max_llm_calls_per_listing_source,
-        DueUrlCount::for_table_bytes(table_bytes),
-    )
-    .await
+    if table_bytes > EXACT_COUNT_MAX_TABLE_BYTES {
+        let sampled =
+            count_sampled_due_urls(pool, max_llm_calls_per_listing_source, SAMPLED_PAGE_PERCENT)
+                .await?;
+        if let Some(estimate) = estimate_from_sample(sampled, SAMPLED_PAGE_PERCENT) {
+            return Ok(estimate);
+        }
+    }
+    count_every_due_url(pool, max_llm_calls_per_listing_source).await
 }
 
-async fn count_due_urls_by(
+/// The due URLs of the whole table that `sampled` due URLs on `page_percent` of its pages stand
+/// for, or `None` when the sample found fewer than [`MIN_SAMPLED_DUE_URLS`].
+fn estimate_from_sample(sampled: u64, page_percent: f32) -> Option<u64> {
+    (sampled >= MIN_SAMPLED_DUE_URLS)
+        .then(|| (sampled as f64 * 100.0 / f64::from(page_percent)).round() as u64)
+}
+
+async fn count_every_due_url(
     pool: &PgPool,
     max_llm_calls_per_listing_source: i64,
-    method: DueUrlCount,
 ) -> Result<u64, sqlx::Error> {
-    let no_excluded_sources = Vec::<uuid::Uuid>::new();
-    let count: i64 = match method {
-        DueUrlCount::Exact => {
-            // Walking `idx_listing_source_urls_scrape_due_since` in key order fetches the due URLs
-            // in random table order, which the production planner settings
-            // (`random_page_cost = 1.1`) prefer and which takes about twice as long on a backlog
-            // of millions as a bitmap scan of the same index, which fetches them in table order.
-            // The setting ends with this transaction.
-            let mut transaction = pool.begin().await?;
-            sqlx::query("SET LOCAL enable_indexscan = off")
-                .execute(&mut *transaction)
-                .await?;
-            let count = sqlx::query_scalar(EXACT_DUE_URL_COUNT_QUERY)
-                .bind(max_llm_calls_per_listing_source)
-                .bind(&no_excluded_sources)
-                .fetch_one(&mut *transaction)
-                .await?;
-            transaction.commit().await?;
-            count
-        }
-        DueUrlCount::Sampled { page_percent } => {
-            sqlx::query_scalar(SAMPLED_DUE_URL_COUNT_QUERY)
-                .bind(max_llm_calls_per_listing_source)
-                .bind(&no_excluded_sources)
-                .bind(page_percent)
-                .fetch_one(pool)
-                .await?
-        }
-    };
+    // Walking `idx_listing_source_urls_scrape_due_since` in key order fetches the due URLs in
+    // random table order, which the production planner settings (`random_page_cost = 1.1`) prefer
+    // and which takes about twice as long on a backlog of millions as a bitmap scan of the same
+    // index, which fetches them in table order. The setting ends with this transaction.
+    let mut transaction = pool.begin().await?;
+    sqlx::query("SET LOCAL enable_indexscan = off")
+        .execute(&mut *transaction)
+        .await?;
+    let count: i64 = sqlx::query_scalar(EXACT_DUE_URL_COUNT_QUERY)
+        .bind(max_llm_calls_per_listing_source)
+        .bind(Vec::<uuid::Uuid>::new())
+        .fetch_one(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    u64::try_from(count).map_err(|error| sqlx::Error::Decode(Box::new(error)))
+}
+
+/// The due URLs on a random `page_percent` of the table's pages, unscaled.
+async fn count_sampled_due_urls(
+    pool: &PgPool,
+    max_llm_calls_per_listing_source: i64,
+    page_percent: f32,
+) -> Result<u64, sqlx::Error> {
+    let count: i64 = sqlx::query_scalar(SAMPLED_DUE_URL_COUNT_QUERY)
+        .bind(max_llm_calls_per_listing_source)
+        .bind(Vec::<uuid::Uuid>::new())
+        .bind(page_percent)
+        .fetch_one(pool)
+        .await?;
     u64::try_from(count).map_err(|error| sqlx::Error::Decode(Box::new(error)))
 }
 
@@ -119,23 +110,23 @@ async fn count_due_urls_by(
 mod tests {
     use super::*;
 
-    mod count_method {
+    mod estimate {
         use super::*;
 
         #[test]
-        fn should_count_exactly_when_the_table_is_at_most_a_gibibyte() {
-            assert_eq!(DueUrlCount::for_table_bytes(0), DueUrlCount::Exact);
-            assert_eq!(
-                DueUrlCount::for_table_bytes(EXACT_COUNT_MAX_TABLE_BYTES),
-                DueUrlCount::Exact
-            );
+        fn should_scale_the_sampled_due_urls_by_the_share_of_pages_read() {
+            assert_eq!(estimate_from_sample(1_234, 1.0), Some(123_400));
+            assert_eq!(estimate_from_sample(1_234, 50.0), Some(2_468));
+            assert_eq!(estimate_from_sample(1_234, 100.0), Some(1_234));
         }
 
         #[test]
-        fn should_sample_a_hundredth_of_the_pages_when_the_table_is_larger() {
+        fn should_estimate_nothing_when_the_sample_found_too_few_due_urls() {
+            assert_eq!(estimate_from_sample(MIN_SAMPLED_DUE_URLS - 1, 1.0), None);
+            assert_eq!(estimate_from_sample(0, 1.0), None);
             assert_eq!(
-                DueUrlCount::for_table_bytes(EXACT_COUNT_MAX_TABLE_BYTES + 1),
-                DueUrlCount::Sampled { page_percent: 1.0 }
+                estimate_from_sample(MIN_SAMPLED_DUE_URLS, 1.0),
+                Some(MIN_SAMPLED_DUE_URLS * 100)
             );
         }
     }
@@ -144,25 +135,17 @@ mod tests {
         use super::*;
         use test_api::IntegrationTestService as _;
 
-        /// A sample of every page reads every due URL, so it must equal the exact count: the
-        /// sampled query applies the same eligibility rule and scales by the share it read.
+        /// A sample of every page finds every due URL, so it must equal the exact count: the
+        /// sampled query applies the same eligibility rule.
         #[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]
         async fn should_equal_the_exact_count_when_it_samples_every_page() {
             let pool = test_api::get_postgres_client().await;
             seed_source_with_urls(&pool).await;
 
-            let exact = count_due_urls_by(&pool, i64::MAX, DueUrlCount::Exact)
+            let exact = count_every_due_url(&pool, i64::MAX).await.unwrap();
+            let sampled = count_sampled_due_urls(&pool, i64::MAX, 100.0)
                 .await
                 .unwrap();
-            let sampled = count_due_urls_by(
-                &pool,
-                i64::MAX,
-                DueUrlCount::Sampled {
-                    page_percent: 100.0,
-                },
-            )
-            .await
-            .unwrap();
 
             assert_eq!(exact, 2);
             assert_eq!(sampled, exact);
