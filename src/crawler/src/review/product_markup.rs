@@ -6,8 +6,8 @@
 //! (`docs/crawler/extraction-and-review.md#product-markup-requirement`).
 
 use crate::scraper::css_selector::rule::{
-    JsonLdProductProperty, SchemaOrgType, is_schema_org_type_iri, json_ld_product_value,
-    top_level_nodes,
+    JsonLdProductProperty, SchemaOrgType, is_schema_org_type_iri, is_schema_org_web_page_iri,
+    json_ld_product_value, top_level_nodes,
 };
 use regex::Regex;
 use schemars::JsonSchema;
@@ -297,18 +297,24 @@ fn is_json_ld_type(media_type: &str) -> bool {
 enum MicrodataScope {
     /// Inside no item.
     Outside,
+    /// Among the properties of a top-level page item, a schema.org `WebPage` or one of its
+    /// subtypes such as `ItemPage`, outside any item nested in it: the item's `mainEntity` is the
+    /// page's own thing, so a `Product` there counts as a top-level one.
+    Page,
     /// Among the properties of a top-level `Product`, outside any item nested in it.
     Product,
     /// Inside the element of a property of a top-level `Product` that names another thing but is
     /// no item, such as a `brand` holding a link to the brand's page: a `url` there is the shop's
     /// markup of that thing, not of the product's own page.
     OtherThing,
-    /// Inside an item that is no top-level `Product`, or nested in one.
+    /// Inside an item that is no top-level `Product` and no page item, or nested in one, or in
+    /// a page item's property other than its `mainEntity`.
     Nested,
 }
 
 /// The page's top-level microdata items: the items inside no other item that name `Product` in
-/// their `itemtype`, the `url` property of each, and whether one names a listing page type. One
+/// their `itemtype`, and the `mainEntity` `Product` of a top-level page item, such as a JTL shop's
+/// `ItemPage`; the `url` property of each; and whether a top-level item names a listing page type. One
 /// pass over the document tracks where each node lies, so a deeply nested page, which the shop
 /// controls, costs no more than its size; looking up each item's ancestors would cost its depth for
 /// every item.
@@ -331,11 +337,25 @@ fn microdata_markup(document: &Html) -> PageMarkup {
                 markup.products += 1;
                 MicrodataScope::Product
             }
+            (MicrodataScope::Page, Some(types))
+                if element.is_some_and(is_main_entity)
+                    && names_type(types, SchemaOrgType::Product) =>
+            {
+                markup.products += 1;
+                MicrodataScope::Product
+            }
             (MicrodataScope::Outside, Some(types)) => {
                 markup.declares_listing_page |= LISTING_PAGE_TYPES
                     .into_iter()
                     .any(|kind| names_type(types, kind));
-                MicrodataScope::Nested
+                if types
+                    .split_ascii_whitespace()
+                    .any(is_schema_org_web_page_iri)
+                {
+                    MicrodataScope::Page
+                } else {
+                    MicrodataScope::Nested
+                }
             }
             (_, Some(_)) => MicrodataScope::Nested,
             (MicrodataScope::Product, None) if other_thing => MicrodataScope::OtherThing,
@@ -363,6 +383,15 @@ const OTHER_THING_PROPERTIES: [&str; 14] = [
     "author",
     "publisher",
 ];
+
+/// Whether `element` is its item's `mainEntity` property.
+fn is_main_entity(element: ElementRef<'_>) -> bool {
+    element.attr("itemprop").is_some_and(|names| {
+        names
+            .split_ascii_whitespace()
+            .any(|name| name == "mainEntity")
+    })
+}
 
 /// Whether `element` is a property naming another thing than the product, by its `itemprop`.
 fn names_another_thing(element: ElementRef<'_>) -> bool {
@@ -1003,8 +1032,7 @@ mod tests {
         );
     }
 
-    /// A microdata `Product` nested in a page-level item is no top-level product, whatever the
-    /// item's type.
+    /// A `CollectionPage` declares a list, so its `mainEntity` `Product` makes no product page.
     #[test]
     fn should_count_no_microdata_product_nested_in_a_collection_page() {
         let html = page(
@@ -1013,6 +1041,47 @@ mod tests {
         );
 
         assert!(!describes(&html));
+    }
+
+    /// The `mainEntity` `Product` of a page item is the page's own product, as a JTL shop marks up
+    /// its item pages, and its `url` is read like a top-level product's.
+    #[rstest::rstest]
+    #[case::item_page("https://schema.org/ItemPage")]
+    #[case::web_page("http://schema.org/WebPage")]
+    fn should_describe_one_product_by_a_page_items_main_entity(#[case] page_type: &str) {
+        let html = page(
+            "",
+            &format!(
+                r#"<body itemscope itemtype="{page_type}"><div itemprop="mainEntity" itemscope itemtype="https://schema.org/Product"><meta itemprop="url" content="https://shop.example/armoire/"><h1 itemprop="name">Armoire</h1><div itemprop="offers" itemscope itemtype="https://schema.org/Offer"><span itemprop="price">100</span></div></div><div itemscope itemtype="https://schema.org/Organization"><meta itemprop="url" content="https://shop.example/"></div></body>"#
+            ),
+        );
+
+        assert!(describes(&html), "{html}");
+    }
+
+    /// A page item's `mainEntity` `Product` whose `url` names another page, as a category's card of
+    /// its one item does, makes no product page.
+    #[test]
+    fn should_find_no_product_page_when_a_page_items_main_entity_names_another_page() {
+        let html = page(
+            "",
+            r#"<body itemscope itemtype="https://schema.org/ItemPage"><div itemprop="mainEntity" itemscope itemtype="https://schema.org/Product"><meta itemprop="url" content="https://shop.example/commode/"></div></body>"#,
+        );
+
+        assert!(!describes(&html));
+    }
+
+    /// Only a page item's `mainEntity` is the page's own thing: a `Product` in another of its
+    /// properties, or nested in an item that is no page, is not counted.
+    #[rstest::rstest]
+    #[case::related_part(
+        r#"<body itemscope itemtype="https://schema.org/WebPage"><div itemprop="hasPart" itemscope itemtype="https://schema.org/Product"></div></body>"#
+    )]
+    #[case::offer_catalogue(
+        r#"<body itemscope itemtype="https://schema.org/Organization"><div itemprop="mainEntity" itemscope itemtype="https://schema.org/Product"></div></body>"#
+    )]
+    fn should_count_no_product_outside_a_page_items_main_entity(#[case] body: &str) {
+        assert!(!describes(&page("", body)), "{body}");
     }
 
     /// The page's product keeps counting wherever its `url` names the page under one of its

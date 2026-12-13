@@ -7,7 +7,9 @@ use serde_json::Value;
 
 mod schema_org_type;
 
-pub(crate) use schema_org_type::{SchemaOrgType, is_schema_org_type_iri, top_level_nodes};
+pub(crate) use schema_org_type::{
+    SchemaOrgType, is_schema_org_type_iri, is_schema_org_web_page_iri, top_level_nodes,
+};
 
 /// How deep the search follows nested objects, `@graph` entries and offers, so a hostile
 /// document cannot make extraction recurse without bound.

@@ -192,6 +192,30 @@ pub(crate) fn is_schema_org_type_iri(name: &str, kind: SchemaOrgType) -> bool {
     is_schema_org_iri(name, kind.term())
 }
 
+/// schema.org's `WebPage` and its subtypes: the types that describe the page itself.
+const WEB_PAGE_TERMS: [&str; 12] = [
+    "WebPage",
+    "AboutPage",
+    "CheckoutPage",
+    "CollectionPage",
+    "ContactPage",
+    "FAQPage",
+    "ItemPage",
+    "MedicalWebPage",
+    "ProfilePage",
+    "QAPage",
+    "RealEstateListing",
+    "SearchResultsPage",
+];
+
+/// Whether `name` is the IRI of schema.org's `WebPage` or one of its subtypes, such as `ItemPage`,
+/// spelled as [`is_schema_org_type_iri`] accepts it.
+pub(crate) fn is_schema_org_web_page_iri(name: &str) -> bool {
+    WEB_PAGE_TERMS
+        .into_iter()
+        .any(|term| is_schema_org_iri(name, term))
+}
+
 fn is_schema_org_iri(name: &str, term: &str) -> bool {
     schema_org_path(name)
         .is_some_and(|path| path.strip_suffix('/').unwrap_or(path) == term && !term.is_empty())
