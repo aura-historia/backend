@@ -206,7 +206,11 @@ confirmation. The endpoints are not part of the public OpenAPI contract.
   form already (as the WHATWG URL host parser converts it) and is refused otherwise; a new
   federated account is converted. No account may hold an email outside that form: a converting
   client could not sign it in, a first federated sign-in would create a separate account for
-  its mailbox, and a replay of its confirmation can fail. The trigger runs only when an account
+  its mailbox, and a replay of its confirmation can fail. It refuses every kind of sign-up whose
+  email is not bare (display text, spaces or angle brackets), which the provider cannot address
+  either; the trigger checks this itself, because an older account may hold such an address and
+  its confirmation replays must still parse. It refuses every kind of sign-up at a
+  [disposable email domain](#disposable-email-domains) too. The trigger runs only when an account
   or a federated identity is created; Cognito's copy can still change afterwards, through a
   provider's attribute mapping or `UpdateUserAttributes`. It then returns early for native and
   admin-created sign-ups. For a federated sign-up it applies the provider policy,
@@ -419,6 +423,30 @@ frontend app callbacks are separate from these provider-to-Cognito redirects.
 For federated login, verify the provider's enabled/live use case and required scopes.
 Review the pinned provider version in configuration and test hosted sign-in. User-pool/schema/client replacement needs an explicit identity and
 callback migration; never silently replace a production pool.
+
+### Disposable email domains
+
+Sign-up refuses an email whose domain, or a parent domain of it, is disposable: a throwaway
+mailbox that expires or that anyone can read. The refusal applies to new accounts and new
+federated identities only: existing accounts are not checked and keep signing in, but a Google
+identity that would link to one is refused. The list lives in
+[`src/user-core/disposable-email-domains/`](../src/user-core/disposable-email-domains/):
+
+- `upstream.txt` is the community list
+  [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains)
+  (CC0), vendored verbatim. Refresh it with `python3 ci/refresh-disposable-email-domains.py`,
+  which writes nothing when the download is not a list of domains or drops more than a tenth of
+  them; review such a drop, then pass `--allow-shrink`. The
+  [Disposable email domains workflow](../.github/workflows/disposable-email-domains.yml) opens an
+  issue each month the upstream list has changed.
+- `added.txt` holds domains Aura refuses beyond upstream, such as one seen in a sign-up that
+  upstream does not list yet; `exempted.txt` holds upstream entries Aura accepts anyway, for a
+  false positive. Report either upstream as well.
+
+`cargo test --locked -p user-core disposable_email` fails when a list entry is not a lowercase
+ASCII domain or is listed twice, when a common mailbox provider is refused, and when an addition
+or exemption is stale after a refresh. A change takes effect when the deploy publishes the
+pre-sign-up trigger.
 
 ### Federated registration conflicts
 

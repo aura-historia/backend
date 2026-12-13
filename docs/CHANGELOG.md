@@ -2,6 +2,11 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-12 — Sign-up refuses disposable email addresses (#3360)
+
+- **Changed:** sign-up refuses an email at a disposable email domain, a throwaway mailbox such as `byom.de` or `mailinator.com`, or at a subdomain of one, in any letter case, native and through Google or Facebook alike, before the account is created. Cognito reports it as a pre-sign-up failure whose message contains `disposable email addresses are not accepted`: a `UserLambdaValidationException` for native sign-up, the `error_description` of the redirect for a federated one. Existing accounts are not checked and keep signing in as before, but a first Google sign-in that would link to an account at such a domain is refused the same way; a Facebook one, already refused for an existing account, now gets this message. Addresses with a `+` tag are still accepted.
+- **Changed:** sign-up refuses an email with display text, spaces or angle brackets, such as `Jane <jane@example.com>` or `"<jane>"@example.com`, as `email address is invalid`. Existing accounts holding such an address are unaffected.
+
 ## 2026-12-12 — Dealer profiles pin every stock site (#3352)
 
 - **Changed:** `location` of `GET /v1/listing-sources/by-slug/{listingSourceSlugId}` (`getPublicListingSourceBySlug`) carries `point` and `precision` for a `DEALER` source also when its site's roles are `REGISTERED_ADDRESS` or `WAREHOUSE`, not only `BUSINESS_PREMISES`. The point must still have `PREMISES` precision; a site whose only role is `CORRESPONDENCE` gets none, and other source types keep the business-premises rule. Response shapes, caching and errors are unchanged.
