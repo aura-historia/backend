@@ -109,7 +109,7 @@ pub struct ProductCssSelectorSchema {
     pub state: Option<ExtractionRule>,
 
     #[schemars(
-        description = "ProductListing media URLs. May be fragmented across multiple gallery nodes. Prefer ImageUrl extraction for image/gallery nodes so the scraper can validate ordered full-size candidates. Candidate order is data-large_image, data-full, data-original, data-zoom-image, data-src, data-lazy-src, content, current href, parent href, largest picture/srcset candidate, then src. Avoid logos, icons, placeholders, sprites, unrelated thumbnails from navigation or recommendations, and thumbnail-only attributes such as 100x100 or 150x150 src values. Optional: leave it null only when the shop's product pages show no photos."
+        description = "ProductListing media URLs. May be fragmented across multiple gallery nodes. Prefer ImageUrl extraction for image/gallery nodes so the scraper can validate ordered full-size candidates. Candidate order is data-large_image, data-full, data-original, data-zoom-image, data-src, data-lazy-src, content, current href, parent href, largest picture/srcset candidate, then src; a link counts when it names an image file or an image directory such as /images/ or /uploads/, or is a gallery, zoom, lightbox or full-size link; a product card's link to the item page or a link to a video does not, and the picture a card link wraps is the image. Avoid logos, icons, placeholders, sprites, unrelated thumbnails from navigation or recommendations, and thumbnail-only attributes such as 100x100 or 150x150 src values. Optional: leave it null only when the shop's product pages show no photos."
     )]
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub images: Option<ExtractionRule>,
