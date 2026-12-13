@@ -39,7 +39,7 @@ For the same local trial, `server` with `CRAWLER_START_REVIEW_AGENT_RUNNER=true`
 
 The container runs Postgres with `max_connections=300`. The crawler's [pools](#postgres-pools) together default to the sum of the spider and scraper concurrency plus 18, which is 128 for `dev`, and stock PostgreSQL's 100 connections make a large `dev` run fail with `too many clients already`. A Postgres you point `LOCAL_DB_URL` at instead needs `max_connections` above the pools' sum plus the sessions you open yourself.
 
-A checkpoint runs every 15 minutes, or after about 4 GB of WAL under a heavy crawl, rather than after about half a gigabyte, so a page the crawl keeps updating is rewritten to WAL in full far less often. The container's log rotates at 50 MB and keeps three files.
+A checkpoint runs every 15 minutes, or after about 4 GB of WAL under a heavy crawl, rather than after about half a gigabyte, so a page the crawl keeps updating is rewritten to WAL in full far less often. The WAL directory on the volume can then hold up to about 8 GB, and a crash takes longer to recover. The container's log rotates at 50 MB and keeps three files.
 
 The container is capped at 3 GiB. On the production host, set `CRAWLER_POSTGRES_CGROUP_PARENT=aura_batch.slice` in the environment or the compose project's `.env` before `db-up`, so the database runs in the host's batch tier with the crawler units ([host tiers](../../host/README.md)).
 
@@ -57,7 +57,7 @@ The `dev` entry points wait for this container while it starts: a server on a Un
 
 ### Statement statistics
 
-The container preloads `pg_stat_statements`, which counts every top-level statement of every database on the server with its reads and I/O time; `db-up` creates the extension in the `postgres` database, where you read it (`dbid` names each statement's database). A change to the compose file reaches a running container only when `db-up` recreates it, as after a release that changes it. The queries in the [business database's runbook](../../host/prod/README.md#statement-statistics) apply unchanged; order by `shared_blks_read` for the statements that read the most, and compare `seq_scan` and `seq_tup_read` in `pg_stat_user_tables` for the tables they scan.
+The container preloads `pg_stat_statements`, which counts every top-level statement of every database on the server with its reads and I/O time; `db-up` creates the extension in the `postgres` database, where you read it (`dbid` names each statement's database). A release never applies the compose file: after one that changes it, run `db-up` on the host from a checkout of that release with `CRAWLER_POSTGRES_CGROUP_PARENT=aura_batch.slice` set, which recreates the container in its tier, and restart the crawler units ([install](../../host/README.md#install)). The queries in the [business database's runbook](../../host/prod/README.md#statement-statistics) apply unchanged; order by `shared_blks_read` for the statements that read the most, and compare `seq_scan` and `seq_tup_read` in `pg_stat_user_tables` for the tables they scan.
 
 ## Throughput
 

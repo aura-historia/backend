@@ -4,16 +4,13 @@
 
 use sqlx::PgPool;
 
-/// The count over the due URLs of the scrapable sources, `$count` being its select list and
-/// `$urls` how it reads `listing_source_urls su`. Binds `$1` and `$2` as [`scrapable_sources_cte`]
-/// does.
+/// The count of the due URLs of the scrapable sources, `$urls` being how it reads
+/// `listing_source_urls su`. Binds `$1` and `$2` as [`scrapable_sources_cte`] does.
 macro_rules! due_url_count_query {
-    ($count:literal, $urls:literal) => {
+    ($urls:literal) => {
         concat!(
             scrapable_sources_cte!(),
-            "\n    SELECT ",
-            $count,
-            "\n    FROM scrapable_sources s\n    JOIN ",
+            "\n    SELECT COUNT(*)\n    FROM scrapable_sources s\n    JOIN ",
             $urls,
             " ON su.listing_source_id = s.listing_source_id\n    WHERE ",
             due_url_conditions!()
@@ -21,11 +18,11 @@ macro_rules! due_url_count_query {
     };
 }
 
-const EXACT_DUE_URL_COUNT_QUERY: &str = due_url_count_query!("COUNT(*)", "listing_source_urls su");
+const EXACT_DUE_URL_COUNT_QUERY: &str = due_url_count_query!("listing_source_urls su");
 
 /// Binds `$3`, the percentage of the table's pages to read.
 const SAMPLED_DUE_URL_COUNT_QUERY: &str =
-    due_url_count_query!("COUNT(*)", "listing_source_urls su TABLESAMPLE SYSTEM ($3)");
+    due_url_count_query!("listing_source_urls su TABLESAMPLE SYSTEM ($3)");
 
 /// The size of `listing_source_urls` up to which every due URL is counted: 1 GiB.
 const EXACT_COUNT_MAX_TABLE_BYTES: i64 = 1 << 30;
@@ -52,7 +49,7 @@ pub(super) async fn count_due_urls(
     let table_bytes: i64 = sqlx::query_scalar("SELECT pg_relation_size('listing_source_urls')")
         .fetch_one(pool)
         .await?;
-    if table_bytes > EXACT_COUNT_MAX_TABLE_BYTES {
+    if samples_table_of(table_bytes) {
         let sampled =
             count_sampled_due_urls(pool, max_llm_calls_per_listing_source, SAMPLED_PAGE_PERCENT)
                 .await?;
@@ -61,6 +58,12 @@ pub(super) async fn count_due_urls(
         }
     }
     count_every_due_url(pool, max_llm_calls_per_listing_source).await
+}
+
+/// Whether the due URLs of a `listing_source_urls` table of `table_bytes` are estimated from a
+/// sample before they are counted exactly.
+fn samples_table_of(table_bytes: i64) -> bool {
+    table_bytes > EXACT_COUNT_MAX_TABLE_BYTES
 }
 
 /// The due URLs of the whole table that `sampled` due URLs on `page_percent` of its pages stand
@@ -112,6 +115,17 @@ mod tests {
 
     mod estimate {
         use super::*;
+
+        #[test]
+        fn should_count_exactly_without_a_sample_when_the_table_is_at_most_a_gibibyte() {
+            assert!(!samples_table_of(0));
+            assert!(!samples_table_of(EXACT_COUNT_MAX_TABLE_BYTES));
+        }
+
+        #[test]
+        fn should_sample_first_when_the_table_is_larger_than_a_gibibyte() {
+            assert!(samples_table_of(EXACT_COUNT_MAX_TABLE_BYTES + 1));
+        }
 
         #[test]
         fn should_scale_the_sampled_due_urls_by_the_share_of_pages_read() {

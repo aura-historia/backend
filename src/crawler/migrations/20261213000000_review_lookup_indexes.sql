@@ -1,7 +1,8 @@
 -- The scraper and the review writes look up a ListingSource's reviews by artifact type and status,
 -- such as the pages its rejected and approved product-schema reviews cover
 -- (`src/crawler/src/review/repository/rejected_pages.rs`). Only pending reviews had an index keyed
--- by ListingSource, so every other lookup read every review (#3321).
+-- by ListingSource, so every other lookup read every review of that status and type across all
+-- ListingSources (#3321).
 CREATE INDEX idx_crawler_reviews_source_artifact_status
     ON crawler_reviews (listing_source_id, artifact_type, status);
 
