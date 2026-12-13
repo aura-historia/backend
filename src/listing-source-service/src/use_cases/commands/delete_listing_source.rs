@@ -1,18 +1,15 @@
+use crate::admin_authorization::{ListingSourceAdminError, authorize_listing_source_admin};
 use crate::ports::{
     ListingSourceDeletionBlocker, ListingSourceRepository, ListingSourceRepositoryError,
     ListingSourceRepositoryFactory,
 };
 use application::{
     error::BoxError,
-    operation_context::{
-        CredentialAuthorizationError, CredentialCapability, OperationContext, Principal,
-    },
+    operation_context::{CredentialCapability, OperationContext},
     transaction::{Transaction, UnitOfWork},
 };
 use listing_source_core::ListingSourceId;
-use user_service::use_cases::queries::check_user_admin::{
-    CheckUserAdminError, CheckUserAdminRequest, CheckUserAdminUseCase,
-};
+use user_service::use_cases::queries::check_user_admin::CheckUserAdminUseCase;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DeleteListingSourceCommand {
@@ -196,41 +193,22 @@ async fn ensure_admin<A>(
 where
     A: CheckUserAdminUseCase,
 {
-    context
-        .principal
-        .require_credential_capability(CredentialCapability::ListingSourcesWrite)
-        .map_err(|error| match error {
-            CredentialAuthorizationError::AuthenticationRequired(_) => {
-                DeleteListingSourceError::AuthenticatedActorRequired
+    authorize_listing_source_admin(context, check, CredentialCapability::ListingSourcesWrite)
+        .await
+        .map_err(DeleteListingSourceError::from)
+}
+
+impl From<ListingSourceAdminError> for DeleteListingSourceError {
+    fn from(error: ListingSourceAdminError) -> Self {
+        match error {
+            ListingSourceAdminError::AuthenticatedActorRequired => Self::AuthenticatedActorRequired,
+            ListingSourceAdminError::Forbidden => Self::Forbidden,
+            ListingSourceAdminError::TemporarilyUnavailable { source }
+            | ListingSourceAdminError::Transaction { source } => {
+                Self::TemporarilyUnavailable { source }
             }
-            CredentialAuthorizationError::InsufficientCapability { .. } => {
-                DeleteListingSourceError::Forbidden
-            }
-        })?;
-    match context.principal {
-        Principal::Service(_) | Principal::System => Ok(()),
-        Principal::Anonymous => Err(DeleteListingSourceError::AuthenticatedActorRequired),
-        Principal::User(_) | Principal::DelegatedUser { .. } => check
-            .execute(context, CheckUserAdminRequest)
-            .await
-            .map(|_| ())
-            .map_err(|error| match error {
-                CheckUserAdminError::AuthenticatedActorRequired => {
-                    DeleteListingSourceError::AuthenticatedActorRequired
-                }
-                CheckUserAdminError::Forbidden => DeleteListingSourceError::Forbidden,
-                CheckUserAdminError::TemporarilyUnavailable { source } => {
-                    DeleteListingSourceError::TemporarilyUnavailable { source }
-                }
-                CheckUserAdminError::InvalidReadModel { source }
-                | CheckUserAdminError::Internal { source } => {
-                    DeleteListingSourceError::Internal { source }
-                }
-                CheckUserAdminError::BeginTransactionFailed(source)
-                | CheckUserAdminError::CommitTransactionFailed(source) => {
-                    DeleteListingSourceError::TemporarilyUnavailable { source }
-                }
-            }),
+            ListingSourceAdminError::Internal { source } => Self::Internal { source },
+        }
     }
 }
 
@@ -259,6 +237,7 @@ mod tests {
         ListingSourceStorageVersion, StoredListingSource,
     };
     use application::error::static_error;
+    use application::operation_context::Principal;
     use application::{
         operation_context::{CorrelationId, RequestId},
         transaction::{Transaction, TransactionError},
@@ -271,6 +250,9 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use time::OffsetDateTime;
     use user_service::use_cases::queries::check_user_admin::CheckUserAdminResult;
+    use user_service::use_cases::queries::check_user_admin::{
+        CheckUserAdminError, CheckUserAdminRequest,
+    };
 
     #[derive(Default)]
     struct State {

@@ -1,17 +1,14 @@
+use crate::admin_authorization::{ListingSourceAdminError, authorize_listing_source_admin};
 use crate::{listing_source_creation::insert_new_listing_source, ports::*};
 use application::{
     error::{BoxError, static_error},
-    operation_context::{
-        CredentialAuthorizationError, CredentialCapability, OperationContext, Principal,
-    },
+    operation_context::{CredentialCapability, OperationContext},
     transaction::{Transaction, UnitOfWork},
 };
 use listing_source_core::*;
 use party_core::{party::NewParty, party_id::PartyId};
 use party_service::party_creation::insert_new_party;
-use user_service::use_cases::queries::check_user_admin::{
-    CheckUserAdminError, CheckUserAdminRequest, CheckUserAdminUseCase,
-};
+use user_service::use_cases::queries::check_user_admin::CheckUserAdminUseCase;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ListingSourceOperator {
@@ -207,41 +204,22 @@ async fn ensure_admin<A>(
 where
     A: CheckUserAdminUseCase,
 {
-    context
-        .principal
-        .require_credential_capability(CredentialCapability::ListingSourcesWrite)
-        .map_err(|error| match error {
-            CredentialAuthorizationError::AuthenticationRequired(_) => {
-                CreateListingSourceError::AuthenticatedActorRequired
+    authorize_listing_source_admin(context, check, CredentialCapability::ListingSourcesWrite)
+        .await
+        .map_err(CreateListingSourceError::from)
+}
+
+impl From<ListingSourceAdminError> for CreateListingSourceError {
+    fn from(error: ListingSourceAdminError) -> Self {
+        match error {
+            ListingSourceAdminError::AuthenticatedActorRequired => Self::AuthenticatedActorRequired,
+            ListingSourceAdminError::Forbidden => Self::Forbidden,
+            ListingSourceAdminError::TemporarilyUnavailable { source }
+            | ListingSourceAdminError::Transaction { source } => {
+                Self::TemporarilyUnavailable { source }
             }
-            CredentialAuthorizationError::InsufficientCapability { .. } => {
-                CreateListingSourceError::Forbidden
-            }
-        })?;
-    match context.principal {
-        Principal::Service(_) | Principal::System => Ok(()),
-        Principal::Anonymous => Err(CreateListingSourceError::AuthenticatedActorRequired),
-        Principal::User(_) | Principal::DelegatedUser { .. } => check
-            .execute(context, CheckUserAdminRequest)
-            .await
-            .map(|_| ())
-            .map_err(|error| match error {
-                CheckUserAdminError::AuthenticatedActorRequired => {
-                    CreateListingSourceError::AuthenticatedActorRequired
-                }
-                CheckUserAdminError::Forbidden => CreateListingSourceError::Forbidden,
-                CheckUserAdminError::TemporarilyUnavailable { source } => {
-                    CreateListingSourceError::TemporarilyUnavailable { source }
-                }
-                CheckUserAdminError::InvalidReadModel { source }
-                | CheckUserAdminError::Internal { source } => {
-                    CreateListingSourceError::Internal { source }
-                }
-                CheckUserAdminError::BeginTransactionFailed(source)
-                | CheckUserAdminError::CommitTransactionFailed(source) => {
-                    CreateListingSourceError::TemporarilyUnavailable { source }
-                }
-            }),
+            ListingSourceAdminError::Internal { source } => Self::Internal { source },
+        }
     }
 }
 
@@ -289,6 +267,7 @@ impl From<ListingSourceRepositoryError> for CreateListingSourceError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use application::operation_context::Principal;
     use application::{
         operation_context::{CorrelationId, RequestId},
         transaction::TransactionError,
@@ -301,6 +280,9 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use time::OffsetDateTime;
     use user_service::use_cases::queries::check_user_admin::CheckUserAdminResult;
+    use user_service::use_cases::queries::check_user_admin::{
+        CheckUserAdminError, CheckUserAdminRequest,
+    };
 
     #[derive(Default)]
     struct State {

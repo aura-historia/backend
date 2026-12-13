@@ -1,18 +1,15 @@
+use crate::admin_authorization::{ListingSourceAdminError, authorize_listing_source_admin};
 use crate::ports::*;
 use application::{
     error::BoxError,
-    operation_context::{
-        CredentialAuthorizationError, CredentialCapability, OperationContext, Principal,
-    },
+    operation_context::{CredentialCapability, OperationContext},
     patch_field::PatchField,
     transaction::{Transaction, UnitOfWork},
 };
 use domain_primitives::change_outcome::ChangeOutcome;
 use listing_source_core::*;
 
-use user_service::use_cases::queries::check_user_admin::{
-    CheckUserAdminError, CheckUserAdminRequest, CheckUserAdminUseCase,
-};
+use user_service::use_cases::queries::check_user_admin::CheckUserAdminUseCase;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum RequiredPatch<T> {
@@ -244,41 +241,22 @@ async fn ensure_admin<A>(
 where
     A: CheckUserAdminUseCase,
 {
-    context
-        .principal
-        .require_credential_capability(CredentialCapability::ListingSourcesWrite)
-        .map_err(|error| match error {
-            CredentialAuthorizationError::AuthenticationRequired(_) => {
-                UpdateListingSourceError::AuthenticatedActorRequired
+    authorize_listing_source_admin(context, check, CredentialCapability::ListingSourcesWrite)
+        .await
+        .map_err(UpdateListingSourceError::from)
+}
+
+impl From<ListingSourceAdminError> for UpdateListingSourceError {
+    fn from(error: ListingSourceAdminError) -> Self {
+        match error {
+            ListingSourceAdminError::AuthenticatedActorRequired => Self::AuthenticatedActorRequired,
+            ListingSourceAdminError::Forbidden => Self::Forbidden,
+            ListingSourceAdminError::TemporarilyUnavailable { source }
+            | ListingSourceAdminError::Transaction { source } => {
+                Self::TemporarilyUnavailable { source }
             }
-            CredentialAuthorizationError::InsufficientCapability { .. } => {
-                UpdateListingSourceError::Forbidden
-            }
-        })?;
-    match context.principal {
-        Principal::Service(_) | Principal::System => Ok(()),
-        Principal::Anonymous => Err(UpdateListingSourceError::AuthenticatedActorRequired),
-        Principal::User(_) | Principal::DelegatedUser { .. } => check
-            .execute(context, CheckUserAdminRequest)
-            .await
-            .map(|_| ())
-            .map_err(|error| match error {
-                CheckUserAdminError::AuthenticatedActorRequired => {
-                    UpdateListingSourceError::AuthenticatedActorRequired
-                }
-                CheckUserAdminError::Forbidden => UpdateListingSourceError::Forbidden,
-                CheckUserAdminError::TemporarilyUnavailable { source } => {
-                    UpdateListingSourceError::TemporarilyUnavailable { source }
-                }
-                CheckUserAdminError::InvalidReadModel { source }
-                | CheckUserAdminError::Internal { source } => {
-                    UpdateListingSourceError::Internal { source }
-                }
-                CheckUserAdminError::BeginTransactionFailed(source)
-                | CheckUserAdminError::CommitTransactionFailed(source) => {
-                    UpdateListingSourceError::TemporarilyUnavailable { source }
-                }
-            }),
+            ListingSourceAdminError::Internal { source } => Self::Internal { source },
+        }
     }
 }
 
@@ -305,11 +283,15 @@ impl From<ListingSourceRepositoryError> for UpdateListingSourceError {
 mod tests {
     use super::*;
     use application::error::static_error;
+    use application::operation_context::Principal;
     use application::{
         operation_context::{CorrelationId, RequestId},
         transaction::TransactionError,
     };
     use party_core::party_id::PartyId;
+    use user_service::use_cases::queries::check_user_admin::{
+        CheckUserAdminError, CheckUserAdminRequest,
+    };
 
     use std::sync::{Arc, Mutex};
     use time::OffsetDateTime;
