@@ -103,9 +103,7 @@ fn image_url_candidates_for_element(element: &scraper::ElementRef<'_>) -> Vec<St
 
     let candidates = candidates.into_vec();
     if candidates.is_empty() && opens_a_page(element) {
-        return wrapped_image(element)
-            .map(|image| image_url_candidates_for_element(&image))
-            .unwrap_or_default();
+        return wrapped_image_candidates(element);
     }
     candidates
 }
@@ -122,12 +120,16 @@ fn opens_a_page(element: &scraper::ElementRef<'_>) -> bool {
             .is_some_and(|href| is_probably_image_url(href, ImageCandidateSource::ImageLikeLink))
 }
 
-/// The first `<img>` a link to a page wraps: a product card's picture, which a rule that
-/// selects the card's link itself takes as the card's image.
-fn wrapped_image<'a>(link: &scraper::ElementRef<'a>) -> Option<scraper::ElementRef<'a>> {
+/// The candidates of the first `<img>` with any that a link to a page wraps: a product card's
+/// picture, which a rule that selects the card's link itself takes as the card's image. A
+/// lazy loader's `data:` placeholder before it names no image and is passed over.
+fn wrapped_image_candidates(link: &scraper::ElementRef<'_>) -> Vec<String> {
     link.descendants()
         .filter_map(scraper::ElementRef::wrap)
-        .find(|node| node.value().name() == "img")
+        .filter(|node| node.value().name() == "img")
+        .map(|image| image_url_candidates_for_element(&image))
+        .find(|candidates| !candidates.is_empty())
+        .unwrap_or_default()
 }
 
 fn is_link(element: &scraper::ElementRef<'_>) -> bool {
@@ -199,19 +201,28 @@ fn nearest_anchor_href(
     None
 }
 
-/// Whether the `href` of `element` opens an image: its path names an image location, or the
-/// link itself is a gallery or zoom link ([`link_opens_image`]). Any other `<a>` counts only
+/// Whether the `href` of `element` opens an image. A viewer `data-type` decides first: `image`
+/// opens one, and one of [`NON_IMAGE_VIEWER_TYPES`] opens none, whatever the link's path or
+/// names say. Otherwise the link opens an image when its path names an image location or the
+/// link itself is a gallery or zoom link ([`link_opens_image`]); any other `<a>` counts only
 /// when it names an image file, so a product card's link around its picture, which opens the
 /// item's page, is no image. Only an `<a>` is such a card link: another element with an
-/// `href`, such as `<link rel="image_src">`, counts when its attributes name an image context.
+/// `href`, such as `<link rel="image_src">`, keeps the wider rule that its attributes name an
+/// image context or `full`.
 fn image_link_source_for_element(
     element: &scraper::ElementRef<'_>,
     href: Option<&str>,
 ) -> ImageCandidateSource {
+    match viewer_opens_image(element) {
+        Some(true) => return ImageCandidateSource::ImageLikeLink,
+        Some(false) => return ImageCandidateSource::GenericLink,
+        None => {}
+    }
     let names_image = if is_link(element) {
         link_opens_image(element)
     } else {
-        element_attrs_name_image_context(element) || link_opens_image(element)
+        let attr_text = image_context_attr_text(element);
+        attr_text.contains("full") || names_image_context(&attr_text)
     };
     if href.is_some_and(path_has_image_context) || names_image {
         ImageCandidateSource::ImageLikeLink
@@ -261,35 +272,48 @@ const FULL_SIZE_IMAGE_TERMS: &[&str] = &[
 
 /// Data attributes whose presence makes a link a lightbox or gallery viewer's, whatever their
 /// value: these viewers open the link as an image. Fancybox opens an extensionless link as a
-/// page or a video unless it says `data-type="image"`, so its `data-fancybox` alone does not.
+/// page or a video unless it says `data-type="image"`, so neither its `data-fancybox` nor that
+/// attribute's value, a group name such as `gallery`, makes a link an image link.
 const GALLERY_LINK_ATTRIBUTES: &[&str] = &["data-lightbox", "data-gallery"];
 
 /// The `data-type` values with which a lightbox viewer (Fancybox and its kin) opens a link as
 /// something other than an image.
 const NON_IMAGE_VIEWER_TYPES: &[&str] = &["iframe", "ajax", "video", "html", "inline"];
 
-/// Whether a link's own attributes mark it as one that opens an image (see
-/// [`IMAGE_LINK_TERMS`], [`FULL_SIZE_IMAGE_TERMS`] and [`GALLERY_LINK_ATTRIBUTES`]), or its
-/// viewer `data-type` is `image`. A link whose `data-type` is one of
-/// [`NON_IMAGE_VIEWER_TYPES`] opens no image, whatever it is called.
-fn link_opens_image(element: &scraper::ElementRef<'_>) -> bool {
-    if let Some(content) = element.value().attr("data-type").map(str::trim) {
-        if content.eq_ignore_ascii_case("image") {
-            return true;
-        }
-        if NON_IMAGE_VIEWER_TYPES
-            .iter()
-            .any(|kind| content.eq_ignore_ascii_case(kind))
-        {
-            return false;
-        }
+/// What a lightbox viewer's `data-type` says the link opens: `Some(true)` for `image`,
+/// `Some(false)` for one of [`NON_IMAGE_VIEWER_TYPES`], `None` without either.
+fn viewer_opens_image(element: &scraper::ElementRef<'_>) -> Option<bool> {
+    let content = element.value().attr("data-type")?.trim();
+    if content.eq_ignore_ascii_case("image") {
+        Some(true)
+    } else if NON_IMAGE_VIEWER_TYPES
+        .iter()
+        .any(|kind| content.eq_ignore_ascii_case(kind))
+    {
+        Some(false)
+    } else {
+        None
     }
-    let attr_text = image_context_attr_text(element);
+}
+
+/// Whether a link's own attributes mark it as one that opens an image (see
+/// [`IMAGE_LINK_TERMS`], [`FULL_SIZE_IMAGE_TERMS`] and [`GALLERY_LINK_ATTRIBUTES`]).
+fn link_opens_image(element: &scraper::ElementRef<'_>) -> bool {
+    let attr_text = link_attr_text(element);
     IMAGE_LINK_TERMS.iter().any(|term| attr_text.contains(term))
         || attr_text.split_whitespace().any(names_full_size_image)
         || GALLERY_LINK_ATTRIBUTES
             .iter()
             .any(|attribute| element.value().attr(attribute).is_some())
+}
+
+/// The class, id, `rel`, `data-gallery` and `data-lightbox` attributes of a link, lowercased:
+/// [`image_context_attr_text`] without `data-fancybox`'s group name.
+fn link_attr_text(element: &scraper::ElementRef<'_>) -> String {
+    joined_lowercase_attrs(
+        element,
+        &["class", "id", "rel", "data-gallery", "data-lightbox"],
+    )
 }
 
 fn names_full_size_image(token: &str) -> bool {
@@ -307,19 +331,26 @@ fn element_attrs_name_image_context(element: &scraper::ElementRef<'_>) -> bool {
 
 /// The class, id, `rel` and gallery data attributes of `element`, lowercased.
 fn image_context_attr_text(element: &scraper::ElementRef<'_>) -> String {
-    [
-        element.value().attr("class"),
-        element.value().attr("id"),
-        element.value().attr("rel"),
-        element.value().attr("data-gallery"),
-        element.value().attr("data-lightbox"),
-        element.value().attr("data-fancybox"),
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>()
-    .join(" ")
-    .to_ascii_lowercase()
+    joined_lowercase_attrs(
+        element,
+        &[
+            "class",
+            "id",
+            "rel",
+            "data-gallery",
+            "data-lightbox",
+            "data-fancybox",
+        ],
+    )
+}
+
+fn joined_lowercase_attrs(element: &scraper::ElementRef<'_>, attributes: &[&str]) -> String {
+    attributes
+        .iter()
+        .filter_map(|attribute| element.value().attr(attribute))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
 }
 
 fn names_image_context(attr_text: &str) -> bool {

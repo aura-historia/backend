@@ -2043,6 +2043,11 @@ mod tests {
         r#"<a class="thumb" href="/artikel.php?id=5"><img src="/thumbs/5.jpg"></a>"#,
         vec!["/thumbs/5.jpg"]
     )]
+    #[case::lazy_placeholder_first(
+        "a.card",
+        r#"<a class="card" href="/p/1"><img src="data:image/gif;base64,R0lG"><img src="/p1.jpg"></a>"#,
+        vec!["/p1.jpg"]
+    )]
     fn should_take_the_picture_inside_a_selected_card_link_for_image_url_extraction(
         #[case] selector: &str,
         #[case] card: &str,
@@ -2098,6 +2103,14 @@ mod tests {
     #[case::fancybox_iframe(
         r#"<a data-fancybox="gallery" data-type="iframe" href="/products/vase-123">"#
     )]
+    #[case::fancybox_gallery_video(
+        r#"<a data-fancybox="gallery" href="https://www.youtube.com/watch?v=abc">"#
+    )]
+    #[case::fancybox_gallery_page(r#"<a data-fancybox="gallery" href="/products/vase-123">"#)]
+    #[case::video_type_on_cdn_path(
+        r#"<a data-fancybox="gallery" data-type="video" href="https://shop.example/cdn/shop/videos/abc.HD-720p.mp4">"#
+    )]
+    #[case::ajax_type(r#"<a class="lightbox" data-type="ajax" href="/products/vase-123">"#)]
     fn should_ignore_a_link_that_opens_no_image_for_image_url_extraction(#[case] link: &str) {
         let doc = Html::parse_document(&format!(
             r#"<html><body>{link}<img class="product" src="/i/vase-400.jpg"></a></body></html>"#
@@ -2108,21 +2121,25 @@ mod tests {
         assert_eq!(image_candidates(&result[0]), vec!["/i/vase-400.jpg"]);
     }
 
-    /// Only an `<a>` can be a product card's link: another element whose `href` names an image
-    /// context, such as `<link rel="image_src">`, still names its image.
-    #[test]
-    fn should_accept_the_extensionless_href_of_an_image_src_link_for_image_url_extraction() {
-        let doc = Html::parse_document(
-            r#"<html><head>
-                <link rel="image_src" href="https://acme.imgix.net/products/vase-123?w=1600">
-            </head><body></body></html>"#,
-        );
+    /// Only an `<a>` can be a product card's link: another element whose `href` its attributes
+    /// tie to an image, such as `<link rel="image_src">`, still names its image.
+    #[rstest::rstest]
+    #[case::image_src(
+        "link[rel=image_src]",
+        r#"<link rel="image_src" href="https://acme.imgix.net/products/vase-123?w=1600">"#
+    )]
+    #[case::full_class(
+        "link.hero-full",
+        r#"<link rel="preload" class="hero-full" href="https://acme.imgix.net/products/vase-123?w=1600">"#
+    )]
+    fn should_accept_the_extensionless_href_of_an_image_link_element_for_image_url_extraction(
+        #[case] selector: &str,
+        #[case] element: &str,
+    ) {
+        let doc =
+            Html::parse_document(&format!("<html><head>{element}</head><body></body></html>"));
 
-        let r = rule(
-            "link[rel=image_src]",
-            image_url_kind(),
-            ExtractionCardinality::All,
-        );
+        let r = rule(selector, image_url_kind(), ExtractionCardinality::All);
         let result = r.apply(&doc).unwrap();
         assert_eq!(
             image_candidates(&result[0]),
