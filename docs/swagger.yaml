@@ -20882,7 +20882,8 @@ paths:
         Protected delivery configuration. Requires product-listings:read credential scope
         and current administrator or active operator Partnership source authority. Responses and errors
         are no-store. Returns retained configuration for active or withdrawn listings, without
-        resolving effective delivery or revalidating current profile/location eligibility.
+        resolving effective delivery or revalidating current profile/location eligibility, also
+        while their ListingSource is withdrawn.
       responses:
         '200':
           description: Current protected delivery configuration.

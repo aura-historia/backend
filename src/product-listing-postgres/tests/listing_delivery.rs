@@ -1787,7 +1787,7 @@ async fn integration_replacement_requires_new_acquisition_and_explicit_owned_com
 }
 
 #[aura_integration_test(services=[SCHEMA], isolated = true)]
-async fn withdrawn_source_refuses_delivery_changes_of_its_active_listings() {
+async fn withdrawn_source_refuses_delivery_changes_but_keeps_the_admin_delivery_view() {
     let pool = get_postgres_client().await;
     let source = seed_source(&pool).await;
     let profile = create_profile(&pool, source, 8000).await;
@@ -1823,4 +1823,8 @@ async fn withdrawn_source_refuses_delivery_changes_of_its_active_listings() {
         Err(ProductListingDeliveryError::Forbidden)
     ));
     assert_eq!(before, events(&pool, &key).await);
+    assert_eq!(
+        ProductListingStorageVersion::INITIAL,
+        view(&pool, &key).await.version
+    );
 }

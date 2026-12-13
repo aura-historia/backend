@@ -61,11 +61,12 @@ withdrawal leaves commands in flight.
 - **Raw normalization.** A revision of a withdrawn source's stream, captured before the
   withdrawal, completes as `IGNORED` and changes no listing; reapplication skips the stream
   (`LISTING_SOURCE_WITHDRAWN`).
-- **Partner and administrator writes.** Synchronous partner writes, delivery commands included,
-  are refused with `403`, by the same check that requires the partner's grant; partner reads keep
-  working. Every such write also locks the lifecycle in its own transaction, so a withdrawal that
-  commits after the check still refuses it. No listing of a withdrawn source is restored, by an
-  administrator either (`409 LISTING_SOURCE_WITHDRAWN`), before the source is reinstated.
+- **Partner and administrator writes.** Synchronous partner writes, delivery changes included,
+  are refused with `403`, by the same check that requires the partner's grant; partner and
+  administrator reads, delivery reads included, keep working. Every such write also locks the
+  lifecycle in its own transaction, so a withdrawal that commits after the check still refuses
+  it. No listing of a withdrawn source is restored, by an administrator either (`409
+  LISTING_SOURCE_WITHDRAWN`), before the source is reinstated.
 - **Shopify and WooCommerce webhooks.** A Shopify webhook finds no source to ingest into and is
   acknowledged without effect. A signed WooCommerce delivery is acknowledged without effect, so
   WooCommerce neither retries it nor disables the webhook a reinstatement relies on.
