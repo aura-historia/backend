@@ -334,9 +334,9 @@ where
         Ok(outcome)
     }
 
-    /// Withdraws one listing of `source` and returns its record: the version that left it at and
-    /// the availability it took away. `None` when it no longer needs withdrawing. A listing
-    /// another writer changed first is read again.
+    /// Withdraws one listing of `source` and returns its record with the version that left it
+    /// at, or `None` when it no longer needs withdrawing. A listing another writer changed first
+    /// is read again.
     async fn withdraw_listing(
         &self,
         tx: &mut U::Tx,
@@ -354,7 +354,6 @@ where
                 return Ok(None);
             };
             let mut product = loaded.value;
-            let previous_availability = product.availability();
             product.withdraw().map_err(invalid)?;
             match persist_product_listing_change(
                 tx,
@@ -372,7 +371,6 @@ where
                         .then_some(WithdrawnListingRecord {
                             product_listing_id,
                             withdrawn_version: persisted.version,
-                            previous_availability,
                         }));
                 }
                 Err(PersistProductListingChangeError::Repository(
@@ -428,8 +426,8 @@ where
         Ok(outcome)
     }
 
-    /// Restores one recorded listing, with the availability the withdrawal took away, while it is
-    /// still as the withdrawal left it; `false` when it changed since.
+    /// Restores one recorded listing while it is still as the withdrawal left it; `false` when
+    /// it changed since.
     async fn restore_listing(
         &self,
         tx: &mut U::Tx,
@@ -451,10 +449,6 @@ where
         };
         let mut product = loaded.value;
         product.restore().map_err(invalid)?;
-        // The listing returns as the withdrawal found it: nothing changed it since.
-        if let Some(availability) = record.previous_availability {
-            product.set_availability(availability).map_err(invalid)?;
-        }
         match persist_product_listing_change(
             tx,
             &self.products,

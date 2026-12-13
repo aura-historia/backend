@@ -103,15 +103,8 @@ async fn should_withdraw_and_restore_only_the_listings_the_source_withdrawal_wit
 
     assert_eq!("ACTIVE", lifecycle(&pool, first).await);
     assert_eq!("ACTIVE", lifecycle(&pool, third).await);
-    // They return with the availability the withdrawal took away.
-    assert_eq!(
-        Some("AVAILABLE".to_owned()),
-        availability(&pool, first).await
-    );
-    assert_eq!(
-        Some("AVAILABLE".to_owned()),
-        availability(&pool, third).await
-    );
+    // Like any restore, without the availability the withdrawal cleared.
+    assert_eq!(None, availability(&pool, first).await);
     assert_eq!("WITHDRAWN", lifecycle(&pool, second).await);
     assert_eq!("WITHDRAWN", lifecycle(&pool, withdrawn_before).await);
     assert!(recorded(&pool, source).await.is_empty());

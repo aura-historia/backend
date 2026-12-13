@@ -89,22 +89,23 @@ A batch interrupted by a restart commits nothing and is repeated.
 - **Withdrawal.** The job of a withdrawn source withdraws its `ACTIVE` listings in ID order
   through the ordinary withdraw change: a change event, a search tombstone and no watchlist
   notification, as for any withdrawal. It records each listing with the version the withdrawal
-  left it at and the availability it took away (`listing_source_withdrawn_listings`).
+  left it at (`listing_source_withdrawn_listings`).
 - **Reinstatement.** The job of a reinstated source visits the recorded listings and restores a
-  listing only while it is still `WITHDRAWN` at its recorded version, with the availability the
-  withdrawal took away: it returns as the withdrawal found it, and its watchers are told it is
-  available again as for any return to sale. A listing that changed since, such as one taken
-  down, stays as it is, and so does every listing the withdrawal did not withdraw. Withdrawing a
-  recorded listing again, by a provider's removal, a partner or an administrator, removes its
-  record in that write's transaction, so the listing stays withdrawn; the job consumes each
-  record before it restores the listing, so exactly one of the two wins.
-- **Facts after reinstatement.** A restored listing matches the last observation applied before
-  the withdrawal, so a repeated observation stays without effect and a changed one applies as
-  usual. Observations refused while the source was withdrawn are not replayed: the crawler,
-  which does not crawl a withdrawn source, captures each page again when it next finds it
-  changed or removed, and a webhook provider's listing catches up with its next webhook or
-  sync. An observation that was in flight when the source was withdrawn, or a webhook the
-  provider sent meanwhile, is lost the same way until the listing next changes.
+  listing only while it is still `WITHDRAWN` at its recorded version. A listing that changed
+  since, such as one taken down, stays as it is, and so does every listing the withdrawal did
+  not withdraw. Withdrawing a recorded listing again, while the source is withdrawn or before the
+  job reaches it, by a provider's removal, a partner or an administrator, removes its record in
+  that write's transaction, so the listing stays withdrawn; the job consumes each record before
+  it restores the listing, so exactly one of the two wins. A restored listing starts with unknown
+  availability, like any restore, and notifies no watcher.
+- **Facts after reinstatement.** Nothing refused while the source was withdrawn is replayed. A
+  restored listing gets its availability, and any other change, from its next changed
+  observation: the crawler captures a page again when it finds it changed or removed, a webhook
+  provider's listing with its next webhook or sync. An observation that did not change since the
+  last one applied before the withdrawal leaves the availability unknown. A removal the crawler
+  captured between the withdrawal and its next scope refresh, or a deletion webhook acknowledged
+  while the source was withdrawn, is not sent again, so its listing is restored although the
+  provider removed it.
 - **Convergence.** The job follows the source's current lifecycle, so withdrawing during a
   reinstatement's job withdraws the listings it already restored again, and the records of the
   others stay for the next reinstatement.

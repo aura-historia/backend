@@ -14,9 +14,7 @@ use listing_source_service::ports::{
     ListingSourceListingJobError, ListingSourceListingJobs, ListingSourceListingJobsFactory,
 };
 use platform_postgres::SqlxTransaction;
-use product_listing_core::{
-    listing_availability::ListingAvailability, product_listing_id::ProductListingId,
-};
+use product_listing_core::product_listing_id::ProductListingId;
 use product_listing_service::ports::{
     ClaimedListingSourceListingJob, ListingSourceLifecycleGuard, ListingSourceLifecycleGuardError,
     ListingSourceLifecycleGuardFactory, ListingSourceListingJobProgress,
@@ -168,8 +166,6 @@ enum JobRowError {
     Lifecycle,
     #[error("negative listing job count persisted")]
     Count(#[source] std::num::TryFromIntError),
-    #[error("invalid previous listing availability persisted")]
-    Availability,
 }
 
 #[async_trait::async_trait]
@@ -281,21 +277,14 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
     ) -> Result<(), ListingSourceListingJobStoreError> {
         sqlx::query(
             "INSERT INTO listing_source_withdrawn_listings \
-                 (listing_source_id, product_listing_id, withdrawn_version, \
-                  previous_availability) \
-             VALUES ($1, $2, $3, $4) \
+                 (listing_source_id, product_listing_id, withdrawn_version) \
+             VALUES ($1, $2, $3) \
              ON CONFLICT (listing_source_id, product_listing_id) \
-             DO UPDATE SET withdrawn_version = EXCLUDED.withdrawn_version, \
-                 previous_availability = EXCLUDED.previous_availability",
+             DO UPDATE SET withdrawn_version = EXCLUDED.withdrawn_version",
         )
         .bind(listing_source_id.into_uuid())
         .bind(record.product_listing_id.into_uuid())
         .bind(version(record.withdrawn_version)?)
-        .bind(
-            record
-                .previous_availability
-                .map(ListingAvailability::as_str),
-        )
         .execute(&mut *self.connection)
         .await
         .map_err(unavailable)?;
@@ -322,9 +311,8 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
         after: Option<ProductListingId>,
         limit: u16,
     ) -> Result<Vec<WithdrawnListingRecord>, ListingSourceListingJobStoreError> {
-        sqlx::query_as::<_, (uuid::Uuid, i64, Option<String>)>(
-            "SELECT product_listing_id, withdrawn_version, previous_availability \
-             FROM listing_source_withdrawn_listings \
+        sqlx::query_as::<_, (uuid::Uuid, i64)>(
+            "SELECT product_listing_id, withdrawn_version FROM listing_source_withdrawn_listings \
              WHERE listing_source_id = $1 AND ($2::uuid IS NULL OR product_listing_id > $2) \
              ORDER BY product_listing_id LIMIT $3",
         )
@@ -335,22 +323,14 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
         .await
         .map_err(unavailable)?
         .into_iter()
-        .map(
-            |(product_listing_id, withdrawn_version, previous_availability)| {
-                Ok(WithdrawnListingRecord {
-                    product_listing_id: ProductListingId::try_from(product_listing_id)
-                        .map_err(invalid)?,
-                    withdrawn_version: ProductListingStorageVersion::try_from(withdrawn_version)
-                        .map_err(invalid)?,
-                    previous_availability: previous_availability
-                        .map(|code| {
-                            ListingAvailability::from_code(&code)
-                                .ok_or_else(|| invalid(JobRowError::Availability))
-                        })
-                        .transpose()?,
-                })
-            },
-        )
+        .map(|(product_listing_id, withdrawn_version)| {
+            Ok(WithdrawnListingRecord {
+                product_listing_id: ProductListingId::try_from(product_listing_id)
+                    .map_err(invalid)?,
+                withdrawn_version: ProductListingStorageVersion::try_from(withdrawn_version)
+                    .map_err(invalid)?,
+            })
+        })
         .collect()
     }
 
