@@ -288,8 +288,8 @@ pub enum RemovalEvidenceKind {
     RedirectToStoredNonProductPage,
     /// The product URL redirected to a page an operator rejected as no product page.
     RedirectToRejectedPage,
-    /// The product URL redirected outside its product URL pattern to a page robots.txt disallows,
-    /// which is judged by its URL alone.
+    /// The product URL redirected outside its product URL pattern to a page robots.txt disallows
+    /// or whose robots directives refuse capture, which is judged by its URL alone.
     RedirectToDisallowedPage,
     /// The product URL keeps redirecting outside its product URL pattern to a page that many
     /// other product URLs of its ListingSource redirect to as well: a catch-all page, such as an
@@ -318,8 +318,8 @@ impl RemovalEvidenceKind {
     /// What the kind shows, in words for an operator, such as the reason a held removal names.
     pub fn description(self) -> &'static str {
         match self {
-            Self::GoneStatus => "the shop answered 404 or 410",
-            Self::RedirectToHomepage => "the product URL redirected to the shop's homepage",
+            Self::GoneStatus => "the shop answered that the page is gone",
+            Self::RedirectToHomepage => "the product URL led to the shop's homepage",
             Self::RedirectToNonProductPage => {
                 "the product URL redirected to a page no product schema fits"
             }
@@ -330,7 +330,7 @@ impl RemovalEvidenceKind {
                 "the product URL redirected to a page a review rejected"
             }
             Self::RedirectToDisallowedPage => {
-                "the product URL redirected to a page robots.txt disallows"
+                "the product URL redirected outside its product URL pattern to a page robots.txt or its robots directives refuse"
             }
             Self::RedirectToSharedPage => {
                 "the product URL redirected to a page many product URLs redirect to"

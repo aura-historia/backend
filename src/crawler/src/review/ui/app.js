@@ -2279,7 +2279,7 @@ function renderHeldRemovals(source) {
         const what = [item.title ? `“${item.title}”` : 'no captured title', item.status_code ? `HTTP ${item.status_code}` : ''].filter(Boolean).join(' · ');
         const when = item.held_since ? ` · held ${timeBadge(item.held_since, 'Last held')}` : '';
         // Each URL names its own removal evidence first, so the reasons can differ in one batch.
-        const reason = item.message ? `<span class="failing-url-message">${escapeHtml(item.message)}</span>` : '';
+        const reason = item.message ? `<span class="failing-url-message">${escapeHtml(item.message)}${item.message.length >= 200 ? '…' : ''}</span>` : '';
         return `<li>${target}<span class="failing-url-kind">${escapeHtml(what)}${when}</span>${reason}</li>`;
     }).join('');
     const more = held.total > held.items.length

@@ -41,7 +41,10 @@ pub(super) fn page_directive_withdrawal(
         url: url.clone(),
         details: format!(
             "{details}; refused {} times in a row since {}",
-            run.refusals, run.since
+            run.refusals,
+            run.since
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap_or_else(|_| run.since.to_string())
         ),
         evidence: RemovalEvidence {
             kind: RemovalEvidenceKind::PersistentPageDirectiveRefusal,
@@ -112,7 +115,16 @@ mod tests {
             RemovalEvidenceKind::PersistentPageDirectiveRefusal
         );
         assert!(removal.removed_by_templates.is_empty());
-        assert!(removal.details.contains("refused 4 times in a row"));
+        let since = (now - time::Duration::hours(72))
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap_or_else(|error| panic!("test run start: {error}"));
+        assert!(
+            removal
+                .details
+                .ends_with(&format!("refused 4 times in a row since {since}")),
+            "{}",
+            removal.details
+        );
     }
 
     /// A successful scrape ends the stored run, so the candidate carries none and the refusal
