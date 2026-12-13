@@ -546,7 +546,7 @@ All metrics use the namespace `AuraHistoria/Crawler` and are crawler-wide: **non
 | `ScrapesSucceeded`, `ScrapesFailed` | Count | Per scraper pass: URLs whose scrape produced a capture and URLs whose scrape failed. A page that matches its last capture is skipped and counts in neither. A URL whose page [waits on a product-schema review](scheduling-and-retries.md#fetch-retries) is no failure and counts in neither, nor in `UrlFailures`. |
 | `UrlFailures` | Count | Per scraper pass: the URL failures that recorded a failure kind such as `HTTP_503` or `Timeout`, summed over every kind. The kinds are in `failure_kinds` of `crawler.scraper.pass_completed`, and per URL in the DEBUG `crawler.scraper.url_outcome` events. |
 | `ProductsCaptured` | Count | Per scraper pass: raw observations the ingestion queue accepted; 0 when every submission failed. |
-| `ScraperDueUrls` | Count | URLs due for scraping when a scraper pass starts; absent from a pass whose count failed. |
+| `ScraperDueUrls` | Count | URLs due for scraping when a scraper pass starts; absent from a pass whose count failed. Once `listing_source_urls` is larger than 1 GiB, an estimate from a random 1 % of its pages, within a few percent, so the count no longer reads the whole table every pass. |
 | `CrawlRunsFailed` | Count | Per spider pass: runs that ended in a failure, including one that [stopped its ListingSource for an operator](scheduling-and-retries.md#spider-failure-escalation). A rate-limited, truncated or review-waiting run is no failure. |
 | `ScraperPassDuration`, `SpiderPassDuration` | Milliseconds | Per scheduler pass, including a pass that finds no work. |
 
