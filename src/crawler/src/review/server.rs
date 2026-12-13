@@ -6283,8 +6283,9 @@ Origin: http://127.0.0.1:7878/x
             let pool = test_api::get_postgres_client().await;
             sqlx::query(
                 "UPDATE listing_sources \
-                 SET last_crawl_outcome = $2, last_crawl_error_kind = 'ConnectError', \
-                     crawl_failure_count = 5, last_crawl_run_at = NOW() \
+                 SET last_crawl_outcome = $2, last_crawl_error_kind = 'UnproductiveTruncation', \
+                     crawl_failure_count = 5, crawl_unproductive_truncation_count = 28, \
+                     last_crawl_run_at = NOW() \
                  WHERE listing_source_id = $1",
             )
             .bind(listing_source_id.as_uuid())
@@ -6306,6 +6307,7 @@ Origin: http://127.0.0.1:7878/x
             assert!(source["last_crawl_outcome"].is_null(), "{source}");
             assert!(source["last_crawl_error_kind"].is_null(), "{source}");
             assert_eq!(source["crawl_failure_count"], 0, "{source}");
+            assert_eq!(source["crawl_unproductive_truncation_count"], 0, "{source}");
             assert!(source["next_crawl_at"].is_null(), "{source}");
 
             let (status, again) = send(&server, &format!("POST {route}"), "").await;

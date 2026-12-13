@@ -205,10 +205,10 @@ async fn lock_review_for_label(
     ))
 }
 
-/// Clears the ListingSource's label with the crawl failure state the labelled shop left and
-/// appends the clear to its label history, answering the label it cleared; `None` when the source
-/// had none. A ListingSource that does not exist is refused, and a stored label no label has
-/// fails closed.
+/// Clears the ListingSource's label with the crawl failure state and unproductive truncation
+/// streak the labelled shop left and appends the clear to its label history, answering the label
+/// it cleared; `None` when the source had none. A ListingSource that does not exist is refused,
+/// and a stored label no label has fails closed.
 pub(super) async fn clear_label(
     transaction: &mut Transaction<'_, Postgres>,
     listing_source_id: &ListingSourceId,
@@ -232,7 +232,8 @@ pub(super) async fn clear_label(
          SET source_label = NULL, source_label_note = NULL, \
              source_labelled_at = NULL, source_labelled_by = NULL, source_label_retry_at = NULL, \
              last_crawl_outcome = NULL, last_crawl_error_kind = NULL, \
-             crawl_failure_count = 0, next_crawl_at = NULL, updated = NOW() \
+             crawl_failure_count = 0, crawl_unproductive_truncation_count = 0, \
+             next_crawl_at = NULL, updated = NOW() \
          WHERE listing_source_id = $1",
     )
     .bind(uuid::Uuid::from(*listing_source_id))
