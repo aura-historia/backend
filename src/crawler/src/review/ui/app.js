@@ -2285,12 +2285,13 @@ function renderHeldRemovals(source) {
         const target = isHttpUrl(item.url) ? `<a class="mono" href="${escapeHtmlAttr(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(path)}</a>` : `<span class="mono">${escapeHtml(path)}</span>`;
         const what = [item.title ? `“${item.title}”` : 'no captured title', item.status_code ? `HTTP ${item.status_code}` : ''].filter(Boolean).join(' · ');
         const when = item.held_since ? ` · held ${timeBadge(item.held_since, 'Last held')}` : '';
-        return `<li>${target}<span class="failing-url-kind">${escapeHtml(what)}${when}</span></li>`;
+        // Each URL names its own removal evidence first, so the reasons can differ in one batch.
+        const reason = item.message ? `<span class="failing-url-message">${escapeHtml(item.message)}</span>` : '';
+        return `<li>${target}<span class="failing-url-kind">${escapeHtml(what)}${when}</span>${reason}</li>`;
     }).join('');
-    const reason = held.items[0]?.message ? `<p class="small muted">${escapeHtml(held.items[0].message)}</p>` : '';
     const more = held.total > held.items.length
         ? `<button class="btn-link small" onclick="showMoreHeldRemovals()" type="button"${held.loading ? ' disabled' : ''}>Show more (${formatCount(held.total - held.items.length)} not shown)</button>` : '';
-    return `<div class="failing-urls">${title}${reason}<ul>${items}</ul>${more}</div>`;
+    return `<div class="failing-urls">${title}<ul>${items}</ul>${more}</div>`;
 }
 
 async function loadSourceReviews() {

@@ -2798,6 +2798,18 @@ async fn still_carries(
     }
 }
 
+/// What a held URL records: its own removal evidence first, so an operator sees why its listing
+/// would be withdrawn, then the batch's share that held it.
+fn held_removal_message(removal: &NewRemoval, mass_removal: MassRemoval) -> String {
+    format!(
+        "{}: {}; held by the mass-removal guard, as {} of the {} URLs the batch scraped would have been removed",
+        removal.removal.evidence.kind.description(),
+        removal.removal.details,
+        mass_removal.removals(),
+        mass_removal.scraped_urls()
+    )
+}
+
 /// Records each removal of a mass removal as scraped without a capture, so its listing stays and
 /// the URL returns at its normal scrape interval, and warns once for the batch.
 async fn hold_mass_removal(
@@ -2835,13 +2847,8 @@ async fn hold_mass_removal(
         sample_urls = %sample_urls,
         "Holding back every removal of a scraper batch that would remove most of the URLs it scraped"
     );
-    let message = format!(
-        "removal held by the mass-removal guard: {} of the {} URLs the batch scraped would have been removed",
-        mass_removal.removals(),
-        mass_removal.scraped_urls()
-    );
     for removal in removals {
-        persist_held_removal(&removal, ctx, &message).await;
+        persist_held_removal(&removal, ctx, &held_removal_message(&removal, mass_removal)).await;
         log_url_outcome(
             &ctx.source_log_context(),
             &removal.candidate,
@@ -7706,6 +7713,79 @@ mod tests {
                 "only the never-captured URLs' removals"
             );
             assert_eq!(outcome.skip_reasons.get("mass_removal_held"), Some(&12));
+        }
+
+        /// Each held URL records its own evidence first, then the batch's share, so an operator
+        /// sees why each listing would be withdrawn before confirming the mass removal.
+        #[tokio::test]
+        async fn should_record_each_held_removal_with_its_own_evidence() {
+            let (candidates, listing_source_id) = captured_batch(12);
+            let held = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            let recorded = held.clone();
+            scraper_candidates
+                .expect_mark_scraped_without_capture()
+                .times(12)
+                .returning(move |_, url, _, message, _| {
+                    recorded
+                        .lock()
+                        .unwrap_or_else(|error| panic!("held messages: {error}"))
+                        .push((url.path().to_owned(), message.to_owned()));
+                    Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
+                });
+            let mut scraper_service = MockScraperService::new();
+            scraper_service.expect_scrape().returning(|request| {
+                let placeholder = request.url.path().ends_with("/12");
+                let result = Err(if placeholder {
+                    ScraperError::product_listing_removed(
+                        request.url.clone(),
+                        "the page shows the product template's placeholder",
+                        RemovalEvidence::page(
+                            RemovalEvidenceKind::PlaceholderPage,
+                            request.url,
+                            Some(200),
+                        ),
+                        Vec::new(),
+                    )
+                } else {
+                    ScraperError::product_listing_removed(
+                        request.url,
+                        "HTTP status 404",
+                        RemovalEvidence::gone_status(404),
+                        Vec::new(),
+                    )
+                });
+                Box::pin(async move { scrape_outcome(result) })
+            });
+            let (ctx, _command_rx) = batch_context(
+                confirmed_until(scraper_candidates, None),
+                scraper_service,
+                listing_source_id,
+            );
+
+            scrape_batch_candidates(candidates, ctx).await;
+
+            let held = held
+                .lock()
+                .unwrap_or_else(|error| panic!("held messages: {error}"))
+                .clone();
+            let message_of = |suffix: &str| {
+                held.iter()
+                    .find(|(path, _)| path.ends_with(suffix))
+                    .map(|(_, message)| message.clone())
+                    .unwrap_or_else(|| panic!("no held URL ending in {suffix}: {held:?}"))
+            };
+            let batch_share = "; held by the mass-removal guard, as 12 of the 12 URLs the batch scraped would have been removed";
+            assert_eq!(
+                message_of("/1"),
+                format!("the shop answered 404 or 410: HTTP status 404{batch_share}")
+            );
+            assert_eq!(
+                message_of("/12"),
+                format!(
+                    "the page became a placeholder of the product template: the page shows the product template's placeholder{batch_share}"
+                )
+            );
         }
 
         /// A fault that makes every page of a shop look removed must not withdraw its catalogue:

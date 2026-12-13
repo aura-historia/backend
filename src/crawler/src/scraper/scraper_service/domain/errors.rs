@@ -315,6 +315,38 @@ pub enum RemovalEvidenceKind {
 }
 
 impl RemovalEvidenceKind {
+    /// What the kind shows, in words for an operator, such as the reason a held removal names.
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::GoneStatus => "the shop answered 404 or 410",
+            Self::RedirectToHomepage => "the product URL redirected to the shop's homepage",
+            Self::RedirectToNonProductPage => {
+                "the product URL redirected to a page no product schema fits"
+            }
+            Self::RedirectToStoredNonProductPage => {
+                "the product URL redirected to a page stored as no product page"
+            }
+            Self::RedirectToRejectedPage => {
+                "the product URL redirected to a page a review rejected"
+            }
+            Self::RedirectToDisallowedPage => {
+                "the product URL redirected to a page robots.txt disallows"
+            }
+            Self::RedirectToSharedPage => {
+                "the product URL redirected to a page many product URLs redirect to"
+            }
+            Self::RemovedPageTemplate => "a removed-page template matched the page",
+            Self::RemovedPageClassification => "schema generation classified the page as removed",
+            Self::PlaceholderPage => "the page became a placeholder of the product template",
+            Self::PersistentPageDirectiveRefusal => {
+                "the page keeps refusing capture by its robots directives"
+            }
+            Self::DeclaredCopy => {
+                "the page names another product URL as its canonical page or translation"
+            }
+        }
+    }
+
     /// The kind's name in log lines.
     pub fn as_str(self) -> &'static str {
         match self {
