@@ -3,7 +3,35 @@ services:
     image: postgres:16
     # Parallel queries allocate shared memory in /dev/shm; Docker's 64 MB default runs out under crawl + review API load.
     shm_size: 512mb
-    command: ["postgres", "-c", "max_connections=300"]
+    command:
+      - postgres
+      - -c
+      - max_connections=300
+      # Checkpoints driven by time rather than WAL volume: the default 1 GB ceiling starts one
+      # after about half a gigabyte of WAL, every few minutes under the crawl's writes, and each
+      # rewrites whole pages to WAL on their first change after it.
+      - -c
+      - max_wal_size=8GB
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - wal_compression=lz4
+      # Per-statement statistics (docs/crawler/operations.md#statement-statistics). Changing the
+      # library list needs a container restart.
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=top
+      - -c
+      - pg_stat_statements.track_utility=off
+      - -c
+      - track_io_timing=on
+    # Docker's json-file log has no size limit of its own.
+    logging:
+      driver: json-file
+      options:
+        max-size: 50m
+        max-file: "3"
     # The production host sets the parent to place the database in its batch tier (host/README.md).
     cgroup_parent: ${CRAWLER_POSTGRES_CGROUP_PARENT:-}
     mem_limit: 3g

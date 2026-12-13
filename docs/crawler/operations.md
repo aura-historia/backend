@@ -39,6 +39,8 @@ For the same local trial, `server` with `CRAWLER_START_REVIEW_AGENT_RUNNER=true`
 
 The container runs Postgres with `max_connections=300`. The crawler's [pools](#postgres-pools) together default to the sum of the spider and scraper concurrency plus 18, which is 128 for `dev`, and stock PostgreSQL's 100 connections make a large `dev` run fail with `too many clients already`. A Postgres you point `LOCAL_DB_URL` at instead needs `max_connections` above the pools' sum plus the sessions you open yourself.
 
+A checkpoint runs every 15 minutes, or after about 4 GB of WAL under a heavy crawl, rather than after about half a gigabyte, so a page the crawl keeps updating is rewritten to WAL in full far less often. The WAL directory on the volume can then hold up to about 8 GB, and a crash takes longer to recover. The container's log rotates at 50 MB and keeps three files.
+
 The container is capped at 3 GiB. On the production host, set `CRAWLER_POSTGRES_CGROUP_PARENT=aura_batch.slice` in the environment or the compose project's `.env` before `db-up`, so the database runs in the host's batch tier with the crawler units ([host tiers](../../host/README.md)).
 
 The local workflow requires Docker and `sqlx-cli` with PostgreSQL support. From `src/crawler`, use the matching scripts in `scripts/linux/` or `scripts/windows/`:
@@ -52,6 +54,10 @@ The local workflow requires Docker and `sqlx-cli` with PostgreSQL support. From 
 To run `server` against this container, start it with `db-up` and set `LOCAL_DB_URL=postgres://postgres:postgres@localhost:5432/crawler_server`; `server` never starts Docker itself.
 
 The `dev` entry points wait for this container while it starts: a server on a Unix socket or on a host that resolves only to loopback addresses is retried 30 times with back-off. They fail at once on answers that waiting cannot change, an unknown database or a refused login, and on a `LOCAL_DB_URL` host that does not resolve. A server on any other host, which no dev run starts, fails startup when it has not accepted a connection within 30 seconds. A wrong port on a loopback host is indistinguishable from a starting container and still waits the full 30 attempts.
+
+### Statement statistics
+
+The container preloads `pg_stat_statements`, which counts every top-level statement of every database on the server with its reads and I/O time; `db-up` creates the extension in the `postgres` database, where you read it (`dbid` names each statement's database). A release never applies the compose file: after one that changes it, run `db-up` on the host from a checkout of that release with `CRAWLER_POSTGRES_CGROUP_PARENT=aura_batch.slice` set, which recreates the container in its tier, and restart the crawler units ([install](../../host/README.md#install)). The queries in the [business database's runbook](../../host/prod/README.md#statement-statistics) apply unchanged; order by `shared_blks_read` for the statements that read the most, and compare `seq_scan` and `seq_tup_read` in `pg_stat_user_tables` for the tables they scan.
 
 ## Throughput
 
@@ -540,7 +546,7 @@ All metrics use the namespace `AuraHistoria/Crawler` and are crawler-wide: **non
 | `ScrapesSucceeded`, `ScrapesFailed` | Count | Per scraper pass: URLs whose scrape produced a capture and URLs whose scrape failed. A page that matches its last capture is skipped and counts in neither. A URL whose page [waits on a product-schema review](scheduling-and-retries.md#fetch-retries) is no failure and counts in neither, nor in `UrlFailures`. |
 | `UrlFailures` | Count | Per scraper pass: the URL failures that recorded a failure kind such as `HTTP_503` or `Timeout`, summed over every kind. The kinds are in `failure_kinds` of `crawler.scraper.pass_completed`, and per URL in the DEBUG `crawler.scraper.url_outcome` events. |
 | `ProductsCaptured` | Count | Per scraper pass: raw observations the ingestion queue accepted; 0 when every submission failed. |
-| `ScraperDueUrls` | Count | URLs due for scraping when a scraper pass starts; absent from a pass whose count failed. |
+| `ScraperDueUrls` | Count | URLs due for scraping when a scraper pass starts; absent from a pass whose count failed. Once `listing_source_urls` is larger than 1 GiB, an estimate from a random 1 % of its pages, a multiple of 100, so the count no longer reads the whole table every pass; when that sample finds fewer than 1,000 due URLs, about 100,000 due in all, the pass counts them exactly. |
 | `CrawlRunsFailed` | Count | Per spider pass: runs that ended in a failure, including one that [stopped its ListingSource for an operator](scheduling-and-retries.md#spider-failure-escalation). A rate-limited, truncated or review-waiting run is no failure. |
 | `ScraperPassDuration`, `SpiderPassDuration` | Milliseconds | Per scheduler pass, including a pass that finds no work. |
 
