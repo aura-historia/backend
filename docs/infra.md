@@ -225,8 +225,10 @@ federated sign-in otherwise, and `email` stays mapped, because it is required. L
 Cognito's copy with the account's email, so once they differ a federated sign-up for either
 address cannot link: the account's address is refused, and Cognito's creates another account.
 Because a signed-in user can verify a new address in Cognito, a stolen access token can redirect
-password recovery to the holder's mailbox; registration does not prevent it
-([#3311](https://github.com/aura-historia/backend/issues/3311)).
+password recovery to the holder's mailbox and so take over the account; registration does not
+prevent it. This is an accepted risk: it needs a stolen session, which can already lock the owner
+out, and closing it would mean refusing Cognito's email-change verification or the token's
+attribute scope.
 
 Their code is the zips the [Deploy workflow](../host/prod/README.md#deploys) published for the
 commit `identity` names in `CognitoTriggersRevision`; each new commit publishes a function version,
