@@ -1828,6 +1828,10 @@ async fn scraper_should_confirm_a_mass_removal_its_batches_held_for_three_days()
             .unwrap(),
         MassRemovalHold::Held(None)
     );
+    assert_eq!(
+        stored_episode(&pool, listing_source_id).await,
+        (None, None, None)
+    );
 
     store_episode(&pool, listing_source_id, 72, 24, 12).await;
     let confirmed = service
@@ -1914,6 +1918,7 @@ async fn scraper_should_honour_a_veto_and_a_confirmation_given_meanwhile() {
     .await
     .unwrap();
 
+    let episode_before_the_hold = stored_episode(&pool, vetoed).await;
     assert_eq!(
         service
             .record_mass_removal_hold(&vetoed, shop_answered_batch())
@@ -1921,6 +1926,7 @@ async fn scraper_should_honour_a_veto_and_a_confirmation_given_meanwhile() {
             .unwrap(),
         MassRemovalHold::Vetoed
     );
+    assert_eq!(stored_episode(&pool, vetoed).await, episode_before_the_hold);
     assert!(matches!(
         service
             .record_mass_removal_hold(&confirmed, shop_answered_batch())

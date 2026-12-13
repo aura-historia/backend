@@ -3165,8 +3165,9 @@ pub enum MassRemovalHold {
     /// since the batch read the confirmation: the batch captures its removals.
     Confirmed { confirmed_until: OffsetDateTime },
     /// The episode lasted long enough: the scraper confirmed the mass removal until
-    /// `confirmed_until`, so the batch captures its removals, and made the source's other
-    /// `rearmed_held_urls` held removals due at once.
+    /// `confirmed_until`, so the batch captures its removals, and made the source's
+    /// `rearmed_held_urls` held removals due at once, this batch's URLs held by earlier batches
+    /// among them.
     SelfConfirmed {
         episode: MassRemovalEpisode,
         confirmed_until: OffsetDateTime,

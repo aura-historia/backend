@@ -55,8 +55,9 @@ pub struct HeldBatch {
     /// Whether every held removal is the shop's own answer for the product URL, a gone status or
     /// a redirect to its homepage or to a page a review rejected. A removal the crawler judged
     /// with rules of its own, such as a removed-page template, a schema that fails on the page,
-    /// a placeholder, a shared redirect target or a redirect to a page its
-    /// URL pattern classes as no product page, can be the crawler's fault, which no wait settles.
+    /// a placeholder, a shared redirect target, a redirect to a page its URL pattern classes as
+    /// no product page or a declared copy on a live page, can be the crawler's fault, which no
+    /// wait settles.
     pub shop_answered: bool,
 }
 
@@ -89,7 +90,8 @@ pub struct MassRemovalEpisode {
 
 impl MassRemovalEpisode {
     /// The episode after `batch` held a mass removal at `now`: `previous` goes on when its last
-    /// hold was at most [`MASS_REMOVAL_EPISODE_GAP_HOURS`] ago, and a new one starts otherwise.
+    /// hold was at most [`MASS_REMOVAL_EPISODE_GAP_HOURS`] ago, and a new one starts otherwise. A
+    /// `now` before the latest hold, a clock that stepped back, keeps the latest hold.
     /// A batch whose removals are not all [the shop's answers](HeldBatch::shop_answered) ends the
     /// episode, `None`: what the crawler judged by its own rules waits for an operator.
     pub fn after_hold(
@@ -106,7 +108,7 @@ impl MassRemovalEpisode {
             {
                 Self {
                     held_since: previous.held_since,
-                    last_held: now,
+                    last_held: now.max(previous.last_held),
                     live_pages: previous.live_pages.saturating_add(batch.live_pages),
                 }
             }
@@ -293,6 +295,9 @@ mod tests {
     #[case::schema_fails(RemovalEvidenceKind::RedirectToNonProductPage)]
     #[case::classification(RemovalEvidenceKind::RemovedPageClassification)]
     #[case::url_pattern_class(RemovalEvidenceKind::RedirectToStoredNonProductPage)]
+    #[case::declared_copy(RemovalEvidenceKind::DeclaredCopy)]
+    #[case::disallowed_redirect(RemovalEvidenceKind::RedirectToDisallowedPage)]
+    #[case::page_directive_refusal(RemovalEvidenceKind::PersistentPageDirectiveRefusal)]
     fn should_end_the_episode_on_a_removal_the_crawler_judged(
         #[case] crawler_judged: RemovalEvidenceKind,
     ) {
@@ -320,5 +325,18 @@ mod tests {
             (at(97), 4)
         );
         assert!(!after_a_gap.confirms_itself());
+    }
+
+    /// A database clock that stepped back never moves the latest hold before the episode began,
+    /// which its stored shape refuses.
+    #[test]
+    fn should_keep_the_latest_hold_when_the_clock_steps_back() {
+        let held = held_at(shop_answered_batch(), &[0]);
+
+        let episode = MassRemovalEpisode::after_hold(held, shop_answered_batch(), at(-1))
+            .expect("an episode");
+
+        assert_eq!((episode.held_since, episode.last_held), (at(0), at(0)));
+        assert_eq!(episode.live_pages, 8);
     }
 }
