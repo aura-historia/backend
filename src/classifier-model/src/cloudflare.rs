@@ -37,15 +37,16 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CloudflareModel {
     ClefFlash,
-    #[default]
     Clef,
+    #[default]
+    Clef2,
 }
 
 impl CloudflareModel {
     fn context_tokens(self) -> usize {
         match self {
             Self::ClefFlash => 24_576,
-            Self::Clef => 65_536,
+            Self::Clef | Self::Clef2 => 65_536,
         }
     }
 
@@ -53,6 +54,7 @@ impl CloudflareModel {
         match self {
             Self::ClefFlash => "clef-flash",
             Self::Clef => "clef",
+            Self::Clef2 => "clef-2",
         }
     }
 
@@ -60,6 +62,7 @@ impl CloudflareModel {
         match self {
             Self::ClefFlash => &["@cf", "cloudflare", "clef-flash"],
             Self::Clef => &["@cf", "cloudflare", "clef"],
+            Self::Clef2 => &["@cf", "cloudflare", "clef-2"],
         }
     }
 }
@@ -71,6 +74,7 @@ impl FromStr for CloudflareModel {
         match value {
             "clef-flash" => Ok(Self::ClefFlash),
             "clef" => Ok(Self::Clef),
+            "clef-2" => Ok(Self::Clef2),
             _ => Err(ClassificationError::InvalidConfiguration),
         }
     }
@@ -1228,6 +1232,8 @@ mod tests {
             .unwrap_or_else(|_| panic!("valid Cloudflare client"));
         let clef = CloudflareClassifierModel::new(config(CloudflareModel::Clef))
             .unwrap_or_else(|_| panic!("valid Cloudflare client"));
+        let clef_2 = CloudflareClassifierModel::new(config(CloudflareModel::Clef2))
+            .unwrap_or_else(|_| panic!("valid Cloudflare client"));
         assert!(
             flash
                 .endpoint
@@ -1235,10 +1241,15 @@ mod tests {
                 .ends_with("/@cf/cloudflare/clef-flash")
         );
         assert!(clef.endpoint.as_str().ends_with("/@cf/cloudflare/clef"));
-        assert_eq!(CloudflareModel::default(), CloudflareModel::Clef);
+        assert!(clef_2.endpoint.as_str().ends_with("/@cf/cloudflare/clef-2"));
+        assert_eq!(CloudflareModel::default(), CloudflareModel::Clef2);
         assert_eq!(
             CloudflareModel::from_str("clef").unwrap(),
             CloudflareModel::Clef
+        );
+        assert_eq!(
+            CloudflareModel::from_str("clef-2").unwrap(),
+            CloudflareModel::Clef2
         );
         assert!(CloudflareModel::from_str("gemini").is_err());
     }

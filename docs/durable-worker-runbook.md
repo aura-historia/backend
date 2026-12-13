@@ -521,7 +521,7 @@ cargo test --locked -p search-filter-service --lib -- --ignored --exact product_
 
 The fixture manifest contains `label_provenance: "human-reviewed"`, `reviewed_by`,
 `dataset_revision`, `should_show_threshold: 0.5`, `batch_candidates` (1–50), optional
-`classifier_model` (default `clef`, must match the deployment), the verified current
+`classifier_model` (default `clef-2`, must match the deployment), the verified current
 `input_usd_per_million_tokens`, and `groups`. Each group is one filter selection with
 canonical ISO `language`, `base_queries`, optional `enhanced_description`, write-resolved
 `evidence_policy` and 1–50 `cases`. Each case has a unique opaque `id`, nullable
