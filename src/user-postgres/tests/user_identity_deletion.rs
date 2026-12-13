@@ -22,8 +22,8 @@ use user_service::use_cases::commands::delete_user_identity::{
     DeleteUserIdentityHandler, DeleteUserIdentityResult, DeleteUserIdentityUseCase,
 };
 use user_service::use_cases::{
-    DeleteUserCommand, DeleteUserHandler, DeleteUserUseCase, RegisterCognitoUserCommand,
-    RegisterCognitoUserHandler, RegisterCognitoUserUseCase,
+    CognitoEmail, DeleteUserCommand, DeleteUserHandler, DeleteUserUseCase,
+    RegisterCognitoUserCommand, RegisterCognitoUserHandler, RegisterCognitoUserUseCase,
 };
 
 const BUSINESS_SCHEMA: Postgres = Postgres::new("migrations");
@@ -201,7 +201,7 @@ async fn deletion_survives_provider_failure_and_fences_old_registration_but_allo
     );
     let mut command = RegisterCognitoUserCommand {
         identity: identity("old-subject"),
-        email: serde_email::Email::try_from("deleted@example.test").unwrap(),
+        email: CognitoEmail::Account(serde_email::Email::try_from("deleted@example.test").unwrap()),
         initial_first_name: None,
         initial_last_name: None,
         initial_language: None,
