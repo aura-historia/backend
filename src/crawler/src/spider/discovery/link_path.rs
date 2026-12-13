@@ -20,7 +20,9 @@ pub(crate) const MAX_PATH_SEGMENTS: usize = 25;
 /// Most repeated occurrences of a segment a path may hold. One allows a shop's real repetition,
 /// such as `/kategorie/stuehle/kategorie/tische/` or a slug that names its category again; a
 /// second is what self-nesting adds: a segment three times, a sequence of two twice
-/// (`/a/b/a/b/`), or two segments each twice in any order.
+/// (`/a/b/a/b/`), or two segments each twice in any order. This bounds a loop's depth, not its
+/// breadth: below a page that links `k` neighbours relatively, every order of up to `k + 1` of
+/// them with at most one repetition is still followed, 72 paths for `k = 3`.
 const MAX_REPEATED_SEGMENTS: usize = 1;
 
 /// Whether a crawl follows a link whose path is `url`'s: at most [`MAX_PATH_SEGMENTS`] non-empty
