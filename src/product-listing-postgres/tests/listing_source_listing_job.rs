@@ -504,3 +504,43 @@ async fn should_reopen_raw_capture_of_a_reinstated_source_so_a_repeated_observat
     change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
     assert_eq!(None, latest_input().await);
 }
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_make_a_withdrawal_wait_for_an_ingestion_write_that_read_the_source_active() {
+    use product_listing_postgres::SqlxListingSourceLifecycleGuardFactory;
+    use std::time::Duration;
+
+    let pool = get_postgres_client().await;
+    let source = seed_source(&pool).await;
+    let mut ingestion = SqlxUnitOfWork::new(pool.clone())
+        .begin()
+        .await
+        .unwrap_or_else(|error| panic!("begin ingestion: {error}"));
+    assert_eq!(
+        Some(listing_source_core::ListingSourceLifecycle::Active),
+        SqlxListingSourceLifecycleGuardFactory::new()
+            .in_transaction(&mut ingestion)
+            .lock_lifecycle(source)
+            .await
+            .unwrap_or_else(|error| panic!("lock lifecycle: {error}"))
+    );
+
+    let withdrawal = tokio::spawn({
+        let pool = pool.clone();
+        async move { change_lifecycle(&pool, source, withdraw()).await }
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        !withdrawal.is_finished(),
+        "the withdrawal waits for the ingestion write"
+    );
+
+    ingestion
+        .commit()
+        .await
+        .unwrap_or_else(|error| panic!("commit ingestion: {error}"));
+    tokio::time::timeout(Duration::from_secs(10), withdrawal)
+        .await
+        .unwrap_or_else(|_| panic!("the withdrawal proceeds once the write committed"))
+        .unwrap_or_else(|error| panic!("withdrawal task: {error}"));
+}

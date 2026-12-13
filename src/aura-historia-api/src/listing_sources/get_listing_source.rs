@@ -31,9 +31,17 @@ pub async fn get_listing_source(
     {
         Ok(result) => match ListingSourceData::try_from(result) {
             Ok(data) => axum::Json(data).into_response(),
-            Err(_) => ApiError::internal_server_error(LISTING_SOURCE_INTERNAL_ERROR)
-                .with_detail("Listing source detail failed internally.")
-                .into_response(),
+            Err(error) => {
+                tracing::error!(
+                    event = "listing_source.detail.invalid_read_model",
+                    listing_source_id = %listing_source_id,
+                    error = %error,
+                    "Listing source detail could not be represented"
+                );
+                ApiError::internal_server_error(LISTING_SOURCE_INTERNAL_ERROR)
+                    .with_detail("Listing source detail failed internally.")
+                    .into_response()
+            }
         },
         Err(error) => ApiError::from(error).into_response(),
     }
