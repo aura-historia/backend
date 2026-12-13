@@ -20,6 +20,9 @@ use content_notice_service::use_cases::queries::get_admin_content_notice::GetAdm
 use content_notice_service::use_cases::queries::list_admin_content_notices::ListAdminContentNoticesUseCase;
 use listing_source_service::use_cases::commands::create_listing_source::CreateListingSourceUseCase;
 use listing_source_service::use_cases::commands::delete_listing_source::DeleteListingSourceUseCase;
+use listing_source_service::use_cases::commands::listing_source_lifecycle::{
+    ReinstateListingSourceUseCase, WithdrawListingSourceUseCase,
+};
 use listing_source_service::use_cases::commands::update_listing_source::UpdateListingSourceUseCase;
 use listing_source_service::use_cases::queries::get_listing_source::GetListingSourceUseCase;
 use listing_source_service::use_cases::queries::get_public_listing_source_by_slug::GetPublicListingSourceBySlugUseCase;
@@ -910,6 +913,13 @@ impl ProductListingsState {
 
 pub use aura_historia_runtime::PublicListingSourceReadBudget;
 
+/// Withdrawal and reinstatement of a ListingSource.
+#[derive(Clone)]
+pub struct ListingSourceLifecycleUseCases {
+    pub(crate) withdraw: Arc<dyn WithdrawListingSourceUseCase>,
+    pub(crate) reinstate: Arc<dyn ReinstateListingSourceUseCase>,
+}
+
 #[derive(Clone)]
 pub struct ListingSourcesState {
     pub(crate) create: Arc<dyn CreateListingSourceUseCase>,
@@ -918,6 +928,7 @@ pub struct ListingSourcesState {
     pub(crate) put_ingestion_configuration:
         Option<Arc<dyn PutListingSourceIngestionConfigurationUseCase>>,
     pub(crate) delete: Option<Arc<dyn DeleteListingSourceUseCase>>,
+    pub(crate) lifecycle: Option<ListingSourceLifecycleUseCases>,
     pub(crate) list_administered: Arc<dyn ListAdministeredListingSourcesUseCase>,
     pub(crate) search: Arc<dyn SearchListingSourcesUseCase>,
     pub(crate) search_public: Option<Arc<dyn SearchPublicListingSourcesUseCase>>,
@@ -980,6 +991,7 @@ impl ListingSourcesState {
             update,
             put_ingestion_configuration: None,
             delete: None,
+            lifecycle: None,
             list_administered,
             search,
             search_public: None,
@@ -1006,6 +1018,18 @@ impl ListingSourcesState {
 
     pub fn with_delete(mut self, delete: Arc<dyn DeleteListingSourceUseCase>) -> Self {
         self.delete = Some(delete);
+        self
+    }
+
+    pub fn with_lifecycle(
+        mut self,
+        withdraw: Arc<dyn WithdrawListingSourceUseCase>,
+        reinstate: Arc<dyn ReinstateListingSourceUseCase>,
+    ) -> Self {
+        self.lifecycle = Some(ListingSourceLifecycleUseCases {
+            withdraw,
+            reinstate,
+        });
         self
     }
 

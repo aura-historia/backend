@@ -13,6 +13,7 @@ pub mod product_listing_ingestion;
 pub mod project_product_listing;
 pub mod record_product_listing_sale_observation;
 pub mod refresh_public_catalogue_overview;
+pub mod run_listing_source_listing_job;
 
 pub mod submit_product_listing_ingestion;
 #[cfg(test)]

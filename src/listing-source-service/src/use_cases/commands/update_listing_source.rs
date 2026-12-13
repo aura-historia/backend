@@ -355,6 +355,14 @@ mod tests {
         ) -> Result<Option<StoredListingSource>, ListingSourceRepositoryError> {
             Err(error())
         }
+        async fn find_withdrawn_by_site_host(
+            &mut self,
+            _: &str,
+        ) -> Result<Option<listing_source_core::ListingSourceId>, ListingSourceRepositoryError>
+        {
+            Ok(None)
+        }
+
         async fn find_deletion_blocker(
             &mut self,
             _: ListingSourceId,

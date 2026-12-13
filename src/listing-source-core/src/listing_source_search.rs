@@ -3,8 +3,8 @@ use geo::CountryCode;
 use party_core::party_id::PartyId;
 
 use crate::{
-    ListingIngestionMethod, ListingSourceId, ListingSourceSlugId, ListingSourceType,
-    PlatformTechnology,
+    ListingIngestionMethod, ListingSourceId, ListingSourceLifecycle, ListingSourceSlugId,
+    ListingSourceType, PlatformTechnology,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -19,4 +19,5 @@ pub struct ListingSourceSearch {
     pub ingestion_method: Option<ListingIngestionMethod>,
     /// Country of the source's effective location default; see `docs/geography.md`.
     pub country: Option<CountryCode>,
+    pub lifecycle: Option<ListingSourceLifecycle>,
 }

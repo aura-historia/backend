@@ -1,3 +1,4 @@
+mod listing_source_listing_jobs;
 mod listing_source_operator;
 mod object_id;
 mod product_listing_auction;
@@ -26,6 +27,9 @@ mod title;
 mod title_translation_revision;
 mod url;
 
+pub use listing_source_listing_jobs::{
+    SqlxListingSourceLifecycleGuardFactory, SqlxListingSourceListingJobStoreFactory,
+};
 pub use partner_product_listing_authorizer::SqlxPartnerProductListingAuthorizerFactory;
 
 pub use product_listing_command_receipt::SqlxProductListingCommandReceiptStoreFactory;

@@ -13,8 +13,8 @@ use domain_primitives::sort::{Sort, SortOrder};
 use geo::reference::ReferenceRelease;
 use geo::{CountryCode, country_from_code};
 use listing_source_core::{
-    ListingIngestionMethod, ListingSourceId, ListingSourceSearch, ListingSourceSlugId,
-    PlatformTechnology, SortListingSourceField,
+    ListingIngestionMethod, ListingSourceId, ListingSourceLifecycle, ListingSourceSearch,
+    ListingSourceSlugId, PlatformTechnology, SortListingSourceField,
 };
 use listing_source_service::use_cases::queries::search_listing_sources::{
     ListingSourceSearchCursor, ListingSourceSortKey, SearchListingSourcesRequest,
@@ -44,6 +44,8 @@ struct SearchListingSourcesQuery {
     platform_technology: Option<String>,
     #[serde(default)]
     country: Option<String>,
+    #[serde(default)]
+    lifecycle: Option<String>,
     #[serde(default)]
     sort: Option<String>,
     #[serde(default)]
@@ -110,6 +112,16 @@ fn parse_search_listing_sources_query(
             })
             .transpose()?,
         country: parse_country(query.country)?,
+        lifecycle: query
+            .lifecycle
+            .map(|value| {
+                ListingSourceLifecycle::from_code(&value).ok_or_else(|| {
+                    ApiError::bad_request(BAD_QUERY_PARAMETER_VALUE)
+                        .with_query_field("lifecycle")
+                        .with_detail("lifecycle must be ACTIVE or WITHDRAWN.")
+                })
+            })
+            .transpose()?,
     };
     let sort = parse_sort(query.sort.as_deref(), query.order.as_deref())?;
     let cursor = parse_cursor(query.size.as_deref(), query.search_after.as_deref())?;
@@ -299,7 +311,7 @@ mod tests {
         let operator_party_id = PartyId::new();
         let cursor = cursor(ListingSourceSortKey::Created(OffsetDateTime::UNIX_EPOCH));
         let request = parse_search_listing_sources_query(Some(&format!(
-            "query=operator&name=Antik&listingSourceId={listing_source_id}&listingSourceSlugId=antik-source&operatorPartyId={operator_party_id}&listingSourceType=AUCTION_HOUSE&ingestionMethod=SHOPIFY&platformTechnology=CUSTOM_PLATFORM_2&country=DE&sort=created&order=desc&size=200&searchAfter={}",
+            "query=operator&name=Antik&listingSourceId={listing_source_id}&listingSourceSlugId=antik-source&operatorPartyId={operator_party_id}&listingSourceType=AUCTION_HOUSE&ingestionMethod=SHOPIFY&platformTechnology=CUSTOM_PLATFORM_2&country=DE&lifecycle=WITHDRAWN&sort=created&order=desc&size=200&searchAfter={}",
             encode_search_after(cursor.clone())
         )))?;
 
@@ -331,6 +343,10 @@ mod tests {
             request.search.ingestion_method
         );
         assert_eq!(Some(CountryCode::DEU), request.search.country);
+        assert_eq!(
+            Some(listing_source_core::ListingSourceLifecycle::Withdrawn),
+            request.search.lifecycle
+        );
         assert_eq!(
             Some(Sort {
                 sort: SortListingSourceField::Created,
@@ -396,6 +412,8 @@ mod tests {
             "country=DEU",
             "country=XX",
             "country=",
+            "lifecycle=withdrawn",
+            "lifecycle=",
         ] {
             assert!(
                 parse_search_listing_sources_query(Some(query)).is_err(),

@@ -5,6 +5,7 @@ pub mod get_listing_source;
 pub mod get_listing_source_by_slug;
 pub mod get_public_listing_source_coverage;
 pub mod list_my_listing_sources;
+pub mod listing_source_lifecycle;
 pub mod location_default;
 pub mod put_ingestion_configuration;
 pub mod search_listing_sources;

@@ -1,0 +1,379 @@
+//! A source withdrawal withdraws its active listings in bounded batches, and its reinstatement
+//! restores exactly the ones it withdrew that nothing changed since.
+
+use application::{
+    operation_context::{CorrelationId, OperationContext, Principal, RequestId},
+    transaction::{Transaction, UnitOfWork},
+};
+use auction_postgres::SqlxAuctionReferenceValidatorFactory;
+use indexmap::IndexSet;
+use listing_source_core::{
+    ListingSourceId, ListingSourceWithdrawal, ListingSourceWithdrawalReason,
+};
+use listing_source_postgres::{
+    SqlxListingSourceListingJobsFactory, SqlxListingSourceRepositoryFactory,
+};
+use listing_source_service::{
+    listing_source_lifecycle::{ListingSourceLifecycleChange, change_listing_source_lifecycle},
+    ports::ListingSourceStorageVersion,
+};
+use localization::{Language, Localized};
+use platform_postgres::SqlxUnitOfWork;
+use product_listing_core::{
+    listing_availability::ListingAvailability,
+    product_listing::{NewProductListing, ProductListing, ProductListingPricing},
+    product_listing_id::ProductListingId,
+    product_listing_slug_id::ProductListingSlugId,
+    source_listing_id::SourceListingId,
+    title::Title,
+};
+use product_listing_postgres::{
+    SqlxListingSourceListingJobStoreFactory, SqlxProductListingEventAppenderFactory,
+    SqlxProductListingRepositoryFactory,
+};
+use product_listing_service::{
+    ports::*,
+    use_cases::{
+        ListingSourceListingJobRound, RunListingSourceListingJobHandler,
+        RunListingSourceListingJobUseCase,
+        commands::admin_product_listings::{
+            AdminProductListingLifecycleCommand, AdminProductListingMutationHandler,
+            RestoreAdminProductListingUseCase, WithdrawAdminProductListingUseCase,
+        },
+    },
+};
+use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_postgres_client};
+use time::OffsetDateTime;
+use url::Url;
+use user_core::user_id::UserId;
+use user_service::use_cases::queries::check_user_admin::{
+    CheckUserAdminError, CheckUserAdminRequest, CheckUserAdminResult, CheckUserAdminUseCase,
+};
+
+const BUSINESS_SCHEMA: Postgres = Postgres::new("migrations");
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_withdraw_and_restore_only_the_listings_the_source_withdrawal_withdrew() {
+    let pool = get_postgres_client().await;
+    let source = seed_source(&pool).await;
+    let first = seed_listing(&pool, source, "first").await;
+    let second = seed_listing(&pool, source, "second").await;
+    let third = seed_listing(&pool, source, "third").await;
+    let withdrawn_before = seed_listing(&pool, source, "withdrawn-before").await;
+    admin_withdraw(&pool, withdrawn_before).await;
+    let jobs = job(&pool);
+
+    change_lifecycle(&pool, source, withdraw()).await;
+    let first_batch = run(&jobs, 2).await;
+    let second_batch = run(&jobs, 2).await;
+
+    assert!(matches!(
+        first_batch,
+        ListingSourceListingJobRound::Batch(ref batch)
+            if batch.visited == 2 && batch.changed == 2 && !batch.completed && batch.total == 3
+    ));
+    assert!(matches!(
+        second_batch,
+        ListingSourceListingJobRound::Batch(ref batch)
+            if batch.changed == 1 && batch.completed && batch.processed == 3
+    ));
+    assert_eq!(ListingSourceListingJobRound::Idle, run(&jobs, 2).await);
+    for listing in [first, second, third, withdrawn_before] {
+        assert_eq!("WITHDRAWN", lifecycle(&pool, listing).await);
+    }
+    assert_eq!(
+        vec![first, second, third]
+            .into_iter()
+            .map(ProductListingId::into_uuid)
+            .collect::<std::collections::BTreeSet<_>>(),
+        recorded(&pool, source).await
+    );
+    assert_eq!(1, changed_events(&pool, third).await);
+
+    // Something else changed the second listing after the withdrawal: it is not restored.
+    admin_restore(&pool, second).await;
+    admin_withdraw(&pool, second).await;
+    change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
+    while run(&jobs, 2).await != ListingSourceListingJobRound::Idle {}
+
+    assert_eq!("ACTIVE", lifecycle(&pool, first).await);
+    assert_eq!("ACTIVE", lifecycle(&pool, third).await);
+    assert_eq!("WITHDRAWN", lifecycle(&pool, second).await);
+    assert_eq!("WITHDRAWN", lifecycle(&pool, withdrawn_before).await);
+    assert!(recorded(&pool, source).await.is_empty());
+    let (processed, total, completed) = job_row(&pool, source).await;
+    assert_eq!((3, Some(3), true), (processed, total, completed));
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_withdraw_again_the_listings_a_reinstatement_restored_when_withdrawn_mid_restore() {
+    let pool = get_postgres_client().await;
+    let source = seed_source(&pool).await;
+    let listings = [
+        seed_listing(&pool, source, "a").await,
+        seed_listing(&pool, source, "b").await,
+        seed_listing(&pool, source, "c").await,
+    ];
+    let jobs = job(&pool);
+    change_lifecycle(&pool, source, withdraw()).await;
+    while run(&jobs, 10).await != ListingSourceListingJobRound::Idle {}
+
+    change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
+    run(&jobs, 1).await;
+    change_lifecycle(&pool, source, withdraw()).await;
+    while run(&jobs, 10).await != ListingSourceListingJobRound::Idle {}
+
+    for listing in listings {
+        assert_eq!("WITHDRAWN", lifecycle(&pool, listing).await);
+    }
+    assert_eq!(3, recorded(&pool, source).await.len());
+
+    change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
+    while run(&jobs, 10).await != ListingSourceListingJobRound::Idle {}
+    for listing in listings {
+        assert_eq!("ACTIVE", lifecycle(&pool, listing).await);
+    }
+}
+
+fn job(pool: &sqlx::PgPool) -> impl RunListingSourceListingJobUseCase {
+    RunListingSourceListingJobHandler::new(
+        SqlxUnitOfWork::new(pool.clone()),
+        SqlxListingSourceListingJobStoreFactory::new(),
+        SqlxProductListingRepositoryFactory::new(),
+        SqlxProductListingEventAppenderFactory::new(),
+    )
+}
+
+async fn run(
+    jobs: &impl RunListingSourceListingJobUseCase,
+    batch: u16,
+) -> ListingSourceListingJobRound {
+    jobs.execute(batch)
+        .await
+        .unwrap_or_else(|error| panic!("run listing job batch: {error:?}"))
+}
+
+fn withdraw() -> ListingSourceLifecycleChange {
+    ListingSourceLifecycleChange::Withdraw(ListingSourceWithdrawal {
+        reason: ListingSourceWithdrawalReason::Admin,
+        withdrawn_at: OffsetDateTime::now_utc(),
+        withdrawn_by: UserId::new(),
+    })
+}
+
+/// Changes the lifecycle at the source's current version, as an administrator would after reading
+/// it.
+async fn change_lifecycle(
+    pool: &sqlx::PgPool,
+    source: ListingSourceId,
+    change: ListingSourceLifecycleChange,
+) {
+    let version = sqlx::query_scalar::<_, i64>(
+        "SELECT version FROM listing_sources WHERE listing_source_id = $1",
+    )
+    .bind(source.into_uuid())
+    .fetch_one(pool)
+    .await
+    .unwrap_or_else(|error| panic!("read source version: {error}"));
+    let mut tx = SqlxUnitOfWork::new(pool.clone())
+        .begin()
+        .await
+        .unwrap_or_else(|error| panic!("begin lifecycle change: {error}"));
+    change_listing_source_lifecycle(
+        &mut tx,
+        &SqlxListingSourceRepositoryFactory::new(),
+        &SqlxListingSourceListingJobsFactory::new(),
+        source,
+        ListingSourceStorageVersion::try_from(version)
+            .unwrap_or_else(|error| panic!("source version: {error}")),
+        change,
+    )
+    .await
+    .unwrap_or_else(|error| panic!("change source lifecycle: {error:?}"));
+    tx.commit()
+        .await
+        .unwrap_or_else(|error| panic!("commit lifecycle change: {error}"));
+}
+
+async fn seed_source(pool: &sqlx::PgPool) -> ListingSourceId {
+    let party_id = uuid::Uuid::now_v7();
+    let id = ListingSourceId::new();
+    sqlx::query("INSERT INTO parties (party_id, party_slug_id, name) VALUES ($1, $2, 'Operator')")
+        .bind(party_id)
+        .bind(format!("party-{party_id}"))
+        .execute(pool)
+        .await
+        .unwrap_or_else(|error| panic!("insert party: {error}"));
+    sqlx::query(
+        "INSERT INTO listing_sources (listing_source_id, listing_source_slug_id, name, operator_party_id, listing_source_type) VALUES ($1, $2, 'Source', $3, 'DEALER')",
+    )
+    .bind(id.into_uuid())
+    .bind(format!("source-{}", id.into_uuid()))
+    .bind(party_id)
+    .execute(pool)
+    .await
+    .unwrap_or_else(|error| panic!("insert listing source: {error}"));
+    id
+}
+
+async fn seed_listing(pool: &sqlx::PgPool, source: ListingSourceId, key: &str) -> ProductListingId {
+    let id = ProductListingId::new();
+    let mut product = ProductListing::create(NewProductListing {
+        id,
+        title_slug_id: ProductListingSlugId::from_title_and_suffix(
+            &format!("Listing {key}"),
+            "a1b2c3",
+        )
+        .unwrap_or_else(|error| panic!("slug: {error}")),
+        listing_source_id: source,
+        source_listing_id: SourceListingId::try_from(key)
+            .unwrap_or_else(|error| panic!("source listing ID: {error}")),
+        title: Some(Localized::new(Language::En, Title::from("Listing"))),
+        description: None,
+        pricing: ProductListingPricing::default(),
+        availability: Some(ListingAvailability::Available),
+        url: Url::parse(&format!("https://source.example.test/{key}"))
+            .unwrap_or_else(|error| panic!("URL: {error}")),
+        images: IndexSet::new(),
+        auction: None,
+    })
+    .unwrap_or_else(|error| panic!("create listing: {error}"));
+    let event = stamp_product_listing_event(
+        id,
+        OffsetDateTime::now_utc(),
+        product
+            .take_pending_event_payload()
+            .unwrap_or_else(|| panic!("discovered event")),
+    );
+    let mut tx = SqlxUnitOfWork::new(pool.clone())
+        .begin()
+        .await
+        .unwrap_or_else(|error| panic!("begin seed: {error}"));
+    SqlxProductListingRepositoryFactory::new()
+        .in_transaction(&mut tx)
+        .insert(&product, event.event_id)
+        .await
+        .unwrap_or_else(|error| panic!("insert listing: {error}"));
+    SqlxProductListingEventAppenderFactory::new()
+        .in_transaction(&mut tx)
+        .append(&event)
+        .await
+        .unwrap_or_else(|error| panic!("append discovered event: {error}"));
+    tx.commit()
+        .await
+        .unwrap_or_else(|error| panic!("commit seed: {error}"));
+    id
+}
+
+struct Admin;
+
+#[async_trait::async_trait]
+impl CheckUserAdminUseCase for Admin {
+    async fn execute(
+        &self,
+        _: &OperationContext,
+        _: CheckUserAdminRequest,
+    ) -> Result<CheckUserAdminResult, CheckUserAdminError> {
+        Ok(CheckUserAdminResult)
+    }
+}
+
+fn admin(
+    pool: &sqlx::PgPool,
+) -> AdminProductListingMutationHandler<
+    SqlxUnitOfWork,
+    SqlxProductListingRepositoryFactory,
+    SqlxProductListingEventAppenderFactory,
+    Admin,
+    SqlxAuctionReferenceValidatorFactory,
+> {
+    AdminProductListingMutationHandler::new(
+        SqlxUnitOfWork::new(pool.clone()),
+        SqlxProductListingRepositoryFactory::new(),
+        SqlxProductListingEventAppenderFactory::new(),
+        Admin,
+        SqlxAuctionReferenceValidatorFactory::new(),
+    )
+}
+
+async fn admin_command(
+    pool: &sqlx::PgPool,
+    listing: ProductListingId,
+) -> (OperationContext, AdminProductListingLifecycleCommand) {
+    let version = sqlx::query_scalar::<_, i64>(
+        "SELECT version FROM product_listings WHERE product_listing_id = $1",
+    )
+    .bind(listing.into_uuid())
+    .fetch_one(pool)
+    .await
+    .unwrap_or_else(|error| panic!("read listing version: {error}"));
+    (
+        OperationContext {
+            principal: Principal::User(UserId::new()),
+            request_id: RequestId::new("listing-job-test"),
+            correlation_id: CorrelationId::new("listing-job-test"),
+        },
+        AdminProductListingLifecycleCommand {
+            product_listing_id: listing,
+            expected_version: ProductListingStorageVersion::try_from(version)
+                .unwrap_or_else(|error| panic!("listing version: {error}")),
+        },
+    )
+}
+
+async fn admin_withdraw(pool: &sqlx::PgPool, listing: ProductListingId) {
+    let (context, command) = admin_command(pool, listing).await;
+    WithdrawAdminProductListingUseCase::execute(&admin(pool), &context, command)
+        .await
+        .unwrap_or_else(|error| panic!("admin withdraw: {error}"));
+}
+
+async fn admin_restore(pool: &sqlx::PgPool, listing: ProductListingId) {
+    let (context, command) = admin_command(pool, listing).await;
+    RestoreAdminProductListingUseCase::execute(&admin(pool), &context, command)
+        .await
+        .unwrap_or_else(|error| panic!("admin restore: {error}"));
+}
+
+async fn lifecycle(pool: &sqlx::PgPool, listing: ProductListingId) -> String {
+    sqlx::query_scalar("SELECT lifecycle FROM product_listings WHERE product_listing_id = $1")
+        .bind(listing.into_uuid())
+        .fetch_one(pool)
+        .await
+        .unwrap_or_else(|error| panic!("read listing lifecycle: {error}"))
+}
+
+async fn recorded(
+    pool: &sqlx::PgPool,
+    source: ListingSourceId,
+) -> std::collections::BTreeSet<uuid::Uuid> {
+    sqlx::query_scalar(
+        "SELECT product_listing_id FROM listing_source_withdrawn_listings WHERE listing_source_id = $1",
+    )
+    .bind(source.into_uuid())
+    .fetch_all(pool)
+    .await
+    .unwrap_or_else(|error| panic!("read withdrawn records: {error}"))
+    .into_iter()
+    .collect()
+}
+
+async fn changed_events(pool: &sqlx::PgPool, listing: ProductListingId) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM product_listing_events WHERE product_listing_id = $1 AND event_type = 'PRODUCT_LISTING_CHANGED'",
+    )
+    .bind(listing.into_uuid())
+    .fetch_one(pool)
+    .await
+    .unwrap_or_else(|error| panic!("count change events: {error}"))
+}
+
+async fn job_row(pool: &sqlx::PgPool, source: ListingSourceId) -> (i64, Option<i64>, bool) {
+    sqlx::query_as(
+        "SELECT processed, total, completed IS NOT NULL FROM listing_source_listing_jobs WHERE listing_source_id = $1",
+    )
+    .bind(source.into_uuid())
+    .fetch_one(pool)
+    .await
+    .unwrap_or_else(|error| panic!("read job row: {error}"))
+}

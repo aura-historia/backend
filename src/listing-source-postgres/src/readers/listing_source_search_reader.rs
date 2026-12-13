@@ -6,8 +6,9 @@ use domain_primitives::sort::{Sort, SortOrder};
 
 use listing_source_core::{
     InvalidListingIngestionMethod, InvalidListingSourceSlug, InvalidListingSourceType,
-    ListingSourceId, ListingSourceName, ListingSourcePresentation, ListingSourceSearch,
-    ListingSourceSlugId, PlatformTechnology, PlatformTechnologyError, SortListingSourceField,
+    ListingSourceId, ListingSourceLifecycle, ListingSourceName, ListingSourcePresentation,
+    ListingSourceSearch, ListingSourceSlugId, PlatformTechnology, PlatformTechnologyError,
+    SortListingSourceField,
 };
 use listing_source_service::ports::{
     ListingSourceSearchReadError, ListingSourceSearchReader, ListingSourceSearchReaderFactory,
@@ -67,6 +68,7 @@ struct ListingSourceSearchRow {
     url: Option<String>,
     image: Option<String>,
     referral_configuration: Option<serde_json::Value>,
+    lifecycle: String,
     created: OffsetDateTime,
     updated: OffsetDateTime,
 }
@@ -97,6 +99,8 @@ enum ListingSourceSearchRowMappingError {
     PartyName(#[source] PartyNameError),
     #[error("invalid listing source referral configuration")]
     ReferralConfiguration(#[source] PersistedReferralConfigurationError),
+    #[error("invalid listing source lifecycle persisted")]
+    Lifecycle,
 }
 
 impl TryFrom<ListingSourceSearchRow> for ListingSourceSearchSummary {
@@ -151,6 +155,8 @@ impl TryFrom<ListingSourceSearchRow> for ListingSourceSearchSummary {
                 row.referral_configuration.as_ref(),
             )
             .map_err(Self::Error::ReferralConfiguration)?,
+            lifecycle: ListingSourceLifecycle::from_code(&row.lifecycle)
+                .ok_or(Self::Error::Lifecycle)?,
             created: row.created,
             updated: row.updated,
         })
@@ -177,12 +183,12 @@ impl ListingSourceSearchReader for SqlxListingSourceSearchReader<'_> {
         let columns = keyset_columns(sort);
 
         let mut builder = QueryBuilder::<Postgres>::new(
-            "WITH filtered AS (SELECT s.listing_source_id, s.listing_source_slug_id, s.name AS listing_source_name, s.listing_source_type, s.operator_party_id, p.party_slug_id AS operator_party_slug_id, p.name AS operator_party_name, operator_partnership.partnership_id AS operator_partnership_id, COALESCE(array_agg(m.ingestion_method) FILTER (WHERE m.ingestion_method IS NOT NULL), ARRAY[]::text[]) AS ingestion_methods, s.url, s.image, s.platform_technology, s.referral_configuration, s.created, s.updated FROM listing_sources s JOIN parties p ON p.party_id = s.operator_party_id LEFT JOIN partnerships operator_partnership ON operator_partnership.party_id = s.operator_party_id AND operator_partnership.business_state = 'ACTIVE' LEFT JOIN listing_source_ingestion_methods m ON m.listing_source_id = s.listing_source_id WHERE TRUE",
+            "WITH filtered AS (SELECT s.listing_source_id, s.listing_source_slug_id, s.name AS listing_source_name, s.listing_source_type, s.operator_party_id, p.party_slug_id AS operator_party_slug_id, p.name AS operator_party_name, operator_partnership.partnership_id AS operator_partnership_id, COALESCE(array_agg(m.ingestion_method) FILTER (WHERE m.ingestion_method IS NOT NULL), ARRAY[]::text[]) AS ingestion_methods, s.url, s.image, s.platform_technology, s.referral_configuration, s.lifecycle, s.created, s.updated FROM listing_sources s JOIN parties p ON p.party_id = s.operator_party_id LEFT JOIN partnerships operator_partnership ON operator_partnership.party_id = s.operator_party_id AND operator_partnership.business_state = 'ACTIVE' LEFT JOIN listing_source_ingestion_methods m ON m.listing_source_id = s.listing_source_id WHERE TRUE",
         );
         push_filters(&mut builder, &request.search);
-        builder.push(" GROUP BY s.listing_source_id, s.listing_source_slug_id, s.name, s.listing_source_type, s.operator_party_id, p.party_slug_id, p.name, operator_partnership.partnership_id, s.url, s.image, s.platform_technology, s.referral_configuration, s.created, s.updated");
+        builder.push(" GROUP BY s.listing_source_id, s.listing_source_slug_id, s.name, s.listing_source_type, s.operator_party_id, p.party_slug_id, p.name, operator_partnership.partnership_id, s.url, s.image, s.platform_technology, s.referral_configuration, s.lifecycle, s.created, s.updated");
         builder.push(
-            ") SELECT listing_source_id, listing_source_slug_id, listing_source_name, listing_source_type, operator_party_id, operator_party_slug_id, operator_party_name, operator_partnership_id, ingestion_methods, url, image, platform_technology, referral_configuration, created, updated FROM filtered WHERE TRUE",
+            ") SELECT listing_source_id, listing_source_slug_id, listing_source_name, listing_source_type, operator_party_id, operator_party_slug_id, operator_party_name, operator_partnership_id, ingestion_methods, url, image, platform_technology, referral_configuration, lifecycle, created, updated FROM filtered WHERE TRUE",
         );
         if let Some(after) = cursor.search_after {
             keyset::push_after(&mut builder, &columns, position(sort.sort, after)?).map_err(
@@ -329,6 +335,11 @@ fn push_filters(builder: &mut QueryBuilder<Postgres>, search: &ListingSourceSear
         builder.push_bind(ingestion_method.as_str());
         builder.push(")");
     }
+    if let Some(lifecycle) = search.lifecycle {
+        builder
+            .push(" AND s.lifecycle = ")
+            .push_bind(lifecycle.as_str());
+    }
     if let Some(country) = search.country {
         builder
             .push(LOCATED_IN_COUNTRY)
@@ -392,6 +403,7 @@ mod tests {
             url: None,
             image: None,
             referral_configuration: None,
+            lifecycle: "ACTIVE".to_owned(),
             created: OffsetDateTime::UNIX_EPOCH,
             updated: OffsetDateTime::UNIX_EPOCH,
         }

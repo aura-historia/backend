@@ -1,7 +1,8 @@
+use super::ListingSourceStorageVersion;
 use application::error::BoxError;
 use listing_source_core::{
-    ListingIngestionMethod, ListingSourceId, ListingSourceName, ListingSourceSlugId,
-    ListingSourceType, PlatformTechnology,
+    ListingIngestionMethod, ListingSourceId, ListingSourceLifecycle, ListingSourceName,
+    ListingSourceSlugId, ListingSourceType, ListingSourceWithdrawal, PlatformTechnology,
 };
 use partnership_core::partnership_id::PartnershipId;
 use party_core::{party_id::PartyId, party_name::PartyName, party_slug_id::PartySlugId};
@@ -22,8 +23,35 @@ pub struct ListingSourceDetails {
     pub ingestion_methods: std::collections::HashSet<ListingIngestionMethod>,
     pub url: Option<url::Url>,
     pub image: Option<url::Url>,
+    /// Present exactly while the source is withdrawn.
+    pub withdrawal: Option<ListingSourceWithdrawal>,
+    /// The job of the source's latest lifecycle change, absent before its first withdrawal.
+    pub listing_job: Option<ListingSourceListingJobView>,
+    /// The version lifecycle commands expect.
+    pub version: ListingSourceStorageVersion,
     pub created: OffsetDateTime,
     pub updated: OffsetDateTime,
+}
+
+impl ListingSourceDetails {
+    pub fn lifecycle(&self) -> ListingSourceLifecycle {
+        if self.withdrawal.is_some() {
+            ListingSourceLifecycle::Withdrawn
+        } else {
+            ListingSourceLifecycle::Active
+        }
+    }
+}
+
+/// How far the job that brings the source's listings in line with its lifecycle has come: a
+/// withdrawn source's job withdraws listings, an active source's job restores them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListingSourceListingJobView {
+    pub scheduled: OffsetDateTime,
+    /// The listings the job visits, known once its first batch ran.
+    pub total: Option<u64>,
+    pub processed: u64,
+    pub completed: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, thiserror::Error)]

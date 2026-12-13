@@ -244,6 +244,13 @@ pub trait ListingSourceRepository: Send {
         &mut self,
         id: ListingSourceId,
     ) -> Result<Option<StoredListingSource>, ListingSourceRepositoryError>;
+    /// A withdrawn ListingSource whose site has `site_host`
+    /// ([`listing_source_core::ListingSourcePresentation::site_host`]), so a provider that was
+    /// taken off is reinstated rather than created a second time.
+    async fn find_withdrawn_by_site_host(
+        &mut self,
+        site_host: &str,
+    ) -> Result<Option<ListingSourceId>, ListingSourceRepositoryError>;
     async fn find_deletion_blocker(
         &mut self,
         id: ListingSourceId,

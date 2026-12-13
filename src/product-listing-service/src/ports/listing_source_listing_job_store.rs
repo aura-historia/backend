@@ -1,0 +1,97 @@
+use super::ProductListingStorageVersion;
+use application::error::BoxError;
+use listing_source_core::{ListingSourceId, ListingSourceLifecycle};
+use product_listing_core::product_listing_id::ProductListingId;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ListingSourceListingJobStoreError {
+    #[error("temporary listing source listing job store failure")]
+    TemporarilyUnavailable {
+        #[source]
+        source: BoxError,
+    },
+    #[error("invalid persisted listing source listing job")]
+    InvalidPersistedState {
+        #[source]
+        source: BoxError,
+    },
+}
+
+/// An unfinished listing job of one ListingSource, claimed with the source's current lifecycle,
+/// which says what the job does: a withdrawn source's job withdraws its active listings, an
+/// active source's job restores the listings its withdrawal withdrew.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimedListingSourceListingJob {
+    pub listing_source_id: ListingSourceId,
+    pub lifecycle: ListingSourceLifecycle,
+    pub progress: ListingSourceListingJobProgress,
+}
+
+/// Where a listing job stands. Listings are visited in ID order after `after`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListingSourceListingJobProgress {
+    pub after: Option<ProductListingId>,
+    /// The listings the job has to visit, counted by its first batch.
+    pub total: Option<u64>,
+    pub processed: u64,
+}
+
+/// A listing a source withdrawal withdrew, and the version the withdrawal left it at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WithdrawnListingRecord {
+    pub product_listing_id: ProductListingId,
+    pub withdrawn_version: ProductListingStorageVersion,
+}
+
+#[async_trait::async_trait]
+pub trait ListingSourceListingJobStore: Send {
+    /// Claims the longest-waiting unfinished job until the transaction ends, holding its
+    /// source's lifecycle as [`super::ListingSourceLifecycleGuard`] does. `None` when no job is
+    /// waiting or another worker holds the next one.
+    async fn claim_next(
+        &mut self,
+    ) -> Result<Option<ClaimedListingSourceListingJob>, ListingSourceListingJobStoreError>;
+    async fn count_active_listings(
+        &mut self,
+        listing_source_id: ListingSourceId,
+    ) -> Result<u64, ListingSourceListingJobStoreError>;
+    async fn active_listings_after(
+        &mut self,
+        listing_source_id: ListingSourceId,
+        after: Option<ProductListingId>,
+        limit: u16,
+    ) -> Result<Vec<ProductListingId>, ListingSourceListingJobStoreError>;
+    /// Records a listing the source's withdrawal withdrew; recording it again replaces its
+    /// version.
+    async fn record_withdrawn(
+        &mut self,
+        listing_source_id: ListingSourceId,
+        record: WithdrawnListingRecord,
+    ) -> Result<(), ListingSourceListingJobStoreError>;
+    async fn count_withdrawn_records(
+        &mut self,
+        listing_source_id: ListingSourceId,
+    ) -> Result<u64, ListingSourceListingJobStoreError>;
+    async fn withdrawn_records_after(
+        &mut self,
+        listing_source_id: ListingSourceId,
+        after: Option<ProductListingId>,
+        limit: u16,
+    ) -> Result<Vec<WithdrawnListingRecord>, ListingSourceListingJobStoreError>;
+    async fn forget_withdrawn(
+        &mut self,
+        listing_source_id: ListingSourceId,
+        product_listing_id: ProductListingId,
+    ) -> Result<(), ListingSourceListingJobStoreError>;
+    /// Stores the claimed job's progress; `completed` finishes it.
+    async fn checkpoint(
+        &mut self,
+        listing_source_id: ListingSourceId,
+        progress: ListingSourceListingJobProgress,
+        completed: bool,
+    ) -> Result<(), ListingSourceListingJobStoreError>;
+}
+
+pub trait ListingSourceListingJobStoreFactory<Tx>: Send + Sync {
+    fn in_transaction<'tx>(&'tx self, tx: &'tx mut Tx) -> impl ListingSourceListingJobStore + 'tx;
+}

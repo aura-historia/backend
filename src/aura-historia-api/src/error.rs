@@ -216,6 +216,9 @@ pub(crate) const LISTING_SOURCE_COVERAGE_ESTIMATE_NOT_FOUND: ApiErrorCode =
 pub(crate) const LISTING_SOURCE_INTERNAL_ERROR: ApiErrorCode =
     ApiErrorCode("LISTING_SOURCE_INTERNAL_ERROR");
 pub(crate) const LISTING_SOURCE_NOT_FOUND: ApiErrorCode = ApiErrorCode("LISTING_SOURCE_NOT_FOUND");
+pub(crate) const LISTING_SOURCE_CONCURRENCY_CONFLICT: ApiErrorCode =
+    ApiErrorCode("LISTING_SOURCE_CONCURRENCY_CONFLICT");
+pub(crate) const LISTING_SOURCE_WITHDRAWN: ApiErrorCode = ApiErrorCode("LISTING_SOURCE_WITHDRAWN");
 pub(crate) const LISTING_SOURCE_TEMPORARILY_UNAVAILABLE: ApiErrorCode =
     ApiErrorCode("LISTING_SOURCE_TEMPORARILY_UNAVAILABLE");
 pub(crate) const PARTY_INTERNAL_ERROR: ApiErrorCode = ApiErrorCode("PARTY_INTERNAL_ERROR");
@@ -1167,6 +1170,13 @@ impl From<UpdateSearchFilterMatchFeedbackError> for ApiError {
     }
 }
 
+/// A creation would list the site of a withdrawn ListingSource, which is reinstated instead.
+fn withdrawn_source_exists(listing_source_id: listing_source_core::ListingSourceId) -> ApiError {
+    ApiError::conflict(LISTING_SOURCE_WITHDRAWN).with_detail(format!(
+        "Withdrawn listing source {listing_source_id} already lists this site; reinstate it instead."
+    ))
+}
+
 impl From<CreateListingSourceError> for ApiError {
     fn from(error: CreateListingSourceError) -> Self {
         match error {
@@ -1185,6 +1195,9 @@ impl From<CreateListingSourceError> for ApiError {
             CreateListingSourceError::ListingIngestionConfigurationMismatch => {
                 ApiError::bad_request(BAD_BODY_VALUE)
                     .with_detail("Listing source ingestion configuration is invalid.")
+            }
+            CreateListingSourceError::WithdrawnSourceExists { listing_source_id } => {
+                withdrawn_source_exists(listing_source_id)
             }
             CreateListingSourceError::OperatorPartySlugConflict { .. }
             | CreateListingSourceError::SlugConflict { .. }
@@ -3284,6 +3297,9 @@ impl From<ApprovePartnershipApplicationError> for ApiError {
                 ApiError::not_found(PARTNERSHIP_APPLICATION_LISTING_SOURCE_NOT_FOUND)
                     .with_detail("Listing source was not found.")
             }
+            ApprovePartnershipApplicationError::WithdrawnListingSourceExists {
+                listing_source_id,
+            } => withdrawn_source_exists(listing_source_id),
             ApprovePartnershipApplicationError::ApplicationNotApprovable
             | ApprovePartnershipApplicationError::ConcurrencyConflict
             | ApprovePartnershipApplicationError::SlugConflict { .. } => {

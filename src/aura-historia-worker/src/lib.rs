@@ -7,6 +7,7 @@ pub mod config;
 pub mod dispatcher;
 pub mod embedding_batches;
 pub mod health_metrics;
+pub mod listing_source_listing_jobs;
 pub mod scope;
 pub mod scopes;
 pub mod translation_batches;
@@ -64,7 +65,34 @@ pub async fn compose_background_tasks(
         let rounds = embedding_batches::compose(pool).await?;
         tasks.push(embedding_rounds(rounds, embedding_batches::ROUND_INTERVAL));
     }
+    if config
+        .scopes
+        .iter()
+        .any(|scope| scope.scope == ConsumedScope::ProductListingIngestion)
+    {
+        tasks.push(listing_source_listing_job_rounds(
+            listing_source_listing_jobs::compose(pool),
+            listing_source_listing_jobs::PACE,
+            listing_source_listing_jobs::IDLE_INTERVAL,
+        ));
+    }
     Ok(tasks)
+}
+
+/// The listing source listing job batches as a background task.
+pub fn listing_source_listing_job_rounds(
+    use_case: Arc<dyn product_listing_service::use_cases::RunListingSourceListingJobUseCase>,
+    pace: std::time::Duration,
+    idle_interval: std::time::Duration,
+) -> BackgroundTask {
+    Box::new(move |shutdown| {
+        Box::pin(listing_source_listing_jobs::run(
+            use_case,
+            pace,
+            idle_interval,
+            shutdown,
+        ))
+    })
 }
 
 /// The title translation rounds as a background task.

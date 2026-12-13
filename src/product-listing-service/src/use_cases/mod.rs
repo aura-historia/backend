@@ -36,6 +36,11 @@ pub use commands::refresh_public_catalogue_overview::{
     RefreshPublicCatalogueOverviewError, RefreshPublicCatalogueOverviewHandler,
     RefreshPublicCatalogueOverviewUseCase,
 };
+pub use commands::run_listing_source_listing_job::{
+    ListingSourceListingJobBatch, ListingSourceListingJobRound,
+    MAX_LISTING_SOURCE_LISTING_JOB_BATCH, RunListingSourceListingJobError,
+    RunListingSourceListingJobHandler, RunListingSourceListingJobUseCase,
+};
 
 pub use commands::process_product_listing_ingestion::{
     ProcessProductListingIngestionHandler, ProcessProductListingIngestionUseCase,

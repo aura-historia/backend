@@ -24,9 +24,21 @@ struct SourceRow {
     image: Option<String>,
     platform_technology: Option<String>,
     referral_configuration: Option<serde_json::Value>,
+    lifecycle: String,
+    withdrawal_reason: Option<String>,
+    withdrawal_content_notice_id: Option<uuid::Uuid>,
+    withdrawn_at: Option<OffsetDateTime>,
+    withdrawn_by: Option<uuid::Uuid>,
     version: i64,
     created: OffsetDateTime,
     updated: OffsetDateTime,
+}
+
+/// The columns [`SourceRow`] reads, in every statement that returns a source.
+macro_rules! source_columns {
+    () => {
+        "listing_source_id, listing_source_slug_id, name, listing_source_type, operator_party_id, url, image, platform_technology, referral_configuration, lifecycle, withdrawal_reason, withdrawal_content_notice_id, withdrawn_at, withdrawn_by, version, created, updated"
+    };
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -35,6 +47,42 @@ enum SourceRowMappingError {
     ListingSourceId(#[source] ObjectIdError),
     #[error("invalid operator Party ID persisted")]
     OperatorPartyId(#[source] ObjectIdError),
+    #[error("invalid withdrawing administrator ID persisted")]
+    WithdrawnBy(#[source] ObjectIdError),
+    #[error("invalid listing source lifecycle persisted")]
+    Lifecycle,
+    #[error("invalid listing source withdrawal persisted")]
+    Withdrawal(#[source] InvalidListingSourceWithdrawalReason),
+}
+
+impl SourceRow {
+    /// The withdrawal of a `WITHDRAWN` row; an `ACTIVE` row carries none.
+    fn withdrawal(&self) -> Result<Option<ListingSourceWithdrawal>, SourceRowMappingError> {
+        match ListingSourceLifecycle::from_code(&self.lifecycle) {
+            Some(ListingSourceLifecycle::Active) => Ok(None),
+            Some(ListingSourceLifecycle::Withdrawn) => {
+                let (Some(code), Some(withdrawn_at), Some(withdrawn_by)) = (
+                    self.withdrawal_reason.as_deref(),
+                    self.withdrawn_at,
+                    self.withdrawn_by,
+                ) else {
+                    return Err(SourceRowMappingError::Lifecycle);
+                };
+                Ok(Some(ListingSourceWithdrawal {
+                    reason: ListingSourceWithdrawalReason::from_parts(
+                        code,
+                        self.withdrawal_content_notice_id
+                            .map(ContentNoticeReference::from_uuid),
+                    )
+                    .map_err(SourceRowMappingError::Withdrawal)?,
+                    withdrawn_at,
+                    withdrawn_by: user_core::user_id::UserId::try_from(withdrawn_by)
+                        .map_err(SourceRowMappingError::WithdrawnBy)?,
+                }))
+            }
+            None => Err(SourceRowMappingError::Lifecycle),
+        }
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -47,9 +95,11 @@ impl ListingSourceRepository for SqlxListingSourceRepository<'_> {
         &mut self,
         id: ListingSourceId,
     ) -> Result<Option<StoredListingSource>, ListingSourceRepositoryError> {
-        let row = sqlx::query_as::<_, SourceRow>(
-            "SELECT listing_source_id, listing_source_slug_id, name, listing_source_type, operator_party_id, url, image, platform_technology, referral_configuration, version, created, updated FROM listing_sources WHERE listing_source_id=$1",
-        )
+        let row = sqlx::query_as::<_, SourceRow>(concat!(
+            "SELECT ",
+            source_columns!(),
+            " FROM listing_sources WHERE listing_source_id=$1"
+        ))
         .bind(id.into_uuid())
         .fetch_optional(&mut *self.connection)
         .await
@@ -63,9 +113,11 @@ impl ListingSourceRepository for SqlxListingSourceRepository<'_> {
         &mut self,
         slug: &ListingSourceSlugId,
     ) -> Result<Option<StoredListingSource>, ListingSourceRepositoryError> {
-        let row = sqlx::query_as::<_, SourceRow>(
-            "SELECT listing_source_id, listing_source_slug_id, name, listing_source_type, operator_party_id, url, image, platform_technology, referral_configuration, version, created, updated FROM listing_sources WHERE listing_source_slug_id=$1",
-        )
+        let row = sqlx::query_as::<_, SourceRow>(concat!(
+            "SELECT ",
+            source_columns!(),
+            " FROM listing_sources WHERE listing_source_slug_id=$1"
+        ))
         .bind(slug.as_ref())
         .fetch_optional(&mut *self.connection)
         .await
@@ -79,9 +131,11 @@ impl ListingSourceRepository for SqlxListingSourceRepository<'_> {
         &mut self,
         id: ListingSourceId,
     ) -> Result<Option<StoredListingSource>, ListingSourceRepositoryError> {
-        let row = sqlx::query_as::<_, SourceRow>(
-            "SELECT listing_source_id, listing_source_slug_id, name, listing_source_type, operator_party_id, url, image, platform_technology, referral_configuration, version, created, updated FROM listing_sources WHERE listing_source_id=$1 FOR UPDATE",
-        )
+        let row = sqlx::query_as::<_, SourceRow>(concat!(
+            "SELECT ",
+            source_columns!(),
+            " FROM listing_sources WHERE listing_source_id=$1 FOR UPDATE"
+        ))
         .bind(id.into_uuid())
         .fetch_optional(&mut *self.connection)
         .await
@@ -90,6 +144,31 @@ impl ListingSourceRepository for SqlxListingSourceRepository<'_> {
             Some(row) => load(self.connection, row).await.map(Some),
             None => Ok(None),
         }
+    }
+    async fn find_withdrawn_by_site_host(
+        &mut self,
+        site_host: &str,
+    ) -> Result<Option<ListingSourceId>, ListingSourceRepositoryError> {
+        // Withdrawn sources are few, and the host rule lives in the domain type, so the sites
+        // are compared here rather than in SQL.
+        let withdrawn = sqlx::query_as::<_, (uuid::Uuid, String)>(
+            "SELECT listing_source_id, url FROM listing_sources WHERE lifecycle = 'WITHDRAWN' AND url IS NOT NULL ORDER BY listing_source_id",
+        )
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(db_read)?;
+        for (listing_source_id, url) in withdrawn {
+            let presentation = ListingSourcePresentation {
+                url: Some(Url::parse(&url).map_err(invalid)?),
+                image: None,
+            };
+            if presentation.site_host().as_deref() == Some(site_host) {
+                return ListingSourceId::try_from(listing_source_id)
+                    .map(Some)
+                    .map_err(invalid);
+            }
+        }
+        Ok(None)
     }
     async fn find_deletion_blocker(
         &mut self,
@@ -148,6 +227,11 @@ impl ListingSourceRepository for SqlxListingSourceRepository<'_> {
             }
         })?;
         // Cleanup is explicit, although these relationships also cascade as a schema backstop.
+        sqlx::query("DELETE FROM listing_source_listing_jobs WHERE listing_source_id=$1")
+            .bind(id)
+            .execute(&mut *self.connection)
+            .await
+            .map_err(db_write)?;
         sqlx::query("DELETE FROM partnership_listing_source_grants WHERE listing_source_id=$1")
             .bind(id)
             .execute(&mut *self.connection)
@@ -188,7 +272,10 @@ impl ListingSourceRepository for SqlxListingSourceRepository<'_> {
         })?;
         let referral_configuration = persisted_referral::to_json(source.referral_configuration());
         let row = sqlx::query_as::<_, SourceRow>(
-            "INSERT INTO listing_sources (listing_source_id,listing_source_slug_id,name,listing_source_type,operator_party_id,url,image,platform_technology,referral_configuration) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (listing_source_slug_id) DO NOTHING RETURNING listing_source_id,listing_source_slug_id,name,listing_source_type,operator_party_id,url,image,platform_technology,referral_configuration,version,created,updated",
+            concat!(
+                "INSERT INTO listing_sources (listing_source_id,listing_source_slug_id,name,listing_source_type,operator_party_id,url,image,platform_technology,referral_configuration) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (listing_source_slug_id) DO NOTHING RETURNING ",
+                source_columns!()
+            ),
         )
         .bind(source.id().into_uuid())
         .bind(source.slug_id().as_ref())
@@ -227,8 +314,12 @@ impl ListingSourceRepository for SqlxListingSourceRepository<'_> {
             }
         })?;
         let referral_configuration = persisted_referral::to_json(source.referral_configuration());
+        let withdrawal = source.withdrawal();
         let row = sqlx::query_as::<_, SourceRow>(
-            "UPDATE listing_sources SET name=$1,listing_source_type=$2,operator_party_id=$3,url=$4,image=$5,platform_technology=$6,referral_configuration=$7,version=version+1,updated=aura_advance_updated(updated) WHERE listing_source_id=$8 AND version=$9 RETURNING listing_source_id,listing_source_slug_id,name,listing_source_type,operator_party_id,url,image,platform_technology,referral_configuration,version,created,updated",
+            concat!(
+                "UPDATE listing_sources SET name=$1,listing_source_type=$2,operator_party_id=$3,url=$4,image=$5,platform_technology=$6,referral_configuration=$7,lifecycle=$10,withdrawal_reason=$11,withdrawal_content_notice_id=$12,withdrawn_at=$13,withdrawn_by=$14,version=version+1,updated=aura_advance_updated(updated) WHERE listing_source_id=$8 AND version=$9 RETURNING ",
+                source_columns!()
+            ),
         )
         .bind(source.name().as_ref())
         .bind(source.listing_source_type().as_str())
@@ -239,6 +330,15 @@ impl ListingSourceRepository for SqlxListingSourceRepository<'_> {
         .bind(referral_configuration)
         .bind(source.id().into_uuid())
         .bind(expected)
+        .bind(source.lifecycle().as_str())
+        .bind(withdrawal.map(|withdrawal| withdrawal.reason.code()))
+        .bind(
+            withdrawal
+                .and_then(|withdrawal| withdrawal.reason.content_notice())
+                .map(ContentNoticeReference::into_uuid),
+        )
+        .bind(withdrawal.map(|withdrawal| withdrawal.withdrawn_at))
+        .bind(withdrawal.map(|withdrawal| withdrawal.withdrawn_by.into_uuid()))
         .fetch_optional(&mut *self.connection)
         .await
         .map_err(db_write)?
@@ -301,6 +401,7 @@ async fn load(
         },
     )?;
     let config = read_configuration(connection, row.listing_source_id).await?;
+    let withdrawal = row.withdrawal().map_err(invalid)?;
     let source = ListingSource::rehydrate(RehydratedListingSourceState {
         id: listing_source_id,
         slug_id: row.listing_source_slug_id,
@@ -323,6 +424,7 @@ async fn load(
         platform_technology: row.platform_technology,
         referral_configuration: persisted_referral::from_json(row.referral_configuration.as_ref())
             .map_err(invalid)?,
+        withdrawal,
     })
     .map_err(invalid)?;
     config.validate_for(&source).map_err(invalid)?;

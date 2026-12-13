@@ -1,5 +1,8 @@
 use crate::admin_authorization::{ListingSourceAdminError, authorize_listing_source_admin};
-use crate::{listing_source_creation::insert_new_listing_source, ports::*};
+use crate::{
+    listing_source_creation::{NewListingSourceError, insert_new_listing_source},
+    ports::*,
+};
 use application::{
     error::{BoxError, static_error},
     operation_context::{CredentialCapability, OperationContext},
@@ -44,6 +47,9 @@ pub enum CreateListingSourceError {
     OperatorPartyNotFound,
     #[error("ingestion method/configuration mismatch")]
     ListingIngestionConfigurationMismatch,
+    /// A withdrawn ListingSource lists the same site; reinstate it instead.
+    #[error("a withdrawn listing source already lists this site")]
+    WithdrawnSourceExists { listing_source_id: ListingSourceId },
     #[error("operator party slug conflict")]
     OperatorPartySlugConflict {
         #[source]
@@ -243,6 +249,17 @@ fn map_party(error: party_service::ports::PartyRepositoryError) -> CreateListing
     }
 }
 
+impl From<NewListingSourceError> for CreateListingSourceError {
+    fn from(error: NewListingSourceError) -> Self {
+        match error {
+            NewListingSourceError::WithdrawnSourceExists { listing_source_id } => {
+                Self::WithdrawnSourceExists { listing_source_id }
+            }
+            NewListingSourceError::Repository(error) => Self::from(error),
+        }
+    }
+}
+
 impl From<ListingSourceRepositoryError> for CreateListingSourceError {
     fn from(error: ListingSourceRepositoryError) -> Self {
         match error {
@@ -418,6 +435,13 @@ mod tests {
             _: ListingSourceId,
         ) -> Result<Option<StoredListingSource>, ListingSourceRepositoryError> {
             Err(source_error())
+        }
+        async fn find_withdrawn_by_site_host(
+            &mut self,
+            _: &str,
+        ) -> Result<Option<listing_source_core::ListingSourceId>, ListingSourceRepositoryError>
+        {
+            Ok(None)
         }
         async fn find_deletion_blocker(
             &mut self,
