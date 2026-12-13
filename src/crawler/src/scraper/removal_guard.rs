@@ -67,15 +67,27 @@ impl HeldBatch {
     pub fn of(offered_pages: u64, evidence: impl IntoIterator<Item = RemovalEvidenceKind>) -> Self {
         Self {
             live_pages: offered_pages,
-            shop_answered: evidence.into_iter().all(|kind| {
-                matches!(
-                    kind,
-                    RemovalEvidenceKind::GoneStatus
-                        | RemovalEvidenceKind::RedirectToHomepage
-                        | RemovalEvidenceKind::RedirectToRejectedPage
-                )
-            }),
+            shop_answered: evidence.into_iter().all(is_the_shops_answer),
         }
+    }
+}
+
+/// Whether `kind` is the shop's own answer for a product URL. Exhaustive, so a new kind of
+/// evidence is judged here before it can confirm a mass removal.
+fn is_the_shops_answer(kind: RemovalEvidenceKind) -> bool {
+    match kind {
+        RemovalEvidenceKind::GoneStatus
+        | RemovalEvidenceKind::RedirectToHomepage
+        | RemovalEvidenceKind::RedirectToRejectedPage => true,
+        RemovalEvidenceKind::RedirectToNonProductPage
+        | RemovalEvidenceKind::RedirectToStoredNonProductPage
+        | RemovalEvidenceKind::RedirectToDisallowedPage
+        | RemovalEvidenceKind::RedirectToSharedPage
+        | RemovalEvidenceKind::RemovedPageTemplate
+        | RemovalEvidenceKind::RemovedPageClassification
+        | RemovalEvidenceKind::PlaceholderPage
+        | RemovalEvidenceKind::PersistentPageDirectiveRefusal
+        | RemovalEvidenceKind::DeclaredCopy => false,
     }
 }
 

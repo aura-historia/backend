@@ -7863,6 +7863,73 @@ mod tests {
             assert_eq!(queued_removals(&mut command_rx), 0);
         }
 
+        /// One removal the crawler judged by its own rules among the shop's gone statuses makes
+        /// the batch no shop's answer: the confirmation it reads and the hold it records both
+        /// see that, so the scraper's own confirmation admits none of its removals.
+        #[tokio::test]
+        async fn should_show_a_removal_the_crawler_judged_to_the_confirmation_and_the_hold() {
+            let (candidates, listing_source_id) = captured_batch(16);
+            let crawler_judged = HeldBatch {
+                live_pages: 4,
+                shop_answered: false,
+            };
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates
+                .expect_mass_removal_confirmed_until()
+                .withf(move |_, batch| *batch == crawler_judged)
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(None) }));
+            scraper_candidates
+                .expect_record_mass_removal_hold()
+                .withf(move |_, batch| *batch == crawler_judged)
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(MassRemovalHold::Held(None)) }));
+            scraper_candidates
+                .expect_mark_scraped_without_capture()
+                .times(12)
+                .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            scraper_candidates
+                .expect_mark_as_scraped()
+                .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            let mut scraper_service = MockScraperService::new();
+            scraper_service.expect_scrape().returning(|request| {
+                let index: usize = request
+                    .url
+                    .path()
+                    .rsplit('/')
+                    .next()
+                    .and_then(|index| index.parse().ok())
+                    .unwrap_or_else(|| panic!("test URL {}", request.url));
+                let result = match index {
+                    1..=11 => Err(ScraperError::product_listing_removed(
+                        request.url,
+                        "HTTP status 404",
+                        RemovalEvidence::gone_status(404),
+                        Vec::new(),
+                    )),
+                    12 => Err(ScraperError::product_listing_removed(
+                        request.url.clone(),
+                        "the page became a placeholder",
+                        RemovalEvidence::page(
+                            RemovalEvidenceKind::PlaceholderPage,
+                            request.url,
+                            Some(200),
+                        ),
+                        Vec::new(),
+                    )),
+                    _ => Ok(None),
+                };
+                Box::pin(async move { scrape_outcome(result) })
+            });
+            let (ctx, mut command_rx) =
+                batch_context(scraper_candidates, scraper_service, listing_source_id);
+
+            let outcome = scrape_batch_candidates(candidates, ctx).await;
+
+            assert_eq!(queued_removals(&mut command_rx), 0);
+            assert_eq!(outcome.skip_reasons.get("mass_removal_held"), Some(&12));
+        }
+
         /// A page that failed to load shows no product the shop still offers: a block that
         /// answers some URLs 404 and the rest 500 must never count toward self-confirmation.
         #[tokio::test]
