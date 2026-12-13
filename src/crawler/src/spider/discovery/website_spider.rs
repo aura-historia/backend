@@ -2362,7 +2362,7 @@ impl SpiderImpl {
             kind,
             frontier_seeds.seeded().next().is_some(),
         );
-        let directive_hook = JudgedDirectives::default();
+        let directive_hook = JudgedDirectives::walking_from(&root_url);
         website
             .configuration
             .with_auto_throttle(auto_throttle_config(delay_millis));
@@ -2787,21 +2787,28 @@ async fn relay_library_pages(
         if is_root && root_accepted && !directives.forbids_following() {
             pending.extend(sitemap_products.drain(..));
         }
-        // A page whose directives forbid following its links, or that answered a client error,
-        // has them neither crawled (Spider's should-crawl hook refused them) nor kept for the
-        // frontier.
+        // A page whose directives forbid following its links, or a page below the root that
+        // answered a client error, has them neither crawled (Spider's should-crawl hook refused
+        // them) nor kept for the frontier.
         if directives.forbids_following() {
             diagnostics.nofollow_pages += 1;
         }
         if is_page {
             filter.found_links.record_delivered(page.get_url());
-            if !directives.forbids_following() && gives_links(status_code) {
-                filter.found_links.record(
-                    page.get_url(),
-                    status_code,
-                    page.get_html_bytes_u8(),
-                    page.page_links.as_deref().into_iter().flatten(),
-                );
+            if !directives.forbids_following() {
+                if gives_links(status_code, is_root) {
+                    filter.found_links.record(
+                        page.get_url(),
+                        status_code,
+                        page.get_html_bytes_u8(),
+                        page.page_links.as_deref().into_iter().flatten(),
+                    );
+                } else {
+                    // Recorded without its links, so a redirect that waited on it is settled.
+                    filter
+                        .found_links
+                        .record(page.get_url(), status_code, &[], std::iter::empty());
+                }
             }
         }
         // A redirect's target is its one link: it waits in the found links like the others.
@@ -2830,8 +2837,9 @@ async fn relay_library_pages(
         }
 
         // A page below the root that still answers a page error after Spider's retries, such as
-        // a link the shop builds wrongly, is not stored: the scraper would fetch it in vain. Its
-        // links are kept, and the next crawl that finds it again asks for it again.
+        // a link the shop builds wrongly, is not stored: the scraper would fetch it in vain. The
+        // links of a server error are kept, a client error gives none, and the next crawl that
+        // finds the page again asks for it again.
         if !is_root && is_page_error_status(status_code) {
             diagnostics.count_rejection(LocalRejection::PageError);
             continue;
@@ -2890,32 +2898,34 @@ struct JudgedDirectives {
     /// The pages Spider answered on the walk from the root, the known pages' answers included,
     /// until the crawl [takes them](Self::take_walk_answers).
     walk_answers: Arc<Mutex<Option<HashSet<CaseInsensitiveString>>>>,
+    /// The crawl root Spider walks from, whose links it follows whatever the root answered.
+    root: Arc<Url>,
 }
 
-impl Default for JudgedDirectives {
-    /// Directives judged on no page yet, recording what Spider answers on the walk from the root.
-    fn default() -> Self {
+impl JudgedDirectives {
+    /// Directives judged on no page yet, recording what Spider answers on the walk from `root`.
+    fn walking_from(root: &Url) -> Self {
         Self {
             judged: Arc::default(),
             all_relayed: Arc::default(),
             following_paused: Arc::default(),
             walk_answers: Arc::new(Mutex::new(Some(HashSet::new()))),
+            root: Arc::new(root.clone()),
         }
     }
-}
 
-impl JudgedDirectives {
     /// Spider's should-crawl hook: false when the page's robots directives forbid following its
     /// links, so Spider does not crawl them (`docs/crawler/networking.md#page-robots-directives`),
-    /// when the page answered a client error ([`gives_links`]), or while following is paused.
-    /// The links are recorded either way unless the directives forbid following or the page
-    /// answered a client error.
+    /// when a page below the root answered a client error ([`gives_links`]), or while following
+    /// is paused. The links are recorded either way unless the directives forbid following or
+    /// the page gives none.
     fn into_hook(self) -> impl Fn(&Page) -> bool + Send + Sync + 'static {
         move |page| {
             self.record_answered(page.get_url());
             let directives = answered_page_directives(page);
+            let is_root = is_same_page(page.get_url(), &self.root);
             let allows_following =
-                !directives.forbids_following() && gives_links(page.status_code.as_u16());
+                !directives.forbids_following() && gives_links(page.status_code.as_u16(), is_root);
             self.judged
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -3018,11 +3028,18 @@ impl JudgedDirectives {
 }
 
 /// Whether a page that answered `status_code` gives the crawl links to follow and keep. A client
-/// error says the page does not exist, so its links are the error template's, and a template that
-/// links its neighbours relatively, as antikum.de's 404 page does, nests them under every missing
-/// path without end (`docs/crawler/scheduling-and-retries.md#self-nesting-paths`).
-fn gives_links(status_code: u16) -> bool {
-    !(400..500).contains(&status_code)
+/// error below the root says the page does not exist, so its links are the error template's, and
+/// a template that links its neighbours relatively, as antikum.de's 404 page does, nests them
+/// under every missing path without end
+/// (`docs/crawler/scheduling-and-retries.md#self-nesting-paths`). The crawl root gives its links
+/// whatever it answered: they are the shop's entry, and a root that gives nothing fails the crawl.
+fn gives_links(status_code: u16, is_root: bool) -> bool {
+    is_root || !(400..500).contains(&status_code)
+}
+
+/// Whether Spider's page URL `page_url` names the page `url`, whatever its trailing slash.
+fn is_same_page(page_url: &str, url: &Url) -> bool {
+    page_url.trim_end_matches('/') == url.as_str().trim_end_matches('/')
 }
 
 /// The robots directives of an answered page. Only a 2xx answer that is the shop's page carries
@@ -7256,7 +7273,7 @@ mod tests {
 
     /// Only a 2xx answer carries directives the spider honours: an error page that says
     /// `noindex, nofollow` counts as neither a `nofollow` page nor a page its directives refuse;
-    /// its status alone decides, and an error page's links are not followed.
+    /// its status alone decides, and a client error's links are not followed.
     #[tokio::test]
     async fn should_judge_an_error_page_by_its_status_and_not_by_its_directives() {
         let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
@@ -7279,8 +7296,60 @@ mod tests {
             requested.iter().any(|(_, target, ..)| target == "/gone"),
             "{requested:?}"
         );
+        assert!(
+            requested
+                .iter()
+                .all(|(_, target, ..)| target != "/behind-gone"),
+            "{requested:?}"
+        );
         assert_eq!(diagnostics.nofollow_pages, 0, "{diagnostics:?}");
         assert_eq!(diagnostics.rejected_page_directive, 0, "{diagnostics:?}");
+    }
+
+    /// A redirect carries no directives the spider honours either: the target of a redirect that
+    /// says `nofollow` is still followed.
+    #[tokio::test]
+    async fn should_follow_the_target_of_a_redirect_that_says_nofollow() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            "/" => SiteResponse::Html("200 OK", r#"<a href="/moved">a</a>"#.to_string()),
+            "/moved" => SiteResponse::HtmlWithHeaders(
+                "301 Moved Permanently",
+                "Location: /target\r\nX-Robots-Tag: nofollow\r\n",
+                String::new(),
+            ),
+            _ => SiteResponse::Html("200 OK", "<p>p</p>".to_string()),
+        }))
+        .await;
+        let spider = SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
+
+        let (discovered, diagnostics) = run_crawl(&spider, "http://example.com/").await.unwrap();
+        site.finish().await;
+
+        assert!(
+            discovered.contains("http://example.com/target"),
+            "{discovered:?}"
+        );
+        assert_eq!(diagnostics.nofollow_pages, 0, "{diagnostics:?}");
+    }
+
+    /// The crawl root gives its links whatever it answers: a root that answers a client error
+    /// with the shop's navigation is still the shop's entry.
+    #[tokio::test]
+    async fn should_follow_the_links_of_a_root_that_answers_a_client_error() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            "/" => SiteResponse::Html("404 Not Found", r#"<a href="/linked">a</a>"#.to_string()),
+            _ => SiteResponse::Html("200 OK", "<p>p</p>".to_string()),
+        }))
+        .await;
+        let spider = SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
+
+        let (discovered, _) = run_crawl(&spider, "http://example.com/").await.unwrap();
+        site.finish().await;
+
+        assert!(
+            discovered.contains("http://example.com/linked"),
+            "{discovered:?}"
+        );
     }
 
     /// A page that answers a client error does not exist for the crawl, so its links are neither
@@ -7308,6 +7377,12 @@ mod tests {
         assert!(
             delivered.contains("http://example.com/kategorie/"),
             "{delivered:?}"
+        );
+        assert!(
+            requested
+                .iter()
+                .any(|(_, target, ..)| target == "/kategorie/impressum/"),
+            "{requested:?}"
         );
         for unfollowed in ["/kategorie/impressum/oeffnungszeiten/", "/behind-gone"] {
             assert!(
@@ -8046,7 +8121,9 @@ mod tests {
 
     fn local_filter() -> LocalFilter {
         LocalFilter {
-            page_directives: JudgedDirectives::default(),
+            page_directives: JudgedDirectives::walking_from(
+                &Url::parse("https://example.com/").unwrap(),
+            ),
             configured_root: Url::parse("https://example.com/").unwrap(),
             root_redirect_rejected: false,
             refused_links: RefusedLinks::default(),

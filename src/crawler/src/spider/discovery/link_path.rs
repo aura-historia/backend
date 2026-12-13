@@ -7,8 +7,8 @@
 //! and so on without end. When the shop answers those paths with a page that carries the same
 //! links, each level multiplies the frontier by the number of such links, so a crawl never
 //! finishes. antikum.de links `./impressum/`, `./oeffnungszeiten/` and `./wegbeschreibung/` on
-//! every page, its 404 page included, and its crawls filled their frontier with these paths; a
-//! client-error page now gives the crawl no links at all, so this rule is what bounds a shop that
+//! every page, its 404 page included, and its crawls filled their frontier with these paths. A
+//! page that answers a client error gives the crawl no links, so this rule bounds a shop that
 //! answers the nested paths with a 2xx page.
 
 use url::Url;
