@@ -7,8 +7,8 @@ use crawler::service::listing_source_registration::{
     ListingSourceSnapshotResult, QualificationGate, ScopedListingSource,
 };
 use crawler::spider::candidate_service::{
-    CrawlRateLimitWrite, SpiderCandidateService, SpiderCandidateServiceImpl,
-    UrlPatternReviewWaitWrite,
+    CrawlRateLimitWrite, CrawlTruncationWrite, SpiderCandidateService, SpiderCandidateServiceImpl,
+    TruncationFollowUp, UrlPatternReviewWaitWrite,
 };
 use crawler::spider::classification::url_pattern_repository::{
     ListingSourceUrlPatternRepository, ListingSourceUrlPatternRepositoryImpl,
@@ -95,6 +95,7 @@ struct CrawlState {
     last_crawl_error_kind: Option<String>,
     last_crawl_outcome: Option<String>,
     crawl_truncation_count: i32,
+    crawl_unproductive_truncation_count: i32,
     crawl_rate_limit_streak: i32,
     crawl_rate_limited_until: Option<OffsetDateTime>,
     next_crawl_at: Option<OffsetDateTime>,
@@ -111,6 +112,7 @@ impl CrawlState {
             last_crawl_error_kind: None,
             last_crawl_outcome: None,
             crawl_truncation_count: 0,
+            crawl_unproductive_truncation_count: 0,
             crawl_rate_limit_streak: 0,
             crawl_rate_limited_until: None,
             next_crawl_at: None,
@@ -121,7 +123,8 @@ impl CrawlState {
     async fn of(pool: &PgPool, listing_source_id: ListingSourceId) -> Self {
         sqlx::query_as(
             "SELECT crawl_root_url, last_crawled, crawl_failure_count, last_crawl_error_kind, \
-                    last_crawl_outcome, crawl_truncation_count, crawl_rate_limit_streak, \
+                    last_crawl_outcome, crawl_truncation_count, \
+                    crawl_unproductive_truncation_count, crawl_rate_limit_streak, \
                     crawl_rate_limited_until, next_crawl_at, last_crawl_run_at \
              FROM listing_sources WHERE listing_source_id = $1",
         )
@@ -157,6 +160,15 @@ async fn should_record_only_the_outcomes_of_crawls_of_the_source_s_current_crawl
         CrawlOutcomeWrite::Recorded,
         "the old root's crawl leaves a frontier before the move"
     );
+    sqlx::query(
+        "UPDATE listing_sources \
+         SET crawl_truncation_count = 5, crawl_unproductive_truncation_count = 5 \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let moved = apply_scope(&pool, listing_source_id, NEW_ROOT).await;
     assert_eq!(moved.moved_crawl_roots, 1);
@@ -185,7 +197,16 @@ async fn should_record_only_the_outcomes_of_crawls_of_the_source_s_current_crawl
         (
             "truncated",
             candidates
-                .mark_crawl_truncated(&old_root, 1, in_a_day)
+                .mark_crawl_truncated(
+                    &old_root,
+                    CrawlTruncationWrite {
+                        truncation_count: 1,
+                        unproductive_truncation_count: 1,
+                        follow_up: TruncationFollowUp::Continue {
+                            next_crawl_at: in_a_day,
+                        },
+                    },
+                )
                 .await,
         ),
         (

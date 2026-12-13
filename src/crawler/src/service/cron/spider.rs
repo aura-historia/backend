@@ -8,9 +8,10 @@ use crate::network::policy::{
 };
 use crate::service::activity_history::{ActivityCounts, CrawlRunClass};
 use crate::spider::candidate_service::{
-    AWAITING_URL_PATTERN_REVIEW_CRAWL_OUTCOME, CrawlRateLimitWrite, FAILED_CRAWL_OUTCOME,
-    NEEDS_OPERATOR_CRAWL_OUTCOME, NO_PRODUCT_URL_ERROR_KINDS, RATE_LIMITED_CRAWL_OUTCOME,
-    SPIDER_RECRAWL_INTERVAL, SpiderCandidate, SpiderCandidateService, UrlPatternReviewWaitWrite,
+    AWAITING_URL_PATTERN_REVIEW_CRAWL_OUTCOME, CrawlRateLimitWrite, CrawlTruncationWrite,
+    FAILED_CRAWL_OUTCOME, NEEDS_OPERATOR_CRAWL_OUTCOME, NO_PRODUCT_URL_ERROR_KINDS,
+    RATE_LIMITED_CRAWL_OUTCOME, SPIDER_RECRAWL_INTERVAL, SpiderCandidate, SpiderCandidateService,
+    TruncationFollowUp, UrlPatternReviewWaitWrite,
 };
 use crate::spider::classification::url_pattern_service::UrlPatternServiceError;
 use crate::spider::crawled_root::CrawlOutcomeWrite;
@@ -155,6 +156,45 @@ fn is_truncated_repeatedly(truncation_count: i32) -> bool {
 fn next_truncation_count(candidate: &SpiderCandidate, result: &SpiderRunResult) -> i32 {
     if ran_out_of_time_with_frontier(result) {
         candidate.crawl_truncation_count.max(0).saturating_add(1)
+    } else {
+        0
+    }
+}
+
+/// Consecutive unproductive truncations ([`next_unproductive_truncation_count`]) after which a
+/// ListingSource stops its continuations and waits for an operator: a week of them, the span of
+/// the full-crawl interval, at one continuation every
+/// [`TRUNCATED_CRAWL_CONTINUATION_COOLDOWN`]. A shop whose crawls never finish and never store a
+/// new product URL, such as a crawler trap whose frontier grows faster than its crawls visit it,
+/// would otherwise hold a spider slot every few hours forever, while a large shop that adds
+/// products finds a new one within a week
+/// (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`).
+pub(crate) const UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT: i32 = 28;
+const _: () = assert!(
+    UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT as u64
+        * TRUNCATED_CRAWL_CONTINUATION_COOLDOWN.as_secs()
+        == SPIDER_RECRAWL_INTERVAL.as_secs()
+);
+
+/// Whether a truncated run stored no new product URL although it classified its URLs with a
+/// product pattern. A run without a pattern, such as one gathering the sample of a URL-pattern
+/// review, cannot tell.
+fn stored_no_new_product_url(result: &SpiderRunResult) -> bool {
+    result.product_pattern.is_some() && result.new_product_urls_count == 0
+}
+
+/// The unproductive truncation count counts, among the truncations [`next_truncation_count`]
+/// counts, the consecutive latest that stored no new product URL; a truncation that stored one,
+/// or any other truncated crawl, ends the run of them.
+fn next_unproductive_truncation_count(
+    candidate: &SpiderCandidate,
+    result: &SpiderRunResult,
+) -> i32 {
+    if ran_out_of_time_with_frontier(result) && stored_no_new_product_url(result) {
+        candidate
+            .crawl_unproductive_truncation_count
+            .max(0)
+            .saturating_add(1)
     } else {
         0
     }
@@ -321,8 +361,8 @@ enum SpiderSlotStatus {
     /// wait. The decision released the ListingSource, so the run records no outcome over it.
     ReviewDecided,
     Failed,
-    /// A failure streak reached its escalation count; the ListingSource is not retried until an
-    /// operator acts.
+    /// A failure streak, or the streak of unproductive truncations, reached its escalation count;
+    /// the ListingSource is not crawled again until an operator acts.
     StoppedForOperator,
     /// The ListingSource moved to another crawl root while the run crawled the old one, so the run
     /// records no outcome over the move.
@@ -479,9 +519,9 @@ async fn record_review_wait_run(
 struct TruncatedRunLog<'a> {
     candidate: &'a SpiderCandidate,
     result: &'a SpiderRunResult,
-    truncation_count: i32,
-    next_crawl_at: time::OffsetDateTime,
-    cooldown: Duration,
+    truncation: CrawlTruncationWrite,
+    /// The cooldown before the next crawl; `None` when the ListingSource waits for an operator.
+    cooldown: Option<Duration>,
 }
 
 /// Logs [`CRAWL_TRUNCATED_EVENT`] at `$level`: the frontier the run continued and what it left
@@ -507,38 +547,64 @@ macro_rules! log_truncated_run {
             demoted_pages_judged = frontier.demoted_pages_judged,
             ran_out_of_time = log.result.ran_out_of_time,
             db_wait_ms = u64::try_from(log.result.db_wait.as_millis()).unwrap_or(u64::MAX),
-            truncation_count = log.truncation_count,
-            truncated_repeatedly = is_truncated_repeatedly(log.truncation_count),
+            new_product_urls_count = log.result.new_product_urls_count,
+            truncation_count = log.truncation.truncation_count,
+            truncated_repeatedly = is_truncated_repeatedly(log.truncation.truncation_count),
+            unproductive_truncation_count = log.truncation.unproductive_truncation_count,
+            needs_operator = log.truncation.follow_up == TruncationFollowUp::WaitForOperator,
             crawl_failure_count = log.candidate.crawl_failure_count,
-            next_crawl_at = %log.next_crawl_at,
-            cooldown_seconds = log.cooldown.as_secs(),
+            next_crawl_at = log.truncation.follow_up.next_crawl_at().map(tracing::field::display),
+            cooldown_seconds = log.cooldown.map(|cooldown| cooldown.as_secs()),
             $message
         )
     }};
 }
 
-/// Failure metadata stays untouched: a truncated crawl neither proves
-/// recovery nor counts as a failure.
+/// The truncation a run records and the cooldown before its continuation: the next crawl
+/// continues the frontier the run left, unless its unproductive truncations reached their
+/// escalation count, which stops the ListingSource for an operator instead.
+fn truncation_write(
+    candidate: &SpiderCandidate,
+    result: &SpiderRunResult,
+) -> (CrawlTruncationWrite, Option<Duration>) {
+    let unproductive_truncation_count = next_unproductive_truncation_count(candidate, result);
+    let (follow_up, cooldown) =
+        if unproductive_truncation_count >= UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT {
+            (TruncationFollowUp::WaitForOperator, None)
+        } else {
+            let cooldown = truncated_crawl_cooldown(result);
+            let next_crawl_at = next_crawl_after(cooldown);
+            (
+                TruncationFollowUp::Continue { next_crawl_at },
+                Some(cooldown),
+            )
+        };
+    let write = CrawlTruncationWrite {
+        truncation_count: next_truncation_count(candidate, result),
+        unproductive_truncation_count,
+        follow_up,
+    };
+    (write, cooldown)
+}
+
+/// The failure streak stays untouched: a truncated crawl neither proves recovery nor counts as a
+/// failure. A ListingSource whose truncations stopped storing new product URLs for long enough
+/// waits for an operator ([`UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT`]).
 async fn record_truncated_run(
     spider_candidates: &dyn SpiderCandidateService,
     candidate: &SpiderCandidate,
     result: &SpiderRunResult,
 ) -> SpiderSlotStatus {
-    let truncation_count = next_truncation_count(candidate, result);
-    let cooldown = truncated_crawl_cooldown(result);
-    let next_crawl_at = next_crawl_after(cooldown);
+    let (truncation, cooldown) = truncation_write(candidate, result);
+    let outcome = truncation.follow_up.crawl_outcome();
 
     match spider_candidates
-        .mark_crawl_truncated(&candidate.crawled_root(), truncation_count, next_crawl_at)
+        .mark_crawl_truncated(&candidate.crawled_root(), truncation)
         .await
     {
         Ok(CrawlOutcomeWrite::Recorded) => {}
         Ok(CrawlOutcomeWrite::RootMoved) => {
-            return record_root_moved(
-                candidate,
-                CrawlCompletion::HardTimeoutTruncated.as_str(),
-                None,
-            );
+            return record_root_moved(candidate, outcome, None);
         }
         Err(err) => warn!(
             error = ?err,
@@ -551,11 +617,17 @@ async fn record_truncated_run(
     let log = TruncatedRunLog {
         candidate,
         result,
-        truncation_count,
-        next_crawl_at,
+        truncation,
         cooldown,
     };
-    if is_truncated_repeatedly(truncation_count) {
+    if truncation.follow_up == TruncationFollowUp::WaitForOperator {
+        log_truncated_run!(
+            log,
+            warn,
+            "Spider run truncated again without a new product URL; the ListingSource waits for an operator"
+        );
+        SpiderSlotStatus::StoppedForOperator
+    } else if is_truncated_repeatedly(truncation.truncation_count) {
         log_truncated_run!(log, warn, "Spider run truncated by hard timeout again");
         SpiderSlotStatus::TruncatedRepeatedly
     } else {
@@ -1468,6 +1540,7 @@ mod tests {
             crawl_failure_count: 0,
             last_crawl_error_kind: None,
             crawl_truncation_count: 0,
+            crawl_unproductive_truncation_count: 0,
             crawl_rate_limit_streak: 0,
             kind: CrawlKind::Full,
         }
@@ -1477,6 +1550,15 @@ mod tests {
         let seconds = (next_crawl_at - time::OffsetDateTime::now_utc()).whole_seconds();
         let expected = cooldown.as_secs() as i64;
         seconds >= expected - 60 && seconds <= expected + 60
+    }
+
+    /// Whether `truncation` continues the crawl about `cooldown` from now.
+    fn continues_after(truncation: &CrawlTruncationWrite, cooldown: Duration) -> bool {
+        matches!(
+            truncation.follow_up,
+            TruncationFollowUp::Continue { next_crawl_at }
+                if next_crawl_at_is_about(next_crawl_at, cooldown)
+        )
     }
 
     #[test]
@@ -1798,7 +1880,7 @@ mod tests {
             let mut spider_candidates = MockSpiderCandidateService::new();
             spider_candidates
                 .expect_mark_crawl_truncated()
-                .returning(|_, _, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+                .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
             spider_candidates
         }
 
@@ -1893,6 +1975,140 @@ mod tests {
                     "after {count_before} truncations"
                 );
             }
+        }
+    }
+
+    mod unproductive_truncation {
+        use super::*;
+        use crate::test_support::logged_events::LoggedEvents;
+
+        fn candidate_after(unproductive_truncations: i32) -> SpiderCandidate {
+            SpiderCandidate {
+                crawl_truncation_count: unproductive_truncations,
+                crawl_unproductive_truncation_count: unproductive_truncations,
+                ..spider_candidate(ListingSourceId::new())
+            }
+        }
+
+        fn writing(
+            expected: impl Fn(&CrawlTruncationWrite) -> bool + Send + 'static,
+        ) -> MockSpiderCandidateService {
+            let mut spider_candidates = MockSpiderCandidateService::new();
+            spider_candidates
+                .expect_mark_crawl_truncated()
+                .times(1)
+                .withf(move |_, truncation| expected(truncation))
+                .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+            spider_candidates
+        }
+
+        #[test]
+        fn should_count_a_truncation_unproductive_when_it_ran_out_of_time_without_a_new_product_url()
+         {
+            let candidate = candidate_after(3);
+            let unproductive = truncated_run(true, Some(80_000));
+
+            assert_eq!(
+                next_unproductive_truncation_count(&candidate, &unproductive),
+                4
+            );
+        }
+
+        #[test]
+        fn should_end_the_unproductive_streak_when_a_truncation_stores_a_new_product_url_or_cannot_tell()
+         {
+            let candidate = candidate_after(3);
+            let productive = SpiderRunResult {
+                new_product_urls_count: 1,
+                ..truncated_run(true, Some(80_000))
+            };
+            let without_pattern = SpiderRunResult {
+                product_pattern: None,
+                ..truncated_run(true, Some(80_000))
+            };
+            let ended_early = truncated_run(false, Some(80_000));
+            let frontier_unknown = truncated_run(true, None);
+
+            for result in [productive, without_pattern, ended_early, frontier_unknown] {
+                assert_eq!(next_unproductive_truncation_count(&candidate, &result), 0);
+            }
+        }
+
+        #[tokio::test]
+        async fn should_wait_for_an_operator_when_the_unproductive_streak_reaches_its_count() {
+            let (events, _guard) = LoggedEvents::capture();
+            let candidate = candidate_after(UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT - 1);
+            let spider_candidates = writing(|truncation| {
+                truncation.follow_up == TruncationFollowUp::WaitForOperator
+                    && truncation.unproductive_truncation_count
+                        == UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT
+                    && truncation.truncation_count == UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT
+            });
+
+            let slot = record_truncated_run(
+                &spider_candidates,
+                &candidate,
+                &truncated_run(true, Some(80_000)),
+            )
+            .await;
+
+            assert!(matches!(slot, SpiderSlotStatus::StoppedForOperator));
+            assert_eq!(
+                slot.crawl_run_class(Some(CrawlCompletion::HardTimeoutTruncated)),
+                Some(CrawlRunClass::Failed)
+            );
+            let truncated = events.named(CRAWL_TRUNCATED_EVENT);
+            assert_eq!(truncated[0].level, tracing::Level::WARN);
+            assert_eq!(truncated[0].field("needs_operator"), Some("true"));
+            assert_eq!(
+                truncated[0].field("unproductive_truncation_count"),
+                Some(
+                    UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT
+                        .to_string()
+                        .as_str()
+                )
+            );
+            assert_eq!(truncated[0].field("next_crawl_at"), None);
+        }
+
+        #[tokio::test]
+        async fn should_keep_continuing_when_the_unproductive_streak_is_below_its_count() {
+            let candidate = candidate_after(UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT - 2);
+            let spider_candidates = writing(|truncation| {
+                truncation.unproductive_truncation_count
+                    == UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT - 1
+                    && continues_after(truncation, TRUNCATED_CRAWL_CONTINUATION_COOLDOWN)
+            });
+
+            let slot = record_truncated_run(
+                &spider_candidates,
+                &candidate,
+                &truncated_run(true, Some(80_000)),
+            )
+            .await;
+
+            assert!(matches!(slot, SpiderSlotStatus::TruncatedRepeatedly));
+        }
+
+        #[tokio::test]
+        async fn should_keep_continuing_a_long_truncation_streak_when_its_latest_run_stored_a_new_product_url()
+         {
+            let candidate = SpiderCandidate {
+                crawl_unproductive_truncation_count: 0,
+                ..candidate_after(UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT + 10)
+            };
+            let productive = SpiderRunResult {
+                new_product_urls_count: 3,
+                ..truncated_run(true, Some(80_000))
+            };
+            let spider_candidates = writing(|truncation| {
+                truncation.unproductive_truncation_count == 0
+                    && continues_after(truncation, TRUNCATED_CRAWL_CONTINUATION_COOLDOWN)
+            });
+
+            let slot = record_truncated_run(&spider_candidates, &candidate, &productive).await;
+
+            assert!(matches!(slot, SpiderSlotStatus::TruncatedRepeatedly));
         }
     }
 
@@ -3468,12 +3684,12 @@ mod tests {
         spider_candidates
             .expect_mark_crawl_truncated()
             .times(1)
-            .withf(move |root, truncation_count, next_crawl_at| {
+            .withf(move |root, truncation| {
                 root.listing_source_id == expected_listing_source_id
-                    && *truncation_count == 2
-                    && next_crawl_at_is_about(*next_crawl_at, TRUNCATED_CRAWL_CONTINUATION_COOLDOWN)
+                    && truncation.truncation_count == 2
+                    && continues_after(truncation, TRUNCATED_CRAWL_CONTINUATION_COOLDOWN)
             })
-            .returning(|_, _, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+            .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
         spider_candidates.expect_mark_crawl_completed().times(0);
         spider_candidates.expect_mark_crawl_failure().times(0);
 
@@ -3507,12 +3723,12 @@ mod tests {
         spider_candidates
             .expect_mark_crawl_truncated()
             .times(1)
-            .withf(move |root, truncation_count, next_crawl_at| {
+            .withf(move |root, truncation| {
                 root.listing_source_id == expected_listing_source_id
-                    && *truncation_count == 1
-                    && next_crawl_at_is_about(*next_crawl_at, TRUNCATED_CRAWL_CONTINUATION_COOLDOWN)
+                    && truncation.truncation_count == 1
+                    && continues_after(truncation, TRUNCATED_CRAWL_CONTINUATION_COOLDOWN)
             })
-            .returning(|_, _, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+            .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
         spider_candidates.expect_mark_crawl_completed().times(0);
         spider_candidates.expect_mark_crawl_failure().times(0);
 
@@ -3547,12 +3763,12 @@ mod tests {
         spider_candidates
             .expect_mark_crawl_truncated()
             .times(1)
-            .withf(move |root, truncation_count, next_crawl_at| {
+            .withf(move |root, truncation| {
                 root.listing_source_id == expected_listing_source_id
-                    && *truncation_count == 0
-                    && next_crawl_at_is_about(*next_crawl_at, TRUNCATED_CRAWL_RETRY_COOLDOWN)
+                    && truncation.truncation_count == 0
+                    && continues_after(truncation, TRUNCATED_CRAWL_RETRY_COOLDOWN)
             })
-            .returning(|_, _, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+            .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
 
         let mut spider_service = MockSpiderService::new();
         spider_service
@@ -3751,10 +3967,11 @@ mod tests {
         spider_candidates
             .expect_mark_crawl_truncated()
             .times(1)
-            .withf(move |root, truncation_count, _| {
-                root.listing_source_id == truncated_listing_source_id && *truncation_count == 1
+            .withf(move |root, truncation| {
+                root.listing_source_id == truncated_listing_source_id
+                    && truncation.truncation_count == 1
             })
-            .returning(|_, _, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+            .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
         spider_candidates
             .expect_mark_crawl_completed()
             .times(1)
@@ -4336,7 +4553,7 @@ mod tests {
                 });
             spider_candidates
                 .expect_mark_crawl_truncated()
-                .returning(|_, _, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
+                .returning(|_, _| Box::pin(async { Ok(CrawlOutcomeWrite::Recorded) }));
             let mut spider_service = MockSpiderService::new();
             spider_service
                 .expect_run()
@@ -4499,8 +4716,8 @@ mod tests {
             let root_of = named.clone();
             spider_candidates
                 .expect_mark_crawl_truncated()
-                .withf(move |written, _, _| root_of(written))
-                .returning(move |_, _, _| moved());
+                .withf(move |written, _| root_of(written))
+                .returning(move |_, _| moved());
             let root_of = named.clone();
             spider_candidates
                 .expect_mark_incremental_crawl_finished()
