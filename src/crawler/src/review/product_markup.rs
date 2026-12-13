@@ -292,7 +292,8 @@ fn is_json_ld_type(media_type: &str) -> bool {
         .is_some_and(|essence| essence.trim().eq_ignore_ascii_case("application/ld+json"))
 }
 
-/// Where a node lies relative to the page's top-level microdata items.
+/// Where a node lies relative to the page's top-level microdata items: the items whose element is
+/// no property of another item, having no `itemprop`, as the HTML standard defines them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MicrodataScope {
     /// Inside no item.
@@ -307,14 +308,14 @@ enum MicrodataScope {
     /// no item, such as a `brand` holding a link to the brand's page: a `url` there is the shop's
     /// markup of that thing, not of the product's own page.
     OtherThing,
-    /// Inside an item that is no top-level `Product` and no page item, or nested in one, or in
-    /// a page item's property other than its `mainEntity`.
+    /// Inside an item that is a property of another item, other than a page item's `mainEntity`
+    /// `Product`, or inside a top-level item that is no `Product` and no page item.
     Nested,
 }
 
-/// The page's top-level microdata items: the items inside no other item that name `Product` in
-/// their `itemtype`, and the `mainEntity` `Product` of a top-level page item, such as a JTL shop's
-/// `ItemPage`; the `url` property of each; and whether a top-level item names a listing page type. One
+/// The page's top-level microdata items: the items no property of another item, or inside no item,
+/// that name `Product` in their `itemtype`, and the `mainEntity` `Product` of a top-level page item,
+/// such as a JTL shop's `ItemPage`; the `url` property of each; and whether a top-level item names a listing page type. One
 /// pass over the document tracks where each node lies, so a deeply nested page, which the shop
 /// controls, costs no more than its size; looking up each item's ancestors would cost its depth for
 /// every item.
@@ -332,8 +333,12 @@ fn microdata_markup(document: &Html) -> PageMarkup {
             .filter(|element| element.attr("itemscope").is_some())
             .map(|item| item.attr("itemtype").unwrap_or_default());
         let other_thing = element.is_some_and(names_another_thing);
+        // An item whose element is no property of another item is a top-level item wherever it
+        // lies, as a theme's `Product` inside a page-wide `WebPage` item is.
+        let top_level = scope == MicrodataScope::Outside
+            || element.is_some_and(|element| element.attr("itemprop").is_none());
         let inner = match (scope, item_types) {
-            (MicrodataScope::Outside, Some(types)) if names_type(types, SchemaOrgType::Product) => {
+            (_, Some(types)) if top_level && names_type(types, SchemaOrgType::Product) => {
                 markup.products += 1;
                 MicrodataScope::Product
             }
@@ -344,7 +349,7 @@ fn microdata_markup(document: &Html) -> PageMarkup {
                 markup.products += 1;
                 MicrodataScope::Product
             }
-            (MicrodataScope::Outside, Some(types)) => {
+            (_, Some(types)) if top_level => {
                 markup.declares_listing_page |= LISTING_PAGE_TYPES
                     .into_iter()
                     .any(|kind| names_type(types, kind));
@@ -774,7 +779,7 @@ mod tests {
             page(
                 "",
                 &format!(
-                    "<div {outer}>{}<span itemscope itemtype=\"https://schema.org/Product\"></span>{}</div>",
+                    "<div {outer}>{}<span itemprop=\"makesOffer\" itemscope itemtype=\"https://schema.org/Product\"></span>{}</div>",
                     "<div>".repeat(plain),
                     "</div>".repeat(plain)
                 ),
@@ -783,8 +788,20 @@ mod tests {
 
         assert!(describes(&wrapped("class=\"page\"")));
         assert!(!describes(&wrapped(
-            "itemscope itemtype=\"https://schema.org/WebPage\""
+            "itemscope itemtype=\"https://schema.org/Organization\""
         )));
+    }
+
+    /// An item that is no property of another is a top-level item wherever it lies, as Shopware's
+    /// `Product` inside the page-wide `WebPage` item of its `html` element is.
+    #[test]
+    fn should_find_a_microdata_product_that_is_no_property_inside_a_page_item() {
+        let html = page(
+            "",
+            r#"<div itemscope itemtype="https://schema.org/WebPage"><nav itemscope itemtype="https://schema.org/SiteNavigationElement"><a itemprop="url" href="/moebel/">Möbel</a></nav><div itemscope itemtype="https://schema.org/Product"><meta itemprop="url" content="https://shop.example/armoire/"><h1 itemprop="name">Armoire</h1></div></div>"#,
+        );
+
+        assert!(describes(&html), "{html}");
     }
 
     /// A theme and a plugin often both describe the page's product; nodes naming the same `url`,
