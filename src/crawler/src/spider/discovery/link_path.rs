@@ -4,10 +4,12 @@
 //!
 //! A page that links its neighbours relatively, as `./impressum/`, links them under its own path:
 //! from `/tische/` the link is `/tische/impressum/`, from there `/tische/impressum/impressum/`,
-//! and so on without end. When the shop answers those paths, even with an error page that carries
-//! the same links, each level multiplies the frontier by the number of such links, so a crawl
-//! never finishes. antikum.de links `./impressum/`, `./oeffnungszeiten/` and `./wegbeschreibung/`
-//! on every page, its 404 page included, and its crawls filled their frontier with these paths.
+//! and so on without end. When the shop answers those paths with a page that carries the same
+//! links, each level multiplies the frontier by the number of such links, so a crawl never
+//! finishes. antikum.de links `./impressum/`, `./oeffnungszeiten/` and `./wegbeschreibung/` on
+//! every page, its 404 page included, and its crawls filled their frontier with these paths; a
+//! client-error page now gives the crawl no links at all, so this rule is what bounds a shop that
+//! answers the nested paths with a 2xx page.
 
 use url::Url;
 
@@ -22,7 +24,8 @@ pub(crate) const MAX_PATH_SEGMENTS: usize = 25;
 /// second is what self-nesting adds: a segment three times, a sequence of two twice
 /// (`/a/b/a/b/`), or two segments each twice in any order. This bounds a loop's depth, not its
 /// breadth: below a page that links `k` neighbours relatively, every order of up to `k + 1` of
-/// them with at most one repetition is still followed, 72 paths for `k = 3`.
+/// them with at most one repetition is still followed, 72 paths for `k = 3`, as long as each of
+/// them answers a page: a client error gives no links to follow.
 const MAX_REPEATED_SEGMENTS: usize = 1;
 
 /// Whether a crawl follows a link whose path is `url`'s: at most [`MAX_PATH_SEGMENTS`] non-empty
