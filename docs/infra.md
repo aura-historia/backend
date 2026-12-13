@@ -117,7 +117,7 @@ for `prod` in `eu-central-1`, except the CloudFront alarms; there is no AWS stag
 | Stack suffix under `application-prod` | Ownership |
 | --- | --- |
 | `host` | The host's IAM user, the versioned backup bucket, the CloudFront origin secret, the Cognito triggers' signing key and the role that publishes their code |
-| `identity` | Cognito pool, client, domains, identity providers and both Cognito triggers; the SES configuration set; the host user's Cognito admin grant |
+| `identity` | Cognito pool, client, domains, identity providers and both Cognito triggers; the SES configuration set and its [suppression](#email-deliverability); the host user's Cognito admin grant |
 | `api` | CloudFront distributions and Web ACLs for `api.` and `mcp.`, both on the host origin |
 | `monitoring` | The host's container log groups, its health alarms and their email topic |
 | `edge-monitoring` | In `us-east-1`: the CloudFront 5xx alarms and their own email topic |
@@ -127,6 +127,54 @@ externally owned; CDK does not reconcile them. The two consent-evidence log grou
 (`/aws/lambda/aura-historia-api-prod` and `/aws/lambda/cognito-post-confirmation-prod`) never
 expire and are retained when the stack that created them is deleted. The app only references
 them by name, in the host user's policy; never delete them.
+
+### Email deliverability
+
+Cognito's codes and every email of the host go through the configuration set
+`aura-historia-prod-email`, so its sends carry the SES account's sender reputation. A hard bounce
+counts against the account's bounce rate, and a high rate puts sending under review. The set
+therefore states its suppression in CDK instead of inheriting the account's settings:
+
+- Addresses that hard-bounced or complained join the account's suppression list, and SES drops
+  later sends to them.
+- [Auto Validation](https://docs.aws.amazon.com/ses/latest/dg/email-validation-auto.html) rates
+  every recipient before every send of the set and drops the send when it rates the address
+  `LOW`, unlikely to be deliverable, such as a domain that receives no mail or a mailbox it
+  predicts does not exist. The threshold is a fixed `MEDIUM`, the only one whose effect AWS
+  documents in a way that suits us: it drops only `LOW` and still sends to a `MEDIUM` address
+  such as a dealer's role address `info@…`, which `HIGH` would drop; what the SES-managed
+  threshold drops is not documented. It costs $0.01 per 1,000 validations, one per recipient,
+  and a dropped send still counts as a send for billing and the daily quota.
+
+A dropped send is reported as a `Permanent` bounce with subtype `EmailValidationSuppressed`. It
+appears in the `AWS/SES` `Bounce` metric under the dimension `stage` `prod` and in the set's
+bounce events, but not in `Reputation.BounceRate`. As a permanent bounce, with `BOUNCE` among the
+reasons, it puts the address on the account's suppression list, which AWS also describes for Auto
+Validation; the list is account-wide and keeps an entry until someone removes it. No alarm watches
+the drops, so check the SES console's Email Validation dashboard and the `Bounce` metric after a
+deploy and when users report missing mail, as AWS advises for a fixed threshold.
+
+When a user reports missing mail, in `eu-central-1`:
+
+1. `aws sesv2 get-suppressed-destination --region eu-central-1 --email-address …` shows whether
+   and why the address is suppressed. Never remove a `COMPLAINT` entry.
+2. `aws sesv2 get-email-address-insights --region eu-central-1 --email-address …` shows how the
+   Email Validation API rates the address, for one paid validation; AWS does not document that
+   Auto Validation uses the same verdict. If it is `LOW`, the user needs another address:
+   removing the entry would only let the next send be dropped again.
+3. Only for a `BOUNCE` entry whose address now rates `MEDIUM` or `HIGH`,
+   `aws sesv2 delete-suppressed-destination --region eu-central-1 --email-address …` lets mail
+   through again.
+
+Sign-up itself does not call the paid
+[Email Validation API](https://docs.aws.amazon.com/ses/latest/dg/email-validation-api.html):
+it costs $0.01 per call, which anyone who scripts sign-ups could spend while sign-up has no bot
+protection.
+
+The set's suppression options replace the account's, and without reasons the set would suppress
+nothing. To end Auto Validation, remove `autoValidationThreshold`, set `disableAutoValidation:
+true` and keep `suppressionReasons`. After every deploy or rollback of `identity`, check the set
+as [release compatibility](#email-suppression-options) describes.
 
 ### Host access
 
@@ -323,6 +371,29 @@ changes use new forward migrations without rewriting applied history.
 
 Address ID tombstones, identity guards and private-resolution erasure/fences are required
 by the baseline.
+
+### Email suppression options
+
+Templates from before the configuration set's [suppression options](#email-deliverability) declare
+none. Do not deploy `identity` from such a commit: removing the options from the template need not
+return the set to the account's settings and may leave it suppressing nothing. After
+every deploy or rollback of `identity`, including CloudFormation's own rollback of a failed
+update,
+
+```sh
+aws sesv2 get-configuration-set --region eu-central-1 --configuration-set-name aura-historia-prod-email
+```
+
+must show `SuppressionOptions` with the reasons `BOUNCE` and `COMPLAINT` and a validation
+threshold of `MEDIUM`, enabled. If it does not, restore them, then redeploy `identity` from the
+current commit:
+
+```sh
+aws sesv2 put-configuration-set-suppression-options --region eu-central-1 \
+  --configuration-set-name aura-historia-prod-email \
+  --suppressed-reasons BOUNCE COMPLAINT \
+  --validation-options '{"ConditionThreshold":{"ConditionThresholdEnabled":"ENABLED","OverallConfidenceThreshold":{"ConfidenceVerdictThreshold":"MEDIUM"}}}'
+```
 
 ### Local Cognito session revocation
 
@@ -531,7 +602,8 @@ stack may be deployed after inspecting resource ownership and completeness; stat
 prove readiness. Failed creation cannot simply be updated. Inventory retained buckets, log groups,
 secrets and SES configuration sets before cleanup or import; never delete or import them to get a
 deployment through. Stage-owned email configuration-set recovery is documented in
-[marketing consent](marketing-consent.md#operations-and-recovery).
+[marketing consent](marketing-consent.md#operations-and-recovery); check the set's
+[suppression options](#email-suppression-options) after any `identity` rollback.
 
 Cognito schema additions are **forward-only**: custom attributes cannot be removed
 or redefined after creation, including during CloudFormation rollback. Retain the
