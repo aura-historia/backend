@@ -102,7 +102,7 @@ fn image_url_candidates_for_element(element: &scraper::ElementRef<'_>) -> Vec<St
     );
 
     let candidates = candidates.into_vec();
-    if candidates.is_empty() && is_link(element) {
+    if candidates.is_empty() && opens_a_page(element) {
         return wrapped_image(element)
             .map(|image| image_url_candidates_for_element(&image))
             .unwrap_or_default();
@@ -110,8 +110,20 @@ fn image_url_candidates_for_element(element: &scraper::ElementRef<'_>) -> Vec<St
     candidates
 }
 
-/// The first `<img>` a link wraps: the picture of a product card whose link opens the item's
-/// page, which a rule that selects the link itself takes as the card's image.
+/// Whether `element` is a link to a page, such as a product card's link to the item: an `<a>`
+/// whose `href` is a URL capture could fetch but which opens no image. A link without one
+/// (`javascript:;`, `#`), such as a gallery thumbnail a script drives, is no such link.
+fn opens_a_page(element: &scraper::ElementRef<'_>) -> bool {
+    is_link(element)
+        && element
+            .value()
+            .attr("href")
+            .map(str::trim)
+            .is_some_and(|href| is_probably_image_url(href, ImageCandidateSource::ImageLikeLink))
+}
+
+/// The first `<img>` a link to a page wraps: a product card's picture, which a rule that
+/// selects the card's link itself takes as the card's image.
 fn wrapped_image<'a>(link: &scraper::ElementRef<'a>) -> Option<scraper::ElementRef<'a>> {
     link.descendants()
         .filter_map(scraper::ElementRef::wrap)

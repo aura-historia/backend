@@ -2055,6 +2055,37 @@ mod tests {
         assert_eq!(image_candidates(&result[0]), expected);
     }
 
+    /// A gallery thumbnail whose link names no URL (`javascript:;`, `#`) is a script control,
+    /// not a card link to a page: the thumbnail it wraps is not taken in its place, so the
+    /// gallery keeps only the photos its links open.
+    #[test]
+    fn should_not_take_the_picture_inside_a_script_thumbnail_link_for_image_url_extraction() {
+        let doc = Html::parse_document(
+            r##"<html><body>
+                <a class="cc-product-superzoom" rel="lightbox"
+                   href="https://image.jimcdn.com/app/cms/image/transf/none/path/s3a/image/i03/version/1/image.png">
+                    <img src="https://image.jimcdn.com/app/cms/image/transf/dimension=266x355/path/s3a/image/i03/version/1/image.png"></a>
+                <a class="cc-shop-product-thumbnail" rel="lightbox" href="javascript:;">
+                    <img src="https://image.jimcdn.com/app/cms/image/transf/dimension=50x50:mode=crop/path/s3a/image/i18/version/1/image.png"></a>
+                <a class="cc-shop-product-thumbnail" rel="lightbox" href="#">
+                    <img src="https://image.jimcdn.com/app/cms/image/transf/dimension=50x50:mode=crop/path/s3a/image/i27/version/1/image.png"></a>
+            </body></html>"##,
+        );
+
+        let r = rule(
+            ".cc-product-superzoom, .cc-shop-product-thumbnail",
+            image_url_kind(),
+            ExtractionCardinality::All,
+        );
+        let result = r.apply_image_url_candidate_groups(&doc).unwrap().values;
+        assert_eq!(
+            result,
+            vec![
+                "https://image.jimcdn.com/app/cms/image/transf/none/path/s3a/image/i03/version/1/image.png"
+            ]
+        );
+    }
+
     /// A link named for layout (`w-full`) or for the picture it wraps (`thumb`, `photo`,
     /// `img`), or a lightbox link that opens a video, opens no image.
     #[rstest::rstest]
