@@ -8,7 +8,10 @@ use crate::{
         ListingSourceLifecycleGuardFactory, ProductListingEventAppenderFactory,
         ProductListingRepositoryFactory, ProductListingStorageVersion,
     },
-    use_cases::partner_product_listing_error::{PartnerProductListingError, authorize_partner},
+    use_cases::{
+        admin_product_listing_error::AdminProductListingError,
+        partner_product_listing_error::{PartnerProductListingError, authorize_partner},
+    },
 };
 use application::{
     operation_context::{CredentialCapability, OperationContext},
@@ -118,7 +121,14 @@ where
                 "partner.product_listing.mutated",
             )
             .await
-            .map_err(Into::into)
+            .map_err(|error| match error {
+                // A withdrawal that commits after the grant check refuses the write as the
+                // check would have: a partner cannot reinstate the source.
+                AdminProductListingError::ListingSourceWithdrawn => {
+                    PartnerProductListingError::Forbidden
+                }
+                error => error.into(),
+            })
     }
 }
 

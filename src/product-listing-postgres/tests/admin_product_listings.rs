@@ -1246,9 +1246,7 @@ async fn withdrawn_source_refuses_partner_writes_and_restores_inside_the_write_t
             },
         )
         .await,
-        Err(PartnerProductListingError::Management(
-            AdminProductListingError::ListingSourceWithdrawn
-        ))
+        Err(PartnerProductListingError::Forbidden)
     ));
     assert!(matches!(
         WithdrawPartnerProductListingUseCase::execute(
@@ -1261,9 +1259,7 @@ async fn withdrawn_source_refuses_partner_writes_and_restores_inside_the_write_t
             },
         )
         .await,
-        Err(PartnerProductListingError::Management(
-            AdminProductListingError::ListingSourceWithdrawn
-        ))
+        Err(PartnerProductListingError::Forbidden)
     ));
     assert!(matches!(
         RestoreAdminProductListingUseCase::execute(
