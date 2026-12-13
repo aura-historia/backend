@@ -1280,7 +1280,7 @@ paths:
           description: Missing/invalid credential (`INVALID_CREDENTIALS`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "403":
-          description: Partnership source grant or delegated capability missing, or the ListingSource is withdrawn (`FORBIDDEN`).
+          description: Partnership source grant or delegated capability missing (`FORBIDDEN`). A withdrawn ListingSource stays readable by its partner.
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "503":
           description: Temporary authorization/read/persistence dependency failure (`PRODUCT_LISTING_TEMPORARILY_UNAVAILABLE`).
@@ -2053,7 +2053,7 @@ paths:
           description: Missing/invalid credential (`INVALID_CREDENTIALS`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "403":
-          description: Partnership source grant or delegated capability missing, or the ListingSource is withdrawn (`FORBIDDEN`).
+          description: Partnership source grant or delegated capability missing (`FORBIDDEN`). A withdrawn ListingSource stays readable by its partner.
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "404":
           description: Target listing not present under the authorized path ListingSource (`PRODUCT_LISTING_NOT_FOUND`).
