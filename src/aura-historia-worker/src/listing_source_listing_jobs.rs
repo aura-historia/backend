@@ -73,23 +73,20 @@ fn log_failed_batch(error: &RunListingSourceListingJobError) {
             record,
             source,
         } => {
-            let (failed_attempts, recording_error) = match record {
+            let (failed_attempts, failure_record) = match record {
                 ListingSourceListingJobFailureRecord::Recorded { failed_attempts } => {
-                    (Some(u64::from(*failed_attempts)), None)
+                    (Some(u64::from(*failed_attempts)), "recorded")
                 }
-                ListingSourceListingJobFailureRecord::Superseded => (None, None),
-                ListingSourceListingJobFailureRecord::Unrecorded(error) => {
-                    (None, Some(error.to_string()))
-                }
+                ListingSourceListingJobFailureRecord::Superseded => (None, "superseded"),
+                ListingSourceListingJobFailureRecord::Unrecorded(_) => (None, "unrecorded"),
             };
             tracing::warn!(
                 event = "listing_source.listing_job.batch_failed",
                 listing_source_id = %listing_source_id,
                 error_class = source.class(),
                 failed_attempts,
-                failure_recorded = failed_attempts.is_some(),
-                recording_error = recording_error.as_deref(),
-                "Listing source listing job batch failed; the job is postponed and repeats it"
+                failure_record,
+                "Listing source listing job batch failed; the job repeats it"
             )
         }
         RunListingSourceListingJobError::InvalidBatchSize => {

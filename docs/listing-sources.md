@@ -118,8 +118,8 @@ A batch interrupted by a restart commits nothing and is repeated.
   counted, when some were withdrawn again before it reached them.
 - **Diagnosis.** The worker logs every batch as `listing_source.listing_job.batch` and every
   failure as `listing_source.listing_job.batch_failed`, both with the source's ID; a failure
-  carries its class, and `recording_error` when the failure itself could not be recorded. A
-  failure of a job restarted meanwhile is not recorded on the restarted job. A job whose
+  carries its class and `failure_record`: `recorded`, `superseded` when the job was restarted
+  meanwhile, which keeps the restarted job's record clean, or `unrecorded`. A job whose
   `failedAttempts` keeps growing needs its cause repaired, such as a listing that cannot be
   read; the job then continues where it stopped.
 
