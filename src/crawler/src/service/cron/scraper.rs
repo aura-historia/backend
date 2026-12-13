@@ -2798,15 +2798,23 @@ async fn still_carries(
     }
 }
 
-/// What a held URL records: its own removal evidence first, so an operator sees why its listing
-/// would be withdrawn, then the batch's share that held it.
+/// What a held URL records: what showed its removal and the page a redirect led to, read from the
+/// evidence, then the batch's share that held it, then the removal's details, so the start an
+/// operator reads names why the listing would be withdrawn even where the console cuts it.
 fn held_removal_message(removal: &NewRemoval, mass_removal: MassRemoval) -> String {
+    let evidence = &removal.removal.evidence;
+    let led_to = evidence
+        .final_url
+        .as_ref()
+        .filter(|final_url| **final_url != removal.candidate.url)
+        .map(|final_url| format!(" ({final_url})"))
+        .unwrap_or_default();
     format!(
-        "{}: {}; held by the mass-removal guard, as {} of the {} URLs the batch scraped would have been removed",
-        removal.removal.evidence.kind.description(),
-        removal.removal.details,
+        "{}{led_to}; held as {} of the {} URLs the batch scraped; {}",
+        evidence.kind.description(),
         mass_removal.removals(),
-        mass_removal.scraped_urls()
+        mass_removal.scraped_urls(),
+        removal.removal.details,
     )
 }
 
@@ -7715,8 +7723,9 @@ mod tests {
             assert_eq!(outcome.skip_reasons.get("mass_removal_held"), Some(&12));
         }
 
-        /// Each held URL records its own evidence first, then the batch's share, so an operator
-        /// sees why each listing would be withdrawn before confirming the mass removal.
+        /// Each held URL records its own evidence first, then the batch's share, then the
+        /// removal's details, so the 200 characters the console shows name why each listing
+        /// would be withdrawn, and where a redirect led, before an operator confirms.
         #[tokio::test]
         async fn should_record_each_held_removal_with_its_own_evidence() {
             let (candidates, listing_source_id) = captured_batch(12);
@@ -7725,7 +7734,7 @@ mod tests {
             let recorded = held.clone();
             scraper_candidates
                 .expect_mark_scraped_without_capture()
-                .times(12)
+                .times(11)
                 .returning(move |_, url, _, message, _| {
                     recorded
                         .lock()
@@ -7733,16 +7742,49 @@ mod tests {
                         .push((url.path().to_owned(), message.to_owned()));
                     Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
                 });
+            let recorded = held.clone();
+            scraper_candidates
+                .expect_mark_unsettled_redirect()
+                .times(1)
+                .returning(move |request| {
+                    recorded
+                        .lock()
+                        .unwrap_or_else(|error| panic!("held messages: {error}"))
+                        .push((
+                            request.url.path().to_owned(),
+                            request.outcome_message.clone(),
+                        ));
+                    Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
+                });
             let mut scraper_service = MockScraperService::new();
             scraper_service.expect_scrape().returning(|request| {
-                let placeholder = request.url.path().ends_with("/12");
-                let result = Err(if placeholder {
+                let path = request.url.path().to_owned();
+                let result = Err(if path.ends_with("/12") {
                     ScraperError::product_listing_removed(
                         request.url.clone(),
-                        "the page shows the product template's placeholder",
+                        format!(
+                            "the page became a placeholder of the product template: the title the cached schemas read is empty and no price, availability or product markup shows: original={}",
+                            request.url
+                        ),
                         RemovalEvidence::page(
                             RemovalEvidenceKind::PlaceholderPage,
                             request.url,
+                            Some(200),
+                        ),
+                        Vec::new(),
+                    )
+                } else if path.ends_with("/11") {
+                    let target = url::Url::parse("https://example.com/sold-items-of-the-shop")
+                        .unwrap_or_else(|error| panic!("test target: {error}"));
+                    ScraperError::product_listing_removed(
+                        request.url.clone(),
+                        format!(
+                            "product URL keeps redirecting outside its product URL pattern to a page many other product URLs of its ListingSource redirect to: original={}, final={target}",
+                            request.url
+                        ),
+                        RemovalEvidence::page(
+                            RemovalEvidenceKind::RedirectToSharedPage,
+                            target,
                             Some(200),
                         ),
                         Vec::new(),
@@ -7769,22 +7811,31 @@ mod tests {
                 .lock()
                 .unwrap_or_else(|error| panic!("held messages: {error}"))
                 .clone();
-            let message_of = |suffix: &str| {
+            let shown_of = |suffix: &str| {
                 held.iter()
                     .find(|(path, _)| path.ends_with(suffix))
-                    .map(|(_, message)| message.clone())
+                    .map(|(_, message)| message.chars().take(200).collect::<String>())
                     .unwrap_or_else(|| panic!("no held URL ending in {suffix}: {held:?}"))
             };
-            let batch_share = "; held by the mass-removal guard, as 12 of the 12 URLs the batch scraped would have been removed";
+            let share = "; held as 12 of the 12 URLs the batch scraped; ";
             assert_eq!(
-                message_of("/1"),
-                format!("the shop answered 404 or 410: HTTP status 404{batch_share}")
+                shown_of("/1"),
+                format!("the shop answered that the page is gone{share}HTTP status 404")
             );
-            assert_eq!(
-                message_of("/12"),
-                format!(
-                    "the page became a placeholder of the product template: the page shows the product template's placeholder{batch_share}"
-                )
+            assert!(
+                shown_of("/11").starts_with(&format!(
+                    "the product URL redirected to a page many product URLs redirect to \
+                     (https://example.com/sold-items-of-the-shop){share}product URL keeps"
+                )),
+                "{}",
+                shown_of("/11")
+            );
+            assert!(
+                shown_of("/12").starts_with(&format!(
+                    "the page became a placeholder of the product template{share}the page became"
+                )),
+                "{}",
+                shown_of("/12")
             );
         }
 
