@@ -64,6 +64,42 @@ impl SqlxListingSourceAuthorization {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+
+    async fn has_partner_access(
+        &self,
+        sql: &'static str,
+        user_id: UserId,
+        listing_source_id: ListingSourceId,
+    ) -> Result<bool, SourceAuthorizationError> {
+        sqlx::query_scalar::<_, bool>(sql)
+            .bind(user_id.into_uuid())
+            .bind(listing_source_id.into_uuid())
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|source| SourceAuthorizationError::TemporarilyUnavailable {
+                source: box_error(source),
+            })
+    }
+}
+
+/// A member of an active Partnership of the source's operator holding the source's grant; the
+/// caller closes the `EXISTS` after adding its own conditions.
+macro_rules! partner_grant_sql {
+    () => {
+        "SELECT EXISTS(\
+            SELECT 1 \
+            FROM partnership_members member \
+            JOIN partnership_listing_source_grants source_grant \
+              ON source_grant.partnership_id = member.partnership_id \
+            JOIN partnerships partnership \
+              ON partnership.partnership_id = source_grant.partnership_id \
+            JOIN listing_sources source \
+              ON source.listing_source_id = source_grant.listing_source_id \
+            WHERE member.user_id = $1 \
+              AND source_grant.listing_source_id = $2 \
+              AND partnership.party_id = source.operator_party_id \
+              AND partnership.business_state = 'ACTIVE'"
+    };
 }
 #[async_trait::async_trait]
 impl ListingSourceAuthorization for SqlxListingSourceAuthorization {
@@ -72,30 +108,24 @@ impl ListingSourceAuthorization for SqlxListingSourceAuthorization {
         user_id: UserId,
         listing_source_id: ListingSourceId,
     ) -> Result<bool, SourceAuthorizationError> {
-        sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(\
-                SELECT 1 \
-                FROM partnership_members member \
-                JOIN partnership_listing_source_grants source_grant \
-                  ON source_grant.partnership_id = member.partnership_id \
-                JOIN partnerships partnership \
-                  ON partnership.partnership_id = source_grant.partnership_id \
-                JOIN listing_sources source \
-                  ON source.listing_source_id = source_grant.listing_source_id \
-                WHERE member.user_id = $1 \
-                  AND source_grant.listing_source_id = $2 \
-                  AND partnership.party_id = source.operator_party_id \
-                  AND partnership.business_state = 'ACTIVE' \
-                  AND source.lifecycle = 'ACTIVE'\
-            )",
+        self.has_partner_access(
+            concat!(partner_grant_sql!(), " AND source.lifecycle = 'ACTIVE')"),
+            user_id,
+            listing_source_id,
         )
-        .bind(user_id.into_uuid())
-        .bind(listing_source_id.into_uuid())
-        .fetch_one(&self.pool)
         .await
-        .map_err(|source| SourceAuthorizationError::TemporarilyUnavailable {
-            source: box_error(source),
-        })
+    }
+    async fn can_read_source(
+        &self,
+        user_id: UserId,
+        listing_source_id: ListingSourceId,
+    ) -> Result<bool, SourceAuthorizationError> {
+        self.has_partner_access(
+            concat!(partner_grant_sql!(), ")"),
+            user_id,
+            listing_source_id,
+        )
+        .await
     }
     async fn list_sources_user_administers(
         &self,

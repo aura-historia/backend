@@ -1261,6 +1261,13 @@ impl partnership_service::ports::ListingSourceAuthorization for FaultyAuthorizat
             Err(partnership_service::ports::SourceAuthorizationError::InvalidReadModel { source })
         }
     }
+    async fn can_read_source(
+        &self,
+        user_id: UserId,
+        listing_source_id: ListingSourceId,
+    ) -> Result<bool, partnership_service::ports::SourceAuthorizationError> {
+        self.can_write_source(user_id, listing_source_id).await
+    }
     async fn list_sources_user_administers(
         &self,
         _: UserId,

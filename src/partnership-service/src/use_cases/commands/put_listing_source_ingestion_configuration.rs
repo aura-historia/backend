@@ -442,6 +442,14 @@ mod tests {
             Ok(self.allowed)
         }
 
+        async fn can_read_source(
+            &self,
+            user_id: UserId,
+            listing_source_id: ListingSourceId,
+        ) -> Result<bool, SourceAuthorizationError> {
+            self.can_write_source(user_id, listing_source_id).await
+        }
+
         async fn list_sources_user_administers(
             &self,
             _user_id: UserId,

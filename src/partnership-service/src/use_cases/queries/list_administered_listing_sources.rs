@@ -157,6 +157,13 @@ mod tests {
         ) -> Result<bool, SourceAuthorizationError> {
             panic!("not a write check")
         }
+        async fn can_read_source(
+            &self,
+            _: UserId,
+            _: ListingSourceId,
+        ) -> Result<bool, SourceAuthorizationError> {
+            panic!("not a read check")
+        }
         async fn list_sources_user_administers(
             &self,
             user: UserId,

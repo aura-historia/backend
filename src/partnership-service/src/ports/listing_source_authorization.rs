@@ -51,6 +51,13 @@ pub trait ListingSourceAuthorization: Send + Sync {
         user_id: UserId,
         listing_source_id: ListingSourceId,
     ) -> Result<bool, SourceAuthorizationError>;
+    /// Whether the user may read the source's listings as a partner: through an active
+    /// Partnership of its operator, also while the source is withdrawn.
+    async fn can_read_source(
+        &self,
+        user_id: UserId,
+        listing_source_id: ListingSourceId,
+    ) -> Result<bool, SourceAuthorizationError>;
     async fn list_sources_user_administers(
         &self,
         user_id: UserId,
