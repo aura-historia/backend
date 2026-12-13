@@ -1606,14 +1606,21 @@ macro_rules! first_due_urls_of_source {
 /// [`scrapable_sources_cte`] parameters. It picks the sources at random among those with a due
 /// URL first and then reads the first due URLs of each, so the work of a call grows with the
 /// sources and URLs it returns, not with how many URLs are due over all sources or in one source.
+///
+/// The scrapable sources are shuffled before any is looked up, and looked up in that order only
+/// until `$3` of them have a due URL: the first `$3` sources with a due URL of a random order are
+/// a random choice among all sources with one, and a call reads the index pages of a few sources
+/// instead of every scrapable one's (#3378). Only when few sources have a due URL does it look
+/// up every one.
 const SCRAPER_CANDIDATE_QUERY: &str = concat!(
     scrapable_sources_cte!(),
     r#",
     selected_sources AS (
         SELECT s.*
-        FROM scrapable_sources s
-        -- One due URL per source, looked up source by source: an `EXISTS` here is planned
-        -- as a join over every due URL of every source.
+        FROM (SELECT * FROM scrapable_sources ORDER BY random()) s
+        -- One due URL per source, looked up source by source in the shuffled order until the
+        -- limit is reached: an `EXISTS` here is planned as a join over every due URL of every
+        -- source, and ordering the joined rows by `random()` looks up every source.
         CROSS JOIN LATERAL (
             SELECT 1
             FROM listing_source_urls su
@@ -1623,7 +1630,6 @@ const SCRAPER_CANDIDATE_QUERY: &str = concat!(
     r#"
             LIMIT 1
         ) due
-        ORDER BY random()
         LIMIT $3
     )
     SELECT
