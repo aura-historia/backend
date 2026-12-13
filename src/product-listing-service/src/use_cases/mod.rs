@@ -37,7 +37,8 @@ pub use commands::refresh_public_catalogue_overview::{
     RefreshPublicCatalogueOverviewUseCase,
 };
 pub use commands::run_listing_source_listing_job::{
-    ListingSourceListingBatchError, ListingSourceListingJobBatch, ListingSourceListingJobRound,
+    ListingSourceListingBatchError, ListingSourceListingJobBatch,
+    ListingSourceListingJobFailureRecord, ListingSourceListingJobRound,
     MAX_LISTING_SOURCE_LISTING_JOB_BATCH, RunListingSourceListingJobError,
     RunListingSourceListingJobHandler, RunListingSourceListingJobUseCase,
 };

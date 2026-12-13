@@ -33,8 +33,9 @@ use product_listing_service::{
     canonical_product_listing_write::CanonicalProductListingWriter,
     ports::*,
     use_cases::{
-        ListingSourceListingJobRound, RunListingSourceListingJobError,
-        RunListingSourceListingJobHandler, RunListingSourceListingJobUseCase,
+        ListingSourceListingJobFailureRecord, ListingSourceListingJobRound,
+        RunListingSourceListingJobError, RunListingSourceListingJobHandler,
+        RunListingSourceListingJobUseCase,
         commands::admin_product_listings::{
             AdminProductListingLifecycleCommand, AdminProductListingMutationHandler,
             WithdrawAdminProductListingUseCase,
@@ -493,7 +494,7 @@ async fn should_postpone_only_the_job_whose_batch_fails_and_record_the_failure()
         failed,
         Err(RunListingSourceListingJobError::BatchFailed {
             listing_source_id,
-            failed_attempts: Some(1),
+            record: ListingSourceListingJobFailureRecord::Recorded { failed_attempts: 1 },
             ..
         }) if listing_source_id == failing
     ));
@@ -517,6 +518,52 @@ async fn should_postpone_only_the_job_whose_batch_fails_and_record_the_failure()
         (1, Some("store_unavailable".to_owned()), true),
         (failed_attempts, class, postponed)
     );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_not_record_a_failure_on_a_job_restarted_since_its_batch_was_claimed() {
+    let pool = get_postgres_client().await;
+    let source = seed_source(&pool).await;
+    seed_listing(&pool, source, "listing").await;
+    change_lifecycle(&pool, source, withdraw()).await;
+    let unit_of_work = SqlxUnitOfWork::new(pool.clone());
+    let store = SqlxListingSourceListingJobStoreFactory::new();
+    let claimed = {
+        let mut batch = unit_of_work
+            .begin()
+            .await
+            .unwrap_or_else(|error| panic!("begin batch: {error}"));
+        store
+            .in_transaction(&mut batch)
+            .claim_next()
+            .await
+            .unwrap_or_else(|error| panic!("claim job: {error:?}"))
+            .unwrap_or_else(|| panic!("a due job"))
+    };
+    change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
+
+    let mut tx = unit_of_work
+        .begin()
+        .await
+        .unwrap_or_else(|error| panic!("begin failure record: {error}"));
+    let recorded = store
+        .in_transaction(&mut tx)
+        .record_failure(&claimed, "store_unavailable")
+        .await
+        .unwrap_or_else(|error| panic!("record failure: {error:?}"));
+    tx.commit()
+        .await
+        .unwrap_or_else(|error| panic!("commit failure record: {error}"));
+
+    assert_eq!(None, recorded);
+    let failed_attempts: i32 = sqlx::query_scalar(
+        "SELECT failed_attempts FROM listing_source_listing_jobs WHERE listing_source_id = $1",
+    )
+    .bind(source.into_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("read job: {error}"));
+    assert_eq!(0, failed_attempts);
 }
 
 /// Raw capture drops an observation equal to its stream's last input (see the raw capture writer

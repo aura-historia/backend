@@ -3,7 +3,8 @@
 //! worker that consumes `product-listing-ingestion`, the scope that writes listings.
 //!
 //! Batches are paced: each withdrawal or restore projects a listing, and a burst of them churns
-//! the search index's vector cache. A failed batch commits nothing; the next round repeats it.
+//! the search index's vector cache. A failed batch commits nothing; its job is postponed and
+//! repeats it, while the next round goes on with the other due jobs.
 
 use platform_postgres::SqlxUnitOfWork;
 use product_listing_postgres::{
@@ -11,8 +12,9 @@ use product_listing_postgres::{
     SqlxProductListingRepositoryFactory,
 };
 use product_listing_service::use_cases::{
-    ListingSourceListingJobRound, RunListingSourceListingJobError,
-    RunListingSourceListingJobHandler, RunListingSourceListingJobUseCase,
+    ListingSourceListingJobFailureRecord, ListingSourceListingJobRound,
+    RunListingSourceListingJobError, RunListingSourceListingJobHandler,
+    RunListingSourceListingJobUseCase,
 };
 use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
@@ -68,16 +70,28 @@ fn log_failed_batch(error: &RunListingSourceListingJobError) {
     match error {
         RunListingSourceListingJobError::BatchFailed {
             listing_source_id,
-            failed_attempts,
+            record,
             source,
-        } => tracing::warn!(
-            event = "listing_source.listing_job.batch_failed",
-            listing_source_id = %listing_source_id,
-            error_class = source.class(),
-            failed_attempts = failed_attempts.map(u64::from),
-            failure_recorded = failed_attempts.is_some(),
-            "Listing source listing job batch failed; the job is postponed and repeats it"
-        ),
+        } => {
+            let (failed_attempts, recording_error) = match record {
+                ListingSourceListingJobFailureRecord::Recorded { failed_attempts } => {
+                    (Some(u64::from(*failed_attempts)), None)
+                }
+                ListingSourceListingJobFailureRecord::Superseded => (None, None),
+                ListingSourceListingJobFailureRecord::Unrecorded(error) => {
+                    (None, Some(error.to_string()))
+                }
+            };
+            tracing::warn!(
+                event = "listing_source.listing_job.batch_failed",
+                listing_source_id = %listing_source_id,
+                error_class = source.class(),
+                failed_attempts,
+                failure_recorded = failed_attempts.is_some(),
+                recording_error = recording_error.as_deref(),
+                "Listing source listing job batch failed; the job is postponed and repeats it"
+            )
+        }
         RunListingSourceListingJobError::InvalidBatchSize => {
             tracing::error!(
                 event = "listing_source.listing_job.batch_failed",

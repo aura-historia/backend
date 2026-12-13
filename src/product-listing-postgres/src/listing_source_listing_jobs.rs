@@ -184,6 +184,7 @@ struct JobRow {
     total: Option<i64>,
     processed: i64,
     changed: i64,
+    scheduled: time::OffsetDateTime,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -221,7 +222,7 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
             return Ok(None);
         };
         let Some(row) = sqlx::query_as::<_, JobRow>(
-            "SELECT after_product_listing_id, total, processed, changed \
+            "SELECT after_product_listing_id, total, processed, changed, scheduled \
              FROM listing_source_listing_jobs \
              WHERE listing_source_id = $1 AND completed IS NULL FOR UPDATE SKIP LOCKED",
         )
@@ -254,6 +255,7 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
                     .map_err(JobRowError::Count)
                     .map_err(invalid)?,
             },
+            scheduled: row.scheduled,
         }))
     }
 
@@ -405,20 +407,22 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
 
     async fn record_failure(
         &mut self,
-        listing_source_id: ListingSourceId,
+        job: &ClaimedListingSourceListingJob,
         failure_class: &'static str,
     ) -> Result<Option<u32>, ListingSourceListingJobStoreError> {
-        // One minute later per failed batch in a row, at most half an hour.
+        // One minute later per failed batch in a row, at most half an hour. A restart since the
+        // claim moved `scheduled`, and its fresh job keeps a clean record.
         let failed_attempts = sqlx::query_scalar::<_, i32>(
             "UPDATE listing_source_listing_jobs SET failed_attempts = failed_attempts + 1, \
                  last_failure_class = $2, \
                  scheduled = clock_timestamp() \
                      + LEAST(failed_attempts + 1, 30) * interval '1 minute' \
-             WHERE listing_source_id = $1 AND completed IS NULL \
+             WHERE listing_source_id = $1 AND completed IS NULL AND scheduled = $3 \
              RETURNING failed_attempts",
         )
-        .bind(listing_source_id.into_uuid())
+        .bind(job.listing_source_id.into_uuid())
         .bind(failure_class)
+        .bind(job.scheduled)
         .fetch_optional(&mut *self.connection)
         .await
         .map_err(unavailable)?;

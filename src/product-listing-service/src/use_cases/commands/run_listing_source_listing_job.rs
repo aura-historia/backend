@@ -102,12 +102,11 @@ pub enum RunListingSourceListingJobError {
     InvalidBatchSize,
     #[error("no listing source listing job could be claimed")]
     Claim(#[source] ListingSourceListingJobStoreError),
-    /// The job's batch failed. `failed_attempts` counts its failed batches in a row once the
-    /// failure is recorded, and is `None` when it could not be.
+    /// The job's batch failed; `record` says what became of recording the failure.
     #[error("listing source listing job batch failed")]
     BatchFailed {
         listing_source_id: ListingSourceId,
-        failed_attempts: Option<u32>,
+        record: ListingSourceListingJobFailureRecord,
         #[source]
         source: ListingSourceListingBatchError,
     },
@@ -115,6 +114,17 @@ pub enum RunListingSourceListingJobError {
     BeginTransactionFailed(#[source] BoxError),
     #[error("failed to commit listing source listing job transaction")]
     CommitTransactionFailed(#[source] BoxError),
+}
+
+/// What became of recording a failed batch on its job.
+#[derive(Debug)]
+pub enum ListingSourceListingJobFailureRecord {
+    /// The job is postponed; `failed_attempts` counts its failed batches in a row.
+    Recorded { failed_attempts: u32 },
+    /// The job finished or was restarted since its batch was claimed, so nothing was recorded.
+    Superseded,
+    /// The failure could not be recorded, so the job stays due.
+    Unrecorded(BoxError),
 }
 
 #[async_trait::async_trait]
@@ -188,9 +198,7 @@ where
             }
             Err(source) => Err(RunListingSourceListingJobError::BatchFailed {
                 listing_source_id: job.listing_source_id,
-                failed_attempts: self
-                    .record_failure(job.listing_source_id, source.class())
-                    .await,
+                record: self.record_failure(&job, source.class()).await,
                 source,
             }),
         }
@@ -262,18 +270,27 @@ where
     /// caller as unrecorded.
     async fn record_failure(
         &self,
-        listing_source_id: ListingSourceId,
+        job: &ClaimedListingSourceListingJob,
         failure_class: &'static str,
-    ) -> Option<u32> {
-        let mut tx = self.begin().await.ok()?;
-        let failed_attempts = self
-            .jobs
-            .in_transaction(&mut tx)
-            .record_failure(listing_source_id, failure_class)
-            .await
-            .ok()?;
-        tx.commit().await.ok()?;
-        failed_attempts
+    ) -> ListingSourceListingJobFailureRecord {
+        let recorded = async {
+            let mut tx = self.unit_of_work.begin().await.map_err(box_error)?;
+            let failed_attempts = self
+                .jobs
+                .in_transaction(&mut tx)
+                .record_failure(job, failure_class)
+                .await
+                .map_err(box_error)?;
+            tx.commit().await.map_err(box_error)?;
+            Ok::<_, BoxError>(failed_attempts)
+        };
+        match recorded.await {
+            Ok(Some(failed_attempts)) => {
+                ListingSourceListingJobFailureRecord::Recorded { failed_attempts }
+            }
+            Ok(None) => ListingSourceListingJobFailureRecord::Superseded,
+            Err(error) => ListingSourceListingJobFailureRecord::Unrecorded(error),
+        }
     }
 
     /// Withdraws the next active listings of a withdrawn source through the ordinary withdraw

@@ -25,6 +25,9 @@ pub struct ClaimedListingSourceListingJob {
     pub listing_source_id: ListingSourceId,
     pub lifecycle: ListingSourceLifecycle,
     pub progress: ListingSourceListingJobProgress,
+    /// When the claimed run was due. A checkpoint or a restart moves it, so it tells this run
+    /// apart from a later one of the same job.
+    pub scheduled: time::OffsetDateTime,
 }
 
 /// Where a listing job stands. Listings are visited in ID order after `after`.
@@ -95,12 +98,12 @@ pub trait ListingSourceListingJobStore: Send {
         progress: ListingSourceListingJobProgress,
         completed: bool,
     ) -> Result<(), ListingSourceListingJobStoreError>;
-    /// Records that a batch of the job failed with `failure_class` and postpones the job, the
-    /// longer the more batches failed in a row. Returns the failed batches in a row, or `None`
-    /// when the job has finished or was rescheduled since.
+    /// Records that a batch of the claimed run failed with `failure_class` and postpones the
+    /// job, the longer the more batches failed in a row. Returns the failed batches in a row, or
+    /// `None` when the job has finished or was restarted since the run was claimed.
     async fn record_failure(
         &mut self,
-        listing_source_id: ListingSourceId,
+        job: &ClaimedListingSourceListingJob,
         failure_class: &'static str,
     ) -> Result<Option<u32>, ListingSourceListingJobStoreError>;
 }
