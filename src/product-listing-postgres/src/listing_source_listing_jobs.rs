@@ -14,7 +14,9 @@ use listing_source_service::ports::{
     ListingSourceListingJobError, ListingSourceListingJobs, ListingSourceListingJobsFactory,
 };
 use platform_postgres::SqlxTransaction;
-use product_listing_core::product_listing_id::ProductListingId;
+use product_listing_core::{
+    listing_availability::ListingAvailability, product_listing_id::ProductListingId,
+};
 use product_listing_service::ports::{
     ClaimedListingSourceListingJob, ListingSourceLifecycleGuard, ListingSourceLifecycleGuardError,
     ListingSourceLifecycleGuardFactory, ListingSourceListingJobProgress,
@@ -104,12 +106,7 @@ impl ListingSourceListingJobs for SqlxListingSourceListingJobs<'_> {
     async fn schedule(
         &mut self,
         listing_source_id: ListingSourceId,
-        lifecycle: ListingSourceLifecycle,
     ) -> Result<(), ListingSourceListingJobError> {
-        let unavailable =
-            |error: sqlx::Error| ListingSourceListingJobError::TemporarilyUnavailable {
-                source: box_error(error),
-            };
         sqlx::query(
             "INSERT INTO listing_source_listing_jobs (listing_source_id, scheduled) \
              VALUES ($1, clock_timestamp()) \
@@ -121,33 +118,11 @@ impl ListingSourceListingJobs for SqlxListingSourceListingJobs<'_> {
         .bind(listing_source_id.into_uuid())
         .execute(&mut *self.connection)
         .await
-        .map_err(unavailable)?;
-        if lifecycle == ListingSourceLifecycle::Active {
-            // Raw capture drops an observation equal to its stream's last one. The last one may
-            // never have been applied (it was refused while withdrawn), and the reinstated
-            // listings start without availability, so the next observation must count again.
-            // A listing withdrawn for another reason keeps its stream's last observation, so an
-            // unchanged page does not bring it back.
-            sqlx::query(
-                "UPDATE product_listing_raw_streams stream SET latest_input_sha256 = NULL \
-                 WHERE stream.listing_source_id = $1 AND stream.latest_input_sha256 IS NOT NULL \
-                   AND NOT EXISTS ( \
-                       SELECT 1 FROM product_listing_raw_normalization_heads head \
-                       JOIN product_listings listing \
-                         ON listing.product_listing_id = head.product_listing_id \
-                       WHERE head.product_listing_raw_stream_id = \
-                             stream.product_listing_raw_stream_id \
-                         AND listing.lifecycle = 'WITHDRAWN' \
-                         AND NOT EXISTS ( \
-                             SELECT 1 FROM listing_source_withdrawn_listings record \
-                             WHERE record.listing_source_id = stream.listing_source_id \
-                               AND record.product_listing_id = listing.product_listing_id))",
-            )
-            .bind(listing_source_id.into_uuid())
-            .execute(&mut *self.connection)
-            .await
-            .map_err(unavailable)?;
-        }
+        .map_err(
+            |error| ListingSourceListingJobError::TemporarilyUnavailable {
+                source: box_error(error),
+            },
+        )?;
         Ok(())
     }
 }
@@ -193,6 +168,8 @@ enum JobRowError {
     Lifecycle,
     #[error("negative listing job count persisted")]
     Count(#[source] std::num::TryFromIntError),
+    #[error("invalid previous listing availability persisted")]
+    Availability,
 }
 
 #[async_trait::async_trait]
@@ -304,14 +281,21 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
     ) -> Result<(), ListingSourceListingJobStoreError> {
         sqlx::query(
             "INSERT INTO listing_source_withdrawn_listings \
-                 (listing_source_id, product_listing_id, withdrawn_version) \
-             VALUES ($1, $2, $3) \
+                 (listing_source_id, product_listing_id, withdrawn_version, \
+                  previous_availability) \
+             VALUES ($1, $2, $3, $4) \
              ON CONFLICT (listing_source_id, product_listing_id) \
-             DO UPDATE SET withdrawn_version = EXCLUDED.withdrawn_version",
+             DO UPDATE SET withdrawn_version = EXCLUDED.withdrawn_version, \
+                 previous_availability = EXCLUDED.previous_availability",
         )
         .bind(listing_source_id.into_uuid())
         .bind(record.product_listing_id.into_uuid())
         .bind(version(record.withdrawn_version)?)
+        .bind(
+            record
+                .previous_availability
+                .map(ListingAvailability::as_str),
+        )
         .execute(&mut *self.connection)
         .await
         .map_err(unavailable)?;
@@ -338,8 +322,9 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
         after: Option<ProductListingId>,
         limit: u16,
     ) -> Result<Vec<WithdrawnListingRecord>, ListingSourceListingJobStoreError> {
-        sqlx::query_as::<_, (uuid::Uuid, i64)>(
-            "SELECT product_listing_id, withdrawn_version FROM listing_source_withdrawn_listings \
+        sqlx::query_as::<_, (uuid::Uuid, i64, Option<String>)>(
+            "SELECT product_listing_id, withdrawn_version, previous_availability \
+             FROM listing_source_withdrawn_listings \
              WHERE listing_source_id = $1 AND ($2::uuid IS NULL OR product_listing_id > $2) \
              ORDER BY product_listing_id LIMIT $3",
         )
@@ -350,14 +335,22 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
         .await
         .map_err(unavailable)?
         .into_iter()
-        .map(|(product_listing_id, withdrawn_version)| {
-            Ok(WithdrawnListingRecord {
-                product_listing_id: ProductListingId::try_from(product_listing_id)
-                    .map_err(invalid)?,
-                withdrawn_version: ProductListingStorageVersion::try_from(withdrawn_version)
-                    .map_err(invalid)?,
-            })
-        })
+        .map(
+            |(product_listing_id, withdrawn_version, previous_availability)| {
+                Ok(WithdrawnListingRecord {
+                    product_listing_id: ProductListingId::try_from(product_listing_id)
+                        .map_err(invalid)?,
+                    withdrawn_version: ProductListingStorageVersion::try_from(withdrawn_version)
+                        .map_err(invalid)?,
+                    previous_availability: previous_availability
+                        .map(|code| {
+                            ListingAvailability::from_code(&code)
+                                .ok_or_else(|| invalid(JobRowError::Availability))
+                        })
+                        .transpose()?,
+                })
+            },
+        )
         .collect()
     }
 

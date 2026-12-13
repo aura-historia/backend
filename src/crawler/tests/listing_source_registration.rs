@@ -854,16 +854,6 @@ async fn should_keep_the_history_of_a_source_that_leaves_and_returns_to_the_scop
     let root = "https://shop.example/";
     sync(&pool, vec![registered(listing_source_id, Some(root))]).await;
     crawl_once(&pool, listing_source_id, root).await;
-    sqlx::query(
-        "UPDATE listing_source_urls SET last_scraped_hash = 'page', \
-             last_scraped_schema_fingerprint = 'schema', last_captured_raw_input_sha256 = $2 \
-         WHERE listing_source_id = $1",
-    )
-    .bind(listing_source_id.as_uuid())
-    .bind(vec![9_u8; 32])
-    .execute(&pool)
-    .await
-    .unwrap();
     let crawled = crawl_state(&pool, listing_source_id).await;
 
     sync(&pool, vec![]).await;
@@ -880,79 +870,8 @@ async fn should_keep_the_history_of_a_source_that_leaves_and_returns_to_the_scop
     assert_eq!(stored_urls(&pool, listing_source_id).await, 1);
     assert!(due_crawl_roots(&pool).await.is_empty());
 
-    assert_eq!(
-        page_fences(&pool, listing_source_id).await,
-        (true, true, true)
-    );
-
     sync(&pool, vec![registered(listing_source_id, Some(root))]).await;
     assert_eq!(crawl_state(&pool, listing_source_id).await, crawled);
-    // Its pages are observed afresh, since what it captured while leaving may have been refused;
-    // a removal it captured last is sent again.
-    assert_eq!(
-        page_fences(&pool, listing_source_id).await,
-        (false, false, false)
-    );
-
-    // A refresh that keeps the source in scope keeps what its pages last captured.
-    sqlx::query(
-        "UPDATE listing_source_urls SET last_scraped_hash = 'page', \
-             last_scraped_schema_fingerprint = 'schema', last_captured_raw_input_sha256 = $2 \
-         WHERE listing_source_id = $1",
-    )
-    .bind(listing_source_id.as_uuid())
-    .bind(vec![9_u8; 32])
-    .execute(&pool)
-    .await
-    .unwrap();
-    sync(&pool, vec![registered(listing_source_id, Some(root))]).await;
-    assert_eq!(
-        page_fences(&pool, listing_source_id).await,
-        (true, true, true)
-    );
-}
-
-/// A page whose last capture was its listing is scraped and sent again when its source returns to
-/// the scope, and keeps that capture, which copy pages and reclassification rely on.
-#[aura_integration_test(services = [POSTGRES], isolated = true)]
-async fn should_keep_the_captured_listing_of_a_page_whose_source_returns_to_the_scope() {
-    let pool = get_postgres_client().await;
-    let listing_source_id = ListingSourceId::new();
-    let root = "https://shop.example/";
-    sync(&pool, vec![registered(listing_source_id, Some(root))]).await;
-    crawl_once(&pool, listing_source_id, root).await;
-    sqlx::query(
-        "UPDATE listing_source_urls SET last_scraped_hash = 'page', \
-             last_scraped_schema_fingerprint = 'schema', last_captured_raw_input_sha256 = $2, \
-             last_captured_title = 'Vase' \
-         WHERE listing_source_id = $1",
-    )
-    .bind(listing_source_id.as_uuid())
-    .bind(vec![9_u8; 32])
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    sync(&pool, vec![]).await;
-    sync(&pool, vec![registered(listing_source_id, Some(root))]).await;
-
-    assert_eq!(
-        page_fences(&pool, listing_source_id).await,
-        (false, false, true)
-    );
-}
-
-/// Whether the source's page carries its last scrape hash, schema fingerprint and capture hash.
-async fn page_fences(pool: &PgPool, listing_source_id: ListingSourceId) -> (bool, bool, bool) {
-    sqlx::query_as(
-        "SELECT last_scraped_hash IS NOT NULL, last_scraped_schema_fingerprint IS NOT NULL, \
-                last_captured_raw_input_sha256 IS NOT NULL \
-         FROM listing_source_urls WHERE listing_source_id = $1",
-    )
-    .bind(listing_source_id.as_uuid())
-    .fetch_one(pool)
-    .await
-    .unwrap()
 }
 
 /// A source a human labelled stays disabled while the scope keeps admitting it and keeps its crawl

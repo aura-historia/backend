@@ -54,15 +54,19 @@ CREATE INDEX listing_source_listing_jobs_pending_idx
     ON listing_source_listing_jobs (scheduled, listing_source_id)
     WHERE completed IS NULL;
 
--- The listings a source withdrawal withdrew, each with the version the withdrawal left it at.
--- Reinstatement restores a listing only while it is still at that version, so a listing that
--- changed since (another withdrawal, a takedown, a restore) is left as it is. Rows are consumed
--- as reinstatement visits them. Product listings are not referenced by foreign key: the job
--- skips a listing that no longer exists.
+-- The listings a source withdrawal withdrew, each with the version the withdrawal left it at and
+-- the availability it took away. Reinstatement restores a listing with that availability, and
+-- only while it is still at that version, so it returns as the withdrawal found it; a listing
+-- that changed since (a takedown, a restore) is left as it is, and withdrawing a listing again
+-- removes its row. Rows are consumed as reinstatement visits them. Product listings are not
+-- referenced by foreign key: the job skips a listing that no longer exists.
 CREATE TABLE listing_source_withdrawn_listings (
     listing_source_id uuid NOT NULL
         REFERENCES listing_sources(listing_source_id) ON DELETE CASCADE,
     product_listing_id uuid NOT NULL,
     withdrawn_version bigint NOT NULL CHECK (withdrawn_version >= 1),
+    previous_availability text CHECK (previous_availability IS NULL OR previous_availability IN (
+        'AVAILABLE', 'IN_STOCK', 'LIMITED_AVAILABILITY', 'BACK_ORDER', 'MADE_TO_ORDER',
+        'PRE_ORDER', 'PRE_SALE', 'UNAVAILABLE', 'RESERVED', 'OUT_OF_STOCK', 'SOLD_OUT')),
     PRIMARY KEY (listing_source_id, product_listing_id)
 );

@@ -103,6 +103,15 @@ async fn should_withdraw_and_restore_only_the_listings_the_source_withdrawal_wit
 
     assert_eq!("ACTIVE", lifecycle(&pool, first).await);
     assert_eq!("ACTIVE", lifecycle(&pool, third).await);
+    // They return with the availability the withdrawal took away.
+    assert_eq!(
+        Some("AVAILABLE".to_owned()),
+        availability(&pool, first).await
+    );
+    assert_eq!(
+        Some("AVAILABLE".to_owned()),
+        availability(&pool, third).await
+    );
     assert_eq!("WITHDRAWN", lifecycle(&pool, second).await);
     assert_eq!("WITHDRAWN", lifecycle(&pool, withdrawn_before).await);
     assert!(recorded(&pool, source).await.is_empty());
@@ -549,6 +558,14 @@ async fn lifecycle(pool: &sqlx::PgPool, listing: ProductListingId) -> String {
         .unwrap_or_else(|error| panic!("read listing lifecycle: {error}"))
 }
 
+async fn availability(pool: &sqlx::PgPool, listing: ProductListingId) -> Option<String> {
+    sqlx::query_scalar("SELECT availability FROM product_listings WHERE product_listing_id = $1")
+        .bind(listing.into_uuid())
+        .fetch_one(pool)
+        .await
+        .unwrap_or_else(|error| panic!("read listing availability: {error}"))
+}
+
 async fn recorded(
     pool: &sqlx::PgPool,
     source: ListingSourceId,
@@ -723,86 +740,6 @@ async fn should_not_record_a_failure_on_a_job_restarted_since_its_batch_was_clai
     .await
     .unwrap_or_else(|error| panic!("read job: {error}"));
     assert_eq!(0, failed_attempts);
-}
-
-/// Raw capture drops an observation equal to its stream's last input (see the raw capture writer
-/// tests), so a cleared input makes the next repeated observation count.
-#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_reopen_raw_capture_on_reinstatement_except_for_listings_withdrawn_for_another_reason()
- {
-    let pool = get_postgres_client().await;
-    let source = seed_source(&pool).await;
-    let restored = seed_listing(&pool, source, "restored").await;
-    let withdrawn_before = seed_listing(&pool, source, "withdrawn-before").await;
-    admin_withdraw(&pool, withdrawn_before).await;
-    let restored_stream = seed_raw_stream(&pool, source, Some((restored, "restored"))).await;
-    let withdrawn_before_stream =
-        seed_raw_stream(&pool, source, Some((withdrawn_before, "withdrawn-before"))).await;
-    let unbound_stream = seed_raw_stream(&pool, source, None).await;
-    let jobs = job(&pool);
-    change_lifecycle(&pool, source, withdraw()).await;
-    while run(&jobs, 10).await != ListingSourceListingJobRound::Idle {}
-    assert_eq!(
-        Some(vec![7_u8; 32]),
-        latest_input(&pool, restored_stream).await
-    );
-
-    change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
-
-    assert_eq!(None, latest_input(&pool, restored_stream).await);
-    assert_eq!(None, latest_input(&pool, unbound_stream).await);
-    assert_eq!(
-        Some(vec![7_u8; 32]),
-        latest_input(&pool, withdrawn_before_stream).await
-    );
-}
-
-/// A crawled raw stream whose last captured input is `[7; 32]`, bound to the listing if given.
-async fn seed_raw_stream(
-    pool: &sqlx::PgPool,
-    source: ListingSourceId,
-    listing: Option<(ProductListingId, &str)>,
-) -> uuid::Uuid {
-    let stream = uuid::Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO product_listing_raw_streams (product_listing_raw_stream_id, \
-             listing_source_id, ingestion_method, source_record_key, source_record_key_sha256, \
-             latest_revision, latest_input_sha256) \
-         VALUES ($1, $2, 'WEB_CRAWL', $3, $4, 1, $5)",
-    )
-    .bind(stream)
-    .bind(source.into_uuid())
-    .bind(format!("https://source.example.test/{stream}"))
-    .bind(stream.as_bytes().repeat(2))
-    .bind(vec![7_u8; 32])
-    .execute(pool)
-    .await
-    .unwrap_or_else(|error| panic!("insert raw stream: {error}"));
-    if let Some((listing, key)) = listing {
-        sqlx::query(
-            "INSERT INTO product_listing_raw_normalization_heads (product_listing_raw_stream_id, \
-                 last_processed_revision, product_listing_id, source_listing_id) \
-             VALUES ($1, 1, $2, $3)",
-        )
-        .bind(stream)
-        .bind(listing.into_uuid())
-        .bind(key)
-        .execute(pool)
-        .await
-        .unwrap_or_else(|error| panic!("bind raw stream: {error}"));
-    }
-    stream
-}
-
-async fn latest_input(pool: &sqlx::PgPool, stream: uuid::Uuid) -> Option<Vec<u8>> {
-    sqlx::query_scalar(
-        "SELECT latest_input_sha256 FROM product_listing_raw_streams \
-         WHERE product_listing_raw_stream_id = $1",
-    )
-    .bind(stream)
-    .fetch_one(pool)
-    .await
-    .unwrap_or_else(|error| panic!("read raw stream: {error}"))
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]

@@ -273,7 +273,6 @@ impl ListingSourceListingJobs for JobRowsInTransaction<'_> {
     async fn schedule(
         &mut self,
         listing_source_id: ListingSourceId,
-        _: ListingSourceLifecycle,
     ) -> Result<(), ListingSourceListingJobError> {
         sqlx::query(
             "INSERT INTO listing_source_listing_jobs (listing_source_id, scheduled) VALUES ($1, now()) \

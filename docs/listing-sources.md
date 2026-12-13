@@ -89,22 +89,22 @@ A batch interrupted by a restart commits nothing and is repeated.
 - **Withdrawal.** The job of a withdrawn source withdraws its `ACTIVE` listings in ID order
   through the ordinary withdraw change: a change event, a search tombstone and no watchlist
   notification, as for any withdrawal. It records each listing with the version the withdrawal
-  left it at (`listing_source_withdrawn_listings`).
+  left it at and the availability it took away (`listing_source_withdrawn_listings`).
 - **Reinstatement.** The job of a reinstated source visits the recorded listings and restores a
-  listing only while it is still `WITHDRAWN` at its recorded version. A listing that changed
-  since, such as one taken down, stays as it is, and so does every listing the withdrawal did
-  not withdraw. Withdrawing a recorded listing again, by a provider's removal, a partner or an
-  administrator, removes its record in that write's transaction, so the listing stays withdrawn;
-  the job consumes each record before it restores the listing, so exactly one of the two wins.
-  A restored listing starts with unknown availability, like any restore.
-- **Facts after reinstatement.** Observations captured while the source was withdrawn were
-  refused and never applied, so reinstating reopens the source's raw capture in the reinstating
-  transaction: the next observation of each stream is captured and applied even when it
-  repeats the last one. The streams of listings withdrawn for another reason stay closed to a
-  repeated observation, so an unchanged page does not bring such a listing back. The crawler
-  likewise scrapes and captures a source that returns to its scope afresh. The next crawl, or a
-  provider's next webhook, so brings each listing's facts up to date, including a removal or a
-  sale that happened meanwhile.
+  listing only while it is still `WITHDRAWN` at its recorded version, with the availability the
+  withdrawal took away: it returns as the withdrawal found it, and its watchers are told it is
+  available again as for any return to sale. A listing that changed since, such as one taken
+  down, stays as it is, and so does every listing the withdrawal did not withdraw. Withdrawing a
+  recorded listing again, by a provider's removal, a partner or an administrator, removes its
+  record in that write's transaction, so the listing stays withdrawn; the job consumes each
+  record before it restores the listing, so exactly one of the two wins.
+- **Facts after reinstatement.** A restored listing matches the last observation applied before
+  the withdrawal, so a repeated observation stays without effect and a changed one applies as
+  usual. Observations refused while the source was withdrawn are not replayed: the crawler,
+  which does not crawl a withdrawn source, captures each page again when it next finds it
+  changed or removed, and a webhook provider's listing catches up with its next webhook or
+  sync. An observation that was in flight when the source was withdrawn, or a webhook the
+  provider sent meanwhile, is lost the same way until the listing next changes.
 - **Convergence.** The job follows the source's current lifecycle, so withdrawing during a
   reinstatement's job withdraws the listings it already restored again, and the records of the
   others stay for the next reinstatement.
@@ -114,7 +114,8 @@ A batch interrupted by a restart commits nothing and is repeated.
   half an hour, while the other jobs go on. A successful batch clears the count.
 - **Progress.** The first batch counts the listings to visit; the administrator detail shows
   them with the visited and changed counts and the failed batches in a row, as `PENDING`,
-  `RUNNING` or `COMPLETED`.
+  `RUNNING` or `COMPLETED`. A restore can complete having visited fewer listings than it
+  counted, when some were withdrawn again before it reached them.
 - **Diagnosis.** The worker logs every batch as `listing_source.listing_job.batch` and every
   failure as `listing_source.listing_job.batch_failed`, both with the source's ID; a failure
   carries its class, and `recording_error` when the failure itself could not be recorded. A

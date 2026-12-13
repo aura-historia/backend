@@ -791,7 +791,7 @@ paths:
       operationId: withdrawAdminProductListing
       description: >-
         Administrator authority is required; delegated Aura tokens additionally require `product-listings:write`. Cognito administrators need no delegated scope or Partnership grant. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal. Refetch/reconcile after a lost response; do not automatically retry with a different version.
-        DELETE withdraws rather than physically purging identity, history or watchlist state. Availability is cleared; sale observation is retained. Already withdrawn is a no-op only with a matching current version; stale versions still conflict.
+        DELETE withdraws rather than physically purging identity, history or watchlist state. Availability is cleared; sale observation is retained. Already withdrawn is a no-op only with a matching current version; stale versions still conflict. Withdrawing a listing of a reinstated ListingSource that the reinstatement has yet to restore keeps it withdrawn.
       tags: [ProductListings]
       security:
         - BearerAuth: []
@@ -2110,7 +2110,7 @@ paths:
       operationId: withdrawPartnerProductListing
       description: >-
         An authenticated partner with an active Partnership grant for the path ListingSource is required; delegated Aura tokens additionally require `product-listings:write`. Cognito partners need no delegated scope. Administrator role alone does not grant access. Source authorization precedes reads or mutations; a listing outside the authorized source returns the same not-found result as a missing listing. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal. Refetch/reconcile after a lost response; do not automatically retry with a different version.
-        DELETE withdraws rather than physically purging identity, history or watchlist state. Availability is cleared; sale observation is retained. Already withdrawn is a no-op only with a matching current version; stale versions still conflict.
+        DELETE withdraws rather than physically purging identity, history or watchlist state. Availability is cleared; sale observation is retained. Already withdrawn is a no-op only with a matching current version; stale versions still conflict. Withdrawing a listing of a reinstated ListingSource that the reinstatement has yet to restore keeps it withdrawn.
       tags: [ProductListings]
       security:
         - BearerAuth: []
@@ -11788,9 +11788,9 @@ paths:
         Delegated Aura access tokens require `listing-sources:write`; missing scope returns `403 FORBIDDEN`.
         Lists a withdrawn provider again ([listing sources](listing-sources.md)). The withdrawal is
         cleared and ingestion resumes with the unchanged configuration. A background job restores
-        exactly the listings the withdrawal withdrew that nothing changed or withdrew again since;
-        listings withdrawn for another reason stay withdrawn. Restored listings start with unknown
-        availability until the next crawl or sync. An internal principal is refused with `403`.
+        exactly the listings the withdrawal withdrew that nothing changed or withdrew again since,
+        with the availability they had; listings withdrawn for another reason stay withdrawn. An
+        internal principal is refused with `403`.
 
         `expectedVersion` is the `version` of the administrator detail. Another version returns
         `409 LISTING_SOURCE_CONCURRENCY_CONFLICT`, even when the source is already active; with the

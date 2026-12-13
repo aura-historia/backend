@@ -20,7 +20,7 @@ flowchart LR
     Scope --> Normalizer[ProductListing normalization worker]
 ```
 
-Each spider or scraper pass first refreshes the complete ListingSource scope from the admin API. A failed or partial refresh skips that pass; a scope is applied only whole. `crawl_enabled` admits work only; disabling a source retains its crawler history and configuration. A withdrawn ListingSource is out of scope like one without `WEB_CRAWL`, and raw capture discards, unsubmitted, the observations of a source that left the scope while its pages were in flight ([`raw_capture.rs`](../../src/crawler/src/service/raw_capture.rs)). A source that returns to the scope, such as a reinstated one, has its pages scraped and captured afresh, and a page whose last capture was a removal sends it again.
+Each spider or scraper pass first refreshes the complete ListingSource scope from the admin API. A failed or partial refresh skips that pass; a scope is applied only whole. `crawl_enabled` admits work only; disabling a source retains its crawler history and configuration. A withdrawn ListingSource is out of scope like one without `WEB_CRAWL`, and raw capture discards, unsubmitted, the observations of a source that left the scope while its pages were in flight ([`raw_capture.rs`](../../src/crawler/src/service/raw_capture.rs)).
 
 ## ListingSource scope
 

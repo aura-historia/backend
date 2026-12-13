@@ -12,8 +12,7 @@ use crate::ports::{
     ClaimedListingSourceListingJob, ListingSourceListingJobProgress, ListingSourceListingJobStore,
     ListingSourceListingJobStoreError, ListingSourceListingJobStoreFactory,
     ProductListingEventAppendError, ProductListingEventAppenderFactory, ProductListingRepository,
-    ProductListingRepositoryError, ProductListingRepositoryFactory, ProductListingStorageVersion,
-    WithdrawnListingRecord,
+    ProductListingRepositoryError, ProductListingRepositoryFactory, WithdrawnListingRecord,
 };
 use application::{
     error::{BoxError, box_error},
@@ -321,19 +320,13 @@ where
             completed: listings.len() < usize::from(batch_size),
         };
         for product_listing_id in listings {
-            if let Some(withdrawn_version) = self
+            if let Some(record) = self
                 .withdraw_listing(tx, source, product_listing_id)
                 .await?
             {
                 self.jobs
                     .in_transaction(tx)
-                    .record_withdrawn(
-                        source,
-                        WithdrawnListingRecord {
-                            product_listing_id,
-                            withdrawn_version,
-                        },
-                    )
+                    .record_withdrawn(source, record)
                     .await?;
                 outcome.changed += 1;
             }
@@ -341,14 +334,15 @@ where
         Ok(outcome)
     }
 
-    /// Withdraws one listing of `source` and returns the version that left it at, or `None`
-    /// when it no longer needs withdrawing. A listing another writer changed first is read again.
+    /// Withdraws one listing of `source` and returns its record: the version that left it at and
+    /// the availability it took away. `None` when it no longer needs withdrawing. A listing
+    /// another writer changed first is read again.
     async fn withdraw_listing(
         &self,
         tx: &mut U::Tx,
         source: ListingSourceId,
         product_listing_id: ProductListingId,
-    ) -> Result<Option<ProductListingStorageVersion>, ListingSourceListingBatchError> {
+    ) -> Result<Option<WithdrawnListingRecord>, ListingSourceListingBatchError> {
         for _ in 0..WITHDRAW_ATTEMPTS {
             let Some(loaded) = self
                 .products
@@ -360,6 +354,7 @@ where
                 return Ok(None);
             };
             let mut product = loaded.value;
+            let previous_availability = product.availability();
             product.withdraw().map_err(invalid)?;
             match persist_product_listing_change(
                 tx,
@@ -371,7 +366,14 @@ where
             .await
             {
                 Ok(persisted) => {
-                    return Ok(persisted.outcome.changed().then_some(persisted.version));
+                    return Ok(persisted
+                        .outcome
+                        .changed()
+                        .then_some(WithdrawnListingRecord {
+                            product_listing_id,
+                            withdrawn_version: persisted.version,
+                            previous_availability,
+                        }));
                 }
                 Err(PersistProductListingChangeError::Repository(
                     ProductListingRepositoryError::ConcurrencyConflict,
@@ -426,8 +428,8 @@ where
         Ok(outcome)
     }
 
-    /// Restores one recorded listing while it is still as the withdrawal left it; `false` when
-    /// it changed since.
+    /// Restores one recorded listing, with the availability the withdrawal took away, while it is
+    /// still as the withdrawal left it; `false` when it changed since.
     async fn restore_listing(
         &self,
         tx: &mut U::Tx,
@@ -449,6 +451,10 @@ where
         };
         let mut product = loaded.value;
         product.restore().map_err(invalid)?;
+        // The listing returns as the withdrawal found it: nothing changed it since.
+        if let Some(availability) = record.previous_availability {
+            product.set_availability(availability).map_err(invalid)?;
+        }
         match persist_product_listing_change(
             tx,
             &self.products,

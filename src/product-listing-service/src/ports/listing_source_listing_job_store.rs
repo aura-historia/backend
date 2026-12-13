@@ -1,7 +1,9 @@
 use super::ProductListingStorageVersion;
 use application::error::BoxError;
 use listing_source_core::{ListingSourceId, ListingSourceLifecycle};
-use product_listing_core::product_listing_id::ProductListingId;
+use product_listing_core::{
+    listing_availability::ListingAvailability, product_listing_id::ProductListingId,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ListingSourceListingJobStoreError {
@@ -46,6 +48,8 @@ pub struct ListingSourceListingJobProgress {
 pub struct WithdrawnListingRecord {
     pub product_listing_id: ProductListingId,
     pub withdrawn_version: ProductListingStorageVersion,
+    /// The availability the withdrawal took away, which reinstatement gives back.
+    pub previous_availability: Option<ListingAvailability>,
 }
 
 #[async_trait::async_trait]
