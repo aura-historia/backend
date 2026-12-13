@@ -6,6 +6,7 @@ use application::{
     transaction::{Transaction, UnitOfWork},
 };
 use auction_postgres::SqlxAuctionReferenceValidatorFactory;
+use domain_primitives::event_id::EventId;
 use indexmap::IndexSet;
 use listing_source_core::{
     ListingSourceId, ListingSourceWithdrawal, ListingSourceWithdrawalReason,
@@ -16,7 +17,7 @@ use listing_source_service::{
     ports::ListingSourceStorageVersion,
 };
 use localization::{Language, Localized};
-use platform_postgres::SqlxUnitOfWork;
+use platform_postgres::{SqlxTransaction, SqlxUnitOfWork};
 use product_listing_core::{
     listing_availability::ListingAvailability,
     product_listing::{NewProductListing, ProductListing, ProductListingPricing},
@@ -185,6 +186,164 @@ async fn provider_removal(pool: &sqlx::PgPool, source: ListingSourceId, key: &st
     tx.commit()
         .await
         .unwrap_or_else(|error| panic!("commit removal: {error}"));
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_withdraw_a_listing_again_at_the_version_a_concurrent_writer_left() {
+    let pool = get_postgres_client().await;
+    let source = seed_source(&pool).await;
+    let listing = seed_listing(&pool, source, "contended").await;
+    let seeded_version = listing_version(&pool, listing).await;
+    change_lifecycle(&pool, source, withdraw()).await;
+
+    let batch = run(&conflicting_job(&pool), 10).await;
+
+    assert!(matches!(
+        batch,
+        ListingSourceListingJobRound::Batch(ref batch) if batch.changed == 1 && batch.completed
+    ));
+    // The concurrent write and then the job's withdrawal at the version it left.
+    assert_eq!(seeded_version + 2, listing_version(&pool, listing).await);
+    assert_eq!("WITHDRAWN", lifecycle(&pool, listing).await);
+    let (version, recorded_version): (i64, i64) = sqlx::query_as(
+        "SELECT listing.version, record.withdrawn_version FROM product_listings listing \
+         JOIN listing_source_withdrawn_listings record USING (product_listing_id) \
+         WHERE listing.product_listing_id = $1",
+    )
+    .bind(listing.into_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("read withdrawn record: {error}"));
+    assert_eq!(version, recorded_version);
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_leave_withdrawn_a_listing_a_concurrent_writer_changes_while_it_is_restored() {
+    let pool = get_postgres_client().await;
+    let source = seed_source(&pool).await;
+    let listing = seed_listing(&pool, source, "contended").await;
+    let jobs = job(&pool);
+    change_lifecycle(&pool, source, withdraw()).await;
+    while run(&jobs, 10).await != ListingSourceListingJobRound::Idle {}
+    change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
+
+    let batch = run(&conflicting_job(&pool), 10).await;
+
+    assert!(matches!(
+        batch,
+        ListingSourceListingJobRound::Batch(ref batch)
+            if batch.visited == 1 && batch.changed == 0 && batch.completed
+    ));
+    assert_eq!("WITHDRAWN", lifecycle(&pool, listing).await);
+    assert!(recorded(&pool, source).await.is_empty());
+}
+
+async fn listing_version(pool: &sqlx::PgPool, listing: ProductListingId) -> i64 {
+    sqlx::query_scalar("SELECT version FROM product_listings WHERE product_listing_id = $1")
+        .bind(listing.into_uuid())
+        .fetch_one(pool)
+        .await
+        .unwrap_or_else(|error| panic!("read listing version: {error}"))
+}
+
+/// A job whose first listing write meets a concurrent writer that committed a newer version of
+/// the listing just before it.
+fn conflicting_job(pool: &sqlx::PgPool) -> impl RunListingSourceListingJobUseCase {
+    RunListingSourceListingJobHandler::new(
+        SqlxUnitOfWork::new(pool.clone()),
+        SqlxListingSourceListingJobStoreFactory::new(),
+        ConflictingFactory {
+            pool: pool.clone(),
+            armed: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        },
+        SqlxProductListingEventAppenderFactory::new(),
+    )
+}
+
+struct ConflictingFactory {
+    pool: sqlx::PgPool,
+    armed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+struct ConflictingRepository<R> {
+    inner: R,
+    pool: sqlx::PgPool,
+    armed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ProductListingRepositoryFactory<SqlxTransaction> for ConflictingFactory {
+    fn in_transaction<'tx>(
+        &'tx self,
+        tx: &'tx mut SqlxTransaction,
+    ) -> impl ProductListingRepository + 'tx {
+        ConflictingRepository {
+            inner: SqlxProductListingRepositoryFactory.in_transaction(tx),
+            pool: self.pool.clone(),
+            armed: self.armed.clone(),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl<R: ProductListingRepository> ProductListingRepository for ConflictingRepository<R> {
+    async fn find_by_id(
+        &mut self,
+        id: ProductListingId,
+    ) -> Result<Option<VersionedProductListing>, ProductListingRepositoryError> {
+        self.inner.find_by_id(id).await
+    }
+
+    async fn find_by_id_in_source(
+        &mut self,
+        source: ListingSourceId,
+        id: ProductListingId,
+    ) -> Result<Option<VersionedProductListing>, ProductListingRepositoryError> {
+        self.inner.find_by_id_in_source(source, id).await
+    }
+
+    async fn find_by_key(
+        &mut self,
+        key: &ProductListingKey,
+    ) -> Result<Option<VersionedProductListing>, ProductListingRepositoryError> {
+        self.inner.find_by_key(key).await
+    }
+
+    async fn insert(
+        &mut self,
+        product: &ProductListing,
+        current_event_id: EventId,
+    ) -> Result<VersionedProductListing, ProductListingRepositoryError> {
+        self.inner.insert(product, current_event_id).await
+    }
+
+    async fn update(
+        &mut self,
+        product: &ProductListing,
+        expected_version: ProductListingStorageVersion,
+        current_event_id: EventId,
+        effects: ProductListingWriteEffects,
+    ) -> Result<VersionedProductListing, ProductListingRepositoryError> {
+        if self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            sqlx::query(
+                "UPDATE product_listings SET version = version + 1 WHERE product_listing_id = $1",
+            )
+            .bind(product.id().into_uuid())
+            .execute(&self.pool)
+            .await
+            .unwrap_or_else(|error| panic!("concurrent listing write: {error}"));
+        }
+        self.inner
+            .update(product, expected_version, current_event_id, effects)
+            .await
+    }
+
+    async fn keep_withdrawn(
+        &mut self,
+        product: &ProductListing,
+        expected_version: ProductListingStorageVersion,
+    ) -> Result<(), ProductListingRepositoryError> {
+        self.inner.keep_withdrawn(product, expected_version).await
+    }
 }
 
 fn job(pool: &sqlx::PgPool) -> impl RunListingSourceListingJobUseCase {
