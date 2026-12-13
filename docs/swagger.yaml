@@ -17181,8 +17181,9 @@ paths:
         may call it; delegated credentials receive 403 and it is not an MCP tool. Each request counts toward a per-user
         limit of 60 per minute and 600 per UTC day; refused requests do not count. Suggestions are display-only and are
         never stored or cached; success and errors are no-store. Pass a picked suggestion's placeId to address or
-        Party-location create/replace so it is located exactly. Show the attribution with the suggestions. On 429 or
-        503, fall back to typing the address.
+        Party-location create/replace so it is located exactly. The attribution is satisfied through the client's
+        end-user terms (AWS Service Terms §82.10); it need not be shown with the suggestions. On 429 or 503, fall back
+        to typing the address.
       requestBody:
         required: true
         content:
@@ -21747,7 +21748,10 @@ components:
       properties:
         provider: {type: string}
         attributionUrl: {type: string}
-      description: Required attribution of geographic provider evidence behind the assessed destination.
+      description: >-
+        Attribution of the geographic provider evidence behind the assessed destination, always sent. Clients satisfy
+        it with a conspicuous link to the attribution page in their end-user terms (AWS Service Terms §82.10); they
+        need not display it next to the destination. Never strip copyright notices the data carries.
     DeliveryAssessmentEligibility:
       type: string
       enum:
@@ -31702,7 +31706,10 @@ components:
       required:
       - provider
       - attributionUrl
-      description: Display the attribution when showing accepted provider-derived geography.
+      description: >-
+        Provider attribution for the returned geography. Clients satisfy it with a conspicuous link to the
+        attribution page in their end-user terms (AWS Service Terms §82.10); they need not display it next to the
+        geography. Never strip copyright notices the data carries.
       properties:
         provider:
           type: string
@@ -32609,7 +32616,9 @@ components:
       required: [provider, attributionUrl]
       description: >-
         Present whenever any returned geography (country, subdivision or point) is derived from
-        geocoding provider evidence. Display it next to that geography, as for user addresses.
+        geocoding provider evidence. Clients satisfy it as for user addresses: with a conspicuous link to the
+        attribution page in their end-user terms (AWS Service Terms §82.10), not next to the geography. Never
+        strip copyright notices the data carries.
       properties:
         provider: {type: string}
         attributionUrl: {type: string, format: uri}

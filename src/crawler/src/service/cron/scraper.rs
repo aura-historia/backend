@@ -11,7 +11,7 @@ use crate::network::policy::{
 };
 use crate::network::politeness::politeness_group;
 use crate::scraper::candidate_service::{
-    DeclaringPage, HeldPageDirectiveWithdrawal, PageDirectiveRefusalRun,
+    DeclaringPage, HeldPageDirectiveWithdrawal, MassRemovalHold, PageDirectiveRefusalRun,
 };
 use crate::scraper::candidate_service::{
     FetchFailureRequest, IdentityConflictRequest, RedirectUrlMove, RemovalCompletion,
@@ -22,7 +22,7 @@ use crate::scraper::candidate_service::{
 use crate::scraper::css_selector::product_schema_service::ProductListingSchemaServiceError;
 use crate::scraper::duplicate_retirement::{DuplicateEvidence, DuplicateRetirement};
 use crate::scraper::raw_input::{crawler_provenance, crawler_verified_removal_input};
-use crate::scraper::removal_guard::{MASS_REMOVAL_HELD_ERROR_KIND, MassRemoval};
+use crate::scraper::removal_guard::{HeldBatch, MASS_REMOVAL_HELD_ERROR_KIND, MassRemoval};
 use crate::scraper::same_product::SameProductEvidence;
 use crate::scraper::scrape_circuit::{BatchEvidence, FailedAnswer, ScrapeCircuitDecision};
 use crate::scraper::scraper_service::domain::errors::{ListingRemoval, RemovalEvidenceKind};
@@ -2356,6 +2356,9 @@ async fn scrape_batch_candidates(
     // a whole; rechecked removals are no live pages and do not count among the scraped URLs.
     let mut new_removals = Vec::new();
     let mut scraped_urls = 0;
+    // The pages the batch found still offered, captured or unchanged, which the mass-removal
+    // guard weighs towards its own confirmation; a page that failed to load shows nothing.
+    let mut offered_pages: u64 = 0;
     for (candidate_index, mut candidate) in candidates.into_iter().enumerate() {
         if ctx.stop.is_requested() {
             let remaining = candidate_count - candidate_index;
@@ -2381,12 +2384,13 @@ async fn scrape_batch_candidates(
         let candidate_url = candidate.url.clone();
         candidate.scrape_health = scrape_health.clone();
         let candidate_outcome = scrape_candidate_in_batch(candidate, &ctx, &evidence).await;
+        let rechecked = matches!(candidate_outcome.removal, Some(CandidateRemoval::Rechecked));
+        // A product page the shop still serves; a recheck of a captured removal shows none.
+        let offers_a_product = !rechecked;
         if let Some(kind) = &candidate_outcome.failure_kind {
             *outcome.failure_kinds.entry(kind.clone()).or_default() += 1;
         }
-        if candidate_outcome.scraped
-            && !matches!(candidate_outcome.removal, Some(CandidateRemoval::Rechecked))
-        {
+        if candidate_outcome.scraped && !rechecked {
             scraped_urls += 1;
         }
         // A scraped page counts once among `scraped_pages` or `failed`: a capture once it is
@@ -2398,6 +2402,7 @@ async fn scrape_batch_candidates(
         } else if let Some(CandidateRemoval::New(removal)) = candidate_outcome.removal {
             new_removals.push(*removal);
         } else if let Some(pair) = candidate_outcome.capture {
+            offered_pages += u64::from(offers_a_product);
             enqueue_candidate_capture(&ctx, pair, &mut outcome).await;
         } else if candidate_outcome.deferred {
             outcome.record_deferred(DeferralReason::UrlLock, 1);
@@ -2405,6 +2410,9 @@ async fn scrape_batch_candidates(
             let url_outcome = candidate_outcome.url_outcome();
             outcome.record_skipped(url_outcome.skip_label(), 1);
             if candidate_outcome.scraped {
+                if matches!(url_outcome, UrlOutcome::Unchanged) {
+                    offered_pages += u64::from(offers_a_product);
+                }
                 outcome
                     .scraped_pages
                     .record(uncaptured_page_outcome(&url_outcome));
@@ -2412,6 +2420,7 @@ async fn scrape_batch_candidates(
         } else {
             outcome.succeeded += 1;
             if candidate_outcome.scraped {
+                offered_pages += u64::from(offers_a_product);
                 outcome.scraped_pages.record(ScrapedPageOutcome::Unchanged);
             }
         }
@@ -2512,7 +2521,11 @@ async fn scrape_batch_candidates(
         }
     }
 
-    settle_new_removals(new_removals, scraped_urls, &ctx, &mut outcome).await;
+    let scraped = BatchPages {
+        urls: scraped_urls,
+        offered: offered_pages,
+    };
+    settle_new_removals(new_removals, scraped, &ctx, &mut outcome).await;
     if domain_move_undecided && !redirected_off_host && outcome.scraped_pages.served() > 0 {
         clear_undecided_domain_move(&ctx).await;
     }
@@ -2546,12 +2559,14 @@ async fn clear_undecided_domain_move(ctx: &ScrapeBatchContext) {
 }
 
 /// Captures a scraper batch's new removals, or holds every one back when they are a mass removal
-/// of the URLs the batch scraped and no operator confirmation of the ListingSource's mass removal
-/// is live (`docs/crawler/scheduling-and-retries.md#mass-removal-guard`). The confirmation is read
-/// when the batch's removals are a mass removal; a read that fails holds the batch.
+/// of the URLs the batch scraped and no confirmation of the ListingSource's mass removal that
+/// admits them is live: an operator's admits every batch, the scraper's own, given once its holds
+/// [confirm it](self_confirmed_mass_removal), only one whose removals are all the shop's answers
+/// (`docs/crawler/scheduling-and-retries.md#mass-removal-guard`). The confirmation is read when the
+/// batch's removals are a mass removal; a read that fails holds the batch.
 async fn settle_new_removals(
     removals: Vec<NewRemoval>,
-    scraped_urls: usize,
+    scraped: BatchPages,
     ctx: &ScrapeBatchContext,
     outcome: &mut ScrapeBatchOutcome,
 ) {
@@ -2575,15 +2590,26 @@ async fn settle_new_removals(
     let (removals, listingless): (Vec<_>, Vec<_>) = removals
         .into_iter()
         .partition(|removal| removal.candidate.last_source_listing_id.is_some());
-    let scraped_urls = scraped_urls.saturating_sub(listingless.len());
+    let scraped_urls = scraped.urls.saturating_sub(listingless.len());
     capture_removals(listingless, ctx, outcome).await;
     if let Some(mass_removal) = MassRemoval::of(removals.len(), scraped_urls) {
+        let batch = HeldBatch::of(
+            scraped.offered,
+            removals.iter().map(|removal| removal.removal.evidence.kind),
+        );
         let confirmed_until = match ctx
             .scraper_candidates
-            .mass_removal_confirmed_until(&ctx.listing_source_id)
+            .mass_removal_confirmed_until(&ctx.listing_source_id, batch)
             .await
         {
-            Ok(confirmed_until) => confirmed_until,
+            Ok(Some(confirmed_until)) => confirmed_until,
+            Ok(None) => match self_confirmed_mass_removal(mass_removal, batch, ctx).await {
+                Some(confirmed_until) => confirmed_until,
+                None => {
+                    hold_mass_removal(removals, mass_removal, ctx, outcome).await;
+                    return;
+                }
+            },
             Err(error) => {
                 warn!(
                     event = "crawler.scraper.mass_removal_confirmation_unreadable",
@@ -2591,12 +2617,9 @@ async fn settle_new_removals(
                     error = %error,
                     "Failed to read the mass-removal confirmation; holding the batch's removals"
                 );
-                None
+                hold_mass_removal(removals, mass_removal, ctx, outcome).await;
+                return;
             }
-        };
-        let Some(confirmed_until) = confirmed_until else {
-            hold_mass_removal(removals, mass_removal, ctx, outcome).await;
-            return;
         };
         info!(
             event = "crawler.scraper.mass_removal_confirmed",
@@ -2607,10 +2630,82 @@ async fn settle_new_removals(
             removals = mass_removal.removals(),
             scraped_urls = mass_removal.scraped_urls(),
             share = mass_removal.share(),
-            "Capturing a mass removal an operator confirmed for the ListingSource"
+            "Capturing a mass removal confirmed for the ListingSource"
         );
     }
     capture_removals(removals, ctx, outcome).await;
+}
+
+/// What a scraper batch scraped: the URLs it fetched as live pages, and those of them it found
+/// still offered.
+#[derive(Debug, Clone, Copy)]
+struct BatchPages {
+    urls: usize,
+    offered: u64,
+}
+
+/// Records the batch's held mass removal, which `batch` shows, in the ListingSource's episode of
+/// holds and answers the end of the confirmation the scraper gave itself once the episode
+/// [confirms it](crate::scraper::removal_guard::MassRemovalEpisode::confirms_itself), or one given
+/// since the batch read it that admits the batch; `None` while the removal stays held. A record
+/// that fails holds the batch.
+async fn self_confirmed_mass_removal(
+    mass_removal: MassRemoval,
+    batch: HeldBatch,
+    ctx: &ScrapeBatchContext,
+) -> Option<time::OffsetDateTime> {
+    match ctx
+        .scraper_candidates
+        .record_mass_removal_hold(&ctx.listing_source_id, batch)
+        .await
+    {
+        Ok(MassRemovalHold::Held(episode)) => {
+            debug!(
+                listing_source_id = %ctx.listing_source_id,
+                held_since = ?episode.map(|episode| episode.held_since),
+                live_pages = ?episode.map(|episode| episode.live_pages),
+                shop_answered = batch.shop_answered,
+                "The ListingSource's mass removal stays held"
+            );
+            None
+        }
+        Ok(MassRemovalHold::Vetoed) => {
+            debug!(
+                listing_source_id = %ctx.listing_source_id,
+                "The ListingSource's mass removal stays held: an operator revoked a confirmation"
+            );
+            None
+        }
+        Ok(MassRemovalHold::Confirmed { confirmed_until }) => Some(confirmed_until),
+        Ok(MassRemovalHold::SelfConfirmed {
+            episode,
+            confirmed_until,
+            rearmed_held_urls,
+        }) => {
+            info!(
+                event = "crawler.scraper.mass_removal_self_confirmed",
+                listing_source_id = %ctx.listing_source_id,
+                listing_source_name = %ctx.listing_source_name,
+                domain = %ctx.crawl_host,
+                held_since = %episode.held_since,
+                confirmed_until = %confirmed_until,
+                rearmed_held_urls,
+                removals = mass_removal.removals(),
+                scraped_urls = mass_removal.scraped_urls(),
+                "Confirming a mass removal the ListingSource's batches held for days"
+            );
+            Some(confirmed_until)
+        }
+        Err(error) => {
+            warn!(
+                event = "crawler.scraper.mass_removal_hold_unrecorded",
+                listing_source_id = %ctx.listing_source_id,
+                error = %error,
+                "Failed to record the held mass removal; holding the batch's removals"
+            );
+            None
+        }
+    }
 }
 
 /// Captures each of `removals`, recording one outcome per URL.
@@ -2703,6 +2798,26 @@ async fn still_carries(
     }
 }
 
+/// What a held URL records: what showed its removal and the page a redirect led to, read from the
+/// evidence, then the batch's share that held it, then the removal's details, so the start an
+/// operator reads names why the listing would be withdrawn even where the console cuts it.
+fn held_removal_message(removal: &NewRemoval, mass_removal: MassRemoval) -> String {
+    let evidence = &removal.removal.evidence;
+    let led_to = evidence
+        .final_url
+        .as_ref()
+        .filter(|final_url| **final_url != removal.candidate.url)
+        .map(|final_url| format!(" ({final_url})"))
+        .unwrap_or_default();
+    format!(
+        "{}{led_to}; held as {} of the {} URLs the batch scraped; {}",
+        evidence.kind.description(),
+        mass_removal.removals(),
+        mass_removal.scraped_urls(),
+        removal.removal.details,
+    )
+}
+
 /// Records each removal of a mass removal as scraped without a capture, so its listing stays and
 /// the URL returns at its normal scrape interval, and warns once for the batch.
 async fn hold_mass_removal(
@@ -2740,13 +2855,8 @@ async fn hold_mass_removal(
         sample_urls = %sample_urls,
         "Holding back every removal of a scraper batch that would remove most of the URLs it scraped"
     );
-    let message = format!(
-        "removal held by the mass-removal guard: {} of the {} URLs the batch scraped would have been removed",
-        mass_removal.removals(),
-        mass_removal.scraped_urls()
-    );
     for removal in removals {
-        persist_held_removal(&removal, ctx, &message).await;
+        persist_held_removal(&removal, ctx, &held_removal_message(&removal, mass_removal)).await;
         log_url_outcome(
             &ctx.source_log_context(),
             &removal.candidate,
@@ -7332,6 +7442,7 @@ mod tests {
 
     mod mass_removal_guard {
         use super::*;
+        use crate::scraper::removal_guard::MassRemovalEpisode;
 
         const HOST: &str = "removals.example";
 
@@ -7399,15 +7510,39 @@ mod tests {
             (ctx, command_rx)
         }
 
-        /// A candidate service whose ListingSource carries the given confirmation end.
+        /// A candidate service whose ListingSource carries the given confirmation end and,
+        /// without one, a mass removal that its batches began to hold just now.
         fn confirmed_until(
+            scraper_candidates: MockScraperCandidateService,
+            confirmed_until: Option<time::OffsetDateTime>,
+        ) -> MockScraperCandidateService {
+            let now = time::OffsetDateTime::now_utc();
+            holding(
+                scraper_candidates,
+                confirmed_until,
+                MassRemovalHold::Held(Some(MassRemovalEpisode {
+                    held_since: now,
+                    last_held: now,
+                    live_pages: 0,
+                })),
+            )
+        }
+
+        /// A candidate service whose ListingSource carries the given confirmation end and,
+        /// without one, records the batch's held mass removal as `hold`.
+        fn holding(
             mut scraper_candidates: MockScraperCandidateService,
             confirmed_until: Option<time::OffsetDateTime>,
+            hold: MassRemovalHold,
         ) -> MockScraperCandidateService {
             scraper_candidates
                 .expect_mass_removal_confirmed_until()
                 .times(1)
-                .returning(move |_| Box::pin(async move { Ok(confirmed_until) }));
+                .returning(move |_, _| Box::pin(async move { Ok(confirmed_until) }));
+            scraper_candidates
+                .expect_record_mass_removal_hold()
+                .times(usize::from(confirmed_until.is_none()))
+                .returning(move |_, _| Box::pin(async move { Ok(hold) }));
             scraper_candidates
         }
 
@@ -7588,6 +7723,122 @@ mod tests {
             assert_eq!(outcome.skip_reasons.get("mass_removal_held"), Some(&12));
         }
 
+        /// Each held URL records its own evidence first, then the batch's share, then the
+        /// removal's details, so the 200 characters the console shows name why each listing
+        /// would be withdrawn, and where a redirect led, before an operator confirms.
+        #[tokio::test]
+        async fn should_record_each_held_removal_with_its_own_evidence() {
+            let (candidates, listing_source_id) = captured_batch(12);
+            let held = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            let recorded = held.clone();
+            scraper_candidates
+                .expect_mark_scraped_without_capture()
+                .times(11)
+                .returning(move |_, url, _, message, _| {
+                    recorded
+                        .lock()
+                        .unwrap_or_else(|error| panic!("held messages: {error}"))
+                        .push((url.path().to_owned(), message.to_owned()));
+                    Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
+                });
+            let recorded = held.clone();
+            scraper_candidates
+                .expect_mark_unsettled_redirect()
+                .times(1)
+                .returning(move |request| {
+                    recorded
+                        .lock()
+                        .unwrap_or_else(|error| panic!("held messages: {error}"))
+                        .push((
+                            request.url.path().to_owned(),
+                            request.outcome_message.clone(),
+                        ));
+                    Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
+                });
+            let mut scraper_service = MockScraperService::new();
+            scraper_service.expect_scrape().returning(|request| {
+                let path = request.url.path().to_owned();
+                let result = Err(if path.ends_with("/12") {
+                    ScraperError::product_listing_removed(
+                        request.url.clone(),
+                        format!(
+                            "the page became a placeholder of the product template: the title the cached schemas read is empty and no price, availability or product markup shows: original={}",
+                            request.url
+                        ),
+                        RemovalEvidence::page(
+                            RemovalEvidenceKind::PlaceholderPage,
+                            request.url,
+                            Some(200),
+                        ),
+                        Vec::new(),
+                    )
+                } else if path.ends_with("/11") {
+                    let target = url::Url::parse("https://example.com/sold-items-of-the-shop")
+                        .unwrap_or_else(|error| panic!("test target: {error}"));
+                    ScraperError::product_listing_removed(
+                        request.url.clone(),
+                        format!(
+                            "product URL keeps redirecting outside its product URL pattern to a page many other product URLs of its ListingSource redirect to: original={}, final={target}",
+                            request.url
+                        ),
+                        RemovalEvidence::page(
+                            RemovalEvidenceKind::RedirectToSharedPage,
+                            target,
+                            Some(200),
+                        ),
+                        Vec::new(),
+                    )
+                } else {
+                    ScraperError::product_listing_removed(
+                        request.url,
+                        "HTTP status 404",
+                        RemovalEvidence::gone_status(404),
+                        Vec::new(),
+                    )
+                });
+                Box::pin(async move { scrape_outcome(result) })
+            });
+            let (ctx, _command_rx) = batch_context(
+                confirmed_until(scraper_candidates, None),
+                scraper_service,
+                listing_source_id,
+            );
+
+            scrape_batch_candidates(candidates, ctx).await;
+
+            let held = held
+                .lock()
+                .unwrap_or_else(|error| panic!("held messages: {error}"))
+                .clone();
+            let shown_of = |suffix: &str| {
+                held.iter()
+                    .find(|(path, _)| path.ends_with(suffix))
+                    .map(|(_, message)| message.chars().take(200).collect::<String>())
+                    .unwrap_or_else(|| panic!("no held URL ending in {suffix}: {held:?}"))
+            };
+            let share = "; held as 12 of the 12 URLs the batch scraped; ";
+            assert_eq!(
+                shown_of("/1"),
+                format!("the shop answered that the page is gone{share}HTTP status 404")
+            );
+            assert!(
+                shown_of("/11").starts_with(&format!(
+                    "the product URL redirected to a page many product URLs redirect to \
+                     (https://example.com/sold-items-of-the-shop){share}product URL keeps"
+                )),
+                "{}",
+                shown_of("/11")
+            );
+            assert!(
+                shown_of("/12").starts_with(&format!(
+                    "the page became a placeholder of the product template{share}the page became"
+                )),
+                "{}",
+                shown_of("/12")
+            );
+        }
+
         /// A fault that makes every page of a shop look removed must not withdraw its catalogue:
         /// the batch keeps every listing and records each URL as scraped without a capture.
         #[tokio::test]
@@ -7668,6 +7919,248 @@ mod tests {
             assert_eq!(outcome.succeeded, 12);
         }
 
+        /// The scraper confirms a mass removal its batches held for days itself.
+        #[tokio::test]
+        async fn should_capture_a_mass_removal_its_batches_held_for_days() {
+            let (candidates, listing_source_id) = captured_batch(12);
+            let now = time::OffsetDateTime::now_utc();
+            let (ctx, mut command_rx) = batch_context(
+                holding(
+                    forgetting(12),
+                    None,
+                    MassRemovalHold::SelfConfirmed {
+                        episode: MassRemovalEpisode {
+                            held_since: now - time::Duration::days(3),
+                            last_held: now,
+                            live_pages: 30,
+                        },
+                        confirmed_until: now + time::Duration::hours(24),
+                        rearmed_held_urls: 40,
+                    },
+                ),
+                shop_removing_the_first(12),
+                listing_source_id,
+            );
+
+            let outcome = scrape_batch_candidates(candidates, ctx).await;
+
+            assert_eq!(queued_removals(&mut command_rx), 12);
+            assert_eq!(outcome.succeeded, 12);
+        }
+
+        /// The batch reads the confirmation that admits it and records its hold with what the
+        /// shop answered: 12 gone statuses among 16 scraped URLs leave 4 pages offered.
+        #[tokio::test]
+        async fn should_record_the_held_batch_with_the_shops_answers_and_its_offered_pages() {
+            let (candidates, listing_source_id) = captured_batch(16);
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates
+                .expect_mass_removal_confirmed_until()
+                .withf(|_, batch| {
+                    *batch
+                        == HeldBatch {
+                            live_pages: 4,
+                            shop_answered: true,
+                        }
+                })
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(None) }));
+            scraper_candidates
+                .expect_record_mass_removal_hold()
+                .withf(|_, batch| {
+                    *batch
+                        == HeldBatch {
+                            live_pages: 4,
+                            shop_answered: true,
+                        }
+                })
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(MassRemovalHold::Vetoed) }));
+            scraper_candidates
+                .expect_mark_scraped_without_capture()
+                .times(12)
+                .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            scraper_candidates
+                .expect_mark_as_scraped()
+                .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            let (ctx, mut command_rx) = batch_context(
+                scraper_candidates,
+                shop_removing_the_first(12),
+                listing_source_id,
+            );
+
+            scrape_batch_candidates(candidates, ctx).await;
+
+            assert_eq!(queued_removals(&mut command_rx), 0);
+        }
+
+        /// One removal the crawler judged by its own rules among the shop's gone statuses makes
+        /// the batch no shop's answer: the confirmation it reads and the hold it records both
+        /// see that, so the scraper's own confirmation admits none of its removals.
+        #[tokio::test]
+        async fn should_show_a_removal_the_crawler_judged_to_the_confirmation_and_the_hold() {
+            let (candidates, listing_source_id) = captured_batch(16);
+            let crawler_judged = HeldBatch {
+                live_pages: 4,
+                shop_answered: false,
+            };
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates
+                .expect_mass_removal_confirmed_until()
+                .withf(move |_, batch| *batch == crawler_judged)
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(None) }));
+            scraper_candidates
+                .expect_record_mass_removal_hold()
+                .withf(move |_, batch| *batch == crawler_judged)
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(MassRemovalHold::Held(None)) }));
+            scraper_candidates
+                .expect_mark_scraped_without_capture()
+                .times(12)
+                .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            scraper_candidates
+                .expect_mark_as_scraped()
+                .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            let mut scraper_service = MockScraperService::new();
+            scraper_service.expect_scrape().returning(|request| {
+                let index: usize = request
+                    .url
+                    .path()
+                    .rsplit('/')
+                    .next()
+                    .and_then(|index| index.parse().ok())
+                    .unwrap_or_else(|| panic!("test URL {}", request.url));
+                let result = match index {
+                    1..=11 => Err(ScraperError::product_listing_removed(
+                        request.url,
+                        "HTTP status 404",
+                        RemovalEvidence::gone_status(404),
+                        Vec::new(),
+                    )),
+                    12 => Err(ScraperError::product_listing_removed(
+                        request.url.clone(),
+                        "the page became a placeholder",
+                        RemovalEvidence::page(
+                            RemovalEvidenceKind::PlaceholderPage,
+                            request.url,
+                            Some(200),
+                        ),
+                        Vec::new(),
+                    )),
+                    _ => Ok(None),
+                };
+                Box::pin(async move { scrape_outcome(result) })
+            });
+            let (ctx, mut command_rx) =
+                batch_context(scraper_candidates, scraper_service, listing_source_id);
+
+            let outcome = scrape_batch_candidates(candidates, ctx).await;
+
+            assert_eq!(queued_removals(&mut command_rx), 0);
+            assert_eq!(outcome.skip_reasons.get("mass_removal_held"), Some(&12));
+        }
+
+        /// A page that failed to load shows no product the shop still offers: a block that
+        /// answers some URLs 404 and the rest 500 must never count toward self-confirmation.
+        #[tokio::test]
+        async fn should_count_only_the_pages_the_batch_found_offered_in_its_held_batch() {
+            let (candidates, listing_source_id) = captured_batch(18);
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates
+                .expect_mass_removal_confirmed_until()
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(None) }));
+            scraper_candidates
+                .expect_record_mass_removal_hold()
+                .withf(|_, batch| {
+                    *batch
+                        == HeldBatch {
+                            live_pages: 4,
+                            shop_answered: true,
+                        }
+                })
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(MassRemovalHold::Vetoed) }));
+            scraper_candidates
+                .expect_mark_scraped_without_capture()
+                .times(12)
+                .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            scraper_candidates
+                .expect_mark_fetch_failure()
+                .times(2)
+                .returning(|_, _, _, _, _, _, _| {
+                    Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) })
+                });
+            scraper_candidates
+                .expect_mark_as_scraped()
+                .returning(|_| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            let mut scraper_service = MockScraperService::new();
+            scraper_service.expect_scrape().returning(move |request| {
+                let index: usize = request
+                    .url
+                    .path()
+                    .rsplit('/')
+                    .next()
+                    .and_then(|index| index.parse().ok())
+                    .unwrap_or_else(|| panic!("test URL {}", request.url));
+                let url = request.url;
+                let result = match index {
+                    ..=12 => Err(ScraperError::product_listing_removed(
+                        url,
+                        "HTTP status 404",
+                        RemovalEvidence::gone_status(404),
+                        Vec::new(),
+                    )),
+                    13 | 14 => Err(ScraperError::HttpError {
+                        url,
+                        kind: NetworkErrorKind::HttpStatus(500),
+                        details: "internal server error".to_string(),
+                    }),
+                    _ => Ok(None),
+                };
+                Box::pin(async move { scrape_outcome(result) })
+            });
+            let (ctx, mut command_rx) =
+                batch_context(scraper_candidates, scraper_service, listing_source_id);
+
+            scrape_batch_candidates(candidates, ctx).await;
+
+            assert_eq!(queued_removals(&mut command_rx), 0);
+        }
+
+        /// The guard fails closed: a hold it cannot record confirms nothing.
+        #[tokio::test]
+        async fn should_hold_a_mass_removal_whose_hold_cannot_be_recorded() {
+            let (candidates, listing_source_id) = captured_batch(12);
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates
+                .expect_forget_capture_before_removal()
+                .never();
+            scraper_candidates
+                .expect_mass_removal_confirmed_until()
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(None) }));
+            scraper_candidates
+                .expect_record_mass_removal_hold()
+                .times(1)
+                .returning(|_, _| Box::pin(async { Err(sqlx::Error::PoolClosed) }));
+            scraper_candidates
+                .expect_mark_scraped_without_capture()
+                .times(12)
+                .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            let (ctx, mut command_rx) = batch_context(
+                scraper_candidates,
+                shop_removing_the_first(12),
+                listing_source_id,
+            );
+
+            let outcome = scrape_batch_candidates(candidates, ctx).await;
+
+            assert_eq!(queued_removals(&mut command_rx), 0);
+            assert_eq!(outcome.succeeded, 0);
+        }
+
         /// The guard fails closed: a confirmation it cannot read is no confirmation.
         #[tokio::test]
         async fn should_hold_a_mass_removal_when_the_confirmation_cannot_be_read() {
@@ -7679,7 +8172,7 @@ mod tests {
             scraper_candidates
                 .expect_mass_removal_confirmed_until()
                 .times(1)
-                .returning(|_| Box::pin(async { Err(sqlx::Error::PoolClosed) }));
+                .returning(|_, _| Box::pin(async { Err(sqlx::Error::PoolClosed) }));
             scraper_candidates
                 .expect_mark_scraped_without_capture()
                 .times(12)
@@ -7862,7 +8355,8 @@ mod tests {
         }
 
         /// A shop accumulates pages whose removal is already captured; their rechecks are no live
-        /// pages, so they do not dilute a batch whose remaining pages would all be removed.
+        /// pages, so they neither dilute a batch whose remaining pages would all be removed nor
+        /// count as pages still offered towards the scraper's own confirmation.
         #[tokio::test]
         async fn should_not_count_rechecked_removals_among_the_urls_a_batch_scraped() {
             let (mut candidates, listing_source_id) = captured_batch(30);
@@ -7881,8 +8375,17 @@ mod tests {
                 .expect_mark_scraped_without_capture()
                 .times(10)
                 .returning(|_, _, _, _, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
+            scraper_candidates
+                .expect_mass_removal_confirmed_until()
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(None) }));
+            scraper_candidates
+                .expect_record_mass_removal_hold()
+                .withf(|_, batch| batch.live_pages == 0)
+                .times(1)
+                .returning(|_, _| Box::pin(async { Ok(MassRemovalHold::Held(None)) }));
             let (ctx, mut command_rx) = batch_context(
-                confirmed_until(scraper_candidates, None),
+                scraper_candidates,
                 shop_removing_the_first(30),
                 listing_source_id,
             );

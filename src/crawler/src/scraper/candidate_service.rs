@@ -8,7 +8,7 @@
 use crate::spider::classification::product_url_pattern::{ProductUrlPattern, UrlPatternMatching};
 use async_trait::async_trait;
 use listing_source_core::ListingSourceId;
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 use time::OffsetDateTime;
 use url::Url;
 
@@ -17,7 +17,10 @@ use crate::network::policy::{DomainFailureKind, is_page_error_status};
 use crate::scraper::css_selector::removed_page_schema::RemovedPageSchema;
 use crate::scraper::css_selector::removed_page_schema_repository::share_stored_removed_page_schemas;
 use crate::scraper::duplicate_retirement::{DuplicateRetirement, MAX_DECLARED_COPIES_PER_CARRIER};
-use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
+use crate::scraper::removal_guard::{
+    HeldBatch, MASS_REMOVAL_HELD_ERROR_KIND, MASS_REMOVAL_SELF_CONFIRMATION_HOURS,
+    MassRemovalEpisode,
+};
 use crate::scraper::scraper_service::DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE;
 use crate::spider::classification::url_metadata::{
     CrawlerDisposition, CrawlerUrlWriteOutcome, UrlClass,
@@ -723,14 +726,31 @@ pub trait ScraperCandidateService: Send + Sync {
     /// Counts the URLs due for scraping, by the same eligibility rule as
     /// [`ScraperCandidateService::get_candidates`].
     async fn count_due_urls(&self) -> Result<u64, sqlx::Error>;
-    /// The end of the operator's confirmation of the ListingSource's mass removal while it is still
-    /// in the future, else `None`: the mass-removal guard captures the source's removals until then
-    /// (`docs/crawler/scheduling-and-retries.md#mass-removal-guard`). Read when a batch's removals
-    /// are a mass removal, so a confirmation or its revocation applies to the next batch.
+    /// The end of the confirmation of the ListingSource's mass removal that admits `batch`, while
+    /// it is still in the future, else `None`: the mass-removal guard captures the batch's
+    /// removals under it (`docs/crawler/scheduling-and-retries.md#mass-removal-guard`). An
+    /// operator's confirmation admits every batch; the scraper's own, given on the shop's answers,
+    /// admits only a batch whose removals are [all the shop's answers](HeldBatch::shop_answered).
+    /// Read when a batch's removals are a mass removal, so a confirmation or its revocation applies
+    /// to the next batch.
     async fn mass_removal_confirmed_until(
         &self,
         listing_source_id: &ListingSourceId,
+        batch: HeldBatch,
     ) -> Result<Option<OffsetDateTime>, sqlx::Error>;
+    /// Records that `batch` of the ListingSource held a mass removal now, in the source's
+    /// [episode](MassRemovalEpisode) of holds, and, once the episode
+    /// [confirms itself](MassRemovalEpisode::confirms_itself), confirms the mass removal as
+    /// `SYSTEM` for [`MASS_REMOVAL_SELF_CONFIRMATION_HOURS`], ends the episode and makes the
+    /// source's held removals due at once, in one transaction under the source's row lock. A
+    /// confirmation that [admits](ScraperCandidateService::mass_removal_confirmed_until) `batch`,
+    /// given meanwhile by another batch or an operator, is answered as it stands, and an
+    /// operator's veto records nothing.
+    async fn record_mass_removal_hold(
+        &self,
+        listing_source_id: &ListingSourceId,
+        batch: HeldBatch,
+    ) -> Result<MassRemovalHold, sqlx::Error>;
     /// Returns a random sample of product URLs for a ListingSource, other than the stored URLs
     /// `excluded_urls` names, to seed first-time schema generation with additional page layouts.
     /// A URL is drawn only while its retry is due and it recorded no fetch failure or
@@ -1535,7 +1555,7 @@ macro_rules! scrapable_sources_cte {
 ///
 /// The class, disposition and last-scrape conditions are spelled exactly as the predicates and
 /// keys of `idx_listing_source_urls_scrape_due`, where each source's due URLs are one range, and
-/// `idx_listing_source_urls_scrape_due_since`, which the count of every due URL reads: a URL
+/// `idx_listing_source_urls_scrape_due_since`, which an exact count of every due URL reads: a URL
 /// never scraped sorts as scraped at `-infinity`, before every scraped one.
 macro_rules! due_url_conditions {
     () => {
@@ -1682,15 +1702,8 @@ const SCRAPER_CANDIDATE_QUERY: &str = concat!(
     "#
 );
 
-const DUE_SCRAPER_URL_COUNT_QUERY: &str = concat!(
-    scrapable_sources_cte!(),
-    r#"
-    SELECT COUNT(*)
-    FROM scrapable_sources s
-    JOIN listing_source_urls su ON su.listing_source_id = s.listing_source_id
-    WHERE "#,
-    due_url_conditions!()
-);
+// Declared after the query macros above, which its queries expand.
+mod due_url_count;
 
 #[async_trait]
 impl ScraperCandidateService for ScraperCandidateServiceImpl {
@@ -1780,22 +1793,7 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
     }
 
     async fn count_due_urls(&self) -> Result<u64, sqlx::Error> {
-        // The count visits every due URL. Walking `idx_listing_source_urls_scrape_due_since` in
-        // key order fetches them in random table order, which the production planner settings
-        // (`random_page_cost = 1.1`) prefer and which takes about twice as long on a backlog of
-        // millions as a bitmap scan of the same index, which fetches them in table order. The
-        // setting ends with this transaction.
-        let mut transaction = self.pool.begin().await?;
-        sqlx::query("SET LOCAL enable_indexscan = off")
-            .execute(&mut *transaction)
-            .await?;
-        let count: i64 = sqlx::query_scalar(DUE_SCRAPER_URL_COUNT_QUERY)
-            .bind(self.max_llm_calls_per_listing_source)
-            .bind(Vec::<uuid::Uuid>::new())
-            .fetch_one(&mut *transaction)
-            .await?;
-        transaction.commit().await?;
-        u64::try_from(count).map_err(|error| sqlx::Error::Decode(Box::new(error)))
+        due_url_count::count_due_urls(&self.pool, self.max_llm_calls_per_listing_source).await
     }
 
     async fn get_random_product_urls_for_schema_seed(
@@ -2814,17 +2812,85 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
         Ok(exhausted)
     }
 
+    async fn record_mass_removal_hold(
+        &self,
+        listing_source_id: &ListingSourceId,
+        batch: HeldBatch,
+    ) -> Result<MassRemovalHold, sqlx::Error> {
+        let mut transaction = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT NOW() AS now, mass_removal_held_since, mass_removal_last_held, \
+                    mass_removal_live_pages, mass_removal_self_confirmation_vetoed, \
+                    CASE WHEN mass_removal_confirmed_until > NOW() \
+                              AND (mass_removal_confirmed_by <> 'SYSTEM' OR $2) \
+                         THEN mass_removal_confirmed_until END AS confirmed_until \
+             FROM listing_sources WHERE listing_source_id = $1 FOR UPDATE",
+        )
+        .bind(uuid::Uuid::from(*listing_source_id))
+        .bind(batch.shop_answered)
+        .fetch_one(&mut *transaction)
+        .await?;
+        if let Some(confirmed_until) = row.try_get("confirmed_until")? {
+            return Ok(MassRemovalHold::Confirmed { confirmed_until });
+        }
+        if row.try_get("mass_removal_self_confirmation_vetoed")? {
+            return Ok(MassRemovalHold::Vetoed);
+        }
+        let previous = stored_mass_removal_episode(&row)?;
+        let episode = MassRemovalEpisode::after_hold(previous, batch, row.try_get("now")?);
+        let Some(episode) = episode.filter(MassRemovalEpisode::confirms_itself) else {
+            sqlx::query(
+                "UPDATE listing_sources \
+                 SET mass_removal_held_since = $2, mass_removal_last_held = $3, \
+                     mass_removal_live_pages = $4 \
+                 WHERE listing_source_id = $1",
+            )
+            .bind(uuid::Uuid::from(*listing_source_id))
+            .bind(episode.map(|episode| episode.held_since))
+            .bind(episode.map(|episode| episode.last_held))
+            .bind(episode.map(|episode| i64::try_from(episode.live_pages).unwrap_or(i64::MAX)))
+            .execute(&mut *transaction)
+            .await?;
+            transaction.commit().await?;
+            return Ok(MassRemovalHold::Held(episode));
+        };
+        let confirmed_until = sqlx::query_scalar::<_, OffsetDateTime>(
+            "UPDATE listing_sources \
+             SET mass_removal_confirmed_until = NOW() + make_interval(hours => $2), \
+                 mass_removal_confirmed_by = 'SYSTEM', \
+                 mass_removal_held_since = NULL, mass_removal_last_held = NULL, \
+                 mass_removal_live_pages = NULL, \
+                 updated = NOW() \
+             WHERE listing_source_id = $1 \
+             RETURNING mass_removal_confirmed_until",
+        )
+        .bind(uuid::Uuid::from(*listing_source_id))
+        .bind(i32::try_from(MASS_REMOVAL_SELF_CONFIRMATION_HOURS).unwrap_or(i32::MAX))
+        .fetch_one(&mut *transaction)
+        .await?;
+        let rearmed_held_urls = rearm_held_removals(&mut *transaction, listing_source_id).await?;
+        transaction.commit().await?;
+        Ok(MassRemovalHold::SelfConfirmed {
+            episode,
+            confirmed_until,
+            rearmed_held_urls,
+        })
+    }
+
     async fn mass_removal_confirmed_until(
         &self,
         listing_source_id: &ListingSourceId,
+        batch: HeldBatch,
     ) -> Result<Option<OffsetDateTime>, sqlx::Error> {
         sqlx::query_scalar::<_, OffsetDateTime>(
             "SELECT mass_removal_confirmed_until
              FROM listing_sources
              WHERE listing_source_id = $1
-               AND mass_removal_confirmed_until > NOW()",
+               AND mass_removal_confirmed_until > NOW()
+               AND (mass_removal_confirmed_by <> 'SYSTEM' OR $2)",
         )
         .bind(uuid::Uuid::from(*listing_source_id))
+        .bind(batch.shop_answered)
         .fetch_optional(&self.pool)
         .await
     }
@@ -3036,6 +3102,77 @@ mod candidate_query_tests {
             assert!(!is_page_error_kind(kind), "{kind}");
         }
     }
+}
+
+/// The episode of holds `row` stores, from its `mass_removal_held_since`,
+/// `mass_removal_last_held` and `mass_removal_live_pages`; a partial or negative one fails closed.
+fn stored_mass_removal_episode(
+    row: &sqlx::postgres::PgRow,
+) -> Result<Option<MassRemovalEpisode>, sqlx::Error> {
+    let held_since: Option<OffsetDateTime> = row.try_get("mass_removal_held_since")?;
+    let last_held: Option<OffsetDateTime> = row.try_get("mass_removal_last_held")?;
+    let live_pages: Option<i64> = row.try_get("mass_removal_live_pages")?;
+    match (held_since, last_held, live_pages) {
+        (None, None, None) => Ok(None),
+        (Some(held_since), Some(last_held), Some(live_pages)) => Ok(Some(MassRemovalEpisode {
+            held_since,
+            last_held,
+            live_pages: u64::try_from(live_pages).map_err(|error| sqlx::Error::ColumnDecode {
+                index: "mass_removal_live_pages".to_owned(),
+                source: Box::new(error),
+            })?,
+        })),
+        _ => Err(sqlx::Error::ColumnDecode {
+            index: "mass_removal_held_since".to_owned(),
+            source: "a partial mass-removal episode".into(),
+        }),
+    }
+}
+
+/// What recording a held mass removal did, as [`ScraperCandidateService::record_mass_removal_hold`]
+/// answers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MassRemovalHold {
+    /// The removal stays held; the source's episode of holds as it now stands, `None` when the
+    /// batch [ended it](MassRemovalEpisode::after_hold).
+    Held(Option<MassRemovalEpisode>),
+    /// An operator revoked a confirmation of the source's mass removal: the removal stays held
+    /// and the scraper records no episode until an operator confirms one.
+    Vetoed,
+    /// Another batch or an operator confirmed the source's mass removal until `confirmed_until`
+    /// since the batch read the confirmation: the batch captures its removals.
+    Confirmed { confirmed_until: OffsetDateTime },
+    /// The episode lasted long enough: the scraper confirmed the mass removal until
+    /// `confirmed_until`, so the batch captures its removals, and made the source's
+    /// `rearmed_held_urls` held removals due at once, this batch's URLs held by earlier batches
+    /// among them.
+    SelfConfirmed {
+        episode: MassRemovalEpisode,
+        confirmed_until: OffsetDateTime,
+        rearmed_held_urls: u64,
+    },
+}
+
+/// Makes the ListingSource's URLs whose removal the mass-removal guard held due at once, so the
+/// next batches scrape them again under a confirmation of the mass removal instead of waiting for
+/// their scrape interval. Answers how many it made due.
+pub(crate) async fn rearm_held_removals<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    listing_source_id: &ListingSourceId,
+) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query(
+        "UPDATE listing_source_urls \
+         SET last_scraped = NULL, updated = NOW() \
+         WHERE listing_source_id = $1 \
+           AND url_class = 'product' \
+           AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD') \
+           AND last_error_kind = $2",
+    )
+    .bind(uuid::Uuid::from(*listing_source_id))
+    .bind(MASS_REMOVAL_HELD_ERROR_KIND)
+    .execute(executor)
+    .await?
+    .rows_affected())
 }
 
 #[cfg(test)]
