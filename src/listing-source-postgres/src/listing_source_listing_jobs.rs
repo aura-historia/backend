@@ -43,7 +43,8 @@ impl ListingSourceListingJobs for SqlxListingSourceListingJobs<'_> {
              VALUES ($1, clock_timestamp()) \
              ON CONFLICT (listing_source_id) DO UPDATE SET \
                  scheduled = EXCLUDED.scheduled, after_product_listing_id = NULL, \
-                 total = NULL, processed = 0, completed = NULL",
+                 total = NULL, processed = 0, changed = 0, failed_attempts = 0, \
+                 last_failure_class = NULL, completed = NULL",
         )
         .bind(listing_source_id.into_uuid())
         .execute(&mut *self.connection)

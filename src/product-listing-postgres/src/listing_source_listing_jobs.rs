@@ -100,6 +100,7 @@ struct JobRow {
     after_product_listing_id: Option<uuid::Uuid>,
     total: Option<i64>,
     processed: i64,
+    changed: i64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -117,7 +118,8 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
     ) -> Result<Option<ClaimedListingSourceListingJob>, ListingSourceListingJobStoreError> {
         let Some(listing_source_id) = sqlx::query_scalar::<_, uuid::Uuid>(
             "SELECT listing_source_id FROM listing_source_listing_jobs \
-             WHERE completed IS NULL ORDER BY scheduled, listing_source_id LIMIT 1",
+             WHERE completed IS NULL AND scheduled <= clock_timestamp() \
+             ORDER BY scheduled, listing_source_id LIMIT 1",
         )
         .fetch_optional(&mut *self.connection)
         .await
@@ -136,7 +138,8 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
             return Ok(None);
         };
         let Some(row) = sqlx::query_as::<_, JobRow>(
-            "SELECT after_product_listing_id, total, processed FROM listing_source_listing_jobs \
+            "SELECT after_product_listing_id, total, processed, changed \
+             FROM listing_source_listing_jobs \
              WHERE listing_source_id = $1 AND completed IS NULL FOR UPDATE SKIP LOCKED",
         )
         .bind(listing_source_id)
@@ -162,6 +165,9 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
                     .transpose()
                     .map_err(invalid)?,
                 processed: u64::try_from(row.processed)
+                    .map_err(JobRowError::Count)
+                    .map_err(invalid)?,
+                changed: u64::try_from(row.changed)
                     .map_err(JobRowError::Count)
                     .map_err(invalid)?,
             },
@@ -296,18 +302,45 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
         let count = |value: u64| i64::try_from(value).map_err(invalid);
         sqlx::query(
             "UPDATE listing_source_listing_jobs SET after_product_listing_id = $2, total = $3, \
-                 processed = $4, completed = CASE WHEN $5 THEN clock_timestamp() END \
+                 processed = $4, changed = $5, failed_attempts = 0, last_failure_class = NULL, \
+                 scheduled = clock_timestamp(), \
+                 completed = CASE WHEN $6 THEN clock_timestamp() END \
              WHERE listing_source_id = $1 AND completed IS NULL",
         )
         .bind(listing_source_id.into_uuid())
         .bind(progress.after.map(ProductListingId::into_uuid))
         .bind(progress.total.map(count).transpose()?)
         .bind(count(progress.processed)?)
+        .bind(count(progress.changed)?)
         .bind(completed)
         .execute(&mut *self.connection)
         .await
         .map_err(unavailable)?;
         Ok(())
+    }
+
+    async fn record_failure(
+        &mut self,
+        listing_source_id: ListingSourceId,
+        failure_class: &'static str,
+    ) -> Result<Option<u32>, ListingSourceListingJobStoreError> {
+        // One minute later per failed batch in a row, at most half an hour.
+        let failed_attempts = sqlx::query_scalar::<_, i32>(
+            "UPDATE listing_source_listing_jobs SET failed_attempts = failed_attempts + 1, \
+                 last_failure_class = $2, \
+                 scheduled = clock_timestamp() \
+                     + LEAST(failed_attempts + 1, 30) * interval '1 minute' \
+             WHERE listing_source_id = $1 AND completed IS NULL \
+             RETURNING failed_attempts",
+        )
+        .bind(listing_source_id.into_uuid())
+        .bind(failure_class)
+        .fetch_optional(&mut *self.connection)
+        .await
+        .map_err(unavailable)?;
+        failed_attempts
+            .map(|attempts| u32::try_from(attempts).map_err(invalid))
+            .transpose()
     }
 }
 

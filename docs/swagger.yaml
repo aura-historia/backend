@@ -30488,7 +30488,7 @@ components:
         Progress of the background job of the ListingSource's latest lifecycle change: a
         withdrawal withdraws its active listings, a reinstatement restores the listings that
         withdrawal withdrew.
-      required: [action, state, processed, scheduledAt]
+      required: [action, state, processed, changed, failedAttempts, scheduledAt]
       properties:
         action:
           type: string
@@ -30500,10 +30500,18 @@ components:
           type: integer
           minimum: 0
           description: Listings the job has visited.
+        changed:
+          type: integer
+          minimum: 0
+          description: Visited listings the job withdrew or restored. A reinstatement leaves a listing that changed since its withdrawal as it is.
         total:
           type: integer
           minimum: 0
           description: Listings the job visits, counted by its first batch; omitted while `PENDING`.
+        failedAttempts:
+          type: integer
+          minimum: 0
+          description: Batches that failed in a row; the job repeats them later, and a successful batch resets the count.
         scheduledAt:
           type: string
           format: date-time

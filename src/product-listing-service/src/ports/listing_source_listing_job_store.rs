@@ -34,6 +34,8 @@ pub struct ListingSourceListingJobProgress {
     /// The listings the job has to visit, counted by its first batch.
     pub total: Option<u64>,
     pub processed: u64,
+    /// The visited listings the job withdrew or restored.
+    pub changed: u64,
 }
 
 /// A listing a source withdrawal withdrew, and the version the withdrawal left it at.
@@ -45,9 +47,9 @@ pub struct WithdrawnListingRecord {
 
 #[async_trait::async_trait]
 pub trait ListingSourceListingJobStore: Send {
-    /// Claims the longest-waiting unfinished job until the transaction ends, holding its
-    /// source's lifecycle as [`super::ListingSourceLifecycleGuard`] does. `None` when no job is
-    /// waiting or another worker holds the next one.
+    /// Claims the longest-waiting unfinished job that is due until the transaction ends, holding
+    /// its source's lifecycle as [`super::ListingSourceLifecycleGuard`] does. `None` when no job
+    /// is due or another worker holds the next one.
     async fn claim_next(
         &mut self,
     ) -> Result<Option<ClaimedListingSourceListingJob>, ListingSourceListingJobStoreError>;
@@ -83,13 +85,22 @@ pub trait ListingSourceListingJobStore: Send {
         listing_source_id: ListingSourceId,
         product_listing_id: ProductListingId,
     ) -> Result<(), ListingSourceListingJobStoreError>;
-    /// Stores the claimed job's progress; `completed` finishes it.
+    /// Stores the claimed job's progress and moves it behind the other due jobs; `completed`
+    /// finishes it. A checkpoint clears the job's failures.
     async fn checkpoint(
         &mut self,
         listing_source_id: ListingSourceId,
         progress: ListingSourceListingJobProgress,
         completed: bool,
     ) -> Result<(), ListingSourceListingJobStoreError>;
+    /// Records that a batch of the job failed with `failure_class` and postpones the job, the
+    /// longer the more batches failed in a row. Returns the failed batches in a row, or `None`
+    /// when the job has finished or was rescheduled since.
+    async fn record_failure(
+        &mut self,
+        listing_source_id: ListingSourceId,
+        failure_class: &'static str,
+    ) -> Result<Option<u32>, ListingSourceListingJobStoreError>;
 }
 
 pub trait ListingSourceListingJobStoreFactory<Tx>: Send + Sync {

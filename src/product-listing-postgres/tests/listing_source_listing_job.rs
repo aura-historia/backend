@@ -34,11 +34,11 @@ use product_listing_postgres::{
 use product_listing_service::{
     ports::*,
     use_cases::{
-        ListingSourceListingJobRound, RunListingSourceListingJobHandler,
-        RunListingSourceListingJobUseCase,
+        ListingSourceListingJobRound, RunListingSourceListingJobError,
+        RunListingSourceListingJobHandler, RunListingSourceListingJobUseCase,
         commands::admin_product_listings::{
             AdminProductListingLifecycleCommand, AdminProductListingMutationHandler,
-            RestoreAdminProductListingUseCase, WithdrawAdminProductListingUseCase,
+            WithdrawAdminProductListingUseCase,
         },
     },
 };
@@ -90,9 +90,13 @@ async fn should_withdraw_and_restore_only_the_listings_the_source_withdrawal_wit
     );
     assert_eq!(1, changed_events(&pool, third).await);
 
-    // Something else changed the second listing after the withdrawal: it is not restored.
-    admin_restore(&pool, second).await;
-    admin_withdraw(&pool, second).await;
+    // Something else changed the second listing after the withdrawal, as a takedown will
+    // (#3365): it is not restored.
+    sqlx::query("UPDATE product_listings SET version = version + 1 WHERE product_listing_id = $1")
+        .bind(second.into_uuid())
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("change the second listing: {error}"));
     change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
     while run(&jobs, 2).await != ListingSourceListingJobRound::Idle {}
 
@@ -330,13 +334,6 @@ async fn admin_withdraw(pool: &sqlx::PgPool, listing: ProductListingId) {
         .unwrap_or_else(|error| panic!("admin withdraw: {error}"));
 }
 
-async fn admin_restore(pool: &sqlx::PgPool, listing: ProductListingId) {
-    let (context, command) = admin_command(pool, listing).await;
-    RestoreAdminProductListingUseCase::execute(&admin(pool), &context, command)
-        .await
-        .unwrap_or_else(|error| panic!("admin restore: {error}"));
-}
-
 async fn lifecycle(pool: &sqlx::PgPool, listing: ProductListingId) -> String {
     sqlx::query_scalar("SELECT lifecycle FROM product_listings WHERE product_listing_id = $1")
         .bind(listing.into_uuid())
@@ -378,4 +375,99 @@ async fn job_row(pool: &sqlx::PgPool, source: ListingSourceId) -> (i64, Option<i
     .fetch_one(pool)
     .await
     .unwrap_or_else(|error| panic!("read job row: {error}"))
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_interleave_jobs_so_a_long_job_does_not_hold_back_a_later_one() {
+    let pool = get_postgres_client().await;
+    let long = seed_source(&pool).await;
+    for key in ["a", "b", "c"] {
+        seed_listing(&pool, long, key).await;
+    }
+    let short = seed_source(&pool).await;
+    let only = seed_listing(&pool, short, "only").await;
+    let jobs = job(&pool);
+    change_lifecycle(&pool, long, withdraw()).await;
+    change_lifecycle(&pool, short, withdraw()).await;
+
+    let first = run(&jobs, 1).await;
+    let second = run(&jobs, 1).await;
+
+    assert!(matches!(
+        first,
+        ListingSourceListingJobRound::Batch(ref batch) if batch.listing_source_id == long
+    ));
+    assert!(matches!(
+        second,
+        ListingSourceListingJobRound::Batch(ref batch) if batch.listing_source_id == short
+    ));
+    assert_eq!("WITHDRAWN", lifecycle(&pool, only).await);
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_postpone_only_the_job_whose_batch_fails_and_record_the_failure() {
+    let pool = get_postgres_client().await;
+    let failing = seed_source(&pool).await;
+    let blocked = seed_listing(&pool, failing, "blocked").await;
+    let healthy = seed_source(&pool).await;
+    let listing = seed_listing(&pool, healthy, "listing").await;
+    // Recording the failing source's withdrawn listing fails, which fails its whole batch.
+    for statement in [
+        "CREATE TABLE refused_record_sources (listing_source_id uuid PRIMARY KEY)",
+        "CREATE FUNCTION refuse_record() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN \
+             IF EXISTS (SELECT 1 FROM refused_record_sources r \
+                        WHERE r.listing_source_id = NEW.listing_source_id) THEN \
+                 RAISE EXCEPTION 'record refused'; \
+             END IF; \
+             RETURN NEW; \
+         END $$",
+        "CREATE TRIGGER refuse_record BEFORE INSERT ON listing_source_withdrawn_listings \
+         FOR EACH ROW EXECUTE FUNCTION refuse_record()",
+    ] {
+        sqlx::query(statement)
+            .execute(&pool)
+            .await
+            .unwrap_or_else(|error| panic!("prepare refused record: {error}"));
+    }
+    sqlx::query("INSERT INTO refused_record_sources VALUES ($1)")
+        .bind(failing.into_uuid())
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("refuse records of the failing source: {error}"));
+    let jobs = job(&pool);
+    change_lifecycle(&pool, failing, withdraw()).await;
+    change_lifecycle(&pool, healthy, withdraw()).await;
+
+    let failed = jobs.execute(10).await;
+    let next = run(&jobs, 10).await;
+
+    assert!(matches!(
+        failed,
+        Err(RunListingSourceListingJobError::BatchFailed {
+            listing_source_id,
+            failed_attempts: Some(1),
+            ..
+        }) if listing_source_id == failing
+    ));
+    assert!(matches!(
+        next,
+        ListingSourceListingJobRound::Batch(ref batch)
+            if batch.listing_source_id == healthy && batch.completed
+    ));
+    assert_eq!("ACTIVE", lifecycle(&pool, blocked).await);
+    assert_eq!("WITHDRAWN", lifecycle(&pool, listing).await);
+    assert_eq!(ListingSourceListingJobRound::Idle, run(&jobs, 10).await);
+    let (failed_attempts, class, postponed): (i32, Option<String>, bool) = sqlx::query_as(
+        "SELECT failed_attempts, last_failure_class, scheduled > now() \
+         FROM listing_source_listing_jobs WHERE listing_source_id = $1",
+    )
+    .bind(failing.into_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("read failed job: {error}"));
+    assert_eq!(
+        (1, Some("store_unavailable".to_owned()), true),
+        (failed_attempts, class, postponed)
+    );
 }

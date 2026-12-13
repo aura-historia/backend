@@ -29,6 +29,8 @@ ALTER TABLE listing_sources
 -- Each lifecycle change resets the source's one row in the transaction that commits it; the
 -- worker processes it in bounded, paced batches, each committing its listing writes together
 -- with the cursor and progress. `completed` is set once a batch finds no further listing.
+-- `scheduled` is when the job may run next: every batch moves it behind the other jobs, and a
+-- failed batch, recorded in its own transaction, moves it further back the more often it fails.
 CREATE TABLE listing_source_listing_jobs (
     listing_source_id uuid PRIMARY KEY
         REFERENCES listing_sources(listing_source_id) ON DELETE CASCADE,
@@ -38,8 +40,14 @@ CREATE TABLE listing_source_listing_jobs (
     -- Counted by the first batch: the listings the job has to visit.
     total bigint CHECK (total >= 0),
     processed bigint NOT NULL DEFAULT 0 CHECK (processed >= 0),
+    -- The visited listings the job withdrew or restored.
+    changed bigint NOT NULL DEFAULT 0 CHECK (changed >= 0 AND changed <= processed),
+    -- Consecutive failed batches and the bounded class of the last failure, never error text.
+    failed_attempts integer NOT NULL DEFAULT 0 CHECK (failed_attempts >= 0),
+    last_failure_class text CHECK (last_failure_class ~ '^[a-z_]{1,64}$'),
     completed timestamptz,
-    CHECK (completed IS NULL OR total IS NOT NULL)
+    CHECK (completed IS NULL OR total IS NOT NULL),
+    CHECK ((failed_attempts = 0) = (last_failure_class IS NULL))
 );
 
 CREATE INDEX listing_source_listing_jobs_pending_idx

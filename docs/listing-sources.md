@@ -97,8 +97,17 @@ A batch interrupted by a restart commits nothing and is repeated.
 - **Convergence.** The job follows the source's current lifecycle, so withdrawing during a
   reinstatement's job withdraws the listings it already restored again, and the records of the
   others stay for the next reinstatement.
+- **Fairness and failures.** Every batch moves its job behind the other due jobs, so a large
+  source does not hold back a later withdrawal. A failed batch commits nothing; its job records
+  the failure class and is postponed by a minute for every batch that failed in a row, up to
+  half an hour, while the other jobs go on. A successful batch clears the count.
 - **Progress.** The first batch counts the listings to visit; the administrator detail shows
-  them with the processed count, as `PENDING`, `RUNNING` or `COMPLETED`.
+  them with the visited and changed counts and the failed batches in a row, as `PENDING`,
+  `RUNNING` or `COMPLETED`.
+- **Diagnosis.** The worker logs every batch as `listing_source.listing_job.batch` and every
+  failure as `listing_source.listing_job.batch_failed`, both with the source's ID; a failure
+  carries its class. A job whose `failedAttempts` keeps growing needs its cause repaired, such
+  as a listing that cannot be read; the job then continues where it stopped.
 
 ## No duplicate sources
 

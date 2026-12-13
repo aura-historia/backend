@@ -50,7 +50,12 @@ pub struct ListingSourceListingJobView {
     pub scheduled: OffsetDateTime,
     /// The listings the job visits, known once its first batch ran.
     pub total: Option<u64>,
+    /// The listings visited so far.
     pub processed: u64,
+    /// The visited listings the job withdrew or restored.
+    pub changed: u64,
+    /// Batches that failed in a row; the job repeats them later.
+    pub failed_attempts: u32,
     pub completed: Option<OffsetDateTime>,
 }
 

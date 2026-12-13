@@ -83,8 +83,10 @@ struct ListingSourceListingJobData {
     action: &'static str,
     state: &'static str,
     processed: u64,
+    changed: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     total: Option<u64>,
+    failed_attempts: u32,
     #[serde(with = "time::serde::rfc3339")]
     scheduled_at: time::OffsetDateTime,
     #[serde(
@@ -109,7 +111,9 @@ impl ListingSourceListingJobData {
                 (None, None) => "PENDING",
             },
             processed: job.processed,
+            changed: job.changed,
             total: job.total,
+            failed_attempts: job.failed_attempts,
             scheduled_at: job.scheduled,
             completed_at: job.completed,
         }

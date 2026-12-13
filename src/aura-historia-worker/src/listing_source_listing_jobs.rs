@@ -63,21 +63,33 @@ pub async fn run(
     }
 }
 
-/// Logs the failure's class; the error chain itself is never logged.
+/// Logs the failure's class and job; the error chain itself is never logged.
 fn log_failed_batch(error: &RunListingSourceListingJobError) {
-    let class = match error {
-        RunListingSourceListingJobError::InvalidBatchSize => "invalid_batch_size",
-        RunListingSourceListingJobError::Store(_) => "store",
-        RunListingSourceListingJobError::ConcurrencyConflict => "concurrency_conflict",
-        RunListingSourceListingJobError::TemporarilyUnavailable { .. } => "temporarily_unavailable",
-        RunListingSourceListingJobError::InvalidPersistedState { .. } => "invalid_persisted_state",
-        RunListingSourceListingJobError::Internal { .. } => "internal",
-        RunListingSourceListingJobError::BeginTransactionFailed(_)
-        | RunListingSourceListingJobError::CommitTransactionFailed(_) => "transaction",
-    };
-    tracing::warn!(
-        event = "listing_source.listing_job.batch_failed",
-        error_class = class,
-        "Listing source listing job batch failed; the next round repeats it"
-    );
+    match error {
+        RunListingSourceListingJobError::BatchFailed {
+            listing_source_id,
+            failed_attempts,
+            source,
+        } => tracing::warn!(
+            event = "listing_source.listing_job.batch_failed",
+            listing_source_id = %listing_source_id,
+            error_class = source.class(),
+            failed_attempts = failed_attempts.map(u64::from),
+            failure_recorded = failed_attempts.is_some(),
+            "Listing source listing job batch failed; the job is postponed and repeats it"
+        ),
+        RunListingSourceListingJobError::InvalidBatchSize => {
+            tracing::error!(
+                event = "listing_source.listing_job.batch_failed",
+                error_class = "invalid_batch_size"
+            );
+        }
+        RunListingSourceListingJobError::Claim(_)
+        | RunListingSourceListingJobError::BeginTransactionFailed(_)
+        | RunListingSourceListingJobError::CommitTransactionFailed(_) => tracing::warn!(
+            event = "listing_source.listing_job.claim_failed",
+            error_class = "store",
+            "No listing source listing job could be claimed; the next round tries again"
+        ),
+    }
 }
