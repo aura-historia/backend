@@ -2026,11 +2026,88 @@ mod tests {
         );
     }
 
+    /// A card link the schema selects itself holds no image of its own: the picture it wraps
+    /// is the image, so the page is captured instead of failing the rule.
+    #[rstest::rstest]
+    #[case::jimdo_card(
+        "a.j-catalog-product-image-link",
+        r#"<a class="cc-webview-product-image j-catalog-product-image-link"
+              href="https://www.maisondora.de//app/module/webproduct/goto/m/m600c6d982db56ed5">
+               <img class="j-webview-product-image"
+                    srcset="https://image.jimcdn.com/i/375.png 375w, https://image.jimcdn.com/i/200.png 200w"
+                    src="https://image.jimcdn.com/i/200.png"></a>"#,
+        vec!["https://image.jimcdn.com/i/375.png", "https://image.jimcdn.com/i/200.png"]
+    )]
+    #[case::thumb_link(
+        "a.thumb",
+        r#"<a class="thumb" href="/artikel.php?id=5"><img src="/thumbs/5.jpg"></a>"#,
+        vec!["/thumbs/5.jpg"]
+    )]
+    fn should_take_the_picture_inside_a_selected_card_link_for_image_url_extraction(
+        #[case] selector: &str,
+        #[case] card: &str,
+        #[case] expected: Vec<&str>,
+    ) {
+        let doc = Html::parse_document(&format!("<html><body>{card}</body></html>"));
+
+        let r = rule(selector, image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(image_candidates(&result[0]), expected);
+    }
+
+    /// A link named for layout (`w-full`) or for the picture it wraps (`thumb`, `photo`,
+    /// `img`), or a lightbox link that opens a video, opens no image.
+    #[rstest::rstest]
+    #[case::tailwind_width(r#"<a class="block w-full" href="/products/vase-123">"#)]
+    #[case::tailwind_rounded(r#"<a class="rounded-full" href="/products/vase-123">"#)]
+    #[case::thumb_class(r#"<a class="product-thumb" href="/products/vase-123">"#)]
+    #[case::photo_class(r#"<a class="photo" href="/products/vase-123">"#)]
+    #[case::img_class(r#"<a class="img-wrap" href="/products/vase-123">"#)]
+    #[case::fancybox_video(r#"<a data-fancybox href="https://www.youtube.com/watch?v=abc">"#)]
+    #[case::fancybox_iframe(
+        r#"<a data-fancybox="gallery" data-type="iframe" href="/products/vase-123">"#
+    )]
+    fn should_ignore_a_link_that_opens_no_image_for_image_url_extraction(#[case] link: &str) {
+        let doc = Html::parse_document(&format!(
+            r#"<html><body>{link}<img class="product" src="/i/vase-400.jpg"></a></body></html>"#
+        ));
+
+        let r = rule("img.product", image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(image_candidates(&result[0]), vec!["/i/vase-400.jpg"]);
+    }
+
+    /// Only an `<a>` can be a product card's link: another element whose `href` names an image
+    /// context, such as `<link rel="image_src">`, still names its image.
+    #[test]
+    fn should_accept_the_extensionless_href_of_an_image_src_link_for_image_url_extraction() {
+        let doc = Html::parse_document(
+            r#"<html><head>
+                <link rel="image_src" href="https://acme.imgix.net/products/vase-123?w=1600">
+            </head><body></body></html>"#,
+        );
+
+        let r = rule(
+            "link[rel=image_src]",
+            image_url_kind(),
+            ExtractionCardinality::All,
+        );
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(
+            image_candidates(&result[0]),
+            vec!["https://acme.imgix.net/products/vase-123?w=1600"]
+        );
+    }
+
     /// A gallery, zoom or lightbox link opens the image itself, whatever its URL looks like.
     #[rstest::rstest]
     #[case::lightbox_class(r#"<a class="product-lightbox" href="/bild/51996">"#)]
     #[case::zoom_class(r#"<a class="zoom" href="/bild/51996">"#)]
-    #[case::fancybox_attribute(r#"<a data-fancybox href="/bild/51996">"#)]
+    #[case::lightbox_attribute(r#"<a data-lightbox="vase" href="/bild/51996">"#)]
+    #[case::gallery_attribute(r#"<a data-gallery href="/bild/51996">"#)]
+    #[case::fancybox_image(r#"<a data-fancybox data-type="image" href="/bild/51996">"#)]
+    #[case::full_size_class(r#"<a class="link-full-size" href="/bild/51996">"#)]
+    #[case::fullscreen_class(r#"<a class="fullscreen" href="/bild/51996">"#)]
     fn should_accept_the_extensionless_parent_href_of_a_gallery_link_for_image_url_extraction(
         #[case] link: &str,
     ) {
