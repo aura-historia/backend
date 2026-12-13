@@ -1,5 +1,6 @@
 pub mod frontier;
 mod known_pages;
+mod link_path;
 mod page_base;
 pub mod page_identity;
 mod page_sources;

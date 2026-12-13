@@ -40,6 +40,7 @@ use crate::spider::discovery::frontier::{
     MAX_SEED_URLS, SeedAdmission,
 };
 use crate::spider::discovery::known_pages::{KnownPageAnswers, KnownPages};
+use crate::spider::discovery::link_path::{MAX_PATH_SEGMENTS, is_followed_path};
 use crate::spider::discovery::page_identity::page_identity_evidence;
 use crate::spider::discovery::page_status::{RateLimitSignal, StatusCounts};
 use crate::spider::discovery::redirects::{RedirectAnswer, RedirectFollower};
@@ -2141,13 +2142,21 @@ fn duration_millis(duration: Duration) -> u64 {
 ///
 /// Spider admits the link the decoder hands back (host whitelist, deny list, robots.txt, visited
 /// set), so the rewritten URL is only handed back when it passes the same rules. Otherwise Spider
-/// judges the raw link, and the filter task drops it if Spider fetches it.
+/// judges the raw link, and the filter task drops it if Spider fetches it. A link whose path
+/// nests itself or goes deeper than the crawl follows ([`is_followed_path`]) is handed back as
+/// [`UNFOLLOWED_LINK`], which Spider refuses, so a relative-link loop is not walked from the root
+/// either.
 struct FoundLinkDecoder {
     host_whitelist: Regex,
     /// Spider's URL deny list: [`CrawledUrl::spider_deny_patterns`] and the robots.txt rules.
     deny_list: Arc<RegexSet>,
     refused: RefusedLinks,
 }
+
+/// What the decoder hands Spider for a link the crawl does not follow: off every crawl root's host,
+/// so Spider's host whitelist refuses it, and under the `.invalid` top-level domain, which never
+/// resolves (RFC 2606), should anything request it.
+const UNFOLLOWED_LINK: &str = "https://unfollowed-link.invalid/";
 
 /// Raw links whose rewritten form the decoder refused, shared with the filter task.
 type RefusedLinks = Arc<Mutex<HashSet<String>>>;
@@ -2167,6 +2176,9 @@ impl FoundLinkDecoder {
         let stored = match Url::parse(&decoded) {
             Ok(url) => {
                 let stored = CrawledUrl::new(url.clone());
+                if !is_followed_path(stored.as_url()) {
+                    return UNFOLLOWED_LINK.into();
+                }
                 if !entities_decoded && stored.as_url() == &url {
                     return link;
                 }
@@ -2364,6 +2376,7 @@ impl SpiderImpl {
             .with_respect_robots_txt(false)
             .with_return_page_links(true)
             .with_on_should_crawl_callback_closure(Some(directive_hook.clone().into_hook()))
+            .with_depth(MAX_PATH_SEGMENTS)
             .with_headers(Some(spider_request_headers()))
             .with_user_agent(Some(CRAWLER_USER_AGENT))
             .with_request_timeout(Some(request_timeout))
@@ -4045,6 +4058,18 @@ mod tests {
                 "{link} not recorded"
             );
         }
+    }
+
+    #[test]
+    fn link_decoder_should_hand_spider_a_refused_link_when_the_link_nests_its_own_path() {
+        let decoder = link_decoder_with_robots("");
+        let nesting =
+            "https://www.example.com/tische/impressum/wegbeschreibung/impressum/wegbeschreibung/";
+        let deep = "https://www.example.com/de/moebel/schraenke/vitrinen/biedermeier/vitrine-123/";
+
+        assert_eq!(decode_link(&decoder, nesting), UNFOLLOWED_LINK);
+        assert!(!decoder.admits(UNFOLLOWED_LINK));
+        assert_eq!(decode_link(&decoder, deep), deep);
     }
 
     #[test]
