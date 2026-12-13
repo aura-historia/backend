@@ -88,6 +88,7 @@ pub(super) fn processor(pool: &sqlx::PgPool) -> impl ProcessProductListingIngest
         SqlxAuctionReferenceValidatorFactory::new(),
         SqlxProductListingRawCaptureWriterFactory::new(),
         SqlxProductListingCommandReceiptStoreFactory::new(),
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     )
 }
 

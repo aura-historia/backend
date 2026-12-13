@@ -18,11 +18,12 @@ use crate::use_cases::{
 };
 use crate::{
     ports::{
-        PartnerProductListingAuthorizerFactory, ProductListingCommandCompletionCode,
-        ProductListingCommandReceiptError, ProductListingCommandReceiptStore,
-        ProductListingCommandReceiptStoreFactory, ProductListingCommandReceiptWrite,
-        ProductListingEventAppenderFactory, ProductListingRawCaptureWriterFactory,
-        ProductListingRepositoryFactory,
+        ListingSourceLifecycleGuard, ListingSourceLifecycleGuardError,
+        ListingSourceLifecycleGuardFactory, PartnerProductListingAuthorizerFactory,
+        ProductListingCommandCompletionCode, ProductListingCommandReceiptError,
+        ProductListingCommandReceiptStore, ProductListingCommandReceiptStoreFactory,
+        ProductListingCommandReceiptWrite, ProductListingEventAppenderFactory,
+        ProductListingRawCaptureWriterFactory, ProductListingRepositoryFactory,
     },
     product_listing_title_slug_creation::MAX_PRODUCT_LISTING_TITLE_SLUG_INSERT_ATTEMPTS,
     use_cases::{
@@ -38,6 +39,7 @@ use application::{
     transaction::{Transaction, UnitOfWork},
 };
 use auction_service::ports::AuctionReferenceValidatorFactory;
+use listing_source_core::ListingSourceLifecycle;
 use product_listing_core::product_listing_id::ProductListingId;
 use std::collections::BTreeSet;
 
@@ -52,6 +54,9 @@ pub struct ProductListingIngestionEnvelope {
 pub enum ProductListingIngestionCompletion {
     Applied(ProductListingIngestionEffect),
     AlreadyCompleted,
+    /// The command's ListingSource is withdrawn. Its ingestion is refused for good: the command
+    /// completes without effect or receipt, never retried and never parked.
+    SkippedWithdrawnSource,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -78,6 +83,8 @@ pub enum ProductListingIngestionError {
     CommitTransactionFailed(#[source] application::error::BoxError),
     #[error("ingestion receipt failed")]
     Receipt(#[source] ProductListingCommandReceiptError),
+    #[error("listing source lifecycle check failed")]
+    ListingSourceLifecycle(#[source] ListingSourceLifecycleGuardError),
     #[error(transparent)]
     Create(#[from] CreateProductListingError),
     #[error(transparent)]
@@ -122,6 +129,10 @@ impl ProductListingIngestionError {
             Self::FingerprintConflict => "FINGERPRINT_CONFLICT",
             Self::BeginTransactionFailed(_) => "BEGIN_TRANSACTION_FAILED",
             Self::CommitTransactionFailed(_) => "COMMIT_UNCONFIRMED",
+            Self::ListingSourceLifecycle(error) => match error {
+                ListingSourceLifecycleGuardError::LockFailed { .. } => "LISTING_SOURCE_LIFECYCLE_LOCK_FAILED",
+                ListingSourceLifecycleGuardError::InvalidLifecyclePersisted => "LISTING_SOURCE_LIFECYCLE_INVALID",
+            },
             Self::Receipt(error) => match error {
                 ProductListingCommandReceiptError::InvalidIdentity => "RECEIPT_INVALID_IDENTITY",
                 ProductListingCommandReceiptError::AlreadyExists => "RECEIPT_ALREADY_EXISTS",
@@ -251,6 +262,10 @@ impl ProductListingIngestionError {
             },
             Self::InvalidMetadata | Self::FingerprintConflict => Class::Unprocessable,
             Self::BeginTransactionFailed(_) | Self::CommitTransactionFailed(_) => Class::Retryable,
+            Self::ListingSourceLifecycle(error) => match error {
+                ListingSourceLifecycleGuardError::LockFailed { .. } => Class::Retryable,
+                ListingSourceLifecycleGuardError::InvalidLifecyclePersisted => Class::Unprocessable,
+            },
             Self::Receipt(error) => match error {
                 ProductListingCommandReceiptError::InvalidIdentity
                 | ProductListingCommandReceiptError::InvalidPersistedState => Class::Unprocessable,
@@ -408,6 +423,7 @@ pub struct ProcessProductListingIngestionHandler<
     V,
     W,
     C,
+    G,
     D = UnavailableProductListingDeliveryReferences,
 > {
     unit_of_work: U,
@@ -417,10 +433,12 @@ pub struct ProcessProductListingIngestionHandler<
     auction_references: V,
     raw_writer: W,
     receipts: C,
+    sources: G,
     delivery_references: D,
 }
 
-impl<U, R, E, A, V, W, C> ProcessProductListingIngestionHandler<U, R, E, A, V, W, C> {
+impl<U, R, E, A, V, W, C, G> ProcessProductListingIngestionHandler<U, R, E, A, V, W, C, G> {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         unit_of_work: U,
         products: R,
@@ -429,6 +447,7 @@ impl<U, R, E, A, V, W, C> ProcessProductListingIngestionHandler<U, R, E, A, V, W
         auction_references: V,
         raw_writer: W,
         receipts: C,
+        sources: G,
     ) -> Self {
         Self {
             unit_of_work,
@@ -438,16 +457,17 @@ impl<U, R, E, A, V, W, C> ProcessProductListingIngestionHandler<U, R, E, A, V, W
             auction_references,
             raw_writer,
             receipts,
+            sources,
             delivery_references: UnavailableProductListingDeliveryReferences,
         }
     }
 }
 
-impl<U, R, E, A, V, W, C, D> ProcessProductListingIngestionHandler<U, R, E, A, V, W, C, D> {
+impl<U, R, E, A, V, W, C, G, D> ProcessProductListingIngestionHandler<U, R, E, A, V, W, C, G, D> {
     pub fn with_delivery_references<D2>(
         self,
         delivery_references: D2,
-    ) -> ProcessProductListingIngestionHandler<U, R, E, A, V, W, C, D2> {
+    ) -> ProcessProductListingIngestionHandler<U, R, E, A, V, W, C, G, D2> {
         ProcessProductListingIngestionHandler {
             unit_of_work: self.unit_of_work,
             products: self.products,
@@ -456,13 +476,14 @@ impl<U, R, E, A, V, W, C, D> ProcessProductListingIngestionHandler<U, R, E, A, V
             auction_references: self.auction_references,
             raw_writer: self.raw_writer,
             receipts: self.receipts,
+            sources: self.sources,
             delivery_references,
         }
     }
 }
 #[async_trait::async_trait]
-impl<U, R, E, A, V, W, C, D> ProcessProductListingIngestionUseCase
-    for ProcessProductListingIngestionHandler<U, R, E, A, V, W, C, D>
+impl<U, R, E, A, V, W, C, G, D> ProcessProductListingIngestionUseCase
+    for ProcessProductListingIngestionHandler<U, R, E, A, V, W, C, G, D>
 where
     U: UnitOfWork + Clone,
     R: ProductListingRepositoryFactory<U::Tx> + Clone,
@@ -471,6 +492,7 @@ where
     V: AuctionReferenceValidatorFactory<U::Tx> + Clone,
     W: ProductListingRawCaptureWriterFactory<U::Tx>,
     C: ProductListingCommandReceiptStoreFactory<U::Tx>,
+    G: ListingSourceLifecycleGuardFactory<U::Tx>,
     D: ProductListingDeliveryReferencesFactory<U::Tx> + Clone,
 {
     async fn execute(
@@ -577,6 +599,19 @@ where
                     ProductListingIngestionError::CommitTransactionFailed(Box::new(source))
                 })?;
                 return Ok(ProductListingIngestionCompletion::AlreadyCompleted);
+            }
+
+            // The lock holds the source's lifecycle until this transaction ends, so a
+            // withdrawal waits for this command, and a command after it is skipped.
+            if self
+                .sources
+                .in_transaction(&mut tx)
+                .lock_lifecycle(metadata.listing_source_id)
+                .await
+                .map_err(ProductListingIngestionError::ListingSourceLifecycle)?
+                == Some(ListingSourceLifecycle::Withdrawn)
+            {
+                return Ok(ProductListingIngestionCompletion::SkippedWithdrawnSource);
             }
 
             // No separately committing use case may participate here. These operations only

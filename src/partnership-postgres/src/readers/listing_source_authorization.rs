@@ -85,7 +85,8 @@ impl ListingSourceAuthorization for SqlxListingSourceAuthorization {
                 WHERE member.user_id = $1 \
                   AND source_grant.listing_source_id = $2 \
                   AND partnership.party_id = source.operator_party_id \
-                  AND partnership.business_state = 'ACTIVE'\
+                  AND partnership.business_state = 'ACTIVE' \
+                  AND source.lifecycle = 'ACTIVE'\
             )",
         )
         .bind(user_id.into_uuid())

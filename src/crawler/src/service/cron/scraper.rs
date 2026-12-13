@@ -492,9 +492,9 @@ async fn flush_batch(
         .iter()
         .filter(|outcome| **outcome == ProductListingRawCaptureOutcome::DiscardedUnsendable)
         .count();
-    let discarded_missing_source_count = outcomes
+    let discarded_out_of_scope_count = outcomes
         .iter()
-        .filter(|outcome| **outcome == ProductListingRawCaptureOutcome::DiscardedMissingSource)
+        .filter(|outcome| **outcome == ProductListingRawCaptureOutcome::DiscardedOutOfScope)
         .count();
     let persistence_failure_count = outcomes
         .iter()
@@ -644,9 +644,9 @@ async fn flush_batch(
                 _,
                 RawCaptureFailureAction::None,
             ) => {}
-            (ProductListingRawCaptureOutcome::DiscardedMissingSource, _, _) => {
+            (ProductListingRawCaptureOutcome::DiscardedOutOfScope, _, _) => {
                 debug!(
-                    outcome = "discarded_missing_source",
+                    outcome = "discarded_out_of_scope",
                     "Discarded crawler raw-capture completion without marking it persisted"
                 );
             }
@@ -664,7 +664,7 @@ async fn flush_batch(
                 capture_latency_ms,
                 persisted_count,
                 discarded_unsendable_count,
-                discarded_missing_source_count,
+                discarded_out_of_scope_count,
                 persistence_failure_count,
                 mark_as_scraped_count,
                 stale_completion_count,
@@ -677,7 +677,7 @@ async fn flush_batch(
     // that changed or lost something.
     let changed_or_lost = persisted_count
         + discarded_unsendable_count
-        + discarded_missing_source_count
+        + discarded_out_of_scope_count
         + persistence_failure_count
         + stale_completion_count
         + mark_as_scraped_failure_count;
@@ -3638,12 +3638,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn should_not_mark_missing_source_capture_as_persisted_or_failed() {
+    async fn should_not_mark_out_of_scope_capture_as_persisted_or_failed() {
         let listing_source_id = ListingSourceId::new();
         let mut raw_capture = MockProductListingRawCaptureService::new();
         raw_capture.expect_capture().once().returning(|products| {
             assert_eq!(products.len(), 1);
-            Box::pin(async { vec![ProductListingRawCaptureOutcome::DiscardedMissingSource] })
+            Box::pin(async { vec![ProductListingRawCaptureOutcome::DiscardedOutOfScope] })
         });
 
         let mut scraper_candidates = MockScraperCandidateService::new();
@@ -3656,11 +3656,11 @@ mod tests {
             &raw_capture,
             &scraper_candidates,
             vec![queued(
-                item(listing_source_id, "deleted-source"),
+                item(listing_source_id, "withdrawn-source"),
                 meta(
                     listing_source_id,
-                    "https://deleted.example/product",
-                    "deleted-source",
+                    "https://withdrawn.example/product",
+                    "withdrawn-source",
                 ),
             )],
             0,

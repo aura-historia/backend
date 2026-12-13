@@ -44,6 +44,8 @@ pub enum SourceAuthorizationError {
 
 #[async_trait::async_trait]
 pub trait ListingSourceAuthorization: Send + Sync {
+    /// Whether the user may write the source as a partner: through an active Partnership of its
+    /// operator and while the source is not withdrawn.
     async fn can_write_source(
         &self,
         user_id: UserId,

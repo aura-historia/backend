@@ -72,6 +72,8 @@ pub enum RawRevisionReapplicationSkip {
     NoLongerReapplicable,
     /// Another path withdrew the listing; reapplying an upsert would restore it.
     ListingWithdrawn,
+    /// The stream's ListingSource is withdrawn and refuses ingestion.
+    ListingSourceWithdrawn,
     /// Another stream bound to the same listing processed a revision captured at the same time or
     /// later, such as a URL variant that replaced this one; reapplying would restore older state.
     SupersededByAnotherStream,
@@ -82,6 +84,7 @@ impl RawRevisionReapplicationSkip {
         match self {
             Self::NoLongerReapplicable => "NO_LONGER_REAPPLICABLE",
             Self::ListingWithdrawn => "LISTING_WITHDRAWN",
+            Self::ListingSourceWithdrawn => "LISTING_SOURCE_WITHDRAWN",
             Self::SupersededByAnotherStream => "SUPERSEDED_BY_ANOTHER_STREAM",
         }
     }
@@ -248,6 +251,11 @@ where
                 RawRevisionReapplicationSkip::NoLongerReapplicable,
             ));
         };
+        if work.head.listing_source_withdrawn {
+            return Ok(RawRevisionReapplication::Skipped(
+                RawRevisionReapplicationSkip::ListingSourceWithdrawn,
+            ));
+        }
         let evaluated = match self.evaluate(&work.revision) {
             Ok(evaluated) => evaluated,
             Err(failure) => {

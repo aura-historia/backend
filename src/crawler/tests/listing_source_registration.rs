@@ -8,6 +8,7 @@ use crawler::domain_move::DetectedDomainMove;
 use crawler::domain_move::repository::{record_candidate, record_evidence};
 use crawler::review::model::{ReviewActor, SourceLabel, SourceLabelRequest};
 use crawler::review::repository::CrawlerReviewRepository;
+use crawler::service::crawl_scope::{CrawlScope, PostgresCrawlScope};
 use crawler::service::listing_source_registration::{
     ListingSourceRegistrationRepository, ListingSourceRegistrationRepositoryImpl,
     ListingSourceRegistrationService, ListingSourceRegistrationSource, ListingSourceSyncError,
@@ -23,6 +24,7 @@ use crawler::spider::discovery::frontier::CrawlKind;
 use crawler::spider::discovery::url_shape::ShapeYield;
 use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId};
 use sqlx::PgPool;
+use std::collections::HashSet;
 use test_api::*;
 use url::Url;
 
@@ -1130,4 +1132,44 @@ async fn should_roll_back_snapshot_when_final_disable_update_fails_and_retry_aft
         crawl_states_before,
         "neither the kept nor the disabled source's crawl state changes"
     );
+}
+
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_admit_to_the_raw_capture_scope_exactly_the_sources_the_latest_refresh_admits() {
+    let pool = get_postgres_client().await;
+    let (kept, withdrawn, unknown) = (
+        ListingSourceId::new(),
+        ListingSourceId::new(),
+        ListingSourceId::new(),
+    );
+    let scope = PostgresCrawlScope::new(pool.clone());
+    // Under the gate neither source is qualified, so neither is crawled yet; a qualification
+    // pause is not a scope change, and pages already scraped still count.
+    sync_gated(
+        &pool,
+        vec![
+            registered(kept, Some("https://kept-shop.example/")),
+            registered(withdrawn, Some("https://withdrawn-shop.example/")),
+        ],
+    )
+    .await;
+
+    let admitted = scope
+        .in_scope(&[kept, withdrawn, unknown])
+        .await
+        .unwrap_or_else(|error| panic!("read the scope: {error}"));
+    assert_eq!(HashSet::from([kept, withdrawn]), admitted);
+
+    // The next refresh no longer reports the withdrawn source.
+    sync_gated(
+        &pool,
+        vec![registered(kept, Some("https://kept-shop.example/"))],
+    )
+    .await;
+
+    let admitted = scope
+        .in_scope(&[kept, withdrawn, unknown])
+        .await
+        .unwrap_or_else(|error| panic!("read the scope: {error}"));
+    assert_eq!(HashSet::from([kept]), admitted);
 }

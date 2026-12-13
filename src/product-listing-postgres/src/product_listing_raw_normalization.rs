@@ -1,5 +1,6 @@
 use crate::object_id::try_from_uuid;
 use application::error::box_error;
+use listing_source_core::ListingSourceLifecycle;
 
 use product_listing_core::{
     product_listing_id::ProductListingId, source_listing_id::SourceListingId,
@@ -41,6 +42,7 @@ struct RawNormalizationHeadRow {
     last_processed_revision: i64,
     product_listing_id: Option<uuid::Uuid>,
     source_listing_id: Option<String>,
+    listing_source_lifecycle: String,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -124,12 +126,16 @@ impl ProductListingRawNormalizationWriter for SqlxProductListingRawNormalization
                 stream.listing_source_id,
                 head.last_processed_revision,
                 head.product_listing_id,
-                head.source_listing_id
+                head.source_listing_id,
+                source.lifecycle AS listing_source_lifecycle
             FROM product_listing_raw_normalization_heads AS head
             JOIN product_listing_raw_streams AS stream
               ON stream.product_listing_raw_stream_id = head.product_listing_raw_stream_id
+            JOIN listing_sources AS source
+              ON source.listing_source_id = stream.listing_source_id
             WHERE head.product_listing_raw_stream_id = $1
             FOR UPDATE OF head
+            FOR KEY SHARE OF source
             "#,
         )
         .bind(stream_id)
@@ -232,6 +238,7 @@ impl ProductListingRawNormalizationWriter for SqlxProductListingRawNormalization
                 head.last_processed_revision,
                 head.product_listing_id,
                 head.source_listing_id,
+                source.lifecycle AS listing_source_lifecycle,
                 revision.product_listing_raw_revision_id,
                 revision.revision,
                 revision.operation,
@@ -253,6 +260,8 @@ impl ProductListingRawNormalizationWriter for SqlxProductListingRawNormalization
             FROM product_listing_raw_normalization_heads AS head
             JOIN product_listing_raw_streams AS stream
               ON stream.product_listing_raw_stream_id = head.product_listing_raw_stream_id
+            JOIN listing_sources AS source
+              ON source.listing_source_id = stream.listing_source_id
             JOIN product_listing_raw_revisions AS revision
               ON revision.product_listing_raw_stream_id = head.product_listing_raw_stream_id
              AND revision.revision = head.last_processed_revision
@@ -267,6 +276,7 @@ impl ProductListingRawNormalizationWriter for SqlxProductListingRawNormalization
                     AND normalization.normalizer_version >= $2
               )
             FOR UPDATE OF head
+            FOR KEY SHARE OF source
             "#,
         )
         .bind(product_listing_raw_stream_id.as_uuid())
@@ -626,6 +636,12 @@ fn head_from_row(
             .transpose()
             .map_err(invalid_state_error)?,
         source_listing_id,
+        listing_source_withdrawn: match ListingSourceLifecycle::from_code(
+            &row.listing_source_lifecycle,
+        ) {
+            Some(lifecycle) => lifecycle == ListingSourceLifecycle::Withdrawn,
+            None => return Err(invalid_state("listing source lifecycle is invalid")),
+        },
     })
 }
 

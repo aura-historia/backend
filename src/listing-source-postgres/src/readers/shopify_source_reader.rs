@@ -74,6 +74,7 @@ impl ShopifySourceReader for SqlxListingSourceReaders {
                ON m.listing_source_id=c.listing_source_id AND m.ingestion_method='SHOPIFY' \
              JOIN partnerships p ON p.party_id=s.operator_party_id \
              WHERE c.domain=$1 \
+               AND s.lifecycle='ACTIVE' \
                AND EXISTS ( \
                    SELECT 1 \
                    FROM partnership_listing_source_grants source_grant \

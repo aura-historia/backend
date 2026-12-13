@@ -5,6 +5,7 @@
 use aura_historia_worker::scopes::product_listing_ingestion::{
     ProductListingIngestionJobs, compose_ingestion_use_case,
 };
+use crawler::service::crawl_scope::{CrawlScope, CrawlScopeError};
 use crawler::service::raw_capture::{
     ProductListingRawCaptureItem, ProductListingRawCaptureOutcome, ProductListingRawCaptureService,
     ProductListingRawCaptureServiceImpl,
@@ -25,7 +26,7 @@ use sqlx::{
     PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_postgres_client};
 
 const BUSINESS_SCHEMA: Postgres = Postgres::new("migrations");
@@ -72,6 +73,19 @@ async fn seed_source(pool: &PgPool) -> ListingSourceId {
     source
 }
 
+/// The crawler's own scope is not under test here: every source is in it.
+struct EverySourceInScope;
+
+#[async_trait::async_trait]
+impl CrawlScope for EverySourceInScope {
+    async fn in_scope(
+        &self,
+        listing_source_ids: &[ListingSourceId],
+    ) -> Result<HashSet<ListingSourceId>, CrawlScopeError> {
+        Ok(listing_source_ids.iter().copied().collect())
+    }
+}
+
 fn observation(source: ListingSourceId, url: &str, title: &str) -> ProductListingRawCaptureItem {
     let input = ProductListingNormalizationInput::new(
         RawProductListingOperation::Upsert,
@@ -95,6 +109,7 @@ async fn should_capture_crawler_observations_admitted_through_the_ingestion_role
         Arc::new(SubmitInternalProductListingIngestionHandler::new(
             QueueProductListingIngestionPublisher::postgres(crawler_role_pool(&pool).await),
         )),
+        Arc::new(EverySourceInScope),
         1,
     );
 

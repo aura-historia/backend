@@ -979,6 +979,7 @@ async fn delivery_queue_replay_uses_the_committed_receipt_and_rejects_changed_re
         auction_postgres::SqlxAuctionReferenceValidatorFactory,
         product_listing_postgres::SqlxProductListingRawCaptureWriterFactory,
         product_listing_postgres::SqlxProductListingCommandReceiptStoreFactory,
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory,
     )
     .with_delivery_references(SqlxProductListingDeliveryReferencesFactory);
     let messages = publisher.0.lock().unwrap().clone();
@@ -1491,6 +1492,7 @@ async fn incremental_imports_preserve_manual_components_and_observations_without
         auction_postgres::SqlxAuctionReferenceValidatorFactory,
         product_listing_postgres::SqlxProductListingRawCaptureWriterFactory,
         product_listing_postgres::SqlxProductListingCommandReceiptStoreFactory,
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory,
     )
     .with_delivery_references(SqlxProductListingDeliveryReferencesFactory);
     worker.execute(envelope()).await.unwrap();

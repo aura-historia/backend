@@ -1006,6 +1006,7 @@ impl ShopifyTestHarness {
             SqlxAuctionReferenceValidatorFactory::new(),
             SqlxProductListingRawCaptureWriterFactory::new(),
             SqlxProductListingCommandReceiptStoreFactory::new(),
+            product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
         );
         let mut results = Vec::with_capacity(pending.len());
         for wire in pending {

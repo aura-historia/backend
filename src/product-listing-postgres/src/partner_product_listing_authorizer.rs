@@ -41,14 +41,21 @@ impl PartnerProductListingAuthorizer for SqlxPartnerProductListingAuthorizer<'_>
         actor_id: UserId,
         listing_source_id: ListingSourceId,
     ) -> Result<(), PartnerProductListingAuthorizationError> {
+        // The key-share lock holds the source's lifecycle until the write commits, so a
+        // withdrawal cannot slip between this check and the write.
         let decision = sqlx::query_scalar::<_, String>(
             r#"
+            WITH source AS (
+                SELECT lifecycle
+                FROM listing_sources
+                WHERE listing_source_id = $2
+                FOR KEY SHARE
+            )
             SELECT CASE
-                WHEN NOT EXISTS (
-                    SELECT 1
-                    FROM listing_sources
-                    WHERE listing_source_id = $2
-                ) THEN 'LISTING_SOURCE_NOT_FOUND'
+                WHEN NOT EXISTS (SELECT 1 FROM source) THEN 'LISTING_SOURCE_NOT_FOUND'
+
+                -- A withdrawn source refuses partner writes; its grants are kept.
+                WHEN (SELECT lifecycle FROM source) <> 'ACTIVE' THEN 'FORBIDDEN'
 
                 WHEN EXISTS (
                     SELECT 1

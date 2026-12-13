@@ -100,6 +100,7 @@ impl WoocommerceSourceReader for SourceReader {
             listing_source_id: id,
             currency: Some(Currency::Eur),
             language: Some(Language::En),
+            lifecycle: listing_source_core::ListingSourceLifecycle::Active,
         }))
     }
 }

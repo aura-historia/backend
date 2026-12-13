@@ -562,6 +562,16 @@ where
             }
             ProductListingRawValuesNormalizationOutcome::Invalid(_) => None,
         };
+        if head.listing_source_withdrawn {
+            return Ok(completion(
+                &head,
+                revision,
+                ProductListingRawNormalizationOutcome::Ignored,
+                None,
+                None,
+                None,
+            ));
+        }
         if let (Some(bound), Some(observed)) = (&head.source_listing_id, observed_source_listing_id)
             && bound != observed
         {
@@ -1431,6 +1441,7 @@ mod tests {
             last_processed_revision: 0,
             product_listing_id,
             source_listing_id,
+            listing_source_withdrawn: false,
         }
     }
 
@@ -2102,6 +2113,53 @@ mod tests {
         );
         assert_eq!(Some(listing_id), completed.next_product_listing_id);
         assert_eq!(Some(source_listing_id), completed.next_source_listing_id);
+        assert_eq!(1, state.commits);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn should_ignore_a_revision_without_touching_its_listing_when_the_source_is_withdrawn()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let stream_id = ProductListingRawStreamId::new();
+        let source_id = ListingSourceId::new();
+        let listing_id = ProductListingId::new();
+        let source_listing_id = SourceListingId::try_from("source-123")?;
+        let (listing, _) = existing_listing(listing_id, source_id, source_listing_id.clone())?;
+        let mut head = raw_head(stream_id, source_id, None, None);
+        head.listing_source_withdrawn = true;
+        let state = Arc::new(Mutex::new(TestState {
+            existing_product: Some(Versioned::new(
+                listing,
+                ProductListingStorageVersion::INITIAL,
+            )),
+            streams: vec![TestStream {
+                head,
+                revisions: VecDeque::from([revision(
+                    stream_id,
+                    1,
+                    delete_input(Some("source-123"))?,
+                )]),
+            }],
+            ..Default::default()
+        }));
+
+        handler(&state)
+            .execute(NormalizeProductListingRawRevisionCommand {
+                mode: NormalizeProductListingRawRevisionMode::ReconcileContinuation {
+                    product_listing_raw_stream_id: stream_id,
+                },
+                max_revisions_per_stream: 1,
+                pending_stream_limit: 1,
+            })
+            .await?;
+
+        let state = lock(&state);
+        assert!(state.key_lookups.is_empty());
+        assert!(state.updated_products.is_empty());
+        assert_eq!(
+            ProductListingRawNormalizationOutcome::Ignored,
+            state.completions[0].outcome
+        );
         assert_eq!(1, state.commits);
         Ok(())
     }

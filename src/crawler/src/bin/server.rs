@@ -44,6 +44,7 @@ use crawler::review::server::ReviewServerConfig;
 use crawler::review_agent_runner::{RunnerChild, runner_env, runner_executable_next_to};
 use crawler::runtime::{CrawlerRuntimeConfig, CrawlerRuntimeProfile, apply_local_migrations};
 use crawler::scraper::scraper_service::DEFAULT_SCHEMA_SEED_PAGES;
+use crawler::service::crawl_scope::PostgresCrawlScope;
 use crawler::service::cron::{
     CrawlerCronConfig, DEFAULT_SCRAPER_BATCH_TIME_BUDGET, DEFAULT_SHARED_GROUP_BATCHES,
 };
@@ -333,7 +334,8 @@ async fn main() {
 
         // 5. Submit changed crawler evidence to the shared ingestion queue. The pool connects
         //    lazily: an unreachable business database leaves submissions retryable instead of
-        //    stopping the crawler.
+        //    stopping the crawler. Evidence of a source that left the scope since it was scraped
+        //    is discarded, not submitted.
         let ingestion_options =
             ingestion_database_options(std::env::var(INGESTION_DATABASE_URL_ENV).ok())
                 .unwrap_or_else(|error| panic!("invalid crawler ingestion configuration: {error}"));
@@ -350,6 +352,7 @@ async fn main() {
                 Arc::new(SubmitInternalProductListingIngestionHandler::new(
                     QueueProductListingIngestionPublisher::postgres(ingestion_pool),
                 )),
+                Arc::new(PostgresCrawlScope::new(pool.clone())),
                 push_concurrency,
             ));
 

@@ -1,8 +1,8 @@
 //! Crawler ListingSource scope read from the admin API.
 //!
 //! The crawler host holds no business database credentials: the sources it may crawl are the
-//! ones the admin search endpoint reports with an active `WEB_CRAWL` ingestion method. A refresh
-//! applies a complete scope or fails as a whole.
+//! `ACTIVE` ones the admin search endpoint reports with an active `WEB_CRAWL` ingestion method; a
+//! withdrawn source is out of scope. A refresh applies a complete scope or fails as a whole.
 
 use crate::network::policy::{CrawlerClientError, RequestTimeouts, crawler_client_builder};
 use crate::service::listing_source_registration::{
@@ -10,7 +10,8 @@ use crate::service::listing_source_registration::{
 };
 use async_trait::async_trait;
 use listing_source_core::{
-    ListingIngestionMethod, ListingSourceId, ListingSourceName, ListingSourceSlugId,
+    ListingIngestionMethod, ListingSourceId, ListingSourceLifecycle, ListingSourceName,
+    ListingSourceSlugId,
 };
 use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderValue};
 use serde::Deserialize;
@@ -165,6 +166,7 @@ impl ApiListingSourceRegistrationSource {
             let mut query = url.query_pairs_mut();
             query
                 .append_pair("ingestionMethod", ListingIngestionMethod::WebCrawl.as_str())
+                .append_pair("lifecycle", ListingSourceLifecycle::Active.as_str())
                 .append_pair("size", PAGE_SIZE);
             if let Some(cursor) = cursor {
                 query.append_pair("searchAfter", cursor);
@@ -200,7 +202,7 @@ impl ApiListingSourceRegistrationSource {
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_PAGES {
             let page = self.fetch_page(cursor.as_deref()).await?;
-            for item in page.items {
+            for item in page.items.into_iter().filter(ListingSourceItem::is_active) {
                 let source = item.into_registered()?;
                 if !seen_ids.insert(source.listing_source_id) {
                     return Err(FetchError::DuplicateListingSource(source.listing_source_id));
@@ -279,6 +281,8 @@ struct ListingSourceItem {
     ingestion_methods: Vec<String>,
     #[serde(default)]
     presentation: Option<PresentationItem>,
+    #[serde(default)]
+    lifecycle: Option<String>,
 }
 
 /// The public presentation URLs of a ListingSource; only the site URL is read.
@@ -294,6 +298,15 @@ struct ProblemBody {
 }
 
 impl ListingSourceItem {
+    /// A source in any lifecycle but `ACTIVE`, such as a withdrawn one, is out of scope even when
+    /// an API that ignores the lifecycle filter returns it. An item without a lifecycle comes from
+    /// an API that predates lifecycles, where every source is active.
+    fn is_active(&self) -> bool {
+        self.lifecycle.as_deref().is_none_or(|lifecycle| {
+            ListingSourceLifecycle::from_code(lifecycle) == Some(ListingSourceLifecycle::Active)
+        })
+    }
+
     fn into_registered(self) -> Result<RegisteredListingSource, FetchError> {
         if !self
             .ingestion_methods
@@ -511,6 +524,7 @@ mod tests {
         assert_eq!(2, requests.len());
         assert!(requests[0].target.starts_with("/v1/admin/listing-sources?"));
         assert!(requests[0].target.contains("ingestionMethod=WEB_CRAWL"));
+        assert!(requests[0].target.contains("lifecycle=ACTIVE"));
         assert!(requests[0].target.contains("size=100"));
         assert!(!requests[0].target.contains("searchAfter"));
         assert!(requests[1].target.contains("searchAfter=cursor+1%2F%3D"));
@@ -521,6 +535,41 @@ mod tests {
                 "every page carries the bearer token"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn should_leave_a_source_out_of_scope_unless_its_lifecycle_is_active() {
+        let (active, legacy, withdrawn, unknown) = (
+            ListingSourceId::new(),
+            ListingSourceId::new(),
+            ListingSourceId::new(),
+            ListingSourceId::new(),
+        );
+        let with_lifecycle = |id: &ListingSourceId, slug: &str, lifecycle: &str| {
+            let mut item = item(id, slug, "Shop");
+            item["lifecycle"] = lifecycle.into();
+            item
+        };
+        let stub = StubApi::serve(vec![page(
+            vec![
+                with_lifecycle(&active, "active-shop", "ACTIVE"),
+                item(&legacy, "legacy-shop", "Shop"),
+                with_lifecycle(&withdrawn, "withdrawn-shop", "WITHDRAWN"),
+                with_lifecycle(&unknown, "unknown-shop", "active"),
+            ],
+            None,
+        )])
+        .await;
+
+        let sources = fetch(&stub).await.expect("complete scope");
+
+        assert_eq!(
+            vec![active, legacy],
+            sources
+                .iter()
+                .map(|source| source.listing_source_id)
+                .collect::<Vec<_>>()
+        );
     }
 
     #[tokio::test]
