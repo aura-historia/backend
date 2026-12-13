@@ -173,6 +173,12 @@ impl CanonicalProductListingWriter {
                 .map_err(|error| CanonicalProductListingWriteError::EventAppend {
                     source: box_error(error),
                 })?;
+        } else {
+            products
+                .in_transaction(tx)
+                .keep_withdrawn(&product, stored.version)
+                .await
+                .map_err(map_repository_error)?;
         }
         Ok(Some(CanonicalProductListingWriteResult {
             product_listing_id: product.id(),

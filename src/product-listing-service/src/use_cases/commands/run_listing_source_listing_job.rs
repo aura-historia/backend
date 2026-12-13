@@ -366,9 +366,9 @@ where
     }
 
     /// Restores the next listings the source's withdrawal withdrew. A listing that changed since,
-    /// such as one withdrawn again for another reason or taken down, is no longer at its
-    /// recorded version and stays as it is, as does one another writer changes while the batch
-    /// restores it. Every visited record is consumed.
+    /// such as one taken down, is no longer at its recorded version, and one withdrawn again is
+    /// no longer recorded; both stay as they are, as does one another writer changes while the
+    /// batch restores it. Every visited record is consumed.
     async fn restore_batch(
         &self,
         tx: &mut U::Tx,
@@ -395,13 +395,16 @@ where
             completed: records.len() < usize::from(batch_size),
         };
         for record in records {
-            if self.restore_listing(tx, source, record).await? {
-                outcome.changed += 1;
-            }
-            self.jobs
+            // Consuming the record first serializes the restore with a repeated withdrawal,
+            // which removes the record and so keeps the listing withdrawn.
+            let consumed = self
+                .jobs
                 .in_transaction(tx)
                 .forget_withdrawn(source, record.product_listing_id)
                 .await?;
+            if consumed && self.restore_listing(tx, source, record).await? {
+                outcome.changed += 1;
+            }
         }
         Ok(outcome)
     }

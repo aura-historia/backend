@@ -1349,6 +1349,7 @@ mod tests {
         id_lookups: Vec<ProductListingId>,
         key_lookup_error: Option<ProductListingRepositoryError>,
         pub(super) updated_products: Vec<ProductListing>,
+        pub(super) kept_withdrawn: usize,
         update_results: VecDeque<Result<(), ProductListingRepositoryError>>,
         pub(super) diagnostic_cases: Vec<NormalizationDiagnosticCase>,
         /// Streams whose latest revision a reapplication may lock.
@@ -1822,6 +1823,15 @@ mod tests {
                 Some(Ok(())) | None => Ok(Versioned::new(product.clone(), expected_version.next())),
             }
         }
+
+        async fn keep_withdrawn(
+            &mut self,
+            _: &ProductListing,
+            _: ProductListingStorageVersion,
+        ) -> Result<(), ProductListingRepositoryError> {
+            lock(&self.0).kept_withdrawn += 1;
+            Ok(())
+        }
     }
 
     impl ProductListingEventAppenderFactory<TestTransaction> for EventsFake {
@@ -2113,6 +2123,49 @@ mod tests {
         );
         assert_eq!(Some(listing_id), completed.next_product_listing_id);
         assert_eq!(Some(source_listing_id), completed.next_source_listing_id);
+        assert_eq!(1, state.commits);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn should_keep_a_withdrawn_listing_withdrawn_when_its_removal_repeats()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let stream_id = ProductListingRawStreamId::new();
+        let source_id = ListingSourceId::new();
+        let listing_id = ProductListingId::new();
+        let source_listing_id = SourceListingId::try_from("source-123")?;
+        let (mut listing, _) = existing_listing(listing_id, source_id, source_listing_id)?;
+        listing.withdraw()?;
+        listing.take_pending_event_payload();
+        let state = Arc::new(Mutex::new(TestState {
+            existing_product: Some(Versioned::new(
+                listing,
+                ProductListingStorageVersion::INITIAL,
+            )),
+            streams: vec![TestStream {
+                head: raw_head(stream_id, source_id, None, None),
+                revisions: VecDeque::from([revision(
+                    stream_id,
+                    1,
+                    delete_input(Some("source-123"))?,
+                )]),
+            }],
+            ..Default::default()
+        }));
+
+        handler(&state)
+            .execute(NormalizeProductListingRawRevisionCommand {
+                mode: NormalizeProductListingRawRevisionMode::ReconcileContinuation {
+                    product_listing_raw_stream_id: stream_id,
+                },
+                max_revisions_per_stream: 1,
+                pending_stream_limit: 1,
+            })
+            .await?;
+
+        let state = lock(&state);
+        assert!(state.updated_products.is_empty());
+        assert_eq!(1, state.kept_withdrawn);
         assert_eq!(1, state.commits);
         Ok(())
     }

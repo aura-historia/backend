@@ -597,6 +597,13 @@ impl<R: ProductListingRepository> ProductListingRepository for RacingRepository<
         self.barrier.wait().await;
         self.inner.update(product, version, event, effects).await
     }
+    async fn keep_withdrawn(
+        &mut self,
+        product: &ProductListing,
+        version: ProductListingStorageVersion,
+    ) -> Result<(), ProductListingRepositoryError> {
+        self.inner.keep_withdrawn(product, version).await
+    }
 }
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn racing_admin_sessions_preserve_typed_cas_conflict() {

@@ -80,11 +80,13 @@ pub trait ListingSourceListingJobStore: Send {
         after: Option<ProductListingId>,
         limit: u16,
     ) -> Result<Vec<WithdrawnListingRecord>, ListingSourceListingJobStoreError>;
+    /// Consumes the listing's record and locks it until the transaction ends; `false` when the
+    /// record is gone, such as after a repeated withdrawal kept the listing withdrawn.
     async fn forget_withdrawn(
         &mut self,
         listing_source_id: ListingSourceId,
         product_listing_id: ProductListingId,
-    ) -> Result<(), ListingSourceListingJobStoreError>;
+    ) -> Result<bool, ListingSourceListingJobStoreError>;
     /// Stores the claimed job's progress and moves it behind the other due jobs; `completed`
     /// finishes it. A checkpoint clears the job's failures.
     async fn checkpoint(

@@ -11788,9 +11788,9 @@ paths:
         Delegated Aura access tokens require `listing-sources:write`; missing scope returns `403 FORBIDDEN`.
         Lists a withdrawn provider again ([listing sources](listing-sources.md)). The withdrawal is
         cleared and ingestion resumes with the unchanged configuration. A background job restores
-        exactly the listings the withdrawal withdrew that nothing changed since; listings withdrawn
-        for another reason stay withdrawn. Restored listings start with unknown availability until
-        the next crawl or sync. An internal principal is refused with `403`.
+        exactly the listings the withdrawal withdrew that nothing changed or withdrew again since;
+        listings withdrawn for another reason stay withdrawn. Restored listings start with unknown
+        availability until the next crawl or sync. An internal principal is refused with `403`.
 
         `expectedVersion` is the `version` of the administrator detail. Another version returns
         `409 LISTING_SOURCE_CONCURRENCY_CONFLICT`, even when the source is already active; with the

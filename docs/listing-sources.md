@@ -91,9 +91,11 @@ A batch interrupted by a restart commits nothing and is repeated.
   left it at (`listing_source_withdrawn_listings`).
 - **Reinstatement.** The job of a reinstated source visits the recorded listings and restores a
   listing only while it is still `WITHDRAWN` at its recorded version. A listing that changed
-  since, such as one withdrawn again for another reason or taken down, stays as it is, and so
-  does every listing the withdrawal did not withdraw. Each visited record is consumed. A
-  restored listing starts with unknown availability, like any restore.
+  since, such as one taken down, stays as it is, and so does every listing the withdrawal did
+  not withdraw. Withdrawing a recorded listing again, by a provider's removal, a partner or an
+  administrator, removes its record in that write's transaction, so the listing stays withdrawn;
+  the job consumes each record before it restores the listing, so exactly one of the two wins.
+  A restored listing starts with unknown availability, like any restore.
 - **Facts after reinstatement.** Observations captured while the source was withdrawn were
   refused and never applied, so reinstating reopens the source's raw capture in the reinstating
   transaction: the next observation of each listing is captured and applied even when it

@@ -20,7 +20,7 @@ use platform_postgres::SqlxUnitOfWork;
 use product_listing_core::{
     listing_availability::ListingAvailability,
     product_listing::{NewProductListing, ProductListing, ProductListingPricing},
-    product_listing_id::ProductListingId,
+    product_listing_id::{ProductListingId, ProductListingKey},
     product_listing_slug_id::ProductListingSlugId,
     source_listing_id::SourceListingId,
     title::Title,
@@ -30,6 +30,7 @@ use product_listing_postgres::{
     SqlxProductListingEventAppenderFactory, SqlxProductListingRepositoryFactory,
 };
 use product_listing_service::{
+    canonical_product_listing_write::CanonicalProductListingWriter,
     ports::*,
     use_cases::{
         ListingSourceListingJobRound, RunListingSourceListingJobError,
@@ -135,6 +136,54 @@ async fn should_withdraw_again_the_listings_a_reinstatement_restored_when_withdr
     for listing in listings {
         assert_eq!("ACTIVE", lifecycle(&pool, listing).await);
     }
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_keep_withdrawn_the_listings_withdrawn_again_before_the_reinstatement_restores_them()
+{
+    let pool = get_postgres_client().await;
+    let source = seed_source(&pool).await;
+    let removed = seed_listing(&pool, source, "removed").await;
+    let withdrawn_by_admin = seed_listing(&pool, source, "withdrawn-by-admin").await;
+    let untouched = seed_listing(&pool, source, "untouched").await;
+    let jobs = job(&pool);
+    change_lifecycle(&pool, source, withdraw()).await;
+    while run(&jobs, 10).await != ListingSourceListingJobRound::Idle {}
+
+    change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
+    provider_removal(&pool, source, "removed").await;
+    admin_withdraw(&pool, withdrawn_by_admin).await;
+    while run(&jobs, 10).await != ListingSourceListingJobRound::Idle {}
+
+    assert_eq!("WITHDRAWN", lifecycle(&pool, removed).await);
+    assert_eq!("WITHDRAWN", lifecycle(&pool, withdrawn_by_admin).await);
+    assert_eq!("ACTIVE", lifecycle(&pool, untouched).await);
+    assert!(recorded(&pool, source).await.is_empty());
+}
+
+/// Applies a provider's removal of the listing, as raw normalization does.
+async fn provider_removal(pool: &sqlx::PgPool, source: ListingSourceId, key: &str) {
+    let mut tx = SqlxUnitOfWork::new(pool.clone())
+        .begin()
+        .await
+        .unwrap_or_else(|error| panic!("begin removal: {error}"));
+    CanonicalProductListingWriter::withdraw_in_transaction(
+        &mut tx,
+        &SqlxProductListingRepositoryFactory::new(),
+        &SqlxProductListingEventAppenderFactory::new(),
+        None,
+        &ProductListingKey::new(
+            source,
+            SourceListingId::try_from(key)
+                .unwrap_or_else(|error| panic!("source listing ID: {error}")),
+        ),
+    )
+    .await
+    .unwrap_or_else(|error| panic!("apply removal: {error:?}"))
+    .unwrap_or_else(|| panic!("removed listing exists"));
+    tx.commit()
+        .await
+        .unwrap_or_else(|error| panic!("commit removal: {error}"));
 }
 
 fn job(pool: &sqlx::PgPool) -> impl RunListingSourceListingJobUseCase {

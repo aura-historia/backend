@@ -185,6 +185,11 @@ where
                 .await?
                 .value;
             self.events.in_transaction(tx).append(&event).await?;
+        } else {
+            self.products
+                .in_transaction(tx)
+                .keep_withdrawn(&product, expected_version)
+                .await?;
         }
         Ok((
             WithdrawProductListingResult {
@@ -438,6 +443,15 @@ mod tests {
             lock(&self.0).operations.push("update");
             Ok(Versioned::new(product.clone(), version.next()))
         }
+
+        async fn keep_withdrawn(
+            &mut self,
+            _: &ProductListing,
+            _: ProductListingStorageVersion,
+        ) -> Result<(), ProductListingRepositoryError> {
+            lock(&self.0).operations.push("keep_withdrawn");
+            Ok(())
+        }
     }
 
     struct EventsFake(SharedState);
@@ -583,6 +597,35 @@ mod tests {
         }
         tx.commit().await.expect("commit transaction");
         assert_eq!(lock(&state).commits, 1);
+    }
+
+    #[tokio::test]
+    async fn should_keep_an_already_withdrawn_listing_withdrawn_without_a_change() {
+        let mut withdrawn = loaded_listing();
+        withdrawn.value.withdraw().expect("withdraw listing");
+        withdrawn.value.take_pending_event_payload();
+        let state = Arc::new(Mutex::new(State {
+            finds: VecDeque::from([Some(withdrawn)]),
+            ..Default::default()
+        }));
+
+        let result = handler(&state)
+            .execute(&context(), ProductListingId::new())
+            .await;
+
+        assert!(matches!(
+            result,
+            Ok(WithdrawProductListingResult {
+                outcome: ChangeOutcome::Unchanged,
+                ..
+            })
+        ));
+        let state = lock(&state);
+        assert_eq!(
+            state.operations,
+            ["find_by_id", "authorize", "keep_withdrawn"]
+        );
+        assert_eq!(state.commits, 1);
     }
 
     #[tokio::test]

@@ -140,11 +140,17 @@ where
                 .map_err(map_patch_error)?;
             }
             Action::Withdraw => {
-                product
-                    .withdraw()
-                    .map_err(|source| AdminProductListingError::InvalidPatch {
+                let outcome = product.withdraw().map_err(|source| {
+                    AdminProductListingError::InvalidPatch {
                         source: box_error(source),
-                    })?;
+                    }
+                })?;
+                if !outcome.changed() {
+                    self.products
+                        .in_transaction(&mut tx)
+                        .keep_withdrawn(&product, loaded.version)
+                        .await?;
+                }
             }
             Action::Restore => {
                 product

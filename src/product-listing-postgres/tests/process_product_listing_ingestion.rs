@@ -210,6 +210,13 @@ impl<R: ProductListingRepository> ProductListingRepository for RacingRepository<
             .update(product, expected_version, current_event_id, effects)
             .await
     }
+    async fn keep_withdrawn(
+        &mut self,
+        product: &ProductListing,
+        expected_version: ProductListingStorageVersion,
+    ) -> Result<(), ProductListingRepositoryError> {
+        self.inner.keep_withdrawn(product, expected_version).await
+    }
 }
 
 #[derive(Clone, Default)]

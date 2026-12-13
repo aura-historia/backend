@@ -350,8 +350,8 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
         &mut self,
         listing_source_id: ListingSourceId,
         product_listing_id: ProductListingId,
-    ) -> Result<(), ListingSourceListingJobStoreError> {
-        sqlx::query(
+    ) -> Result<bool, ListingSourceListingJobStoreError> {
+        let deleted = sqlx::query(
             "DELETE FROM listing_source_withdrawn_listings \
              WHERE listing_source_id = $1 AND product_listing_id = $2",
         )
@@ -359,8 +359,9 @@ impl ListingSourceListingJobStore for SqlxListingSourceListingJobStore<'_> {
         .bind(product_listing_id.into_uuid())
         .execute(&mut *self.connection)
         .await
-        .map_err(unavailable)?;
-        Ok(())
+        .map_err(unavailable)?
+        .rows_affected();
+        Ok(deleted == 1)
     }
 
     async fn checkpoint(
