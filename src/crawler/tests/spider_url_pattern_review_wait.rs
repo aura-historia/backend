@@ -19,7 +19,7 @@ use crawler::spider::classification::url_pattern_service::{
 use crawler::spider::crawl_frontier_repository::CrawlFrontierRepositoryImpl;
 use crawler::spider::crawled_root::CrawledRoot;
 use crawler::spider::discovery::frontier::{CrawlDiscovery, CrawlKind};
-use crawler::spider::discovery::sitemap::reader::{SitemapDiagnostics, SitemapSection};
+use crawler::spider::discovery::sitemap::reader::SitemapSection;
 use crawler::spider::discovery::website_spider::{
     CrawlBudgetScale, CrawlCompletion, CrawlDiagnostics, CrawlPace, CrawledPage, MockSpider,
     SpiderCrawl,
@@ -49,12 +49,14 @@ const THRESHOLD: usize = REVIEW_SAMPLE_URLS;
 /// Pages crawled after the operator decided the review.
 const PAGES_AFTER_DECISION: usize = 7;
 
-/// A crawl whose pages the test delivers through the returned sender; dropping it ends the
-/// crawl as completed, with `diagnostics`.
-fn crawl_fed_by_the_test(diagnostics: CrawlDiagnostics) -> (mpsc::Sender<CrawledPage>, MockSpider) {
+/// A crawl whose sitemaps listed `sitemap_sections` and whose pages the test delivers through the
+/// returned sender; dropping it ends the crawl as completed.
+fn crawl_fed_by_the_test(
+    sitemap_sections: Vec<SitemapSection>,
+) -> (mpsc::Sender<CrawledPage>, MockSpider) {
     let (pages_tx, pages_rx) = mpsc::channel(64);
     let (diagnostics_tx, diagnostics_rx) = oneshot::channel();
-    diagnostics_tx.send(diagnostics).unwrap();
+    diagnostics_tx.send(CrawlDiagnostics::default()).unwrap();
     let mut spider = MockSpider::new();
     let (discovery_tx, discovery_rx) = oneshot::channel();
     discovery_tx.send(CrawlDiscovery::default()).unwrap();
@@ -64,6 +66,7 @@ fn crawl_fed_by_the_test(diagnostics: CrawlDiagnostics) -> (mpsc::Sender<Crawled
                 pages: pages_rx,
                 diagnostics: diagnostics_rx,
                 discovery: discovery_rx,
+                sitemap_sections,
             })
         })
     });
@@ -82,22 +85,25 @@ fn shop_page(index: usize) -> CrawledPage {
     ))
 }
 
-/// The diagnostics of a crawl whose sitemaps listed the shop's item pages in a product sitemap.
-fn sitemap_diagnostics() -> CrawlDiagnostics {
-    CrawlDiagnostics {
-        sitemaps: SitemapDiagnostics {
-            sections: vec![SitemapSection {
-                url: format!("https://{CRAWL_HOST}/product-sitemap.xml"),
-                pages: 2,
-                examples: vec![
-                    format!("https://{CRAWL_HOST}/item/0"),
-                    format!("https://{CRAWL_HOST}/item/2"),
-                ],
-            }],
-            ..SitemapDiagnostics::default()
-        },
-        ..CrawlDiagnostics::default()
-    }
+/// The sections of a crawl whose sitemaps listed the shop's item pages in a product sitemap.
+fn product_sitemap_sections() -> Vec<SitemapSection> {
+    vec![SitemapSection {
+        url: format!("https://{CRAWL_HOST}/product-sitemap.xml"),
+        pages: 2,
+        examples: vec![
+            format!("https://{CRAWL_HOST}/item/0"),
+            format!("https://{CRAWL_HOST}/item/2"),
+        ],
+    }]
+}
+
+/// The validation summary's record of [`product_sitemap_sections`].
+fn recorded_product_sitemap_sections() -> Value {
+    json!([{
+        "url": format!("https://{CRAWL_HOST}/product-sitemap.xml"),
+        "pages": 2,
+        "examples": [format!("https://{CRAWL_HOST}/item/0"), format!("https://{CRAWL_HOST}/item/2")],
+    }])
 }
 
 async fn send_pages(pages: &mpsc::Sender<CrawledPage>, indexes: std::ops::Range<usize>) {
@@ -155,16 +161,16 @@ impl ManualCrawlFixture {
         }
     }
 
-    /// Starts a crawl of the source whose pages the test delivers through the returned sender;
-    /// dropping the sender ends the crawl as completed, with `diagnostics`.
+    /// Starts a crawl of the source whose sitemaps listed `sitemap_sections` and whose pages the
+    /// test delivers through the returned sender; dropping the sender ends the crawl as completed.
     fn start_crawl(
         &self,
-        diagnostics: CrawlDiagnostics,
+        sitemap_sections: Vec<SitemapSection>,
     ) -> (
         mpsc::Sender<CrawledPage>,
         JoinHandle<Result<SpiderRunResult, SpiderServiceError>>,
     ) {
-        let (pages, spider) = crawl_fed_by_the_test(diagnostics);
+        let (pages, spider) = crawl_fed_by_the_test(sitemap_sections);
         let service = SpiderServiceImpl::new(
             SpiderServiceConfig {
                 db_batch_size: 5,
@@ -340,7 +346,7 @@ async fn approve_candidate(repository: &CrawlerReviewRepository, review_id: Craw
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_classify_urls_and_complete_when_url_pattern_review_is_approved_during_the_crawl() {
     let fixture = ManualCrawlFixture::new().await;
-    let (pages, crawl) = fixture.start_crawl(CrawlDiagnostics::default());
+    let (pages, crawl) = fixture.start_crawl(Vec::new());
 
     let review_id = fixture.crawl_until_the_review_waits(&pages).await;
     stage_pattern(&fixture.review_repository, review_id, "/item/").await;
@@ -381,7 +387,7 @@ async fn should_classify_urls_and_complete_when_url_pattern_review_is_approved_d
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_record_no_review_wait_when_url_pattern_review_is_rejected_during_the_crawl() {
     let fixture = ManualCrawlFixture::new().await;
-    let (pages, crawl) = fixture.start_crawl(sitemap_diagnostics());
+    let (pages, crawl) = fixture.start_crawl(product_sitemap_sections());
 
     let review_id = fixture.crawl_until_the_review_waits(&pages).await;
     fixture
@@ -413,8 +419,8 @@ async fn should_record_no_review_wait_when_url_pattern_review_is_rejected_during
     assert_eq!(wait_write, UrlPatternReviewWaitWrite::ReviewNotPending);
     assert_eq!(
         fixture.recorded_sitemap_sections(review_id).await,
-        Value::Null,
-        "a review decided during the crawl keeps its validation summary"
+        recorded_product_sitemap_sections(),
+        "the rejected review keeps the sections recorded when the crawl began to wait"
     );
     let schedule = fixture.crawl_schedule().await;
     assert_eq!(
@@ -437,7 +443,7 @@ async fn should_record_no_review_wait_when_url_pattern_review_is_rejected_during
 async fn should_clear_an_earlier_review_wait_when_its_review_is_rejected_during_a_later_crawl() {
     let fixture = ManualCrawlFixture::new().await;
     let review_id = fixture.review_an_earlier_crawl_waits_on().await;
-    let (pages, crawl) = fixture.start_crawl(CrawlDiagnostics::default());
+    let (pages, crawl) = fixture.start_crawl(Vec::new());
 
     assert_eq!(
         fixture.crawl_until_the_review_waits(&pages).await,
@@ -579,14 +585,19 @@ async fn wait_for_source_lock_waiters(pool: &PgPool, count: i64) {
     .await;
 }
 
-/// A crawl that waits on its URL-pattern review records what its sitemaps listed, file by file,
-/// on the review, for the pattern's authors.
+/// A crawl records what its sitemaps listed, file by file, on the URL-pattern review it opens at
+/// its threshold as it starts to wait, while it still crawls: the review's agents work it at once.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_record_the_sitemap_sections_on_the_url_pattern_review_the_crawl_waits_on() {
     let fixture = ManualCrawlFixture::new().await;
-    let (pages, crawl) = fixture.start_crawl(sitemap_diagnostics());
+    let (pages, crawl) = fixture.start_crawl(product_sitemap_sections());
 
     let review_id = fixture.crawl_until_the_review_waits(&pages).await;
+    assert_eq!(
+        fixture.recorded_sitemap_sections(review_id).await,
+        recorded_product_sitemap_sections(),
+        "recorded before the crawl ends"
+    );
     drop(pages);
     let run = crawl
         .await
@@ -596,10 +607,6 @@ async fn should_record_the_sitemap_sections_on_the_url_pattern_review_the_crawl_
     assert_eq!(run.pending_url_pattern_review, Some(review_id));
     assert_eq!(
         fixture.recorded_sitemap_sections(review_id).await,
-        json!([{
-            "url": format!("https://{CRAWL_HOST}/product-sitemap.xml"),
-            "pages": 2,
-            "examples": [format!("https://{CRAWL_HOST}/item/0"), format!("https://{CRAWL_HOST}/item/2")],
-        }])
+        recorded_product_sitemap_sections()
     );
 }

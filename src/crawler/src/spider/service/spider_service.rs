@@ -24,7 +24,7 @@ use crate::spider::discovery::frontier::{
 };
 use crate::spider::discovery::page_status::RateLimitSignal;
 use crate::spider::discovery::sitemap::locations::SitemapSource;
-use crate::spider::discovery::sitemap::reader::SitemapDiagnostics;
+use crate::spider::discovery::sitemap::reader::SitemapSection;
 use crate::spider::discovery::url_shape::ShapeYields;
 use crate::spider::discovery::website_spider::{
     CrawlBudgetScale, CrawlCompletion, CrawlDiagnostics, CrawlFailureKind, CrawlPace,
@@ -467,24 +467,22 @@ impl SpiderServiceImpl {
         }
     }
 
-    /// Records what the crawl's sitemaps listed on the URL-pattern review the crawl waits on, so
-    /// the pattern's authors see how the shop's sitemaps group its pages
+    /// Records what the crawl's sitemaps listed on the URL-pattern review the crawl comes to wait
+    /// on, as it starts to wait and before the review's agents can read it, so the pattern's
+    /// authors see how the shop's sitemaps group its pages
     /// (`docs/crawler/extraction-and-review.md#url-pattern-sample-evidence`). A crawl whose sitemaps listed
     /// nothing keeps what an earlier crawl recorded; a failure loses only evidence.
     async fn record_sitemap_sections_best_effort(
         &self,
-        review_id: Option<CrawlerReviewId>,
-        sitemaps: &SitemapDiagnostics,
+        review_id: CrawlerReviewId,
+        sections: &[SitemapSection],
     ) {
-        let Some(review_id) = review_id else {
-            return;
-        };
-        if sitemaps.sections.is_empty() {
+        if sections.is_empty() {
             return;
         }
         if let Err(error) = self
             .pattern_service
-            .record_sitemap_sections(review_id, &sitemaps.sections)
+            .record_sitemap_sections(review_id, sections)
             .await
         {
             warn_in_source!(
@@ -720,6 +718,8 @@ impl SpiderServiceImpl {
                 review_id,
                 stored_pages: Vec::new(),
             });
+            self.record_sitemap_sections_best_effort(review_id, &state.sitemap_sections)
+                .await;
             return Ok(());
         }
 
@@ -1048,22 +1048,17 @@ impl SpiderServiceImpl {
         }
     }
 
-    /// Consumes every page the crawl delivers under the ListingSource's `initial_pattern`,
-    /// classifying at the threshold and flushing full batches.
+    /// Consumes every page the crawl delivers into its run `state`, which starts with the
+    /// ListingSource's stored pattern, classifying at the threshold and flushing full batches.
     async fn consume_pages(
         &self,
         mut crawl_rx: mpsc::Receiver<CrawledPage>,
-        initial_pattern: Option<ProductUrlPattern>,
+        mut state: CrawlRunState,
         configured_root: &Url,
         listing_source_id: &ListingSourceId,
         crawl_root_url: &str,
         classify_threshold: usize,
     ) -> Result<CrawlRunState, SpiderServiceError> {
-        let mut state = CrawlRunState::new(
-            SourceLogContext::of_run(*listing_source_id),
-            initial_pattern,
-        );
-
         if state.pattern_loaded_from_store {
             debug!("Loaded persisted product URL pattern");
         }
@@ -1149,7 +1144,8 @@ impl SpiderServiceImpl {
         let consumed = self
             .consume_pages(
                 crawl.pages,
-                pattern,
+                CrawlRunState::new(SourceLogContext::of_run(*listing_source_id), pattern)
+                    .with_sitemap_sections(crawl.sitemap_sections),
                 &configured_root,
                 listing_source_id,
                 crawl_root_url,
@@ -1291,11 +1287,6 @@ impl SpiderServiceImpl {
             log_failed_run_frontier(error, diagnostics, discovery);
         }
         let state = judged.map_err(|failure| blame_bot_challenges(failure, diagnostics))?;
-        self.record_sitemap_sections_best_effort(
-            state.pending_url_pattern_review(),
-            &diagnostics.sitemaps,
-        )
-        .await;
         let completion = diagnostics.completion;
 
         let product_pattern = state
@@ -1858,6 +1849,7 @@ mod service_tests {
                         pages: rx,
                         diagnostics: diagnostics_rx,
                         discovery: discovery_unknown(),
+                        sitemap_sections: Vec::new(),
                     })
                 })
             });
@@ -1905,6 +1897,7 @@ mod service_tests {
                         pages: rx,
                         diagnostics: diagnostics_rx,
                         discovery: discovery_rx,
+                        sitemap_sections: Vec::new(),
                     })
                 })
             });
@@ -2126,6 +2119,7 @@ mod service_tests {
                     pages: rx,
                     diagnostics: diagnostics_rx,
                     discovery: discovery_rx,
+                    sitemap_sections: Vec::new(),
                 })
             })
         });
@@ -3924,6 +3918,7 @@ mod service_tests {
                     pages: rx,
                     diagnostics: diagnostics_rx,
                     discovery: discovery_unknown(),
+                    sitemap_sections: Vec::new(),
                 })
             })
         });
@@ -4160,6 +4155,7 @@ mod service_tests {
                         pages: rx,
                         diagnostics: diagnostics_rx,
                         discovery: discovery_unknown(),
+                        sitemap_sections: Vec::new(),
                     })
                 })
             });
@@ -4355,6 +4351,7 @@ mod service_tests {
                     pages: rx,
                     diagnostics: diagnostics_rx,
                     discovery: discovery_unknown(),
+                    sitemap_sections: Vec::new(),
                 })
             })
         });
@@ -4529,6 +4526,7 @@ mod service_tests {
                         pages: rx,
                         diagnostics: diagnostics_rx,
                         discovery: discovery_unknown(),
+                        sitemap_sections: Vec::new(),
                     })
                 })
             });

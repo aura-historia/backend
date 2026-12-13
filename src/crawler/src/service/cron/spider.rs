@@ -4622,6 +4622,7 @@ mod tests {
                         pages,
                         diagnostics,
                         discovery,
+                        sitemap_sections: Vec::new(),
                     })
                 })
             });
