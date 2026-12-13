@@ -2043,6 +2043,11 @@ mod tests {
         r#"<a class="thumb" href="/artikel.php?id=5"><img src="/thumbs/5.jpg"></a>"#,
         vec!["/thumbs/5.jpg"]
     )]
+    #[case::relative_card_link(
+        "a.product-image",
+        r#"<a class="product-image" href="artikel.php?id=5"><img src="/thumbs/5.jpg"></a>"#,
+        vec!["/thumbs/5.jpg"]
+    )]
     #[case::lazy_placeholder_first(
         "a.card",
         r#"<a class="card" href="/p/1"><img src="data:image/gif;base64,R0lG"><img src="/p1.jpg"></a>"#,
@@ -2091,6 +2096,50 @@ mod tests {
         );
     }
 
+    /// A link named for its image that wraps no picture keeps the answer it had before card
+    /// links were told apart: its `href`, so a schema that selected it still fits the page.
+    #[rstest::rstest]
+    #[case::extensionless_photo_link(
+        "a.product-photo",
+        r#"<a class="product-photo" href="https://shop.example/bild/123?size=xl">Vergroessern</a>"#,
+        "https://shop.example/bild/123?size=xl"
+    )]
+    #[case::background_image_card(
+        "a.product-image",
+        r#"<a class="product-image" href="https://shop.example/item/1"><div style="background-image:url(/p.jpg)"></div></a>"#,
+        "https://shop.example/item/1"
+    )]
+    fn should_keep_the_href_of_an_image_named_link_without_a_picture_for_image_url_extraction(
+        #[case] selector: &str,
+        #[case] link: &str,
+        #[case] expected: &str,
+    ) {
+        let doc = Html::parse_document(&format!("<html><body>{link}</body></html>"));
+
+        let r = rule(selector, image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply(&doc).unwrap();
+        assert_eq!(image_candidates(&result[0]), vec![expected]);
+    }
+
+    /// A lightbox slide that opens a video is no card link: its poster is not taken in its
+    /// place, so the gallery keeps only its photos.
+    #[test]
+    fn should_not_take_the_poster_inside_a_video_viewer_link_for_image_url_extraction() {
+        let doc = Html::parse_document(
+            r#"<html><body><div class="gallery">
+                <a data-fancybox="g" href="/uploads/1.jpg"><img src="/uploads/1-400.jpg"></a>
+                <a data-fancybox="g" data-type="video" href="https://www.youtube.com/watch?v=abc">
+                    <img src="https://img.youtube.com/vi/abc/hqdefault.jpg"></a>
+                <a data-fancybox="g" href="https://www.youtube.com/watch?v=def">
+                    <img src="https://img.youtube.com/vi/def/hqdefault.jpg"></a>
+            </div></body></html>"#,
+        );
+
+        let r = rule(".gallery a", image_url_kind(), ExtractionCardinality::All);
+        let result = r.apply_image_url_candidate_groups(&doc).unwrap().values;
+        assert_eq!(result, vec!["/uploads/1.jpg"]);
+    }
+
     /// A link named for layout (`w-full`) or for the picture it wraps (`thumb`, `photo`,
     /// `img`), or a lightbox link that opens a video, opens no image.
     #[rstest::rstest]
@@ -2101,7 +2150,7 @@ mod tests {
     #[case::img_class(r#"<a class="img-wrap" href="/products/vase-123">"#)]
     #[case::fancybox_video(r#"<a data-fancybox href="https://www.youtube.com/watch?v=abc">"#)]
     #[case::fancybox_iframe(
-        r#"<a data-fancybox="gallery" data-type="iframe" href="/products/vase-123">"#
+        r#"<a class="lightbox" data-fancybox="gallery" data-type="iframe" href="/products/vase-123">"#
     )]
     #[case::fancybox_gallery_video(
         r#"<a data-fancybox="gallery" href="https://www.youtube.com/watch?v=abc">"#
@@ -2111,6 +2160,9 @@ mod tests {
         r#"<a data-fancybox="gallery" data-type="video" href="https://shop.example/cdn/shop/videos/abc.HD-720p.mp4">"#
     )]
     #[case::ajax_type(r#"<a class="lightbox" data-type="ajax" href="/products/vase-123">"#)]
+    #[case::image_type_on_card_link(
+        r#"<a class="card" data-type="image" href="https://shop.example/item/1">"#
+    )]
     fn should_ignore_a_link_that_opens_no_image_for_image_url_extraction(#[case] link: &str) {
         let doc = Html::parse_document(&format!(
             r#"<html><body>{link}<img class="product" src="/i/vase-400.jpg"></a></body></html>"#
@@ -2127,6 +2179,10 @@ mod tests {
     #[case::image_src(
         "link[rel=image_src]",
         r#"<link rel="image_src" href="https://acme.imgix.net/products/vase-123?w=1600">"#
+    )]
+    #[case::video_type_on_image_src(
+        "link[rel=image_src]",
+        r#"<link rel="image_src" data-type="video" href="https://acme.imgix.net/products/vase-123?w=1600">"#
     )]
     #[case::full_class(
         "link.hero-full",
@@ -2156,6 +2212,8 @@ mod tests {
     #[case::fancybox_image(r#"<a data-fancybox data-type="image" href="/bild/51996">"#)]
     #[case::full_size_class(r#"<a class="link-full-size" href="/bild/51996">"#)]
     #[case::fullscreen_class(r#"<a class="fullscreen" href="/bild/51996">"#)]
+    #[case::image_full_class(r#"<a class="image-full" href="/bild/51996">"#)]
+    #[case::full_view_class(r#"<a class="full-view" href="/bild/51996">"#)]
     fn should_accept_the_extensionless_parent_href_of_a_gallery_link_for_image_url_extraction(
         #[case] link: &str,
     ) {

@@ -102,22 +102,57 @@ fn image_url_candidates_for_element(element: &scraper::ElementRef<'_>) -> Vec<St
     );
 
     let candidates = candidates.into_vec();
-    if candidates.is_empty() && opens_a_page(element) {
-        return wrapped_image_candidates(element);
+    if !candidates.is_empty() || !is_link(element) {
+        return candidates;
     }
-    candidates
+    let wrapped = if links_to_a_page(element) {
+        wrapped_image_candidates(element)
+    } else {
+        Vec::new()
+    };
+    if wrapped.is_empty() {
+        image_named_link_href(element)
+    } else {
+        wrapped
+    }
 }
 
-/// Whether `element` is a link to a page, such as a product card's link to the item: an `<a>`
-/// whose `href` is a URL capture could fetch but which opens no image. A link without one
-/// (`javascript:;`, `#`), such as a gallery thumbnail a script drives, is no such link.
-fn opens_a_page(element: &scraper::ElementRef<'_>) -> bool {
-    is_link(element)
-        && element
-            .value()
-            .attr("href")
-            .map(str::trim)
-            .is_some_and(|href| is_probably_image_url(href, ImageCandidateSource::ImageLikeLink))
+/// Whether the link `element`, which opens no image, links to a page, such as a product
+/// card's link to the item. A link without a page to open (`#`, `javascript:;`, `mailto:`),
+/// such as a gallery thumbnail a script drives, is none, and neither is a lightbox slide,
+/// which opens a video or other content in place.
+fn links_to_a_page(element: &scraper::ElementRef<'_>) -> bool {
+    viewer_opens_image(element).is_none()
+        && element.value().attr("data-fancybox").is_none()
+        && element.value().attr("href").is_some_and(names_a_page)
+}
+
+fn names_a_page(href: &str) -> bool {
+    let href = href.trim();
+    let lower = href.to_ascii_lowercase();
+    !href.is_empty()
+        && !href.starts_with('#')
+        && !["javascript:", "mailto:", "tel:"]
+            .iter()
+            .any(|scheme| lower.starts_with(scheme))
+        && !is_unfetchable_url(href)
+}
+
+/// The `href` of a link whose attributes name an image context (`image`, `photo`, `thumb`,
+/// `full`) when it wraps no picture to take instead: the answer such a link gave before card
+/// links were told apart, so a schema that selects it keeps fitting the page. Empty for any
+/// other link, and for a link whose viewer `data-type` names other content.
+fn image_named_link_href(element: &scraper::ElementRef<'_>) -> Vec<String> {
+    let Some(href) = element.value().attr("href").map(str::trim) else {
+        return Vec::new();
+    };
+    if viewer_opens_image(element) == Some(false)
+        || !names_image_context_or_full(element)
+        || !is_probably_image_url(href, ImageCandidateSource::ImageLikeLink)
+    {
+        return Vec::new();
+    }
+    vec![href.to_owned()]
 }
 
 /// The candidates of the first `<img>` with any that a link to a page wraps: a product card's
@@ -201,28 +236,26 @@ fn nearest_anchor_href(
     None
 }
 
-/// Whether the `href` of `element` opens an image. A viewer `data-type` decides first: `image`
-/// opens one, and one of [`NON_IMAGE_VIEWER_TYPES`] opens none, whatever the link's path or
-/// names say. Otherwise the link opens an image when its path names an image location or the
-/// link itself is a gallery or zoom link ([`link_opens_image`]); any other `<a>` counts only
-/// when it names an image file, so a product card's link around its picture, which opens the
-/// item's page, is no image. Only an `<a>` is such a card link: another element with an
-/// `href`, such as `<link rel="image_src">`, keeps the wider rule that its attributes name an
-/// image context or `full`.
+/// Whether the `href` of `element` opens an image. For an `<a>`, a viewer `data-type` decides
+/// first: one of [`NON_IMAGE_VIEWER_TYPES`] opens no image, whatever the link's path or names
+/// say, and `image` on a lightbox link opens one. Otherwise the link opens an image when its
+/// path names an image location or the link itself is a gallery or zoom link
+/// ([`link_opens_image`]); any other `<a>` counts only when it names an image file, so a
+/// product card's link around its picture, which opens the item's page, is no image. Only an
+/// `<a>` is such a card link: another element with an `href`, such as `<link rel="image_src">`,
+/// keeps the wider rule that its attributes name an image context or `full`.
 fn image_link_source_for_element(
     element: &scraper::ElementRef<'_>,
     href: Option<&str>,
 ) -> ImageCandidateSource {
-    match viewer_opens_image(element) {
-        Some(true) => return ImageCandidateSource::ImageLikeLink,
-        Some(false) => return ImageCandidateSource::GenericLink,
-        None => {}
-    }
     let names_image = if is_link(element) {
-        link_opens_image(element)
+        match viewer_opens_image(element) {
+            Some(false) => return ImageCandidateSource::GenericLink,
+            Some(true) if is_viewer_link(element) => return ImageCandidateSource::ImageLikeLink,
+            _ => link_opens_image(element),
+        }
     } else {
-        let attr_text = image_context_attr_text(element);
-        attr_text.contains("full") || names_image_context(&attr_text)
+        names_image_context_or_full(element)
     };
     if href.is_some_and(path_has_image_context) || names_image {
         ImageCandidateSource::ImageLikeLink
@@ -268,6 +301,12 @@ const FULL_SIZE_IMAGE_TERMS: &[&str] = &[
     "full-img",
     "fullres",
     "full-res",
+    "fullimg",
+    "fullview",
+    "full-view",
+    "image-full",
+    "img-full",
+    "photo-full",
 ];
 
 /// Data attributes whose presence makes a link a lightbox or gallery viewer's, whatever their
@@ -296,6 +335,12 @@ fn viewer_opens_image(element: &scraper::ElementRef<'_>) -> Option<bool> {
     }
 }
 
+/// Whether a link is a lightbox viewer's: it has `data-fancybox`, or its own attributes mark
+/// it as a gallery or zoom link.
+fn is_viewer_link(element: &scraper::ElementRef<'_>) -> bool {
+    element.value().attr("data-fancybox").is_some() || link_opens_image(element)
+}
+
 /// Whether a link's own attributes mark it as one that opens an image (see
 /// [`IMAGE_LINK_TERMS`], [`FULL_SIZE_IMAGE_TERMS`] and [`GALLERY_LINK_ATTRIBUTES`]).
 fn link_opens_image(element: &scraper::ElementRef<'_>) -> bool {
@@ -321,6 +366,13 @@ fn names_full_size_image(token: &str) -> bool {
         || FULL_SIZE_IMAGE_TERMS
             .iter()
             .any(|term| token.contains(term))
+}
+
+/// Whether `element`'s own attributes name an image context or contain `full`: the rule every
+/// element with an `href` had before card links were told apart.
+fn names_image_context_or_full(element: &scraper::ElementRef<'_>) -> bool {
+    let attr_text = image_context_attr_text(element);
+    attr_text.contains("full") || names_image_context(&attr_text)
 }
 
 /// Whether `element`'s own attributes name an image context. `full` alone does not: it
