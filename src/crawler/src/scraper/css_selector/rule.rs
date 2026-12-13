@@ -2105,6 +2105,11 @@ mod tests {
         r#"<a class="product-photo" href="https://shop.example/bild/123?size=xl">Vergroessern</a>"#,
         "https://shop.example/bild/123?size=xl"
     )]
+    #[case::text_link_develop_took_by_its_path(
+        ".gallery a",
+        r#"<div class="gallery"><a href="/bilder/photographs/123">Bild 1</a></div>"#,
+        "/bilder/photographs/123"
+    )]
     #[case::background_image_card(
         "a.product-image",
         r#"<a class="product-image" href="https://shop.example/item/1"><div style="background-image:url(/p.jpg)"></div></a>"#,
@@ -2176,6 +2181,13 @@ mod tests {
     #[case::mediaeval_slug(r#"<a href="https://shop.example/mediaeval-oak-chest">"#)]
     #[case::photo_frame_slug(r#"<a href="/product/photo-frame-victorian/">"#)]
     #[case::image_named_query(r#"<a href="/view.php?back=/images/list">"#)]
+    #[case::photo_frames_category(r#"<a href="/collections/photo-frames/products/silver-frame">"#)]
+    #[case::media_consoles_category(
+        r#"<a href="/collections/media-consoles/products/oak-console">"#
+    )]
+    #[case::photo_albums_category(r#"<a href="/de/photo_albums/123-victorian-album.html">"#)]
+    #[case::cloudflare_email(r#"<a href="/cdn-cgi/l/email-protection#7a1b0e">"#)]
+    #[case::navigation_token(r#"<a class="gallery-nav__item" href="/products/vase-123">"#)]
     #[case::image_type_on_card_link(
         r#"<a class="card" data-type="image" href="https://shop.example/item/1">"#
     )]
@@ -2233,7 +2245,15 @@ mod tests {
     #[case::cloudflare_resizing("/cdn-cgi/image/width=800/vase")]
     #[case::image_host("https://images.squarespace-cdn.com/content/v1/abc/vase")]
     #[case::cdn_host("//cdn.shopify.com/s/files/1/vase")]
-    #[case::cdn_suffixed_host("https://image.jimcdn.com/app/cms/image/transf/none/path/x/image/y")]
+    #[case::cdn_suffixed_host("https://acme-1a2b.kxcdn.com/p/vase")]
+    #[case::image_script("/image.php?id=123&size=xl")]
+    #[case::image_handler("/ImageHandler.ashx?id=55&size=large")]
+    #[case::image_with_session("/servlet/image;jsessionid=1A2B?id=4")]
+    #[case::photo_gallery_directory("/photogallery/123")]
+    #[case::image_cache_directory("/imagecache/x/vase")]
+    #[case::numbered_cdn_host("https://cdn11.bigcommerce.com/s-abc/products/1/vase")]
+    #[case::image_delivery_host("https://imagedelivery.net/Ab12/9a8b-77/public")]
+    #[case::media_server_host("https://mediaserver.example.de/p/vase")]
     fn should_accept_the_extensionless_parent_href_of_an_image_location_for_image_url_extraction(
         #[case] href: &str,
     ) {
@@ -2257,6 +2277,9 @@ mod tests {
     #[case::fullscreen_class(r#"<a class="fullscreen" href="/bild/51996">"#)]
     #[case::image_full_class(r#"<a class="image-full" href="/bild/51996">"#)]
     #[case::full_view_class(r#"<a class="full-view" href="/bild/51996">"#)]
+    #[case::zoom_token_with_a_word_holding_nav(
+        r#"<a class="zoom-unavailable" href="/bild/51996">"#
+    )]
     fn should_accept_the_extensionless_parent_href_of_a_gallery_link_for_image_url_extraction(
         #[case] link: &str,
     ) {

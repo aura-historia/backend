@@ -142,16 +142,17 @@ fn names_a_page(href: &str) -> bool {
 }
 
 /// The `href` of a link whose attributes name an image context (`image`, `photo`, `thumb`,
-/// `full`) when it wraps no picture to take instead: the answer such a link gave before card
-/// links were told apart, so a schema that selects it keeps fitting the page. Empty for any
-/// other link, and for a link to a video or whose viewer `data-type` names other content.
+/// `full`) or whose URL mentions an image location ([`mentions_an_image_location`]) when it
+/// wraps no picture to take instead: the answer such a link gave before card links and image
+/// locations were told apart, so a schema that selects it keeps fitting the page. Empty for
+/// any other link, and for a link to a video or whose viewer `data-type` names other content.
 fn image_named_link_href(element: &scraper::ElementRef<'_>) -> Vec<String> {
     let Some(href) = element.value().attr("href").map(str::trim) else {
         return Vec::new();
     };
     if viewer_opens_image(element) == Some(false)
         || names_a_video(href)
-        || !names_image_context_or_full(element)
+        || !(names_image_context_or_full(element) || mentions_an_image_location(href))
         || !is_probably_image_url(href, ImageCandidateSource::ImageLikeLink)
     {
         return Vec::new();
@@ -370,18 +371,20 @@ fn link_attr_text(element: &scraper::ElementRef<'_>) -> String {
     )
 }
 
-/// Parts of a class or id token that name what the link does on the page rather than what it
+/// Parts of a class or id token, between `-` or `_`, that name what the link does on the page
+/// rather than what it
 /// opens: a card's zoom effect on hover (`hover-zoom`), a menu or navigation entry
 /// (`gallery-menu-item`, `nav-gallery`). A token that holds one names no image viewer.
 const NON_VIEWER_TOKEN_PARTS: &[&str] = &["hover", "menu", "nav"];
 
 /// Whether a class, id or `rel` token names an image viewer: it holds one of
-/// [`IMAGE_LINK_TERMS`] and none of [`NON_VIEWER_TOKEN_PARTS`].
+/// [`IMAGE_LINK_TERMS`], and none of its `-` or `_` separated parts is one of
+/// [`NON_VIEWER_TOKEN_PARTS`] (so `zoom-unavailable` is still a viewer's).
 fn names_image_viewer(token: &str) -> bool {
     IMAGE_LINK_TERMS.iter().any(|term| token.contains(term))
-        && !NON_VIEWER_TOKEN_PARTS
-            .iter()
-            .any(|part| token.contains(part))
+        && !token
+            .split(['-', '_'])
+            .any(|part| NON_VIEWER_TOKEN_PARTS.contains(&part))
 }
 
 fn names_full_size_image(token: &str) -> bool {
@@ -435,39 +438,97 @@ fn names_image_context(attr_text: &str) -> bool {
 }
 
 /// Words that name an image location as a URL's directory (`/images/`, `/wp-content/uploads/`)
-/// or as the first label of its host (`images.squarespace-cdn.com`).
+/// or file (`/image.php`), or as the first label of its host (`images.squarespace-cdn.com`).
 const IMAGE_LOCATION_TERMS: &[&str] = &[
     "photo", "photos", "image", "images", "imagen", "imagenes", "imagens", "media", "uploads",
     "cdn",
 ];
 
-/// Whether `href` names an image location: a directory of its path, or the first label of its
-/// host, is one of [`IMAGE_LOCATION_TERMS`] or starts with one followed by a character that is
-/// no letter (`image-gallery`, `images_resized`, `cdn-cgi`), or a host label ends in `cdn`
-/// (`cdn.shopify.com`, `image.jimcdn.com`). The last path segment, which names the page, counts
-/// only when it is such a word itself (`/photos/`): a product slug that starts with one
-/// (`/photo-frame-victorian/`, `/mediaeval-oak-chest`) or a directory that only begins with one
-/// (`/photographs/`) names no image location, and neither does the query.
+/// What an image location word is joined with in a technical name, such as `imagehandler`,
+/// `photogallery`, `image-cache`, `images_resized` or the host `imagedelivery.net`.
+const IMAGE_LOCATION_SUFFIXES: &[&str] = &[
+    "bank",
+    "cache",
+    "data",
+    "db",
+    "delivery",
+    "files",
+    "galerie",
+    "galleries",
+    "gallery",
+    "handler",
+    "library",
+    "proxy",
+    "resized",
+    "server",
+    "service",
+    "store",
+];
+
+/// Whether `href` names an image location: a directory of its path or the first label of its
+/// host is an image location word ([`is_numbered_image_location_word`]), its last segment's
+/// stem before any `.` or `;` is one ([`is_image_location_word`], as in `/photos/`,
+/// `/image.php`, `/ImageHandler.ashx`), or a host label ends in `cdn` (`cdn.shopify.com`,
+/// `image.jimcdn.com`). A product or category slug that only starts with such a word
+/// (`/photo-frame-victorian/`, `/collections/photo-frames/`, `/mediaeval-oak-chest`,
+/// `/photographs/`) names no image location, and neither does the query.
 pub(crate) fn path_names_image_location(href: &str) -> bool {
     let link = LinkParts::of(href);
     let host_names_location = link.host.as_deref().is_some_and(|host| {
         host.split('.')
             .next()
-            .is_some_and(starts_with_image_location_term)
+            .is_some_and(is_numbered_image_location_word)
             || host.split('.').any(|label| label.ends_with("cdn"))
     });
     let mut segments = link.path.split('/').filter(|segment| !segment.is_empty());
     let last = segments.next_back();
     host_names_location
-        || segments.any(starts_with_image_location_term)
-        || last.is_some_and(|segment| IMAGE_LOCATION_TERMS.contains(&segment))
+        || segments.any(is_numbered_image_location_word)
+        || last
+            .and_then(|segment| segment.split(['.', ';']).next())
+            .is_some_and(is_image_location_word)
 }
 
-fn starts_with_image_location_term(word: &str) -> bool {
-    IMAGE_LOCATION_TERMS.iter().any(|term| {
-        word.strip_prefix(term)
-            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphabetic()))
+/// Whether `word` is one of [`IMAGE_LOCATION_TERMS`], alone or joined, directly or by `-` or
+/// `_`, with one of [`IMAGE_LOCATION_SUFFIXES`].
+fn is_image_location_word(word: &str) -> bool {
+    image_location_term_remainders(word).any(|rest| {
+        rest.is_empty()
+            || IMAGE_LOCATION_SUFFIXES.contains(&rest)
+            || rest
+                .strip_prefix(['-', '_'])
+                .is_some_and(|suffix| IMAGE_LOCATION_SUFFIXES.contains(&suffix))
     })
+}
+
+/// Whether `word` is an image location word ([`is_image_location_word`]) or one followed by a
+/// number (`cdn11`, `images-2`), as directories and hosts are numbered.
+fn is_numbered_image_location_word(word: &str) -> bool {
+    is_image_location_word(word)
+        || image_location_term_remainders(word).any(|rest| {
+            let digits = rest.strip_prefix(['-', '_']).unwrap_or(rest);
+            !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
+/// What follows each of [`IMAGE_LOCATION_TERMS`] that `word` starts with.
+fn image_location_term_remainders(word: &str) -> impl Iterator<Item = &str> {
+    IMAGE_LOCATION_TERMS
+        .iter()
+        .filter_map(move |term| word.strip_prefix(term))
+}
+
+/// Whether `href` mentions an image location anywhere, as the crawler read links before
+/// [`path_names_image_location`]: it also matches product slugs (`/photographs/…`), so it
+/// decides only for a selected link that otherwise yields nothing
+/// ([`image_named_link_href`]).
+fn mentions_an_image_location(href: &str) -> bool {
+    let lower = href.to_ascii_lowercase();
+    [
+        "/photo", "/photos", "/image", "/images", "/media", "/uploads", "/cdn/", "cdn.",
+    ]
+    .iter()
+    .any(|term| lower.contains(term))
 }
 
 /// Hosts that serve videos, whose pages a lightbox opens in a player.
@@ -477,6 +538,9 @@ const VIDEO_HOSTS: &[&str] = &[
     "youtu.be",
     "vimeo.com",
     "dailymotion.com",
+    "dai.ly",
+    "wistia.com",
+    "wistia.net",
 ];
 
 /// File extensions of videos.
