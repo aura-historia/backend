@@ -29,6 +29,7 @@ mod url;
 
 pub use listing_source_listing_jobs::{
     SqlxListingSourceLifecycleGuardFactory, SqlxListingSourceListingJobStoreFactory,
+    SqlxListingSourceListingJobsFactory,
 };
 pub use partner_product_listing_authorizer::SqlxPartnerProductListingAuthorizerFactory;
 

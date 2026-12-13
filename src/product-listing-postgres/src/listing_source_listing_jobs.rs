@@ -1,6 +1,7 @@
-//! The listing source listing jobs (`listing_source_listing_jobs`) and the record of listings a
-//! source withdrawal withdrew (`listing_source_withdrawn_listings`), and the lifecycle guard
-//! ingestion holds on a ListingSource.
+//! The listing source listing jobs (`listing_source_listing_jobs`): their scheduling with a
+//! lifecycle change, their batches and the record of listings a source withdrawal withdrew
+//! (`listing_source_withdrawn_listings`), and the lifecycle guard ingestion holds on a
+//! ListingSource.
 //!
 //! A source row is always locked before its job row, in the order the lifecycle commands lock
 //! them, so a batch and a command never wait for each other in a cycle. The shared lock is a
@@ -9,6 +10,9 @@
 
 use application::error::box_error;
 use listing_source_core::{ListingSourceId, ListingSourceLifecycle};
+use listing_source_service::ports::{
+    ListingSourceListingJobError, ListingSourceListingJobs, ListingSourceListingJobsFactory,
+};
 use platform_postgres::SqlxTransaction;
 use product_listing_core::product_listing_id::ProductListingId;
 use product_listing_service::ports::{
@@ -66,6 +70,72 @@ impl ListingSourceLifecycleGuard for SqlxListingSourceLifecycleGuard<'_> {
                     .ok_or(ListingSourceLifecycleGuardError::InvalidLifecyclePersisted)
             })
             .transpose()
+    }
+}
+
+/// Schedules a source's listing job with its lifecycle change, implementing ListingSource
+/// service's port: the job and the raw capture it reopens are ProductListing storage.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SqlxListingSourceListingJobsFactory;
+
+impl SqlxListingSourceListingJobsFactory {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl ListingSourceListingJobsFactory<SqlxTransaction> for SqlxListingSourceListingJobsFactory {
+    fn in_transaction<'tx>(
+        &'tx self,
+        tx: &'tx mut SqlxTransaction,
+    ) -> impl ListingSourceListingJobs + 'tx {
+        SqlxListingSourceListingJobs {
+            connection: tx.connection(),
+        }
+    }
+}
+
+struct SqlxListingSourceListingJobs<'tx> {
+    connection: &'tx mut PgConnection,
+}
+
+#[async_trait::async_trait]
+impl ListingSourceListingJobs for SqlxListingSourceListingJobs<'_> {
+    async fn schedule(
+        &mut self,
+        listing_source_id: ListingSourceId,
+        lifecycle: ListingSourceLifecycle,
+    ) -> Result<(), ListingSourceListingJobError> {
+        let unavailable =
+            |error: sqlx::Error| ListingSourceListingJobError::TemporarilyUnavailable {
+                source: box_error(error),
+            };
+        sqlx::query(
+            "INSERT INTO listing_source_listing_jobs (listing_source_id, scheduled) \
+             VALUES ($1, clock_timestamp()) \
+             ON CONFLICT (listing_source_id) DO UPDATE SET \
+                 scheduled = EXCLUDED.scheduled, after_product_listing_id = NULL, \
+                 total = NULL, processed = 0, changed = 0, failed_attempts = 0, \
+                 last_failure_class = NULL, completed = NULL",
+        )
+        .bind(listing_source_id.into_uuid())
+        .execute(&mut *self.connection)
+        .await
+        .map_err(unavailable)?;
+        if lifecycle == ListingSourceLifecycle::Active {
+            // Raw capture drops an observation equal to its stream's last one. The last one may
+            // never have been applied (it was refused while withdrawn), and the reinstated
+            // listings start without availability, so the next observation must count again.
+            sqlx::query(
+                "UPDATE product_listing_raw_streams SET latest_input_sha256 = NULL \
+                 WHERE listing_source_id = $1 AND latest_input_sha256 IS NOT NULL",
+            )
+            .bind(listing_source_id.into_uuid())
+            .execute(&mut *self.connection)
+            .await
+            .map_err(unavailable)?;
+        }
+        Ok(())
     }
 }
 

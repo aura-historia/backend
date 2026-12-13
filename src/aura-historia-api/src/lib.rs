@@ -1731,7 +1731,7 @@ async fn app_state_from_config_and_runtime(
     let listing_source_lifecycle = Arc::new(ListingSourceLifecycleHandler::new(
         unit_of_work.clone(),
         SqlxListingSourceRepositoryFactory::new(),
-        listing_source_postgres::SqlxListingSourceListingJobsFactory::new(),
+        product_listing_postgres::SqlxListingSourceListingJobsFactory::new(),
         CheckUserAdminHandler::new(unit_of_work.clone(), SqlxUserAdminReaderFactory::new()),
     ));
     let partner_management = runtime.partner_listing_management();

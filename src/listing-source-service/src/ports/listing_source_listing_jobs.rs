@@ -1,5 +1,5 @@
 use application::error::BoxError;
-use listing_source_core::ListingSourceId;
+use listing_source_core::{ListingSourceId, ListingSourceLifecycle};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ListingSourceListingJobError {
@@ -20,11 +20,15 @@ pub enum ListingSourceListingJobError {
 /// withdrawal withdrew. ProductListing service runs it; see `docs/listing-sources.md`.
 #[async_trait::async_trait]
 pub trait ListingSourceListingJobs: Send {
-    /// Starts the source's job afresh in the caller's transaction, so it commits or rolls back
-    /// with the lifecycle change. A job still running for the previous lifecycle starts over.
+    /// Starts the source's job for its new `lifecycle` afresh in the caller's transaction, so it
+    /// commits or rolls back with the lifecycle change. A job still running for the previous
+    /// lifecycle starts over. Reinstating also reopens the source's raw capture, so the next
+    /// observation of each listing is applied even when it repeats the last one captured before
+    /// or during the withdrawal.
     async fn schedule(
         &mut self,
         listing_source_id: ListingSourceId,
+        lifecycle: ListingSourceLifecycle,
     ) -> Result<(), ListingSourceListingJobError>;
 }
 

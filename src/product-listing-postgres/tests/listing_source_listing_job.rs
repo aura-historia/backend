@@ -10,9 +10,7 @@ use indexmap::IndexSet;
 use listing_source_core::{
     ListingSourceId, ListingSourceWithdrawal, ListingSourceWithdrawalReason,
 };
-use listing_source_postgres::{
-    SqlxListingSourceListingJobsFactory, SqlxListingSourceRepositoryFactory,
-};
+use listing_source_postgres::SqlxListingSourceRepositoryFactory;
 use listing_source_service::{
     listing_source_lifecycle::{ListingSourceLifecycleChange, change_listing_source_lifecycle},
     ports::ListingSourceStorageVersion,
@@ -28,8 +26,8 @@ use product_listing_core::{
     title::Title,
 };
 use product_listing_postgres::{
-    SqlxListingSourceListingJobStoreFactory, SqlxProductListingEventAppenderFactory,
-    SqlxProductListingRepositoryFactory,
+    SqlxListingSourceListingJobStoreFactory, SqlxListingSourceListingJobsFactory,
+    SqlxProductListingEventAppenderFactory, SqlxProductListingRepositoryFactory,
 };
 use product_listing_service::{
     ports::*,
@@ -470,4 +468,39 @@ async fn should_postpone_only_the_job_whose_batch_fails_and_record_the_failure()
         (1, Some("store_unavailable".to_owned()), true),
         (failed_attempts, class, postponed)
     );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_reopen_raw_capture_of_a_reinstated_source_so_a_repeated_observation_counts() {
+    let pool = get_postgres_client().await;
+    let source = seed_source(&pool).await;
+    let stream = uuid::Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO product_listing_raw_streams (product_listing_raw_stream_id, \
+             listing_source_id, ingestion_method, source_record_key, source_record_key_sha256, \
+             latest_revision, latest_input_sha256) \
+         VALUES ($1, $2, 'WEB_CRAWL', 'https://source.example.test/a', $3, 1, $3)",
+    )
+    .bind(stream)
+    .bind(source.into_uuid())
+    .bind(vec![7_u8; 32])
+    .execute(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("insert raw stream: {error}"));
+    let latest_input = || async {
+        sqlx::query_scalar::<_, Option<Vec<u8>>>(
+            "SELECT latest_input_sha256 FROM product_listing_raw_streams \
+             WHERE product_listing_raw_stream_id = $1",
+        )
+        .bind(stream)
+        .fetch_one(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("read raw stream: {error}"))
+    };
+
+    change_lifecycle(&pool, source, withdraw()).await;
+    assert_eq!(Some(vec![7_u8; 32]), latest_input().await);
+
+    change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
+    assert_eq!(None, latest_input().await);
 }

@@ -8,15 +8,16 @@ use listing_source_core::{
     ListingSourceWithdrawal, ListingSourceWithdrawalReason,
 };
 use listing_source_postgres::{
-    SqlxListingSourceListingJobsFactory, SqlxListingSourceReaders,
-    SqlxListingSourceRepositoryFactory, SqlxListingSourceSearchReaderFactory,
+    SqlxListingSourceReaders, SqlxListingSourceRepositoryFactory,
+    SqlxListingSourceSearchReaderFactory,
 };
 use listing_source_service::listing_source_lifecycle::{
     ChangeListingSourceLifecycleError, ListingSourceLifecycleChange,
     change_listing_source_lifecycle,
 };
 use listing_source_service::ports::{
-    ListingSourceDetailsReader, ListingSourceRepository, ListingSourceRepositoryFactory,
+    ListingSourceDetailsReader, ListingSourceListingJobError, ListingSourceListingJobs,
+    ListingSourceListingJobsFactory, ListingSourceRepository, ListingSourceRepositoryFactory,
     ListingSourceSearchReader, ListingSourceSearchReaderFactory, ListingSourceStorageVersion,
 };
 use listing_source_service::use_cases::queries::search_listing_sources::SearchListingSourcesRequest;
@@ -167,7 +168,7 @@ async fn change(
     let result = change_listing_source_lifecycle(
         &mut tx,
         &SqlxListingSourceRepositoryFactory::new(),
-        &SqlxListingSourceListingJobsFactory::new(),
+        &JobRows,
         source,
         expected,
         change,
@@ -251,4 +252,40 @@ async fn insert_source(pool: &sqlx::PgPool, slug: &str, url: &str) -> ListingSou
     .await
     .unwrap_or_else(|error| panic!("insert web crawl configuration: {error}"));
     id
+}
+
+/// Starts the job row as ProductListing's scheduling adapter does; the reader shows it.
+struct JobRows;
+
+struct JobRowsInTransaction<'tx>(&'tx mut SqlxTransaction);
+
+impl ListingSourceListingJobsFactory<SqlxTransaction> for JobRows {
+    fn in_transaction<'tx>(
+        &'tx self,
+        tx: &'tx mut SqlxTransaction,
+    ) -> impl ListingSourceListingJobs + 'tx {
+        JobRowsInTransaction(tx)
+    }
+}
+
+#[async_trait::async_trait]
+impl ListingSourceListingJobs for JobRowsInTransaction<'_> {
+    async fn schedule(
+        &mut self,
+        listing_source_id: ListingSourceId,
+        _: ListingSourceLifecycle,
+    ) -> Result<(), ListingSourceListingJobError> {
+        sqlx::query(
+            "INSERT INTO listing_source_listing_jobs (listing_source_id, scheduled) VALUES ($1, now()) \
+             ON CONFLICT (listing_source_id) DO UPDATE SET scheduled = now(), total = NULL, \
+                 processed = 0, changed = 0, completed = NULL",
+        )
+        .bind(listing_source_id.into_uuid())
+        .execute(self.0.connection())
+        .await
+        .map_err(|error| ListingSourceListingJobError::TemporarilyUnavailable {
+            source: Box::new(error),
+        })?;
+        Ok(())
+    }
 }

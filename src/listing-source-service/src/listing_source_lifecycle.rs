@@ -72,7 +72,9 @@ where
             .in_transaction(tx)
             .update(&source, &stored.configuration, stored.version)
             .await?;
-        jobs.in_transaction(tx).schedule(listing_source_id).await?;
+        jobs.in_transaction(tx)
+            .schedule(listing_source_id, source.lifecycle())
+            .await?;
         updated.version
     } else {
         stored.version
@@ -156,6 +158,7 @@ pub(crate) mod tests {
         async fn schedule(
             &mut self,
             listing_source_id: ListingSourceId,
+            _: ListingSourceLifecycle,
         ) -> Result<(), ListingSourceListingJobError> {
             let mut state = self.0.state();
             if state.schedule_error {
