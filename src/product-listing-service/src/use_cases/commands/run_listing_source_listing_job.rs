@@ -120,10 +120,11 @@ pub enum RunListingSourceListingJobError {
 pub enum ListingSourceListingJobFailureRecord {
     /// The job is postponed; `failed_attempts` counts its failed batches in a row.
     Recorded { failed_attempts: u32 },
-    /// The job finished or was restarted since its batch was claimed, so nothing was recorded.
+    /// The job moved on since its batch was claimed (another batch, a restart or its end), so
+    /// nothing was recorded.
     Superseded,
-    /// The failure could not be recorded, so the job stays due.
-    Unrecorded(BoxError),
+    /// The failure could not be recorded, so the job stays due; the error's class says why.
+    Unrecorded(ListingSourceListingBatchError),
 }
 
 #[async_trait::async_trait]
@@ -273,15 +274,21 @@ where
         failure_class: &'static str,
     ) -> ListingSourceListingJobFailureRecord {
         let recorded = async {
-            let mut tx = self.unit_of_work.begin().await.map_err(box_error)?;
+            let mut tx = self.unit_of_work.begin().await.map_err(|source| {
+                ListingSourceListingBatchError::TemporarilyUnavailable {
+                    source: box_error(source),
+                }
+            })?;
             let failed_attempts = self
                 .jobs
                 .in_transaction(&mut tx)
                 .record_failure(job, failure_class)
                 .await
-                .map_err(box_error)?;
-            tx.commit().await.map_err(box_error)?;
-            Ok::<_, BoxError>(failed_attempts)
+                .map_err(ListingSourceListingBatchError::Store)?;
+            tx.commit().await.map_err(|source| {
+                ListingSourceListingBatchError::CommitTransactionFailed(box_error(source))
+            })?;
+            Ok::<_, ListingSourceListingBatchError>(failed_attempts)
         };
         match recorded.await {
             Ok(Some(failed_attempts)) => {

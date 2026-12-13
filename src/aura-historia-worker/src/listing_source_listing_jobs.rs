@@ -73,12 +73,14 @@ fn log_failed_batch(error: &RunListingSourceListingJobError) {
             record,
             source,
         } => {
-            let (failed_attempts, failure_record) = match record {
+            let (failed_attempts, failure_record, recording_failure_class) = match record {
                 ListingSourceListingJobFailureRecord::Recorded { failed_attempts } => {
-                    (Some(u64::from(*failed_attempts)), "recorded")
+                    (Some(u64::from(*failed_attempts)), "recorded", None)
                 }
-                ListingSourceListingJobFailureRecord::Superseded => (None, "superseded"),
-                ListingSourceListingJobFailureRecord::Unrecorded(_) => (None, "unrecorded"),
+                ListingSourceListingJobFailureRecord::Superseded => (None, "superseded", None),
+                ListingSourceListingJobFailureRecord::Unrecorded(error) => {
+                    (None, "unrecorded", Some(error.class()))
+                }
             };
             tracing::warn!(
                 event = "listing_source.listing_job.batch_failed",
@@ -86,6 +88,7 @@ fn log_failed_batch(error: &RunListingSourceListingJobError) {
                 error_class = source.class(),
                 failed_attempts,
                 failure_record,
+                recording_failure_class,
                 "Listing source listing job batch failed; the job repeats it"
             )
         }

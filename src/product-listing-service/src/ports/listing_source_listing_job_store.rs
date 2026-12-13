@@ -100,7 +100,8 @@ pub trait ListingSourceListingJobStore: Send {
     ) -> Result<(), ListingSourceListingJobStoreError>;
     /// Records that a batch of the claimed run failed with `failure_class` and postpones the
     /// job, the longer the more batches failed in a row. Returns the failed batches in a row, or
-    /// `None` when the job has finished or was restarted since the run was claimed.
+    /// `None` when the job moved on since the run was claimed: another batch, a restart or its
+    /// end.
     async fn record_failure(
         &mut self,
         job: &ClaimedListingSourceListingJob,

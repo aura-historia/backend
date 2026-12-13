@@ -74,7 +74,7 @@ impl ListingSourceLifecycleGuard for SqlxListingSourceLifecycleGuard<'_> {
 }
 
 /// Schedules a source's listing job with its lifecycle change, implementing ListingSource
-/// service's port: the job and the raw capture it reopens are ProductListing storage.
+/// service's port: the job's row is ProductListing storage, next to the job's other state.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SqlxListingSourceListingJobsFactory;
 
