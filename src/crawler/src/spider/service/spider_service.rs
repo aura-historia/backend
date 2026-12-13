@@ -24,8 +24,8 @@ use crate::spider::discovery::frontier::{
 };
 use crate::spider::discovery::page_status::RateLimitSignal;
 use crate::spider::discovery::sitemap::locations::SitemapSource;
-use crate::spider::discovery::url_shape::ShapeYields;
 use crate::spider::discovery::sitemap::reader::SitemapDiagnostics;
+use crate::spider::discovery::url_shape::ShapeYields;
 use crate::spider::discovery::website_spider::{
     CrawlBudgetScale, CrawlCompletion, CrawlDiagnostics, CrawlFailureKind, CrawlPace,
     CrawlStopReason, CrawledPage, PageOrigin, Spider, SpiderDiscoveryError,

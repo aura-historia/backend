@@ -2766,7 +2766,6 @@ mod tests {
             exclude: None,
             matching: UrlPatternMatching::FullUrlSearch,
             requires_product_markup: true,
-            listing_rows: None,
         };
 
         assert!(
