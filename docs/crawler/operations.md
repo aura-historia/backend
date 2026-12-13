@@ -39,7 +39,7 @@ For the same local trial, `server` with `CRAWLER_START_REVIEW_AGENT_RUNNER=true`
 
 The container runs Postgres with `max_connections=300`. The crawler's [pools](#postgres-pools) together default to the sum of the spider and scraper concurrency plus 18, which is 128 for `dev`, and stock PostgreSQL's 100 connections make a large `dev` run fail with `too many clients already`. A Postgres you point `LOCAL_DB_URL` at instead needs `max_connections` above the pools' sum plus the sessions you open yourself.
 
-Checkpoints run every 15 minutes rather than whenever 1 GB of WAL has been written, so a page the crawl keeps updating is rewritten to WAL in full once per checkpoint instead of every few minutes. The container's log rotates at 50 MB and keeps three files.
+A checkpoint runs every 15 minutes, or after about 4 GB of WAL under a heavy crawl, rather than after about half a gigabyte, so a page the crawl keeps updating is rewritten to WAL in full far less often. The container's log rotates at 50 MB and keeps three files.
 
 The container is capped at 3 GiB. On the production host, set `CRAWLER_POSTGRES_CGROUP_PARENT=aura_batch.slice` in the environment or the compose project's `.env` before `db-up`, so the database runs in the host's batch tier with the crawler units ([host tiers](../../host/README.md)).
 
@@ -57,7 +57,7 @@ The `dev` entry points wait for this container while it starts: a server on a Un
 
 ### Statement statistics
 
-The container preloads `pg_stat_statements`, which counts every top-level statement with its reads and I/O time. A volume created before it was preloaded needs a restart of the container and `CREATE EXTENSION pg_stat_statements;` once in the database you read it from, as the superuser. The queries in the [business database's runbook](../../host/prod/README.md#statement-statistics) apply unchanged; order by `shared_blks_read` for the statements that read the most, and compare `seq_scan` and `seq_tup_read` in `pg_stat_user_tables` for the tables they scan.
+The container preloads `pg_stat_statements`, which counts every top-level statement of every database on the server with its reads and I/O time; `db-up` creates the extension in the `postgres` database, where you read it (`dbid` names each statement's database). A change to the compose file reaches a running container only when `db-up` recreates it, as after a release that changes it. The queries in the [business database's runbook](../../host/prod/README.md#statement-statistics) apply unchanged; order by `shared_blks_read` for the statements that read the most, and compare `seq_scan` and `seq_tup_read` in `pg_stat_user_tables` for the tables they scan.
 
 ## Throughput
 
@@ -546,7 +546,7 @@ All metrics use the namespace `AuraHistoria/Crawler` and are crawler-wide: **non
 | `ScrapesSucceeded`, `ScrapesFailed` | Count | Per scraper pass: URLs whose scrape produced a capture and URLs whose scrape failed. A page that matches its last capture is skipped and counts in neither. A URL whose page [waits on a product-schema review](scheduling-and-retries.md#fetch-retries) is no failure and counts in neither, nor in `UrlFailures`. |
 | `UrlFailures` | Count | Per scraper pass: the URL failures that recorded a failure kind such as `HTTP_503` or `Timeout`, summed over every kind. The kinds are in `failure_kinds` of `crawler.scraper.pass_completed`, and per URL in the DEBUG `crawler.scraper.url_outcome` events. |
 | `ProductsCaptured` | Count | Per scraper pass: raw observations the ingestion queue accepted; 0 when every submission failed. |
-| `ScraperDueUrls` | Count | URLs due for scraping when a scraper pass starts; absent from a pass whose count failed. Once `listing_source_urls` is larger than 1 GiB, an estimate from a random 1 % of its pages, within a few percent, so the count no longer reads the whole table every pass. |
+| `ScraperDueUrls` | Count | URLs due for scraping when a scraper pass starts; absent from a pass whose count failed. Once `listing_source_urls` is larger than 1 GiB, an estimate from a random 1 % of its pages, a multiple of 100, so the count no longer reads the whole table every pass; when that sample finds fewer than 1,000 due URLs, about 100,000 due in all, the pass counts them exactly. |
 | `CrawlRunsFailed` | Count | Per spider pass: runs that ended in a failure, including one that [stopped its ListingSource for an operator](scheduling-and-retries.md#spider-failure-escalation). A rate-limited, truncated or review-waiting run is no failure. |
 | `ScraperPassDuration`, `SpiderPassDuration` | Milliseconds | Per scheduler pass, including a pass that finds no work. |
 

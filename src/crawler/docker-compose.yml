@@ -7,8 +7,9 @@ services:
       - postgres
       - -c
       - max_connections=300
-      # Checkpoints driven by time rather than WAL volume: at the default 1 GB the crawl's writes
-      # forced one every few minutes, and each rewrote whole pages to WAL on their first change.
+      # Checkpoints driven by time rather than WAL volume: the default 1 GB ceiling starts one
+      # after about half a gigabyte of WAL, every few minutes under the crawl's writes, and each
+      # rewrites whole pages to WAL on their first change after it.
       - -c
       - max_wal_size=8GB
       - -c
