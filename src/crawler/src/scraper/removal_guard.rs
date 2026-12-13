@@ -49,12 +49,13 @@ pub const MASS_REMOVAL_SELF_CONFIRMATION_HOURS: u32 = 24;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HeldBatch {
     /// Product pages the batch found still offered: captured, or unchanged since their last
-    /// capture. A page that failed to load, or waits on a review, shows nothing either way.
+    /// capture. A page that failed to load or waits on a review and a recheck of a removal
+    /// already captured show none.
     pub live_pages: u64,
     /// Whether every held removal is the shop's own answer for the product URL, a gone status or
     /// a redirect to its homepage or to a page a review rejected. A removal the crawler judged
     /// with rules of its own, such as a removed-page template, a schema that fails on the page,
-    /// a placeholder, a listing-row rule, a shared redirect target or a redirect to a page its
+    /// a placeholder, a shared redirect target or a redirect to a page its
     /// URL pattern classes as no product page, can be the crawler's fault, which no wait settles.
     pub shop_answered: bool,
 }
@@ -288,7 +289,6 @@ mod tests {
     #[rstest::rstest]
     #[case::removed_page_template(RemovalEvidenceKind::RemovedPageTemplate)]
     #[case::placeholder(RemovalEvidenceKind::PlaceholderPage)]
-    #[case::listing_row_gone(RemovalEvidenceKind::ListingRowGone)]
     #[case::shared_redirect(RemovalEvidenceKind::RedirectToSharedPage)]
     #[case::schema_fails(RemovalEvidenceKind::RedirectToNonProductPage)]
     #[case::classification(RemovalEvidenceKind::RemovedPageClassification)]

@@ -2382,13 +2382,11 @@ async fn scrape_batch_candidates(
             break;
         }
         let candidate_url = candidate.url.clone();
-        let listing_page = is_listing_page(&candidate);
         candidate.scrape_health = scrape_health.clone();
         let candidate_outcome = scrape_candidate_in_batch(candidate, &ctx, &evidence).await;
         let rechecked = matches!(candidate_outcome.removal, Some(CandidateRemoval::Rechecked));
-        // A product page the shop still serves; a recheck of a captured removal and a listing
-        // page, whose scrape reads rows, show none.
-        let offers_a_product = !rechecked && !listing_page;
+        // A product page the shop still serves; a recheck of a captured removal shows none.
+        let offers_a_product = !rechecked;
         if let Some(kind) = &candidate_outcome.failure_kind {
             *outcome.failure_kinds.entry(kind.clone()).or_default() += 1;
         }
@@ -2635,16 +2633,6 @@ async fn settle_new_removals(
         );
     }
     capture_removals(removals, ctx, outcome).await;
-}
-
-/// Whether `candidate` is a listing page under its ListingSource's listing-row rule: a URL the
-/// rule's pattern takes without a row key, whose scrape stores the items of its rows.
-fn is_listing_page(candidate: &ScraperCandidate) -> bool {
-    candidate
-        .url_pattern
-        .as_ref()
-        .is_some_and(|pattern| pattern.listing_rows().is_some())
-        && crate::spider::classification::listing_rows::row_key(&candidate.url).is_none()
 }
 
 /// What a scraper batch scraped: the URLs it fetched as live pages, and those of them it found
@@ -7874,29 +7862,10 @@ mod tests {
         }
 
         /// A page that failed to load shows no product the shop still offers: a block that
-        /// answers some URLs 404 and the rest 500 must never count toward self-confirmation. Nor
-        /// does a listing page under a listing-row rule, whose scrape reads rows, not a product.
+        /// answers some URLs 404 and the rest 500 must never count toward self-confirmation.
         #[tokio::test]
         async fn should_count_only_the_pages_the_batch_found_offered_in_its_held_batch() {
-            let (mut candidates, listing_source_id) = captured_batch(18);
-            let under_rows =
-                crate::spider::classification::product_url_pattern::ProductUrlPattern::parse(
-                    "/product/",
-                )
-                .and_then(|pattern| {
-                    pattern.with_listing_rows(Some(
-                        crate::spider::classification::listing_rows::ListingRows {
-                            row: "div.item".to_owned(),
-                            key: crate::spider::classification::listing_rows::RowKey::Attribute {
-                                name: "id".to_owned(),
-                            },
-                        },
-                    ))
-                })
-                .unwrap_or_else(|error| panic!("test pattern: {error}"));
-            for candidate in &mut candidates[14..16] {
-                candidate.url_pattern = Some(under_rows.clone());
-            }
+            let (candidates, listing_source_id) = captured_batch(18);
             let mut scraper_candidates = MockScraperCandidateService::new();
             scraper_candidates
                 .expect_mass_removal_confirmed_until()
@@ -7907,7 +7876,7 @@ mod tests {
                 .withf(|_, batch| {
                     *batch
                         == HeldBatch {
-                            live_pages: 2,
+                            live_pages: 4,
                             shop_answered: true,
                         }
                 })
