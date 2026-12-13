@@ -21,7 +21,7 @@ pub(super) const DETAIL_BY_SLUG_SQL: &str = concat!(
     public_card_joins!(),
     " LEFT JOIN",
     source_location!(),
-    " WHERE s.listing_source_slug_id = $1"
+    " WHERE s.listing_source_slug_id = $1 AND s.lifecycle = 'ACTIVE'"
 );
 const DETAILS_BY_IDS_SQL: &str = concat!(
     "SELECT ",
@@ -30,7 +30,7 @@ const DETAILS_BY_IDS_SQL: &str = concat!(
     public_card_joins!(),
     " LEFT JOIN",
     source_location!(),
-    " WHERE s.listing_source_id = ANY($1) ORDER BY s.listing_source_id"
+    " WHERE s.listing_source_id = ANY($1) AND s.lifecycle = 'ACTIVE' ORDER BY s.listing_source_id"
 );
 
 #[derive(Debug, Clone, Copy, Default)]

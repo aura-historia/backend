@@ -278,13 +278,14 @@ fn open_page(matching: &Matching) -> QueryBuilder<Postgres> {
     }
 }
 
-/// Applies the filter to the sources `s` of the page. Only a location filter locates them, with an
-/// inner join so the planner can also start from the location defaults.
+/// Applies the filter to the sources `s` of the page, which never holds a withdrawn source. Only
+/// a location filter locates them, with an inner join so the planner can also start from the
+/// location defaults.
 fn push_page_scope(builder: &mut QueryBuilder<Postgres>, filter: &PublicListingSourceSearchFilter) {
     if filter.requires_location() {
         builder.push(" JOIN").push(SOURCE_LOCATION);
     }
-    builder.push(" WHERE TRUE");
+    builder.push(" WHERE s.lifecycle = 'ACTIVE'");
     // One type compares with `=`, so browsing it walks the type's index in browse order.
     match filter.types() {
         [] => {}
@@ -909,6 +910,35 @@ mod tests {
         assert_eq!(0, unmatched.total);
     }
 
+    #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+    async fn should_omit_a_source_from_every_search_path_and_total_when_it_is_withdrawn() {
+        let pool = get_postgres_client().await;
+        let operator = uuid::Uuid::now_v7();
+        insert_party(&pool, operator, "antique-operator", "Antique Operator").await;
+        let mut ids = Vec::new();
+        for (slug, name) in [("alpha", "Alpha Antiques"), ("bravo", "Bravo Antiques")] {
+            let id = uuid::Uuid::now_v7();
+            insert_source(&pool, id, slug, name, operator).await;
+            ids.push(id);
+        }
+        sqlx::query(
+            "UPDATE listing_sources SET lifecycle = 'WITHDRAWN', withdrawal_reason = 'ADMIN', withdrawn_at = now(), withdrawn_by = $2 WHERE listing_source_id = $1",
+        )
+        .bind(ids[1])
+        .bind(uuid::Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("withdraw test source: {error}"));
+
+        // Browse, an operator-name prefix and a contains match on the source names.
+        for query in [None, Some("an"), Some("antiques")] {
+            let result = search(&pool, request(query, 21, None)).await;
+
+            assert_eq!(vec!["alpha"], slugs(&result), "{query:?}");
+            assert_eq!(1, result.total, "{query:?}");
+        }
+    }
+
     const PERFORMANCE_SOURCE_COUNTS: [i64; 3] = [1_000, 10_000, 100_000];
     const PERFORMANCE_SOURCES_PER_OPERATOR: i64 = 20;
     const PERFORMANCE_WARMUP_SAMPLE_COUNT: usize = 3;
@@ -1428,56 +1458,56 @@ mod tests {
             connection,
             &performance_statement_name("public_listing_source_browse_first", scenario),
             "bigint",
-            &format!("{BROWSE_SQL} WHERE TRUE ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $1{CARDS_OF_PAGE}"),
+            &format!("{BROWSE_SQL} WHERE s.lifecycle = 'ACTIVE' ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $1{CARDS_OF_PAGE}"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_browse_later", scenario),
             "text, uuid, bigint",
-            &format!("{BROWSE_SQL} WHERE TRUE AND (s.name_search COLLATE \"C\" > $1 COLLATE \"C\" OR (s.name_search COLLATE \"C\" = $1 COLLATE \"C\" AND s.listing_source_id > $2)) ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $3{CARDS_OF_PAGE}"),
+            &format!("{BROWSE_SQL} WHERE s.lifecycle = 'ACTIVE' AND (s.name_search COLLATE \"C\" > $1 COLLATE \"C\" OR (s.name_search COLLATE \"C\" = $1 COLLATE \"C\" AND s.listing_source_id > $2)) ORDER BY s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $3{CARDS_OF_PAGE}"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_prefix_first", scenario),
             "text, text, bigint",
-            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} WHERE TRUE ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $3{CARDS_OF_PAGE}"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} WHERE s.lifecycle = 'ACTIVE' ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $3{CARDS_OF_PAGE}"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_prefix_later", scenario),
             "text, text, smallint, text, uuid, bigint",
-            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} WHERE TRUE AND (b.match_tier > $3 OR (b.match_tier = $3 AND s.name_search COLLATE \"C\" > $4 COLLATE \"C\") OR (b.match_tier = $3 AND s.name_search COLLATE \"C\" = $4 COLLATE \"C\" AND s.listing_source_id > $5)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $6{CARDS_OF_PAGE}"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} WHERE s.lifecycle = 'ACTIVE' AND (b.match_tier > $3 OR (b.match_tier = $3 AND s.name_search COLLATE \"C\" > $4 COLLATE \"C\") OR (b.match_tier = $3 AND s.name_search COLLATE \"C\" = $4 COLLATE \"C\" AND s.listing_source_id > $5)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $6{CARDS_OF_PAGE}"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_contains_first", scenario),
             "text, text, text, bigint",
-            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} WHERE TRUE ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $4{CARDS_OF_PAGE}"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} WHERE s.lifecycle = 'ACTIVE' ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $4{CARDS_OF_PAGE}"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_contains_later", scenario),
             "text, text, text, smallint, text, uuid, bigint",
-            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} WHERE TRUE AND (b.match_tier > $4 OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" > $5 COLLATE \"C\") OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" = $5 COLLATE \"C\" AND s.listing_source_id > $6)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $7{CARDS_OF_PAGE}"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} WHERE s.lifecycle = 'ACTIVE' AND (b.match_tier > $4 OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" > $5 COLLATE \"C\") OR (b.match_tier = $4 AND s.name_search COLLATE \"C\" = $5 COLLATE \"C\" AND s.listing_source_id > $6)) ORDER BY b.match_tier ASC, s.name_search COLLATE \"C\" ASC, s.listing_source_id ASC LIMIT $7{CARDS_OF_PAGE}"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_prefix_count", scenario),
             "text, text",
-            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} WHERE TRUE) SELECT count(*) FROM page"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2{PREFIX_SQL_AFTER_INPUT} WHERE s.lifecycle = 'ACTIVE') SELECT count(*) FROM page"),
         )
         .await;
         prepare_performance_query(
             connection,
             &performance_statement_name("public_listing_source_contains_count", scenario),
             "text, text, text",
-            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} WHERE TRUE) SELECT count(*) FROM page"),
+            &format!("WITH input AS (SELECT $1::text AS query, $2::text AS prefix_pattern, $3{CONTAINS_SQL_AFTER_INPUT} WHERE s.lifecycle = 'ACTIVE') SELECT count(*) FROM page"),
         )
         .await;
         prepare_performance_query(

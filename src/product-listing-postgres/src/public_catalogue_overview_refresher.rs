@@ -48,7 +48,8 @@ impl PublicCatalogueOverviewRefresherFactory<SqlxTransaction>
 // keeps the distinct counts over a few source/language/country combinations instead of sorting
 // every live listing per metric; language sets are combined only after that aggregation.
 // A ListingSource has exactly one type, so the per-type source counts partition
-// `sources_indexed`.
+// `sources_indexed`. A withdrawn source is hidden publicly, so none of its listings count, even
+// before its listing job has withdrawn them.
 // The window is a fixed 168 hours so the session time zone cannot change its length.
 // `countries` counts where the sources of the counted listings are located: the effective
 // advertised-inventory country, otherwise the associated-business country. It makes no
@@ -75,6 +76,7 @@ WITH live_groups AS (
     LEFT JOIN product_listing_geographies geography
       ON geography.product_listing_id = listing.product_listing_id
     WHERE listing.lifecycle = 'ACTIVE'
+      AND source.lifecycle = 'ACTIVE'
     GROUP BY 1, 2, 3, 4, 5
 ),
 languages AS (
