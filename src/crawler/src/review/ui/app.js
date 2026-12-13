@@ -1906,13 +1906,20 @@ function sourceConditions(source) {
     }
     const held = Number(source.held_removal_urls) || 0;
     if (held > 0 || source.mass_removal_confirmed_until) {
+        // The scraper's own confirmation admits only the shop's answers (gone, redirected home or
+        // to a rejected page), so removals the crawler judged stay held and wait for a human.
+        const confirmedForAll = source.mass_removal_confirmed_until && source.mass_removal_confirmed_by !== 'SYSTEM';
+        const confirmation = !source.mass_removal_confirmed_until ? null : confirmedForAll
+            ? `confirmed until ${formatDate(source.mass_removal_confirmed_until)}`
+            : `the shop's answers confirmed until ${formatDate(source.mass_removal_confirmed_until)}`;
         conditions.push({
             key: 'removals_held', text: 'Removals held',
-            more: source.mass_removal_confirmed_until
-                ? `confirmed until ${formatDate(source.mass_removal_confirmed_until)}`
-                : `${formatCount(held)} held`,
-            since: source.mass_removal_confirmed_until ? null : source.held_since, sinceLabel: 'Last held',
-            title: 'Kept by the mass-removal guard'
+            more: confirmedForAll || held === 0 ? confirmation
+                : [`${formatCount(held)} held`, confirmation].filter(Boolean).join(' · '),
+            since: confirmedForAll || held === 0 ? null : source.held_since, sinceLabel: 'Last held',
+            title: confirmedForAll || !source.mass_removal_confirmed_until
+                ? 'Kept by the mass-removal guard'
+                : "Kept by the mass-removal guard. The system confirmed only the shop's own answers (gone, or redirected to the homepage or a rejected page); removals the crawler judged by its own rules stay held until a human confirms them"
         });
     }
     return conditions;
@@ -2278,12 +2285,13 @@ function renderHeldRemovals(source) {
         const target = isHttpUrl(item.url) ? `<a class="mono" href="${escapeHtmlAttr(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(path)}</a>` : `<span class="mono">${escapeHtml(path)}</span>`;
         const what = [item.title ? `“${item.title}”` : 'no captured title', item.status_code ? `HTTP ${item.status_code}` : ''].filter(Boolean).join(' · ');
         const when = item.held_since ? ` · held ${timeBadge(item.held_since, 'Last held')}` : '';
-        return `<li>${target}<span class="failing-url-kind">${escapeHtml(what)}${when}</span></li>`;
+        // Each URL names its own removal evidence first, so the reasons can differ in one batch.
+        const reason = item.message ? `<span class="failing-url-message">${escapeHtml(item.message)}${item.message.length >= 200 ? '…' : ''}</span>` : '';
+        return `<li>${target}<span class="failing-url-kind">${escapeHtml(what)}${when}</span>${reason}</li>`;
     }).join('');
-    const reason = held.items[0]?.message ? `<p class="small muted">${escapeHtml(held.items[0].message)}</p>` : '';
     const more = held.total > held.items.length
         ? `<button class="btn-link small" onclick="showMoreHeldRemovals()" type="button"${held.loading ? ' disabled' : ''}>Show more (${formatCount(held.total - held.items.length)} not shown)</button>` : '';
-    return `<div class="failing-urls">${title}${reason}<ul>${items}</ul>${more}</div>`;
+    return `<div class="failing-urls">${title}<ul>${items}</ul>${more}</div>`;
 }
 
 async function loadSourceReviews() {
@@ -2395,11 +2403,14 @@ function conditionLines(source) {
             return conditionLine(condition, {trail: ` · <button class="btn-link" onclick="resumeCrawl('${id}')" title="Crawl the source again on its schedule, with a new failure streak" type="button">Resume crawl</button>`});
         }
         if (condition.key !== 'removals_held') return conditionLine(condition);
-        if (source.mass_removal_confirmed_until) {
-            return conditionLine(condition, {trail: ` · by ${escapeHtml(actorWord(source.mass_removal_confirmed_by))} · <button class="btn-link" onclick="revokeMassRemovalConfirmation('${id}')" type="button">Revoke</button>`});
+        const revoke = source.mass_removal_confirmed_until
+            ? ` · by ${escapeHtml(actorWord(source.mass_removal_confirmed_by))} · <button class="btn-link" onclick="revokeMassRemovalConfirmation('${id}')" type="button">Revoke</button>`
+            : '';
+        if (source.mass_removal_confirmed_until && source.mass_removal_confirmed_by !== 'SYSTEM') {
+            return conditionLine(condition, {trail: revoke});
         }
         const open = openMassRemovalConfirmations.has(source.listing_source_id);
-        return conditionLine(condition, {trail: ` · <button class="btn-link" aria-expanded="${open}" onclick="toggleMassRemovalConfirmation('${id}')" type="button">Confirm bulk removal</button>`})
+        return conditionLine(condition, {trail: `${revoke} · <button class="btn-link" aria-expanded="${open}" onclick="toggleMassRemovalConfirmation('${id}')" type="button">Confirm bulk removal</button>`})
             + (open ? renderMassRemovalConfirmation(source.listing_source_id) : '');
     });
 }
