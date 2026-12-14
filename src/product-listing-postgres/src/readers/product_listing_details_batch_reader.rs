@@ -2,13 +2,15 @@ use super::product_listing_details_reader::{
     ProductListingDetailsRow, SelectedMatch, product_details_select,
 };
 use application::error::box_error;
+use localization::Language;
 use product_listing_core::product_listing_id::ProductListingId;
 use product_listing_service::ports::{
     PersonalizedProductListingDetailsReadModel, ProductListingDetailsBatchReadError,
     ProductListingDetailsBatchReadRequest, ProductListingDetailsBatchReader,
 };
-use sqlx::{PgPool, Postgres, QueryBuilder};
+use sqlx::{PgExecutor, PgPool, Postgres, QueryBuilder};
 use std::collections::HashMap;
+use user_core::user_id::UserId;
 
 #[derive(Debug, Clone)]
 pub struct SqlxProductListingDetailsBatchReader {
@@ -57,18 +59,63 @@ impl ProductListingDetailsBatchReader for SqlxProductListingDetailsBatchReader {
         HashMap<ProductListingId, PersonalizedProductListingDetailsReadModel>,
         ProductListingDetailsBatchReadError,
     > {
-        if request.product_listing_ids.is_empty() {
-            return Ok(HashMap::new());
-        }
+        find_details_batch(
+            &self.pool,
+            request.user_id,
+            request.language,
+            &request.product_listing_ids,
+            SelectedMatch::OfSearchFilter(request.search_filter_id),
+        )
+        .await
+    }
+}
 
-        let product_listing_ids = request
-            .product_listing_ids
-            .iter()
-            .copied()
-            .map(|id| id.into_uuid())
-            .collect::<Vec<_>>();
-        let select = product_details_select(
-            r#"
+/// Loads the personalized details of the requested listings in one statement, keyed by
+/// listing ID. A listing that no longer exists is absent from the result.
+pub(super) async fn find_details_batch<'e>(
+    executor: impl PgExecutor<'e>,
+    user_id: UserId,
+    language: Language,
+    product_listing_ids: &[ProductListingId],
+    selected_match: SelectedMatch,
+) -> Result<
+    HashMap<ProductListingId, PersonalizedProductListingDetailsReadModel>,
+    ProductListingDetailsBatchReadError,
+> {
+    if product_listing_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let product_listing_ids = product_listing_ids
+        .iter()
+        .copied()
+        .map(|id| id.into_uuid())
+        .collect::<Vec<_>>();
+    let mut query =
+        QueryBuilder::<Postgres>::new(product_details_select(REQUESTED_NOTIFICATION_STATES));
+    query.push(" WHERE p.product_listing_id = ANY($4)");
+    let rows = query
+        .build_query_as::<ProductListingDetailsRow>()
+        .bind(language.as_str())
+        .bind(user_id.as_uuid())
+        .bind(selected_match.search_filter_id())
+        .bind(product_listing_ids)
+        .fetch_all(executor)
+        .await
+        .map_err(ProductListingDetailsBatchQuerySqlxError)?;
+
+    rows.into_iter()
+        .map(|row| {
+            let details = PersonalizedProductListingDetailsReadModel::try_from(row)
+                .map_err(|source| ProductListingDetailsBatchReadModelMappingError { source })?;
+            Ok((details.item.product_listing_id, details))
+        })
+        .collect()
+}
+
+/// Unseen notifications of the requested listings (`$4`) only, so the batch does not
+/// aggregate every unseen notification the user has.
+const REQUESTED_NOTIFICATION_STATES: &str = r#"
     requested_products AS (
         SELECT DISTINCT requested.product_listing_id
         FROM UNNEST($4::uuid[]) AS requested(product_listing_id)
@@ -87,29 +134,7 @@ impl ProductListingDetailsBatchReader for SqlxProductListingDetailsBatchReader {
             AND notification.seen = false
         GROUP BY notification.product_listing_id
     )
-"#,
-        );
-        let mut query = QueryBuilder::<Postgres>::new(select);
-        query.push(" WHERE p.product_listing_id = ANY($4)");
-        let rows = query
-            .build_query_as::<ProductListingDetailsRow>()
-            .bind(request.language.as_str())
-            .bind(request.user_id.as_uuid())
-            .bind(SelectedMatch::OfSearchFilter(request.search_filter_id).search_filter_id())
-            .bind(product_listing_ids)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(ProductListingDetailsBatchQuerySqlxError)?;
-
-        rows.into_iter()
-            .map(|row| {
-                let details = PersonalizedProductListingDetailsReadModel::try_from(row)
-                    .map_err(|source| ProductListingDetailsBatchReadModelMappingError { source })?;
-                Ok((details.item.product_listing_id, details))
-            })
-            .collect()
-    }
-}
+"#;
 
 #[cfg(test)]
 mod tests {
