@@ -222,7 +222,7 @@ While the takedown stands, nothing restores the listing:
 - Explicit administrator and partner restore return `409 PRODUCT_LISTING_TAKEN_DOWN`; a synchronous partner upsert fails its entry with `PRODUCT_LISTING_TAKEN_DOWN`. Writes that require an active listing keep refusing it as withdrawn.
 - An asynchronous upsert completes as a skip without effect or receipt (`skipped_taken_down_listing`), never retried or parked and not a rejection: a provider may keep sending the listing for as long as it lists it.
 - A crawled, Shopify or WooCommerce revision completes as `IGNORED` (`PRODUCT_LISTING_TAKEN_DOWN`) without a diagnostic; reapplication skips the withdrawn listing.
-- Its ListingSource's reinstatement leaves it withdrawn: the takedown drops the source withdrawal's record of the listing ([listing sources](listing-sources.md#listings-job)).
+- Its ListingSource's reinstatement leaves it withdrawn ([listing sources](listing-sources.md#listings-job)).
 
 Lifting the takedown removes the mark and restores the listing through the ordinary restore change, with unknown availability; like restore, it is refused while the listing's ListingSource is withdrawn (`409 LISTING_SOURCE_WITHDRAWN`). The next accepted ingestion refreshes its facts. Wire shapes and errors are owned by [OpenAPI](swagger.yaml).
 

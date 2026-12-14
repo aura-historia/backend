@@ -91,13 +91,13 @@ A batch interrupted by a restart commits nothing and is repeated.
   notification, as for any withdrawal. It records each listing with the version the withdrawal
   left it at (`listing_source_withdrawn_listings`).
 - **Reinstatement.** The job of a reinstated source visits the recorded listings and restores a
-  listing only while it is still `WITHDRAWN` at its recorded version and not taken down. A
-  listing that changed since stays as it is, and so does every listing the withdrawal did not
-  withdraw. A [takedown](product-listing.md#takedown) removes the listing's record in its own
-  transaction, so the job never visits it. Withdrawing a recorded listing again, while the source is withdrawn or before the
-  job reaches it, by a provider's removal, a partner or an administrator, removes its record in
-  that write's transaction, so the listing stays withdrawn; the job consumes each record before
-  it restores the listing, so exactly one of the two wins. A restored listing starts with unknown
+  listing only while it is still `WITHDRAWN` at its recorded version and not
+  [taken down](product-listing.md#takedown). A listing that changed since stays as it is, and so
+  does every listing the withdrawal did not withdraw. Withdrawing a recorded listing again, or
+  taking it down, while the source is withdrawn or before the job reaches it, by a provider's
+  removal, a partner or an administrator, removes its record in that write's transaction, so the
+  listing stays withdrawn; the job consumes each record before it restores the listing, so
+  exactly one of the two wins. A restored listing starts with unknown
   availability, like any restore, and notifies no watcher.
 - **Facts after reinstatement.** Nothing refused while the source was withdrawn is replayed. A
   restored listing gets its availability, and any other change, from its next changed

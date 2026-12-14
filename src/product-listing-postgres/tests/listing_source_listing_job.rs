@@ -169,6 +169,41 @@ async fn should_keep_withdrawn_the_listings_withdrawn_again_before_the_reinstate
     assert!(recorded(&pool, source).await.is_empty());
 }
 
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_restore_no_recorded_listing_that_changed_since_or_is_taken_down() {
+    let pool = get_postgres_client().await;
+    let source = seed_source(&pool).await;
+    let changed = seed_listing(&pool, source, "changed").await;
+    let taken_down = seed_listing(&pool, source, "taken-down").await;
+    let jobs = job(&pool);
+    change_lifecycle(&pool, source, withdraw()).await;
+    while run(&jobs, 10).await != ListingSourceListingJobRound::Idle {}
+    sqlx::query("UPDATE product_listings SET version = version + 1 WHERE product_listing_id = $1")
+        .bind(changed.into_uuid())
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("change the listing: {error}"));
+    admin_take_down(&pool, taken_down).await;
+    // A takedown drops the listing's record; one recorded at its current version all the same
+    // must still not restore it.
+    sqlx::query(
+        "INSERT INTO listing_source_withdrawn_listings (listing_source_id, product_listing_id, withdrawn_version) \
+         SELECT listing_source_id, product_listing_id, version FROM product_listings WHERE product_listing_id = $1",
+    )
+    .bind(taken_down.into_uuid())
+    .execute(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("record the taken-down listing: {error}"));
+
+    change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
+    while run(&jobs, 10).await != ListingSourceListingJobRound::Idle {}
+
+    assert_eq!("WITHDRAWN", lifecycle(&pool, changed).await);
+    assert_eq!("WITHDRAWN", lifecycle(&pool, taken_down).await);
+    assert!(recorded(&pool, source).await.is_empty());
+    assert_eq!((2, Some(2), true), job_row(&pool, source).await);
+}
+
 /// Applies a provider's removal of the listing, as raw normalization does.
 async fn provider_removal(pool: &sqlx::PgPool, source: ListingSourceId, key: &str) {
     let mut tx = SqlxUnitOfWork::new(pool.clone())
