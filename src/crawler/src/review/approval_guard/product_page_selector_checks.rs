@@ -116,7 +116,7 @@ pub(super) fn sample_homepage(domain: &str, sample: &[String]) -> Option<Url> {
 }
 
 /// Up to [`MAX_INFORMATION_PAGES`] of the sample's information pages on the crawl host `domain`,
-/// spread over the sample by a hash of the URL: pages whose last path segment names a page about
+/// the shallowest first and spread over the sample by a hash of the URL at each depth: pages whose last path segment names a page about
 /// the shop ([`INFORMATION_WORDS`]), such as `/kontakt/`, `/fr/mentions-legales.htm` or
 /// `/dove-siamo-contatti/`, which are no product pages whatever URL shape they share with them.
 /// The console reads a candidate's selector on them as on the homepage, whether the pattern takes
@@ -128,9 +128,14 @@ pub(super) fn sample_information_pages(domain: &str, sample: &[String]) -> Vec<U
         .filter_map(|url| Url::parse(url).ok())
         .filter(|url| url_on_crawl_host(url, domain) && names_an_information_page(url))
         .collect();
+    // A shop links its own information pages from every page, near the root; a relative link a
+    // crawl resolved under each category, such as `/category/<name>/contact`, names none.
     pages.sort_by_cached_key(|url| {
         use sha2::{Digest, Sha256};
-        Sha256::digest(url.as_str().as_bytes())
+        let depth = url.path_segments().map_or(0, |segments| {
+            segments.filter(|segment| !segment.is_empty()).count()
+        });
+        (depth, Sha256::digest(url.as_str().as_bytes()))
     });
     pages.dedup();
     pages.truncate(MAX_INFORMATION_PAGES);
@@ -657,6 +662,26 @@ mod tests {
                 "{page}"
             );
         }
+    }
+
+    /// A relative `contact` link a crawl resolved under each category names no page of the shop;
+    /// its own information pages sit near the root.
+    #[test]
+    fn should_prefer_the_samples_shallowest_information_pages() {
+        let sample: Vec<String> = [
+            "https://shop.example/category/marbre/contact",
+            "https://shop.example/category/bronze/contact",
+            "https://shop.example/category/luminaire/contact",
+            "https://shop.example/category/argent/contact",
+            "https://shop.example/fr/contact/",
+            "https://shop.example/mentions-legales/",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+
+        let pages = sample_information_pages("shop.example", &sample);
+
+        assert_eq!(pages[..2], [url("/mentions-legales/"), url("/fr/contact/")]);
     }
 
     #[test]
