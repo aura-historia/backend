@@ -508,8 +508,12 @@ impl SpiderServiceImpl {
             return Ok(Vec::new());
         }
 
+        // A crawl may visit one page twice in a batch, such as its root reached once directly and
+        // once through a link that redirects to it, and storage refuses a URL given twice.
+        let mut seen = HashSet::new();
         let links = pages
             .iter()
+            .filter(|page| seen.insert(page.url.as_url()))
             .map(|page| self.discovered_url(page, pattern, shop_platform))
             .collect::<Vec<_>>();
 
@@ -5523,6 +5527,54 @@ mod service_tests {
             Arc::new(MockUrlMetadataRepository::new()),
             Arc::new(repository),
         )
+    }
+
+    /// A page a crawl visited twice in one batch is stored once: the repository refuses a batch
+    /// that names a URL twice, which failed every crawl of a shop whose root was also reached
+    /// through a redirect.
+    #[tokio::test]
+    async fn should_store_a_page_the_crawl_visited_twice_in_a_batch_once() {
+        let mut repository = MockUrlMetadataRepository::new();
+        repository
+            .expect_upsert_links_batch()
+            .once()
+            .withf(|_, links, _| {
+                links
+                    .iter()
+                    .map(|link| link.url.path().to_owned())
+                    .collect::<Vec<_>>()
+                    == ["/", "/product/1"]
+            })
+            .returning(|listing_source_id, links, _| {
+                let stored = stored_as_given(listing_source_id, links);
+                Box::pin(async move { Ok(stored) })
+            });
+        let service = SpiderServiceImpl::new(
+            SpiderServiceConfig::default(),
+            Box::new(MockSpider::new()),
+            Box::new(MockUrlPatternService::new()),
+            Arc::new(repository),
+            Arc::new(MockCrawlFrontierRepository::new()),
+        );
+        let pattern = ProductListingPattern::Known(ProductUrlPattern::parse("/product/").unwrap());
+        let mut store_wait = Duration::ZERO;
+
+        let stored = service
+            .persist_url_metadata_batch(
+                &ListingSourceId::new(),
+                &[
+                    crawled_page("/"),
+                    crawled_page("/product/1"),
+                    crawled_page("/"),
+                ],
+                &pattern,
+                None,
+                &mut store_wait,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(stored.len(), 2);
     }
 
     #[tokio::test]
