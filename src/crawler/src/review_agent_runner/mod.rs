@@ -725,6 +725,10 @@ mod tests {
                                 })
                             {
                                 review_detail(review, &claude_dir)
+                            } else if path.starts_with("/api/listing-sources/")
+                                && request.starts_with("GET ")
+                            {
+                                (200, json!({ "source_label": null }).to_string())
                             } else if path == AGENT_LIMITS_ROUTE
                                 && !claude_dir.join("limits_unreadable").exists()
                             {
@@ -2426,6 +2430,81 @@ echo "end $role $review" >> "$dir/order.log"
         assert!(
             !fixture.claude.directory.path().join("parked.log").exists(),
             "no park is asked for"
+        );
+    }
+
+    /// A final round left open on a candidate that changes the live listing-row rule, here an
+    /// author that ended without a label, is handed to a human on the console before the runner
+    /// holds it, so the console lists it among the reviews that need a human; a refused handover
+    /// holds nothing and cools the review down instead.
+    #[tokio::test]
+    async fn should_hand_a_listing_row_rule_change_to_a_human_before_leaving_it() {
+        let ended = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let refused = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![ended.clone(), refused.clone()]).await;
+        for open in [&ended, &refused] {
+            fixture.claude.mark("final_ended", open.review_id);
+            fixture.claude.mark("guard_rule_change", open.review_id);
+        }
+        fixture.claude.refuse_handover(refused.review_id);
+
+        let run = summary(&run_with(&fixture.settings(&[], &[])).await);
+        let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+
+        let handovers = fixture.claude.handovers();
+        assert!(
+            handovers.len() == 1
+                && handovers[0].starts_with(&format!("{} NEEDS_HUMAN OTHER ", ended.review_id))
+                && handovers[0].contains("LISTING_ROWS_NEED_HUMAN"),
+            "{handovers:?}"
+        );
+        assert_eq!((run.parked, run.left_for_human), (0, 1));
+        assert!(
+            state.left_for_human.contains_key(&ended.review_id)
+                && !state.left_for_human.contains_key(&refused.review_id)
+                && state.cooldowns.contains_key(&refused.review_id),
+            "{state:?}"
+        );
+    }
+
+    /// A final-round author that reports the source labelled while the console refused the label,
+    /// because the candidate changes the live listing-row rule, leaves the review to a human rather
+    /// than recording a park the source never got.
+    #[tokio::test]
+    async fn should_leave_a_refused_author_label_on_a_listing_row_rule_change_to_a_human() {
+        let stuck = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.mark("guard_rule_change", stuck.review_id);
+        fixture
+            .claude
+            .answer("author", author_envelope("SOURCE_LABELLED", 0.5));
+
+        let run = summary(&run_with(&fixture.settings(&[], &[])).await);
+        let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+
+        assert_eq!(
+            (run.final_rounds, run.parked, run.left_for_human),
+            (1, 0, 1)
+        );
+        assert!(
+            state.left_for_human.contains_key(&stuck.review_id),
+            "{state:?}"
+        );
+        let handovers = fixture.claude.handovers();
+        assert!(
+            handovers.len() == 1 && handovers[0].contains("LISTING_ROWS_NEED_HUMAN"),
+            "{handovers:?}"
         );
     }
 

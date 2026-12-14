@@ -233,6 +233,13 @@ impl Pass<'_> {
                 return;
             }
         }
+        if why == LeftForHumanBecause::ListingRowRuleChange
+            && !self.hand_rule_change_over(review).await
+        {
+            self.finish_final_round(review, FinalRoundOutcome::NotParked, None);
+            self.cool_down(review);
+            return;
+        }
         let since = OffsetDateTime::now_utc();
         let hold = LeftForHuman {
             since,
@@ -415,10 +422,11 @@ impl Pass<'_> {
     /// review, so a park would be refused on every run. A guard the runner cannot read counts as
     /// no such change, and a refused park cools down as any other.
     async fn changes_live_listing_rows(&self, review: &QueuedReview) -> bool {
-        matches!(
-            approval_failures(self.console, review.review_id).await,
-            Ok(Some(failed)) if failed.iter().any(|check| check == LISTING_ROWS_NEED_HUMAN)
-        )
+        review.artifact_type == ReviewArtifact::UrlPattern
+            && matches!(
+                approval_failures(self.console, review.review_id).await,
+                Ok(Some(failed)) if failed.iter().any(|check| check == LISTING_ROWS_NEED_HUMAN)
+            )
     }
 
     /// The park the approval guard's dry run calls for before the final-round reviewer runs;
@@ -574,6 +582,43 @@ impl Pass<'_> {
                 cause = ?std::error::Error::source(&error),
                 "Cannot end the review's final round after its park failed; it is worked again after the cooldown"
             );
+        }
+    }
+
+    /// Whether the review of a candidate that changes the live listing-row rule waits for a human on
+    /// the console, handing it over first while the round left it open (an author that ended
+    /// without a report, or a label the console refused), so the console lists it among the
+    /// reviews that need a human. False when the review cannot be read or handed over.
+    async fn hand_rule_change_over(&self, review: &QueuedReview) -> bool {
+        match waits_for_human(self.console, review.review_id).await {
+            Ok(true) => true,
+            Ok(false) => {
+                let cause = HandoverCause {
+                    reason: HandoverReason::NeedsHuman,
+                    category: HandoverCategory::Other,
+                };
+                let note = "The final-round candidate changes or drops the source's live listing-row rule, which only a human may (LISTING_ROWS_NEED_HUMAN).";
+                match hand_to_human(self.console, review.review_id, cause, note).await {
+                    Ok(_) => true,
+                    Err(error) => {
+                        warn!(
+                            review_id = %review.review_id,
+                            error = %error,
+                            cause = ?std::error::Error::source(&error),
+                            "Cannot hand a review whose candidate changes the live listing-row rule to a human; it is worked again after the cooldown"
+                        );
+                        false
+                    }
+                }
+            }
+            Err(error) => {
+                warn!(
+                    review_id = %review.review_id,
+                    error = %error,
+                    "Cannot read whether a review whose candidate changes the live listing-row rule waits for a human; it is worked again after the cooldown"
+                );
+                false
+            }
         }
     }
 
