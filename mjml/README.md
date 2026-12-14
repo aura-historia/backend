@@ -2,7 +2,9 @@
 
 The MJML sources of every email the backend sends. The image build ([`Dockerfile`](../Dockerfile))
 compiles each `*.mjml` file with the pinned MJML into the image's template directory
-(`MAIL_TEMPLATE_DIR`), as `<area>/<kind>/<language>.html`. The SES adapter
+(`MAIL_TEMPLATE_DIR`), as `<area>/<kind>/<language>.html`. It minifies the HTML (whitespace and
+plain comments; Outlook conditional comments and inline CSS stay as written) so a full saved-search
+digest stays under the size at which Gmail clips a message. The SES adapter
 ([`notification-email-aws`](../src/notification-email-aws)) loads and compiles every template
 it sends at startup, so a missing or broken template stops the worker instead of failing
 deliveries, and fills it with Handlebars data.

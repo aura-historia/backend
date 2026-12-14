@@ -50,7 +50,9 @@ jobs:
           set -euo pipefail
           template_count=0
           while IFS= read -r -d '' template; do
-            mjml/node_modules/.bin/mjml "$template" --output /dev/null
+            # The image build's flags (Dockerfile), so a template that cannot be minified fails here.
+            mjml/node_modules/.bin/mjml "$template" --config.minify true \
+              --config.minifyOptions '{"minifyCss": false}' --output /dev/null
             template_count=$((template_count + 1))
           done < <(git ls-files -z -- 'mjml/**/*.mjml')
           test "$template_count" -gt 0
