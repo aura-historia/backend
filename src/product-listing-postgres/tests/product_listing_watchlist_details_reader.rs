@@ -17,6 +17,7 @@ use product_listing_core::product_listing_image::ProductListingImage;
 use product_listing_core::product_listing_slug_id::ProductListingSlugId;
 
 use listing_source_core::ListingSourceId;
+use notification_core::notification_id::NotificationId;
 use product_listing_core::source_listing_id::SourceListingId;
 use product_listing_core::title::Title;
 use product_listing_postgres::{
@@ -31,6 +32,7 @@ use product_listing_service::ports::{
     ProductListingWatchlistDetailsReaderFactory, ProductListingWatchlistDetailsRequest,
     stamp_product_listing_event,
 };
+use search_filter_core::user_search_filter_id::UserSearchFilterId;
 use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_postgres_client};
 use time::{Duration, OffsetDateTime};
 use url::Url;
@@ -102,6 +104,78 @@ async fn should_join_watchlisted_product_localization_and_user_state() {
             .show_unassessed_or_sensitive_content
     );
     assert!(!user_state.search_filter.matched);
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_report_earliest_match_and_own_unseen_notifications_of_each_watched_listing() {
+    let pool = get_postgres_client().await;
+    let user_id = seed_user(&pool, "FREE", false).await;
+    let matched = persist_product(&pool, "watchlist-matched", None, None).await;
+    let notified = persist_product(&pool, "watchlist-notified", None, None).await;
+    insert_watchlist(
+        &pool,
+        user_id,
+        matched.id(),
+        true,
+        OffsetDateTime::UNIX_EPOCH,
+    )
+    .await;
+    insert_watchlist(
+        &pool,
+        user_id,
+        notified.id(),
+        true,
+        OffsetDateTime::UNIX_EPOCH,
+    )
+    .await;
+    let earliest_filter = deterministic_filter_id(2);
+    let lower_id_filter = deterministic_filter_id(1);
+    insert_search_filter_match(
+        &pool,
+        user_id,
+        lower_id_filter,
+        matched.id(),
+        OffsetDateTime::UNIX_EPOCH + Duration::days(1),
+    )
+    .await;
+    insert_search_filter_match(
+        &pool,
+        user_id,
+        earliest_filter,
+        matched.id(),
+        OffsetDateTime::UNIX_EPOCH,
+    )
+    .await;
+    let older_unseen = insert_notification(&pool, user_id, notified.id(), false, 1).await;
+    let newer_unseen = insert_notification(&pool, user_id, notified.id(), false, 2).await;
+    insert_notification(&pool, user_id, notified.id(), true, 3).await;
+    let matched_unseen = insert_notification(&pool, user_id, matched.id(), false, 1).await;
+
+    let product_listings = find_for_user(&pool, user_id, Language::En).await;
+    let user_state_of = |product_listing_id| {
+        product_listings
+            .iter()
+            .find(|view| view.item.product_listing_id == product_listing_id)
+            .and_then(|view| view.user_state.clone())
+            .unwrap_or_else(|| panic!("missing watched listing user state"))
+    };
+    let matched_state = user_state_of(matched.id());
+    let notified_state = user_state_of(notified.id());
+
+    assert_eq!(2, product_listings.len());
+    assert_eq!(
+        Some(earliest_filter),
+        matched_state.search_filter.user_search_filter_id
+    );
+    assert_eq!(
+        vec![matched_unseen],
+        matched_state.notification.unseen_notification_ids
+    );
+    assert!(!notified_state.search_filter.matched);
+    assert_eq!(
+        vec![newer_unseen, older_unseen],
+        notified_state.notification.unseen_notification_ids
+    );
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
@@ -229,8 +303,8 @@ async fn should_fetch_only_watched_listings_when_unwatched_listings_exist() {
 
     let unit_of_work = SqlxUnitOfWork::new(pool.clone());
     let mut tx = begin(&unit_of_work).await;
-    // With only index-driven nested loops left, the join order alone decides how many
-    // listings the read fetches. Starting anywhere but the watchlist fetches every listing.
+    // With only index-driven nested loops left, the read fetches exactly the listings it
+    // names: one for the watched listing, however many unwatched listings exist.
     sqlx::raw_sql(
         "SET LOCAL enable_seqscan = off; \
          SET LOCAL enable_hashjoin = off; \
@@ -459,6 +533,79 @@ async fn insert_watchlist(
     if let Err(error) = result {
         panic!("failed to seed product watchlist: {error}");
     }
+}
+
+fn deterministic_filter_id(sequence: u16) -> UserSearchFilterId {
+    let uuid = format!("01900000-0000-7000-8000-{sequence:012x}")
+        .parse::<uuid::Uuid>()
+        .unwrap_or_else(|error| panic!("valid deterministic UUIDv7 fixture: {error}"));
+    UserSearchFilterId::try_from(uuid)
+        .unwrap_or_else(|error| panic!("valid deterministic search-filter ID: {error}"))
+}
+
+async fn insert_search_filter_match(
+    pool: &sqlx::PgPool,
+    user_id: UserId,
+    filter_id: UserSearchFilterId,
+    product_listing_id: ProductListingId,
+    created: OffsetDateTime,
+) {
+    sqlx::query(
+        r#"
+        INSERT INTO search_filters (
+            user_search_filter_id, user_id, name, notifications, state, search, language, currency, matching_evidence_policy
+        ) VALUES ($1, $2, 'Saved search', true, 'ACTIVE', '{}'::jsonb, 'en', 'EUR', 'TEXT_ONLY')
+        "#,
+    )
+    .bind(filter_id.into_uuid())
+    .bind(user_id.into_uuid())
+    .execute(pool)
+    .await
+    .unwrap_or_else(|error| panic!("failed to seed search filter: {error}"));
+    sqlx::query(
+        r#"
+        INSERT INTO search_filter_matches (
+            user_id, user_search_filter_id, product_listing_id, origin_event_id,
+            user_search_filter_name, created
+        )
+        SELECT $1, $2, product_listing_id, current_event_id, 'Saved search', $4
+        FROM product_listings WHERE product_listing_id = $3
+        "#,
+    )
+    .bind(user_id.into_uuid())
+    .bind(filter_id.into_uuid())
+    .bind(product_listing_id.into_uuid())
+    .bind(created)
+    .execute(pool)
+    .await
+    .unwrap_or_else(|error| panic!("failed to seed search filter match: {error}"));
+}
+
+async fn insert_notification(
+    pool: &sqlx::PgPool,
+    user_id: UserId,
+    product_listing_id: ProductListingId,
+    seen: bool,
+    created_day: i64,
+) -> NotificationId {
+    let notification_id = NotificationId::new();
+    sqlx::query(
+        r#"
+        INSERT INTO notifications (
+            notification_id, user_id, kind, origin_event_id, product_listing_id, payload, seen, created
+        ) VALUES ($1, $2, 'WATCHLIST_AVAILABILITY_CHANGED', $3, $4, '{}'::jsonb, $5, $6)
+        "#,
+    )
+    .bind(notification_id.into_uuid())
+    .bind(user_id.into_uuid())
+    .bind(uuid::Uuid::now_v7())
+    .bind(product_listing_id.into_uuid())
+    .bind(seen)
+    .bind(OffsetDateTime::UNIX_EPOCH + Duration::days(created_day))
+    .execute(pool)
+    .await
+    .unwrap_or_else(|error| panic!("failed to seed notification: {error}"));
+    notification_id
 }
 
 fn sample_product(

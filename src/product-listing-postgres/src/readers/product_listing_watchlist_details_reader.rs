@@ -4,6 +4,7 @@ use crate::object_id::{PersistedObjectIdError, try_from_uuid};
 use application::error::box_error;
 use application::pagination::{Cursor, CursoredResult};
 use platform_postgres::SqlxTransaction;
+use product_listing_core::product_listing_id::ProductListingId;
 use product_listing_service::ports::{
     PersonalizedProductListingDetailsReadModel, ProductListingDetailsBatchReadError,
     ProductListingWatchlistDetailsCursor, ProductListingWatchlistDetailsReadError,
@@ -11,6 +12,7 @@ use product_listing_service::ports::{
     ProductListingWatchlistDetailsRequest,
 };
 use sqlx::PgConnection;
+use std::collections::HashMap;
 use time::OffsetDateTime;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -70,7 +72,7 @@ impl ProductListingWatchlistDetailsReader for SqlxProductListingWatchlistDetails
             .iter()
             .map(|entry| entry.product_listing_id)
             .collect::<Vec<_>>();
-        let mut details = find_details_batch(
+        let details = find_details_batch(
             &mut *self.connection,
             request.user_id,
             request.language,
@@ -81,10 +83,7 @@ impl ProductListingWatchlistDetailsReader for SqlxProductListingWatchlistDetails
         .map_err(watchlist_read_error)?;
 
         Ok(CursoredResult {
-            items: product_listing_ids
-                .iter()
-                .filter_map(|product_listing_id| details.remove(product_listing_id))
-                .collect(),
+            items: watched_in_page_order(&product_listing_ids, details),
             cursor: Cursor {
                 size: request.cursor.size,
                 search_after,
@@ -154,6 +153,23 @@ impl SqlxProductListingWatchlistDetailsReader<'_> {
     }
 }
 
+/// Orders the details as the page lists them. The batch reads its own snapshot, so a
+/// listing deleted or unwatched since the page was selected is left out.
+fn watched_in_page_order(
+    page: &[ProductListingId],
+    mut details: HashMap<ProductListingId, PersonalizedProductListingDetailsReadModel>,
+) -> Vec<PersonalizedProductListingDetailsReadModel> {
+    page.iter()
+        .filter_map(|product_listing_id| details.remove(product_listing_id))
+        .filter(|details| {
+            details
+                .user_state
+                .as_ref()
+                .is_some_and(|user_state| user_state.watchlist.watching)
+        })
+        .collect()
+}
+
 fn watchlist_read_error(
     error: ProductListingDetailsBatchReadError,
 ) -> ProductListingWatchlistDetailsReadError {
@@ -185,6 +201,94 @@ const SELECT_WATCHLIST_PAGE: &str = r#"
 mod tests {
     use super::*;
     use application::error::static_error;
+    use application::personalized::Personalized;
+    use domain_primitives::event_id::EventId;
+    use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId, ViewLink};
+    use product_listing_core::listing_lifecycle::ListingLifecycle;
+    use product_listing_core::product_listing::ProductListingPricing;
+    use product_listing_core::product_listing_slug_id::ProductListingSlugId;
+    use product_listing_core::source_listing_id::SourceListingId;
+    use product_listing_service::listing_text::ListingText;
+    use product_listing_service::ports::{
+        ListingSourceOperatorSummary, ListingSourceSummary, ProductListingDetailsReadModel,
+    };
+    use product_listing_service::user_state::{ProductListingUserState, WatchlistUserState};
+    use url::Url;
+
+    #[test]
+    fn should_keep_page_order_and_leave_out_listings_gone_or_unwatched_since_the_page() {
+        let [first, deleted, unwatched, last] = [(); 4].map(|()| ProductListingId::new());
+        let details = HashMap::from([
+            (last, watched_details(last, true)),
+            (unwatched, watched_details(unwatched, false)),
+            (first, watched_details(first, true)),
+        ]);
+
+        let items = watched_in_page_order(&[first, deleted, unwatched, last], details);
+
+        assert_eq!(
+            vec![first, last],
+            items
+                .iter()
+                .map(|details| details.item.product_listing_id)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    fn watched_details(
+        product_listing_id: ProductListingId,
+        watching: bool,
+    ) -> PersonalizedProductListingDetailsReadModel {
+        let url = Url::parse("https://example.test/listing")
+            .unwrap_or_else(|error| panic!("valid test URL: {error}"));
+        Personalized {
+            item: ProductListingDetailsReadModel {
+                product_listing_id,
+                product_listing_title_slug_id: ProductListingSlugId::raw("listing-a1b2c3")
+                    .unwrap_or_else(|error| panic!("valid test title slug: {error}")),
+                event_id: EventId::new(),
+                source: ListingSourceSummary {
+                    listing_source_id: ListingSourceId::new(),
+                    name: ListingSourceName::try_from("Source")
+                        .unwrap_or_else(|error| panic!("valid test source name: {error}")),
+                    slug_id: ListingSourceSlugId::raw("source")
+                        .unwrap_or_else(|error| panic!("valid test source slug: {error}")),
+                    operator: ListingSourceOperatorSummary {
+                        name: party_core::party_name::PartyName::try_from("Operator")
+                            .unwrap_or_else(|error| panic!("valid test operator name: {error}")),
+                        partner: false,
+                    },
+                },
+                source_listing_id: SourceListingId::try_from("listing")
+                    .unwrap_or_else(|error| panic!("valid test source listing ID: {error}")),
+                title: ListingText::select(None, None),
+                pricing: ProductListingPricing {
+                    price: None,
+                    price_estimate_min: None,
+                    price_estimate_max: None,
+                },
+                sale_observation: None,
+                availability: None,
+                lifecycle: ListingLifecycle::Active,
+                url: url.clone(),
+                view_link: ViewLink::non_affiliate(url),
+                images: Default::default(),
+                content_policy: None,
+                auction: None,
+                lot: None,
+                geography: None,
+                created: OffsetDateTime::UNIX_EPOCH,
+                updated: OffsetDateTime::UNIX_EPOCH,
+            },
+            user_state: Some(ProductListingUserState {
+                watchlist: WatchlistUserState {
+                    watching,
+                    notifications: watching,
+                },
+                ..ProductListingUserState::default()
+            }),
+        }
+    }
 
     #[test]
     fn should_keep_batch_failure_source_and_kind() {
