@@ -1,5 +1,6 @@
 use super::SampleLabels;
 use crate::spider::classification::listing_rows::ListingRows;
+use crate::spider::classification::product_page_selector::ProductPageSelector;
 use crate::spider::classification::product_url_pattern::{
     ProductUrlPattern, ProductUrlPatternError, UrlPatternMatching,
 };
@@ -26,6 +27,9 @@ pub struct UrlPatternReviewCandidate {
     /// The live pattern's listing-row rule; left out without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_listing_rows: Option<Box<ListingRows>>,
+    /// The live pattern's product page selector; left out without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_product_page_selector: Option<ProductPageSelector>,
     /// Which URLs on the crawl host of the review's ListingSource, its sample's among them, are
     /// product pages, as the author agent or a human labelled them; set only through the review's
     /// sample labels.
@@ -59,6 +63,10 @@ pub enum UrlPatternDecision {
         /// no page of their own ([`ProductUrlPattern::listing_rows`]); left out without one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         listing_rows: Option<Box<ListingRows>>,
+        /// The selector only the product pages among the pages the pattern takes match
+        /// ([`ProductUrlPattern::product_page_selector`]); left out without one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        product_page_selector: Option<ProductPageSelector>,
     },
     NoPattern,
     /// No pattern proposed yet: an operator must enter one before the review can be approved.
@@ -75,10 +83,14 @@ impl UrlPatternDecision {
                 matching,
                 requires_product_markup,
                 listing_rows,
+                product_page_selector,
             } => ProductUrlPattern::parse_matching(value, *matching)
                 .and_then(|pattern| pattern.with_exclude(exclude.as_deref()))
                 .and_then(|pattern| pattern.requiring_product_markup(*requires_product_markup))
                 .and_then(|pattern| pattern.with_listing_rows(listing_rows.as_deref().cloned()))
+                .and_then(|pattern| {
+                    pattern.with_product_page_selector(product_page_selector.clone())
+                })
                 .map(Some),
             Self::NoPattern | Self::Undecided => Ok(None),
         }
@@ -93,6 +105,7 @@ impl UrlPatternDecision {
             matching: pattern.matching(),
             requires_product_markup: pattern.requires_product_markup(),
             listing_rows: pattern.listing_rows().cloned().map(Box::new),
+            product_page_selector: pattern.product_page_selector().cloned(),
         }
     }
 
@@ -105,6 +118,7 @@ impl UrlPatternDecision {
             matching: UrlPatternMatching::FullUrlSearch,
             requires_product_markup: false,
             listing_rows: None,
+            product_page_selector: None,
         })
     }
 }
@@ -134,6 +148,9 @@ impl UrlPatternReviewCandidate {
                 .and_then(ProductUrlPattern::listing_rows)
                 .cloned()
                 .map(Box::new),
+            current_product_page_selector: current_pattern
+                .and_then(ProductUrlPattern::product_page_selector)
+                .cloned(),
             sample_labels: None,
         }
     }
@@ -146,6 +163,9 @@ impl UrlPatternReviewCandidate {
             Some(self.current_matching),
             self.current_requires_product_markup,
             self.current_listing_rows.as_deref().cloned(),
+            self.current_product_page_selector
+                .as_ref()
+                .map(ProductPageSelector::as_str),
         )
     }
 
@@ -200,6 +220,8 @@ struct PostedUrlPatternReviewCandidate {
     #[serde(default)]
     current_listing_rows: Option<Box<ListingRows>>,
     #[serde(default)]
+    current_product_page_selector: Option<ProductPageSelector>,
+    #[serde(default)]
     sample_labels: Option<SampleLabels>,
 }
 
@@ -212,6 +234,7 @@ impl From<PostedUrlPatternReviewCandidate> for UrlPatternReviewCandidate {
             current_matching,
             current_requires_product_markup,
             current_listing_rows,
+            current_product_page_selector,
             sample_labels,
         } = posted;
         Self {
@@ -221,6 +244,7 @@ impl From<PostedUrlPatternReviewCandidate> for UrlPatternReviewCandidate {
             current_matching,
             current_requires_product_markup,
             current_listing_rows,
+            current_product_page_selector,
             sample_labels,
         }
     }
@@ -244,6 +268,8 @@ enum PostedUrlPatternDecision {
         requires_product_markup: bool,
         #[serde(default)]
         listing_rows: Option<Box<ListingRows>>,
+        #[serde(default)]
+        product_page_selector: Option<ProductPageSelector>,
     },
     NoPattern {},
     Undecided {},
@@ -258,12 +284,14 @@ impl From<PostedUrlPatternDecision> for UrlPatternDecision {
                 matching,
                 requires_product_markup,
                 listing_rows,
+                product_page_selector,
             } => Self::Pattern {
                 value,
                 exclude,
                 matching,
                 requires_product_markup,
                 listing_rows,
+                product_page_selector,
             },
             PostedUrlPatternDecision::NoPattern {} => Self::NoPattern,
             PostedUrlPatternDecision::Undecided {} => Self::Undecided,
@@ -317,6 +345,7 @@ mod tests {
                 matching: UrlPatternMatching::PathAndQueryFullMatch,
                 requires_product_markup: false,
                 listing_rows: None,
+                product_page_selector: None,
             }
         );
         assert!(
@@ -337,6 +366,7 @@ mod tests {
                 matching: UrlPatternMatching::FullUrlSearch,
                 requires_product_markup: false,
                 listing_rows: None,
+                product_page_selector: None,
             },
             None,
         );
@@ -388,6 +418,7 @@ mod tests {
                     matching: UrlPatternMatching::FullUrlSearch,
                     requires_product_markup: false,
                     listing_rows: None,
+                    product_page_selector: None,
                 },
                 None,
             )

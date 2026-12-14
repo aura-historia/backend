@@ -120,13 +120,15 @@ pub fn proposal_checks(
         failed_checks: failed_checks
             .into_iter()
             // The dry run fetches nothing: only a staged candidate's pages are fetched, read for
-            // its markup and surveyed under its listing-row rule.
+            // its markup, surveyed under its listing-row rule and read under its product page
+            // selector.
             .filter(|check| {
                 !matches!(
                     check,
                     FailedApprovalCheck::SampleRedirectsNotFetched { .. }
                         | FailedApprovalCheck::ProductMarkupNotShown { .. }
                         | FailedApprovalCheck::ListingRowsNotSurveyed { .. }
+                        | FailedApprovalCheck::ProductPageSelectorNotRead { .. }
                 )
             })
             .collect(),
@@ -214,6 +216,7 @@ mod tests {
                 },
                 FailedApprovalCheck::SampleRedirectsNotFetched { probe_urls: 2 },
                 FailedApprovalCheck::ListingRowsNotSurveyed { probe_urls: 2 },
+                FailedApprovalCheck::ProductPageSelectorNotRead { probe_urls: 2 },
             ],
         );
 

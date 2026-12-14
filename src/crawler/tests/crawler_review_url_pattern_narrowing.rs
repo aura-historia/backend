@@ -196,6 +196,7 @@ async fn record_fetches_without_redirect(
                     final_url: &url,
                     describes_one_product: false,
                     rows: None,
+                    selector_match: None,
                 },
             )
             .await

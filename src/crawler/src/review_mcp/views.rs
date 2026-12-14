@@ -21,6 +21,7 @@ use crate::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crate::scraper::css_selector::removed_page_schema::RemovedPageSchema;
 use crate::scraper::css_selector::rule::ExtractionRule;
 use crate::spider::classification::listing_rows::ListingRows;
+use crate::spider::classification::product_page_selector::ProductPageSelector;
 use crate::spider::classification::product_url_pattern::{UrlPatternMatching, path_and_query};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -266,6 +267,11 @@ pub enum CandidateView {
         /// one.
         #[serde(skip_serializing_if = "Option::is_none")]
         current_listing_rows: Option<Box<ListingRows>>,
+        /// The product page selector of the ListingSource's pattern when the review opened, when
+        /// it had one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<String>")]
+        current_product_page_selector: Option<ProductPageSelector>,
         sample_labels: Vec<SampleLabelView>,
         labelled_at: Option<String>,
     },
@@ -278,7 +284,8 @@ pub enum UrlPatternDecisionView {
     /// in what `matching` names, takes it. Under PATH_AND_QUERY_FULL_MATCH the regex matches the
     /// whole path and query; under FULL_URL_SEARCH anywhere in the whole URL. With
     /// `requires_product_markup`, only the pages it takes whose own structured data describes one
-    /// schema.org Product are product pages.
+    /// schema.org Product are product pages; with `product_page_selector`, only the pages it takes
+    /// that have an element the CSS selector matches.
     Pattern {
         value: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -291,6 +298,9 @@ pub enum UrlPatternDecisionView {
         /// a human.
         #[serde(skip_serializing_if = "Option::is_none")]
         listing_rows: Option<Box<ListingRows>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<String>")]
+        product_page_selector: Option<ProductPageSelector>,
     },
     /// The ListingSource has no product URLs.
     NoPattern,
@@ -826,6 +836,7 @@ impl CandidateView {
             current_matching,
             current_requires_product_markup,
             current_listing_rows,
+            current_product_page_selector,
             sample_labels,
         } = candidate;
         let (sample_labels, labelled_at) = match sample_labels {
@@ -856,12 +867,14 @@ impl CandidateView {
                     matching,
                     requires_product_markup,
                     listing_rows,
+                    product_page_selector,
                 } => UrlPatternDecisionView::Pattern {
                     value,
                     exclude,
                     matching,
                     requires_product_markup,
                     listing_rows,
+                    product_page_selector,
                 },
                 UrlPatternDecision::NoPattern => UrlPatternDecisionView::NoPattern,
                 UrlPatternDecision::Undecided => UrlPatternDecisionView::Undecided,
@@ -871,6 +884,7 @@ impl CandidateView {
             current_exclude,
             current_requires_product_markup,
             current_listing_rows,
+            current_product_page_selector,
             sample_labels,
             labelled_at,
         }

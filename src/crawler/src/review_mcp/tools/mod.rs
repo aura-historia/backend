@@ -4,6 +4,7 @@
 //! tools are neither listed nor callable.
 
 mod author;
+mod page_reading;
 mod qualifier;
 mod reviewer;
 mod shared;

@@ -213,16 +213,17 @@ pub fn moved_pattern_and_exclude(
         Some(exclude) => Some(moved(exclude)?),
         None => None,
     };
-    // Only which page URLs the patterns take is compared, which neither the markup requirement nor
-    // the listing-row rule, the same on either host, changes.
+    // Only which page URLs the patterns take is compared, which neither the markup requirement, the
+    // product page selector nor the listing-row rule, the same on either host, changes.
     let former =
-        ProductUrlPattern::from_stored(Some(pattern), exclude, Some(matching), false, None)
+        ProductUrlPattern::from_stored(Some(pattern), exclude, Some(matching), false, None, None)
             .ok()??;
     let carried = ProductUrlPattern::from_stored(
         Some(&moved_pattern),
         moved_exclude.as_deref(),
         Some(matching),
         false,
+        None,
         None,
     )
     .ok()??;
@@ -565,12 +566,14 @@ mod tests {
                 matching: UrlPatternMatching::FullUrlSearch,
                 requires_product_markup: false,
                 listing_rows: None,
+                product_page_selector: None,
             },
             current_pattern: current.map(str::to_owned),
             current_exclude: None,
             current_matching: UrlPatternMatching::FullUrlSearch,
             current_requires_product_markup: false,
             current_listing_rows: None,
+            current_product_page_selector: None,
             sample_labels: Some(crate::review::model::SampleLabels {
                 labelled_at: time::OffsetDateTime::UNIX_EPOCH,
                 labels: vec![
@@ -607,6 +610,7 @@ mod tests {
                 matching: UrlPatternMatching::FullUrlSearch,
                 requires_product_markup: false,
                 listing_rows: None,
+                product_page_selector: None,
             }
         );
         assert_eq!(

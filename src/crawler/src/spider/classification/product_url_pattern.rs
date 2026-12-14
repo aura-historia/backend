@@ -1,6 +1,7 @@
 //! The regexes a ListingSource's product URLs are recognised by.
 
 use super::listing_rows::{ListingRows, ListingRowsError, listing_page_url};
+use super::product_page_selector::{ProductPageSelector, ProductPageSelectorError};
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -97,13 +98,15 @@ pub struct ProductUrlPattern {
 }
 
 /// Which of the pages a [`ProductUrlPattern`] takes the scraper keeps as product pages, and how:
-/// each one whole, only those whose own structured data describes one product, or the rows of
-/// each as the items of a listing page. A pattern reads its pages one way.
+/// each one whole, only those whose own structured data describes one product, only those its
+/// product page selector matches, or the rows of each as the items of a listing page. A pattern
+/// reads its pages one way.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 enum PageReading {
     #[default]
     Whole,
     ProductMarkup,
+    ProductPageSelector(Box<ProductPageSelector>),
     /// Boxed, so the patterns errors carry stay small.
     ListingRows(Box<ListingRows>),
 }
@@ -129,6 +132,14 @@ pub enum ProductUrlPatternError {
     /// rule every item no product page.
     #[error("a URL pattern with a listing-row rule cannot require product markup")]
     ListingRowsWithProductMarkup,
+    #[error(transparent)]
+    InvalidProductPageSelector(#[from] ProductPageSelectorError),
+    /// A pattern tells its product pages apart one way: by their markup, by a selector, or as
+    /// the rows of its listing pages.
+    #[error(
+        "a URL pattern with a product page selector can neither require product markup nor have a listing-row rule"
+    )]
+    ProductPageSelectorWithOtherReading,
 }
 
 impl ProductUrlPattern {
@@ -178,16 +189,51 @@ impl ProductUrlPattern {
         matching: Option<UrlPatternMatching>,
         requires_product_markup: bool,
         listing_rows: Option<ListingRows>,
+        product_page_selector: Option<&str>,
     ) -> Result<Option<Self>, ProductUrlPatternError> {
         include
             .map(|include| {
                 let matching = matching.ok_or(ProductUrlPatternError::MissingMatching)?;
+                let selector = product_page_selector
+                    .map(ProductPageSelector::new)
+                    .transpose()?;
                 Self::parse_matching(include, matching)?
                     .with_exclude(exclude)?
                     .requiring_product_markup(requires_product_markup)?
-                    .with_listing_rows(listing_rows)
+                    .with_listing_rows(listing_rows)?
+                    .with_product_page_selector(selector)
             })
             .transpose()
+    }
+
+    /// This pattern with the product page selector `selector`, or without one for `None`. A
+    /// selector of a pattern that requires product markup or has a listing-row rule is refused.
+    pub fn with_product_page_selector(
+        self,
+        selector: Option<ProductPageSelector>,
+    ) -> Result<Self, ProductUrlPatternError> {
+        let pages = match (selector, self.pages) {
+            (Some(selector), PageReading::Whole | PageReading::ProductPageSelector(_)) => {
+                PageReading::ProductPageSelector(Box::new(selector))
+            }
+            (Some(_), PageReading::ProductMarkup | PageReading::ListingRows(_)) => {
+                return Err(ProductUrlPatternError::ProductPageSelectorWithOtherReading);
+            }
+            (None, PageReading::ProductPageSelector(_)) => PageReading::Whole,
+            (None, pages) => pages,
+        };
+        Ok(Self { pages, ..self })
+    }
+
+    /// The selector that tells the product pages from the other pages the pattern takes, for a
+    /// shop whose pages share one URL shape and whose product pages carry no product markup: only
+    /// the pages it matches are product pages. Like a markup requirement, it changes no URL's
+    /// classification (`docs/crawler/extraction-and-review.md#product-page-selector`).
+    pub fn product_page_selector(&self) -> Option<&ProductPageSelector> {
+        match &self.pages {
+            PageReading::ProductPageSelector(selector) => Some(selector.as_ref()),
+            _ => None,
+        }
     }
 
     /// This pattern with the listing-row rule `listing_rows`, or without one for `None`. A rule
@@ -199,6 +245,9 @@ impl ProductUrlPattern {
         let pages = match (listing_rows, self.pages) {
             (Some(_), PageReading::ProductMarkup) => {
                 return Err(ProductUrlPatternError::ListingRowsWithProductMarkup);
+            }
+            (Some(_), PageReading::ProductPageSelector(_)) => {
+                return Err(ProductUrlPatternError::ProductPageSelectorWithOtherReading);
             }
             (Some(rows), _) => {
                 rows.validate()?;
@@ -217,7 +266,9 @@ impl ProductUrlPattern {
     pub fn listing_rows(&self) -> Option<&ListingRows> {
         match &self.pages {
             PageReading::ListingRows(rows) => Some(rows),
-            PageReading::Whole | PageReading::ProductMarkup => None,
+            PageReading::Whole
+            | PageReading::ProductMarkup
+            | PageReading::ProductPageSelector(_) => None,
         }
     }
 
@@ -230,6 +281,9 @@ impl ProductUrlPattern {
         let pages = match (requires_product_markup, self.pages) {
             (true, PageReading::ListingRows(_)) => {
                 return Err(ProductUrlPatternError::ListingRowsWithProductMarkup);
+            }
+            (true, PageReading::ProductPageSelector(_)) => {
+                return Err(ProductUrlPatternError::ProductPageSelectorWithOtherReading);
             }
             (true, _) => PageReading::ProductMarkup,
             (false, PageReading::ProductMarkup) => PageReading::Whole,
@@ -321,7 +375,9 @@ impl ProductUrlPattern {
                 .map_or(Cow::Borrowed(spelling), |url| {
                     Cow::Owned(listing_page_url(&url).to_string())
                 }),
-            PageReading::Whole | PageReading::ProductMarkup => Cow::Borrowed(spelling),
+            PageReading::Whole
+            | PageReading::ProductMarkup
+            | PageReading::ProductPageSelector(_) => Cow::Borrowed(spelling),
         }
     }
 }
@@ -377,6 +433,76 @@ mod tests {
         assert!(matches!(
             rows_first,
             Err(ProductUrlPatternError::ListingRowsWithProductMarkup)
+        ));
+    }
+
+    /// A pattern tells its product pages apart one way, whichever it was given first.
+    #[test]
+    fn should_refuse_a_product_page_selector_beside_markup_or_a_listing_row_rule() {
+        let rows = crate::spider::classification::listing_rows::ListingRows {
+            row: "div.item".to_owned(),
+            key: crate::spider::classification::listing_rows::RowKey::Attribute {
+                name: "id".to_owned(),
+            },
+        };
+        let selector = || {
+            ProductPageSelector::new("body.single-post").unwrap_or_else(|error| panic!("{error}"))
+        };
+        let with_selector = || {
+            ProductUrlPattern::parse("/shop/")
+                .and_then(|pattern| pattern.with_product_page_selector(Some(selector())))
+        };
+
+        for refused in [
+            with_selector().and_then(|pattern| pattern.requiring_product_markup(true)),
+            with_selector().and_then(|pattern| pattern.with_listing_rows(Some(rows.clone()))),
+            ProductUrlPattern::parse("/shop/")
+                .and_then(|pattern| pattern.requiring_product_markup(true))
+                .and_then(|pattern| pattern.with_product_page_selector(Some(selector()))),
+            ProductUrlPattern::parse("/shop/")
+                .and_then(|pattern| pattern.with_listing_rows(Some(rows.clone())))
+                .and_then(|pattern| pattern.with_product_page_selector(Some(selector()))),
+        ] {
+            assert!(
+                matches!(
+                    refused,
+                    Err(ProductUrlPatternError::ProductPageSelectorWithOtherReading)
+                ),
+                "{refused:?}"
+            );
+        }
+        let pattern = with_selector().unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(pattern.product_page_selector(), Some(&selector()));
+        assert!(!pattern.requires_product_markup() && pattern.listing_rows().is_none());
+        assert_ne!(
+            pattern,
+            ProductUrlPattern::parse("/shop/").unwrap_or_else(|error| panic!("{error}"))
+        );
+    }
+
+    /// A stored selector decodes through its constructor, so a stored one that no longer
+    /// validates keeps the pattern from decoding rather than read every page as a product page.
+    #[test]
+    fn should_refuse_a_stored_product_page_selector_that_does_not_validate() {
+        let stored = |selector| {
+            ProductUrlPattern::from_stored(
+                Some("/[^/]+/"),
+                None,
+                Some(UrlPatternMatching::PathAndQueryFullMatch),
+                false,
+                None,
+                Some(selector),
+            )
+        };
+
+        assert!(stored("body.single-post").is_ok_and(|pattern| {
+            pattern
+                .and_then(|pattern| pattern.product_page_selector().cloned())
+                .is_some()
+        }));
+        assert!(matches!(
+            stored("body"),
+            Err(ProductUrlPatternError::InvalidProductPageSelector(_))
         ));
     }
 
@@ -533,11 +659,11 @@ mod tests {
         }
         assert!(UrlPatternMatching::from_persisted("full_url_search").is_err());
         assert!(matches!(
-            ProductUrlPattern::from_stored(Some("/p/"), None, None, false, None),
+            ProductUrlPattern::from_stored(Some("/p/"), None, None, false, None, None),
             Err(ProductUrlPatternError::MissingMatching)
         ));
         assert!(
-            ProductUrlPattern::from_stored(None, None, None, false, None)
+            ProductUrlPattern::from_stored(None, None, None, false, None, None)
                 .is_ok_and(|pattern| pattern.is_none())
         );
     }

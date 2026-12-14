@@ -1304,24 +1304,26 @@ pub(crate) async fn stored_redirect_destination<'e>(
     })
 }
 
-/// A ListingSource's stored listing-row rule does not decode or apply.
+/// A ListingSource's stored listing-row rule or product page selector does not decode or apply.
 #[derive(Debug, thiserror::Error)]
-#[error("the stored listing-row rule is invalid")]
-struct InvalidStoredListingRows(#[source] application::error::BoxError);
+#[error("the stored listing-row rule or product page selector is invalid")]
+struct InvalidStoredPageReading(#[source] application::error::BoxError);
 
 /// The live URL pattern a scraper candidate carries from its ListingSource's columns, `None`
-/// without one or when a stored regex does not decode. A stored listing-row rule that does not
-/// decode or apply fails instead: without it a listing page would be captured as a product.
+/// without one or when a stored regex does not decode. A stored listing-row rule or product page
+/// selector that does not decode or apply fails instead: without it a listing page, or any page
+/// the pattern takes, would be captured as a product.
 fn scraper_candidate_pattern(
     include: Option<&str>,
     exclude: Option<&str>,
     matching: Option<&str>,
     requires_product_markup: bool,
     listing_rows: Option<serde_json::Value>,
-) -> Result<Option<ProductUrlPattern>, InvalidStoredListingRows> {
+    product_page_selector: Option<&str>,
+) -> Result<Option<ProductUrlPattern>, InvalidStoredPageReading> {
     let listing_rows = listing_rows_from_persisted(listing_rows)
-        .map_err(|error| InvalidStoredListingRows(Box::new(error)))?;
-    let has_rule = listing_rows.is_some();
+        .map_err(|error| InvalidStoredPageReading(Box::new(error)))?;
+    let has_rule = listing_rows.is_some() || product_page_selector.is_some();
     match UrlPatternMatching::from_persisted_column(matching).and_then(|matching| {
         ProductUrlPattern::from_stored(
             include,
@@ -1329,10 +1331,11 @@ fn scraper_candidate_pattern(
             matching,
             requires_product_markup,
             listing_rows,
+            product_page_selector,
         )
     }) {
         Ok(pattern) => Ok(pattern),
-        Err(error) if has_rule => Err(InvalidStoredListingRows(Box::new(error))),
+        Err(error) if has_rule => Err(InvalidStoredPageReading(Box::new(error))),
         Err(_) => Ok(None),
     }
 }
@@ -1405,6 +1408,7 @@ struct ScraperCandidateRow {
     url_pattern_matching: Option<String>,
     url_pattern_requires_product_markup: bool,
     url_pattern_listing_rows: Option<serde_json::Value>,
+    url_pattern_product_page_selector: Option<String>,
     url: String,
     source_record_key: String,
     last_scraped_hash: Option<String>,
@@ -1575,6 +1579,7 @@ macro_rules! scrapable_sources_cte {
             s.listing_source_id, s.crawl_host,
             s.listing_source_name, s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching,
             s.url_pattern_requires_product_markup, s.url_pattern_listing_rows,
+            s.url_pattern_product_page_selector,
             s.scrape_failure_streak,
             s.last_scrape_error_kind,
             s.next_scrape_at,
@@ -1679,7 +1684,8 @@ const SCRAPER_CANDIDATE_QUERY: &str = concat!(
     SELECT
         s.listing_source_id, s.crawl_host, s.listing_source_name,
         s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching,
-        s.url_pattern_requires_product_markup, s.url_pattern_listing_rows, u.url,
+        s.url_pattern_requires_product_markup, s.url_pattern_listing_rows,
+        s.url_pattern_product_page_selector, u.url,
         u.source_record_key,
         u.last_scraped_hash,
         u.last_scraped_schema_fingerprint,
@@ -1808,6 +1814,7 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
                 row.url_pattern_matching.as_deref(),
                 row.url_pattern_requires_product_markup,
                 row.url_pattern_listing_rows.clone(),
+                row.url_pattern_product_page_selector.as_deref(),
             ) {
                 Ok(url_pattern) => url_pattern,
                 Err(error) => {
@@ -1815,7 +1822,7 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
                         crate::logging::warn_in_source!(
                             listing_source_id = %row.listing_source_id,
                             error = ?error,
-                            "Not scraping a ListingSource whose stored listing-row rule is invalid"
+                            "Not scraping a ListingSource whose stored listing-row rule or product page selector is invalid"
                         );
                     }
                     continue;
@@ -3409,6 +3416,7 @@ mod tests {
                     Some("PATH_AND_QUERY_FULL_MATCH"),
                     false,
                     Some(rows),
+                    None,
                 )
             };
 
@@ -3428,6 +3436,27 @@ mod tests {
                 pattern(serde_json::json!({"row": "div.item", "key": {"type": "ATTRIBUTE", "name": "id"}}))
                     .is_ok_and(|pattern| pattern.is_some_and(|pattern| pattern.listing_rows().is_some()))
             );
+        }
+
+        /// Without its selector every page the source's pattern takes would be captured as a
+        /// product.
+        #[test]
+        fn should_refuse_a_candidate_whose_stored_product_page_selector_is_invalid() {
+            let pattern = |selector| {
+                scraper_candidate_pattern(
+                    Some("/[^/]+/"),
+                    None,
+                    Some("PATH_AND_QUERY_FULL_MATCH"),
+                    false,
+                    None,
+                    Some(selector),
+                )
+            };
+
+            assert!(pattern("body").is_err());
+            assert!(pattern("body.single-post").is_ok_and(|pattern| {
+                pattern.is_some_and(|pattern| pattern.product_page_selector().is_some())
+            }));
         }
     }
 }

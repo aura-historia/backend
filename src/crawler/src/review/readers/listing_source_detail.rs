@@ -32,6 +32,7 @@ pub struct ListingSourceDetailReader {
 const LIVE_CONFIGURATION: &str = "
     SELECT s.url_pattern_state, s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching,
            s.url_pattern_requires_product_markup, s.url_pattern_listing_rows,
+           s.url_pattern_product_page_selector,
            ps.product_schema, ps.updated AS schemas_updated,
            rp.removed_page_schema,
            pattern_review.review_id AS pattern_review_id,
@@ -274,6 +275,13 @@ fn detail_of_row(
                         row.try_get("url_pattern_listing_rows")?,
                     )
                     .map_err(decode)?,
+                product_page_selector: row
+                    .try_get::<Option<String>, _>("url_pattern_product_page_selector")?
+                    .map(
+                        crate::spider::classification::product_page_selector::ProductPageSelector::new,
+                    )
+                    .transpose()
+                    .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
                 approved_review_id: row
                     .try_get::<Option<uuid::Uuid>, _>("pattern_review_id")?
                     .map(crawler_review_id_from_uuid)

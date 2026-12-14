@@ -1,6 +1,6 @@
 use crate::logging::warn_in_source;
 use crate::network::policy::{NetworkErrorKind, domain_failure_kind};
-use crate::review::product_markup::describes_one_product;
+use crate::review::product_markup::shows_a_product_page;
 use crate::scraper::candidate_service::SchemaSeedCandidate;
 use crate::scraper::scraper_service::domain::errors::{HttpErrorMetadata, ScraperError};
 use crate::scraper::scraper_service::domain::product::{
@@ -27,8 +27,7 @@ impl ScraperServiceImpl {
     /// Fetches up to `schema_seed_pages` HTML pages to use as context when
     /// generating a schema for the first time.  Always includes `primary_html`
     /// as the first entry. A sampled page that redirects to a non-product page, is an
-    /// [empty document](empty_document), or lacks the product markup the pattern requires is
-    /// skipped. URL-scoped failures are best effort, but
+    /// [empty document](empty_document), or fails the pattern's product page test is skipped. URL-scoped failures are best effort, but
     /// circuit-opening transport failures are returned immediately.
     #[tracing::instrument(
         skip(self, primary_html),
@@ -105,14 +104,13 @@ impl ScraperServiceImpl {
                         );
                         continue;
                     }
-                    // Under a pattern that requires product markup, a page without it is no
-                    // product page however its URL looks (`docs/crawler/extraction-and-review.md#product-markup-requirement`).
-                    if product_url_pattern.is_some_and(ProductUrlPattern::requires_product_markup)
-                        && !describes_one_product(&sample.html, &sample.final_url)
-                    {
+                    // Under a pattern that requires product markup or has a product page
+                    // selector, a page that fails it is no product page however its URL looks
+                    // (`docs/crawler/extraction-and-review.md#product-markup-requirement`).
+                    if !shows_a_product_page(product_url_pattern, &sample.html, &sample.final_url) {
                         debug!(
                             sample_url = %sample_url,
-                            "Skipping a sampled schema-seed page without product markup"
+                            "Skipping a sampled schema-seed page that fails the pattern's product page test"
                         );
                         continue;
                     }

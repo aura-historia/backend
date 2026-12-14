@@ -9,6 +9,7 @@ use crate::scraper::css_selector::rule::{
     JsonLdProductProperty, SchemaOrgType, is_schema_org_type_iri, is_schema_org_web_page_iri,
     json_ld_product_value, top_level_nodes,
 };
+use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use regex::Regex;
 use schemars::JsonSchema;
 use scraper::{ElementRef, Html, Selector};
@@ -45,6 +46,26 @@ pub struct JsonLdProductIds {
 /// takes no removal from it.
 pub(crate) fn marks_up_one_product(html: &str) -> bool {
     ProductMarkup::of(&Html::parse_document(html)).marks_up_one_product()
+}
+
+/// Whether the page `html` fetched at `page_url` is a product page by what the pages of
+/// `pattern` must show: under a markup requirement its own structured data [describes one
+/// product](describes_one_product), under a product page selector the selector matches it, and
+/// any page is one under a pattern without either, or without a pattern
+/// (`docs/crawler/extraction-and-review.md#product-markup-requirement`,
+/// `#product-page-selector`).
+pub fn shows_a_product_page(
+    pattern: Option<&ProductUrlPattern>,
+    html: &str,
+    page_url: &Url,
+) -> bool {
+    match pattern {
+        Some(pattern) if pattern.requires_product_markup() => describes_one_product(html, page_url),
+        Some(pattern) => pattern
+            .product_page_selector()
+            .is_none_or(|selector| selector.matches(html)),
+        None => true,
+    }
 }
 
 /// Whether `html`, fetched from `page_url`, describes exactly one schema.org `Product` as the

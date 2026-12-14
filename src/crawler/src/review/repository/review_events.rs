@@ -189,6 +189,10 @@ pub(super) struct LiveUrlPattern {
     /// without one, as no event recorded before the rule existed had one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) url_pattern_listing_rows: Option<ListingRows>,
+    /// The pattern's [product page selector](ProductUrlPattern::product_page_selector), kept out
+    /// of the event without one, as no event recorded before the selector existed had one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) url_pattern_product_page_selector: Option<String>,
     pub(super) url_pattern_state: String,
 }
 
@@ -204,6 +208,9 @@ impl LiveUrlPattern {
             url_pattern_requires_product_markup: pattern
                 .is_some_and(ProductUrlPattern::requires_product_markup),
             url_pattern_listing_rows: pattern.and_then(ProductUrlPattern::listing_rows).cloned(),
+            url_pattern_product_page_selector: pattern
+                .and_then(ProductUrlPattern::product_page_selector)
+                .map(|selector| selector.as_str().to_owned()),
             url_pattern_state: if pattern.is_some() {
                 "MATCHED"
             } else {
@@ -227,6 +234,9 @@ impl LiveUrlPattern {
             url_pattern_listing_rows: self
                 .url_pattern_listing_rows
                 .filter(|_| self.url_pattern_state == "MATCHED"),
+            url_pattern_product_page_selector: self
+                .url_pattern_product_page_selector
+                .filter(|_| self.url_pattern_state == "MATCHED"),
             ..self
         }
     }
@@ -242,6 +252,7 @@ impl LiveUrlPattern {
             decision.url_pattern_matching,
             decision.url_pattern_requires_product_markup,
             decision.url_pattern_listing_rows,
+            decision.url_pattern_product_page_selector.as_deref(),
         )
     }
 }
@@ -561,6 +572,7 @@ mod tests {
                 url_pattern_matching: None,
                 url_pattern_requires_product_markup: false,
                 url_pattern_listing_rows: None,
+                url_pattern_product_page_selector: None,
                 url_pattern_state: "UNKNOWN".to_owned(),
             },
             approved_url_pattern: LiveUrlPattern {
@@ -569,6 +581,7 @@ mod tests {
                 url_pattern_matching: Some(UrlPatternMatching::PathAndQueryFullMatch),
                 url_pattern_requires_product_markup: false,
                 url_pattern_listing_rows: None,
+                url_pattern_product_page_selector: None,
                 url_pattern_state: "MATCHED".to_owned(),
             },
         }
@@ -784,6 +797,7 @@ mod tests {
                         url_pattern_matching: None,
                         url_pattern_requires_product_markup: false,
                         url_pattern_listing_rows: None,
+                        url_pattern_product_page_selector: None,
                         url_pattern_state: "MATCHED".to_owned(),
                     },
                 },

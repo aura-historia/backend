@@ -4,7 +4,7 @@
 
 use super::ReviewServer;
 use crate::CrawlerReviewId;
-use crate::review::approval_guard::SurveyedRows;
+use crate::review::approval_guard::{SelectorMatch, SurveyedRows};
 use crate::review::product_markup::describes_one_product;
 use crate::review::repository::{RedirectProbes, SampleFetch};
 use std::time::Duration;
@@ -21,14 +21,16 @@ const REDIRECT_PROBE_FETCH_DEADLINE: Duration = Duration::from_secs(120);
 
 impl ReviewServer {
     /// Fetches the redirect probe URLs of the review `review_id` that have no recent fetch
-    /// recorded, one after the other at the shop's pacing, and records where each led and what
-    /// the candidate's listing-row rule, if it has one, read on the page. Best effort: a URL whose
+    /// recorded, one after the other at the shop's pacing, and records where each led, what the
+    /// candidate's listing-row rule, if it has one, read on the page, and whether its product page
+    /// selector, if it has one, matched it. Best effort: a URL whose
     /// fetch fails records nothing, and nothing here refuses the request; the guard refuses while
     /// none of the URLs has a recorded fetch.
     pub(super) async fn probe_sample_redirects(&self, review_id: CrawlerReviewId) {
         let RedirectProbes {
             urls: due,
             listing_rows,
+            product_page_selector,
         } = match self.repository.redirect_probes_due(review_id).await {
             Ok(due) if !due.urls.is_empty() => due,
             Ok(_) => return,
@@ -66,11 +68,18 @@ impl ReviewServer {
                         })
                         .ok()
                 });
+                let selector_match = product_page_selector
+                    .as_ref()
+                    .map(|selector| SelectorMatch {
+                        selector: selector.clone(),
+                        matched: selector.matches(&fetched.html),
+                    });
                 let fetch = SampleFetch {
                     url: &url,
                     final_url: &fetched.final_url,
                     describes_one_product: describes_one_product(&fetched.html, &fetched.final_url),
                     rows: rows.as_ref(),
+                    selector_match: selector_match.as_ref(),
                 };
                 if let Err(error) = server
                     .repository

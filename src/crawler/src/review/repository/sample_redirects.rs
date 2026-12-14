@@ -10,12 +10,15 @@ use super::sample_labels::url_pattern_review_crawl_host;
 use super::url_pattern_sample::fetch_sample_urls;
 use super::{CrawlerReviewRepository, ReviewRepositoryError};
 use crate::CrawlerReviewId;
-use crate::review::approval_guard::{SampleRedirect, SurveyedRows, redirect_probe_urls};
+use crate::review::approval_guard::{
+    SampleRedirect, SelectorMatch, SurveyedRows, redirect_probe_urls,
+};
 use crate::review::model::{
     ARTIFACT_URL_PATTERN, STATUS_PENDING_REVIEW, UrlPatternReviewCandidate,
 };
 use crate::scraper::candidate_service::{RedirectDestination, stored_redirect_destination};
 use crate::spider::classification::listing_rows::{ListingRows, ROW_PARAMETER, listing_page_url};
+use crate::spider::classification::product_page_selector::ProductPageSelector;
 use listing_source_core::ListingSourceId;
 use serde::Deserialize;
 use url::Url;
@@ -26,27 +29,31 @@ use url::Url;
 const REDIRECT_EVIDENCE_MAX_AGE_SECS: f64 = 86_400.0;
 
 /// The redirect probe URLs the console has yet to fetch for a review, and the listing-row rule
-/// whose reading of each page it records with the fetch.
+/// and the product page selector whose reading of each page it records with the fetch.
 #[derive(Debug, Default)]
 pub struct RedirectProbes {
     pub urls: Vec<Url>,
     pub listing_rows: Option<ListingRows>,
+    pub product_page_selector: Option<ProductPageSelector>,
 }
 
 /// What the console found when it fetched a sample URL: the URL it led to, whether that page
-/// describes one product, and, for a candidate with a listing-row rule, what the rule read on it.
+/// describes one product, and, for a candidate with a listing-row rule or a product page
+/// selector, what the rule read on it or whether the selector matched it.
 pub struct SampleFetch<'a> {
     pub url: &'a Url,
     pub final_url: &'a Url,
     pub describes_one_product: bool,
     pub rows: Option<&'a SurveyedRows>,
+    pub selector_match: Option<&'a SelectorMatch>,
 }
 
 impl CrawlerReviewRepository {
     /// The redirect probe URLs of the pending URL-pattern review `review_id`'s current candidate
     /// without a fetch recorded within [`REDIRECT_EVIDENCE_MAX_AGE_SECS`], or, under a
-    /// listing-row rule, without a survey of that rule, which the console fetches before the
-    /// guard reads them, with the rule to survey them under. None for any other review, and for a
+    /// listing-row rule or a product page selector, without a reading of that rule or selector,
+    /// which the console fetches before the guard reads them, with the rule and the selector to
+    /// read them under. None for any other review, and for a
     /// candidate that does not decode or has no pattern, which fail elsewhere.
     pub async fn redirect_probes_due(
         &self,
@@ -67,29 +74,40 @@ impl CrawlerReviewRepository {
         else {
             return Ok(RedirectProbes::default());
         };
-        let listing_rows = candidate
-            .decision
-            .candidate_pattern()
-            .ok()
-            .flatten()
+        let pattern = candidate.decision.candidate_pattern().ok().flatten();
+        let listing_rows = pattern
+            .as_ref()
             .and_then(|pattern| pattern.listing_rows().cloned());
+        let product_page_selector = pattern
+            .as_ref()
+            .and_then(|pattern| pattern.product_page_selector().cloned());
         let crawl_host = url_pattern_review_crawl_host(&mut transaction, review_id).await?;
         let sample = fetch_sample_urls(&mut *transaction, review_id).await?;
         let mut urls = Vec::new();
         for url in redirect_probe_urls(&candidate, &crawl_host, &sample) {
             let recorded = recorded_redirect_target(&mut transaction, review_id, &url).await?;
-            let surveyed = |recorded: &RecordedFetch| match &listing_rows {
-                Some(rule) => recorded
-                    .rows
-                    .as_ref()
-                    .is_some_and(|rows| rows.rule == *rule),
-                None => true,
+            let surveyed = |recorded: &RecordedFetch| {
+                listing_rows.as_ref().is_none_or(|rule| {
+                    recorded
+                        .rows
+                        .as_ref()
+                        .is_some_and(|rows| rows.rule == *rule)
+                }) && product_page_selector.as_ref().is_none_or(|selector| {
+                    recorded
+                        .selector_match
+                        .as_ref()
+                        .is_some_and(|reading| reading.selector == *selector)
+                })
             };
             if !recorded.as_ref().is_some_and(surveyed) {
                 urls.push(url);
             }
         }
-        Ok(RedirectProbes { urls, listing_rows })
+        Ok(RedirectProbes {
+            urls,
+            listing_rows,
+            product_page_selector,
+        })
     }
 
     /// Records the console's `fetch` of a sample URL of the review `review_id` now on the
@@ -105,12 +123,18 @@ impl CrawlerReviewRepository {
             .map(serde_json::to_value)
             .transpose()
             .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let selector_match = fetch
+            .selector_match
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
         let mut transaction = self.pool.begin().await?;
         let rows_of_probe = probe_rows(&mut transaction, review_id, fetch.url).await?;
         sqlx::query(
             "UPDATE crawler_review_urls \
              SET redirect_target = $3, redirect_checked = clock_timestamp(), \
-                 redirect_target_describes_one_product = $4, listing_row_survey = $5 \
+                 redirect_target_describes_one_product = $4, listing_row_survey = $5, \
+                 product_page_selector_survey = $6 \
              WHERE review_id = $1 AND url = ANY($2)",
         )
         .bind(review_id.as_uuid())
@@ -118,6 +142,7 @@ impl CrawlerReviewRepository {
         .bind(fetch.final_url.as_str())
         .bind(fetch.describes_one_product)
         .bind(rows)
+        .bind(selector_match)
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;
@@ -140,6 +165,7 @@ pub(super) async fn fetch_sample_redirects(
             final_url,
             describes_one_product,
             rows,
+            selector_match,
         }) = recorded_redirect_target(transaction, review_id, url).await?
         else {
             continue;
@@ -154,6 +180,7 @@ pub(super) async fn fetch_sample_redirects(
             final_url_stored_as_non_product,
             describes_one_product,
             rows,
+            selector_match,
         });
     }
     Ok(redirects)
@@ -190,11 +217,21 @@ async fn probe_rows(
     Ok(spellings.into_iter().chain(items_on_probe).collect())
 }
 
+/// A recorded fetch as stored: the target, whether it describes one product, the listing-row
+/// survey and the product page selector survey.
+type RecordedRow = Option<(
+    String,
+    bool,
+    Option<serde_json::Value>,
+    Option<serde_json::Value>,
+)>;
+
 /// What the console found when it fetched a sample URL.
 struct RecordedFetch {
     final_url: Url,
     describes_one_product: bool,
     rows: Option<SurveyedRows>,
+    selector_match: Option<SelectorMatch>,
 }
 
 /// Where the sample URL `url`, as its [rows](probe_rows) record it, led when the console fetched
@@ -207,8 +244,9 @@ async fn recorded_redirect_target(
     url: &Url,
 ) -> Result<Option<RecordedFetch>, sqlx::Error> {
     let rows_of_probe = probe_rows(transaction, review_id, url).await?;
-    let recorded: Option<(String, bool, Option<serde_json::Value>)> = sqlx::query_as(
-        "SELECT redirect_target, redirect_target_describes_one_product, listing_row_survey \
+    let recorded: RecordedRow = sqlx::query_as(
+        "SELECT redirect_target, redirect_target_describes_one_product, listing_row_survey, \
+                product_page_selector_survey \
          FROM crawler_review_urls \
          WHERE review_id = $1 AND url = ANY($2) AND redirect_target IS NOT NULL \
            AND redirect_target_describes_one_product IS NOT NULL \
@@ -221,7 +259,7 @@ async fn recorded_redirect_target(
     .fetch_optional(&mut **transaction)
     .await?;
     recorded
-        .map(|(target, describes_one_product, rows)| {
+        .map(|(target, describes_one_product, rows, selector_match)| {
             let final_url = Url::parse(&target).map_err(|error| {
                 sqlx::Error::Decode(
                     format!("invalid persisted crawler_review_urls.redirect_target: {error}")
@@ -239,10 +277,22 @@ async fn recorded_redirect_target(
                         .into(),
                     )
                 })?;
+            let selector_match = selector_match
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| {
+                    sqlx::Error::Decode(
+                        format!(
+                            "invalid persisted crawler_review_urls.product_page_selector_survey: {error}"
+                        )
+                        .into(),
+                    )
+                })?;
             Ok(RecordedFetch {
                 final_url,
                 describes_one_product,
                 rows,
+                selector_match,
             })
         })
         .transpose()

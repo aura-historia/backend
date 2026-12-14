@@ -2097,48 +2097,58 @@ fn duplicate_page_error(
 }
 
 /// The approved product URL pattern of the ListingSource, `None` without one or when its regex
-/// does not compile; a listing-row rule that does not decode or parse fails. A URL a reviewer may not add, off the ListingSource's crawl host or not an http(s) URL
+/// does not compile; a listing-row rule or product page selector that does not decode or parse
+/// fails. A URL a reviewer may not add, off the ListingSource's crawl host or not an http(s) URL
 /// on the default port without credentials, is refused.
 async fn review_source_url_pattern<'e>(
     executor: impl sqlx::PgExecutor<'e>,
     listing_source_id: uuid::Uuid,
     url: &Url,
 ) -> Result<Option<ProductUrlPattern>, ReviewRepositoryError> {
-    let (crawl_host, include, exclude, matching, requires_product_markup, listing_rows) =
-        sqlx::query_as::<
-            _,
-            (
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                bool,
-                Option<serde_json::Value>,
-            ),
-        >(
-            "SELECT crawl_host, \
+    let (
+        crawl_host,
+        include,
+        exclude,
+        matching,
+        requires_product_markup,
+        listing_rows,
+        product_page_selector,
+    ) = sqlx::query_as::<
+        _,
+        (
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            bool,
+            Option<serde_json::Value>,
+            Option<String>,
+        ),
+    >(
+        "SELECT crawl_host, \
                 CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern END, \
                 CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_exclude END, \
                 CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_matching END, \
                 url_pattern_requires_product_markup, \
-                CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_listing_rows END \
+                CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_listing_rows END, \
+                CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_product_page_selector END \
          FROM listing_sources WHERE listing_source_id = $1",
-        )
-        .bind(listing_source_id)
-        .fetch_optional(executor)
-        .await?
-        .unwrap_or_default();
+    )
+    .bind(listing_source_id)
+    .fetch_optional(executor)
+    .await?
+    .unwrap_or_default();
     if !is_review_source_url(url, crawl_host.as_deref()) {
         return Err(ReviewRepositoryError::ReviewPageUrlNotAllowed(
             without_credentials(url).to_string(),
         ));
     }
-    // A rule that does not decode, or whose selectors do not parse, fails, so its listing pages are
-    // never judged as product pages; a pattern without a rule that does not compile reads as none,
-    // as before the rule existed.
+    // A rule or a product page selector that does not decode, or whose selectors do not parse,
+    // fails, so its listing pages or its other pages are never judged as product pages; a pattern
+    // without either that does not compile reads as none, as before they existed.
     let listing_rows = listing_rows_from_persisted(listing_rows)
         .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
-    let has_rule = listing_rows.is_some();
+    let has_rule = listing_rows.is_some() || product_page_selector.is_some();
     match UrlPatternMatching::from_persisted_column(matching.as_deref()).and_then(|matching| {
         ProductUrlPattern::from_stored(
             include.as_deref(),
@@ -2146,6 +2156,7 @@ async fn review_source_url_pattern<'e>(
             matching,
             requires_product_markup,
             listing_rows,
+            product_page_selector.as_deref(),
         )
     }) {
         Ok(pattern) => Ok(pattern),

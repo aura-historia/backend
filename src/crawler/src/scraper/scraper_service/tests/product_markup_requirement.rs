@@ -1,7 +1,8 @@
 //! Under a URL pattern that requires product markup, a never-captured page whose structured data
 //! describes no single product, such as a category page of a shop whose products and categories
 //! share one URL shape, takes the expiring no-product verdict before any cached schema extracts
-//! it; a product page, a captured listing and a pattern without the requirement scrape as before.
+//! it, and so does one a pattern's product page selector does not match; a product page, a
+//! captured listing and a pattern without either scrape as before.
 
 use super::*;
 use crate::scraper::scraper_service::ScraperError;
@@ -18,6 +19,27 @@ fn markup_pattern() -> ProductUrlPattern {
     ProductUrlPattern::parse("/products/")
         .unwrap_or_else(|error| panic!("{error}"))
         .requiring_product_markup(true)
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// [`sample_html`] as a WordPress post, the template a shop's items share.
+fn post_page() -> String {
+    sample_html().replace(
+        "<body>",
+        r#"<body class="post-template-default single single-post">"#,
+    )
+}
+
+fn selector_pattern() -> ProductUrlPattern {
+    ProductUrlPattern::parse("/products/")
+        .and_then(|pattern| {
+            pattern.with_product_page_selector(Some(
+                crate::spider::classification::product_page_selector::ProductPageSelector::new(
+                    "body.single-post",
+                )
+                .unwrap_or_else(|error| panic!("{error}")),
+            ))
+        })
         .unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -48,8 +70,14 @@ fn request(pattern: ProductUrlPattern) -> ScrapeRequest {
     }
 }
 
+#[rstest::rstest]
+#[case::without_product_markup(markup_pattern(), "describes no single product")]
+#[case::the_product_page_selector_does_not_match(selector_pattern(), "body.single-post")]
 #[tokio::test]
-async fn should_rule_a_never_captured_page_without_product_markup_no_product_page() {
+async fn should_rule_a_never_captured_page_that_fails_the_product_page_test_no_product_page(
+    #[case] pattern: ProductUrlPattern,
+    #[case] named: &str,
+) {
     let mut candidates = MockScraperCandidateService::new();
     candidates
         .expect_rule_no_product_page()
@@ -58,12 +86,13 @@ async fn should_rule_a_never_captured_page_without_product_markup_no_product_pag
         .returning(|_, _| Box::pin(async { Ok(CrawlerUrlWriteOutcome::Applied) }));
 
     let result = scraper(sample_html(), candidates)
-        .scrape(request(markup_pattern()))
+        .scrape(request(pattern))
         .await
         .result;
 
     assert!(
-        matches!(&result, Err(ScraperError::NotProductPage { url, .. }) if *url == product_url()),
+        matches!(&result, Err(ScraperError::NotProductPage { url, details })
+            if *url == product_url() && details.contains(named)),
         "{result:?}"
     );
 }
@@ -73,6 +102,12 @@ async fn should_rule_a_never_captured_page_without_product_markup_no_product_pag
 #[case::a_captured_listing_that_lost_its_markup(
     sample_html(),
     markup_pattern(),
+    Some(vec![4; 32])
+)]
+#[case::a_page_the_product_page_selector_matches(post_page(), selector_pattern(), None)]
+#[case::a_captured_listing_the_selector_no_longer_matches(
+    sample_html(),
+    selector_pattern(),
     Some(vec![4; 32])
 )]
 #[case::a_page_under_a_pattern_without_the_requirement(

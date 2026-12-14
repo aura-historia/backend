@@ -282,7 +282,7 @@ impl UrlMetadataRepositoryImpl {
         let row = sqlx::query(
             "SELECT crawl_host, url_pattern_state, url_pattern, url_pattern_exclude, \
                     url_pattern_matching, url_pattern_requires_product_markup, \
-                    url_pattern_listing_rows \
+                    url_pattern_listing_rows, url_pattern_product_page_selector \
              FROM listing_sources \
              WHERE listing_source_id = $1 \
              FOR KEY SHARE",

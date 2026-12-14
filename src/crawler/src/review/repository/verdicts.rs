@@ -745,7 +745,8 @@ async fn make_reviewed_url_pattern_live(
 macro_rules! live_url_pattern_select {
     () => {
         "SELECT url_pattern, url_pattern_exclude, url_pattern_matching, \
-                url_pattern_requires_product_markup, url_pattern_listing_rows, url_pattern_state \
+                url_pattern_requires_product_markup, url_pattern_listing_rows, \
+                url_pattern_product_page_selector, url_pattern_state \
          FROM listing_sources WHERE listing_source_id = $1"
     };
 }
@@ -771,6 +772,7 @@ type LiveUrlPatternRow = (
     Option<String>,
     bool,
     Option<serde_json::Value>,
+    Option<String>,
     String,
 );
 
@@ -796,6 +798,7 @@ fn live_url_pattern_of_row(
         url_pattern_matching,
         url_pattern_requires_product_markup,
         url_pattern_listing_rows,
+        url_pattern_product_page_selector,
         url_pattern_state,
     ): LiveUrlPatternRow,
 ) -> Result<LiveUrlPattern, ReviewRepositoryError> {
@@ -809,6 +812,7 @@ fn live_url_pattern_of_row(
         url_pattern_requires_product_markup,
         url_pattern_listing_rows: listing_rows_from_persisted(url_pattern_listing_rows)
             .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+        url_pattern_product_page_selector,
         url_pattern_state,
     })
 }
@@ -827,7 +831,7 @@ pub(super) async fn make_url_pattern_live(
         "UPDATE listing_sources \
          SET url_pattern = $2, url_pattern_exclude = $3, url_pattern_matching = $4, \
              url_pattern_state = $5, url_pattern_requires_product_markup = $6, \
-             url_pattern_listing_rows = $7 \
+             url_pattern_listing_rows = $7, url_pattern_product_page_selector = $8 \
          WHERE listing_source_id = $1",
     )
     .bind(uuid::Uuid::from(*listing_source_id))
@@ -846,6 +850,7 @@ pub(super) async fn make_url_pattern_live(
             .as_ref()
             .map(sqlx::types::Json),
     )
+    .bind(decision.url_pattern_product_page_selector.as_deref())
     .execute(&mut **transaction)
     .await?;
     let live_pattern = decision

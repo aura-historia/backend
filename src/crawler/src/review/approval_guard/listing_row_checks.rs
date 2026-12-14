@@ -344,6 +344,7 @@ mod tests {
                 rule: rule(),
                 survey,
             }),
+            selector_match: None,
         }
     }
 
@@ -383,6 +384,7 @@ mod tests {
         };
         let unsurveyed = SampleRedirect {
             rows: None,
+            selector_match: None,
             ..page("/moebel/", survey(&[]))
         };
 

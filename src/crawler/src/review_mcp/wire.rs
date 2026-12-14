@@ -41,6 +41,8 @@ pub(super) struct ListingSourceDetail {
 pub(super) struct LiveUrlPattern {
     pub(super) requires_product_markup: bool,
     pub(super) listing_rows: Option<crate::spider::classification::listing_rows::ListingRows>,
+    pub(super) product_page_selector:
+        Option<crate::spider::classification::product_page_selector::ProductPageSelector>,
 }
 
 /// One event of `GET /api/reviews/{id}`; its details stay with the console.
