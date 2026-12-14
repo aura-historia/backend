@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use url::Url;
 
+use super::link_path::is_followed_path;
 use super::robots::CrawlRobots;
 use super::url_shape::{ShapeYields, url_shape};
 use super::website_spider::{CrawlBudgetScale, CrawlPace};
@@ -244,9 +245,10 @@ impl FrontierProgress {
 }
 
 /// The links Spider follows, in the spelling it requests them: on the crawl root's host alone
-/// (its host whitelist), under the root's scheme, in the spelling the crawler stores and refused
-/// by neither the URL blacklist nor Spider's deny list. A link Spider would not request can never
-/// be visited, so it must never be carried over.
+/// (its host whitelist), under the root's scheme, in the spelling the crawler stores, refused
+/// by neither the URL blacklist nor Spider's deny list, and with a [path](is_followed_path) that
+/// neither nests itself nor goes deeper than the library follows. A link Spider would not request
+/// can never be visited, so it must never be carried over.
 pub(super) struct FollowRules {
     root: Url,
     host_whitelist: Regex,
@@ -272,7 +274,8 @@ impl FollowRules {
         let spelling = stored.as_url().as_str();
         let followed = self.host_whitelist.is_match(spelling)
             && !stored.is_blacklisted()
-            && !self.deny_list.is_match(spelling);
+            && !self.deny_list.is_match(spelling)
+            && is_followed_path(stored.as_url());
         followed.then_some(stored)
     }
 }
@@ -653,6 +656,31 @@ mod tests {
                 "https://shop.example/product/1",
                 "https://shop.example/product/6"
             ]
+        );
+    }
+
+    #[test]
+    fn should_drop_self_nesting_urls_from_the_carried_frontier_when_an_earlier_crawl_kept_them() {
+        let robots = robots("");
+        let rules = follow_rules(r"/denied");
+        let admission = SeedAdmission {
+            rules: &rules,
+            robots: &robots,
+        };
+        let frontier = [
+            url("/tische/impressum/"),
+            url("/tische/impressum/wegbeschreibung/impressum/"),
+            url("/tische/impressum/wegbeschreibung/impressum/wegbeschreibung/"),
+            url("/tische/eichentisch-123/"),
+        ];
+
+        assert_eq!(
+            seeded(&admission.frontier_seeds(&frontier, &FrontierOrder::default(), MAX_SEED_URLS)),
+            spellings(&[
+                "/tische/impressum/",
+                "/tische/impressum/wegbeschreibung/impressum/",
+                "/tische/eichentisch-123/"
+            ])
         );
     }
 
