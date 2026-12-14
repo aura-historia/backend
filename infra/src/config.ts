@@ -238,8 +238,8 @@ export function stageConfig(stage: StageName): StageConfig {
       // At most 4 in any 5 minutes outside incidents (2026-12-09 to 12-12); the /similar outage
       // of 12-09 failed 16 to 49 requests in every 5 minutes, 0.19% of all requests.
       maximumOrigin5xxPer5Minutes: 10,
-      // From 2026-12-13 17:33 to 12-14 09:45 the watchlist statements, which failed in bursts of
-      // 6 and 9 below the origin-5xx alarm, were the API's and MCP's only slow statements.
+      // From 2026-11-30 to 12-14 no 15-minute window held more than 1 API or MCP slow statement,
+      // except the watchlist outage (#3384), whose bursts of 6 and 9 stayed below origin-5xx.
       maximumSlowStatementsPer15Minutes: 3,
       crawler: {
         logGroupName: `/aura-historia/${stage}/host/crawler`,
