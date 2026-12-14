@@ -63,8 +63,8 @@ pub(crate) use agent_rounds_of_review;
 /// ([`held_for_non_product_loop`](super::held_for_non_product_loop)), which does
 /// not lapse, or, held for the humans who edit it, since a human opened it to edit the live
 /// configuration ([`held_for_human_edit`](super::held_for_human_edit)), which no human change
-/// lifts. It then waits for a human whatever its rounds. Binds `$1`, `$3` and `$4` as
-/// [`agent_rounds_of_review`].
+/// lifts. It then waits for a human whatever its rounds. Binds `$1`, `$3`
+/// and `$4` as [`agent_rounds_of_review`].
 macro_rules! handed_review_to_human {
     () => {
         concat!(

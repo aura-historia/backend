@@ -1,5 +1,6 @@
 use crate::logging::warn_in_source;
 use crate::network::policy::{NetworkErrorKind, domain_failure_kind};
+use crate::review::product_markup::shows_a_product_page;
 use crate::scraper::candidate_service::SchemaSeedCandidate;
 use crate::scraper::scraper_service::domain::errors::{HttpErrorMetadata, ScraperError};
 use crate::scraper::scraper_service::domain::product::{
@@ -7,8 +8,11 @@ use crate::scraper::scraper_service::domain::product::{
 };
 use crate::scraper::scraper_service::html_fetcher::{DomainFetchStats, FetchError};
 use crate::scraper::scraper_service::pipeline::empty_document::empty_document;
-use crate::scraper::scraper_service::pipeline::scrape_product::is_redirect_to_non_product_page;
+use crate::scraper::scraper_service::pipeline::scrape_product::{
+    answers_another_listing_page, is_redirect_to_non_product_page,
+};
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
+use crate::spider::classification::listing_rows::row_key;
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use listing_source_core::ListingSourceId;
 use tracing::debug;
@@ -22,8 +26,8 @@ pub(crate) struct SchemaSeedPage {
 impl ScraperServiceImpl {
     /// Fetches up to `schema_seed_pages` HTML pages to use as context when
     /// generating a schema for the first time.  Always includes `primary_html`
-    /// as the first entry. A sampled page that redirects to a non-product page or is an
-    /// [empty document](empty_document) is skipped. URL-scoped failures are best effort, but
+    /// as the first entry. A sampled page that redirects to a non-product page, is an
+    /// [empty document](empty_document), or fails the pattern's product page test is skipped. URL-scoped failures are best effort, but
     /// circuit-opening transport failures are returned immediately.
     #[tracing::instrument(
         skip(self, primary_html),
@@ -66,9 +70,20 @@ impl ScraperServiceImpl {
                 break;
             }
             let sample_url = seed_candidate.url;
+            // Under a listing-row rule the pattern takes the listing pages too, which are no
+            // product page; only an item URL is one (`docs/crawler/extraction-and-review.md#listing-rows`).
+            if product_url_pattern.is_some_and(|pattern| pattern.listing_rows().is_some())
+                && row_key(&sample_url).is_none()
+            {
+                continue;
+            }
             match self.html_fetcher.fetch(&sample_url).await {
                 Ok(sample) => {
                     if is_redirect_to_non_product_page(
+                        &sample_url,
+                        &sample.final_url,
+                        product_url_pattern,
+                    ) || answers_another_listing_page(
                         &sample_url,
                         &sample.final_url,
                         product_url_pattern,
@@ -86,6 +101,16 @@ impl ScraperServiceImpl {
                         debug!(
                             sample_url = %sample_url,
                             "Skipping a sampled schema-seed page that is an empty document"
+                        );
+                        continue;
+                    }
+                    // Under a pattern that requires product markup or has a product page
+                    // selector, a page that fails it is no product page however its URL looks
+                    // (`docs/crawler/extraction-and-review.md#product-markup-requirement`).
+                    if !shows_a_product_page(product_url_pattern, &sample.html, &sample.final_url) {
+                        debug!(
+                            sample_url = %sample_url,
+                            "Skipping a sampled schema-seed page that fails the pattern's product page test"
                         );
                         continue;
                     }

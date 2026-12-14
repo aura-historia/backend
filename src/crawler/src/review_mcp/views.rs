@@ -10,8 +10,8 @@ use super::bounds::{keep_first, keep_last, truncated_text};
 use super::wire;
 use crate::review::model::{
     CrawlerReview, CrawlerReviewPage, CrawlerReviewUrl, PendingReviewPage, PendingReviewSummary,
-    RepairRequest, ReviewSchemaMatrix, SampleLabels, SampleUrlLabel, SourceProductUrl,
-    UrlPatternDecision, UrlPatternReviewCandidate,
+    RepairRequest, ReviewSchemaMatrix, SampleLabels, SampleUrlLabel, SitemapSection,
+    SourceProductUrl, UrlPatternDecision, UrlPatternReviewCandidate, sitemap_sections_of,
 };
 use crate::review::page_projection::PageView;
 use crate::review::product_markup::JsonLdProductIds;
@@ -20,6 +20,8 @@ use crate::review::schema_evaluation::stored_schema_matrix;
 use crate::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crate::scraper::css_selector::removed_page_schema::RemovedPageSchema;
 use crate::scraper::css_selector::rule::ExtractionRule;
+use crate::spider::classification::listing_rows::ListingRows;
+use crate::spider::classification::product_page_selector::ProductPageSelector;
 use crate::spider::classification::product_url_pattern::{UrlPatternMatching, path_and_query};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -33,6 +35,9 @@ const MAX_SAMPLE_URLS: usize = 200;
 /// The most bytes the URLs of one sample page take as JSON, so a page of long URLs ends early,
 /// with its `sample_urls_next_offset`, instead of being cut by the answer bound.
 const MAX_SAMPLE_PAGE_BYTES: usize = 30 * 1024;
+/// The most bytes the sitemap sections of one `get_review` answer take as JSON, so a shop with many
+/// sitemap files never pushes the answer past its bound, which would cut the sample's seed.
+const MAX_SITEMAP_SECTION_BYTES: usize = 8 * 1024;
 /// The most events, the latest ones, `get_review` answers. The latest needs-repair request comes
 /// whole as `repair_request`, so the trail is for orientation, not for the repair.
 const MAX_EVENTS: usize = 10;
@@ -175,6 +180,62 @@ pub struct ReviewBody {
     /// The latest events of the review's trail, oldest first.
     pub events: Vec<EventView>,
     pub events_total: usize,
+    /// On a URL-pattern review, what the shop's sitemaps listed, file by file, as the latest crawl
+    /// that waited on the review read them: evidence of how the shop groups its pages, such as a
+    /// product sitemap whose examples show the product URL shape. The approval guard reads none of
+    /// it. Absent when no crawl recorded any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    pub sitemap_sections: Vec<SitemapSectionView>,
+}
+
+/// One sitemap file and what it listed.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SitemapSectionView {
+    /// The sitemap file, as path and query when it is on the crawl host.
+    pub url: String,
+    /// Pages the file listed on the shop's host that no file read before it listed.
+    pub pages: usize,
+    /// The first of those pages, each as path and query when it is on the crawl host.
+    pub examples: Vec<String>,
+}
+
+impl SitemapSectionView {
+    /// The sections the review records, in the order the crawl read their files (a product file of
+    /// an index first), up to [`MAX_SITEMAP_SECTION_BYTES`]; the cut is named in `truncations`.
+    fn of_review(review: &CrawlerReview, truncations: &mut Vec<String>) -> Vec<Self> {
+        let sections = sitemap_sections_of(&review.validation_summary);
+        let total = sections.len();
+        let mut bytes = 0;
+        let mut kept = Vec::new();
+        for section in sections {
+            let view = Self::of(section, review.listing_source_crawl_host.as_deref());
+            bytes += serde_json::to_vec(&view).map_or(usize::MAX, |json| json.len());
+            if bytes > MAX_SITEMAP_SECTION_BYTES {
+                break;
+            }
+            kept.push(view);
+        }
+        if kept.len() < total {
+            truncations.push(format!(
+                "sitemap_sections: the first {} of {total}",
+                kept.len()
+            ));
+        }
+        kept
+    }
+
+    fn of(section: SitemapSection, crawl_host: Option<&str>) -> Self {
+        Self {
+            url: relative_url(&section.url, crawl_host),
+            pages: section.pages,
+            examples: section
+                .examples
+                .iter()
+                .map(|example| relative_url(example, crawl_host))
+                .collect(),
+        }
+    }
 }
 
 /// A review's candidate.
@@ -198,6 +259,19 @@ pub enum CandidateView {
         /// had one.
         #[serde(skip_serializing_if = "Option::is_none")]
         current_matching: Option<UrlPatternMatching>,
+        /// Whether the ListingSource's pattern required product markup when the review opened;
+        /// left out when it did not.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        current_requires_product_markup: bool,
+        /// The listing-row rule of the ListingSource's pattern when the review opened, when it had
+        /// one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        current_listing_rows: Option<Box<ListingRows>>,
+        /// The product page selector of the ListingSource's pattern when the review opened, when
+        /// it had one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<String>")]
+        current_product_page_selector: Option<ProductPageSelector>,
         sample_labels: Vec<SampleLabelView>,
         labelled_at: Option<String>,
     },
@@ -208,12 +282,25 @@ pub enum CandidateView {
 pub enum UrlPatternDecisionView {
     /// A regex; a URL it matches is a product URL unless the exclusion, a regex matched anywhere
     /// in what `matching` names, takes it. Under PATH_AND_QUERY_FULL_MATCH the regex matches the
-    /// whole path and query; under FULL_URL_SEARCH anywhere in the whole URL.
+    /// whole path and query; under FULL_URL_SEARCH anywhere in the whole URL. With
+    /// `requires_product_markup`, only the pages it takes whose own structured data describes one
+    /// schema.org Product are product pages; with `product_page_selector`, only the pages it takes
+    /// that have an element the CSS selector matches.
     Pattern {
         value: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         exclude: Option<String>,
         matching: UrlPatternMatching,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        requires_product_markup: bool,
+        /// How the listing pages the pattern takes show their items as rows, each row an item
+        /// whose URL is the listing page's with its key in the `aura-row` query parameter; set by
+        /// a human.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        listing_rows: Option<Box<ListingRows>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<String>")]
+        product_page_selector: Option<ProductPageSelector>,
     },
     /// The ListingSource has no product URLs.
     NoPattern,
@@ -343,7 +430,9 @@ pub struct PageProjectionView {
     pub review_page_id: Option<String>,
     pub url: String,
     pub final_url: String,
-    /// Whether the page's JSON-LD or microdata describes exactly one schema.org `Product`. A hint,
+    /// Whether the page's JSON-LD or microdata describes exactly one schema.org `Product` as the
+    /// page's own, as
+    /// [`describes_one_product`](crate::review::product_markup::describes_one_product) decides it. A hint,
     /// never proof: the projection strips this markup with the scripts.
     pub describes_one_product: bool,
     /// The `productID` and `sku` of the page's top-level JSON-LD `Product`, null for one the page
@@ -467,7 +556,7 @@ pub struct SourcePage {
     pub projection: String,
     /// Whether the projection was cut to its bound.
     pub truncated: bool,
-    /// Whether the page's structured data describes exactly one product.
+    /// Whether the page's structured data describes exactly one product as the page's own.
     pub describes_one_product: bool,
     /// The shop's pages this page links, with their texts, which the projection leaves out: the
     /// category, shop and item pages to read next. The page's own content's links come first.
@@ -709,6 +798,7 @@ impl ReviewBody {
             matrix,
             events: events.into_iter().map(EventView::of).collect(),
             events_total,
+            sitemap_sections: SitemapSectionView::of_review(review, truncations),
         }
     }
 }
@@ -744,6 +834,9 @@ impl CandidateView {
             current_pattern,
             current_exclude,
             current_matching,
+            current_requires_product_markup,
+            current_listing_rows,
+            current_product_page_selector,
             sample_labels,
         } = candidate;
         let (sample_labels, labelled_at) = match sample_labels {
@@ -772,10 +865,16 @@ impl CandidateView {
                     value,
                     exclude,
                     matching,
+                    requires_product_markup,
+                    listing_rows,
+                    product_page_selector,
                 } => UrlPatternDecisionView::Pattern {
                     value,
                     exclude,
                     matching,
+                    requires_product_markup,
+                    listing_rows,
+                    product_page_selector,
                 },
                 UrlPatternDecision::NoPattern => UrlPatternDecisionView::NoPattern,
                 UrlPatternDecision::Undecided => UrlPatternDecisionView::Undecided,
@@ -783,6 +882,9 @@ impl CandidateView {
             current_matching: current_pattern.as_ref().map(|_| current_matching),
             current_pattern,
             current_exclude,
+            current_requires_product_markup,
+            current_listing_rows,
+            current_product_page_selector,
             sample_labels,
             labelled_at,
         }
@@ -1262,6 +1364,89 @@ mod tests {
         assert_eq!(view["events_total"], 50);
         assert_eq!(view["truncations"], json!(["events: the last 10 of 50"]));
         assert_eq!(view["matrix"], Value::Null);
+    }
+
+    #[test]
+    fn should_show_the_recorded_sitemap_sections_as_paths_on_the_crawl_host() {
+        let candidate = json!({ "decision": { "type": "UNDECIDED" }, "current_pattern": null });
+        let mut detail = url_pattern_detail(&candidate, 1, 0);
+        let without = json!(ReviewView::of(
+            url_pattern_detail(&candidate, 1, 0),
+            wire::Candidate::UrlPattern(decoded(candidate.clone())),
+            0,
+        ));
+        detail.review.validation_summary = json!({
+            "sitemap_sections": [{
+                "url": "https://www.antiques.example/product-sitemap.xml",
+                "pages": 412,
+                "examples": ["https://antiques.example/chair/", "https://elsewhere.example/table/"],
+            }],
+        });
+
+        let view = json!(ReviewView::of(
+            detail,
+            wire::Candidate::UrlPattern(decoded(candidate)),
+            0,
+        ));
+
+        assert_eq!(
+            view["sitemap_sections"],
+            json!([{
+                "url": "/product-sitemap.xml",
+                "pages": 412,
+                "examples": ["/chair/", "https://elsewhere.example/table/"],
+            }])
+        );
+        assert!(without.get("sitemap_sections").is_none(), "{without}");
+    }
+
+    /// Sections of a shop with many sitemap files stay within their own bound, so the answer bound
+    /// never has to cut the sample's seed for them.
+    #[test]
+    fn should_keep_the_first_sitemap_sections_within_their_byte_bound_and_name_the_cut() {
+        let candidate = json!({ "decision": { "type": "UNDECIDED" }, "current_pattern": null });
+        let mut detail = url_pattern_detail(&candidate, MAX_SAMPLE_URLS, MAX_EVENTS);
+        let long = "x".repeat(150);
+        detail.review.validation_summary = json!({
+            "sitemap_sections": (0..60).map(|file| json!({
+                "url": format!("https://antiques.example/product-sitemap{file}.xml"),
+                "pages": 1000,
+                "examples": (0..10)
+                    .map(|page| format!("https://antiques.example/shop/{long}-{file}-{page}/"))
+                    .collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+        });
+
+        let view = json!(ReviewView::of(
+            detail,
+            wire::Candidate::UrlPattern(decoded(candidate)),
+            0,
+        ));
+
+        let sections = view["sitemap_sections"].as_array().unwrap();
+        assert!(!sections.is_empty());
+        assert!(serde_json::to_vec(sections).unwrap().len() <= MAX_SITEMAP_SECTION_BYTES);
+        assert_eq!(sections[0]["url"], "/product-sitemap0.xml");
+        assert!(
+            view["truncations"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(format!(
+                    "sitemap_sections: the first {} of 60",
+                    sections.len()
+                ))),
+            "{}",
+            view["truncations"]
+        );
+        let bounded = crate::review_mcp::bounds::bound_answer(
+            view.clone(),
+            crate::review_mcp::bounds::MAX_TOOL_OUTPUT_BYTES,
+        )
+        .unwrap();
+        assert_eq!(
+            bounded["sample_urls"], view["sample_urls"],
+            "the seed is not cut"
+        );
     }
 
     #[test]

@@ -37,10 +37,6 @@ impl ReviewServer {
             .check_live_job(review_id, actor)
             .await
             .map_err(review_error)?;
-        self.repository
-            .check_page_inspection(review_id, actor)
-            .await
-            .map_err(review_error)?;
         let view = named::<PageView>(&request.query, "view")
             .map_err(|error| HttpResponse::json(400, &json!({ "error": error })))?
             .unwrap_or_default();
@@ -80,11 +76,12 @@ impl ReviewServer {
             .await
             .map_err(|err| live_url_fetch_error(url.as_str(), &err))?;
         let html = fetched.html;
+        let final_url = fetched.final_url.clone();
         let projected = tokio::task::spawn_blocking(move || {
             // The projection keeps its place under the limit while it parses, even when the
             // request stops waiting for it at its deadline.
             let _live_job = live_job;
-            ProjectedHtml::of(&html, view)
+            ProjectedHtml::of(&html, &final_url, view)
         })
         .await
         .map_err(internal_error)?;

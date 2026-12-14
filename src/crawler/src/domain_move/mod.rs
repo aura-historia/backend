@@ -213,11 +213,18 @@ pub fn moved_pattern_and_exclude(
         Some(exclude) => Some(moved(exclude)?),
         None => None,
     };
-    let former = ProductUrlPattern::from_stored(Some(pattern), exclude, Some(matching)).ok()??;
+    // Only which page URLs the patterns take is compared, which neither the markup requirement, the
+    // product page selector nor the listing-row rule, the same on either host, changes.
+    let former =
+        ProductUrlPattern::from_stored(Some(pattern), exclude, Some(matching), false, None, None)
+            .ok()??;
     let carried = ProductUrlPattern::from_stored(
         Some(&moved_pattern),
         moved_exclude.as_deref(),
         Some(matching),
+        false,
+        None,
+        None,
     )
     .ok()??;
     let takes = |pattern: &ProductUrlPattern, url: &Url| {
@@ -260,6 +267,7 @@ pub fn moved_url_pattern_candidate(
         value,
         exclude,
         matching,
+        ..
     } = &mut moved.decision
     {
         let (moved_value, moved_exclude) =
@@ -556,10 +564,16 @@ mod tests {
                 value: value.to_owned(),
                 exclude: Some(r"old-home\.example/cart".to_owned()),
                 matching: UrlPatternMatching::FullUrlSearch,
+                requires_product_markup: false,
+                listing_rows: None,
+                product_page_selector: None,
             },
             current_pattern: current.map(str::to_owned),
             current_exclude: None,
             current_matching: UrlPatternMatching::FullUrlSearch,
+            current_requires_product_markup: false,
+            current_listing_rows: None,
+            current_product_page_selector: None,
             sample_labels: Some(crate::review::model::SampleLabels {
                 labelled_at: time::OffsetDateTime::UNIX_EPOCH,
                 labels: vec![
@@ -594,6 +608,9 @@ mod tests {
                 value: r"new\-home\.example/item/".to_owned(),
                 exclude: Some(r"new\-home\.example/cart".to_owned()),
                 matching: UrlPatternMatching::FullUrlSearch,
+                requires_product_markup: false,
+                listing_rows: None,
+                product_page_selector: None,
             }
         );
         assert_eq!(

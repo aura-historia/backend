@@ -5,6 +5,8 @@
 //! observe a later removal or restock. Page and schema hashes avoid needless extraction; the shared raw
 //! normalization-input hash avoids needless operational raw captures.
 
+use crate::scraper::same_product::are_spellings_of_one_page;
+use crate::spider::classification::listing_rows::{ROW_PARAMETER, listing_rows_from_persisted};
 use crate::spider::classification::product_url_pattern::{ProductUrlPattern, UrlPatternMatching};
 use async_trait::async_trait;
 use listing_source_core::ListingSourceId;
@@ -336,6 +338,64 @@ where
             .map_err(|error| sqlx::Error::Decode(Box::new(error)))
     })
     .transpose()
+}
+
+/// The carrier of the listing row `row_item`, an item URL whose page shows no identity: the
+/// earliest stored product URL of the ListingSource other than it that names the same row in
+/// another spelling of its listing page ([`are_spellings_of_one_page`]), such as its language
+/// directory, and carries a captured listing as an [`IdentityCarrier`] does: a product URL, not
+/// retired, not in an identity conflict and without a removal the mass-removal guard holds, whose
+/// last capture recorded a titled product (a captured removal clears the title, as it clears the
+/// identity an [`IdentityCarrier`] shows, so an untitled row carries nothing and its spelling is
+/// captured as a duplicate rather than retired against a withdrawn listing). Such a row is captured
+/// under the hash of its own item URL, which no other spelling shares, so it is found by its
+/// spelling instead (`docs/crawler/scheduling-and-retries.md#captured-identity`). A URL that names
+/// no row has none.
+pub async fn row_spelling_carrier<'e, E>(
+    executor: E,
+    listing_source_id: &ListingSourceId,
+    row_item: &Url,
+) -> Result<Option<IdentityCarrier>, sqlx::Error>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    let Some(key_parameter) = row_item.query().and_then(|query| {
+        query
+            .split('&')
+            .find(|pair| pair.starts_with(&format!("{ROW_PARAMETER}=")))
+    }) else {
+        return Ok(None);
+    };
+    let listing_source_id_uuid: uuid::Uuid = (*listing_source_id).into();
+    // The key's query pair, which an item URL ends with (`item_url`), narrows the source's URLs to
+    // the rows of that key; the spelling of their listing pages is compared here, as the crawler
+    // spells URLs.
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT carrier.url, carrier.last_captured_title
+         FROM listing_source_urls carrier
+         WHERE carrier.listing_source_id = $1
+           AND carrier.url <> $2
+           AND right(carrier.url, length($3) + 1) IN ('?' || $3, '&' || $3)
+           AND carrier.last_source_listing_id IS NOT NULL
+           AND carrier.last_captured_title IS NOT NULL
+           AND COALESCE(carrier.last_error_kind, '') NOT IN ('SourceListingIdConflict', $4)
+           AND carrier.url_class = 'product'
+           AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
+         ORDER BY carrier.created, carrier.url",
+    )
+    .bind(listing_source_id_uuid)
+    .bind(row_item.as_str())
+    .bind(key_parameter)
+    .bind(MASS_REMOVAL_HELD_ERROR_KIND)
+    .fetch_all(executor)
+    .await?;
+    for (url, title) in rows {
+        let url = Url::parse(&url).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+        if are_spellings_of_one_page(&url, row_item) {
+            return Ok(Some(IdentityCarrier { url, title }));
+        }
+    }
+    Ok(None)
 }
 
 /// A product URL of a ListingSource that a scraped page's head names as itself, by its canonical
@@ -778,6 +838,13 @@ pub trait ScraperCandidateService: Send + Sync {
         source_listing_id: &str,
         excluding_url: &Url,
     ) -> Result<Option<IdentityCarrier>, sqlx::Error>;
+    /// The [carrier](row_spelling_carrier) of the listing row `row_item`, whose page shows no
+    /// identity, among the ListingSource's other spellings of its row.
+    async fn row_spelling_carrier(
+        &self,
+        listing_source_id: &ListingSourceId,
+        row_item: &Url,
+    ) -> Result<Option<IdentityCarrier>, sqlx::Error>;
     /// The [declared carrier](DeclaredCarrier) of `page` among the ListingSource's product URLs
     /// stored under one of `declared`, the pages its head names.
     async fn declared_carrier<'a>(
@@ -832,6 +899,19 @@ pub trait ScraperCandidateService: Send + Sync {
         &self,
         completion: &RemovalCompletion,
     ) -> Result<CrawlerUrlWriteOutcome, sqlx::Error>;
+    /// Stores `urls`, the item URLs a listing page under `pattern`'s listing-row rule shows, as
+    /// product URLs of the ListingSource, as the spider stores the links it finds
+    /// (`docs/crawler/extraction-and-review.md#listing-rows`). Refused, storing nothing, when
+    /// `pattern` is no longer the ListingSource's live pattern.
+    async fn register_listing_row_urls(
+        &self,
+        listing_source_id: &ListingSourceId,
+        pattern: &ProductUrlPattern,
+        urls: &[Url],
+    ) -> Result<
+        (),
+        crate::spider::classification::url_metadata_repository::UrlMetadataRepositoryError,
+    >;
     /// Touch a page/schema fast-path scrape without changing the raw input or disposition.
     async fn touch_scraped(
         &self,
@@ -1290,6 +1370,42 @@ pub(crate) async fn stored_redirect_destination<'e>(
     })
 }
 
+/// A ListingSource's stored listing-row rule or product page selector does not decode or apply.
+#[derive(Debug, thiserror::Error)]
+#[error("the stored listing-row rule or product page selector is invalid")]
+struct InvalidStoredPageReading(#[source] application::error::BoxError);
+
+/// The live URL pattern a scraper candidate carries from its ListingSource's columns, `None`
+/// without one or when a stored regex does not decode. A stored listing-row rule or product page
+/// selector that does not decode or apply fails instead: without it a listing page, or any page
+/// the pattern takes, would be captured as a product.
+fn scraper_candidate_pattern(
+    include: Option<&str>,
+    exclude: Option<&str>,
+    matching: Option<&str>,
+    requires_product_markup: bool,
+    listing_rows: Option<serde_json::Value>,
+    product_page_selector: Option<&str>,
+) -> Result<Option<ProductUrlPattern>, InvalidStoredPageReading> {
+    let listing_rows = listing_rows_from_persisted(listing_rows)
+        .map_err(|error| InvalidStoredPageReading(Box::new(error)))?;
+    let has_rule = listing_rows.is_some() || product_page_selector.is_some();
+    match UrlPatternMatching::from_persisted_column(matching).and_then(|matching| {
+        ProductUrlPattern::from_stored(
+            include,
+            exclude,
+            matching,
+            requires_product_markup,
+            listing_rows,
+            product_page_selector,
+        )
+    }) {
+        Ok(pattern) => Ok(pattern),
+        Err(error) if has_rule => Err(InvalidStoredPageReading(Box::new(error))),
+        Err(_) => Ok(None),
+    }
+}
+
 /// The URLs a redirect destination may already be stored under: its page with or without the
 /// trailing slash names one page (`docs/crawler/networking.md#stored-urls`), so a row under either
 /// spelling makes the destination known instead of gaining a second row for the page.
@@ -1356,6 +1472,9 @@ struct ScraperCandidateRow {
     url_pattern: Option<String>,
     url_pattern_exclude: Option<String>,
     url_pattern_matching: Option<String>,
+    url_pattern_requires_product_markup: bool,
+    url_pattern_listing_rows: Option<serde_json::Value>,
+    url_pattern_product_page_selector: Option<String>,
     url: String,
     source_record_key: String,
     last_scraped_hash: Option<String>,
@@ -1525,6 +1644,8 @@ macro_rules! scrapable_sources_cte {
         SELECT
             s.listing_source_id, s.crawl_host,
             s.listing_source_name, s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching,
+            s.url_pattern_requires_product_markup, s.url_pattern_listing_rows,
+            s.url_pattern_product_page_selector,
             s.scrape_failure_streak,
             s.last_scrape_error_kind,
             s.next_scrape_at,
@@ -1628,7 +1749,9 @@ const SCRAPER_CANDIDATE_QUERY: &str = concat!(
     )
     SELECT
         s.listing_source_id, s.crawl_host, s.listing_source_name,
-        s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching, u.url,
+        s.url_pattern, s.url_pattern_exclude, s.url_pattern_matching,
+        s.url_pattern_requires_product_markup, s.url_pattern_listing_rows,
+        s.url_pattern_product_page_selector, u.url,
         u.source_record_key,
         u.last_scraped_hash,
         u.last_scraped_schema_fingerprint,
@@ -1726,6 +1849,9 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
             .await?;
 
         let mut candidates = Vec::new();
+        // The sources whose invalid rule was logged, so a source warns once per read, not once
+        // per due URL.
+        let mut invalid_rules = std::collections::HashSet::new();
         for row in rows {
             let Some(url) = Url::parse(&row.url).ok() else {
                 continue;
@@ -1748,23 +1874,32 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
             )?;
             let identity_conflict_streak = u32::try_from(row.identity_conflict_streak)
                 .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+            let url_pattern = match scraper_candidate_pattern(
+                row.url_pattern.as_deref(),
+                row.url_pattern_exclude.as_deref(),
+                row.url_pattern_matching.as_deref(),
+                row.url_pattern_requires_product_markup,
+                row.url_pattern_listing_rows.clone(),
+                row.url_pattern_product_page_selector.as_deref(),
+            ) {
+                Ok(url_pattern) => url_pattern,
+                Err(error) => {
+                    if invalid_rules.insert(row.listing_source_id) {
+                        crate::logging::warn_in_source!(
+                            listing_source_id = %row.listing_source_id,
+                            error = ?error,
+                            "Not scraping a ListingSource whose stored listing-row rule or product page selector is invalid"
+                        );
+                    }
+                    continue;
+                }
+            };
             candidates.push(ScraperCandidate {
                 listing_source_id: ListingSourceId::try_from(row.listing_source_id)
                     .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
                 crawl_host: row.crawl_host,
                 listing_source_name: row.listing_source_name,
-                url_pattern: UrlPatternMatching::from_persisted_column(
-                    row.url_pattern_matching.as_deref(),
-                )
-                .and_then(|matching| {
-                    ProductUrlPattern::from_stored(
-                        row.url_pattern.as_deref(),
-                        row.url_pattern_exclude.as_deref(),
-                        matching,
-                    )
-                })
-                .ok()
-                .flatten(),
+                url_pattern,
                 url,
                 source_record_key: row.source_record_key,
                 last_scraped_hash: row.last_scraped_hash,
@@ -1928,6 +2063,14 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
             excluding_url,
         )
         .await
+    }
+
+    async fn row_spelling_carrier(
+        &self,
+        listing_source_id: &ListingSourceId,
+        row_item: &Url,
+    ) -> Result<Option<IdentityCarrier>, sqlx::Error> {
+        row_spelling_carrier(&self.pool, listing_source_id, row_item).await
     }
 
     async fn declared_carrier<'a>(
@@ -2196,6 +2339,33 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
         } else {
             CrawlerUrlWriteOutcome::NoopStale
         })
+    }
+
+    async fn register_listing_row_urls(
+        &self,
+        listing_source_id: &ListingSourceId,
+        pattern: &ProductUrlPattern,
+        urls: &[Url],
+    ) -> Result<
+        (),
+        crate::spider::classification::url_metadata_repository::UrlMetadataRepositoryError,
+    > {
+        use crate::spider::classification::url_metadata::UrlClass;
+        use crate::spider::classification::url_metadata_repository::{
+            DiscoveredUrl, UrlMetadataRepository, UrlMetadataRepositoryImpl,
+        };
+        let links: Vec<DiscoveredUrl> = urls
+            .iter()
+            .map(|url| DiscoveredUrl {
+                url: url.clone(),
+                url_class: UrlClass::ProductListing,
+                canonical: None,
+            })
+            .collect();
+        UrlMetadataRepositoryImpl::new(self.pool.clone())
+            .upsert_links_batch(listing_source_id, &links, Some(pattern))
+            .await
+            .map(|_| ())
     }
 
     async fn touch_scraped(
@@ -3304,6 +3474,63 @@ mod tests {
             assert!(page_directive_refusal_run_from_row(0, Some(since)).is_err());
             assert!(page_directive_refusal_run_from_row(2, None).is_err());
             assert!(page_directive_refusal_run_from_row(-1, Some(since)).is_err());
+        }
+    }
+
+    mod stored_listing_rows {
+        use super::super::*;
+
+        /// Without its rule the source's listing pages would be captured as products.
+        #[test]
+        fn should_refuse_a_candidate_whose_stored_listing_row_rule_is_invalid() {
+            let pattern = |rows: serde_json::Value| {
+                scraper_candidate_pattern(
+                    Some("/shop/"),
+                    None,
+                    Some("PATH_AND_QUERY_FULL_MATCH"),
+                    false,
+                    Some(rows),
+                    None,
+                )
+            };
+
+            let undecodable = pattern(serde_json::json!({"row": "div["}))
+                .expect_err("a rule without a key does not decode");
+            assert!(
+                std::error::Error::source(&undecodable).is_some(),
+                "the refusal keeps why the rule did not decode"
+            );
+            assert!(
+                pattern(
+                    serde_json::json!({"row": "div[", "key": {"type": "ATTRIBUTE", "name": "id"}})
+                )
+                .is_err()
+            );
+            assert!(
+                pattern(serde_json::json!({"row": "div.item", "key": {"type": "ATTRIBUTE", "name": "id"}}))
+                    .is_ok_and(|pattern| pattern.is_some_and(|pattern| pattern.listing_rows().is_some()))
+            );
+        }
+
+        /// Without its selector every page the source's pattern takes would be captured as a
+        /// product.
+        #[test]
+        fn should_refuse_a_candidate_whose_stored_product_page_selector_is_invalid() {
+            let pattern = |selector| {
+                scraper_candidate_pattern(
+                    Some("/[^/]+/"),
+                    None,
+                    Some("PATH_AND_QUERY_FULL_MATCH"),
+                    false,
+                    None,
+                    Some(selector),
+                )
+            };
+
+            assert!(pattern("body").is_err());
+            assert!(pattern("body.single-post").is_ok_and(|pattern| {
+                pattern.is_some_and(|pattern| pattern.product_page_selector().is_some())
+            }));
         }
     }
 }

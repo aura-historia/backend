@@ -29,10 +29,12 @@ use crate::scraper::scraper_service::pipeline::cached_schema_selection::{
     ExistingSchemaSelection, ExtractedSchemaSet, SelectedSchemaCandidate,
 };
 use crate::scraper::scraper_service::pipeline::fresh_schema_generation::FreshSchemaGenerationContext;
+use crate::scraper::scraper_service::pipeline::listing_page_expansion::listing_page_rule;
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
 use crate::scraper::scraper_service::util::hash::{
     EXTRACTOR_VERSION, fingerprint_scraper_context, hash_extractions,
 };
+use crate::spider::classification::listing_rows::row_key;
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use crate::spider::classification::url_metadata::CrawlerUrlWriteOutcome;
 use crate::spider::utils::url::CrawledUrl;
@@ -142,6 +144,22 @@ pub(crate) fn is_redirect_to_non_product_page(
         && !RedirectTarget::of(original_url, final_url, product_url_pattern).is_product_page()
 }
 
+/// Whether an item URL under a listing-row rule, `requested`, was answered at `final_url`, a whole
+/// page its URL pattern takes as a listing page rather than the item's row: the row fetcher answers
+/// a moved listing page that shows no rows as the shop answered it, and only a page off the
+/// pattern, such as the homepage, is a [redirect to a non-product page](is_redirect_to_non_product_page).
+pub(crate) fn answers_another_listing_page(
+    requested: &Url,
+    final_url: &Url,
+    product_url_pattern: Option<&ProductUrlPattern>,
+) -> bool {
+    row_key(requested).is_some()
+        && row_key(final_url).is_none()
+        && product_url_pattern.is_some_and(|pattern| {
+            pattern.listing_rows().is_some() && pattern.takes_page([final_url.as_str()])
+        })
+}
+
 /// Whether `left` and `right` name one path and query apart from the language segment before the
 /// path, which one of them adds, removes or replaces (`/x`, `/en-us/x`, `/de/x`).
 fn differ_only_in_language_segment(left: &CrawledUrl, right: &CrawledUrl) -> bool {
@@ -236,7 +254,7 @@ impl ScraperServiceImpl {
     /// Records a scrape that skipped extraction because neither the page nor the scraper
     /// context changed since the last scrape. A failed write only delays the next scrape's
     /// skip, so it is logged instead of failing the scrape.
-    async fn touch_unchanged_page(
+    pub(super) async fn touch_unchanged_page(
         &self,
         listing_source_id: &ListingSourceId,
         url: &Url,
@@ -682,6 +700,26 @@ impl ScraperServiceImpl {
         // Where the redirect led is known from the fetch, so a page the crawler stores settles
         // the URL before anything is extracted from it.
         self.settle_redirect_destination(request, &page).await?;
+        // A listing page is no product page: its rows are the items, so none of the checks of a
+        // product page applies to it. A page rejected as no product page stores no item.
+        if let Some(rule) = listing_page_rule(request) {
+            self.skip_rejected_page(
+                listing_source_id,
+                url,
+                &page.effective_url,
+                expected_last_captured_raw_input_sha256,
+            )
+            .await?;
+            self.expand_listing_page(
+                request,
+                rule,
+                &page.html,
+                &page.effective_url,
+                page.redirect,
+            )
+            .await?;
+            return Ok(None);
+        }
 
         let removed_page_schemas = self.removed_page_schemas_for(listing_source_id).await?;
         // One schema-cache read and one parse serve the removal guard, the page hash and cached
@@ -745,6 +783,7 @@ impl ScraperServiceImpl {
             ),
             product_url_pattern: request.product_url_pattern.as_ref(),
         };
+        self.require_product_page(fetched_page).await?;
         // Obtain the effective schema set before the fast path: the page hash is what that set
         // extracts from the page, and the fingerprint forces extraction whenever the set changes.
         // Obtained schemas are known only after awaits, so they are extracted from a second parse.

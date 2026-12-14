@@ -2564,7 +2564,7 @@ function renderSourceUrlPattern(source) {
     return `<div class="card">
       <div class="card-head"><h2>URL pattern <span class="badge badge-ok">Live</span></h2>${urlPatternEditAction(source)}</div>
       <div class="card-body stack">
-        <div class="decision"><code>${escapeHtml(pattern.value)}</code>${pattern.exclude ? `<span class="small muted">excluding</span><code>${escapeHtml(pattern.exclude)}</code>` : ''}${matchingNote(pattern.matching)}</div>
+        <div class="decision"><code>${escapeHtml(pattern.value)}</code>${pattern.exclude ? `<span class="small muted">excluding</span><code>${escapeHtml(pattern.exclude)}</code>` : ''}${matchingNote(pattern.matching)}${markupNote(pattern.requires_product_markup)}${selectorNote(pattern.product_page_selector)}${listingRowsNote(pattern.listing_rows)}</div>
         ${approved ? `<div class="small muted">${approved}</div>` : ''}
       </div>
     </div>`;
@@ -3933,6 +3933,26 @@ function matchingNote(matching) {
     return matching === 'PATH_AND_QUERY_FULL_MATCH' ? ' <span class="small muted">whole path and query</span>' : '';
 }
 
+// A pattern that requires product markup takes pages of a shared URL shape, and the scraper keeps
+// only those whose structured data describes one product. The console keeps it across a save of
+// the pattern, and the agent or the API sets it.
+// A listing-row rule reads the items of the listing pages a pattern takes as rows: each row with a
+// key is an item whose URL is the listing page's with the key in the aura-row parameter. A human
+// sets it in the decision's JSON; the console keeps it across a save of the pattern.
+function listingRowsNote(rows) {
+    if (!rows) return '';
+    const key = rows.key?.type === 'ATTRIBUTE' ? `attribute ${rows.key.name}` : `text of ${rows.key?.selector ?? '?'}`;
+    return ` <span class="badge badge-info" title="Each row is an item, keyed by its ${escapeHtml(key)}">rows <code>${escapeHtml(rows.row)}</code></span>`;
+}
+
+function selectorNote(selector) {
+    return selector ? ` <span class="badge badge-info" title="Only pages this selector matches are scraped">product pages <code>${escapeHtml(selector)}</code></span>` : '';
+}
+
+function markupNote(requiresProductMarkup) {
+    return requiresProductMarkup ? ' <span class="badge badge-info" title="Only pages whose structured data describes one schema.org Product are scraped">product markup required</span>' : '';
+}
+
 // The browser's regex of the decision's exclusion; none without one or when the browser cannot
 // compile it.
 function decisionExcludeRegex(decision) {
@@ -3998,6 +4018,7 @@ function renderUrlPatternReview(review, urls) {
     if (urlFilter.reviewId !== review.review_id) urlFilter = {reviewId: review.review_id, kind: 'all', text: '', page: 0};
     const view = urlPatternView(review, urls, urlPatternInputValue(review).trim());
     return `${renderUrlPatternDecisionSection(review, view)}
+      ${renderSitemapSections(review, sampleOrigin(urls))}
       ${urls.length ? `<div class="section">
         <div class="section-head"><h3>Sample URLs</h3><span class="small muted" id="urlPatternStats">${escapeHtml(urlPatternStatsText(view.counts))}</span></div>
         <div class="url-filter-bar">
@@ -4006,6 +4027,36 @@ function renderUrlPatternReview(review, urls) {
         </div>
         <div id="urlPatternTable">${renderUrls(review, view)}</div>
       </div>` : ''}`;
+}
+
+// What the shop's sitemaps listed, file by file, as the latest crawl that waited on the review
+// read them: evidence of how the shop groups its pages. No check reads it.
+function renderSitemapSections(review, origin) {
+    const sections = review.validation_summary?.sitemap_sections;
+    if (!Array.isArray(sections) || !sections.length) return '';
+    const rows = sections.map(section => `<tr>
+        <td class="mono">${escapeHtml(pathOnSampleHost(String(section.url ?? ''), origin))}</td>
+        <td class="num">${formatCount(Number(section.pages) || 0)}</td>
+        <td class="mono small">${(Array.isArray(section.examples) ? section.examples : []).map(example => escapeHtml(pathOnSampleHost(String(example), origin))).join('<br>')}</td>
+      </tr>`).join('');
+    return `<div class="section">
+        <div class="section-head"><h3>Sitemap sections</h3><span class="small muted">${formatCount(sections.length)} files · evidence only, no check reads it</span></div>
+        <div class="table-wrap"><table class="data-table compact"><thead><tr><th>File</th><th class="num">Pages</th><th>First pages</th></tr></thead><tbody>${rows}</tbody></table></div>
+      </div>`;
+}
+
+// `url` as its path and query when it lies on the sample's host or its `www` twin, as a crawl reads
+// a sitemap on either; any other URL as `relativeToOrigin` shows it.
+function pathOnSampleHost(url, origin) {
+    try {
+        const target = new URL(url);
+        const sample = new URL(origin);
+        const bare = host => host.replace(/^www\./, '');
+        if (target.protocol === sample.protocol && bare(target.host) === bare(sample.host)) return `${target.pathname}${target.search}`;
+    } catch (_) {
+        // not a URL, or no sample origin: shown as it is below
+    }
+    return relativeToOrigin(url, origin);
 }
 
 // How each sample URL classifies under the ListingSource's current pattern and under the candidate: the
@@ -4101,9 +4152,10 @@ function renderUrlPatternDecisionSection(review, view) {
     const currentPattern = review.candidate_payload?.current_pattern;
     const currentExclude = review.candidate_payload?.current_exclude;
     const currentMatching = review.candidate_payload?.current_matching;
+    const currentMarkup = review.candidate_payload?.current_requires_product_markup;
     const editable = urlPatternEditable(review);
     const live = currentPattern
-        ? `Live: <code>${escapeHtml(currentPattern)}</code>${currentExclude ? ` excluding <code>${escapeHtml(currentExclude)}</code>` : ''}${matchingNote(currentMatching)}`
+        ? `Live: <code>${escapeHtml(currentPattern)}</code>${currentExclude ? ` excluding <code>${escapeHtml(currentExclude)}</code>` : ''}${matchingNote(currentMatching)}${markupNote(currentMarkup)}${selectorNote(review.candidate_payload?.current_product_page_selector)}${listingRowsNote(review.candidate_payload?.current_listing_rows)}`
         : 'No live pattern yet.';
     return `<div class="section">
       <div class="section-head"><h3>Decision</h3>${renderUrlPatternDecision(decision)}</div>
@@ -4122,7 +4174,7 @@ function renderUrlPatternDecisionSection(review, view) {
 }
 
 function renderUrlPatternDecision(decision) {
-    if (decision.type === 'PATTERN') return `<span class="decision">${badge('Pattern', 'ok')} <code>${escapeHtml(decision.value)}</code>${decision.exclude ? ` <span class="small muted">excluding</span> <code>${escapeHtml(decision.exclude)}</code>` : ''}${matchingNote(decisionMatching(decision))}</span>`;
+    if (decision.type === 'PATTERN') return `<span class="decision">${badge('Pattern', 'ok')} <code>${escapeHtml(decision.value)}</code>${decision.exclude ? ` <span class="small muted">excluding</span> <code>${escapeHtml(decision.exclude)}</code>` : ''}${matchingNote(decisionMatching(decision))}${markupNote(decision.requires_product_markup)}${selectorNote(decision.product_page_selector)}${listingRowsNote(decision.listing_rows)}</span>`;
     if (decision.type === 'NO_PATTERN') return badge('No pattern');
     return badge('Undecided', 'warn');
 }
@@ -4241,7 +4293,10 @@ async function saveUrlPatternDecision(decision) {
         decision,
         current_pattern: payload?.current_pattern ?? null,
         ...(payload?.current_exclude ? {current_exclude: payload.current_exclude} : {}),
-        ...(payload?.current_matching ? {current_matching: payload.current_matching} : {})
+        ...(payload?.current_matching ? {current_matching: payload.current_matching} : {}),
+        ...(payload?.current_requires_product_markup ? {current_requires_product_markup: true} : {}),
+        ...(payload?.current_listing_rows ? {current_listing_rows: payload.current_listing_rows} : {}),
+        ...(payload?.current_product_page_selector ? {current_product_page_selector: payload.current_product_page_selector} : {})
     });
 }
 
@@ -4250,7 +4305,10 @@ async function saveUrlPattern() {
     if (!value) return;
     const stored = urlPatternEditOf(selectedDetail.review).stored;
     const exclude = decisionExclude(stored);
-    await saveUrlPatternDecision({type: 'PATTERN', value, ...(exclude ? {exclude} : {}), matching: decisionMatching(stored)});
+    const markup = stored?.type === 'PATTERN' && stored.requires_product_markup ? {requires_product_markup: true} : {};
+    const rows = stored?.type === 'PATTERN' && stored.listing_rows ? {listing_rows: stored.listing_rows} : {};
+    const selector = stored?.type === 'PATTERN' && stored.product_page_selector ? {product_page_selector: stored.product_page_selector} : {};
+    await saveUrlPatternDecision({type: 'PATTERN', value, ...(exclude ? {exclude} : {}), matching: decisionMatching(stored), ...markup, ...rows, ...selector});
 }
 
 async function saveNoUrlPattern() {

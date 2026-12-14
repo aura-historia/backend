@@ -145,6 +145,7 @@ async fn should_evaluate_reviewer_added_page_in_schema_matrix_when_url_is_on_lis
             review_id,
             pages,
             Vec::new(),
+            Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
         .await
@@ -202,6 +203,38 @@ async fn should_refuse_reviewer_page_when_url_is_off_listing_source_crawl_host()
     assert_eq!(
         repository.get_review_pages(review_id).await.unwrap().len(),
         1
+    );
+}
+
+/// A listing-row rule the console cannot read fails a reviewer page instead of reading as no
+/// pattern, under which a listing page could be added and judged as a product page.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_refuse_reviewer_page_when_the_live_listing_row_rule_does_not_parse() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let (listing_source_id, review_id) = pending_schema_review(&pool).await;
+    sqlx::query(
+        "UPDATE listing_sources SET url_pattern_state = 'MATCHED', url_pattern = '/shop/[^/]+$', \
+             url_pattern_matching = 'PATH_AND_QUERY_FULL_MATCH', \
+             url_pattern_listing_rows = '{\"row\": \"div[\", \"key\": {\"type\": \"ATTRIBUTE\", \"name\": \"id\"}}' \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let checked = repository
+        .check_reviewer_page_target(
+            review_id,
+            ReviewActor::Human,
+            &url("https://www.example.com/shop/lamps"),
+        )
+        .await;
+
+    assert!(
+        matches!(checked, Err(ReviewRepositoryError::Database(_))),
+        "{checked:?}"
     );
 }
 
@@ -439,6 +472,7 @@ async fn should_store_the_matrix_of_the_evaluated_pages_when_a_page_was_added_du
             review_id,
             with_html(pages),
             Vec::new(),
+            Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
         .await
@@ -495,6 +529,7 @@ async fn should_refuse_to_store_schema_matrix_when_an_evaluated_page_was_removed
             review_id,
             with_html(pages),
             Vec::new(),
+            Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
         .await
@@ -545,6 +580,7 @@ async fn should_remove_reviewer_page_and_cached_matrix_when_reviewer_removes_it(
         .evaluate_schema_matrix_for_live_pages(
             review_id,
             with_html(pages),
+            Vec::new(),
             Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
