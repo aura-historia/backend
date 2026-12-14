@@ -241,40 +241,16 @@ mod tests {
     fn should_tag_only_partner_cards_in_the_digest(
         #[case] language: &str,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let path = format!("mjml/search-filter/digest/{language}.mjml");
-        let template = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .join(&path),
-        )?;
+        let (path, template) = digest_template(language)?;
         let mut handlebars = Handlebars::new();
         handlebars.set_strict_mode(true);
-        let card = |name: &str, partner: bool| {
-            json!({
-                "listing_source_name": name,
-                "listing_source_partner": partner,
-                "product_listing_url": "https://aura-historia.com/en/products/bronze-vase-a1b2c3",
-                "title": "Bronze Vase",
-                "image_url": null,
-                "searches": [{ "id": "f1", "name": "Art Nouveau", "url": "https://aura-historia.com/en/me/search-filter/f1" }],
-            })
-        };
         let rendered = render_template(
             &handlebars,
             &template,
-            &json!({
-                "first_name": null,
-                "home_url": "https://aura-historia.com/en",
-                "match_count": 2,
-                "listing_count": 2,
-                "preview_count": 2,
-                "preview_limit": 20,
-                "has_more": false,
-                "groups": [{ "id": "f1", "name": "Art Nouveau", "url": "https://aura-historia.com/en/me/search-filter/f1", "match_count": 2 }],
-                "listings": [card("Aster Antiques", true), card("Brocante du Midi", false)],
-                "results_url": "https://aura-historia.com/en/me/search-filters",
-                "settings_url": "https://aura-historia.com/en/me/search-filters",
-            }),
+            &digest_data(vec![
+                digest_card("Aster Antiques", true, None),
+                digest_card("Brocante du Midi", false, None),
+            ]),
         )?;
 
         assert_eq!(1, rendered.matches(partner_tag(&path)).count());
@@ -290,6 +266,168 @@ mod tests {
                 .is_some_and(|card| card.contains('✓'))
         );
         Ok(())
+    }
+
+    fn digest_template(language: &str) -> std::io::Result<(String, String)> {
+        let path = format!("mjml/search-filter/digest/{language}.mjml");
+        let template = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(&path),
+        )?;
+        Ok((path, template))
+    }
+
+    fn digest_card(name: &str, partner: bool, image_url: Option<&str>) -> Value {
+        json!({
+            "listing_source_name": name,
+            "listing_source_partner": partner,
+            "product_listing_url": "https://aura-historia.com/en/products/bronze-vase-a1b2c3",
+            "title": "Bronze Vase",
+            "image_url": image_url,
+            "searches": [{ "id": "f1", "name": "Art Nouveau", "url": "https://aura-historia.com/en/me/search-filter/f1" }],
+        })
+    }
+
+    fn digest_data(listings: Vec<Value>) -> Value {
+        json!({
+            "first_name": null,
+            "home_url": "https://aura-historia.com/en",
+            "match_count": listings.len(),
+            "listing_count": listings.len(),
+            "preview_count": listings.len(),
+            "preview_limit": 20,
+            "has_more": false,
+            "groups": [{ "id": "f1", "name": "Art Nouveau", "url": "https://aura-historia.com/en/me/search-filter/f1", "match_count": listings.len() }],
+            "listings": listings,
+            "results_url": "https://aura-historia.com/en/me/search-filters",
+            "settings_url": "https://aura-historia.com/en/me/search-filters",
+        })
+    }
+
+    /// `html` without its Outlook-only conditional blocks (`<!--[if mso]>…<![endif]-->`).
+    fn outside_outlook(html: &str) -> String {
+        let mut rest = html;
+        let mut kept = String::with_capacity(html.len());
+        while let Some(start) = rest.find("<!--[if mso]>") {
+            kept.push_str(&rest[..start]);
+            rest = rest[start..]
+                .split_once("<![endif]-->")
+                .map_or("", |(_, after)| after);
+        }
+        kept.push_str(rest);
+        kept
+    }
+
+    /// A listing photo that fails to load must leave the image ground, not a broken-image
+    /// icon, so outside Outlook (which draws no CSS backgrounds) it is a CSS background on
+    /// the ground colour and never an `<img>` (issue #3343).
+    #[test]
+    fn should_draw_every_listing_photo_as_a_background_on_the_image_ground_outside_outlook()
+    -> Result<(), Box<dyn std::error::Error>> {
+        const IMAGE: &str = "https://images.example.test/bronze-vase.jpg?v=1&w=800";
+        // IMAGE as Handlebars writes it into an attribute.
+        const RENDERED: &str =
+            "https://images.example.test/bronze-vase.jpg?v&#x3D;1&amp;w&#x3D;800";
+        let mut handlebars = Handlebars::new();
+        handlebars.set_strict_mode(true);
+        let mut rendered = Vec::new();
+        for contract in product_listing_template_contracts() {
+            rendered.push((
+                contract.path.to_owned(),
+                render_template(&handlebars, contract.template, &product_data(Some(IMAGE)))?,
+            ));
+        }
+        for language in ["de", "en", "es", "fr", "it"] {
+            let (path, template) = digest_template(language)?;
+            let data = digest_data(vec![digest_card("Aster Antiques", false, Some(IMAGE))]);
+            rendered.push((path, render_template(&handlebars, &template, &data)?));
+        }
+
+        for (path, html) in rendered {
+            let other_clients = outside_outlook(&html);
+            assert!(
+                other_clients.contains(&format!(
+                    "background:#E6DDCD url('{RENDERED}') center / cover no-repeat;\
+                     background-color:#E6DDCD;background-image:url('{RENDERED}');"
+                )),
+                "{path} does not draw the photo on the image ground"
+            );
+            assert!(
+                !other_clients.contains(&format!("src=\"{RENDERED}\"")),
+                "{path} shows the photo as an <img> outside Outlook"
+            );
+            let frame = if path.contains("/digest/") {
+                "ah-grid-photo"
+            } else {
+                "ah-photo"
+            };
+            assert!(
+                html.split_once(&format!("<!--[if mso]><img src=\"{RENDERED}\""))
+                    .and_then(|(_, outlook)| outlook.split_once("<![endif]-->"))
+                    .is_some_and(|(_, after)| after
+                        .starts_with(&format!("<!--[if !mso]><!--><div class=\"{frame}\""))),
+                "{path} does not split the photo between Outlook and the other clients"
+            );
+        }
+        Ok(())
+    }
+
+    /// A listing without a photo keeps the design's empty state (no photo row on a single card,
+    /// the NO IMAGE placeholder in the digest) and draws no background or Outlook image.
+    #[test]
+    fn should_draw_no_photo_when_the_listing_has_no_image() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut handlebars = Handlebars::new();
+        handlebars.set_strict_mode(true);
+        let mut rendered = Vec::new();
+        for contract in product_listing_template_contracts() {
+            rendered.push((
+                contract.path.to_owned(),
+                render_template(&handlebars, contract.template, &product_data(None))?,
+            ));
+        }
+        for language in ["de", "en", "es", "fr", "it"] {
+            let (path, template) = digest_template(language)?;
+            let data = digest_data(vec![digest_card("Aster Antiques", false, None)]);
+            let html = render_template(&handlebars, &template, &data)?;
+            assert!(
+                html.contains("<div class=\"ah-grid-photo\" style=\"height:188px;"),
+                "{path} does not draw the NO IMAGE placeholder"
+            );
+            rendered.push((path, html));
+        }
+
+        for (path, html) in rendered {
+            assert!(
+                !html.contains("background-image")
+                    && !html.contains("url('")
+                    && !html.contains("<!--[if mso]><img"),
+                "{path} draws a photo for a listing without one"
+            );
+        }
+        Ok(())
+    }
+
+    /// Delivery data for the single listing templates, with the listing's photo URL.
+    fn product_data(image_url: Option<&str>) -> Value {
+        json!({
+            "first_name": "Ada",
+            "listing_source_name": "Aster Antiques",
+            "listing_source_partner": false,
+            "title": "Bronze Vase",
+            "image_url": image_url,
+            "product_listing_url": "https://aura-historia.com/en/products/bronze-vase-a1b2c3",
+            "home_url": "https://aura-historia.com/en",
+            "watchlist_url": "https://aura-historia.com/en/me/watchlist",
+            "search_filter_url": "https://aura-historia.com/en/me/search-filter/a1b2c3d4",
+            "search_filter_id": "a1b2c3d4",
+            "search_filter_name": "Art Nouveau",
+            "old_availability": "Available",
+            "new_availability": "In stock",
+            "old_price": "100,00 €",
+            "new_price": "90,00 €",
+        })
     }
 
     struct ProductListingTemplateContract {

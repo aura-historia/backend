@@ -1,18 +1,19 @@
 # The host image: every long-running process and one-shot command of the backend.
 # Build with the repository root as context and --platform linux/amd64. Run one entrypoint:
 #   api | mcp | worker | ops <command>
-# Email templates: every mjml/<area>/<kind>/<language>.mjml, compiled with the pinned MJML to
-# <area>/<kind>/<language>.html under MAIL_TEMPLATE_DIR.
+# Email templates: every mjml/<area>/<kind>/<language>.mjml, compiled and minified with the
+# pinned MJML to <area>/<kind>/<language>.html under MAIL_TEMPLATE_DIR (mjml/README.md).
 FROM node:26.0.0-bookworm-slim@sha256:3529ef69feecddd94e9c5ecd3d25a96f2f23ea40661f494f932ae2b12ab1977c AS mail-templates
 WORKDIR /build/mjml
 COPY mjml/package.json mjml/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY mjml/ ./
-RUN set -eu; count=0; \
+RUN set -eu; minify_options="$(cat minify-options.json)"; count=0; \
     for template in $(find . -path ./node_modules -prune -o -name '*.mjml' -print | sort); do \
         output="/templates/${template#./}"; output="${output%.mjml}.html"; \
         mkdir -p "$(dirname "$output")"; \
-        node_modules/.bin/mjml "$template" --output "$output"; \
+        node_modules/.bin/mjml "$template" --config.minify true \
+            --config.minifyOptions "$minify_options" --output "$output"; \
         count=$((count + 1)); \
     done; \
     test "$count" -gt 0
