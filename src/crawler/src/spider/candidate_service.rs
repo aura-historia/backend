@@ -47,7 +47,7 @@ pub const NO_PRODUCT_URL_ERROR_KINDS: [&str; 3] = [
 ];
 
 /// Persisted `last_crawl_error_kind` of a ListingSource that waits for an operator because its
-/// truncated full crawls kept running out of time without storing a new product URL, as a crawler
+/// truncated full crawls kept running out of time among too few product pages, as a crawler
 /// trap's continuations do (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`). No
 /// crawl failed: the kind names why the source left the schedule.
 pub const UNPRODUCTIVE_TRUNCATION_ERROR_KIND: &str = "UnproductiveTruncation";
@@ -71,7 +71,7 @@ pub enum UrlPatternReviewWaitWrite {
 pub struct CrawlTruncationWrite {
     /// Consecutive truncations that ran out of time with URLs left.
     pub truncation_count: i32,
-    /// Of those, the consecutive latest that stored no new product URL.
+    /// Of those, the consecutive latest that met fewer than one product page per 100 pages fetched.
     pub unproductive_truncation_count: i32,
     pub follow_up: TruncationFollowUp,
 }
@@ -130,7 +130,7 @@ pub struct SpiderCandidate {
     pub last_crawl_error_kind: Option<String>,
     /// Consecutive hard-timeout truncations since the last full crawl.
     pub crawl_truncation_count: i32,
-    /// Of those, the consecutive latest that stored no new product URL
+    /// Of those, the consecutive latest that met fewer than one product page per 100 pages fetched
     /// (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`).
     pub crawl_unproductive_truncation_count: i32,
     /// The ListingSource's rate-limit streak: it grows with each crawl a shop's

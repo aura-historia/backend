@@ -164,10 +164,9 @@ fn next_truncation_count(candidate: &SpiderCandidate, result: &SpiderRunResult) 
 /// Consecutive unproductive truncations ([`next_unproductive_truncation_count`]) after which a
 /// ListingSource stops its continuations and waits for an operator: a week of them, the span of
 /// the full-crawl interval, at one continuation every
-/// [`TRUNCATED_CRAWL_CONTINUATION_COOLDOWN`]. A shop whose crawls never finish and never store a
-/// new product URL, such as a crawler trap whose frontier grows faster than its crawls visit it,
-/// would otherwise hold a spider slot every few hours forever, while a large shop that adds
-/// products finds a new one within a week
+/// [`TRUNCATED_CRAWL_CONTINUATION_COOLDOWN`]. A shop whose crawls never finish and keep visiting
+/// pages that are almost never product pages, such as a crawler trap whose frontier grows faster
+/// than its crawls visit it, would otherwise hold a spider slot every few hours forever
 /// (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`).
 pub(crate) const UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT: i32 = 28;
 const _: () = assert!(
@@ -176,21 +175,33 @@ const _: () = assert!(
         == SPIDER_RECRAWL_INTERVAL.as_secs()
 );
 
-/// Whether a truncated run stored no new product URL although it classified its URLs with a
-/// product pattern. A run without a pattern, such as one gathering the sample of a URL-pattern
-/// review, cannot tell.
-fn stored_no_new_product_url(result: &SpiderRunResult) -> bool {
-    result.product_pattern.is_some() && result.new_product_urls_count == 0
+/// A truncated run is unproductive while fewer than one product page in this many of the pages
+/// it fetched was there. Whether the product pages are new does not matter: a large catalogue
+/// that adds no product for weeks still meets its known product pages on every crawl, while a
+/// crawler trap meets almost none, as antikum.de's crawls met 2 in 3,289 pages.
+const PRODUCT_PAGE_SHARE: usize = 100;
+
+/// Whether a truncated run met fewer than one product page per [`PRODUCT_PAGE_SHARE`] pages it
+/// fetched although it classified its URLs with a product pattern. The product pages it met are
+/// those it stored and the known ones it found linked and did not fetch again, which a crawl
+/// continuing a frontier skips. A run without a pattern, such as one gathering the sample of a
+/// URL-pattern review, cannot tell.
+fn met_too_few_product_pages(result: &SpiderRunResult) -> bool {
+    let product_pages = result
+        .product_urls_count
+        .saturating_add(result.known_product_urls_skipped);
+    result.product_pattern.is_some()
+        && product_pages.saturating_mul(PRODUCT_PAGE_SHARE) < result.total_links
 }
 
 /// The unproductive truncation count counts, among the truncations [`next_truncation_count`]
-/// counts, the consecutive latest that stored no new product URL; a truncation that stored one,
-/// or any other truncated crawl, ends the run of them.
+/// counts, the consecutive latest that [met too few product pages](met_too_few_product_pages);
+/// a truncation that met enough, or any other truncated crawl, ends the run of them.
 fn next_unproductive_truncation_count(
     candidate: &SpiderCandidate,
     result: &SpiderRunResult,
 ) -> i32 {
-    if ran_out_of_time_with_frontier(result) && stored_no_new_product_url(result) {
+    if ran_out_of_time_with_frontier(result) && met_too_few_product_pages(result) {
         candidate
             .crawl_unproductive_truncation_count
             .max(0)
@@ -538,6 +549,7 @@ macro_rules! log_truncated_run {
             completion = %log.result.completion,
             total_crawled = log.result.total_links,
             product_urls_count = log.result.product_urls_count,
+            known_product_urls_skipped = log.result.known_product_urls_skipped,
             frontier_carried = frontier.carried,
             frontier_deferred = frontier.deferred,
             frontier_left = frontier.left,
@@ -588,8 +600,8 @@ fn truncation_write(
 }
 
 /// The failure streak stays untouched: a truncated crawl neither proves recovery nor counts as a
-/// failure. A ListingSource whose truncations stopped storing new product URLs for long enough
-/// waits for an operator ([`UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT`]).
+/// failure. A ListingSource whose truncations met too few product pages for long enough waits
+/// for an operator ([`UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT`]).
 async fn record_truncated_run(
     spider_candidates: &dyn SpiderCandidateService,
     candidate: &SpiderCandidate,
@@ -624,7 +636,7 @@ async fn record_truncated_run(
         log_truncated_run!(
             log,
             warn,
-            "Spider run truncated again without a new product URL; the ListingSource waits for an operator"
+            "Spider run truncated again among too few product pages; the ListingSource waits for an operator"
         );
         SpiderSlotStatus::StoppedForOperator
     } else if is_truncated_repeatedly(truncation.truncation_count) {
@@ -2002,36 +2014,93 @@ mod tests {
             spider_candidates
         }
 
+        /// A continuation of a crawler trap, as antikum.de's were before its links were bounded:
+        /// 2 product pages, both new, among 3,289 pages fetched.
+        fn trap_run() -> SpiderRunResult {
+            SpiderRunResult {
+                total_links: 3_289,
+                product_urls_count: 2,
+                new_product_urls_count: 2,
+                known_product_urls_skipped: 0,
+                ..truncated_run(true, Some(80_000))
+            }
+        }
+
+        /// A continuation of a large catalogue that added no product: it fetched listing pages
+        /// and skipped the known product pages they link.
+        fn catalogue_run_without_new_products() -> SpiderRunResult {
+            SpiderRunResult {
+                total_links: 3_289,
+                product_urls_count: 0,
+                new_product_urls_count: 0,
+                known_product_urls_skipped: 2_400,
+                ..truncated_run(true, Some(80_000))
+            }
+        }
+
         #[test]
-        fn should_count_a_truncation_unproductive_when_it_ran_out_of_time_without_a_new_product_url()
-         {
+        fn should_count_a_truncation_unproductive_when_it_met_too_few_product_pages_even_new_ones()
+        {
             let candidate = candidate_after(3);
-            let unproductive = truncated_run(true, Some(80_000));
 
             assert_eq!(
-                next_unproductive_truncation_count(&candidate, &unproductive),
+                next_unproductive_truncation_count(&candidate, &trap_run()),
                 4
             );
         }
 
         #[test]
-        fn should_end_the_unproductive_streak_when_a_truncation_stores_a_new_product_url_or_cannot_tell()
+        fn should_end_the_unproductive_streak_when_a_truncation_meets_enough_product_pages_or_cannot_tell()
          {
             let candidate = candidate_after(3);
-            let productive = SpiderRunResult {
-                new_product_urls_count: 1,
+            let stored_known_products = SpiderRunResult {
+                product_urls_count: 1_200,
+                new_product_urls_count: 0,
                 ..truncated_run(true, Some(80_000))
             };
             let without_pattern = SpiderRunResult {
                 product_pattern: None,
-                ..truncated_run(true, Some(80_000))
+                ..trap_run()
             };
-            let ended_early = truncated_run(false, Some(80_000));
-            let frontier_unknown = truncated_run(true, None);
+            let ended_early = SpiderRunResult {
+                ran_out_of_time: false,
+                ..trap_run()
+            };
+            let frontier_unknown = SpiderRunResult {
+                frontier: FrontierProgress::default(),
+                ..trap_run()
+            };
 
-            for result in [productive, without_pattern, ended_early, frontier_unknown] {
+            for result in [
+                catalogue_run_without_new_products(),
+                stored_known_products,
+                without_pattern,
+                ended_early,
+                frontier_unknown,
+            ] {
                 assert_eq!(next_unproductive_truncation_count(&candidate, &result), 0);
             }
+        }
+
+        #[test]
+        fn should_count_a_truncation_unproductive_only_below_one_product_page_per_hundred_fetched()
+        {
+            let candidate = candidate_after(3);
+            let with_product_pages = |stored, skipped| SpiderRunResult {
+                total_links: 3_300,
+                product_urls_count: stored,
+                known_product_urls_skipped: skipped,
+                ..trap_run()
+            };
+
+            assert_eq!(
+                next_unproductive_truncation_count(&candidate, &with_product_pages(20, 13)),
+                0
+            );
+            assert_eq!(
+                next_unproductive_truncation_count(&candidate, &with_product_pages(20, 12)),
+                4
+            );
         }
 
         #[tokio::test]
@@ -2045,12 +2114,7 @@ mod tests {
                     && truncation.truncation_count == UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT
             });
 
-            let slot = record_truncated_run(
-                &spider_candidates,
-                &candidate,
-                &truncated_run(true, Some(80_000)),
-            )
-            .await;
+            let slot = record_truncated_run(&spider_candidates, &candidate, &trap_run()).await;
 
             assert!(matches!(slot, SpiderSlotStatus::StoppedForOperator));
             assert_eq!(
@@ -2069,6 +2133,8 @@ mod tests {
                 )
             );
             assert_eq!(truncated[0].field("next_crawl_at"), None);
+            assert_eq!(truncated[0].field("product_urls_count"), Some("2"));
+            assert_eq!(truncated[0].field("known_product_urls_skipped"), Some("0"));
         }
 
         #[tokio::test]
@@ -2080,33 +2146,27 @@ mod tests {
                     && continues_after(truncation, TRUNCATED_CRAWL_CONTINUATION_COOLDOWN)
             });
 
-            let slot = record_truncated_run(
-                &spider_candidates,
-                &candidate,
-                &truncated_run(true, Some(80_000)),
-            )
-            .await;
+            let slot = record_truncated_run(&spider_candidates, &candidate, &trap_run()).await;
 
             assert!(matches!(slot, SpiderSlotStatus::TruncatedRepeatedly));
         }
 
         #[tokio::test]
-        async fn should_keep_continuing_a_long_truncation_streak_when_its_latest_run_stored_a_new_product_url()
+        async fn should_keep_continuing_a_catalogue_whose_unproductive_streak_is_one_short_when_it_adds_no_product()
          {
-            let candidate = SpiderCandidate {
-                crawl_unproductive_truncation_count: 0,
-                ..candidate_after(UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT + 10)
-            };
-            let productive = SpiderRunResult {
-                new_product_urls_count: 3,
-                ..truncated_run(true, Some(80_000))
-            };
+            let candidate = candidate_after(UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT - 1);
             let spider_candidates = writing(|truncation| {
                 truncation.unproductive_truncation_count == 0
+                    && truncation.truncation_count == UNPRODUCTIVE_TRUNCATION_NEEDS_OPERATOR_COUNT
                     && continues_after(truncation, TRUNCATED_CRAWL_CONTINUATION_COOLDOWN)
             });
 
-            let slot = record_truncated_run(&spider_candidates, &candidate, &productive).await;
+            let slot = record_truncated_run(
+                &spider_candidates,
+                &candidate,
+                &catalogue_run_without_new_products(),
+            )
+            .await;
 
             assert!(matches!(slot, SpiderSlotStatus::TruncatedRepeatedly));
         }
