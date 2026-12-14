@@ -1,6 +1,7 @@
 use super::{
-    AdminOverviewListingSourceMethodAssignmentCountsData, CountDistributionData,
-    ListingSourceTypeData, WithHistoryData, authenticate, requested_history_days, respond,
+    AdminOverviewListingSourceMethodAssignmentCountsData, AdminProductListingMeasurementData,
+    CountDistributionData, ListingSourceTypeData, WithHistoryData, authenticate,
+    requested_history_days, respond,
 };
 use crate::state::AdminOverviewState;
 use admin_overview_service::AdminDailyListingSourceStatistics;
@@ -62,6 +63,7 @@ struct AdminListingSourcePlatformTechnologyCountData {
 struct AdminListingSourceListingStatisticsData {
     #[serde(with = "time::serde::rfc3339")]
     as_of: OffsetDateTime,
+    listings_per_source_measurement: AdminProductListingMeasurementData,
     all: AdminListingSourceGroupStatisticsData,
     by_type: ListingSourceTypeData<AdminListingSourceGroupStatisticsData>,
 }
@@ -153,6 +155,7 @@ impl From<AdminListingSourceListingStatistics> for AdminListingSourceListingStat
     fn from(value: AdminListingSourceListingStatistics) -> Self {
         Self {
             as_of: value.as_of,
+            listings_per_source_measurement: value.listings_per_source_measurement.into(),
             all: value.all.into(),
             by_type: value.by_type.into(),
         }
@@ -254,6 +257,7 @@ mod tests {
     use crate::state::AdminOverviewUseCases;
     use admin_overview_service::use_cases::get_admin_listing_source_overview::AdminListingSourceOverviewWithHistory;
     use admin_overview_service::use_cases::get_admin_overview::AdminOverviewListingSourceMethodAssignmentCounts;
+    use admin_overview_service::use_cases::get_admin_product_listing_overview::AdminProductListingMeasurement;
     use admin_overview_service::{
         AdminCountDistribution, AdminHistoryDays, AdminOverviewQueryError,
         AdminOverviewWithHistory, ByListingSourceType, GetAdminListingSourceOverviewUseCase,
@@ -392,6 +396,7 @@ mod tests {
             sources: sources(),
             listing_statistics: Some(AdminListingSourceListingStatistics {
                 as_of: datetime!(2026-11-29 06:00:01.5 UTC),
+                listings_per_source_measurement: AdminProductListingMeasurement::Sample,
                 all: group,
                 by_type: ByListingSourceType {
                     dealer: group,
@@ -403,6 +408,7 @@ mod tests {
 
         let statistics = &body["listingStatistics"];
         assert_eq!(json!("2026-11-29T06:00:01.5Z"), statistics["asOf"]);
+        assert_eq!(json!("SAMPLE"), statistics["listingsPerSourceMeasurement"]);
         let zero = json!({ "mean": 0.0, "median": 0.0, "p90": 0.0, "max": 0 });
         assert_eq!(
             json!({

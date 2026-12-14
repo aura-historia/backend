@@ -24,6 +24,7 @@ use admin_overview_service::{
         AdminOverviewUserRoleCounts, AdminOverviewUserTierCounts, AdminOverviewUsers,
         AdminOverviewWithTrends,
     },
+    use_cases::get_admin_product_listing_overview::AdminProductListingMeasurement,
 };
 use application::operation_context::OperationContext;
 use axum::{
@@ -100,6 +101,24 @@ impl From<AdminCountDistribution> for CountDistributionData {
             median: value.median,
             p90: value.p90,
             max: value.max,
+        }
+    }
+}
+
+/// Whether ProductListing figures counted every listing or a sample, as the admin overviews
+/// report it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum AdminProductListingMeasurementData {
+    Exact,
+    Sample,
+}
+
+impl From<AdminProductListingMeasurement> for AdminProductListingMeasurementData {
+    fn from(value: AdminProductListingMeasurement) -> Self {
+        match value {
+            AdminProductListingMeasurement::Exact => Self::Exact,
+            AdminProductListingMeasurement::Sample => Self::Sample,
         }
     }
 }

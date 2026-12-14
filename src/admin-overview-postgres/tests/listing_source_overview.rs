@@ -13,6 +13,7 @@ use admin_overview_service::{
             AdminListingSourceOverview, AdminListingSourcePresence,
         },
         get_admin_overview::AdminOverviewListingSourceMethodAssignmentCounts,
+        get_admin_product_listing_overview::AdminProductListingMeasurement,
         refresh_admin_listing_source_statistics::AdminListingSourceStatisticsRefresh,
     },
 };
@@ -232,12 +233,23 @@ async fn should_store_per_source_statistics_and_group_them_by_current_type() {
         .unwrap_or_else(|| panic!("expected a due refresh"));
     let overview = read_overview().await;
 
-    assert_eq!((3, 7), (refreshed.sources, refreshed.listings));
+    assert_eq!(
+        (3, AdminProductListingMeasurement::Exact, 7),
+        (
+            refreshed.sources,
+            refreshed.measurement,
+            refreshed.measured_listings
+        )
+    );
     assert_eq!(None, refresh(&pool, Duration::from_secs(3600)).await);
     let Some(statistics) = overview.listing_statistics else {
         panic!("expected stored statistics");
     };
     assert_eq!(refreshed.as_of, statistics.as_of);
+    assert_eq!(
+        AdminProductListingMeasurement::Exact,
+        statistics.listings_per_source_measurement
+    );
     let all = statistics.all;
     assert_eq!(
         AdminListingSourcePresence {
@@ -308,7 +320,10 @@ async fn should_store_per_source_statistics_and_group_them_by_current_type() {
         .dealer
         .presence;
 
-    assert_eq!((3, 7), (recalculated.sources, recalculated.listings));
+    assert_eq!(
+        (3, 7),
+        (recalculated.sources, recalculated.measured_listings)
+    );
     assert_eq!(
         AdminListingSourcePresence {
             with_active_listings: 2,
@@ -336,6 +351,62 @@ async fn should_store_per_source_statistics_and_group_them_by_current_type() {
         AdminListingSourceGroupStatistics::default(),
         by_type.auction_house
     );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_read_presence_from_exact_flags_when_a_sample_estimated_the_counts() {
+    let pool = get_postgres_client().await;
+    let party_id = seed_party(&pool).await;
+    let large_dealer = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
+    let unsampled_dealer = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
+    let withdrawn_dealer = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
+    sqlx::query(
+        "INSERT INTO admin_listing_source_statistics_calculation (as_of, listings_per_source_measurement) VALUES (now(), 'SAMPLE')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("failed to store the calculation: {error}"));
+    for (listing_source_id, has_active_listings, listings, active) in [
+        (large_dealer, true, 450.4, 250.25),
+        (unsampled_dealer, true, 0.0, 0.0),
+        (withdrawn_dealer, false, 22.5, 0.0),
+    ] {
+        sqlx::query(
+            "INSERT INTO admin_listing_source_statistics (listing_source_id, has_active_listings, last_listing_created, listings_created_last_7_days, estimated_listings, estimated_active_listings, estimated_active_sold_or_unavailable_listings) VALUES ($1, $2, now(), 0, $3, $4, 0)",
+        )
+        .bind(listing_source_id)
+        .bind(has_active_listings)
+        .bind(listings)
+        .bind(active)
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("failed to store source statistics: {error}"));
+    }
+
+    let statistics = read_overview()
+        .await
+        .listing_statistics
+        .unwrap_or_else(|| panic!("expected stored statistics"));
+
+    assert_eq!(
+        AdminProductListingMeasurement::Sample,
+        statistics.listings_per_source_measurement
+    );
+    assert_eq!(
+        AdminListingSourcePresence {
+            with_active_listings: 2,
+            only_withdrawn_listings: 1,
+            without_listings: 0,
+        },
+        statistics.all.presence
+    );
+    let per_source = statistics.all.listings_per_source;
+    assert_distribution(
+        (472.9 / 3.0, 22.5, 22.5 + 0.8 * (450.4 - 22.5), 450),
+        per_source.total,
+        "total",
+    );
+    assert_distribution((250.25 / 3.0, 0.0, 200.2, 250), per_source.active, "active");
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]

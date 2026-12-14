@@ -14338,10 +14338,11 @@ paths:
         | Part | Freshness | Exactness |
         | --- | --- | --- |
         | `sources` | Live: read on every request. | Exact. |
-        | `listingStatistics` | Stored calculation, recalculated about every six hours; `asOf` is when its snapshot was taken. | Exact as of `asOf`; listings created, changed or withdrawn since are not reflected. |
+        | `listingStatistics` | Stored calculation, recalculated about every six hours; `asOf` is when its snapshot was taken. | `presence` and `activity` are exact as of `asOf`. `listingsPerSource` is exact or estimated from a sample as `listingsPerSourceMeasurement` says. Listings created, changed or withdrawn since `asOf` are not reflected. |
 
         `listingStatistics` is omitted until the first calculation is stored, for example right
-        after this endpoint is deployed. Its groups use each source's current type, and
+        after this endpoint is deployed or after a release changes how it is calculated. Its
+        groups use each source's current type, and
         `presence.withoutListings` counts the current sources that had no listing at `asOf`, so
         a source created since counts there until the next calculation.
 
@@ -27980,7 +27981,8 @@ components:
           $ref: "#/components/schemas/AdminListingSourceCountsData"
         listingStatistics:
           description: |
-            **Stored calculation, exact as of `asOf`.** Recalculated about every six hours;
+            **Stored calculation as of `asOf`**: exact presence and activity, and listings per
+            source as `listingsPerSourceMeasurement` says. Recalculated about every six hours;
             omitted until the first calculation is stored.
           allOf:
             - $ref: "#/components/schemas/AdminListingSourceListingStatisticsData"
@@ -28073,14 +28075,24 @@ components:
     AdminListingSourceListingStatisticsData:
       type: object
       description: |
-        **Stored calculation, exact as of `asOf`.** Per-source ProductListing counts taken at
-        `asOf` and grouped by each source's current type.
-      required: [asOf, all, byType]
+        **Stored calculation as of `asOf`.** Per-source ProductListing figures taken at `asOf`
+        and grouped by each source's current type.
+      required: [asOf, listingsPerSourceMeasurement, all, byType]
       properties:
         asOf:
           type: string
           format: date-time
           description: When the stored calculation's snapshot was taken.
+        listingsPerSourceMeasurement:
+          type: string
+          enum: [EXACT, SAMPLE]
+          description: |
+            How `listingsPerSource` was counted. `EXACT` counts every listing of each source.
+            `SAMPLE`, used once the catalogue is large, counts each source's listings in a fixed
+            random sample of the table and scales them up, so its figures are approximate: means,
+            `p90` and `max`, which depend mostly on large sources, hold up, while a source with
+            few listings often estimates 0 and makes `median` rough. `presence` and `activity`
+            are exact either way.
         all:
           $ref: "#/components/schemas/AdminListingSourceGroupStatisticsData"
         byType:
@@ -28099,9 +28111,10 @@ components:
     AdminListingSourceGroupStatisticsData:
       type: object
       description: |
-        **Stored calculation, exact as of `asOf`.** Read together with the current sources:
+        **Stored calculation as of `asOf`.** Read together with the current sources:
         `presence.withoutListings` counts the group's sources that the calculation has no
-        listing for.
+        listing for. `presence` and `activity` are exact; `listingsPerSource` follows
+        `listingsPerSourceMeasurement`.
       required: [presence, listingsPerSource, activity]
       properties:
         presence:
@@ -28134,7 +28147,9 @@ components:
       type: object
       description: |
         How many listings a source has, over the sources with at least one listing
-        (`withActiveListings` plus `onlyWithdrawnListings`). `activeSoldOrUnavailable` and
+        (`withActiveListings` plus `onlyWithdrawnListings`), exact or estimated as
+        `listingsPerSourceMeasurement` says. A sampled source's estimates are fractional, which
+        means keep, and `max` is rounded to a whole listing. `activeSoldOrUnavailable` and
         `activeOther` partition `active`; `active` and `withdrawn` partition `total`.
       required: [total, active, withdrawn, activeSoldOrUnavailable, activeOther]
       properties:

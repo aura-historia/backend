@@ -1,9 +1,12 @@
 //! Per-ListingSource ProductListing statistics from the latest stored calculation, grouped by
 //! the sources' current type. Reading them touches one small row per source.
 
-use crate::row_mapping::{
-    AdminOverviewRowMappingError, count, group_count, group_measure, group_percentiles,
-    listing_source_type,
+use crate::{
+    listing_sample::measurement_from_code,
+    row_mapping::{
+        AdminOverviewRowMappingError, count, group_count, group_measure, group_percentiles,
+        listing_source_type,
+    },
 };
 use admin_overview_service::{
     AdminCountDistribution, ByListingSourceType,
@@ -23,16 +26,20 @@ use time::OffsetDateTime;
 // sets yield the row of all sources, without a type and also when there is none, and one row
 // per type that has sources. A source is quiet when its newest listing was created more than
 // 720 hours (30 days) before the calculation; hours keep the session time zone out of it.
+// Presence follows the exact flag, not the estimated counts, which may be zero for a source
+// with listings; the maximum of an estimate is rounded to a whole listing.
 const LISTING_STATISTICS_SQL: &str = r#"
 WITH sources AS (
     SELECT
         source.listing_source_type,
         statistics.listing_source_id IS NULL AS without_listings,
-        statistics.listings AS total,
-        statistics.active_listings AS active,
-        statistics.listings - statistics.active_listings AS withdrawn,
-        statistics.active_sold_or_unavailable_listings AS active_sold_or_unavailable,
-        statistics.active_listings - statistics.active_sold_or_unavailable_listings AS active_other,
+        statistics.has_active_listings,
+        statistics.estimated_listings AS total,
+        statistics.estimated_active_listings AS active,
+        statistics.estimated_listings - statistics.estimated_active_listings AS withdrawn,
+        statistics.estimated_active_sold_or_unavailable_listings AS active_sold_or_unavailable,
+        statistics.estimated_active_listings
+            - statistics.estimated_active_sold_or_unavailable_listings AS active_other,
         statistics.listings_created_last_7_days,
         statistics.last_listing_created < calculation.as_of - interval '720 hours' AS created_nothing_last_30_days
     FROM listing_sources source
@@ -42,28 +49,30 @@ WITH sources AS (
 )
 SELECT
     (SELECT as_of FROM admin_listing_source_statistics_calculation) AS as_of,
+    (SELECT listings_per_source_measurement FROM admin_listing_source_statistics_calculation)
+        AS listings_per_source_measurement,
     listing_source_type,
-    COUNT(*) FILTER (WHERE active > 0)::bigint AS with_active_listings,
-    COUNT(*) FILTER (WHERE active = 0)::bigint AS only_withdrawn_listings,
+    COUNT(*) FILTER (WHERE has_active_listings)::bigint AS with_active_listings,
+    COUNT(*) FILTER (WHERE NOT has_active_listings)::bigint AS only_withdrawn_listings,
     COUNT(*) FILTER (WHERE without_listings)::bigint AS without_listings,
-    AVG(total)::float8 AS total_mean,
-    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY total::float8) AS total_percentiles,
-    MAX(total) AS total_max,
-    AVG(active)::float8 AS active_mean,
-    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY active::float8) AS active_percentiles,
-    MAX(active) AS active_max,
-    AVG(withdrawn)::float8 AS withdrawn_mean,
-    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY withdrawn::float8) AS withdrawn_percentiles,
-    MAX(withdrawn) AS withdrawn_max,
-    AVG(active_sold_or_unavailable)::float8 AS active_sold_or_unavailable_mean,
-    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY active_sold_or_unavailable::float8) AS active_sold_or_unavailable_percentiles,
-    MAX(active_sold_or_unavailable) AS active_sold_or_unavailable_max,
-    AVG(active_other)::float8 AS active_other_mean,
-    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY active_other::float8) AS active_other_percentiles,
-    MAX(active_other) AS active_other_max,
+    AVG(total) AS total_mean,
+    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY total) AS total_percentiles,
+    round(MAX(total))::bigint AS total_max,
+    AVG(active) AS active_mean,
+    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY active) AS active_percentiles,
+    round(MAX(active))::bigint AS active_max,
+    AVG(withdrawn) AS withdrawn_mean,
+    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY withdrawn) AS withdrawn_percentiles,
+    round(MAX(withdrawn))::bigint AS withdrawn_max,
+    AVG(active_sold_or_unavailable) AS active_sold_or_unavailable_mean,
+    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY active_sold_or_unavailable) AS active_sold_or_unavailable_percentiles,
+    round(MAX(active_sold_or_unavailable))::bigint AS active_sold_or_unavailable_max,
+    AVG(active_other) AS active_other_mean,
+    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY active_other) AS active_other_percentiles,
+    round(MAX(active_other))::bigint AS active_other_max,
     COALESCE(SUM(listings_created_last_7_days), 0)::bigint AS listings_created_last_7_days,
     COUNT(*) FILTER (WHERE listings_created_last_7_days > 0)::bigint AS sources_with_new_listings_last_7_days,
-    COUNT(*) FILTER (WHERE active > 0 AND created_nothing_last_30_days)::bigint AS quiet_sources
+    COUNT(*) FILTER (WHERE has_active_listings AND created_nothing_last_30_days)::bigint AS quiet_sources
 FROM sources
 GROUP BY GROUPING SETS ((), (listing_source_type))
 "#;
@@ -71,6 +80,7 @@ GROUP BY GROUPING SETS ((), (listing_source_type))
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct GroupStatisticsRow {
     as_of: Option<OffsetDateTime>,
+    listings_per_source_measurement: Option<String>,
     /// `None` in the row of all sources.
     listing_source_type: Option<String>,
     with_active_listings: i64,
@@ -113,11 +123,11 @@ pub(super) async fn read_listing_statistics(
 fn listing_statistics(
     rows: Vec<GroupStatisticsRow>,
 ) -> Result<Option<AdminListingSourceListingStatistics>, AdminOverviewRowMappingError> {
-    let mut as_of = None;
+    let mut calculation = (None, None);
     let mut all = None;
     let mut by_type = ByListingSourceType::<AdminListingSourceGroupStatistics>::default();
-    for row in rows {
-        as_of = row.as_of;
+    for mut row in rows {
+        calculation = (row.as_of, row.listings_per_source_measurement.take());
         let group = row.listing_source_type.as_deref().map(listing_source_type);
         let statistics = row.into_group_statistics()?;
         match group {
@@ -129,18 +139,29 @@ fn listing_statistics(
         field: "listing_source_statistics",
         reason: "missing the row of all sources",
     })?;
-    let Some(as_of) = as_of else {
-        if has_sources_with_listings(&all) {
+    let (as_of, measurement) = match calculation {
+        (Some(as_of), Some(measurement)) => (as_of, measurement),
+        (None, None) if !has_sources_with_listings(&all) => return Ok(None),
+        (None, None) => {
             return Err(AdminOverviewRowMappingError::Measure {
                 field: "listing_source_statistics",
                 reason: "statistics without a calculation",
             });
         }
-        return Ok(None);
+        _ => {
+            return Err(AdminOverviewRowMappingError::Measure {
+                field: "listing_source_statistics",
+                reason: "a calculation without its measurement",
+            });
+        }
     };
 
     Ok(Some(AdminListingSourceListingStatistics {
         as_of,
+        listings_per_source_measurement: measurement_from_code(
+            "listings_per_source_measurement",
+            &measurement,
+        )?,
         all,
         by_type,
     }))
@@ -235,11 +256,13 @@ fn distribution(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use admin_overview_service::use_cases::get_admin_product_listing_overview::AdminProductListingMeasurement;
     use time::macros::datetime;
 
     fn empty_group(as_of: Option<OffsetDateTime>) -> GroupStatisticsRow {
         GroupStatisticsRow {
             as_of,
+            listings_per_source_measurement: as_of.map(|_| "SAMPLE".to_owned()),
             listing_source_type: None,
             with_active_listings: 0,
             only_withdrawn_listings: 0,
@@ -325,6 +348,10 @@ mod tests {
         };
         assert_eq!(as_of, statistics.as_of);
         assert_eq!(
+            AdminProductListingMeasurement::Sample,
+            statistics.listings_per_source_measurement
+        );
+        assert_eq!(
             AdminListingSourcePresence {
                 with_active_listings: 2,
                 only_withdrawn_listings: 1,
@@ -377,6 +404,14 @@ mod tests {
             }],
             vec![GroupStatisticsRow {
                 total_mean: None,
+                ..dealer_group(as_of, true)
+            }],
+            vec![GroupStatisticsRow {
+                listings_per_source_measurement: None,
+                ..dealer_group(as_of, true)
+            }],
+            vec![GroupStatisticsRow {
+                listings_per_source_measurement: Some("ESTIMATE".to_owned()),
                 ..dealer_group(as_of, true)
             }],
             vec![

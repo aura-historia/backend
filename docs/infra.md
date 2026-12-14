@@ -575,11 +575,13 @@ The [public catalogue overview](swagger.yaml), the per-ListingSource statistics 
 [admin ListingSource overview](swagger.yaml) and the saved-search match and watchlist alert
 statistics of the admin saved-search and watchlist overviews are rebuildable PostgreSQL
 calculations. The hourly cleanup recalculates each in one of its last steps once its stored
-calculation is at least 5 h 45 min old by the database clock, so each full scan of the listings,
-saved-search matches or notifications runs about every six hours under its own statement
-timeout. Reads never aggregate those tables: a failed refresh keeps serving the previous
-calculation, fails the run and is retried on the next one while still due. Until its first
-calculation, a new database answers `503` for the public overview and omits the stored part
+calculation is at least 5 h 45 min old by the database clock, so each runs about every six hours
+under its own statement timeout. The ListingSource statistics never aggregate every listing:
+they look up each source along its ProductListing indexes and estimate the listings per source
+from a fixed-size block sample, so their cost grows with the sources, not the catalogue. Reads
+never aggregate those tables: a failed refresh keeps serving the previous calculation, fails
+the run and is retried on the next one while still due. Until its first calculation, a new
+database answers `503` for the public overview and omits the stored part
 (`listingStatistics`, `matchStatistics`, `alerts`) from the admin ones. Refresh duration grows
 with the data; watch each step's logged duration against its statement timeout before the data
 outgrows it, because a refresh that keeps timing out repeats its scan every hour.

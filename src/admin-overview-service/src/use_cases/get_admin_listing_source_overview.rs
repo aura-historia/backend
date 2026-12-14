@@ -8,7 +8,10 @@ use crate::{
         AdminListingSourceOverviewReader, AdminListingSourceOverviewReaderFactory,
     },
     query_error::AdminOverviewQueryError,
-    use_cases::get_admin_overview::AdminOverviewListingSourceMethodAssignmentCounts,
+    use_cases::{
+        get_admin_overview::AdminOverviewListingSourceMethodAssignmentCounts,
+        get_admin_product_listing_overview::AdminProductListingMeasurement,
+    },
 };
 use application::{
     operation_context::OperationContext,
@@ -60,6 +63,9 @@ pub struct AdminListingSourcePlatformTechnologyCount {
 pub struct AdminListingSourceListingStatistics {
     /// When the stored calculation's snapshot was taken.
     pub as_of: OffsetDateTime,
+    /// Whether [`AdminListingSourceGroupStatistics::listings_per_source`] counted every listing
+    /// or was estimated from a sample; presence and activity are always exact.
+    pub listings_per_source_measurement: AdminProductListingMeasurement,
     pub all: AdminListingSourceGroupStatistics,
     pub by_type: ByListingSourceType<AdminListingSourceGroupStatistics>,
 }
@@ -82,6 +88,8 @@ pub struct AdminListingSourcePresence {
 }
 
 /// How many listings the sources of a group have; all zero for a group without sources.
+/// Estimated per source from a sample when the measurement says so: a source with few listings
+/// then often counts zero, so the median is rough while the mean stays unbiased.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct AdminListingsPerSource {
     pub total: AdminCountDistribution,

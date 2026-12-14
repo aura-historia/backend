@@ -1,6 +1,9 @@
-use crate::ports::{
-    AdminListingSourceStatisticsRefreshError, AdminListingSourceStatisticsRefresher,
-    AdminListingSourceStatisticsRefresherFactory,
+use crate::{
+    ports::{
+        AdminListingSourceStatisticsRefreshError, AdminListingSourceStatisticsRefresher,
+        AdminListingSourceStatisticsRefresherFactory,
+    },
+    use_cases::get_admin_product_listing_overview::AdminProductListingMeasurement,
 };
 use application::{
     error::BoxError,
@@ -10,7 +13,7 @@ use std::time::Duration;
 use time::OffsetDateTime;
 
 /// The hourly maintenance run recalculates once the stored calculation reaches this age, so
-/// the full aggregate runs about every six hours despite small start-time jitter.
+/// it runs about every six hours despite small start-time jitter.
 pub const ADMIN_LISTING_SOURCE_STATISTICS_REFRESH_AGE: Duration =
     Duration::from_secs(5 * 3600 + 45 * 60);
 
@@ -20,7 +23,10 @@ pub struct AdminListingSourceStatisticsRefresh {
     pub as_of: OffsetDateTime,
     /// ListingSources with at least one listing.
     pub sources: u64,
-    pub listings: u64,
+    /// How the listings per source were counted.
+    pub measurement: AdminProductListingMeasurement,
+    /// The listings that count read: all of them, or those in the sample.
+    pub measured_listings: u64,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -218,7 +224,8 @@ mod tests {
         AdminListingSourceStatisticsRefresh {
             as_of: datetime!(2026-11-29 06:00 UTC),
             sources: 3,
-            listings: 42,
+            measurement: AdminProductListingMeasurement::Sample,
+            measured_listings: 42,
         }
     }
 

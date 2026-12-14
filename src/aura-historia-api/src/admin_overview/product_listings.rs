@@ -1,12 +1,12 @@
 use super::{
     AdminOverviewProductListingLifecycleCountsData, AdminOverviewProductListingsData,
-    ListingSourceTypeData, WithHistoryData, authenticate, requested_history_days, respond,
+    AdminProductListingMeasurementData, ListingSourceTypeData, WithHistoryData, authenticate,
+    requested_history_days, respond,
 };
 use crate::state::AdminOverviewState;
 use admin_overview_service::use_cases::get_admin_product_listing_overview::{
     AdminAvailabilityShares, AdminPriceKindShares, AdminProductListingContentStatistics,
-    AdminProductListingCoverage, AdminProductListingMeasurement, AdminProductListingOverview,
-    AdminValueDistribution,
+    AdminProductListingCoverage, AdminProductListingOverview, AdminValueDistribution,
 };
 use admin_overview_service::{
     AdminDailyProductListingCoverage, AdminDailyProductListingStatistics,
@@ -28,13 +28,6 @@ struct AdminProductListingOverviewData {
     measurement: AdminProductListingMeasurementData,
     all: AdminProductListingContentStatisticsData,
     by_type: ListingSourceTypeData<AdminProductListingContentStatisticsData>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-enum AdminProductListingMeasurementData {
-    Exact,
-    Sample,
 }
 
 #[derive(Debug, Serialize)]
@@ -119,15 +112,6 @@ impl From<AdminProductListingOverview> for AdminProductListingOverviewData {
             measurement: value.measurement.into(),
             all: value.all.into(),
             by_type: value.by_type.into(),
-        }
-    }
-}
-
-impl From<AdminProductListingMeasurement> for AdminProductListingMeasurementData {
-    fn from(value: AdminProductListingMeasurement) -> Self {
-        match value {
-            AdminProductListingMeasurement::Exact => Self::Exact,
-            AdminProductListingMeasurement::Sample => Self::Sample,
         }
     }
 }
@@ -257,6 +241,7 @@ mod tests {
     use admin_overview_service::use_cases::get_admin_overview::{
         AdminOverviewProductListingLifecycleCounts, AdminOverviewProductListings,
     };
+    use admin_overview_service::use_cases::get_admin_product_listing_overview::AdminProductListingMeasurement;
     use admin_overview_service::use_cases::get_admin_product_listing_overview::AdminProductListingOverviewWithHistory;
     use admin_overview_service::{
         AdminHistoryDays, AdminOverviewQueryError, AdminOverviewWithHistory, ByListingSourceType,

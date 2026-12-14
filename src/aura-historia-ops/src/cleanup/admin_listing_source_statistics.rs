@@ -4,6 +4,7 @@
 use super::Step;
 use admin_overview_service::{
     RefreshAdminListingSourceStatisticsError, RefreshAdminListingSourceStatisticsUseCase,
+    use_cases::get_admin_product_listing_overview::AdminProductListingMeasurement,
 };
 use platform_process::{Dependency, FailureDiagnostic};
 use serde_json::json;
@@ -13,7 +14,7 @@ const NAME: &str = "adminListingSourceStatisticsRefresh";
 const EVENT: &str = "backend_cleanup.admin_listing_source_statistics.refreshed";
 
 /// The use case recalculates only once the stored calculation is due, so most runs skip the
-/// full aggregate.
+/// calculation.
 pub(super) async fn run_admin_listing_source_statistics_refresh(
     refresh: &dyn RefreshAdminListingSourceStatisticsUseCase,
 ) -> Step {
@@ -32,7 +33,8 @@ pub(super) async fn run_admin_listing_source_statistics_refresh(
                 event = EVENT,
                 outcome = "success",
                 sources = refresh.sources,
-                listings = refresh.listings,
+                measurement = measurement_code(refresh.measurement),
+                measured_listings = refresh.measured_listings,
                 duration_ms = started_at.elapsed().as_millis(),
             );
             Step::new(
@@ -41,7 +43,8 @@ pub(super) async fn run_admin_listing_source_statistics_refresh(
                 json!({
                     "outcome": "success",
                     "sources": refresh.sources,
-                    "listings": refresh.listings,
+                    "measurement": measurement_code(refresh.measurement),
+                    "measuredListings": refresh.measured_listings,
                 }),
             )
         }
@@ -58,6 +61,13 @@ pub(super) async fn run_admin_listing_source_statistics_refresh(
             );
             Step::failed(NAME)
         }
+    }
+}
+
+fn measurement_code(measurement: AdminProductListingMeasurement) -> &'static str {
+    match measurement {
+        AdminProductListingMeasurement::Exact => "exact",
+        AdminProductListingMeasurement::Sample => "sample",
     }
 }
 
@@ -111,7 +121,8 @@ mod tests {
             Ok(self.due.then(|| AdminListingSourceStatisticsRefresh {
                 as_of: std::time::SystemTime::UNIX_EPOCH.into(),
                 sources: 2,
-                listings: 5,
+                measurement: AdminProductListingMeasurement::Sample,
+                measured_listings: 5,
             }))
         }
     }
@@ -139,6 +150,21 @@ mod tests {
             assert_eq!(Some(outcome), step.report["outcome"].as_str());
             assert_eq!(1, refresh.calls.load(Ordering::Relaxed));
         }
+    }
+
+    #[tokio::test]
+    async fn should_report_how_a_successful_refresh_measured_the_listings() {
+        let step = run_admin_listing_source_statistics_refresh(&refresh(true, false)).await;
+
+        assert_eq!(
+            json!({
+                "outcome": "success",
+                "sources": 2,
+                "measurement": "sample",
+                "measuredListings": 5,
+            }),
+            step.report
+        );
     }
 
     #[tokio::test]

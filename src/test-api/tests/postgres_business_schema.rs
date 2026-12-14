@@ -90,8 +90,12 @@ async fn should_apply_intentional_secondary_index_definitions() {
             "(operator_party_id)",
         ),
         (
-            "product_listings_listing_source_id_idx",
-            "(listing_source_id)",
+            "product_listings_listing_source_created_idx",
+            "(listing_source_id, created DESC)",
+        ),
+        (
+            "product_listings_listing_source_active_idx",
+            "(listing_source_id) WHERE (lifecycle = 'ACTIVE'::text)",
         ),
         (
             "product_listing_events_product_listing_time_event_idx",
@@ -124,6 +128,7 @@ async fn should_apply_intentional_secondary_index_definitions() {
         "product_listings_lifecycle_updated_idx",
         "product_listing_events_type_time_idx",
         "product_listing_translations_language_idx",
+        "product_listings_listing_source_id_idx",
     ])
     .fetch_all(&pool)
     .await
