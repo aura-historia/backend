@@ -1411,6 +1411,9 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
             forbidden(&error, "FINAL_ROUND_NEEDS_AUTHOR_AGENT")
         }
         ReviewRepositoryError::FinalRoundNotDue(_) => conflict(&error, "FINAL_ROUND_NOT_DUE"),
+        ReviewRepositoryError::ListingRowChangeNeedsHuman(_) => {
+            conflict(&error, "LISTING_ROWS_NEED_HUMAN")
+        }
         ReviewRepositoryError::SchemaAuditNotPossible(_, _) => {
             conflict(&error, "SCHEMA_AUDIT_NOT_POSSIBLE")
         }

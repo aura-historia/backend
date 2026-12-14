@@ -119,12 +119,14 @@ pub fn proposal_checks(
     UrlPatternProposalChecks {
         failed_checks: failed_checks
             .into_iter()
-            // The dry run reads no fetched page's markup: only a staged candidate's pages are fetched.
+            // The dry run fetches nothing: only a staged candidate's pages are fetched, read for
+            // its markup and surveyed under its listing-row rule.
             .filter(|check| {
                 !matches!(
                     check,
                     FailedApprovalCheck::SampleRedirectsNotFetched { .. }
                         | FailedApprovalCheck::ProductMarkupNotShown { .. }
+                        | FailedApprovalCheck::ListingRowsNotSurveyed { .. }
                 )
             })
             .collect(),
@@ -200,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn should_leave_out_the_redirect_check_a_proposal_had_no_fetch_for_when_it_checks_a_proposal() {
+    fn should_leave_out_the_fetch_checks_a_proposal_had_no_fetch_for_when_it_checks_a_proposal() {
         let checks = proposal_checks(
             &pattern("^/[^/?#]+/[^/?#]+$"),
             None,
@@ -211,6 +213,7 @@ mod tests {
                     paths: vec!["/aurahistoriaprobe/aurahistoriaprobe"],
                 },
                 FailedApprovalCheck::SampleRedirectsNotFetched { probe_urls: 2 },
+                FailedApprovalCheck::ListingRowsNotSurveyed { probe_urls: 2 },
             ],
         );
 
