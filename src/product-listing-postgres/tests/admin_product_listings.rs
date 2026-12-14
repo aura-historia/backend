@@ -1286,6 +1286,30 @@ async fn withdrawn_source_refuses_partner_writes_and_restores_inside_the_write_t
         ListingLifecycle::Active,
         detail(&pool, active).await.summary.lifecycle
     );
+    // An administrator may take a listing of a withdrawn source down, but lifting the takedown
+    // restores it, so it waits for the source's reinstatement and the takedown stands.
+    let taken_down = TakeDownAdminProductListingUseCase::execute(
+        &admin,
+        &admin_context,
+        lifecycle(withdrawn, withdrawn_version),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        LiftAdminProductListingTakedownUseCase::execute(
+            &admin,
+            &admin_context,
+            lifecycle(withdrawn, taken_down.expected_version),
+        )
+        .await,
+        Err(AdminProductListingError::ListingSourceWithdrawn)
+    ));
+    let still_taken_down = detail(&pool, withdrawn).await;
+    assert_eq!(
+        ListingLifecycle::Withdrawn,
+        still_taken_down.summary.lifecycle
+    );
+    assert!(still_taken_down.takedown.is_some());
     // An administrator may still withdraw a listing of a withdrawn source.
     assert!(
         WithdrawAdminProductListingUseCase::execute(
