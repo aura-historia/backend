@@ -2017,7 +2017,7 @@ const FAILURES = {
     InsufficientInferenceSample: {label: 'Too few pages to classify', cause: 'The crawl found too few pages to tell which URLs are products.', profile: 'recoverable'},
     NoProductUrls: {label: 'No product URLs', cause: 'The crawl found no URL that looks like a product page.', profile: 'recoverable'},
     NoUrlPattern: {label: 'No URL pattern', cause: 'No URL pattern separates the shop\'s product pages.', profile: 'recoverable'},
-    UnproductiveTruncation: {label: 'Crawls never finish', cause: 'Its crawls kept running out of time with pages left without a new product URL, while the pages fetched from their frontier met fewer than one product page per 100, as a crawler trap does.', profile: 'recoverable',
+    UnproductiveTruncation: {label: 'Crawls never finish', cause: 'Its crawls kept running out of time with pages left while the pages fetched from their frontier met fewer than one product page per 100, as a crawler trap does.', profile: 'recoverable',
         next: 'Not crawled again until an operator resumes it; resuming continues from the pages the last crawl left.'},
     PendingUrlPatternReview: {label: 'URL pattern in review', cause: 'The crawl waits for the URL-pattern review.', profile: 'recoverable'},
     spider_run_error: {label: 'Crawler error', cause: 'The crawl failed on an internal or configuration fault.', profile: 'internal'},

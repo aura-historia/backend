@@ -1826,6 +1826,16 @@ async fn crawl_frontier_batches(
 /// it, so the bound only keeps a crawl from waiting out its budget.
 const RELAY_WAIT_LIMIT: Duration = Duration::from_secs(30);
 
+/// The `frontier_yield` of a crawl that `lagged` pages tells nothing: the pages it never relayed
+/// are missing from it, and the walk's pages a lag hurried past may be counted as the frontier's.
+fn trusted_frontier_yield(frontier_yield: FrontierYieldCounts, lagged: u64) -> FrontierYieldCounts {
+    if lagged > 0 {
+        FrontierYieldCounts::default()
+    } else {
+        frontier_yield
+    }
+}
+
 /// Waits until the filter task relayed every page Spider fetched, so the next batch is chosen
 /// from every link the crawl found, for at most [`RELAY_WAIT_LIMIT`] and `remaining`. A link of a
 /// page relayed later carries over in the frontier. True when the filter task stopped the crawl.
@@ -2538,7 +2548,8 @@ impl SpiderImpl {
                     // Every page is relayed by now, so its links are known.
                     let mut discovery = found_links.frontier(&frontier_seeds, known_pages.known());
                     diagnostics.known_skipped = found_links.skipped_known(known_pages.known());
-                    diagnostics.frontier_yield = found_links.frontier_yield();
+                    diagnostics.frontier_yield =
+                        trusted_frontier_yield(found_links.frontier_yield(), diagnostics.lagged);
                     diagnostics.known_fetches_saved = known_pages.answered_links();
                     diagnostics.ran_out_of_time = !outcome.stopped
                         && outcome.completion == CrawlCompletion::HardTimeoutTruncated;
@@ -5533,6 +5544,20 @@ mod tests {
         );
         assert_eq!(diagnostics.completion, CrawlCompletion::Completed);
         assert!(discovery.frontier.is_empty(), "{discovery:?}");
+    }
+
+    #[test]
+    fn should_trust_no_frontier_yield_of_a_crawl_that_lagged() {
+        let counted = FrontierYieldCounts {
+            pages: 400,
+            product_pages: 1,
+        };
+
+        assert_eq!(trusted_frontier_yield(counted, 0), counted);
+        assert_eq!(
+            trusted_frontier_yield(counted, 3),
+            FrontierYieldCounts::default()
+        );
     }
 
     /// The root links both products, which its walk fetches; the frontier's deep pages link none,

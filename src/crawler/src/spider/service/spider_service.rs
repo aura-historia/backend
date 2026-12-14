@@ -63,7 +63,6 @@ pub struct SpiderRunResult {
     /// What the pages the crawl fetched from its frontier, after its walk from the root, met of
     /// product pages, which tells a crawler trap from a large catalogue
     /// (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`).
-    #[serde(default)]
     pub frontier_yield: FrontierYieldCounts,
     /// What the crawl left unvisited for the next one, its frontier.
     pub frontier: FrontierProgress,

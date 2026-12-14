@@ -176,25 +176,26 @@ const _: () = assert!(
 );
 
 /// A truncated run is unproductive while fewer than one product page in this many of the pages
-/// it fetched from its frontier was one or was linked from one. Whether the product pages are new
-/// does not matter: a large catalogue that adds no product for weeks still meets its known
-/// product pages wherever its frontier leads, while a crawler trap's pages meet almost none.
+/// it fetched from its frontier was one, linked one or redirected to one. Whether the product
+/// pages are new does not matter: a large catalogue that adds no product for weeks still meets
+/// its known product pages wherever its frontier leads, while a crawler trap's pages meet almost
+/// none.
 const PRODUCT_PAGE_SHARE: usize = 100;
 
 /// Pages a run must have fetched from its frontier before its product pages tell anything about
 /// it; with fewer, as when its walk from the root took its whole budget, it cannot tell.
 const MIN_FRONTIER_PAGES: usize = 50;
 
-/// Whether a truncated run stored no new product URL and met fewer than one product page per
-/// [`PRODUCT_PAGE_SHARE`] pages it fetched from its frontier, although it classified its URLs
-/// with a product pattern. Only the pages after the walk from the root count: every crawl walks
-/// the same pages near the root, which in a real shop link the same stored products however
+/// Whether a truncated run met fewer than one product page per [`PRODUCT_PAGE_SHARE`] pages it
+/// fetched from its frontier, although it classified its URLs with a product pattern. Only the
+/// pages after the walk from the root count, and the product URLs the run stored for the first
+/// time do not either: every crawl walks the same pages near the root, which in a real shop link
+/// the same stored products, and a shop's new products appear there and in its sitemaps however
 /// deep a trap below them goes. A run without a pattern, such as one gathering the sample of a
 /// URL-pattern review, or with fewer than [`MIN_FRONTIER_PAGES`] frontier pages cannot tell.
 fn met_too_few_product_pages(result: &SpiderRunResult) -> bool {
     let frontier = result.frontier_yield;
     result.product_pattern.is_some()
-        && result.new_product_urls_count == 0
         && frontier.pages >= MIN_FRONTIER_PAGES
         && frontier.product_pages.saturating_mul(PRODUCT_PAGE_SHARE) < frontier.pages
 }
@@ -2021,14 +2022,15 @@ mod tests {
             spider_candidates
         }
 
-        /// A continuation of a crawler trap inside a real shop: its walk from the root met the
-        /// shop's 546 stored product pages, as antikum.de's did, and the 2,400 nested pages it
-        /// then fetched from its frontier linked 3 of them, from a template's sidebar.
+        /// A continuation of a crawler trap inside a real shop that still adds products: its walk
+        /// from the root stored 2 new ones and met the shop's 546 stored product pages, as
+        /// antikum.de's did, and the 2,400 nested pages it then fetched from its frontier linked 3
+        /// of them, from a template's sidebar.
         fn trap_run() -> SpiderRunResult {
             SpiderRunResult {
                 total_links: 3_289,
                 product_urls_count: 2,
-                new_product_urls_count: 0,
+                new_product_urls_count: 2,
                 known_product_urls_skipped: 546,
                 frontier_yield: FrontierYieldCounts {
                     pages: 2_400,
@@ -2065,7 +2067,7 @@ mod tests {
         }
 
         #[test]
-        fn should_count_a_trap_unproductive_whatever_its_walk_from_the_root_met() {
+        fn should_count_a_trap_unproductive_whatever_its_walk_from_the_root_met_or_stored() {
             let candidate = candidate_after(3);
 
             assert_eq!(
@@ -2078,10 +2080,6 @@ mod tests {
         fn should_end_the_unproductive_streak_when_a_truncation_meets_enough_product_pages_or_cannot_tell()
          {
             let candidate = candidate_after(3);
-            let stored_a_new_product_url = SpiderRunResult {
-                new_product_urls_count: 1,
-                ..trap_run()
-            };
             let without_pattern = SpiderRunResult {
                 product_pattern: None,
                 ..trap_run()
@@ -2098,7 +2096,6 @@ mod tests {
 
             for result in [
                 catalogue_run_without_new_products(),
-                stored_a_new_product_url,
                 without_pattern,
                 ended_early,
                 frontier_unknown,

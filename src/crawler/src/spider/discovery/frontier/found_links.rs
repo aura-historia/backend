@@ -183,13 +183,6 @@ impl FoundLinks {
     }
 
     pub(in crate::spider::discovery) fn record_delivered(&self, page_url: &str) {
-        if self.tallies_frontier_yield() {
-            let is_product = Url::parse(page_url).is_ok_and(|url| self.order.takes_product(&url));
-            self.frontier_yield
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .record_page(page_url, is_product, MAX_FOUND_LINKS);
-        }
         let mut delivered = self
             .delivered
             .lock()
@@ -208,8 +201,9 @@ impl FoundLinks {
     }
 
     /// What the pages the crawl fetched from its frontier, after its walk from the root, met of
-    /// product pages: the pages and the distinct product pages they were or linked, stored or
-    /// not (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`).
+    /// product pages: the pages whose links it records, redirects aside, and the distinct product
+    /// pages they were, linked or redirected to, stored or not
+    /// (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`).
     pub(in crate::spider::discovery) fn frontier_yield(&self) -> FrontierYieldCounts {
         self.frontier_yield
             .lock()
@@ -217,20 +211,39 @@ impl FoundLinks {
             .counts()
     }
 
-    /// Counts the product pages among the `stored` links of a page the crawl fetched from its
-    /// frontier.
-    fn tally_linked_products(&self, stored: &[String]) {
-        if !self.tallies_frontier_yield() {
+    /// Counts the page fetched from the frontier as `page_url`, answered with `status_code`, and
+    /// the product pages among it and its `stored` links. A redirect is no page: its target is
+    /// counted once recorded ([`Self::tally_redirect_target`]). A page the pattern takes counts
+    /// as a product page only when the shop answered it as a page, so a trap below product paths
+    /// that answers errors meets none.
+    fn tally_frontier_page(&self, page_url: &Url, status_code: u16, stored: &[String]) {
+        if !self.tallies_frontier_yield() || is_redirect(status_code) {
             return;
         }
         let mut tally = self
             .frontier_yield
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        for link in stored {
-            if Url::parse(link).is_ok_and(|url| self.order.takes_product(&url)) {
-                tally.record_product_page(link, MAX_FOUND_LINKS);
+        tally.record_page();
+        if (200..300).contains(&status_code) && self.order.takes_product(page_url) {
+            tally.record_product_page(page_url, MAX_FOUND_LINKS);
+        }
+        for link in stored.iter().filter_map(|link| Url::parse(link).ok()) {
+            if self.order.takes_product(&link) {
+                tally.record_product_page(&link, MAX_FOUND_LINKS);
             }
+        }
+    }
+
+    /// Counts the `target` of a redirect the crawl followed from its frontier as a product page
+    /// met when the pattern takes it: a shop that links its products under aliases redirecting
+    /// to them meets them through the redirects.
+    fn tally_redirect_target(&self, target: &Url) {
+        if self.tallies_frontier_yield() && self.order.takes_product(target) {
+            self.frontier_yield
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .record_product_page(target, MAX_FOUND_LINKS);
         }
     }
 
@@ -460,7 +473,7 @@ impl FoundLinks {
             .chain(sources.iter().map(String::as_str))
             .filter_map(|link| self.stored_spelling(&base, link))
             .collect();
-        self.tally_linked_products(&stored);
+        self.tally_frontier_page(&page_url, status_code, &stored);
         let judged_page = self
             .judges(&page_url, status_code)
             .then(|| self.open_judgement(&page_url));
@@ -1254,11 +1267,32 @@ mod tests {
                 product_pages: 3,
             }
         );
+    }
+
+    /// A redirect is no page, but a product page it leads to is met; a URL the pattern takes that
+    /// answers an error is no product page; nothing counts once the crawl turns to its sitemap
+    /// seeds.
+    #[test]
+    fn should_count_redirect_targets_but_no_redirect_error_or_sitemap_seed_page() {
+        let found = judging_found_links(MAX_FOUND_LINKS);
+        let alias = "https://shop.example/product_info.php?products_id=7";
+        found.record(alias, 301, b"", &[]);
+        let target = found.redirect_target(url("/product/seo-7/")).unwrap();
+        found.record_redirect_target(alias, &target);
+        found.record("https://shop.example/product/8/impressum/", 404, b"", &[]);
+
+        assert_eq!(
+            found.frontier_yield(),
+            FrontierYieldCounts {
+                pages: 1,
+                product_pages: 1,
+            }
+        );
         found.stop_recording();
-        found.record_delivered("https://shop.example/product/5/");
+        found.record("https://shop.example/product/9/", 200, b"", &[]);
         assert_eq!(
             found.frontier_yield().pages,
-            4,
+            1,
             "sitemap seeds do not count"
         );
     }

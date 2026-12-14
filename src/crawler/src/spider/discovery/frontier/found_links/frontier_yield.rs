@@ -1,7 +1,9 @@
 //! What the pages a crawl fetched from its frontier, after its walk from the root, met of
 //! product pages (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`).
 
+use crate::spider::utils::url::CrawledUrl;
 use std::collections::HashSet;
+use url::Url;
 
 /// The pages a crawl fetched from its frontier and the distinct product pages they met: a
 /// fetched page the product pattern takes, and a product page a fetched page links, whether the
@@ -24,20 +26,18 @@ pub struct FrontierYieldCounts {
 }
 
 impl FrontierYield {
-    /// Counts a page the crawl fetched from its frontier, and the page as a product page when
-    /// `is_product`; at most `max_product_pages` distinct product pages are remembered.
-    pub(super) fn record_page(&mut self, page: &str, is_product: bool, max_product_pages: usize) {
+    /// Counts a page the crawl fetched from its frontier.
+    pub(super) fn record_page(&mut self) {
         self.pages = self.pages.saturating_add(1);
-        if is_product {
-            self.record_product_page(page, max_product_pages);
-        }
     }
 
-    /// Counts `page`, a product page a fetched page of the frontier linked.
-    pub(super) fn record_product_page(&mut self, page: &str, max_product_pages: usize) {
+    /// Counts `page`, a product page a fetched page of the frontier was, linked or redirected
+    /// to, once whatever its trailing slash; at most `max_product_pages` distinct product pages
+    /// are remembered.
+    pub(super) fn record_product_page(&mut self, page: &Url, max_product_pages: usize) {
         if self.product_pages.len() < max_product_pages {
             self.product_pages
-                .insert(page.trim_end_matches('/').to_ascii_lowercase());
+                .insert(CrawledUrl::new(page.clone()).page_spelling().to_string());
         }
     }
 
@@ -53,14 +53,19 @@ impl FrontierYield {
 mod tests {
     use super::*;
 
+    fn url(path: &str) -> Url {
+        Url::parse(&format!("https://shop.example{path}")).unwrap()
+    }
+
     #[test]
-    fn should_count_each_product_page_once_whatever_its_trailing_slash_or_case() {
+    fn should_count_each_product_page_once_whatever_its_trailing_slash() {
         let mut tally = FrontierYield::default();
 
-        tally.record_page("https://shop.example/product/1", true, 10);
-        tally.record_page("https://shop.example/category/", false, 10);
-        tally.record_product_page("https://shop.example/product/1/", 10);
-        tally.record_product_page("https://shop.example/Product/2", 10);
+        tally.record_page();
+        tally.record_page();
+        tally.record_product_page(&url("/product/1"), 10);
+        tally.record_product_page(&url("/product/1/"), 10);
+        tally.record_product_page(&url("/product/2"), 10);
 
         assert_eq!(
             tally.counts(),
@@ -72,19 +77,13 @@ mod tests {
     }
 
     #[test]
-    fn should_keep_counting_pages_beyond_the_product_pages_it_remembers() {
+    fn should_remember_at_most_its_bound_of_product_pages() {
         let mut tally = FrontierYield::default();
 
         for page in 0..5 {
-            tally.record_page(&format!("https://shop.example/product/{page}"), true, 3);
+            tally.record_product_page(&url(&format!("/product/{page}")), 3);
         }
 
-        assert_eq!(
-            tally.counts(),
-            FrontierYieldCounts {
-                pages: 5,
-                product_pages: 3,
-            }
-        );
+        assert_eq!(tally.counts().product_pages, 3);
     }
 }

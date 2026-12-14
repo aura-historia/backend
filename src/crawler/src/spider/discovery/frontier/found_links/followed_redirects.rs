@@ -174,6 +174,7 @@ impl FoundLinks {
         target: &CrawledUrl,
     ) {
         self.inherit_demotion(page_url, target);
+        self.tally_redirect_target(target.as_url());
         let linked_on = self
             .links
             .lock()
