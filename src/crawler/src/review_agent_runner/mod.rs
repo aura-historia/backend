@@ -1039,12 +1039,20 @@ mod tests {
     }
 
     /// `GET /api/reviews/{id}/approval-checks`: the guard's refusal when the review is marked
-    /// `guard_refused/<id>`, otherwise none.
+    /// `guard_refused/<id>`, its refusal of a change of the live listing-row rule when it is marked
+    /// `guard_rule_change/<id>`, otherwise none.
     fn approval_checks(review: &CrawlerReview, claude_dir: &Path) -> (u16, String) {
-        let refused = claude_dir
-            .join("guard_refused")
-            .join(review.review_id.to_string())
-            .exists();
+        let marked = |mark: &str| {
+            claude_dir
+                .join(mark)
+                .join(review.review_id.to_string())
+                .exists()
+        };
+        if marked("guard_rule_change") {
+            let failed = json!([{ "check": "LISTING_ROWS_NEED_HUMAN" }]);
+            return (200, json!({ "failed_checks": failed }).to_string());
+        }
+        let refused = marked("guard_refused");
         let failed = match (refused, review.artifact_type.as_str()) {
             (false, _) => json!([]),
             (true, "URL_PATTERN") => {
@@ -1170,6 +1178,7 @@ echo "end $role $review" >> "$dir/order.log"
                 "final_open",
                 "final_ended",
                 "park_refused",
+                "guard_rule_change",
                 "unreachable",
                 "labelled",
                 "call_counts",
@@ -2378,6 +2387,45 @@ echo "end $role $review" >> "$dir/order.log"
                 run.processes
             ),
             (1, 0, 1, 2)
+        );
+    }
+
+    /// A final round on a candidate that changes the live listing-row rule parks nothing: the
+    /// console refuses an agent's label on it, so the runner leaves the review to a human at once
+    /// instead of asking for the same refused park after every cooldown, and no later run works it.
+    #[tokio::test]
+    async fn should_leave_a_final_round_on_a_listing_row_rule_change_to_a_human() {
+        let ended = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![ended.clone()]).await;
+        fixture.claude.mark("human", ended.review_id);
+        fixture.claude.mark("final_ended", ended.review_id);
+        fixture.claude.mark("guard_rule_change", ended.review_id);
+        let settings = fixture.settings(&[], &[]);
+
+        let first = summary(&run_with(&settings).await);
+        let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+        let second = summary(&run_with(&settings).await);
+
+        assert_eq!(
+            (first.processes, first.parked, first.left_for_human),
+            (0, 0, 1)
+        );
+        assert!(
+            state.left_for_human.contains_key(&ended.review_id)
+                && !state.cooldowns.contains_key(&ended.review_id),
+            "{state:?}"
+        );
+        assert_eq!(
+            (second.processes, second.parked, second.left_for_human),
+            (0, 0, 0),
+            "the review stays with a human"
+        );
+        assert!(
+            !fixture.claude.directory.path().join("parked.log").exists(),
+            "no park is asked for"
         );
     }
 

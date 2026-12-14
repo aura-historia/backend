@@ -33,6 +33,8 @@ use tracing::{info, warn};
 
 /// The guard's refusal of an agent's `NO_PATTERN`, which only a label resolves.
 const NO_PATTERN_NEEDS_HUMAN: &str = "NO_PATTERN_NEEDS_HUMAN";
+/// The approval guard's refusal of a candidate that changes or drops the live listing-row rule.
+const LISTING_ROWS_NEED_HUMAN: &str = "LISTING_ROWS_NEED_HUMAN";
 /// The most runs in a row a final round waits for a shop that does not answer before it parks the
 /// source as any other round that ends undecided.
 const MAX_UNREACHABLE_SHOP_WAITS: u32 = 3;
@@ -70,6 +72,25 @@ enum Exchange {
         reviewer: Option<Box<ReviewerReport>>,
         repair_requested: bool,
     },
+}
+
+/// Why a final round left its review to a human instead of parking the source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LeftForHumanBecause {
+    /// The final-round reviewer still asks for a repair of a candidate the guard passes.
+    Tie,
+    /// The candidate changes or drops the live listing-row rule, and the console refuses an
+    /// agent's label on it.
+    ListingRowRuleChange,
+}
+
+impl LeftForHumanBecause {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Tie => "REVIEWER_REPAIR_OF_A_PASSING_CANDIDATE",
+            Self::ListingRowRuleChange => "LISTING_ROWS_NEED_HUMAN",
+        }
+    }
 }
 
 /// Why the runner parks a source after a final round.
@@ -160,7 +181,8 @@ impl Pass<'_> {
                 repair_requested,
             } => {
                 if repair_requested && self.ends_in_a_human_tie(&review).await {
-                    self.leave_for_human(&review).await;
+                    self.leave_for_human(&review, LeftForHumanBecause::Tie)
+                        .await;
                     return;
                 }
                 let park = unresolved(
@@ -192,12 +214,13 @@ impl Pass<'_> {
     }
 
     /// Leaves `review`, whose final round ended in a [tie only a human
-    /// settles](Self::ends_in_a_human_tie), to a human: its source stays unlabelled and crawled,
+    /// settles](Self::ends_in_a_human_tie) or on a candidate that [changes the live listing-row
+    /// rule](Self::changes_live_listing_rows), to a human: its source stays unlabelled and crawled,
     /// the console keeps it among the reviews that need a human with both agents' positions in its
     /// trail, and no agent process works it until a human acts on it or the hold ends after as
     /// long as a first park would last, when the agents try it afresh on the sample the crawl grew
     /// meanwhile.
-    async fn leave_for_human(&self, review: &QueuedReview) {
+    async fn leave_for_human(&self, review: &QueuedReview, why: LeftForHumanBecause) {
         match self.trail_check(review).await {
             TrailCheck::Runs(_) => {}
             TrailCheck::HumanTookOver => {
@@ -227,7 +250,8 @@ impl Pass<'_> {
             listing_source_name = review.listing_source_name.as_deref(),
             until = %crate::review_agent_runner::digest::timestamp(hold.until),
             artifact_type = %review.artifact_type,
-            "The final-round reviewer still asks for a repair of a candidate the approval guard passes; the review is left to a human and its source stays crawled"
+            because = why.as_str(),
+            "The final round ended on what only a human settles; the review is left to a human and its source stays crawled"
         );
         self.finish_final_round(review, FinalRoundOutcome::LeftForHuman, None);
     }
@@ -386,6 +410,17 @@ impl Pass<'_> {
             .unwrap_or(false)
     }
 
+    /// Whether the review's candidate changes or drops its source's live listing-row rule, which
+    /// only a human may (`LISTING_ROWS_NEED_HUMAN`): the console refuses an agent's label on such a
+    /// review, so a park would be refused on every run. A guard the runner cannot read counts as
+    /// no such change, and a refused park cools down as any other.
+    async fn changes_live_listing_rows(&self, review: &QueuedReview) -> bool {
+        matches!(
+            approval_failures(self.console, review.review_id).await,
+            Ok(Some(failed)) if failed.iter().any(|check| check == LISTING_ROWS_NEED_HUMAN)
+        )
+    }
+
     /// The park the approval guard's dry run calls for before the final-round reviewer runs;
     /// any other refusal is left to the reviewer, who names it.
     async fn guard_park(
@@ -404,6 +439,11 @@ impl Pass<'_> {
     /// how the final round ended. An `AGENTS_UNRESOLVED` park waits instead while the shop does not
     /// answer ([`Self::waits_for_shop`]).
     async fn park(&self, review: &QueuedReview, park: Park) {
+        if self.changes_live_listing_rows(review).await {
+            self.leave_for_human(review, LeftForHumanBecause::ListingRowRuleChange)
+                .await;
+            return;
+        }
         if park.label == SourceLabel::AgentsUnresolved && self.waits_for_shop(review).await {
             self.finish_final_round(review, FinalRoundOutcome::Open, None);
             return;
@@ -506,7 +546,7 @@ impl Pass<'_> {
             }
         };
         if ended_on_reviewer_repair(&events) && self.ends_in_a_human_tie(review).await {
-            self.leave_for_human(review).await;
+            self.leave_for_human(review, LeftForHumanBecause::Tie).await;
             return;
         }
         let park = Park {
@@ -559,6 +599,11 @@ impl Pass<'_> {
     /// Records the park the final-round author set itself, with the label the console stores.
     async fn record_author_park(&self, review: &QueuedReview) {
         let label = match self.source_label(review).await {
+            Ok(None) if self.changes_live_listing_rows(review).await => {
+                self.leave_for_human(review, LeftForHumanBecause::ListingRowRuleChange)
+                    .await;
+                return;
+            }
             Ok(label) => label,
             Err(error) => {
                 warn!(
