@@ -2,9 +2,11 @@
 
 The MJML sources of every email the backend sends. The image build ([`Dockerfile`](../Dockerfile))
 compiles each `*.mjml` file with the pinned MJML into the image's template directory
-(`MAIL_TEMPLATE_DIR`), as `<area>/<kind>/<language>.html`. It minifies the HTML (whitespace and
-plain comments; Outlook conditional comments and inline CSS stay as written) so a full saved-search
-digest stays under the size at which Gmail clips a message. The SES adapter
+(`MAIL_TEMPLATE_DIR`), as `<area>/<kind>/<language>.html`. It minifies with
+[`minify-options.json`](minify-options.json), which only collapses whitespace: comments,
+attributes and CSS stay as written, so Handlebars inside attributes is safe, and the template
+check fails if minifying changes a template's Handlebars expressions. Minifying helps keep a long
+saved-search digest under the size at which Gmail clips a message. The SES adapter
 ([`notification-email-aws`](../src/notification-email-aws)) loads and compiles every template
 it sends at startup, so a missing or broken template stops the worker instead of failing
 deliveries, and fills it with Handlebars data.
@@ -44,7 +46,8 @@ When you add or change a template:
 - **Listing photos** are a CSS `background-image` on the image ground (`#E6DDCD`), cropped to
   a fixed-height frame that follows the artboard's ratio (3:2 on a single listing card, 4:3 on
   a digest card) at full and phone width, never an `<img>`. The `background` shorthand comes
-  first, for the Gmail apps that read `background-size` only there, then the longhands.
+  first, for the Gmail apps that read `background-size` only there, then the longhands, for
+  clients such as Yahoo that drop a shorthand holding a size.
   A provider's image can be gone or refuse the request, and a failed `<img>` shows the mail
   client's broken-image icon where a failed background leaves the ground. Only Outlook for
   Windows, which draws no CSS backgrounds, gets an `<img>` inside `<!--[if mso]>`. The adapter

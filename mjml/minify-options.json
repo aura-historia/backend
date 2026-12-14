@@ -1,0 +1,16 @@
+{
+  "collapseWhitespace": "conservative",
+  "removeComments": false,
+  "collapseAttributeWhitespace": false,
+  "collapseBooleanAttributes": false,
+  "deduplicateAttributeValues": false,
+  "minifyAttributes": false,
+  "normalizeAttributeValues": false,
+  "removeEmptyAttributes": false,
+  "sortAttributesWithLists": false,
+  "minifyCss": false,
+  "minifyHtmlTemplate": false,
+  "minifyJs": false,
+  "minifyJson": false,
+  "minifySvg": false
+}

@@ -13,7 +13,7 @@ RUN set -eu; count=0; \
         output="/templates/${template#./}"; output="${output%.mjml}.html"; \
         mkdir -p "$(dirname "$output")"; \
         node_modules/.bin/mjml "$template" --config.minify true \
-            --config.minifyOptions '{"minifyCss": false}' --output "$output"; \
+            --config.minifyOptions "$(cat minify-options.json)" --output "$output"; \
         count=$((count + 1)); \
     done; \
     test "$count" -gt 0
