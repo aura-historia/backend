@@ -44,35 +44,31 @@ const MIN_PROBES_SHOWN: usize = 2;
 const MAX_INFORMATION_PAGES: usize = 3;
 
 /// Words that name a page about the shop rather than an item, such as its contact, legal notice,
-/// privacy, terms or shipping page, in the languages of the shops the crawler reads: a URL's last
-/// path segment of at most [`MAX_INFORMATION_PAGE_WORDS`] words holding one of them names such a
-/// page. Words an item's name may hold, such as `cookie` or `legal`, are left out.
-const INFORMATION_WORDS: [&str; 30] = [
+/// privacy, terms or shipping page, in the languages of the shops the crawler reads, and that no
+/// item's name holds: a URL's last path segment of at most [`MAX_INFORMATION_PAGE_WORDS`] words
+/// holding one of them names such a page. Words an item's name may hold, such as `contact` (a
+/// contact print), `privacy` (a privacy screen) or `legal`, name one only as the whole segment
+/// ([`INFORMATION_PAGES`]).
+const INFORMATION_WORDS: [&str; 24] = [
     "agb",
     "cgu",
     "cgv",
     "confidentialite",
-    "contact",
     "contactez",
     "contacto",
-    "contacts",
     "contato",
     "contatti",
     "contatto",
     "datenschutz",
     "datenschutzerklaerung",
     "datenschutzerklarung",
-    "faq",
-    "faqs",
     "impressum",
     "kontakt",
     "kontaktformular",
     "legales",
     "legali",
     "livraison",
-    "mentions",
     "privacidad",
-    "privacy",
     "spedizioni",
     "versandkosten",
     "widerruf",
@@ -81,29 +77,47 @@ const INFORMATION_WORDS: [&str; 30] = [
 ];
 
 /// Last path segments that name a page about the shop as a whole, words joined by `-`.
-const INFORMATION_PAGES: [&str; 17] = [
+const INFORMATION_PAGES: [&str; 31] = [
     "a-propos",
     "about",
     "about-us",
     "chi-siamo",
     "conditions-de-vente",
     "conditions-generales-de-vente",
+    "contact",
+    "contact-us",
+    "contacts",
+    "cookie-policy",
+    "faq",
+    "faqs",
     "legal",
     "legal-notice",
+    "mentions-legales",
     "over-ons",
+    "privacy",
+    "privacy-notice",
+    "privacy-policy",
     "quienes-somos",
     "qui-sommes-nous",
     "shipping",
     "terms",
     "terms-and-conditions",
+    "terms-and-conditions-of-use",
+    "terms-of-service",
     "uber-uns",
     "ueber-uns",
     "versand",
+    "wir-uber-uns",
+    "wir-ueber-uns",
 ];
 
 /// The most words, besides numbers, the last path segment of an information page holds: an
-/// item's slug, which may hold a word such as `contact` in `tirage-contact`, is mostly longer.
+/// item's slug is mostly longer.
 const MAX_INFORMATION_PAGE_WORDS: usize = 4;
+
+/// The most digits of a number that ends an information page's last path segment, as a CMS adds
+/// to a second page of one name (`contact-2`); a longer one, such as a year, ends an item's slug.
+const MAX_TRAILING_NUMBER_DIGITS: usize = 2;
 
 /// The sample's homepage on the crawl host `domain`: the root without a query. The console reads
 /// a candidate's selector on it, since a selector that matches the homepage matches the shop's
@@ -116,9 +130,11 @@ pub(super) fn sample_homepage(domain: &str, sample: &[String]) -> Option<Url> {
 }
 
 /// Up to [`MAX_INFORMATION_PAGES`] of the sample's information pages on the crawl host `domain`,
-/// the shallowest first and spread over the sample by a hash of the URL at each depth: pages whose last path segment names a page about
-/// the shop ([`INFORMATION_WORDS`]), such as `/kontakt/`, `/fr/mentions-legales.htm` or
-/// `/dove-siamo-contatti/`, which are no product pages whatever URL shape they share with them.
+/// the shallowest first and spread over the sample by a hash of the URL at each depth, one per last
+/// path segment: pages whose last path segment names a page about the shop
+/// ([`INFORMATION_WORDS`], [`INFORMATION_PAGES`]), such as `/kontakt/`,
+/// `/fr/mentions-legales.htm` or `/dove-siamo-contatti/`, which are no product pages whatever URL
+/// shape they share with them.
 /// The console reads a candidate's selector on them as on the homepage, whether the pattern takes
 /// them or not, since a selector a contact form or the pages' common layout satisfies matches
 /// every such page of the shape the pattern does take.
@@ -137,30 +153,47 @@ pub(super) fn sample_information_pages(domain: &str, sample: &[String]) -> Vec<U
         });
         (depth, Sha256::digest(url.as_str().as_bytes()))
     });
-    pages.dedup();
+    // One page per last segment: a relative link a crawl resolved under each category repeats
+    // its segment, and one page may be stored under several spellings.
+    let mut segments = std::collections::HashSet::new();
+    pages.retain(|page| segments.insert(last_path_segment(page).map(str::to_ascii_lowercase)));
     pages.truncate(MAX_INFORMATION_PAGES);
     pages
 }
 
 fn names_an_information_page(url: &Url) -> bool {
-    let Some(segment) = url
-        .path_segments()
-        .and_then(|mut segments| segments.rfind(|segment| !segment.is_empty()))
-    else {
+    let Some(segment) = last_path_segment(url) else {
         return false;
     };
     let segment = segment.to_ascii_lowercase();
     let name = segment
         .rsplit_once('.')
         .map_or(segment.as_str(), |(name, _)| name);
-    let words: Vec<&str> = name
+    let mut words: Vec<&str> = name
         .split(['-', '_'])
-        .filter(|word| !word.is_empty() && !word.bytes().all(|byte| byte.is_ascii_digit()))
+        .filter(|word| !word.is_empty())
         .collect();
+    let is_number = |word: &&str| word.bytes().all(|byte| byte.is_ascii_digit());
+    // A CMS page id may lead the segment (`227-politique_de_confidentialite`), a short number may
+    // end it (`contact-2`); any other number, such as a year, belongs to an item's slug.
+    if words.first().is_some_and(is_number) {
+        words.remove(0);
+    }
+    if words
+        .last()
+        .is_some_and(|word| is_number(word) && word.len() <= MAX_TRAILING_NUMBER_DIGITS)
+    {
+        words.pop();
+    }
     !words.is_empty()
         && words.len() <= MAX_INFORMATION_PAGE_WORDS
+        && !words.iter().any(is_number)
         && (INFORMATION_PAGES.contains(&words.join("-").as_str())
             || words.iter().any(|word| INFORMATION_WORDS.contains(word)))
+}
+
+fn last_path_segment(url: &Url) -> Option<&str> {
+    url.path_segments()?.rfind(|segment| !segment.is_empty())
 }
 
 /// The pages a product page selector is read on to show it leaves out pages that are no product:
@@ -624,6 +657,10 @@ mod tests {
             "https://shop.example/pages/contact",
             "https://www.shop.example/ueber-uns.html",
             "https://shop.example/a-propos/",
+            "https://shop.example/en/contact-2/",
+            "https://shop.example/privacy-policy/",
+            "https://shop.example/faq/",
+            "https://shop.example/conditions-generales-de-vente",
         ];
         let others = [
             "https://shop.example/",
@@ -631,6 +668,12 @@ mod tests {
             "https://shop.example/cookie-jar-wedgwood/",
             "https://shop.example/legal-tender-coin-1900/",
             "https://shop.example/spiegel-ueber-kamin/",
+            "https://shop.example/privacy-screen-1900/",
+            "https://shop.example/paravent-privacy/",
+            "https://shop.example/faq-vase/",
+            "https://shop.example/mentions-1900/",
+            "https://shop.example/contact-print-man-ray/",
+            "https://shop.example/kontakt-1900/",
             "https://other.example/impressum/",
         ];
         let sample: Vec<String> = information_pages
@@ -682,6 +725,34 @@ mod tests {
         let pages = sample_information_pages("shop.example", &sample);
 
         assert_eq!(pages[..2], [url("/mentions-legales/"), url("/fr/contact/")]);
+    }
+
+    /// A relative link a crawl resolved under each category repeats one last segment, and one
+    /// page has several spellings; each names one information page at most.
+    #[test]
+    fn should_take_one_information_page_per_last_path_segment() {
+        let sample: Vec<String> = [
+            "https://shop.example/kontakt/",
+            "http://www.shop.example/kontakt/",
+            "https://shop.example/moebel/kontakt",
+            "https://shop.example/impressum/",
+            "https://shop.example/datenschutz/",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+
+        let pages = sample_information_pages("shop.example", &sample);
+
+        let mut segments: Vec<&str> = pages
+            .iter()
+            .filter_map(|page| page.path_segments()?.rfind(|segment| !segment.is_empty()))
+            .collect();
+        segments.sort_unstable();
+        assert_eq!(
+            segments,
+            ["datenschutz", "impressum", "kontakt"],
+            "{pages:?}"
+        );
     }
 
     #[test]
