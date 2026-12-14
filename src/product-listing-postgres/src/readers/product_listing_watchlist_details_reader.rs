@@ -154,7 +154,9 @@ impl SqlxProductListingWatchlistDetailsReader<'_> {
 }
 
 /// Orders the details as the page lists them. The batch reads its own snapshot, so a
-/// listing deleted or unwatched since the page was selected is left out.
+/// listing deleted or unwatched since the page was selected is left out. `watching` means
+/// the watchlist row exists in any state. Details without user state stay, so the
+/// service rejects them as invalid instead of hiding them.
 fn watched_in_page_order(
     page: &[ProductListingId],
     mut details: HashMap<ProductListingId, PersonalizedProductListingDetailsReadModel>,
@@ -165,7 +167,7 @@ fn watched_in_page_order(
             details
                 .user_state
                 .as_ref()
-                .is_some_and(|user_state| user_state.watchlist.watching)
+                .is_none_or(|user_state| user_state.watchlist.watching)
         })
         .collect()
 }
@@ -217,17 +219,22 @@ mod tests {
 
     #[test]
     fn should_keep_page_order_and_leave_out_listings_gone_or_unwatched_since_the_page() {
-        let [first, deleted, unwatched, last] = [(); 4].map(|()| ProductListingId::new());
+        let [first, deleted, unwatched, unpersonalized, last] =
+            [(); 5].map(|()| ProductListingId::new());
+        let mut without_user_state = watched_details(unpersonalized, true);
+        without_user_state.user_state = None;
         let details = HashMap::from([
             (last, watched_details(last, true)),
+            (unpersonalized, without_user_state),
             (unwatched, watched_details(unwatched, false)),
             (first, watched_details(first, true)),
         ]);
 
-        let items = watched_in_page_order(&[first, deleted, unwatched, last], details);
+        let items =
+            watched_in_page_order(&[first, deleted, unwatched, unpersonalized, last], details);
 
         assert_eq!(
-            vec![first, last],
+            vec![first, unpersonalized, last],
             items
                 .iter()
                 .map(|details| details.item.product_listing_id)

@@ -146,8 +146,9 @@ async fn should_report_earliest_match_and_own_unseen_notifications_of_each_watch
         OffsetDateTime::UNIX_EPOCH,
     )
     .await;
-    let older_unseen = insert_notification(&pool, user_id, notified.id(), false, 1).await;
+    // Inserted first so its UUIDv7 is the smaller: `created` must decide the order.
     let newer_unseen = insert_notification(&pool, user_id, notified.id(), false, 2).await;
+    let older_unseen = insert_notification(&pool, user_id, notified.id(), false, 1).await;
     insert_notification(&pool, user_id, notified.id(), true, 3).await;
     let matched_unseen = insert_notification(&pool, user_id, matched.id(), false, 1).await;
 
@@ -176,6 +177,54 @@ async fn should_report_earliest_match_and_own_unseen_notifications_of_each_watch
         vec![newer_unseen, older_unseen],
         notified_state.notification.unseen_notification_ids
     );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_list_inactive_watchlist_entries_as_watched() {
+    let pool = get_postgres_client().await;
+    let user_id = seed_user(&pool, "FREE", false).await;
+    let mut inactive_ids = Vec::new();
+    for (index, state) in ["INACTIVE_BY_USER", "INACTIVE_BY_RESTRICTED_PLAN"]
+        .into_iter()
+        .enumerate()
+    {
+        let product =
+            persist_product(&pool, &format!("watchlist-inactive-{index}"), None, None).await;
+        insert_watchlist(
+            &pool,
+            user_id,
+            product.id(),
+            false,
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        sqlx::query(
+            "UPDATE product_listing_watchlist SET state = $3, active_since = NULL \
+             WHERE user_id = $1 AND product_listing_id = $2",
+        )
+        .bind(user_id.into_uuid())
+        .bind(product.id().into_uuid())
+        .bind(state)
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("failed to deactivate watchlist entry: {error}"));
+        inactive_ids.push(product.id());
+    }
+
+    let product_listings = find_for_user(&pool, user_id, Language::En).await;
+    let mut listed_ids = product_listings
+        .iter()
+        .map(|view| view.item.product_listing_id)
+        .collect::<Vec<_>>();
+    listed_ids.sort();
+    inactive_ids.sort();
+
+    assert_eq!(inactive_ids, listed_ids);
+    assert!(product_listings.iter().all(|view| {
+        view.user_state
+            .as_ref()
+            .is_some_and(|user_state| user_state.watchlist.watching)
+    }));
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
