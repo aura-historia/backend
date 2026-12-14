@@ -4,7 +4,7 @@ Only document REST API contract and user-visible behavior changes here. No inter
 
 ## 2026-12-14 — Admin ListingSource listing statistics estimate listings per source (#3256)
 
-- **Changed:** `listingStatistics` of `GET /v1/admin/listing-sources/overview` (`getAdminListingSourceOverview`) no longer counts every ProductListing. `presence` and `activity` stay exact as of `asOf`. `listingsPerSource` is estimated from a fixed random sample of the catalogue once it is large, each source's count scaled up to whole listings: `mean` and `max` stay close, but a source with a few hundred listings can estimate 0, so `median` and `p90` are rough.
+- **Changed:** `listingStatistics` of `GET /v1/admin/listing-sources/overview` (`getAdminListingSourceOverview`) no longer counts every ProductListing. `presence` and `activity` stay exact as of `asOf`. `listingsPerSource` is estimated from a fixed random sample of the catalogue from an estimated 400,000 listings on, each source's count scaled up to whole listings: `mean` and `max` stay close, but many sources with fewer than a few hundred listings estimate 0 on every calculation, so `median`, and `p90` where most sources are small, can read 0.
 - **Additive:** `listingStatistics.listingsPerSourceMeasurement` is `EXACT` when every listing was counted and `SAMPLE` when `listingsPerSource` is estimated. `schemaVersion` stays `1`.
 - **Changed:** once this release is deployed, `listingStatistics` is omitted until the next hourly maintenance run stores a calculation in the new form, as before the first calculation.
 

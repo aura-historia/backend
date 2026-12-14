@@ -47,8 +47,12 @@ impl ListingSample {
         Ok(self.plan_for(estimated_listings))
     }
 
+    /// Reads every block when the table is below the exact limit or the target would cover it.
     fn plan_for(&self, estimated_listings: f64) -> ListingSamplePlan {
-        if estimated_listings.is_nan() || estimated_listings < self.exact_below {
+        if estimated_listings.is_nan()
+            || estimated_listings < self.exact_below
+            || estimated_listings <= self.target_listings
+        {
             return ListingSamplePlan {
                 measurement: AdminProductListingMeasurement::Exact,
                 percent: 100.0,
@@ -114,6 +118,21 @@ mod tests {
             assert_eq!(
                 plan(AdminProductListingMeasurement::Exact, 100.0),
                 SAMPLE.plan_for(estimated_listings),
+                "{estimated_listings}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_measure_exactly_when_the_target_covers_the_table() {
+        let generous = ListingSample {
+            exact_below: 0.0,
+            target_listings: 500.0,
+        };
+        for estimated_listings in [0.0, 500.0] {
+            assert_eq!(
+                plan(AdminProductListingMeasurement::Exact, 100.0),
+                generous.plan_for(estimated_listings),
                 "{estimated_listings}"
             );
         }

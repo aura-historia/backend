@@ -5,6 +5,5 @@
 -- not reads, for one pass over the table; a long transaction holding the table fails it after
 -- 5 s instead of queueing every writer behind it. Deploy again then.
 SET LOCAL lock_timeout = '5s';
-SET LOCAL maintenance_work_mem = '256MB';
 CREATE INDEX product_listings_listing_source_created_idx
     ON product_listings (listing_source_id, created DESC);

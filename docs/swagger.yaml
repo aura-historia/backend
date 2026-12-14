@@ -14333,7 +14333,7 @@ paths:
         PostgreSQL; OpenSearch is not used. Responses contain no PII or secrets and always use
         `Cache-Control: no-store`.
 
-        The response has two parts, each fresh and exact in its own way:
+        The response has two parts, each with its own freshness and exactness:
 
         | Part | Freshness | Exactness |
         | --- | --- | --- |
@@ -28087,13 +28087,14 @@ components:
           type: string
           enum: [EXACT, SAMPLE]
           description: |
-            How `listingsPerSource` was counted. `EXACT` counts every listing of each source.
-            `SAMPLE`, used once the catalogue is large, counts each source's listings in a fixed
-            random sample of the table's blocks and scales them up to whole listings, so its
-            figures are approximate. `mean` and `max`, which depend mostly on large sources, stay
-            close. A source's listings tend to share blocks, so a source with a few hundred
-            listings can estimate 0, and `median` and `p90` are rough. `presence` and `activity`
-            are exact either way.
+            How `listingsPerSource` was counted. `EXACT`, used below an estimated 400,000
+            ProductListings, counts every listing of each source. `SAMPLE` counts each source's
+            listings in a fixed random sample of the table's blocks and scales them up to whole
+            listings, so its figures are approximate. `mean` and `max`, which depend mostly on
+            large sources, stay close. A source's listings tend to share blocks and the sample
+            reads the same blocks every time, so many sources with fewer than a few hundred
+            listings estimate 0 on every calculation: `median`, and `p90` where most sources are
+            small, can read 0. `presence` and `activity` are exact either way.
         all:
           $ref: "#/components/schemas/AdminListingSourceGroupStatisticsData"
         byType:

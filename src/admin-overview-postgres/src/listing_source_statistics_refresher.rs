@@ -61,6 +61,7 @@ impl SqlxAdminListingSourceStatisticsRefresherFactory {
     /// Counts every listing below `exact_below` estimated listings and samples about
     /// `target_listings` from there on, instead of the production sizing; tests use it to reach
     /// the sampled calculation without seeding a large table.
+    #[doc(hidden)]
     pub fn with_sample_size(exact_below: f64, target_listings: f64) -> Self {
         Self {
             sample: ListingSample {
@@ -166,8 +167,8 @@ FROM calculated
 
 // Replaces the stored rows with the calculation, one small row per source. Upserting the
 // sources that have listings and deleting the others touch disjoint rows. A source deleted
-// since the calculation has no listings, so it has no element; the constraints reject
-// inconsistent counts.
+// together with its listings between the two statements fails the upsert's foreign key, and
+// the next run retries; the constraints reject inconsistent counts.
 const STORE_SQL: &str = r#"
 WITH calculated AS (
     SELECT *

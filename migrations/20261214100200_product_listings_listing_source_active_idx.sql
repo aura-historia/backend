@@ -6,7 +6,6 @@
 -- holding the table fails it after 5 s instead of queueing every writer behind it. Deploy
 -- again then.
 SET LOCAL lock_timeout = '5s';
-SET LOCAL maintenance_work_mem = '256MB';
 CREATE INDEX product_listings_listing_source_active_idx
     ON product_listings (listing_source_id)
     WHERE lifecycle = 'ACTIVE';

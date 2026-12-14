@@ -444,6 +444,65 @@ async fn should_scale_up_the_listings_a_sample_counts_per_source() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_keep_exact_presence_and_activity_for_sources_the_sample_misses() {
+    let pool = get_postgres_client().await;
+    let party_id = seed_party(&pool).await;
+    let busy_dealer = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
+    let withdrawn_dealer = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
+    for _ in 0..200 {
+        seed_product_listing(&pool, busy_dealer, ListingSeed::ACTIVE).await;
+    }
+    seed_product_listing(&pool, withdrawn_dealer, ListingSeed::WITHDRAWN).await;
+    sqlx::query("ANALYZE product_listings")
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("failed to analyze listings: {error}"));
+
+    // A sample of about a hundredth of a listing reads none of the table's few blocks.
+    let refreshed = refresh_with(
+        &pool,
+        SqlxAdminListingSourceStatisticsRefresherFactory::with_sample_size(0.0, 0.01),
+        Duration::ZERO,
+    )
+    .await
+    .unwrap_or_else(|| panic!("expected a due refresh"));
+    let statistics = read_overview()
+        .await
+        .listing_statistics
+        .unwrap_or_else(|| panic!("expected stored statistics"));
+
+    assert_eq!(
+        (2, AdminProductListingMeasurement::Sample, 0),
+        (
+            refreshed.sources,
+            refreshed.measurement,
+            refreshed.measured_listings
+        )
+    );
+    assert_eq!(
+        AdminListingSourcePresence {
+            with_active_listings: 1,
+            only_withdrawn_listings: 1,
+            without_listings: 0,
+        },
+        statistics.all.presence
+    );
+    assert_eq!(
+        AdminListingSourceActivity {
+            listings_created_last_7_days: 201,
+            sources_with_new_listings_last_7_days: 2,
+            quiet_sources: 0,
+        },
+        statistics.all.activity
+    );
+    assert_distribution(
+        (0.0, 0.0, 0.0, 0),
+        statistics.all.listings_per_source.total,
+        "total",
+    );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_read_presence_from_exact_flags_when_a_sample_estimated_the_counts() {
     let pool = get_postgres_client().await;
     let party_id = seed_party(&pool).await;

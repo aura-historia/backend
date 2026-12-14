@@ -576,10 +576,10 @@ The [public catalogue overview](swagger.yaml), the per-ListingSource statistics 
 statistics of the admin saved-search and watchlist overviews are rebuildable PostgreSQL
 calculations. The hourly cleanup recalculates each in one of its last steps once its stored
 calculation is at least 5 h 45 min old by the database clock, so each runs about every six hours
-under its own statement timeout. Once the catalogue is large, the ListingSource statistics no
-longer aggregate every listing: they look up each source along its ProductListing indexes and
-estimate the listings per source from a fixed-size block sample, so their cost grows with the
-sources, not the catalogue. Reads
+under its own statement timeout. The ListingSource statistics look up each source along its
+ProductListing indexes and, from an estimated 400,000 listings on, estimate the listings per
+source from a fixed-size block sample instead of counting them, so their cost grows with the
+sources and the listings of the last seven days, not the catalogue. Reads
 never aggregate those tables: a failed refresh keeps serving the previous calculation, fails
 the run and is retried on the next one while still due. Until its first calculation, a new
 database answers `503` for the public overview and omits the stored part
