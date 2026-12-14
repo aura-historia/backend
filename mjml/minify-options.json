@@ -1,4 +1,5 @@
 {
+  "skipConfigLoading": true,
   "collapseWhitespace": "conservative",
   "removeComments": false,
   "collapseAttributeWhitespace": false,
@@ -12,5 +13,15 @@
   "minifyHtmlTemplate": false,
   "minifyJs": false,
   "minifyJson": false,
-  "minifySvg": false
+  "minifySvg": false,
+  "removeRedundantAttributes": false,
+  "minifyUrls": false,
+  "sortAttributes": false,
+  "removeEmptyElements": false,
+  "minifyConditionalComments": false,
+  "removeOptionalTags": false,
+  "removeAttributeQuotes": false,
+  "mergeStyles": false,
+  "mergeScripts": false,
+  "removeUnusedCss": false
 }

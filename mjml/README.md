@@ -3,9 +3,9 @@
 The MJML sources of every email the backend sends. The image build ([`Dockerfile`](../Dockerfile))
 compiles each `*.mjml` file with the pinned MJML into the image's template directory
 (`MAIL_TEMPLATE_DIR`), as `<area>/<kind>/<language>.html`. It minifies with
-[`minify-options.json`](minify-options.json), which only collapses whitespace: comments,
-attributes and CSS stay as written, so Handlebars inside attributes is safe, and the template
-check fails if minifying changes a template's Handlebars expressions. Minifying helps keep a long
+[`minify-options.json`](minify-options.json), which only collapses whitespace (and writes void
+tags without their slash): comments, attributes and CSS stay as written, so Handlebars inside
+attributes is safe. The template check fails if minifying changes anything else. Minifying helps keep a long
 saved-search digest under the size at which Gmail clips a message. The SES adapter
 ([`notification-email-aws`](../src/notification-email-aws)) loads and compiles every template
 it sends at startup, so a missing or broken template stops the worker instead of failing

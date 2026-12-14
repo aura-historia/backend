@@ -8,12 +8,12 @@ WORKDIR /build/mjml
 COPY mjml/package.json mjml/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY mjml/ ./
-RUN set -eu; count=0; \
+RUN set -eu; minify_options="$(cat minify-options.json)"; count=0; \
     for template in $(find . -path ./node_modules -prune -o -name '*.mjml' -print | sort); do \
         output="/templates/${template#./}"; output="${output%.mjml}.html"; \
         mkdir -p "$(dirname "$output")"; \
         node_modules/.bin/mjml "$template" --config.minify true \
-            --config.minifyOptions "$(cat minify-options.json)" --output "$output"; \
+            --config.minifyOptions "$minify_options" --output "$output"; \
         count=$((count + 1)); \
     done; \
     test "$count" -gt 0
