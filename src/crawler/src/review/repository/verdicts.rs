@@ -538,6 +538,8 @@ const AGENT_DECISION_LOCK: i64 = 0x2533_0001;
 /// The review agents' approvals, rejections, final rounds started and qualifications within the
 /// last hour, as the review event trail and the qualification history record them, oldest first: for each, how many
 /// seconds it stays within that hour. Reading them from the stores holds the cap across restarts.
+/// The review events' bound by the statement's start time, which the bound by the clock implies,
+/// only lets their indexes read the last hour: the clock is volatile and so no index condition.
 async fn agent_decisions_of_the_last_hour(
     executor: impl sqlx::PgExecutor<'_>,
 ) -> Result<Vec<f64>, sqlx::Error> {
@@ -545,6 +547,7 @@ async fn agent_decisions_of_the_last_hour(
         "SELECT EXTRACT(EPOCH FROM decided + INTERVAL '1 hour' - clock_timestamp())::float8 \
          FROM (SELECT created AS decided FROM crawler_review_events \
                WHERE actor = ANY($1) AND action = ANY($2) \
+                 AND created > statement_timestamp() - INTERVAL '1 hour' \
                  AND created > clock_timestamp() - INTERVAL '1 hour' \
                UNION ALL \
                SELECT occurred_at FROM listing_source_qualification_events \

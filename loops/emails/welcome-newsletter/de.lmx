@@ -1,6 +1,6 @@
 ---
 subject: Willkommen bei Aura Historia
-previewText: Der Kunst- und Antiquitätenmarkt in einer Suche und neue Funde per E-Mail mit einem kostenlosen Konto.
+previewText: Angebote von Händlern, Auktionshäusern und Shops in einer Suche und neue Funde per E-Mail mit einem kostenlosen Konto.
 ---
 <Style backgroundColor="#EDE5D7" backgroundXPadding="0" backgroundYPadding="32" bodyColor="#F4EEE3" bodyXPadding="36" bodyYPadding="36" borderColor="#E5DED4" borderWidth="1" borderRadius="14" bodyFontFamily="Geist" bodyFontCategory="sans-serif" textBaseColor="#4F4441" textBaseFontSize="16" textBaseLineHeight="160" textBaseLetterSpacing="0" textLinkColor="#170D0E" heading1Color="#170D0E" heading1FontSize="36" heading1LineHeight="112" heading1LetterSpacing="-0.5" buttonBodyColor="#170D0E" buttonBodyXPadding="24" buttonBodyYPadding="14" buttonBorderColor="#170D0E" buttonBorderWidth="0" buttonBorderRadius="999" buttonTextColor="#FBF8F2" buttonTextFontSize="15" buttonTextFormat="1" dividerColor="#D5CFC5" dividerBorderWidth="1" />
 <Section blockColor="#170D0E" blockBorderRadius="10" paddingTop="18" paddingBottom="18" paddingLeft="22" paddingRight="22">
@@ -9,7 +9,7 @@ previewText: Der Kunst- und Antiquitätenmarkt in einer Suche und neue Funde per
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">WILLKOMMEN</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Der Kunst- und Antiquitätenmarkt, <Em>in einer einzigen Suche.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Stöbern Sie in Angeboten von Händlern, Auktionshäusern und Shops</H1>
 <Paragraph paddingBottom="16">Danke für Ihr Abonnement. Aura Historia bündelt die Angebote von Händlern, Auktionshäusern und Shops aus vielen Ländern in einer Suche, in Ihrer Sprache.</Paragraph>
 <Paragraph paddingBottom="16">Mit einem kostenlosen Konto speichern Sie eine Suche als Suchalarm: Wir prüfen täglich neue Angebote und schicken Ihnen die Treffer per E-Mail. Außerdem führen Sie eine Merkliste und bekommen eine E-Mail, wenn sich Preis oder Verfügbarkeit ändern.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/de/login?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-newsletter">Kostenloses Konto erstellen</Button>

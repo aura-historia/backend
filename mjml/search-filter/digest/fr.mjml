@@ -39,7 +39,7 @@
     <mj-section padding="44px 40px 48px">
       <mj-column>
         <mj-text mj-class="eyebrow">RECHERCHES ENREGISTRÉES — RÉCAPITULATIF</mj-text>
-        <mj-text mj-class="headline">{{#if (eq match_count 1)}}1 nouveau résultat{{else}}{{match_count}} nouveaux résultats{{/if}} <em>{{#if (eq listing_count 1)}}dans 1 annonce{{else}}parmi {{listing_count}} annonces{{/if}}.</em></mj-text>
+        <mj-text mj-class="headline">{{#if (eq match_count 1)}}1 nouveau résultat{{else}}{{match_count}} nouveaux résultats{{/if}} {{#if (eq listing_count 1)}}dans 1 annonce{{else}}parmi {{listing_count}} annonces{{/if}}</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">{{#if first_name}}Bonjour {{first_name}},{{else}}Bonjour,{{/if}}</mj-text>
         <mj-text>Voici les nouveautés pour vos recherches enregistrées.</mj-text>

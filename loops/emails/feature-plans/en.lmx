@@ -9,7 +9,7 @@ previewText: More saved searches, matching that also looks at the photos, and fi
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">PLANS</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">When you want <Em>more from your alerts.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Pro and Ultimate expand your search alerts</H1>
 <Paragraph paddingBottom="16">You already use search alerts on the free plan. If you collect across several fields or want sharper matches, Pro and Ultimate go further:</Paragraph>
 <UnorderedList>
   <ListItem paddingBottom="6">More saved searches and a longer watchlist.</ListItem>

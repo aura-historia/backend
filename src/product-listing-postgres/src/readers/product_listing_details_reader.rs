@@ -35,6 +35,7 @@ use product_listing_service::user_state::{
     ContentVisibilityUserState, NotificationUserState, ProductListingUserState,
     SearchFilterUserState, WatchlistUserState,
 };
+use search_filter_core::user_search_filter_id::UserSearchFilterId;
 use search_filter_core::user_search_filter_name::UserSearchFilterName;
 use sqlx::{PgConnection, Postgres, QueryBuilder};
 
@@ -149,11 +150,12 @@ impl ProductListingDetailsReader for SqlxProductListingDetailsReader<'_> {
                 let mut query = QueryBuilder::<Postgres>::new(product_details_select(
                     DEFAULT_NOTIFICATION_STATES,
                 ));
-                query.push(" WHERE p.product_listing_id = $3");
+                query.push(" WHERE p.product_listing_id = $4");
                 query
                     .build_query_as::<ProductListingDetailsRow>()
                     .bind(requested_language)
                     .bind(user_id)
+                    .bind(SelectedMatch::Earliest.search_filter_id())
                     .bind(product_listing_id.as_uuid())
                     .fetch_optional(&mut *self.connection)
                     .await
@@ -163,11 +165,12 @@ impl ProductListingDetailsReader for SqlxProductListingDetailsReader<'_> {
                 let mut query = QueryBuilder::<Postgres>::new(product_details_select(
                     DEFAULT_NOTIFICATION_STATES,
                 ));
-                query.push(" WHERE p.product_listing_title_slug_id = $3");
+                query.push(" WHERE p.product_listing_title_slug_id = $4");
                 query
                     .build_query_as::<ProductListingDetailsRow>()
                     .bind(requested_language)
                     .bind(user_id)
+                    .bind(SelectedMatch::Earliest.search_filter_id())
                     .bind(product_listing_title_slug_id.as_ref())
                     .fetch_optional(&mut *self.connection)
                     .await
@@ -204,10 +207,31 @@ pub(super) const DEFAULT_NOTIFICATION_STATES: &str = r#"
     )
 "#;
 
+/// Which of the user's saved-search matches the detail select reports for each listing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SelectedMatch {
+    /// The user's earliest match, by `created` and then saved-search ID.
+    Earliest,
+    /// The match of this saved search, or none when it did not match the listing.
+    OfSearchFilter(UserSearchFilterId),
+}
+
+impl SelectedMatch {
+    /// The value bound to the detail select's `$3`.
+    pub(super) fn search_filter_id(self) -> Option<uuid::Uuid> {
+        match self {
+            Self::Earliest => None,
+            Self::OfSearchFilter(search_filter_id) => Some(search_filter_id.into_uuid()),
+        }
+    }
+}
+
 pub(super) fn product_details_select(notification_states: &str) -> String {
     SELECT_PRODUCT_DETAILS.replace("/* NOTIFICATION_STATES */", notification_states)
 }
 
+/// Binds `$1` requested language, `$2` personalizing user or NULL and `$3` the
+/// [`SelectedMatch`] search filter ID. Callers append their filter from `$4` on.
 pub(super) const SELECT_PRODUCT_DETAILS: &str = r#"
     WITH /* NOTIFICATION_STATES */
     SELECT
@@ -275,6 +299,7 @@ pub(super) const SELECT_PRODUCT_DETAILS: &str = r#"
         FROM search_filter_matches matched
         WHERE matched.user_id = $2
             AND matched.product_listing_id = p.product_listing_id
+            AND ($3::uuid IS NULL OR matched.user_search_filter_id = $3)
         ORDER BY matched.created ASC, matched.user_search_filter_id ASC
         LIMIT 1
     ) AS selected_match ON TRUE

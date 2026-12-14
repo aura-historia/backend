@@ -255,8 +255,8 @@ govern retention. Retained requests explicitly declare `IntendedUse=Storage`; si
 results cannot be persisted or cached, including their derived components. Section 82.4.a(ii)
 sets no time limit on retaining geocoding results requested for storage. Storage is the
 API value; **Stored** is the [pricing category](https://docs.aws.amazon.com/location/latest/developerguide/places-pricing.html).
-Storage permission does not grant unrestricted resale, bulk collection, public geocoding,
-map display or waiver of personal-data erasure. Review [current pricing](https://aws.amazon.com/location/pricing/)
+Storage permission does not grant unrestricted resale, bulk collection, public geocoding
+or waiver of personal-data erasure. Review [current pricing](https://aws.amazon.com/location/pricing/)
 when approving paid evaluation or production volume.
 
 The adapter conservatively applies the HERE Japan storage prohibition to all default data:
@@ -273,7 +273,17 @@ address equality or hashes never authorize cross-user or public reuse. If retent
 cease, a reviewed release must stop provider calls and purge the retained evidence; there is
 no runtime switch. End-user terms/product documentation must conspicuously link the
 [AWS attribution page](https://docs.aws.amazon.com/location/latest/developerguide/data-attribution.html)
-and retain required supplier notices. Maps require additional review.
+(§82.10 passes attribution through "via your application or its product documentation"), and
+no copyright or proprietary notice attached to Location Data may be removed, modified or
+obscured. The API's `attribution` fields carry that link; clients satisfy §82.10 through
+their terms and need not show it beside the geography.
+
+Stored results may be shown on a map, including another provider's: §82 restricts layering
+only for HERE routes, not geocodes. Display adds only the attribution rule above and §82.4.f,
+which forbids company marks and third-party advertising on or in the Location Data. Still
+reviewed separately: map tiles or any other map product from Amazon Location (Maps feature,
+separate provider terms) and the privacy/consent review of an embedded third-party map,
+which belongs to the client.
 
 Logs exclude queries, private coordinates, provider identifiers/messages/payloads and
 credentials. A withheld candidate logs only its reason and any well-formed country code the

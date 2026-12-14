@@ -39,7 +39,7 @@
     <mj-section padding="44px 40px 48px">
       <mj-column>
         <mj-text mj-class="eyebrow">BÚSQUEDAS GUARDADAS — RESUMEN</mj-text>
-        <mj-text mj-class="headline">{{#if (eq match_count 1)}}1 nuevo resultado{{else}}{{match_count}} nuevos resultados{{/if}} <em>{{#if (eq listing_count 1)}}en 1 anuncio{{else}}en {{listing_count}} anuncios{{/if}}.</em></mj-text>
+        <mj-text mj-class="headline">{{#if (eq match_count 1)}}1 nuevo resultado{{else}}{{match_count}} nuevos resultados{{/if}} {{#if (eq listing_count 1)}}en 1 anuncio{{else}}en {{listing_count}} anuncios{{/if}}</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">{{#if first_name}}Hola {{first_name}},{{else}}Hola,{{/if}}</mj-text>
         <mj-text>Estas son las novedades de sus búsquedas guardadas.</mj-text>

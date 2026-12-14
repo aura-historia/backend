@@ -2,6 +2,18 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-14 — Watchlist loads again (#3384)
+
+- **Fixed:** `GET /v1/me/watchlist` (`getWatchlistProductListings`) no longer times out with `503`, as every request had since 2026-12-12 (#3355). The response is unchanged.
+
+## 2026-12-13 — Geography attribution need not be shown on screen (#3344)
+
+- **Clarified:** the `attribution` (`provider`, `attributionUrl`) of user addresses (`UserAddressAttribution`), address suggestions (`suggestAddresses`), delivery assessments (`DeliveryAssessmentAttribution`) and public locations (`PublicLocationAttribution`: party locations and the `location` of `getPublicListingSourceBySlug`) is still sent exactly as before. A client satisfies it (AWS Service Terms §82.10) with a conspicuous link to the attribution page in its end-user terms or product documentation; it need not display it next to the geography or the suggestions. It must still never remove or obscure a copyright notice the data carries (the backend sends none today). This supersedes "Display it next to that geography" in the 2026-11-29 entry (#3186) and the `swagger.yaml` descriptions that said the same. Stored geocoding results may also be shown on a map, including another provider's. No field, value or response changed.
+
+## 2026-12-13 — Password reset after Cognito's email changed (#3308)
+
+- **Fixed:** a password reset no longer fails when the account's email in Cognito changed after sign-up, through a Google or Facebook sign-in that brought a changed provider address or through `UpdateUserAttributes`. The account keeps the email it registered with, which `email` of `GET /v1/me/account` (`getUserAccount`) returns and the backend's emails and newsletter consent use; Cognito signs the user in and sends its codes with its own copy. Changing the account's email is not supported; changing the sign-in email in Cognito does not change it.
+
 ## 2026-12-12 — Sign-up refuses disposable email addresses (#3360)
 
 - **Changed:** sign-up refuses an email at a disposable email domain, a throwaway mailbox such as `byom.de` or `mailinator.com`, or at a subdomain of one, in any letter case, native and through Google or Facebook alike, before the account is created. Cognito reports it as a pre-sign-up failure whose message contains `disposable email addresses are not accepted`: a `UserLambdaValidationException` for native sign-up, the `error_description` of the redirect for a federated one. Existing accounts are not checked and keep signing in as before, but a first Google sign-in that would link to an account at such a domain is refused the same way; a Facebook one, already refused for an existing account, now gets this message. Addresses with a `+` tag are still accepted.

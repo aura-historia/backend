@@ -17,4 +17,9 @@ foreach ($dbUrl in $dbUrls) {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
+# Statement statistics are kept for the whole server and read from the `postgres` database
+# (docs/crawler/operations.md#statement-statistics).
+docker compose -f "$composeDir\docker-compose.yml" exec -T postgres psql -U postgres -d postgres -q -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 Write-Host "Local crawler Postgres is up and databases are ready."

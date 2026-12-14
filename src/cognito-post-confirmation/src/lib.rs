@@ -9,7 +9,7 @@ use localization::Language;
 use user_core::{account_email::account_email, first_name::FirstName, last_name::LastName};
 use user_service::ports::{CognitoIdentity, CognitoIssuer, CognitoSubject};
 use user_service::use_cases::{
-    CognitoSignupConsent, RegisterCognitoUserCommand, RegisterCognitoUserError,
+    CognitoEmail, CognitoSignupConsent, RegisterCognitoUserCommand, RegisterCognitoUserError,
     RegisterCognitoUserResult, RegisterCognitoUserUseCase,
 };
 
@@ -22,8 +22,6 @@ pub enum PostConfirmationInputError {
     InvalidIdentity,
     #[error("the event comes from a user pool other than the configured one")]
     ForeignUserPool,
-    #[error("invalid Cognito user email")]
-    InvalidEmail,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -85,9 +83,7 @@ fn parse_user(
         .user_attributes
         .get("email")
         .ok_or(PostConfirmationInputError::MissingField { name: "email" })
-        .and_then(|email| {
-            account_email(email).map_err(|_| PostConfirmationInputError::InvalidEmail)
-        })?;
+        .map(|email| parse_email(email))?;
 
     let attributes = &event.request.user_attributes;
     let requested_signup_consent = parse_signup_consent(
@@ -115,6 +111,13 @@ fn parse_user(
             None
         },
     })
+}
+
+/// Registration refuses a new account without an account-form email. A registered identity's
+/// replay ignores the value entirely and keeps the account's own email, so an address Cognito
+/// took on after sign-up cannot fail it.
+fn parse_email(value: &str) -> CognitoEmail {
+    account_email(value).map_or(CognitoEmail::WithoutAccountForm, CognitoEmail::Account)
 }
 
 fn parse_signup_consent(value: Option<&str>) -> Option<CognitoSignupConsent> {
@@ -170,7 +173,7 @@ mod tests {
     use user_core::user_id::UserId;
     use user_core::{first_name::FirstName, last_name::LastName};
     use user_service::use_cases::{
-        CognitoSignupConsent, RegisterCognitoUserCommand, RegisterCognitoUserError,
+        CognitoEmail, CognitoSignupConsent, RegisterCognitoUserCommand, RegisterCognitoUserError,
         RegisterCognitoUserResult, RegisterCognitoUserUseCase,
     };
 
@@ -194,7 +197,7 @@ mod tests {
             }
             let result = RegisterCognitoUserResult {
                 user_id: UserId::new(),
-                email: command.email.clone(),
+                email: email("ada@example.com"),
             };
             let mut calls = match self.calls.lock() {
                 Ok(calls) => calls,
@@ -353,7 +356,10 @@ mod tests {
             calls[0].1.identity.issuer.as_str()
         );
         assert_eq!("provider|not-a-uuid", calls[0].1.identity.subject.as_str());
-        assert_eq!(email("ada@example.com"), calls[0].1.email);
+        assert_eq!(
+            CognitoEmail::Account(email("ada@example.com")),
+            calls[0].1.email
+        );
     }
 
     #[tokio::test]
@@ -383,7 +389,10 @@ mod tests {
             "canonical-cognito-subject",
             calls[0].1.identity.subject.as_str()
         );
-        assert_eq!(email("ada@example.com"), calls[0].1.email);
+        assert_eq!(
+            CognitoEmail::Account(email("ada@example.com")),
+            calls[0].1.email
+        );
     }
 
     #[tokio::test]
@@ -682,12 +691,10 @@ mod tests {
             "response": {}
         }));
         let invalid_sub = post_confirmation_event("", "ada@example.com");
-        let invalid_email = post_confirmation_event("opaque", "invalid");
 
         assert!(parse_user(&missing_pool).is_err());
         assert!(parse_user(&missing_email.payload).is_err());
         assert!(parse_user(&invalid_sub.payload).is_err());
-        assert!(parse_user(&invalid_email.payload).is_err());
     }
 
     #[test]
@@ -696,17 +703,22 @@ mod tests {
 
         let command = parse_user(&event.payload).expect("registration command");
 
-        assert_eq!(email("Ada@xn--mller-kva.example"), command.email);
+        assert_eq!(
+            CognitoEmail::Account(email("Ada@xn--mller-kva.example")),
+            command.email
+        );
     }
 
+    /// Registration refuses such an address for a new account but keeps a registered one's own.
     #[test]
-    fn should_refuse_an_email_with_a_non_ascii_local_part() {
-        let event = post_confirmation_event("opaque", "dörte@example.com");
+    fn should_mark_an_email_without_account_form() {
+        for value in ["dörte@example.com", "invalid"] {
+            let event = post_confirmation_event("opaque", value);
 
-        assert!(matches!(
-            parse_user(&event.payload),
-            Err(PostConfirmationInputError::InvalidEmail)
-        ));
+            let command = parse_user(&event.payload).expect("registration command");
+
+            assert_eq!(CognitoEmail::WithoutAccountForm, command.email, "{value}");
+        }
     }
 
     fn email(value: &str) -> Email {

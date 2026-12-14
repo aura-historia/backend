@@ -16,52 +16,9 @@ pub fn account_email(value: &str) -> Result<Email, AsciiAddressError> {
     Email::try_from(address.as_ref()).map_err(|_| AsciiAddressError::Invalid)
 }
 
-/// Whether an account's stored email names the mailbox of `email`, an address in account form.
-/// An account registered before accounts kept this form can hold its address as entered.
-pub fn is_same_mailbox(stored: &Email, email: &Email) -> bool {
-    stored == email || account_email(stored.as_str()).is_ok_and(|stored| &stored == email)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{AsciiAddressError, account_email, is_same_mailbox};
-    use serde_email::Email;
-
-    fn email(value: &str) -> Email {
-        Email::try_from(value).unwrap()
-    }
-
-    #[test]
-    fn should_match_a_stored_address_as_entered_to_its_account_form() {
-        for stored in ["ada@xn--mller-kva.example", "ada@müller.example"] {
-            assert!(
-                is_same_mailbox(&email(stored), &email("ada@xn--mller-kva.example")),
-                "{stored}"
-            );
-        }
-    }
-
-    #[test]
-    fn should_not_match_another_mailbox() {
-        for (stored, address) in [
-            ("ada@müller.example", "grace@xn--mller-kva.example"),
-            ("dörte@example.com", "dorte@example.com"),
-        ] {
-            assert!(
-                !is_same_mailbox(&email(stored), &email(address)),
-                "{stored} {address}"
-            );
-        }
-    }
-
-    /// The user pool compares addresses case-sensitively, so an account does too.
-    #[test]
-    fn should_compare_an_ascii_address_case_sensitively() {
-        assert!(!is_same_mailbox(
-            &email("Ada@example.com"),
-            &email("ada@example.com")
-        ));
-    }
+    use super::{AsciiAddressError, account_email};
 
     #[test]
     fn should_keep_an_ascii_address_as_given() {

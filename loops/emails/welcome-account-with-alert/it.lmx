@@ -9,7 +9,7 @@ previewText: Cosa ti porta l’email quotidiana, e perché valutare i risultati 
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">BENVENUTI</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Il tuo avviso <Em>osserva il mercato.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Il tuo avviso osserva il mercato</H1>
 <Paragraph paddingBottom="16">Ti diamo il benvenuto su Aura Historia. Hai già salvato una ricerca: ogni giorno controlliamo i nuovi annunci di antiquari, case d’asta e negozi e ti inviamo un’email con i nuovi risultati.</Paragraph>
 <Paragraph paddingBottom="16">Ogni risultato si può valutare con «mi piace» o «non mi piace». Valutane qualcuno: ogni valutazione ci mostra cosa cerchi, e usiamo le valutazioni per migliorare il confronto.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/it/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-with-alert">Apri le tue ricerche salvate</Button>

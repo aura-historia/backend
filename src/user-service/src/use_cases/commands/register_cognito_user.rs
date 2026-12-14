@@ -13,7 +13,6 @@ use application::transaction::{Transaction, UnitOfWork};
 use localization::Language;
 use serde_email::Email;
 use time::OffsetDateTime;
-use user_core::account_email::is_same_mailbox;
 use user_core::user::{NewUser, User, UserAccount, UserPreferences, UserProfile};
 use user_core::user_id::UserId;
 use user_core::{first_name::FirstName, last_name::LastName};
@@ -21,11 +20,23 @@ use user_core::{first_name::FirstName, last_name::LastName};
 #[derive(Debug, Clone, PartialEq)]
 pub struct RegisterCognitoUserCommand {
     pub identity: CognitoIdentity,
-    pub email: Email,
+    pub email: CognitoEmail,
     pub initial_first_name: Option<FirstName>,
     pub initial_last_name: Option<LastName>,
     pub initial_language: Option<Language>,
     pub signup_consent: Option<CognitoSignupConsent>,
+}
+
+/// The email Cognito holds for the identity. Only a new account takes it: Cognito's copy can
+/// change after sign-up, through a provider's attribute mapping or `UpdateUserAttributes`,
+/// without the pre-sign-up checks, so a replay of a registered identity keeps the account's own
+/// address whatever Cognito holds now.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CognitoEmail {
+    /// The address in account form (`user_core::account_email`).
+    Account(Email),
+    /// An address without an account form, such as one with non-ASCII characters before the `@`.
+    WithoutAccountForm,
 }
 
 /// Cognito supplied an explicit initial newsletter choice for this native signup.
@@ -45,8 +56,8 @@ pub struct RegisterCognitoUserResult {
 pub enum RegisterCognitoUserError {
     #[error("system actor required to register Cognito user")]
     Forbidden,
-    #[error("Cognito identity already exists with a different email")]
-    IdentityConflict,
+    #[error("a new Cognito user's email has no account form")]
+    EmailWithoutAccountForm,
     #[error("user email already exists")]
     EmailConflict {
         #[source]
@@ -154,13 +165,13 @@ where
                     source: static_error("Cognito identity refers to a missing user"),
                 })?
                 .value;
-            if !is_same_mailbox(user.email(), &command.email) {
-                return Err(RegisterCognitoUserError::IdentityConflict);
-            }
             (user, false)
         } else {
+            let CognitoEmail::Account(email) = command.email else {
+                return Err(RegisterCognitoUserError::EmailWithoutAccountForm);
+            };
             let user = create_user(
-                command.email.clone(),
+                email,
                 command.initial_first_name.clone(),
                 command.initial_last_name.clone(),
                 command.initial_language,
@@ -188,7 +199,7 @@ where
                         &self.identities,
                         command.identity.clone(),
                         user.id(),
-                        command.email.clone(),
+                        user.email().clone(),
                         changed_at,
                     )
                     .await
@@ -456,7 +467,7 @@ mod tests {
     ) -> RegisterCognitoUserCommand {
         RegisterCognitoUserCommand {
             identity: identity(),
-            email: email(email_value),
+            email: CognitoEmail::Account(email(email_value)),
             initial_first_name: first_name,
             initial_last_name: last_name,
             initial_language: language,
@@ -1053,55 +1064,67 @@ mod tests {
         );
     }
 
-    /// A confirmation replay, such as a password reset, of an account registered before accounts
-    /// kept the punycode form.
+    /// Cognito's copy of the email can change after sign-up, so a confirmation replay, such as a
+    /// password reset, can carry another address or one without an account form.
     #[tokio::test]
-    async fn should_replay_an_account_that_holds_its_international_domain_as_entered() {
-        let state = SharedState::default();
-        let user_id = UserId::new();
-        let result = handler(
-            &state,
-            Some(user(user_id, "ada@müller.example")),
-            Some(user_id),
-            None,
-            false,
-        )
-        .execute(
-            &context(Principal::System),
-            command("ada@xn--mller-kva.example"),
-        )
-        .await;
-        let state = lock(&state);
+    async fn should_keep_the_account_email_when_a_replay_carries_another_email() {
+        for cognito_email in [
+            CognitoEmail::Account(email("grace@example.com")),
+            CognitoEmail::WithoutAccountForm,
+        ] {
+            let state = SharedState::default();
+            let user_id = UserId::new();
+            let result = handler(
+                &state,
+                Some(user(user_id, "ada@example.com")),
+                Some(user_id),
+                None,
+                false,
+            )
+            .execute(
+                &context(Principal::System),
+                RegisterCognitoUserCommand {
+                    email: cognito_email.clone(),
+                    ..command_with_signup_consent("ada@example.com")
+                },
+            )
+            .await;
+            let state = lock(&state);
 
-        assert!(matches!(result, Ok(result) if result.user_id == user_id));
-        assert!(state.inserted_users.is_empty());
-        assert!(state.bindings.is_empty());
-        assert!(
-            state
-                .operations
-                .iter()
-                .any(|operation| operation.name == "commit")
-        );
+            let result = result.unwrap_or_else(|error| panic!("{cognito_email:?}: {error}"));
+            assert_eq!(user_id, result.user_id, "{cognito_email:?}");
+            assert_eq!(email("ada@example.com"), result.email, "{cognito_email:?}");
+            assert!(state.inserted_users.is_empty(), "{cognito_email:?}");
+            assert!(state.bindings.is_empty(), "{cognito_email:?}");
+            assert_eq!(
+                vec!["begin", "lock_identity", "find_user", "commit"],
+                state
+                    .operations
+                    .iter()
+                    .map(|operation| operation.name)
+                    .collect::<Vec<_>>(),
+                "{cognito_email:?}"
+            );
+        }
     }
 
     #[tokio::test]
-    async fn should_reject_replay_with_different_email_without_commit() {
+    async fn should_not_create_an_account_for_an_email_without_account_form() {
         let state = SharedState::default();
-        let user_id = UserId::new();
-        let result = handler(
-            &state,
-            Some(user(user_id, "ada@example.com")),
-            Some(user_id),
-            None,
-            false,
-        )
-        .execute(&context(Principal::System), command("grace@example.com"))
-        .await;
+        let result = handler(&state, None, None, None, false)
+            .execute(
+                &context(Principal::System),
+                RegisterCognitoUserCommand {
+                    email: CognitoEmail::WithoutAccountForm,
+                    ..command("ada@example.com")
+                },
+            )
+            .await;
         let state = lock(&state);
 
         assert!(matches!(
             result,
-            Err(RegisterCognitoUserError::IdentityConflict)
+            Err(RegisterCognitoUserError::EmailWithoutAccountForm)
         ));
         assert!(
             !state

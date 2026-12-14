@@ -942,7 +942,7 @@ mod tests {
                 "settings_url": "https://aura-historia.com/en/me/search-filters",
             }),
         )?;
-        assert!(rendered.contains(&format!("{matches} <em>{listings}.</em>")));
+        assert!(rendered.contains(&format!(">{matches} {listings}</mj-text>")));
         assert!(!rendered.contains("{{"));
         Ok(())
     }

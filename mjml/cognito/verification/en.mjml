@@ -36,8 +36,7 @@
     </mj-section>
     <mj-section padding="44px 40px 48px">
       <mj-column>
-        <mj-text mj-class="eyebrow">VERIFY YOUR EMAIL</mj-text>
-        <mj-text mj-class="headline">One code, and <em>you're in.</em></mj-text>
+        <mj-text mj-class="headline">Confirm your email address</mj-text>
         <mj-text padding="18px 0 0">Enter this code in Aura Historia to confirm your email address and finish your registration. If you chose the newsletter when signing up, this also confirms your subscription.</mj-text>
         <mj-spacer />
         <mj-text><table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:separate;background-color:#FBF8F2;border:1px solid #E5DED4;border-radius:14px;"><tr><td align="center" style="padding:30px 24px 32px;text-align:center;"><div style="padding-bottom:14px;"><span style="font-family:'Geist Mono', Menlo, Consolas, 'Courier New', monospace;font-size:11px;line-height:1.4;letter-spacing:0.16em;color:#6B5E58;">VERIFICATION CODE</span></div><div style="font-family:'Geist Mono', Menlo, Consolas, 'Courier New', monospace;font-size:40px;font-weight:500;line-height:1;letter-spacing:0.3em;padding-left:0.3em;color:#170D0E;">{####}</div></td></tr></table></mj-text>

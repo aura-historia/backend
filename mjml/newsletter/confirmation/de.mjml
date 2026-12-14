@@ -35,8 +35,7 @@
     </mj-section>
     <mj-section padding="44px 40px 48px">
       <mj-column>
-        <mj-text mj-class="eyebrow">ANMELDUNG BESTÄTIGEN</mj-text>
-        <mj-text mj-class="headline">Ein Klick, und <em>Sie sind dabei.</em></mj-text>
+        <mj-text mj-class="headline">Bestätigen Sie Ihre Anmeldung</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">Guten Tag,</mj-text>
         <mj-text>Sie haben den Aura Historia Newsletter angefordert. Bestätigen Sie unten Ihre E-Mail-Adresse, um Ihr Abonnement zu starten — vorher senden wir Ihnen nichts.</mj-text>
@@ -49,7 +48,7 @@
     <mj-section background-color="#4A1520" padding="44px 40px 48px">
       <mj-column>
         <mj-text mj-class="eyebrow" color="#E2C9A0" padding="0 0 16px">WAS SIE ERWARTET</mj-text>
-        <mj-text font-family="Newsreader, Georgia, 'Times New Roman', serif" font-size="34px" line-height="1.06" letter-spacing="-0.02em" color="#FBF8F2" padding="0 0 16px">Die besten Funde, <em>bevor sie weg sind.</em></mj-text>
+        <mj-text font-family="Newsreader, Georgia, 'Times New Roman', serif" font-size="34px" line-height="1.06" letter-spacing="-0.02em" color="#FBF8F2" padding="0 0 16px">Ausgewählte Funde per E-Mail</mj-text>
         <mj-text font-size="15px" color="#E6D6CC">Ausgewählte Objekte, Marktbewegungen und neue Funktionen — direkt in Ihr Postfach. Jederzeit abbestellbar.</mj-text>
       </mj-column>
     </mj-section>

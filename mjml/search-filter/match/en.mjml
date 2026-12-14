@@ -36,7 +36,7 @@
     <mj-section padding="44px 40px 48px">
       <mj-column>
         <mj-text mj-class="eyebrow">NEW MATCH</mj-text>
-        <mj-text mj-class="headline">A new find for <em>“{{search_filter_name}}”</em></mj-text>
+        <mj-text mj-class="headline">A new find for “{{search_filter_name}}”</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">{{#if first_name}}Hello {{first_name}},{{else}}Hello,{{/if}}</mj-text>
         <mj-text>An antique matching your search filter has just appeared on Aura Historia.</mj-text>

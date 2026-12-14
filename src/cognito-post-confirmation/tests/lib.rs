@@ -481,8 +481,10 @@ async fn should_isolate_same_subject_by_cognito_issuer() {
     assert_ne!(first, second);
 }
 
+/// A password reset replays post-confirmation with the email Cognito holds now, which a provider's
+/// attribute mapping or `UpdateUserAttributes` can have changed since sign-up.
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_reject_changed_email_for_registered_identity_without_mutation() {
+async fn should_complete_a_password_reset_replay_after_cognito_changed_the_email() {
     let pool = get_postgres_client().await;
     let service = RegisterCognitoUserHandler::new(
         SqlxUnitOfWork::new(pool.clone()),
@@ -490,15 +492,11 @@ async fn should_reject_changed_email_for_registered_identity_without_mutation() 
         SqlxUserCognitoIdentityRegistryFactory::new(),
         SqlxMarketingConsentIntentRepository::new(),
     );
-    let cognito_identity = identity("eu-central-1", "pool-a", "provider|replayed-subject");
+    let subject = "provider|replayed-subject";
+    let cognito_identity = identity("eu-central-1", "pool-a", subject);
 
     handler(
-        post_confirmation_event(
-            "eu-central-1",
-            "pool-a",
-            "provider|replayed-subject",
-            "ada@example.com",
-        ),
+        post_confirmation_event("eu-central-1", "pool-a", subject, "ada@example.com"),
         &service,
     )
     .await
@@ -506,28 +504,36 @@ async fn should_reject_changed_email_for_registered_identity_without_mutation() 
     let original_user_id = resolve(cognito_identity.clone())
         .await
         .unwrap_or_else(|error| panic!("initial identity did not resolve: {error}"));
-    let replay = handler(
-        post_confirmation_event(
-            "eu-central-1",
-            "pool-a",
-            "provider|replayed-subject",
-            "grace@example.com",
-        ),
-        &service,
-    )
-    .await;
+    for changed_email in ["grace@example.com", "dörte@example.com"] {
+        handler(
+            post_confirmation_event_with_signup_attributes(SignupEventFixture {
+                username: "provider-username",
+                region: "eu-central-1",
+                user_pool_id: "pool-a",
+                subject,
+                email: changed_email,
+                trigger_source: "PostConfirmation_ConfirmForgotPassword",
+                email_verified: Some("true"),
+                marketing_consent: None,
+            }),
+            &service,
+        )
+        .await
+        .unwrap_or_else(|error| {
+            panic!("password reset replay failed for {changed_email}: {error}")
+        });
+    }
 
-    assert!(replay.is_err());
     assert_eq!(
         original_user_id,
         resolve(cognito_identity)
             .await
-            .unwrap_or_else(|error| panic!("identity changed after conflict: {error}"))
+            .unwrap_or_else(|error| panic!("identity changed after replay: {error}"))
     );
     let emails = sqlx::query_scalar::<_, String>("SELECT email FROM users")
         .fetch_all(&pool)
         .await
-        .unwrap_or_else(|error| panic!("failed to read users after conflict: {error}"));
+        .unwrap_or_else(|error| panic!("failed to read users after replay: {error}"));
     assert_eq!(vec!["ada@example.com"], emails);
 }
 

@@ -39,7 +39,7 @@
     <mj-section padding="44px 40px 48px">
       <mj-column>
         <mj-text mj-class="eyebrow">GESPEICHERTE SUCHEN — ÜBERSICHT</mj-text>
-        <mj-text mj-class="headline">{{#if (eq match_count 1)}}1 neuer Treffer{{else}}{{match_count}} neue Treffer{{/if}} <em>{{#if (eq listing_count 1)}}in 1 Angebot{{else}}in {{listing_count}} Angeboten{{/if}}.</em></mj-text>
+        <mj-text mj-class="headline">{{#if (eq match_count 1)}}1 neuer Treffer{{else}}{{match_count}} neue Treffer{{/if}} {{#if (eq listing_count 1)}}in 1 Angebot{{else}}in {{listing_count}} Angeboten{{/if}}</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">{{#if first_name}}Hallo {{first_name}},{{else}}Guten Tag,{{/if}}</mj-text>
         <mj-text>Das ist neu bei Ihren gespeicherten Suchen.</mj-text>
