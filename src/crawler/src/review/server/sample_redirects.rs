@@ -9,7 +9,8 @@ use crate::review::product_markup::describes_one_product;
 use crate::review::repository::{RedirectProbes, SampleFetch};
 use crate::spider::classification::listing_rows::ListingRows;
 use crate::spider::classification::product_page_selector::ProductPageSelector;
-use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tracing::{debug, warn};
@@ -34,48 +35,48 @@ impl ReviewServer {
     ///
     /// A review's probes run in one task at a time: while one fetches, a further read of the
     /// review's checks starts none and waits for nothing, rather than queueing the same URLs behind
-    /// the shop's crawl delay a second time. The task goes on to the URLs that came due meanwhile,
-    /// such as those of a candidate staged since, trying each URL once for each way of reading
-    /// it, so it ends however the fetches go.
+    /// the shop's crawl delay a second time, and has the task look for due URLs once more before it
+    /// ends. The task reads the due URLs again before each fetch, so the pages of a candidate staged
+    /// meanwhile come next, and tries each URL once for each way of reading it, so it ends however
+    /// the fetches go.
     pub(super) async fn probe_sample_redirects(&self, review_id: CrawlerReviewId) {
         let Some(claim) = self.redirect_probes.claim(review_id) else {
             debug!(review_id = %review_id, "the review's redirect probes are already being fetched");
             return;
         };
-        let mut tried = TriedProbes::default();
-        let Some(first) = self.redirect_probes_due(review_id, &mut tried).await else {
-            return;
-        };
         let server = self.clone();
         let probes = tokio::spawn(async move {
-            let _claim = claim;
-            let mut due = Some(first);
-            while let Some(probes) = due {
-                server.fetch_redirect_probes(review_id, probes).await;
-                due = server.redirect_probes_due(review_id, &mut tried).await;
+            let mut claim = claim;
+            let mut tried = TriedProbes::default();
+            loop {
+                while let Some(probe) = server.next_redirect_probe(review_id, &mut tried).await {
+                    server.fetch_redirect_probes(review_id, probe).await;
+                }
+                match claim.end() {
+                    Ok(()) => break,
+                    Err(looks_again) => claim = looks_again,
+                }
             }
         });
         // Dropping the handle at the deadline leaves the task running.
         let _ = tokio::time::timeout(self.redirect_probe_wait, probes).await;
     }
 
-    /// The probe URLs of the review `review_id` due now that this task has not tried yet under
-    /// the candidate's way of reading them, marked tried, or `None` when there are none or they
-    /// cannot be read.
-    async fn redirect_probes_due(
+    /// The first probe URL of the review `review_id` due now that this task has not tried yet
+    /// under the candidate's current way of reading it, marked tried, or `None` when there is none
+    /// or the due URLs cannot be read.
+    async fn next_redirect_probe(
         &self,
         review_id: CrawlerReviewId,
         tried: &mut TriedProbes,
     ) -> Option<RedirectProbes> {
-        let mut due = match self.repository.redirect_probes_due(review_id).await {
-            Ok(due) => due,
+        match self.repository.redirect_probes_due(review_id).await {
+            Ok(due) => tried.next(due),
             Err(error) => {
                 warn!(review_id = %review_id, error = %error, "could not read the redirect probe URLs of the review");
-                return None;
+                None
             }
-        };
-        tried.keep_untried(&mut due);
-        (!due.urls.is_empty()).then_some(due)
+        }
     }
 
     /// Fetches the `probes` of the review `review_id` one after the other and records what each
@@ -153,23 +154,34 @@ impl ReviewServer {
 }
 
 /// The reviews whose redirect probes a background task is fetching, shared by every clone of the
-/// console.
+/// console, each with whether a read came while the task ran.
 #[derive(Clone, Default)]
-pub(super) struct ProbesInFlight(Arc<Mutex<HashSet<CrawlerReviewId>>>);
+pub(super) struct ProbesInFlight(Arc<Mutex<HashMap<CrawlerReviewId, bool>>>);
 
 impl ProbesInFlight {
-    /// Claims the probe task of the review `review_id`, or `None` while another task holds it.
-    /// The claim ends when it is dropped, however the task ends.
+    /// Claims the probe task of the review `review_id`, or `None` while another task holds it,
+    /// which then looks for due URLs once more before it ends. The claim ends with
+    /// [`ProbeClaim::end`], or when it is dropped, however the task ends.
     pub(super) fn claim(&self, review_id: CrawlerReviewId) -> Option<ProbeClaim> {
-        self.reviews().insert(review_id).then(|| ProbeClaim {
-            in_flight: self.clone(),
-            review_id,
-        })
+        match self.reviews().entry(review_id) {
+            Entry::Occupied(mut running) => {
+                *running.get_mut() = true;
+                None
+            }
+            Entry::Vacant(free) => {
+                free.insert(false);
+                Some(ProbeClaim {
+                    in_flight: self.clone(),
+                    review_id,
+                    ended: false,
+                })
+            }
+        }
     }
 
-    /// The claimed reviews. A task that panicked while holding the lock left the set itself
-    /// whole, as each change to it is one insert or remove, so the lock is taken over.
-    fn reviews(&self) -> std::sync::MutexGuard<'_, HashSet<CrawlerReviewId>> {
+    /// The claimed reviews. A task that panicked while holding the lock left the map itself
+    /// whole, as each change to it is one insert, update or remove, so the lock is taken over.
+    fn reviews(&self) -> std::sync::MutexGuard<'_, HashMap<CrawlerReviewId, bool>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -178,11 +190,40 @@ impl ProbesInFlight {
 pub(super) struct ProbeClaim {
     in_flight: ProbesInFlight,
     review_id: CrawlerReviewId,
+    ended: bool,
+}
+
+impl ProbeClaim {
+    /// Ends the claim of a task that found nothing more due, or hands it back, as the task is to
+    /// look once more, when a read came while it ran. Both happen under the lock a read claims
+    /// under, so no read falls between the task's last look and the claim's end.
+    pub(super) fn end(mut self) -> Result<(), Self> {
+        let looks_again = {
+            let mut reviews = self.in_flight.reviews();
+            match reviews.get_mut(&self.review_id) {
+                Some(read_came) if *read_came => {
+                    *read_came = false;
+                    true
+                }
+                _ => {
+                    reviews.remove(&self.review_id);
+                    false
+                }
+            }
+        };
+        if looks_again {
+            return Err(self);
+        }
+        self.ended = true;
+        Ok(())
+    }
 }
 
 impl Drop for ProbeClaim {
     fn drop(&mut self) {
-        self.in_flight.reviews().remove(&self.review_id);
+        if !self.ended {
+            self.in_flight.reviews().remove(&self.review_id);
+        }
     }
 }
 
@@ -196,14 +237,24 @@ struct TriedProbes {
 }
 
 impl TriedProbes {
-    /// Leaves in `due` the URLs not tried under its way of reading them, and marks them tried.
-    fn keep_untried(&mut self, due: &mut RedirectProbes) {
-        let reading = (due.listing_rows.clone(), due.product_page_selector.clone());
+    /// The first URL of `due` not tried under its way of reading it, marked tried, with that way.
+    fn next(&mut self, due: RedirectProbes) -> Option<RedirectProbes> {
+        let RedirectProbes {
+            urls,
+            listing_rows,
+            product_page_selector,
+        } = due;
+        let reading = (listing_rows, product_page_selector);
         if self.reading.as_ref() != Some(&reading) {
-            self.reading = Some(reading);
             self.urls.clear();
         }
-        due.urls.retain(|url| self.urls.insert(url.clone()));
+        let (listing_rows, product_page_selector) = self.reading.insert(reading).clone();
+        let url = urls.into_iter().find(|url| self.urls.insert(url.clone()))?;
+        Some(RedirectProbes {
+            urls: vec![url],
+            listing_rows,
+            product_page_selector,
+        })
     }
 }
 
@@ -228,6 +279,25 @@ mod tests {
         assert!(in_flight.claim(review_id).is_some());
     }
 
+    /// A read that found the task running asks it to look for due URLs once more before it ends,
+    /// so a candidate staged as the task ran out is not left unprobed.
+    #[test]
+    fn should_have_the_task_look_again_when_a_read_came_while_it_ran() {
+        let in_flight = ProbesInFlight::default();
+        let review_id = CrawlerReviewId::new();
+
+        let claim = in_flight
+            .claim(review_id)
+            .unwrap_or_else(|| panic!("first claim"));
+        assert!(in_flight.claim(review_id).is_none());
+        let claim = claim
+            .end()
+            .expect_err("a read came while the task ran, so it looks again");
+        assert!(claim.end().is_ok());
+
+        assert!(in_flight.claim(review_id).is_some());
+    }
+
     fn probes(urls: &[&str], selector: Option<&str>) -> RedirectProbes {
         RedirectProbes {
             urls: urls
@@ -241,25 +311,37 @@ mod tests {
         }
     }
 
-    /// A task tries a URL that stays due, such as one whose fetch failed, once, so it ends; a
+    fn next_url(tried: &mut TriedProbes, due: RedirectProbes) -> Option<String> {
+        tried
+            .next(due)
+            .map(|probe| probe.urls.iter().map(Url::to_string).collect())
+    }
+
+    /// A task fetches one due URL at a time, so a candidate staged meanwhile has its pages fetched
+    /// next, and tries a URL that stays due, such as one whose fetch failed, once, so it ends; a
     /// candidate that reads the pages otherwise has them all tried again.
     #[test]
-    fn should_try_each_url_once_for_each_way_of_reading_it() {
+    fn should_take_one_untried_url_at_a_time_for_each_way_of_reading_it() {
         let mut tried = TriedProbes::default();
         let (vase, chair) = ("https://shop.example/vase", "https://shop.example/chair");
+        let post = Some("body.single-post");
 
-        let mut first = probes(&[vase], Some("body.single-post"));
-        tried.keep_untried(&mut first);
-        let mut again = probes(&[vase, chair], Some("body.single-post"));
-        tried.keep_untried(&mut again);
-        let mut other_selector = probes(&[vase, chair], Some("body.single-product"));
-        tried.keep_untried(&mut other_selector);
-
-        assert_eq!(first.urls.len(), 1);
         assert_eq!(
-            again.urls.iter().map(Url::as_str).collect::<Vec<_>>(),
-            vec![chair]
+            next_url(&mut tried, probes(&[vase, chair], post)).as_deref(),
+            Some(vase)
         );
-        assert_eq!(other_selector.urls.len(), 2);
+        assert_eq!(
+            next_url(&mut tried, probes(&[vase, chair], post)).as_deref(),
+            Some(chair)
+        );
+        assert_eq!(next_url(&mut tried, probes(&[vase, chair], post)), None);
+        assert_eq!(
+            next_url(
+                &mut tried,
+                probes(&[vase, chair], Some("body.single-product"))
+            )
+            .as_deref(),
+            Some(vase)
+        );
     }
 }

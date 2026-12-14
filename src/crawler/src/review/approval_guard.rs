@@ -610,7 +610,7 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::ProductPageSelectorHomepageNotFetched { homepage } => write!(
                 formatter,
-                "the console could not fetch the shop's homepage {homepage} to show the product page selector leaves it out; it tries again once the failure is an hour old, so check again then, and leave the source to a human if the homepage keeps failing"
+                "the console could not fetch the shop's homepage {homepage} to show the product page selector leaves it out; it tries again once the failure is an hour old, so keep the selector, as the review is tried again later, and leave the source to a human if the homepage keeps failing"
             ),
             Self::ProductPageSelectorNotRead { probe_urls } => write!(
                 formatter,
@@ -622,7 +622,7 @@ impl fmt::Display for FailedApprovalCheck {
                 probe_urls,
             } => write!(
                 formatter,
-                "the product page selector matched exactly one element of {shown} page(s) among the {probe_urls} sample URL(s) the pattern takes that the console fetches, and its latest fetch of {failed} other page(s) they name failed, so nothing shows yet whether the selector names the product template; it tries each again once the failure is an hour old, so check again then, and leave the source to a human if they keep failing"
+                "the product page selector matched exactly one element of {shown} page(s) among the {probe_urls} sample URL(s) the pattern takes that the console fetches, and its latest fetch of {failed} other page(s) they name failed, so nothing shows yet whether the selector names the product template; it tries each again once the failure is an hour old, so keep the selector, as the review is tried again later, and leave the source to a human if they keep failing"
             ),
             Self::ProductPageSelectorNotShown {
                 shown,

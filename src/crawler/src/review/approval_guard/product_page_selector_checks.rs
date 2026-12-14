@@ -223,8 +223,10 @@ pub(super) struct PagesLeftOut<'a> {
 /// make certain. Too few probes showing the selector because probes failed, while those still
 /// queued could not make up the difference, fails with
 /// [`FailedApprovalCheck::ProductPageSelectorProbesNotFetched`] until the console tries them again,
-/// and only a shortfall the pages read make certain with
-/// [`FailedApprovalCheck::ProductPageSelectorNotShown`]. A sample without a homepage, or whose homepage led off the crawl host, fails, since
+/// and waits beside it while a queued probe could still make the shortfall certain; only a
+/// shortfall the pages read make certain fails with
+/// [`FailedApprovalCheck::ProductPageSelectorNotShown`]. A sample without a homepage, or whose
+/// homepage led off the crawl host, fails, since
 /// nothing then shows the selector leaves out a page of the shop that is no product, and so does
 /// one whose homepage failed, until the console tries it again; an information page that failed
 /// or led off the crawl host is no evidence either way.
@@ -329,8 +331,9 @@ pub(super) fn product_page_selector_checks(
                 failed: probes_failed,
                 probe_urls: probe_urls.len(),
             });
-            // A queued page may still make the shortfall certain.
-            waiting |= probes_queued > 0;
+            // A queued page may still make the shortfall certain, unless the failed pages alone
+            // could make up the difference.
+            waiting |= probes_queued > 0 && shown + probes_failed < required;
         } else {
             checks.push(FailedApprovalCheck::ProductPageSelectorNotShown {
                 shown,
@@ -1084,6 +1087,28 @@ mod tests {
                     probe_urls: 3
                 },
             ]
+        );
+    }
+
+    /// A queued probe that cannot change the verdict, as the failed ones alone could make up the
+    /// difference, is no reason to wait.
+    #[test]
+    fn should_not_wait_for_a_queued_probe_that_cannot_change_the_verdict() {
+        let failed = product_page_selector_checks(
+            &selector(),
+            &[url("/vase"), url("/chair"), url("/table")],
+            homepage_only(&url("/")),
+            &[read("/", selector(), false)],
+            &[url("/vase"), url("/chair")],
+        );
+
+        assert_eq!(
+            failed,
+            vec![FailedApprovalCheck::ProductPageSelectorProbesNotFetched {
+                shown: 0,
+                failed: 2,
+                probe_urls: 3
+            }]
         );
     }
 
