@@ -136,8 +136,8 @@ Caddy writes one access line per request to `api.` and `mcp.` (logger `http.log.
 only the method, host, path, status, `duration` in seconds and response `size`: the query
 string is cut to `?`, and headers and addresses are dropped, because they hold credentials,
 signatures, OAuth codes and the viewer's address. At about 230 bytes a line, a day of today's
-traffic is well under 200 MB of the `caddy` group. The applications log failures only, so this
-is the one record of request latency. Logs Insights on `/aura-historia/prod/host/caddy`:
+traffic is well under 200 MB of the `caddy` group. The applications log only failures and slow
+statements, so this is the one record of request latency. Logs Insights on `/aura-historia/prod/host/caddy`:
 
 ```
 filter logger = "http.log.access"
@@ -196,6 +196,23 @@ successful full or differential backup, and the free space reported is that of t
 filesystem, which holds Docker, PostgreSQL and OpenSearch. In `/var/lib/aura-historia/prod/jobs`,
 each [scheduled job](#scheduled-jobs) touches its marker after a success.
 
+When `slow-statements` fires, the API and MCP logged statements of at least 1 s as sqlx's
+`slow statement: execution time exceeded alert threshold` warning. In the `api` and `mcp`
+groups, each warning names the statement by `fields.summary` and in full by
+`fields.db.statement`, its duration by `fields.elapsed_secs`, and the request by `span.method`
+and `span.path`. Every MCP request has the path `/v1`, so there only the statement says which
+tool ran it:
+
+```
+filter target = "sqlx::query" and fields.message like /^slow statement/
+| stats count(*) as statements, max(fields.elapsed_secs) as slowest by fields.summary, span.path
+| sort statements desc
+```
+
+A statement of about 5 s hit the service statement timeout, and one of about 1 s may have hit
+the lock timeout; either failed its request. Caddy's [access log](#caddy), narrowed to the API
+path, shows the status and duration each request got.
+
 To test an alarm, cause its condition where that is harmless, or else set its state by hand,
 which tests the notification path only, and confirm the email arrives, then the OK email:
 
@@ -209,7 +226,7 @@ which tests the notification path only, and confirm the email arrives, then the 
 | OOM kills | Fires 15 minutes after `systemctl stop aura-prod-resource-health.timer` (missing data breaches); clears after `systemctl start` |
 | container restarts | `docker run -d --name restart-test --restart always busybox false` for a few minutes, then `docker rm -f restart-test` |
 | crawler scraper pass stalled, no captures | Fire while the crawler is stopped, and clear once its passes record again; a stopped `crawler-logs` fires them too |
-| PostgreSQL unreachable, backlog age, ingestion rejected, low free disk, disk wear, serving I/O pressure, search latency, crawler spider runs failing, CloudFront 5xx | `aws cloudwatch set-alarm-state --alarm-name <name> --state-value ALARM --state-reason test` (the 5xx alarms in `us-east-1`); the next evaluation resets it |
+| PostgreSQL unreachable, backlog age, ingestion rejected, slow statements, low free disk, disk wear, serving I/O pressure, search latency, crawler spider runs failing, CloudFront 5xx | `aws cloudwatch set-alarm-state --alarm-name <name> --state-value ALARM --state-reason test` (the 5xx alarms in `us-east-1`); the next evaluation resets it |
 
 ## First start
 

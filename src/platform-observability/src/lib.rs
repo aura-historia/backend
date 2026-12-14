@@ -364,6 +364,30 @@ mod tests {
         );
     }
 
+    /// The slow-statement metric filter (infra/src/constructs/host-monitoring.ts) reads sqlx's
+    /// warning at `$.target` and `$.fields.message`.
+    #[test]
+    fn should_write_the_target_and_the_nested_message_where_the_slow_statement_filter_reads_them() {
+        let lines = logged(LogLevel::Warn, &[], || {
+            let _request = tracing::info_span!("http.request", path = "/v1").entered();
+            tracing::warn!(
+                target: "sqlx::query",
+                summary = "SELECT …",
+                elapsed_secs = 5.0,
+                "slow statement: execution time exceeded alert threshold"
+            );
+        });
+
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        let line: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(line["target"], "sqlx::query", "{}", lines[0]);
+        assert_eq!(
+            line["fields"]["message"], "slow statement: execution time exceeded alert threshold",
+            "{}",
+            lines[0]
+        );
+    }
+
     #[test]
     fn should_report_only_errors_when_the_level_is_error() {
         let lines = logged(LogLevel::Error, &[], || {
