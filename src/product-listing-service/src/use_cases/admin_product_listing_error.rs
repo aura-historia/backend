@@ -20,6 +20,9 @@ pub enum AdminProductListingError {
     ConcurrencyConflict,
     #[error("product listing is withdrawn")]
     ListingWithdrawn,
+    /// The listing is taken down: nothing restores it before its takedown is lifted.
+    #[error("product listing is taken down")]
+    ListingTakenDown,
     /// The listing's ListingSource is withdrawn: partners cannot change its listings and no
     /// listing of it is restored before the source is reinstated.
     #[error("listing source is withdrawn")]

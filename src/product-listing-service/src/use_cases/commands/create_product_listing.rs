@@ -602,6 +602,14 @@ mod tests {
         ) -> Result<(), ProductListingRepositoryError> {
             panic!("create never withdraws")
         }
+
+        async fn record_takedown(
+            &mut self,
+            _: &ProductListing,
+            _: ProductListingStorageVersion,
+        ) -> Result<VersionedProductListing, ProductListingRepositoryError> {
+            panic!("create never takes a listing down")
+        }
     }
 
     impl ProductListingEventAppenderFactory<TransactionFake> for EventsFake {

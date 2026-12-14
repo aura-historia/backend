@@ -20,7 +20,9 @@ use money::Price;
 use product_listing_core::{
     description::Description,
     listing_availability::ListingAvailability,
-    product_listing::{NewProductListing, ProductListing, ProductListingPricing},
+    product_listing::{
+        ChangeProductListingError, NewProductListing, ProductListing, ProductListingPricing,
+    },
     product_listing_id::{ProductListingId, ProductListingKey},
     product_listing_image::ProductListingImage,
     product_listing_price::ProductListingPrice,
@@ -57,6 +59,9 @@ pub enum CanonicalProductListingWriteError {
     BoundProductListingNotFound,
     #[error("bound product listing identity does not match raw stream identity")]
     BoundProductListingIdentityMismatch,
+    /// The listing is taken down; the upsert would restore it, so it changes nothing.
+    #[error("product listing is taken down")]
+    ListingTakenDown,
     #[error("canonical product listing input is invalid")]
     InvalidInput {
         #[source]
@@ -94,11 +99,14 @@ impl CanonicalProductListingWriter {
             return Self::create(tx, products, events, command).await;
         };
         let mut product = existing.value;
-        product
-            .restore()
-            .map_err(|e| CanonicalProductListingWriteError::InvalidInput {
-                source: box_error(e),
-            })?;
+        product.restore().map_err(|error| match error {
+            ChangeProductListingError::ListingTakenDown => {
+                CanonicalProductListingWriteError::ListingTakenDown
+            }
+            error => CanonicalProductListingWriteError::InvalidInput {
+                source: box_error(error),
+            },
+        })?;
         apply_update(&mut product, &command)?;
         let event = product.take_pending_event_payload().map(|payload| {
             stamp_product_listing_event(product.id(), OffsetDateTime::now_utc(), payload)

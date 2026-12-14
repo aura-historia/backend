@@ -55,7 +55,7 @@ fxrate-postgres = ["application", "fxrate-core", "money", "platform-postgres", "
 fxrate-fxratesapi = ["application", "fxrate-core", "fxrate-service", "money", "reqwest", "strum"]
 oauth-core = ["credential-core", "domain-primitives", "user-core"]
 
-product-listing-core = ["geo", "auction-core", "domain-primitives", "fxrate-core", "listing-source-core", "localization", "money", "strum", "strum_macros", "shipping-core"]
+product-listing-core = ["geo", "auction-core", "domain-primitives", "fxrate-core", "listing-source-core", "localization", "money", "strum", "strum_macros", "shipping-core", "user-core"]
 product-listing-normalization = ["lingua", "localization", "money", "product-listing-core", "shipping-core", "regex", "serde", "serde_json", "sha2", "strum", "strum_macros", "time", "url"]
 product-listing-ingestion-queue = ["aura-historia-contracts", "application", "async-trait", "indexmap", "listing-source-core", "localization", "money", "product-listing-core", "product-listing-normalization", "product-listing-service", "platform-postgres-queue", "serde", "serde_json", "sha2", "sqlx", "thiserror", "time", "tokio", "tracing", "url", "user-core", "uuid", "shipping-core"]
 product-service = ["application", "domain-primitives", "indexmap", "listing-source-core", "product-listing-core", "product-listing-normalization", "product-listing-service", "sha2", "strum", "strum_macros"]

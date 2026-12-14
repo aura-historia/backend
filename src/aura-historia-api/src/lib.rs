@@ -1021,6 +1021,14 @@ fn compose_app(
                     "/v1/admin/product-listings/{product_listing_id}/restore",
                     post(admin_product_listings::restore_admin_product_listing),
                 )
+                .route(
+                    "/v1/admin/product-listings/{product_listing_id}/takedown",
+                    post(admin_product_listings::take_down_admin_product_listing),
+                )
+                .route(
+                    "/v1/admin/product-listings/{product_listing_id}/takedown/lift",
+                    post(admin_product_listings::lift_admin_product_listing_takedown),
+                )
                 .layer(axum::middleware::map_response(
                     admin_product_listings::no_store,
                 ))
@@ -2447,8 +2455,6 @@ async fn app_state_from_config_and_runtime(
         .with_admin_product_listings(state::AdminProductListingsState::new(
             Arc::new(get_admin_product_listing),
             Arc::new(search_admin_product_listings),
-            admin_product_listing_mutations.clone(),
-            admin_product_listing_mutations.clone(),
             admin_product_listing_mutations,
             Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
         ))

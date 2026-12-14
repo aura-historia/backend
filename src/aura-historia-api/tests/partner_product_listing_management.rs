@@ -1131,6 +1131,14 @@ impl<R: ProductListingRepository> ProductListingRepository for RacingRepository<
     ) -> Result<(), ProductListingRepositoryError> {
         self.inner.keep_withdrawn(product, version).await
     }
+
+    async fn record_takedown(
+        &mut self,
+        product: &ProductListing,
+        expected_version: ProductListingStorageVersion,
+    ) -> Result<VersionedProductListing, ProductListingRepositoryError> {
+        self.inner.record_takedown(product, expected_version).await
+    }
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]

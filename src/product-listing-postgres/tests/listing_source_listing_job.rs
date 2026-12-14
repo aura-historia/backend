@@ -39,7 +39,7 @@ use product_listing_service::{
         RunListingSourceListingJobUseCase,
         commands::admin_product_listings::{
             AdminProductListingLifecycleCommand, AdminProductListingMutationHandler,
-            WithdrawAdminProductListingUseCase,
+            TakeDownAdminProductListingUseCase, WithdrawAdminProductListingUseCase,
         },
     },
 };
@@ -91,13 +91,16 @@ async fn should_withdraw_and_restore_only_the_listings_the_source_withdrawal_wit
     );
     assert_eq!(1, changed_events(&pool, third).await);
 
-    // Something else changed the second listing after the withdrawal, as a takedown will
-    // (#3365): it is not restored.
-    sqlx::query("UPDATE product_listings SET version = version + 1 WHERE product_listing_id = $1")
-        .bind(second.into_uuid())
-        .execute(&pool)
-        .await
-        .unwrap_or_else(|error| panic!("change the second listing: {error}"));
+    // An administrator took the second listing down after the withdrawal: the takedown drops its
+    // record, so the reinstatement neither visits nor restores it.
+    admin_take_down(&pool, second).await;
+    assert_eq!(
+        vec![first, third]
+            .into_iter()
+            .map(ProductListingId::into_uuid)
+            .collect::<std::collections::BTreeSet<_>>(),
+        recorded(&pool, source).await
+    );
     change_lifecycle(&pool, source, ListingSourceLifecycleChange::Reinstate).await;
     while run(&jobs, 2).await != ListingSourceListingJobRound::Idle {}
 
@@ -106,10 +109,11 @@ async fn should_withdraw_and_restore_only_the_listings_the_source_withdrawal_wit
     // Like any restore, without the availability the withdrawal cleared.
     assert_eq!(None, availability(&pool, first).await);
     assert_eq!("WITHDRAWN", lifecycle(&pool, second).await);
+    assert_eq!(1, changed_events(&pool, second).await);
     assert_eq!("WITHDRAWN", lifecycle(&pool, withdrawn_before).await);
     assert!(recorded(&pool, source).await.is_empty());
     let (processed, total, completed) = job_row(&pool, source).await;
-    assert_eq!((3, Some(3), true), (processed, total, completed));
+    assert_eq!((2, Some(2), true), (processed, total, completed));
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
@@ -346,6 +350,14 @@ impl<R: ProductListingRepository> ProductListingRepository for ConflictingReposi
     ) -> Result<(), ProductListingRepositoryError> {
         self.inner.keep_withdrawn(product, expected_version).await
     }
+
+    async fn record_takedown(
+        &mut self,
+        product: &ProductListing,
+        expected_version: ProductListingStorageVersion,
+    ) -> Result<VersionedProductListing, ProductListingRepositoryError> {
+        self.inner.record_takedown(product, expected_version).await
+    }
 }
 
 fn job(pool: &sqlx::PgPool) -> impl RunListingSourceListingJobUseCase {
@@ -541,6 +553,13 @@ async fn admin_withdraw(pool: &sqlx::PgPool, listing: ProductListingId) {
     WithdrawAdminProductListingUseCase::execute(&admin(pool), &context, command)
         .await
         .unwrap_or_else(|error| panic!("admin withdraw: {error}"));
+}
+
+async fn admin_take_down(pool: &sqlx::PgPool, listing: ProductListingId) {
+    let (context, command) = admin_command(pool, listing).await;
+    TakeDownAdminProductListingUseCase::execute(&admin(pool), &context, command)
+        .await
+        .unwrap_or_else(|error| panic!("admin take down: {error}"));
 }
 
 async fn lifecycle(pool: &sqlx::PgPool, listing: ProductListingId) -> String {

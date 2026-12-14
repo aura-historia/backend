@@ -11,6 +11,7 @@ use localization::{Language, Localized};
 use product_listing_core::{
     listing_availability::ListingAvailability,
     listing_lifecycle::ListingLifecycle,
+    listing_takedown::ListingTakedown,
     product_listing::{ListingSaleObservation, ProductListingAuction, ProductListingPricing},
     product_listing_id::ProductListingId,
     product_listing_image::ProductListingImage,
@@ -30,6 +31,8 @@ pub struct AdminProductListingDetails {
     pub images: IndexSet<ProductListingImage>,
     pub auction: Option<ProductListingAuction>,
     pub sale_observation: Option<ListingSaleObservation>,
+    /// Administrator inspection only: partner views do not show it.
+    pub takedown: Option<ListingTakedown>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -57,6 +57,7 @@ pub const NORMALIZER_VERSION: u16 =
 
 const SOURCE_LISTING_ID_MISMATCH: &str = "SOURCE_LISTING_ID_MISMATCH";
 const CANONICAL_PRODUCT_LISTING_INVALID: &str = "CANONICAL_PRODUCT_LISTING_INVALID";
+const PRODUCT_LISTING_TAKEN_DOWN: &str = "PRODUCT_LISTING_TAKEN_DOWN";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NormalizeProductListingRawRevisionMode {
@@ -632,6 +633,18 @@ where
                     None,
                     None,
                     Some(CANONICAL_PRODUCT_LISTING_INVALID),
+                ));
+            }
+            // A taken-down listing stays withdrawn whatever its provider keeps publishing; the
+            // revision is no input error, so it records no diagnostic and is never retried.
+            Err(CanonicalProductListingWriteError::ListingTakenDown) => {
+                return Ok(completion(
+                    head,
+                    revision,
+                    ProductListingRawNormalizationOutcome::Ignored,
+                    None,
+                    None,
+                    Some(PRODUCT_LISTING_TAKEN_DOWN),
                 ));
             }
             Err(source) => {
@@ -1544,6 +1557,7 @@ mod tests {
             lifecycle: ListingLifecycle::Active,
             url: Url::parse("https://example.test/listings/source-123")?,
             images: IndexSet::new(),
+            takedown: None,
             auction: Some(auction.clone()),
         })?;
         Ok((listing, auction))
@@ -1831,6 +1845,14 @@ mod tests {
         ) -> Result<(), ProductListingRepositoryError> {
             lock(&self.0).kept_withdrawn += 1;
             Ok(())
+        }
+
+        async fn record_takedown(
+            &mut self,
+            _: &ProductListing,
+            _: ProductListingStorageVersion,
+        ) -> Result<VersionedProductListing, ProductListingRepositoryError> {
+            panic!("normalization never takes a listing down")
         }
     }
 
@@ -2212,6 +2234,76 @@ mod tests {
         assert_eq!(
             ProductListingRawNormalizationOutcome::Ignored,
             state.completions[0].outcome
+        );
+        assert_eq!(1, state.commits);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn should_ignore_a_revision_without_restoring_its_listing_when_it_is_taken_down()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use product_listing_core::listing_takedown::{ListingTakedown, ListingTakedownReason};
+        let stream_id = ProductListingRawStreamId::new();
+        let revision_id = ProductListingRawRevisionId::new();
+        let listing_source_id = ListingSourceId::new();
+        let product_listing_id = ProductListingId::new();
+        let source_listing_id = SourceListingId::try_from("source-123")?;
+        let (mut listing, _) = existing_listing(
+            product_listing_id,
+            listing_source_id,
+            source_listing_id.clone(),
+        )?;
+        listing.take_down(ListingTakedown {
+            reason: ListingTakedownReason::Admin,
+            taken_down_at: OffsetDateTime::UNIX_EPOCH,
+            // Any UUIDv7 is a valid deciding admin's UserId.
+            taken_down_by: TryFrom::try_from(ProductListingId::new().into_uuid())?,
+        })?;
+        listing.take_pending_event_payload();
+        let state = Arc::new(Mutex::new(TestState {
+            existing_product: Some(Versioned::new(
+                listing,
+                ProductListingStorageVersion::INITIAL,
+            )),
+            streams: vec![TestStream {
+                head: raw_head(
+                    stream_id,
+                    listing_source_id,
+                    Some(product_listing_id),
+                    Some(source_listing_id),
+                ),
+                revisions: VecDeque::from([crate::ports::ProductListingRawRevision {
+                    acquired_at: None,
+                    product_listing_raw_revision_id: revision_id,
+                    product_listing_raw_stream_id: stream_id,
+                    revision: 1,
+                    input: upsert_input("EUR 250")?,
+                }]),
+            }],
+            ..Default::default()
+        }));
+
+        handler(&state)
+            .execute(NormalizeProductListingRawRevisionCommand {
+                mode: NormalizeProductListingRawRevisionMode::RawRevision {
+                    product_listing_raw_stream_id: stream_id,
+                    product_listing_raw_revision_id: revision_id,
+                    revision: 1,
+                },
+                max_revisions_per_stream: 1,
+                pending_stream_limit: 1,
+            })
+            .await?;
+
+        let state = lock(&state);
+        assert!(state.updated_products.is_empty());
+        assert_eq!(
+            ProductListingRawNormalizationOutcome::Ignored,
+            state.completions[0].outcome
+        );
+        assert_eq!(
+            Some(PRODUCT_LISTING_TAKEN_DOWN),
+            state.completions[0].error_code
         );
         assert_eq!(1, state.commits);
         Ok(())

@@ -1373,8 +1373,6 @@ async fn test_state(
                 user_postgres::SqlxUserAdminReaderFactory::new(),
             ),
         )),
-        admin_mutations.clone(),
-        admin_mutations.clone(),
         admin_mutations,
         Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
     );

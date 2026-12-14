@@ -726,8 +726,8 @@ paths:
         - $ref: "#/components/parameters/ProductListingIdPath"
       responses:
         "200":
-          description: Original retained listing facts and expectedVersion; Cache-Control is private, no-store.
-          content: { application/json: { schema: { $ref: "#/components/schemas/AdminProductListingDetails" } } }
+          description: Original retained listing facts, expectedVersion and any takedown; Cache-Control is private, no-store.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminProductListingInspection" } } }
         "400":
           description: Invalid ProductListing ID (`INVALID_OBJECT_ID`).
           content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
@@ -750,7 +750,7 @@ paths:
       summary: Update an existing active ProductListing
       operationId: updateAdminProductListing
       description: >-
-        Administrator authority is required; delegated Aura tokens additionally require `product-listings:write`. Cognito administrators need no delegated scope or Partnership grant. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal. Refetch/reconcile after a lost response; do not automatically retry with a different version.
+        Administrator authority is required; delegated Aura tokens additionally require `product-listings:write`. Cognito administrators need no delegated scope or Partnership grant. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal, but never a takedown. Refetch/reconcile after a lost response; do not automatically retry with a different version.
         Never creates or restores a listing. The required expectedVersion is checked before changes and again through compare-and-set persistence. Availability edits do not fabricate sale observations. No-op preserves version/timestamps and emits no event. Unknown/read-only fields and nested unknown fields are rejected.
       tags: [ProductListings]
       security:
@@ -790,7 +790,7 @@ paths:
       summary: Withdraw a retained ProductListing
       operationId: withdrawAdminProductListing
       description: >-
-        Administrator authority is required; delegated Aura tokens additionally require `product-listings:write`. Cognito administrators need no delegated scope or Partnership grant. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal. Refetch/reconcile after a lost response; do not automatically retry with a different version.
+        Administrator authority is required; delegated Aura tokens additionally require `product-listings:write`. Cognito administrators need no delegated scope or Partnership grant. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal, but never a takedown. Refetch/reconcile after a lost response; do not automatically retry with a different version.
         DELETE withdraws rather than physically purging identity, history or watchlist state. Availability is cleared; sale observation is retained. Already withdrawn is a no-op only with a matching current version; stale versions still conflict. Withdrawing a listing that its ListingSource's withdrawal withdrew, while the source is withdrawn or before its reinstatement restores the listing, keeps it withdrawn after the reinstatement.
       tags: [ProductListings]
       security:
@@ -830,7 +830,7 @@ paths:
       summary: Explicitly restore a retained ProductListing
       operationId: restoreAdminProductListing
       description: >-
-        Administrator authority is required; delegated Aura tokens additionally require `product-listings:write`. Cognito administrators need no delegated scope or Partnership grant. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal. Refetch/reconcile after a lost response; do not automatically retry with a different version.
+        Administrator authority is required; delegated Aura tokens additionally require `product-listings:write`. Cognito administrators need no delegated scope or Partnership grant. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal, but never a takedown. Refetch/reconcile after a lost response; do not automatically retry with a different version.
         Restores to ACTIVE with unknown availability; no former availability is reconstructed. Already active is a no-op only with a matching current version. Missing retained identity is never created.
       tags: [ProductListings]
       security:
@@ -858,7 +858,89 @@ paths:
           description: Target listing not found (`PRODUCT_LISTING_NOT_FOUND`).
           content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "409":
-          description: Stale expectedVersion or racing write (`PRODUCT_LISTING_CONCURRENCY_CONFLICT`), or the listing's ListingSource is withdrawn and must be reinstated first (`LISTING_SOURCE_WITHDRAWN`).
+          description: Stale expectedVersion or racing write (`PRODUCT_LISTING_CONCURRENCY_CONFLICT`), the listing's ListingSource is withdrawn and must be reinstated first (`LISTING_SOURCE_WITHDRAWN`), or the listing is taken down and its takedown must be lifted first (`PRODUCT_LISTING_TAKEN_DOWN`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+        "503":
+          description: Temporary authorization/read/persistence dependency failure (`PRODUCT_LISTING_TEMPORARILY_UNAVAILABLE`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+        "500":
+          description: Unexpected failure or invalid persisted state (`PRODUCT_LISTING_INTERNAL_ERROR`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+  /v1/admin/product-listings/{productListingId}/takedown:
+    post:
+      summary: Take a ProductListing down
+      operationId: takeDownAdminProductListing
+      description: >-
+        Administrator authority is required; delegated Aura tokens additionally require `product-listings:write`. A service or system principal is refused, because a takedown records its deciding administrator. All responses/errors use `private, no-store`.
+        Withdraws the listing if it is active and marks it taken down with reason `ADMIN`, the time and the deciding administrator. While the takedown stands, no ingestion, partner write or explicit restore brings the listing back, and its ListingSource's reinstatement leaves it withdrawn. Taking down a withdrawn listing commits no change event. Taking down a taken-down listing is a no-op that keeps the first takedown, only with a matching current version. Refetch/reconcile after a lost response; do not automatically retry with a different version.
+      tags: [ProductListings]
+      security:
+        - BearerAuth: []
+        - AccessTokenAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductListingIdPath"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AdminProductListingVersion" } } }
+      responses:
+        "200":
+          description: Committed resulting/current version and CHANGED or UNCHANGED; Cache-Control is private, no-store.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminProductListingMutation" } } }
+        "400":
+          description: Invalid ID, JSON or missing/invalid expectedVersion; unknown fields are rejected (`BAD_BODY_VALUE`, `INVALID_OBJECT_ID`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+        "401":
+          description: Missing/invalid credential (`INVALID_CREDENTIALS`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+        "403":
+          description: Persisted administrator authority or delegated capability missing, or a service or system principal (`FORBIDDEN`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+        "404":
+          description: Target listing not found (`PRODUCT_LISTING_NOT_FOUND`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+        "409":
+          description: Stale expectedVersion or racing write (`PRODUCT_LISTING_CONCURRENCY_CONFLICT`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+        "503":
+          description: Temporary authorization/read/persistence dependency failure (`PRODUCT_LISTING_TEMPORARILY_UNAVAILABLE`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+        "500":
+          description: Unexpected failure or invalid persisted state (`PRODUCT_LISTING_INTERNAL_ERROR`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+  /v1/admin/product-listings/{productListingId}/takedown/lift:
+    post:
+      summary: Lift a ProductListing's takedown
+      operationId: liftAdminProductListingTakedown
+      description: >-
+        Administrator authority is required; delegated Aura tokens additionally require `product-listings:write`. A service or system principal is refused. All responses/errors use `private, no-store`.
+        Removes the takedown and restores the listing like an explicit restore: to ACTIVE with unknown availability, with its change event; the next ingestion refreshes its facts. Lifting a listing that is not taken down is a no-op only with a matching current version. Refetch/reconcile after a lost response; do not automatically retry with a different version.
+      tags: [ProductListings]
+      security:
+        - BearerAuth: []
+        - AccessTokenAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ProductListingIdPath"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/AdminProductListingVersion" } } }
+      responses:
+        "200":
+          description: Committed resulting/current version and CHANGED or UNCHANGED; Cache-Control is private, no-store.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminProductListingMutation" } } }
+        "400":
+          description: Invalid ID, JSON or missing/invalid expectedVersion; unknown fields are rejected (`BAD_BODY_VALUE`, `INVALID_OBJECT_ID`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+        "401":
+          description: Missing/invalid credential (`INVALID_CREDENTIALS`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+        "403":
+          description: Persisted administrator authority or delegated capability missing, or a service or system principal (`FORBIDDEN`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+        "404":
+          description: Target listing not found (`PRODUCT_LISTING_NOT_FOUND`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
+        "409":
+          description: Stale expectedVersion or racing write (`PRODUCT_LISTING_CONCURRENCY_CONFLICT`), or the listing's ListingSource is withdrawn and must be reinstated first (`LISTING_SOURCE_WITHDRAWN`); the takedown then stands.
           content: { application/json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "503":
           description: Temporary authorization/read/persistence dependency failure (`PRODUCT_LISTING_TEMPORARILY_UNAVAILABLE`).
@@ -1712,7 +1794,7 @@ paths:
         per entry, so an authenticated empty array returns `[]` without them.\n\nThe request body is an array of `UpsertProductListingData`\
         \ objects. Each entry is upserted\nsynchronously in its own PostgreSQL transaction. For each entry:\n- **New listing**\
         \ — omitted or `null` availability, price, and estimates create no value; `auction` is omitted or an asserted nested Auction/lot-facts patch (not `null`).\n- **Existing listing** — availability, price, and each price estimate\n  are tri-state: omitted preserves, `null` clears, and a concrete value replaces. Omit `auction` to preserve it; `auction: null` is invalid. Within an asserted Auction/lot-facts patch, each lot/timing leaf is tri-state: omit to preserve, `null` to clear clearable leaves, or provide a value to set. `auctionId` must name an existing Auction for this ListingSource; omit it to preserve membership, send `null` to clear it, or send an ID to set it. A withdrawn\n  listing is restored before current facts\
-        \ apply.\n- `title` and `description` are tri-state: omit to preserve, `null` to clear, or provide localized text to replace it. Whitespace-equivalent text is unchanged; meaningful changes retain full original text history and refresh asynchronous enrichment.\n- `images` is separate: omit to preserve,\
+        \ apply, except a taken-down one: that entry fails with `PRODUCT_LISTING_TAKEN_DOWN` and changes nothing.\n- `title` and `description` are tri-state: omit to preserve, `null` to clear, or provide localized text to replace it. Whitespace-equivalent text is unchanged; meaningful changes retain full original text history and refresh asynchronous enrichment.\n- `images` is separate: omit to preserve,\
         \ send `[]` to clear, or send an array to replace.\n  `null` is invalid. `url` is non-clearable: omit or send `null`\
         \ to preserve it; send a URL\n  value to replace it.\n\nThe response returns HTTP 200 with failures as `{ listingSourceId,\
         \ sourceListingId, error }` objects when\none or more entries succeed. `error` is the stable API error key for that\
@@ -1888,7 +1970,7 @@ paths:
                 title: Not Found
                 error: LISTING_SOURCE_NOT_FOUND
         "409":
-          description: Conflict — the first failed entry conflicts with current state, such as an Auction that belongs to another listing source (`CONFLICT`)
+          description: Conflict — the first failed entry conflicts with current state, such as an Auction that belongs to another listing source (`CONFLICT`), or its listing is taken down (`PRODUCT_LISTING_TAKEN_DOWN`)
           content:
             application/problem+json:
               schema:
@@ -2068,7 +2150,7 @@ paths:
       summary: Update an existing active ProductListing
       operationId: updatePartnerProductListing
       description: >-
-        An authenticated partner with an active Partnership grant for the path ListingSource is required; delegated Aura tokens additionally require `product-listings:write`. Cognito partners need no delegated scope. Administrator role alone does not grant access. Source authorization precedes reads or mutations; a listing outside the authorized source returns the same not-found result as a missing listing. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal. Refetch/reconcile after a lost response; do not automatically retry with a different version.
+        An authenticated partner with an active Partnership grant for the path ListingSource is required; delegated Aura tokens additionally require `product-listings:write`. Cognito partners need no delegated scope. Administrator role alone does not grant access. Source authorization precedes reads or mutations; a listing outside the authorized source returns the same not-found result as a missing listing. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal, but never a takedown. Refetch/reconcile after a lost response; do not automatically retry with a different version.
         Never creates or restores a listing. The required expectedVersion is checked before changes and again through compare-and-set persistence. Availability edits do not fabricate sale observations. No-op preserves version/timestamps and emits no event. Unknown/read-only fields and nested unknown fields are rejected.
       tags: [ProductListings]
       security:
@@ -2109,7 +2191,7 @@ paths:
       summary: Withdraw a retained ProductListing
       operationId: withdrawPartnerProductListing
       description: >-
-        An authenticated partner with an active Partnership grant for the path ListingSource is required; delegated Aura tokens additionally require `product-listings:write`. Cognito partners need no delegated scope. Administrator role alone does not grant access. Source authorization precedes reads or mutations; a listing outside the authorized source returns the same not-found result as a missing listing. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal. Refetch/reconcile after a lost response; do not automatically retry with a different version.
+        An authenticated partner with an active Partnership grant for the path ListingSource is required; delegated Aura tokens additionally require `product-listings:write`. Cognito partners need no delegated scope. Administrator role alone does not grant access. Source authorization precedes reads or mutations; a listing outside the authorized source returns the same not-found result as a missing listing. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal, but never a takedown. Refetch/reconcile after a lost response; do not automatically retry with a different version.
         DELETE withdraws rather than physically purging identity, history or watchlist state. Availability is cleared; sale observation is retained. Already withdrawn is a no-op only with a matching current version; stale versions still conflict. Withdrawing a listing that its ListingSource's withdrawal withdrew, while the source is withdrawn or before its reinstatement restores the listing, keeps it withdrawn after the reinstatement.
       tags: [ProductListings]
       security:
@@ -2150,7 +2232,7 @@ paths:
       summary: Explicitly restore a retained ProductListing
       operationId: restorePartnerProductListing
       description: >-
-        An authenticated partner with an active Partnership grant for the path ListingSource is required; delegated Aura tokens additionally require `product-listings:write`. Cognito partners need no delegated scope. Administrator role alone does not grant access. Source authorization precedes reads or mutations; a listing outside the authorized source returns the same not-found result as a missing listing. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal. Refetch/reconcile after a lost response; do not automatically retry with a different version.
+        An authenticated partner with an active Partnership grant for the path ListingSource is required; delegated Aura tokens additionally require `product-listings:write`. Cognito partners need no delegated scope. Administrator role alone does not grant access. Source authorization precedes reads or mutations; a listing outside the authorized source returns the same not-found result as a missing listing. All responses/errors use `private, no-store`. State and the ordinary change event commit together; indexing, embeddings, notifications and cache convergence are asynchronous. Later ingestion may overwrite edits or restore withdrawal, but never a takedown. Refetch/reconcile after a lost response; do not automatically retry with a different version.
         Restores to ACTIVE with unknown availability; no former availability is reconstructed. Already active is a no-op only with a matching current version. Missing retained identity is never created.
       tags: [ProductListings]
       security:
@@ -2179,7 +2261,7 @@ paths:
           description: Target listing not present under the authorized path ListingSource (`PRODUCT_LISTING_NOT_FOUND`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "409":
-          description: Stale expectedVersion or racing write (`PRODUCT_LISTING_CONCURRENCY_CONFLICT`).
+          description: Stale expectedVersion or racing write (`PRODUCT_LISTING_CONCURRENCY_CONFLICT`), or an administrator took the listing down and only an administrator can lift the takedown (`PRODUCT_LISTING_TAKEN_DOWN`).
           content: { application/problem+json: { schema: { $ref: "#/components/schemas/ApiError" } } }
         "503":
           description: Temporary authorization/read/persistence dependency failure (`PRODUCT_LISTING_TEMPORARILY_UNAVAILABLE`).
@@ -23715,6 +23797,34 @@ components:
               properties:
                 observedAt: { type: string, format: date-time }
                 fxRateId: { type: string }
+    AdminProductListingInspection:
+      description: The administrator's view of a listing. Partner reads return `AdminProductListingDetails`, which never carries `takedown`.
+      allOf:
+        - $ref: "#/components/schemas/AdminProductListingDetails"
+        - type: object
+          properties:
+            takedown:
+              allOf: [{ $ref: "#/components/schemas/ProductListingTakedownData" }]
+              description: Present exactly while the listing is taken down; it is then `WITHDRAWN`.
+    ProductListingTakedownData:
+      type: object
+      description: The decision that took the ProductListing down.
+      required: [reason, takenDownAt, takenDownBy]
+      properties:
+        reason:
+          type: string
+          enum: [ADMIN, CONTENT_NOTICE]
+        contentNoticeId:
+          type: string
+          pattern: ^ntc_
+          description: The content notice the takedown carries out; present exactly for `CONTENT_NOTICE`. A plain identifier that may name a notice that no longer exists.
+        takenDownAt:
+          type: string
+          format: date-time
+        takenDownBy:
+          type: string
+          pattern: ^usr_
+          description: The deciding administrator. A plain identifier that may name a deleted account.
     AdminProductListingAuction:
       type: object
       required: [timing]

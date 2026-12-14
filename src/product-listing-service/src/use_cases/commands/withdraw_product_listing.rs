@@ -298,6 +298,7 @@ impl From<ProductListingRepositoryError> for WithdrawProductListingError {
             | ProductListingRepositoryError::InvalidPriceCurrencyPersisted
             | ProductListingRepositoryError::InvalidListingAvailabilityPersisted
             | ProductListingRepositoryError::InvalidListingLifecyclePersisted
+            | ProductListingRepositoryError::InvalidListingTakedownPersisted
             | ProductListingRepositoryError::InvalidProductListingUrlPersisted
             | ProductListingRepositoryError::InvalidProductListingImagesPersisted
             | ProductListingRepositoryError::InvalidProductListingImageUrlPersisted
@@ -451,6 +452,14 @@ mod tests {
         ) -> Result<(), ProductListingRepositoryError> {
             lock(&self.0).operations.push("keep_withdrawn");
             Ok(())
+        }
+
+        async fn record_takedown(
+            &mut self,
+            _: &ProductListing,
+            _: ProductListingStorageVersion,
+        ) -> Result<VersionedProductListing, ProductListingRepositoryError> {
+            panic!("withdrawal never takes a listing down")
         }
     }
 

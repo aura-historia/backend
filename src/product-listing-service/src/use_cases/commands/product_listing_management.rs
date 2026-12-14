@@ -4,6 +4,7 @@ use super::{
         PersistProductListingChangeError, PersistedProductListingChange,
         persist_product_listing_change,
     },
+    product_listing_takedown::persist_takedown,
     update_product_listing::{
         ProductListingPatchError, UpdateProductListingCommand, apply_product_listing_update,
     },
@@ -27,6 +28,7 @@ use auction_service::ports::AuctionReferenceValidatorFactory;
 use listing_source_core::{ListingSourceId, ListingSourceLifecycle};
 use product_listing_core::{
     listing_lifecycle::ListingLifecycle,
+    listing_takedown::ListingTakedown,
     product_listing::{ChangeProductListingError, ProductListing},
     product_listing_id::ProductListingId,
 };
@@ -61,6 +63,8 @@ pub(crate) enum Action {
     Update(Box<UpdateProductListingCommand>),
     Withdraw,
     Restore,
+    TakeDown(ListingTakedown),
+    LiftTakedown,
 }
 impl Action {
     fn name(&self) -> &'static str {
@@ -68,12 +72,14 @@ impl Action {
             Self::Update(_) => "update",
             Self::Withdraw => "withdraw",
             Self::Restore => "restore",
+            Self::TakeDown(_) => "take_down",
+            Self::LiftTakedown => "lift_takedown",
         }
     }
 
     /// Whether the action can bring a withdrawn listing back.
     fn restores(&self) -> bool {
-        matches!(self, Self::Restore)
+        matches!(self, Self::Restore | Self::LiftTakedown)
     }
 }
 
@@ -143,16 +149,9 @@ where
                 .await?;
         }
         let mut product = loaded.value;
-        self.apply_action(tx, &mut product, loaded.version, action)
+        let persisted = self
+            .apply_and_persist(tx, &mut product, loaded.version, action)
             .await?;
-        let persisted = persist_product_listing_change(
-            tx,
-            &self.products,
-            &self.events,
-            &mut product,
-            loaded.version,
-        )
-        .await?;
         Ok((product.listing_source_id(), persisted))
     }
 
@@ -184,13 +183,13 @@ where
         Ok(())
     }
 
-    async fn apply_action(
+    async fn apply_and_persist(
         &self,
         tx: &mut U::Tx,
         product: &mut ProductListing,
         version: ProductListingStorageVersion,
         action: Action,
-    ) -> Result<(), AdminProductListingError> {
+    ) -> Result<PersistedProductListingChange, AdminProductListingError> {
         match action {
             Action::Update(patch) => {
                 if product.lifecycle() == ListingLifecycle::Withdrawn {
@@ -198,26 +197,49 @@ where
                 }
                 apply_product_listing_update(tx, &self.auction_references, product, *patch)
                     .await
-                    .map_err(map_patch_error)
+                    .map_err(map_patch_error)?;
             }
             Action::Withdraw => {
-                let outcome = product.withdraw().map_err(invalid_patch)?;
+                let outcome = product.withdraw().map_err(map_change_error)?;
                 if !outcome.changed() {
                     self.products
                         .in_transaction(tx)
                         .keep_withdrawn(product, version)
                         .await?;
                 }
-                Ok(())
             }
-            Action::Restore => product.restore().map(|_| ()).map_err(invalid_patch),
+            Action::Restore => {
+                product.restore().map_err(map_change_error)?;
+            }
+            // A takedown of a withdrawn listing has no change event, so it persists itself.
+            Action::TakeDown(takedown) => {
+                return persist_takedown(
+                    tx,
+                    &self.products,
+                    &self.events,
+                    product,
+                    version,
+                    takedown,
+                )
+                .await;
+            }
+            Action::LiftTakedown => {
+                product.lift_takedown().map_err(map_change_error)?;
+            }
         }
+        Ok(
+            persist_product_listing_change(tx, &self.products, &self.events, product, version)
+                .await?,
+        )
     }
 }
 
-fn invalid_patch(error: ChangeProductListingError) -> AdminProductListingError {
-    AdminProductListingError::InvalidPatch {
-        source: box_error(error),
+fn map_change_error(error: ChangeProductListingError) -> AdminProductListingError {
+    match error {
+        ChangeProductListingError::ListingTakenDown => AdminProductListingError::ListingTakenDown,
+        error => AdminProductListingError::InvalidPatch {
+            source: box_error(error),
+        },
     }
 }
 

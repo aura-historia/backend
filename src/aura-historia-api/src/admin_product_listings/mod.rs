@@ -1,9 +1,10 @@
+mod details;
 mod search;
 
 pub(crate) use crate::product_listing_management::no_store;
 use crate::product_listing_management::{
     parse_body,
-    types::{DetailsData, MutationData, UpdateData, VersionData, version},
+    types::{MutationData, UpdateData, VersionData, version},
 };
 use crate::{
     auth::protected_context, error::*, state::AdminProductListingsState, wire::parse_path_object_id,
@@ -15,6 +16,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
+use details::AdminDetailsData;
 use product_listing_core::product_listing_id::ProductListingId;
 use product_listing_service::use_cases::{
     admin_product_listing_error::AdminProductListingError,
@@ -36,7 +38,18 @@ pub async fn get_admin_product_listing(
         Err(error) => return error.into_response(),
     };
     match state.get.execute(&context, id).await {
-        Ok(value) => Json(DetailsData::from(value)).into_response(),
+        Ok(value) => match AdminDetailsData::try_from(value) {
+            Ok(data) => Json(data).into_response(),
+            Err(error) => {
+                tracing::error!(
+                    event = "admin_product_listing.detail.invalid_read_model",
+                    product_listing_id = %id,
+                    error = %error,
+                    "Product listing detail could not be represented"
+                );
+                ApiError::internal_server_error(PRODUCT_LISTING_INTERNAL_ERROR).into_response()
+            }
+        },
         Err(error) => ApiError::from(error).into_response(),
     }
 }
@@ -109,13 +122,7 @@ pub async fn restore_admin_product_listing(
         Ok(value) => value,
         Err(response) => return *response,
     };
-    let command = parse_id(&raw_id).and_then(|product_listing_id| {
-        Ok(AdminProductListingLifecycleCommand {
-            product_listing_id,
-            expected_version: version(parse_body::<VersionData>(body)?.expected_version)?,
-        })
-    });
-    let command = match command {
+    let command = match lifecycle_command(&raw_id, body) {
         Ok(command) => command,
         Err(error) => return error.into_response(),
     };
@@ -123,6 +130,57 @@ pub async fn restore_admin_product_listing(
         Ok(value) => Json(MutationData::from(value)).into_response(),
         Err(error) => ApiError::from(error).into_response(),
     }
+}
+
+pub async fn take_down_admin_product_listing(
+    State(state): State<AdminProductListingsState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let (context, _) = match protected_context(state.authenticator.as_ref(), &headers).await {
+        Ok(value) => value,
+        Err(response) => return *response,
+    };
+    let command = match lifecycle_command(&raw_id, body) {
+        Ok(command) => command,
+        Err(error) => return error.into_response(),
+    };
+    match state.take_down.execute(&context, command).await {
+        Ok(value) => Json(MutationData::from(value)).into_response(),
+        Err(error) => ApiError::from(error).into_response(),
+    }
+}
+
+pub async fn lift_admin_product_listing_takedown(
+    State(state): State<AdminProductListingsState>,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let (context, _) = match protected_context(state.authenticator.as_ref(), &headers).await {
+        Ok(value) => value,
+        Err(response) => return *response,
+    };
+    let command = match lifecycle_command(&raw_id, body) {
+        Ok(command) => command,
+        Err(error) => return error.into_response(),
+    };
+    match state.lift_takedown.execute(&context, command).await {
+        Ok(value) => Json(MutationData::from(value)).into_response(),
+        Err(error) => ApiError::from(error).into_response(),
+    }
+}
+
+/// A lifecycle command whose expected version is the JSON body's `expectedVersion`.
+fn lifecycle_command(
+    raw_id: &str,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<AdminProductListingLifecycleCommand, ApiError> {
+    Ok(AdminProductListingLifecycleCommand {
+        product_listing_id: parse_id(raw_id)?,
+        expected_version: version(parse_body::<VersionData>(body)?.expected_version)?,
+    })
 }
 
 fn parse_id(raw: &str) -> Result<ProductListingId, ApiError> {
@@ -140,6 +198,13 @@ impl From<AdminProductListingError> for ApiError {
                 Self::conflict(PRODUCT_LISTING_CONCURRENCY_CONFLICT)
             }
             AdminProductListingError::ListingWithdrawn => Self::conflict(PRODUCT_LISTING_WITHDRAWN),
+            AdminProductListingError::ListingTakenDown => Self::conflict(
+                PRODUCT_LISTING_TAKEN_DOWN,
+            )
+            .with_detail(
+                "The listing is taken down and stays withdrawn until an administrator lifts the \
+                 takedown.",
+            ),
             AdminProductListingError::ListingSourceWithdrawn => {
                 Self::conflict(LISTING_SOURCE_WITHDRAWN)
                     .with_detail("The listing's source is withdrawn; reinstate the source first.")
@@ -217,6 +282,10 @@ mod tests {
             ),
             (
                 AdminProductListingError::ListingWithdrawn,
+                StatusCode::CONFLICT,
+            ),
+            (
+                AdminProductListingError::ListingTakenDown,
                 StatusCode::CONFLICT,
             ),
             (
