@@ -42,7 +42,7 @@ export const ORIGIN_5XX_METRIC = "Origin5xxResponses";
 const ORIGIN_5XX_FILTER = '{ $.logger = "http.log.access" && $.status >= 500 }';
 
 /**
- * Statements over sqlx's 1 s slow threshold in the API's and MCP's logs. sqlx-core's query logger
+ * Statements of at least sqlx's 1 s slow threshold in the API's and MCP's logs. sqlx-core's query logger
  * warns with this message under the `sqlx::query` target, and platform-observability's JSON layer
  * nests the message under `fields`.
  */
@@ -291,7 +291,7 @@ export class HostMonitoring extends Construct {
         metricValue: "1",
       });
     }
-    alarm("slow-statements", `At least ${monitoring.maximumSlowStatementsPer15Minutes} API or MCP statements took over 1 s in 15 minutes; see Monitoring in host/prod/README.md for where to look.`, {
+    alarm("slow-statements", `At least ${monitoring.maximumSlowStatementsPer15Minutes} API or MCP statements took at least 1 s in 15 minutes; see Monitoring in host/prod/README.md for where to look.`, {
       metric: metric(SLOW_STATEMENTS_METRIC, "Sum", quarterHour),
       threshold: monitoring.maximumSlowStatementsPer15Minutes,
       comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,

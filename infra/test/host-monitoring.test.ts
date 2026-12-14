@@ -204,8 +204,13 @@ describe("monitoring stacks", () => {
   });
 
   test("count the API's and MCP's slow statements into one metric, so a failing quiet route alarms", () => {
-    // Emitted by sqlx-core 0.9.1's query logger through platform-observability's JSON layer.
-    const slow = String.raw`{"level":"WARN","fields":{"message":"slow statement: execution time exceeded alert threshold","summary":"SELECT w.product_id FROM watchlist_products …","db.statement":"\n\nSELECT w.product_id FROM watchlist_products w WHERE w.user_id = $1 ORDER BY w.created DESC LIMIT $2\n","rows_affected":0,"rows_returned":0,"elapsed":"97ns","elapsed_secs":9.7e-8,"slow_threshold":"0ns"},"target":"sqlx::query","span":{"method":"GET","path":"/v1/me/watchlist","request_id":"req-1","name":"http.request"},"spans":[{"method":"GET","path":"/v1/me/watchlist","request_id":"req-1","name":"http.request"}]}`;
+    // Written by sqlx-core 0.9.1's query logger, after a statement of 1.1 s, through
+    // platform-observability's subscriber, inside a span shaped like the API's request span.
+    // platform-observability's own test keeps the layout the filter reads.
+    const slow = String.raw`{"level":"WARN","fields":{"message":"slow statement: execution time exceeded alert threshold","summary":"SELECT w.product_id FROM watchlist_products …","db.statement":"\n\nSELECT w.product_id FROM watchlist_products w WHERE w.user_id = $1 ORDER BY w.created DESC LIMIT $2\n","rows_affected":0,"rows_returned":0,"elapsed":"1.10023602s","elapsed_secs":1.10023602,"slow_threshold":"1s"},"target":"sqlx::query","span":{"correlation_id":"None","method":"GET","path":"/v1/me/watchlist","request_id":"Some(\"req-1\")","name":"http.request"},"spans":[{"correlation_id":"None","method":"GET","path":"/v1/me/watchlist","request_id":"Some(\"req-1\")","name":"http.request"}]}`;
+    const layout = readFileSync(join(__dirname, "../../src/platform-observability/src/lib.rs"), "utf8");
+    expect(layout).toContain('target: "sqlx::query",');
+    expect(layout).toContain('"slow statement: execution time exceeded alert threshold"');
     expect(matchesJsonFilter(SLOW_STATEMENT_FILTER, slow)).toBe(true);
     const other = JSON.stringify({ level: "WARN", fields: { message: "Request failed" }, target: "sqlx::query" });
     expect(matchesJsonFilter(SLOW_STATEMENT_FILTER, other)).toBe(false);

@@ -316,8 +316,10 @@ An update that intentionally replaces or removes an `identity` resource other th
 The alarms watch the host from AWS, so they fire when the host itself is gone. The worker
 publishes the host's [health metrics](../src/aura-historia-worker/README.md#health-metrics) to
 `AuraHistoria/Host` once a minute, a root timer adds the [disk health](../host/README.md#disks)
-every 15 minutes, and metric filters count rejected ingestion commands in the worker's log and slow statements in the API's and MCP's; Docker ships each service's [logs](../host/prod/README.md#logs)
-to `/aura-historia/prod/host/<service>`, kept 30 days at the `warn` level. The crawler's metric
+every 15 minutes, and metric filters count rejected ingestion commands in the worker's log and
+slow statements in the API's and MCP's; Docker ships each service's
+[logs](../host/prod/README.md#logs) to `/aura-historia/prod/host/<service>`, kept 30 days at the
+`warn` level. The crawler's metric
 records become `AuraHistoria/Crawler` metrics when its journal reaches
 `/aura-historia/prod/host/crawler` ([crawler logs](../host/prod/README.md#crawler-logs)). Thresholds are in
 [`config.ts`](../infra/src/config.ts):
@@ -341,7 +343,7 @@ records become `AuraHistoria/Crawler` metrics when its journal reaches
 | `…-host-backup-stale` | The last successful backup is at least 26 hours old; no recorded backup counts as stale |
 | `…-crawler-scraper-pass-stalled`, `…-crawler-no-captures`, `…-crawler-spider-runs-failing` | No scraper pass finishes for 90 minutes, the crawler captures nothing for a day, or fails unusually many spider runs ([crawler alarms](crawler/operations.md#metrics-and-alarms)); the first two fire while the crawler is stopped |
 | `…-host-origin-5xx` | At least 10 requests to `api.` or `mcp.` failed with 5xx at the origin in two consecutive 5-minute periods, counted from Caddy's [access log](../host/prod/README.md#caddy); one failing endpoint fires it, which the CloudFront rate alarms miss |
-| `…-host-slow-statements` | At least 3 API or MCP statements took over sqlx's 1 s slow threshold in one 15-minute period; a quiet route failing on the 5 s statement timeout fires it below `…-host-origin-5xx` ([where to look](../host/prod/README.md#monitoring)). The worker's batch work is slow by design and not counted |
+| `…-host-slow-statements` | At least 3 API or MCP statements took at least sqlx's 1 s slow threshold in one 15-minute period; a quiet route failing on the 5 s statement timeout fires it below `…-host-origin-5xx` ([where to look](../host/prod/README.md#monitoring)). The worker's batch work is slow by design and not counted |
 | `…-api-cloudfront-5xx-rate`, `…-mcp-cloudfront-5xx-rate` | At least 5% of a distribution's requests failed with 5xx in two consecutive 5-minute periods of at least 10 requests |
 
 Every alarm emails its topic when it fires and when it clears. Each stack's topic subscribes the

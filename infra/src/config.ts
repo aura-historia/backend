@@ -126,7 +126,7 @@ export interface MonitoringConfig {
   readonly maximumSearchLatencySeconds: number;
   /** 5xx responses at the origin in 5 minutes, sustained for 10 minutes, before it alarms. */
   readonly maximumOrigin5xxPer5Minutes: number;
-  /** API and MCP statements over sqlx's 1 s slow threshold within 15 minutes before it alarms. */
+  /** API and MCP statements of at least sqlx's 1 s slow threshold in 15 minutes before it alarms. */
   readonly maximumSlowStatementsPer15Minutes: number;
   readonly crawler: CrawlerMonitoringConfig;
   /**
@@ -238,8 +238,8 @@ export function stageConfig(stage: StageName): StageConfig {
       // At most 4 in any 5 minutes outside incidents (2026-12-09 to 12-12); the /similar outage
       // of 12-09 failed 16 to 49 requests in every 5 minutes, 0.19% of all requests.
       maximumOrigin5xxPer5Minutes: 10,
-      // The watchlist statements of 2026-12-12 to 12-14 were the only slow ones in the API and
-      // MCP logs; the 6 and 9 timeouts per burst stayed below the origin-5xx alarm.
+      // From 2026-12-13 17:33 to 12-14 09:45 the watchlist statements, which failed in bursts of
+      // 6 and 9 below the origin-5xx alarm, were the API's and MCP's only slow statements.
       maximumSlowStatementsPer15Minutes: 3,
       crawler: {
         logGroupName: `/aura-historia/${stage}/host/crawler`,
