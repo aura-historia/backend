@@ -35,8 +35,7 @@
     </mj-section>
     <mj-section padding="44px 40px 48px">
       <mj-column>
-        <mj-text mj-class="eyebrow">ACUSE DE RECIBO</mj-text>
-        <mj-text mj-class="headline">Hemos recibido <em>su notificación.</em></mj-text>
+        <mj-text mj-class="headline">Hemos recibido su notificación</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">Hola:</mj-text>
         <mj-text>Hemos recibido su notificación el {{received_at}}.</mj-text>

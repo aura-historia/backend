@@ -35,8 +35,7 @@
     </mj-section>
     <mj-section padding="44px 40px 48px">
       <mj-column>
-        <mj-text mj-class="eyebrow">ACTUALIZACIÓN DE LA SOLICITUD</mj-text>
-        <mj-text mj-class="headline">Novedades sobre <em>su solicitud.</em></mj-text>
+        <mj-text mj-class="headline">Novedades sobre su solicitud</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">{{#if first_name}}Hola {{first_name}},{{else}}Hola,{{/if}}</mj-text>
         <mj-text>Gracias por presentar su solicitud al programa de socios de Aura Historia. Tras revisarla, no podemos aprobarla en este momento.</mj-text>

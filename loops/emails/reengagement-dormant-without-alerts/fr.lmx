@@ -9,7 +9,7 @@ previewText: Enregistrez une recherche en alerte, et les nouveaux résultats arr
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">ALERTES RECHERCHE</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Toujours en quête ? <Em>Nous veillons pour vous.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Une alerte recherche vérifie les nouvelles annonces pour vous</H1>
 <Paragraph paddingBottom="16">De nouvelles annonces de marchands, de maisons de ventes et de boutiques paraissent chaque jour, et les belles pièces partent vite. Enregistrez une recherche en alerte, et nous vérifions chaque nouvelle annonce pour vous.</Paragraph>
 <OrderedList>
   <ListItem paddingBottom="6">Recherchez ce que vous collectionnez, de façon large ou précise.</ListItem>

@@ -9,7 +9,7 @@ previewText: Su cuenta, sus búsquedas guardadas y su lista de seguimiento le es
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">SU CUENTA</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Todo sigue <Em>tal como lo dejó.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Todo sigue tal como lo dejó</H1>
 <Paragraph paddingBottom="16">Hace tiempo que no nos visita, así que este es el último recordatorio que le enviamos hasta que vuelva.</Paragraph>
 <Paragraph paddingBottom="16">Su cuenta, sus búsquedas guardadas y su lista de seguimiento siguen igual. Cada día llegan nuevos anuncios de anticuarios, casas de subastas y tiendas, para cuando quiera volver a mirar.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/es/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">Buscar en Aura Historia</Button>

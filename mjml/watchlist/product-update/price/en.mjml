@@ -36,7 +36,7 @@
     <mj-section padding="44px 40px 48px">
       <mj-column>
         <mj-text mj-class="eyebrow">PRICE CHANGE</mj-text>
-        <mj-text mj-class="headline">A price has moved <em>on your watchlist.</em></mj-text>
+        <mj-text mj-class="headline">A price has moved on your watchlist</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">{{#if first_name}}Hello {{first_name}},{{else}}Hello,{{/if}}</mj-text>
         <mj-text>An antique you're watching has a new price. Here are the details.</mj-text>
