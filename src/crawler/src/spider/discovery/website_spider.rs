@@ -51,8 +51,8 @@ use crate::spider::discovery::robots::{
 use crate::spider::discovery::root_host::{RootReroot, dominant_twin};
 use crate::spider::discovery::sitemap::fetch::CrawlSitemapFetcher;
 use crate::spider::discovery::sitemap::reader::{
-    SitemapDiagnostics, SitemapLimits, SitemapListing, SitemapReading, read_sitemaps,
-    sitemap_time_share,
+    SitemapDiagnostics, SitemapLimits, SitemapListing, SitemapReading, SitemapSection,
+    read_sitemaps, sitemap_time_share,
 };
 use crate::spider::discovery::sitemap::register;
 use crate::spider::discovery::url_shape::ShapeYields;
@@ -540,6 +540,9 @@ pub struct SpiderCrawl {
     /// What the crawl left unvisited, once it has ended. A crawl that cannot
     /// tell drops the sender, and the caller keeps the frontier it had.
     pub discovery: oneshot::Receiver<CrawlDiscovery>,
+    /// How the shop's sitemaps group its pages, read before Spider starts, so a URL-pattern review
+    /// the crawl opens shows them at once (`docs/crawler/extraction-and-review.md#url-pattern-sample-evidence`).
+    pub sitemap_sections: Vec<SitemapSection>,
 }
 
 #[derive(Debug, Error)]
@@ -2432,6 +2435,7 @@ impl SpiderImpl {
         let crawl_frontier_seeds = Arc::clone(&frontier_seeds);
         let crawl_known_pages = Arc::clone(&known_pages);
         let sitemap_rate_limit = sitemap_listing.rate_limit;
+        let sitemap_sections = sitemap_listing.diagnostics.sections.clone();
         // A rate-limit answer to a sitemap request, or the crawler's shutdown while the crawl read
         // the sitemaps, stops the crawl before Spider starts.
         let stopped_before_spider = match sitemap_rate_limit {
@@ -2560,6 +2564,7 @@ impl SpiderImpl {
             pages: rx,
             diagnostics: diagnostics_rx,
             discovery: discovery_rx,
+            sitemap_sections,
         })
     }
 }
@@ -4819,6 +4824,7 @@ mod tests {
             mut pages,
             diagnostics,
             discovery,
+            ..
         } = spider
             .crawl_with_body_limit(
                 CrawlRequest {
@@ -4877,6 +4883,7 @@ mod tests {
             mut pages,
             diagnostics,
             discovery,
+            ..
         } = spider
             .crawl_with_body_limit(
                 CrawlRequest {
@@ -5718,6 +5725,7 @@ mod tests {
             mut pages,
             diagnostics,
             discovery,
+            ..
         } = spider
             .crawl_with_body_limit(
                 CrawlRequest {
@@ -6913,6 +6921,7 @@ mod tests {
             mut pages,
             diagnostics,
             discovery,
+            ..
         } = spider
             .crawl_with_body_limit(
                 CrawlRequest::from_root("http://example.com/", CrawlPace::default()),

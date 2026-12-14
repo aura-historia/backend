@@ -6,6 +6,7 @@
 //! one of the signals below, and otherwise parks it in an identity conflict.
 //! `tests/fixtures/same_product.json` holds shop-shaped cases the rule must answer as recorded.
 
+use crate::spider::classification::listing_rows::row_key;
 use crate::spider::discovery::page_identity::page_identity_evidence;
 use crate::spider::utils::url::CrawledUrl;
 use regex::regex;
@@ -81,9 +82,9 @@ impl PageDeclarations {
     }
 
     /// How these declarations name `page`: by the canonical link, or else by a language
-    /// alternate, that is its [page spelling](page_spelling). The spelling drops language and
-    /// pager parameters, so it judges only a page already known to carry the declaring page's
-    /// identity.
+    /// alternate, that is its [page spelling](page_spelling). The spelling drops language
+    /// parameters and, but on a listing row's item URL, pager parameters, so it judges only a page
+    /// already known to carry the declaring page's identity.
     pub fn declaration_of(&self, page: &Url) -> Option<PageDeclaration> {
         let page = page_spelling(page);
         self.declaration_by(|declared| page_spelling(declared) == page)
@@ -250,6 +251,18 @@ pub fn same_product_after_identity_change(
     }
 }
 
+/// Whether `a` and `b` name one page in the spelling two URLs of one product share
+/// ([`SameProductEvidence::Spelling`]), whatever identity their pages show.
+pub fn are_spellings_of_one_page(a: &Url, b: &Url) -> bool {
+    product_spelling(a) == product_spelling(b)
+}
+
+/// The spelling of `url` that every other spelling of its page shares, as
+/// [`are_spellings_of_one_page`] compares them.
+pub fn page_spelling_key(url: &Url) -> String {
+    product_spelling(url).into()
+}
+
 /// `url` in the spelling two URLs of one product share: its [page spelling](page_spelling)
 /// without a locale before its path ([`language_codes::is_locale`]): `/en/x`, `/eng/x`,
 /// `/de-at/x` and `/x` are one spelling, `/art/x` and `/x` are not.
@@ -269,9 +282,21 @@ fn product_spelling(url: &Url) -> Url {
 
 /// `url` in the spelling of the page it names: the [stored spelling](CrawledUrl) without a
 /// trailing slash, doubled slashes in its path collapsed and without language and pager
-/// parameters ([`is_noise_parameter`]).
+/// parameters ([`is_language_parameter`], [`is_pager_parameter`]). A listing row's item URL keeps
+/// its pager parameters but `page=1`, which names the listing's first page as no parameter does:
+/// they name the listing page the row is taken from, so the rows one key names on two pages of a
+/// listing are two items.
 fn page_spelling(url: &Url) -> Url {
-    without_noise_parameters(collapsed(url).page_spelling())
+    let spelling = collapsed(url).page_spelling();
+    if row_key(url).is_some() {
+        without_parameters(spelling, |pair| {
+            is_language_parameter(pair) || (is_pager_parameter(pair) && pair.ends_with("=1"))
+        })
+    } else {
+        without_parameters(spelling, |pair| {
+            is_language_parameter(pair) || is_pager_parameter(pair)
+        })
+    }
 }
 
 /// The [stored spelling](CrawledUrl) of `url` with doubled slashes in its path collapsed.
@@ -282,11 +307,12 @@ fn collapsed(url: &Url) -> CrawledUrl {
     CrawledUrl::new(collapsed)
 }
 
-fn without_noise_parameters(mut spelling: Url) -> Url {
+/// `spelling` without the query parameters `noise` takes.
+fn without_parameters(mut spelling: Url, noise: impl Fn(&str) -> bool) -> Url {
     let kept = spelling.query().map(|query| {
         query
             .split('&')
-            .filter(|pair| !is_noise_parameter(pair))
+            .filter(|pair| !noise(pair))
             .collect::<Vec<_>>()
             .join("&")
     });
@@ -304,16 +330,27 @@ fn collapse_slashes(path: &str) -> String {
     collapsed
 }
 
-fn is_noise_parameter(pair: &str) -> bool {
-    let Some((name, value)) = pair.split_once('=') else {
-        return false;
-    };
-    let named = |names: &[&str]| names.iter().any(|noise| name.eq_ignore_ascii_case(noise));
-    (named(LANGUAGE_PARAMETERS)
-        && regex!(r"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,4})?$").is_match(value))
-        || (named(PAGER_PARAMETERS)
+/// Whether the query `pair` names a language, such as `lang=en`, which a page's other language
+/// versions vary.
+fn is_language_parameter(pair: &str) -> bool {
+    pair.split_once('=').is_some_and(|(name, value)| {
+        is_named(name, LANGUAGE_PARAMETERS)
+            && regex!(r"^[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{2,4})?$").is_match(value)
+    })
+}
+
+/// Whether the query `pair` numbers a list page, such as `page=2`, which a product page linked
+/// from several list pages varies.
+fn is_pager_parameter(pair: &str) -> bool {
+    pair.split_once('=').is_some_and(|(name, value)| {
+        is_named(name, PAGER_PARAMETERS)
             && !value.is_empty()
-            && value.bytes().all(|byte| byte.is_ascii_digit()))
+            && value.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
+fn is_named(name: &str, names: &[&str]) -> bool {
+    names.iter().any(|noise| name.eq_ignore_ascii_case(noise))
 }
 
 /// Whether `identity` is a whole path segment or a whole query value of `captured`, a captured
@@ -436,6 +473,10 @@ mod tests {
         "https://shop.example/view?p_idx=7&page=2",
         "https://shop.example/view?p_idx=7"
     )]
+    #[case::row_on_a_listing_first_page(
+        "https://shop.example/silber/?page=1&aura-row=99b73cf",
+        "https://shop.example/silber/?aura-row=99b73cf"
+    )]
     #[case::language_tag_with_region(
         "https://shop.example/item.php?id=7&lang=en-GB",
         "https://shop.example/item.php?id=7&lang=de"
@@ -524,6 +565,10 @@ mod tests {
     #[case::language_name_with_a_lot_number(
         "https://auction.example/lot.php?l=55",
         "https://auction.example/lot.php?l=56"
+    )]
+    #[case::rows_of_two_pager_pages(
+        "https://shop.example/silber/?page=2&aura-row=99b73cf",
+        "https://shop.example/silber/?aura-row=99b73cf"
     )]
     fn should_not_take_other_pages_for_one_spelling(#[case] url: &str, #[case] carrier: &str) {
         assert_eq!(

@@ -80,6 +80,15 @@ pub struct UrlPatternOverview {
     pub exclude: Option<String>,
     /// What the pattern and its exclusion are matched against.
     pub matching: UrlPatternMatching,
+    /// Whether the scraper keeps only the pages the pattern takes whose structured data describes
+    /// one product.
+    pub requires_product_markup: bool,
+    /// How the listing pages the pattern takes show their items as rows; `None` without a rule.
+    pub listing_rows: Option<crate::spider::classification::listing_rows::ListingRows>,
+    /// The selector only the product pages the pattern takes match, of which the scraper keeps
+    /// only those; `None` without one.
+    pub product_page_selector:
+        Option<crate::spider::classification::product_page_selector::ProductPageSelector>,
     /// The latest approved URL-pattern review, with when and by whom it was approved; `None`
     /// when no approval is recorded.
     pub approved_review_id: Option<CrawlerReviewId>,

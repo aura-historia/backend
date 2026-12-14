@@ -13,7 +13,7 @@ use crawler::scraper::candidate_service::{
 use crawler::scraper::duplicate_retirement::{
     DuplicateEvidence, DuplicateRetirement, MAX_DECLARED_COPIES_PER_CARRIER,
 };
-use crawler::scraper::removal_guard::HeldBatch;
+use crawler::scraper::removal_guard::{HeldBatch, MASS_REMOVAL_HELD_ERROR_KIND};
 use crawler::scraper::same_product::{PageDeclaration, SameProductEvidence};
 use crawler::scraper::scraper_service::domain::errors::RemovalEvidenceKind;
 use crawler::spider::candidate_service::{
@@ -6825,6 +6825,123 @@ async fn insert_identity_url(
     .execute(pool)
     .await
     .unwrap();
+}
+
+/// A listing row whose page shows no identity is carried by the earliest live, captured row item
+/// of the source that names the same row in another spelling of its listing page, such as its
+/// language directory: a row of another key, another listing page, a retired or uncaptured row,
+/// a row whose last capture was a removal or whose removal the mass-removal guard holds, and
+/// another source's row carry nothing.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn scraper_should_find_the_earliest_live_row_of_another_spelling_of_a_listing_page() {
+    let pool = get_postgres_client().await;
+    let service = ScraperCandidateServiceImpl::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "rows.example.com").await;
+    let other_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, other_source_id, "other-rows.example.com").await;
+    let row = |raw: &str| url::Url::parse(raw).unwrap();
+    let english = row("https://rows.example.com/en/drawings?aura-row=Chat+endormi");
+    let french = row("https://rows.example.com/drawings?aura-row=Chat+endormi");
+    let german = row("https://rows.example.com/de/drawings?aura-row=Chat+endormi");
+    let retired = row("https://rows.example.com/it/drawings?aura-row=Chat+endormi");
+    let other_key = row("https://rows.example.com/drawings?aura-row=Chat+endormi+II");
+    let other_page = row("https://rows.example.com/paintings?aura-row=Chat+endormi");
+    let foreign = row("https://other-rows.example.com/drawings?aura-row=Chat+endormi");
+    for (source, url, disposition, age_days) in [
+        (
+            listing_source_id,
+            &retired,
+            CrawlerDisposition::Duplicate,
+            5,
+        ),
+        (listing_source_id, &other_key, CrawlerDisposition::Active, 4),
+        (
+            listing_source_id,
+            &other_page,
+            CrawlerDisposition::Active,
+            4,
+        ),
+        (other_source_id, &foreign, CrawlerDisposition::Active, 4),
+        (listing_source_id, &french, CrawlerDisposition::Active, 3),
+        (
+            listing_source_id,
+            &german,
+            CrawlerDisposition::DormantSold,
+            2,
+        ),
+    ] {
+        insert_identity_url(
+            &pool,
+            source,
+            url,
+            ("row-hash", None),
+            disposition,
+            age_days,
+        )
+        .await;
+    }
+    let removed = row("https://rows.example.com/es/drawings?aura-row=Chat+endormi");
+    let held = row("https://rows.example.com/nl/drawings?aura-row=Chat+endormi");
+    for (url, error_kind) in [
+        (&removed, None),
+        (&held, Some(MASS_REMOVAL_HELD_ERROR_KIND)),
+    ] {
+        insert_identity_url(
+            &pool,
+            listing_source_id,
+            url,
+            ("row-hash", None),
+            CrawlerDisposition::Active,
+            6,
+        )
+        .await;
+        sqlx::query(
+            "UPDATE listing_source_urls \
+             SET last_captured_title = CASE WHEN $2::text IS NULL THEN NULL \
+                                            ELSE last_captured_title END, \
+                 last_error_kind = $2 \
+             WHERE url = $1",
+        )
+        .bind(url.as_str())
+        .bind(error_kind)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    insert_product_url(&pool, listing_source_id, english.as_str()).await;
+    sqlx::query(
+        "UPDATE listing_source_urls SET created = NOW() - make_interval(days => 7) WHERE url = $1",
+    )
+    .bind(english.as_str())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let carrier = |excluding: &url::Url| {
+        let service = &service;
+        let excluding = excluding.clone();
+        async move {
+            service
+                .row_spelling_carrier(&listing_source_id, &excluding)
+                .await
+                .unwrap()
+                .map(|carrier| carrier.url)
+        }
+    };
+
+    assert_eq!(carrier(&english).await, Some(french.clone()));
+    assert_eq!(carrier(&french).await, Some(german.clone()));
+    assert_eq!(
+        carrier(&row("https://rows.example.com/drawings?aura-row=Vase")).await,
+        None
+    );
+    assert_eq!(
+        carrier(&row(
+            "https://rows.example.com/en/etchings?aura-row=Chat+endormi"
+        ))
+        .await,
+        None
+    );
 }
 
 /// The carrier is the earliest live product URL of the source captured under the identity whose

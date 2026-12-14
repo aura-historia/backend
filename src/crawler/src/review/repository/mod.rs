@@ -16,6 +16,7 @@ use crate::scraper::scraper_service::extraction::manual_schema_review::MANUAL_SC
 use crate::scraper::scraper_service::pipeline::scrape_product::{
     Redirect, is_redirect_to_non_product_page,
 };
+use crate::spider::classification::listing_rows::listing_rows_from_persisted;
 use crate::spider::classification::product_url_pattern::{
     ProductUrlPattern, ProductUrlPatternError, UrlPatternMatching,
 };
@@ -54,8 +55,10 @@ mod reviewer_page_url;
 mod revocation;
 mod sample_labels;
 mod sample_redirects;
+pub use sample_redirects::{RedirectProbes, SampleFetch};
 mod schema_audit;
 mod schema_payload;
+mod sitemap_sections;
 mod source_label;
 mod source_park;
 mod source_qualification;
@@ -155,10 +158,6 @@ pub enum ReviewRepositoryError {
         "the author agent neither approves nor rejects; the reviewer agent or a human decides what it staged"
     )]
     AuthorMayNotDecide,
-    #[error(
-        "the review agents read no page of a URL-pattern review: the author finds the pattern in the URLs of the sample and the reviewer checks it against them"
-    )]
-    AgentsMayNotInspectUrlPatternPages,
     #[error("a needs-repair verdict needs a note saying what to repair")]
     MissingRepairNote,
     #[error(
@@ -179,6 +178,10 @@ pub enum ReviewRepositoryError {
         "review {0} gets no final round now: it does not wait for a human, or its final round already ran within the round window"
     )]
     FinalRoundNotDue(CrawlerReviewId),
+    #[error(
+        "review {0}'s candidate changes or drops its ListingSource's live listing-row rule, which only a human may, so no agent labels the source on it"
+    )]
+    ListingRowChangeNeedsHuman(CrawlerReviewId),
     #[error(
         "an agent labels AGENTS_UNRESOLVED only in the agents' final round, which review {0} has not started"
     )]
@@ -2093,27 +2096,42 @@ fn duplicate_page_error(
     })
 }
 
-/// The approved product URL pattern of the ListingSource, `None` without one or when it does not
-/// decode. A URL a reviewer may not add, off the ListingSource's crawl host or not an http(s) URL
+/// The approved product URL pattern of the ListingSource, `None` without one or when its regex
+/// does not compile; a listing-row rule or product page selector that does not decode or parse
+/// fails. A URL a reviewer may not add, off the ListingSource's crawl host or not an http(s) URL
 /// on the default port without credentials, is refused.
 async fn review_source_url_pattern<'e>(
     executor: impl sqlx::PgExecutor<'e>,
     listing_source_id: uuid::Uuid,
     url: &Url,
 ) -> Result<Option<ProductUrlPattern>, ReviewRepositoryError> {
-    let (crawl_host, include, exclude, matching) = sqlx::query_as::<
+    let (
+        crawl_host,
+        include,
+        exclude,
+        matching,
+        requires_product_markup,
+        listing_rows,
+        product_page_selector,
+    ) = sqlx::query_as::<
         _,
         (
             Option<String>,
             Option<String>,
             Option<String>,
             Option<String>,
+            bool,
+            Option<serde_json::Value>,
+            Option<String>,
         ),
     >(
         "SELECT crawl_host, \
                 CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern END, \
                 CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_exclude END, \
-                CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_matching END \
+                CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_matching END, \
+                url_pattern_requires_product_markup, \
+                CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_listing_rows END, \
+                CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_product_page_selector END \
          FROM listing_sources WHERE listing_source_id = $1",
     )
     .bind(listing_source_id)
@@ -2125,14 +2143,26 @@ async fn review_source_url_pattern<'e>(
             without_credentials(url).to_string(),
         ));
     }
-    Ok(
-        UrlPatternMatching::from_persisted_column(matching.as_deref())
-            .and_then(|matching| {
-                ProductUrlPattern::from_stored(include.as_deref(), exclude.as_deref(), matching)
-            })
-            .ok()
-            .flatten(),
-    )
+    // A rule or a product page selector that does not decode, or whose selectors do not parse,
+    // fails, so its listing pages or its other pages are never judged as product pages; a pattern
+    // without either that does not compile reads as none, as before they existed.
+    let listing_rows = listing_rows_from_persisted(listing_rows)
+        .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+    let has_rule = listing_rows.is_some() || product_page_selector.is_some();
+    match UrlPatternMatching::from_persisted_column(matching.as_deref()).and_then(|matching| {
+        ProductUrlPattern::from_stored(
+            include.as_deref(),
+            exclude.as_deref(),
+            matching,
+            requires_product_markup,
+            listing_rows,
+            product_page_selector.as_deref(),
+        )
+    }) {
+        Ok(pattern) => Ok(pattern),
+        Err(error) if has_rule => Err(sqlx::Error::Decode(Box::new(error)).into()),
+        Err(_) => Ok(None),
+    }
 }
 
 fn log_approved_schema_edit(

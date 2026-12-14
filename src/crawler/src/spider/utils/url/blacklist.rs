@@ -168,6 +168,13 @@ const FILE_EXTENSIONS: &[&str] = &[
     "jpg", "jpeg", "png", "webp", "gif", "svg", "ico", "pdf", "zip", "csv", "xml", "json",
 ];
 
+/// Path prefixes of a site builder's per-item redirect links. Jimdo links each store item as
+/// `/app/module/webproduct/goto/m/<id>` (written `//app/…` in its pages), which redirects to the
+/// page that shows the item, at the item's anchor: a page its menu links, and never a page of the
+/// item's own. Following them costs a request per item and finds nothing new, and under a
+/// `Crawl-delay` of seconds they took most of a crawl's budget (#3272).
+const SITE_BUILDER_REDIRECT_PREFIXES: &[&str] = &["app/module/webproduct/goto/"];
+
 /// Scheme and authority, so the rules below never look at the host.
 const ORIGIN: &str = r"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*";
 /// The start of a query parameter, also behind an undecoded `&amp;`, `&#038;` or `&#x26;`, which
@@ -217,6 +224,11 @@ pub(super) fn patterns() -> Vec<CompactString> {
         format!(
             r"{ORIGIN}/(?:[^?#]*/)?[^/?#]*\.(?i:{})(?:[?#;]|$)",
             alternation(FILE_EXTENSIONS)
+        )
+        .into(),
+        format!(
+            r"{ORIGIN}/+(?:{})",
+            alternation(SITE_BUILDER_REDIRECT_PREFIXES)
         )
         .into(),
     ]
@@ -357,6 +369,23 @@ mod tests {
             "https://example.com/products/chair.json",
         ] {
             assert!(is_blacklisted(file), "{file} should be refused");
+        }
+    }
+
+    #[test]
+    fn should_refuse_a_site_builders_per_item_redirect_links_only() {
+        for goto in [
+            "https://www.maisondora.de//app/module/webproduct/goto/m/m600c6d982db56ed5",
+            "https://www.buchgenuss.ch/app/module/webproduct/goto/m/mf21eaf777a5",
+        ] {
+            assert!(is_blacklisted(goto), "{goto} should be refused");
+        }
+        for page in [
+            "https://www.maisondora.de/shop/",
+            "https://example.com/app/products/1",
+            "https://example.com/shop/app/module/webproduct/goto-a-better-lamp",
+        ] {
+            assert!(!is_blacklisted(page), "{page} should be followed");
         }
     }
 

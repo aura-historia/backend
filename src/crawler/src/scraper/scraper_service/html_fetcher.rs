@@ -23,6 +23,7 @@ use tracing::{debug, info};
 use trailing_slash::TrailingSlashHosts;
 use url::Url;
 
+pub mod listing_rows;
 mod robots;
 mod trailing_slash;
 
@@ -162,6 +163,18 @@ pub enum FetchError {
     /// logged (`docs/crawler/networking.md#stored-urls`).
     #[error("redirect target host does not match configured host: target={target}")]
     RedirectOffHost { target: Url },
+    /// `item_url` names a row of a listing page, and the listing page answered without it
+    /// (`docs/crawler/extraction-and-review.md#listing-rows`).
+    #[error("listing row {finding}: item_url={item_url}")]
+    ListingRow {
+        item_url: Url,
+        finding: listing_rows::ListingRowFinding,
+        /// Why the rule could not be read or applied, for [`RuleUnavailable`].
+        ///
+        /// [`RuleUnavailable`]: listing_rows::ListingRowFinding::RuleUnavailable
+        #[source]
+        source: Option<Arc<dyn std::error::Error + Send + Sync>>,
+    },
 }
 
 impl FetchError {
@@ -174,6 +187,7 @@ impl FetchError {
             FetchError::PageDirectiveRefused { .. } => NetworkErrorKind::PageDirectiveDisallowed,
             FetchError::NotHtml { .. } => NetworkErrorKind::NotHtml,
             FetchError::RedirectOffHost { .. } => NetworkErrorKind::UnsafeTarget,
+            FetchError::ListingRow { .. } => NetworkErrorKind::Unknown,
         }
     }
 
@@ -184,7 +198,8 @@ impl FetchError {
             | FetchError::RedirectDisallowed { .. }
             | FetchError::PageDirectiveRefused { .. }
             | FetchError::NotHtml { .. }
-            | FetchError::RedirectOffHost { .. } => None,
+            | FetchError::RedirectOffHost { .. }
+            | FetchError::ListingRow { .. } => None,
             FetchError::NetworkWithMetadata { status, .. } => *status,
         }
     }
@@ -196,7 +211,8 @@ impl FetchError {
             | FetchError::RedirectDisallowed { .. }
             | FetchError::PageDirectiveRefused { .. }
             | FetchError::NotHtml { .. }
-            | FetchError::RedirectOffHost { .. } => None,
+            | FetchError::RedirectOffHost { .. }
+            | FetchError::ListingRow { .. } => None,
             FetchError::NetworkWithMetadata { retry_after, .. } => *retry_after,
         }
     }

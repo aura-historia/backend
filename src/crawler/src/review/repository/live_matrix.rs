@@ -19,6 +19,7 @@ use crate::review::model::{
     ARTIFACT_PRODUCT_SCHEMA, CrawlerReviewPage, LiveMatrixEvaluation, ReviewActor,
     ReviewSchemaMatrix, SchemaMatrix, SchemaReviewPageInput, UrlHashReviewPage,
 };
+use crate::review::row_identity_sweep::{SweptListingPage, shared_row_identities};
 use crate::review::schema_evaluation::evaluate_schema_matrix_for_live_review_pages;
 use crate::scraper::css_selector::product_schema::ProductCssSelectorSchema;
 use crate::scraper::css_selector::product_schema_repository::{
@@ -29,10 +30,15 @@ use crate::scraper::css_selector::removed_page_schema_repository::{
     RemovedPageSchemaRepository, RemovedPageSchemaRepositoryImpl,
 };
 use crate::scraper::raw_input::is_captured_under_url_hash;
+use crate::spider::classification::listing_rows::{ListingRows, listing_rows_from_persisted};
 use sqlx::Row;
 use std::collections::HashMap;
 use time::OffsetDateTime;
 use url::Url;
+
+/// How many of the ListingSource's listing pages a refresh reads an item URL of, to find listing
+/// pages for the row-identity sweep besides those of the review's own rows.
+const SOURCE_ITEM_URLS: i64 = 50;
 
 pub struct EvaluatedSchemaMatrix {
     pub matrix: SchemaMatrix,
@@ -105,6 +111,7 @@ impl CrawlerReviewRepository {
         review_id: CrawlerReviewId,
         pages: Vec<(CrawlerReviewPage, String)>,
         captured_sample: Vec<SampledCapturedPage>,
+        swept_listing_pages: Vec<SweptListingPage>,
         fetched_at: OffsetDateTime,
     ) -> Result<EvaluatedSchemaMatrix, ReviewRepositoryError> {
         let review = self.review_under_evaluation(review_id).await?;
@@ -124,31 +131,48 @@ impl CrawlerReviewRepository {
             .collect();
         let configuration_sha256 = going_live.fingerprint()?;
         let live_schemas = self.live_schemas(review.listing_source_id).await?;
-        let (mut matrix, captured_identity_sample) = evaluate_on_blocking_thread(move || {
-            let matrix = evaluate_schema_matrix_for_live_review_pages(
-                review_id,
-                &review.listing_source_name,
-                &going_live.schemas,
-                &going_live.removed_page_schemas,
-                &pages,
-                &[],
-                &captured_identities,
-            );
-            let sample = CapturedIdentitySample::evaluate(
-                &going_live.schemas,
-                &going_live.removed_page_schemas,
-                &live_schemas,
-                &captured_sample,
-            );
-            (matrix, sample)
-        })
-        .await?;
+        let listing_rows = if swept_listing_pages.is_empty() {
+            None
+        } else {
+            self.live_listing_rows(review.listing_source_id).await?
+        };
+        let (mut matrix, captured_identity_sample, shared_row_identities) =
+            evaluate_on_blocking_thread(move || {
+                let matrix = evaluate_schema_matrix_for_live_review_pages(
+                    review_id,
+                    &review.listing_source_name,
+                    &going_live.schemas,
+                    &going_live.removed_page_schemas,
+                    &pages,
+                    &[],
+                    &captured_identities,
+                );
+                let sample = CapturedIdentitySample::evaluate(
+                    &going_live.schemas,
+                    &going_live.removed_page_schemas,
+                    &live_schemas,
+                    &captured_sample,
+                );
+                let shared = listing_rows
+                    .map(|rule| {
+                        shared_row_identities(&rule, &going_live.schemas, &swept_listing_pages)
+                    })
+                    .transpose();
+                (matrix, sample, shared)
+            })
+            .await?;
+        // The rule decoded and validated when it was stored: one whose selectors no longer parse
+        // is invalid persisted state, never read as no finding.
+        let shared_row_identities = shared_row_identities
+            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?
+            .unwrap_or_default();
         matrix.live_evaluation = Some(LiveMatrixEvaluation {
             candidate_version: review.candidate_version,
             configuration_sha256,
             fetched_at,
             captured_identity_sample: Some(captured_identity_sample),
             url_hash_review_pages: url_hash_pages,
+            shared_row_identities,
         });
         matrix.record_url_hash_reads();
         Ok(EvaluatedSchemaMatrix {
@@ -297,6 +321,57 @@ impl CrawlerReviewRepository {
             .unwrap_or_default())
     }
 
+    /// The listing-row rule of the ListingSource's approved URL pattern, `None` without one; a
+    /// stored rule that does not decode fails, so invalid persisted state is never read as none.
+    async fn live_listing_rows(
+        &self,
+        listing_source_id: uuid::Uuid,
+    ) -> Result<Option<ListingRows>, ReviewRepositoryError> {
+        let stored: Option<serde_json::Value> = sqlx::query_scalar(
+            "SELECT CASE WHEN url_pattern_state = 'MATCHED' THEN url_pattern_listing_rows END \
+             FROM listing_sources WHERE listing_source_id = $1",
+        )
+        .bind(listing_source_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .flatten();
+        Ok(listing_rows_from_persisted(stored)
+            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?)
+    }
+
+    /// One listing-row item URL of each of up to [`SOURCE_ITEM_URLS`] listing pages of the review's
+    /// ListingSource, whose listing pages the row-identity sweep may judge besides those of the
+    /// review's own rows: rows still listed whose last scrape did not fail, one per page so a long
+    /// page does not crowd out the others, in an order fixed by the page, so refreshing the matrix
+    /// again sweeps the same pages rather than drawing others until one passes. A stored URL that
+    /// no longer parses is left out.
+    pub async fn listing_row_item_urls(
+        &self,
+        review_id: CrawlerReviewId,
+    ) -> Result<Vec<Url>, ReviewRepositoryError> {
+        let review = self.review_under_evaluation(review_id).await?;
+        let stored: Vec<String> = sqlx::query_scalar(
+            "SELECT url FROM ( \
+               SELECT DISTINCT ON (page) url, page FROM ( \
+                 SELECT url, regexp_replace(url, '[?&]aura-row=[^&#]*', '') AS page \
+                 FROM listing_source_urls \
+                 WHERE listing_source_id = $1 AND url_class = 'product' \
+                   AND url ~ '[?&]aura-row=' \
+                   AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD') \
+                   AND last_error_kind IS NULL \
+               ) row_items ORDER BY page, url \
+             ) pages ORDER BY md5(page) LIMIT $2",
+        )
+        .bind(review.listing_source_id)
+        .bind(SOURCE_ITEM_URLS)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(stored
+            .iter()
+            .filter_map(|url| Url::parse(url).ok())
+            .collect())
+    }
+
     /// A random sample of at most [`CAPTURED_IDENTITY_SAMPLE_SIZE`] product URLs of the review's
     /// ListingSource whose listings were captured, other than the review's pages in any stored
     /// spelling, each with the identity it was captured under: what a live matrix evaluates its
@@ -431,29 +506,6 @@ impl CrawlerReviewRepository {
         )
         .await?;
         transaction.rollback().await?;
-        Ok(())
-    }
-
-    /// Refuses a review agent a page projection of a URL-pattern review: the author finds the
-    /// pattern in the sample's URLs and the reviewer checks it against them; only a human opens
-    /// the pages.
-    pub async fn check_page_inspection(
-        &self,
-        review_id: CrawlerReviewId,
-        actor: ReviewActor,
-    ) -> Result<(), ReviewRepositoryError> {
-        if !actor.is_agent() {
-            return Ok(());
-        }
-        let artifact_type: String =
-            sqlx::query_scalar("SELECT artifact_type FROM crawler_reviews WHERE review_id = $1")
-                .bind(review_id.as_uuid())
-                .fetch_optional(&self.pool)
-                .await?
-                .ok_or(ReviewRepositoryError::NotFound(review_id))?;
-        if artifact_type == crate::review::model::ARTIFACT_URL_PATTERN {
-            return Err(ReviewRepositoryError::AgentsMayNotInspectUrlPatternPages);
-        }
         Ok(())
     }
 

@@ -1,5 +1,6 @@
 use crate::network::policy::{PublicTargetError, url_on_crawl_host, validate_public_http_url};
 use crate::review::repository::RejectedPages;
+use crate::spider::classification::listing_rows::listing_rows_from_persisted;
 use crate::spider::classification::product_url_pattern::{
     ProductUrlPattern, ProductUrlPatternError, UrlPatternMatching,
 };
@@ -86,9 +87,12 @@ pub enum UrlMetadataRepositoryError {
     /// The batch was classified under another URL-pattern decision than the ListingSource's live
     /// one, such as a crawl that began before a URL-pattern review was approved: storing it would
     /// undo the approval's classification. `live` is the live pattern, `None` without a matched
-    /// one; the crawl classifies the batch under it and stores it again.
+    /// one, boxed to keep the error small; the crawl classifies the batch under it and stores it
+    /// again.
     #[error("the ListingSource's URL pattern changed while its crawl ran")]
-    PatternChangedDuringCrawl { live: Option<ProductUrlPattern> },
+    PatternChangedDuringCrawl {
+        live: Option<Box<ProductUrlPattern>>,
+    },
     #[error("crawler URL persistence failed")]
     Database {
         #[source]
@@ -166,7 +170,9 @@ impl UrlMetadataRepositoryImpl {
         if let LinkClasses::ClassifiedUnder(classified_under) = classes
             && !same_decision(classified_under, live.as_ref())
         {
-            return Err(UrlMetadataRepositoryError::PatternChangedDuringCrawl { live });
+            return Err(UrlMetadataRepositoryError::PatternChangedDuringCrawl {
+                live: live.map(Box::new),
+            });
         }
         let fetched = links
             .iter()
@@ -275,7 +281,8 @@ impl UrlMetadataRepositoryImpl {
     ) -> Result<(String, Option<ProductUrlPattern>), UrlMetadataRepositoryError> {
         let row = sqlx::query(
             "SELECT crawl_host, url_pattern_state, url_pattern, url_pattern_exclude, \
-                    url_pattern_matching \
+                    url_pattern_matching, url_pattern_requires_product_markup, \
+                    url_pattern_listing_rows, url_pattern_product_page_selector \
              FROM listing_sources \
              WHERE listing_source_id = $1 \
              FOR KEY SHARE",
@@ -866,6 +873,17 @@ fn live_pattern_of(
         row.try_get::<Option<&str>, _>("url_pattern_exclude")
             .map_err(database_error)?,
         matching,
+        row.try_get("url_pattern_requires_product_markup")
+            .map_err(database_error)?,
+        listing_rows_from_persisted(
+            row.try_get("url_pattern_listing_rows")
+                .map_err(database_error)?,
+        )
+        .map_err(|error| UrlMetadataRepositoryError::Database {
+            source: sqlx::Error::Decode(Box::new(error)),
+        })?,
+        row.try_get::<Option<&str>, _>("url_pattern_product_page_selector")
+            .map_err(database_error)?,
     )
     .map_err(invalid)
 }

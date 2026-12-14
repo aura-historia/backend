@@ -2,8 +2,8 @@ use crawler::CrawlerReviewId;
 use crawler::authoring::CrawlerAuthoringMode;
 use crawler::review::agent_decisions::{AgentDecisionPolicy, AgentLimits};
 use crawler::review::model::{
-    AutoSchemaEvaluationOutcome, ListWindow, ReviewActor, SourceActivity, SourceStatus,
-    UrlPatternDecision, UrlPatternReviewCandidate,
+    AutoSchemaEvaluationOutcome, ListWindow, ReviewActor, SitemapSection, SourceActivity,
+    SourceStatus, UrlPatternDecision, UrlPatternReviewCandidate, sitemap_sections_of,
 };
 use crawler::review::model::{
     PAGE_ROLE_PRIMARY, PAGE_ROLE_TRIGGERING_GENERATION_PAGE, STATUS_APPROVED,
@@ -16,6 +16,7 @@ use crawler::review::readers::{
 use crawler::review::repository::{
     Approval, CrawlerReviewRepository, ReviewRepositoryError, SchemaReviewWithStatusInput,
 };
+use crawler::review::row_identity_sweep::SweptListingPage;
 use crawler::scraper::candidate_service::{
     FetchFailureRequest, RemovalCompletion, SchemaReviewWait, SchemaReviewWaitRequest,
     ScraperCandidateService, ScraperCandidateServiceImpl,
@@ -1606,6 +1607,203 @@ async fn approved_schema_field_edit_rejects_invalid_rule_without_mutating_live_o
     );
 }
 
+/// A listing page of rows keyed by `data-id`, each `(key, identity, title)`.
+fn listing_page(path: &str, rows: &[(&str, &str, &str)]) -> SweptListingPage {
+    let rows: String = rows
+        .iter()
+        .map(|(key, identity, title)| {
+            format!(
+                "<div class=\"row\" data-id=\"{key}\"><span class=\"id\">{identity}</span><h1>{title}</h1><span class=\"state\">In stock</span></div>"
+            )
+        })
+        .collect();
+    SweptListingPage {
+        url: url::Url::parse(&format!("https://example.com{path}")).unwrap(),
+        html: format!("<html><body>{rows}</body></html>"),
+    }
+}
+
+/// The live matrix applies the candidate's identity rule to every row of the swept listing pages
+/// under the ListingSource's stored listing-row rule, and records an identity rows of different
+/// items share, which the approval guard refuses.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_record_an_identity_the_rows_of_different_items_share() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id).await;
+    sqlx::query(
+        "UPDATE listing_sources SET url_pattern_state = 'MATCHED', url_pattern = '^/[a-z]+/$', \
+         url_pattern_matching = 'PATH_AND_QUERY_FULL_MATCH', url_pattern_listing_rows = $2 \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .bind(json!({ "row": "div.row", "key": { "type": "ATTRIBUTE", "name": "data-id" } }))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let review_id = repository
+        .create_schema_review(
+            &listing_source_id,
+            "initial_schema_generation",
+            &[schema("h1")],
+            review_pages(),
+            json!({ "manual_schema_edits": [] }),
+        )
+        .await
+        .unwrap();
+    let pages = repository.get_review_pages(review_id).await.unwrap();
+    let swept = vec![
+        listing_page(
+            "/silber/",
+            &[("99b73cf", "TPL", "Teedose"), ("04a1e9f", "S-1", "Schale")],
+        ),
+        listing_page(
+            "/uhren/",
+            &[
+                ("99b73cf", "TPL", "Stockuhr"),
+                ("0736902", "U-1", "Taschenuhr"),
+            ],
+        ),
+    ];
+
+    let evaluated = repository
+        .evaluate_schema_matrix_for_live_pages(
+            review_id,
+            pages
+                .into_iter()
+                .map(|page| (page, review_pages()[0].raw_html.clone()))
+                .collect(),
+            Vec::new(),
+            swept,
+            time::OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
+
+    let shared = &evaluated
+        .matrix
+        .live_evaluation
+        .expect("live evaluation")
+        .shared_row_identities;
+    assert_eq!(
+        shared
+            .iter()
+            .map(|shared| (
+                shared.identity.as_str(),
+                shared
+                    .rows
+                    .iter()
+                    .map(|row| row.url.as_str())
+                    .collect::<Vec<_>>()
+            ))
+            .collect::<Vec<_>>(),
+        vec![(
+            "TPL",
+            vec![
+                "https://example.com/silber/?aura-row=99b73cf",
+                "https://example.com/uhren/?aura-row=99b73cf"
+            ]
+        )]
+    );
+}
+
+/// The row-identity sweep finds further listing pages through one of the ListingSource's own row
+/// items per page still listed whose last scrape did not fail, never another source's or a URL
+/// the spider classified as something else.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_read_only_the_listing_row_item_urls_of_the_reviews_listing_source() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    let other_listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id).await;
+    sqlx::query(
+        "INSERT INTO listing_sources \
+         (listing_source_id, listing_source_name, listing_source_slug, crawl_enabled, created, updated) \
+         VALUES ($1, 'Other source', 'other-source', TRUE, NOW(), NOW())",
+    )
+    .bind(other_listing_source_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (source, url, url_class) in [
+        (
+            listing_source_id,
+            "https://example.com/silber/?aura-row=a1",
+            "product",
+        ),
+        (
+            listing_source_id,
+            "https://example.com/products/1",
+            "product",
+        ),
+        (
+            listing_source_id,
+            "https://example.com/silber/?aura-row=a2",
+            "product",
+        ),
+        (
+            listing_source_id,
+            "https://example.com/alt/?aura-row=d4",
+            "product",
+        ),
+        (
+            listing_source_id,
+            "https://example.com/kaputt/?aura-row=e5",
+            "product",
+        ),
+        (
+            listing_source_id,
+            "https://example.com/uhren/?aura-row=b2",
+            "category",
+        ),
+        (
+            other_listing_source_id,
+            "https://other.example/silber/?aura-row=c3",
+            "product",
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO listing_source_urls (listing_source_id, url, url_class, raw_source_record_key) \
+             VALUES ($1, $2, $3, $2)",
+        )
+        .bind(source.as_uuid())
+        .bind(url)
+        .bind(url_class)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE listing_source_urls SET crawler_disposition = 'DUPLICATE' WHERE url = $1")
+        .bind("https://example.com/alt/?aura-row=d4")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE listing_source_urls SET last_error_kind = 'NOT_FOUND' WHERE url = $1")
+        .bind("https://example.com/kaputt/?aura-row=e5")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let review_id = repository
+        .create_schema_review(
+            &listing_source_id,
+            "initial_schema_generation",
+            &[schema("h1")],
+            review_pages(),
+            json!({ "manual_schema_edits": [] }),
+        )
+        .await
+        .unwrap();
+
+    let urls = repository.listing_row_item_urls(review_id).await.unwrap();
+
+    assert_eq!(
+        urls.iter().map(url::Url::as_str).collect::<Vec<_>>(),
+        vec!["https://example.com/silber/?aura-row=a1"]
+    );
+}
+
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn schema_matrix_write_skips_stale_candidate_snapshot() {
     let pool = get_postgres_client().await;
@@ -1640,6 +1838,7 @@ async fn schema_matrix_write_skips_stale_candidate_snapshot() {
                     )
                 })
                 .collect(),
+            Vec::new(),
             Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
@@ -1704,6 +1903,7 @@ async fn schema_matrix_write_skips_stale_candidate_snapshot() {
                     )
                 })
                 .collect(),
+            Vec::new(),
             Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
@@ -1793,6 +1993,7 @@ async fn schema_matrix_write_drops_the_generated_matrix_summary() {
                     )
                 })
                 .collect(),
+            Vec::new(),
             Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
@@ -1922,6 +2123,7 @@ async fn store_schema_matrix(
         .evaluate_schema_matrix_for_live_pages(
             review_id,
             live_pages,
+            Vec::new(),
             Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
@@ -2156,6 +2358,7 @@ async fn live_schema_matrix_should_report_an_identity_that_differs_from_the_capt
                 .map(|page| (page, html.to_owned()))
                 .collect(),
             Vec::new(),
+            Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
         .await
@@ -2331,10 +2534,16 @@ async fn invalid_edited_url_pattern_is_rejected_without_changing_live_pattern() 
                     value: "[".to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
+                    listing_rows: None,
+                    product_page_selector: None,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
+                current_listing_rows: None,
+                current_product_page_selector: None,
                 sample_labels: None,
             }),
         )
@@ -2537,6 +2746,9 @@ async fn should_keep_the_sample_classification_when_a_url_pattern_edit_is_refuse
                 value: "/product/".to_owned(),
                 exclude: None,
                 matching: UrlPatternMatching::FullUrlSearch,
+                requires_product_markup: false,
+                listing_rows: None,
+                product_page_selector: None,
             },
             &["https://refused.example.com/product/chair".to_owned()],
             None,
@@ -2860,10 +3072,16 @@ async fn should_approve_manual_url_pattern_review_only_after_operator_decides() 
                     value: "/item/".to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
+                    listing_rows: None,
+                    product_page_selector: None,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
+                current_listing_rows: None,
+                current_product_page_selector: None,
                 sample_labels: None,
             }),
         )
@@ -3998,10 +4216,16 @@ async fn should_keep_a_rejected_page_other_when_url_pattern_is_approved() {
                     value: "/item/".to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
+                    listing_rows: None,
+                    product_page_selector: None,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
+                current_listing_rows: None,
+                current_product_page_selector: None,
                 sample_labels: None,
             }),
         )
@@ -4066,10 +4290,16 @@ async fn should_collapse_old_spellings_that_become_products_when_url_pattern_is_
                     value: "/item/".to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
+                    listing_rows: None,
+                    product_page_selector: None,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
+                current_listing_rows: None,
+                current_product_page_selector: None,
                 sample_labels: None,
             }),
         )
@@ -4172,10 +4402,16 @@ async fn should_classify_stored_urls_and_release_waiting_crawl_when_url_pattern_
                     value: "/item/".to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
+                    listing_rows: None,
+                    product_page_selector: None,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
+                current_listing_rows: None,
+                current_product_page_selector: None,
                 sample_labels: None,
             }),
         )
@@ -4272,10 +4508,16 @@ async fn should_store_the_exclusion_and_reclassify_the_urls_it_takes_when_a_url_
                     value: "/item/".to_owned(),
                     exclude: Some("gift-card".to_owned()),
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
+                    listing_rows: None,
+                    product_page_selector: None,
                 },
                 current_pattern: Some("/item/".to_owned()),
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
+                current_listing_rows: None,
+                current_product_page_selector: None,
                 sample_labels: None,
             }),
         )
@@ -4310,6 +4552,296 @@ async fn should_store_the_exclusion_and_reclassify_the_urls_it_takes_when_a_url_
             (urls[1].to_string(), "other".to_owned()),
         ],
         "the exclusion takes the gift card out of the product class"
+    );
+}
+
+/// A pattern that requires product markup goes live with the requirement, and a later approval of
+/// a plain pattern clears it; the requirement classifies no URL, so the shared shape makes every
+/// stored URL a product URL for the scraper to judge.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_store_and_clear_the_product_markup_requirement_with_the_approved_pattern() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id).await;
+    set_crawl_root(&pool, listing_source_id, "root-slugs.example.com").await;
+    let urls = [
+        "https://root-slugs.example.com/boite-sac-a-main/",
+        "https://root-slugs.example.com/decoration/",
+    ]
+    .map(|url| url::Url::parse(url).unwrap());
+    UrlMetadataRepositoryImpl::new(pool.clone())
+        .upsert_links_batch(
+            &listing_source_id,
+            &discovered(&urls, &[UrlClass::Other; 2]),
+            None,
+        )
+        .await
+        .unwrap();
+    let approve_decision = |requires_product_markup: bool| {
+        let repository = repository.clone();
+        let urls = urls.clone();
+        async move {
+            let review_id = undecided_url_pattern_review(
+                &repository,
+                listing_source_id,
+                &urls.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            )
+            .await;
+            repository
+                .update_candidate_payload(
+                    review_id,
+                    ReviewActor::Human,
+                    candidate_version(&repository, review_id).await,
+                    json!({
+                        "decision": {
+                            "type": "PATTERN",
+                            "value": "/[^/?#]+/?",
+                            "matching": "PATH_AND_QUERY_FULL_MATCH",
+                            "requires_product_markup": requires_product_markup,
+                        },
+                        "current_pattern": null,
+                    }),
+                )
+                .await
+                .unwrap();
+            approve(
+                &repository,
+                review_id,
+                ReviewActor::Human,
+                None,
+                IncompleteCoverage::Refuse,
+            )
+            .await
+            .unwrap();
+        }
+    };
+    let requirement = || async {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT url_pattern_requires_product_markup FROM listing_sources \
+             WHERE listing_source_id = $1",
+        )
+        .bind(listing_source_id.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+
+    approve_decision(true).await;
+
+    assert!(requirement().await);
+    assert_eq!(
+        stored_url_classes(&pool, listing_source_id).await,
+        urls.iter()
+            .map(|url| (url.to_string(), "product".to_owned()))
+            .collect::<Vec<_>>(),
+        "the requirement classifies no URL"
+    );
+
+    approve_decision(false).await;
+
+    assert!(!requirement().await);
+}
+
+/// A pattern with a product page selector goes live with it, which the scraper's live pattern
+/// reads, and a later approval of a pattern that requires product markup instead clears it; the
+/// selector classifies no URL.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_store_and_clear_the_product_page_selector_with_the_approved_pattern() {
+    use crawler::spider::classification::url_pattern_repository::{
+        ListingSourceUrlPatternRepository, ListingSourceUrlPatternRepositoryImpl,
+    };
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id).await;
+    set_crawl_root(&pool, listing_source_id, "posts.example.com").await;
+    let urls = [
+        "https://posts.example.com/a-propos/",
+        "https://posts.example.com/vase-art-nouveau/",
+    ]
+    .map(|url| url::Url::parse(url).unwrap());
+    UrlMetadataRepositoryImpl::new(pool.clone())
+        .upsert_links_batch(
+            &listing_source_id,
+            &discovered(&urls, &[UrlClass::Other; 2]),
+            None,
+        )
+        .await
+        .unwrap();
+    let approve_decision = |reading: serde_json::Value| {
+        let repository = repository.clone();
+        let urls = urls.clone();
+        async move {
+            let review_id = undecided_url_pattern_review(
+                &repository,
+                listing_source_id,
+                &urls.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            )
+            .await;
+            let mut decision = json!({
+                "type": "PATTERN",
+                "value": "/[^/?#]+/?",
+                "matching": "PATH_AND_QUERY_FULL_MATCH",
+            });
+            decision
+                .as_object_mut()
+                .unwrap()
+                .extend(reading.as_object().unwrap().clone());
+            repository
+                .update_candidate_payload(
+                    review_id,
+                    ReviewActor::Human,
+                    candidate_version(&repository, review_id).await,
+                    json!({"decision": decision, "current_pattern": null}),
+                )
+                .await
+                .unwrap();
+            approve(
+                &repository,
+                review_id,
+                ReviewActor::Human,
+                None,
+                IncompleteCoverage::Refuse,
+            )
+            .await
+            .unwrap();
+        }
+    };
+    let live = || async {
+        ListingSourceUrlPatternRepositoryImpl::new(pool.clone())
+            .find_pattern(&listing_source_id)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+
+    approve_decision(json!({"product_page_selector": " body.single-post "})).await;
+
+    let stored = live().await;
+    assert_eq!(
+        stored.url_pattern_product_page_selector.as_deref(),
+        Some("body.single-post"),
+        "stored as the selector's constructor trimmed it"
+    );
+    assert!(!stored.url_pattern_requires_product_markup);
+    assert_eq!(
+        stored_url_classes(&pool, listing_source_id).await,
+        urls.iter()
+            .map(|url| (url.to_string(), "product".to_owned()))
+            .collect::<Vec<_>>(),
+        "the selector classifies no URL"
+    );
+
+    approve_decision(json!({"requires_product_markup": true})).await;
+
+    let stored = live().await;
+    assert_eq!(stored.url_pattern_product_page_selector, None);
+    assert!(stored.url_pattern_requires_product_markup);
+}
+
+/// A human-approved listing-row rule goes live with its pattern: the fetchers read it by host, the
+/// scraper stores a listing page's item URLs under it as product URLs, and a later approval of a
+/// pattern without a rule clears it and refuses item URLs stored under the old rule.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_store_and_clear_the_listing_row_rule_with_the_approved_pattern() {
+    use crawler::spider::classification::listing_row_rules_repository::ListingRowRulesRepositoryImpl;
+    use crawler::spider::classification::listing_rows::{ListingRowRules, ListingRows, RowKey};
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id).await;
+    set_crawl_root(&pool, listing_source_id, "rows.example.com").await;
+    let store = url::Url::parse("https://rows.example.com/gemaelde/").unwrap();
+    UrlMetadataRepositoryImpl::new(pool.clone())
+        .upsert_links_batch(
+            &listing_source_id,
+            &discovered(std::slice::from_ref(&store), &[UrlClass::Other]),
+            None,
+        )
+        .await
+        .unwrap();
+    let rule = ListingRows {
+        row: "div[id^=cc-m-product-]".to_owned(),
+        key: RowKey::Attribute {
+            name: "id".to_owned(),
+        },
+    };
+    let approve_decision = |listing_rows: Option<serde_json::Value>| {
+        let repository = repository.clone();
+        let store = store.clone();
+        async move {
+            let review_id =
+                undecided_url_pattern_review(&repository, listing_source_id, &[store.to_string()])
+                    .await;
+            let mut decision = json!({
+                "type": "PATTERN",
+                "value": "/gemaelde/",
+                "matching": "PATH_AND_QUERY_FULL_MATCH",
+            });
+            if let Some(listing_rows) = listing_rows {
+                decision["listing_rows"] = listing_rows;
+            }
+            repository
+                .update_candidate_payload(
+                    review_id,
+                    ReviewActor::Human,
+                    candidate_version(&repository, review_id).await,
+                    json!({"decision": decision, "current_pattern": null}),
+                )
+                .await
+                .unwrap();
+            approve(
+                &repository,
+                review_id,
+                ReviewActor::Human,
+                None,
+                IncompleteCoverage::Refuse,
+            )
+            .await
+            .unwrap();
+        }
+    };
+    let rules = ListingRowRulesRepositoryImpl::new(pool.clone());
+    let rows_pattern =
+        ProductUrlPattern::parse_matching("/gemaelde/", UrlPatternMatching::PathAndQueryFullMatch)
+            .unwrap()
+            .with_listing_rows(Some(rule.clone()))
+            .unwrap();
+    let items = ["cc-m-product-1", "cc-m-product-2"]
+        .map(|key| crawler::spider::classification::listing_rows::item_url(&store, key));
+    let scraper_candidates = ScraperCandidateServiceImpl::new(pool.clone());
+
+    approve_decision(Some(serde_json::to_value(&rule).unwrap())).await;
+
+    assert_eq!(
+        rules.listing_rows_on("www.rows.example.com").await.unwrap(),
+        Some(rule.clone())
+    );
+    scraper_candidates
+        .register_listing_row_urls(&listing_source_id, &rows_pattern, &items)
+        .await
+        .unwrap();
+    let classes = stored_url_classes(&pool, listing_source_id).await;
+    for item in &items {
+        assert!(
+            classes.contains(&(item.to_string(), "product".to_owned())),
+            "{item} is stored as a product URL: {classes:?}"
+        );
+    }
+
+    approve_decision(None).await;
+
+    assert_eq!(
+        rules.listing_rows_on("rows.example.com").await.unwrap(),
+        None
+    );
+    assert!(
+        scraper_candidates
+            .register_listing_row_urls(&listing_source_id, &rows_pattern, &items)
+            .await
+            .is_err(),
+        "a listing page scraped under the old rule stores no item URL"
     );
 }
 
@@ -4472,10 +5004,16 @@ async fn crawl_schedule_after_url_pattern_restore(wait: WaitAtRestore) -> CrawlS
                     value: "/item/".to_owned(),
                     exclude: None,
                     matching: UrlPatternMatching::FullUrlSearch,
+                    requires_product_markup: false,
+                    listing_rows: None,
+                    product_page_selector: None,
                 },
                 current_pattern: None,
                 current_exclude: None,
                 current_matching: UrlPatternMatching::FullUrlSearch,
+                current_requires_product_markup: false,
+                current_listing_rows: None,
+                current_product_page_selector: None,
                 sample_labels: None,
             }),
         )
@@ -5226,6 +5764,7 @@ async fn should_show_a_stored_template_that_matches_a_product_page_in_the_schema
                 .map(|page| (page, html.to_owned()))
                 .collect(),
             Vec::new(),
+            Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
         .await
@@ -5325,6 +5864,7 @@ async fn should_keep_a_stored_template_that_validation_now_rejects_editable_unti
                 .cloned()
                 .zip(review_pages().into_iter().map(|page| page.raw_html))
                 .collect(),
+            Vec::new(),
             Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
@@ -5744,4 +6284,75 @@ async fn should_report_and_filter_the_sources_the_crawler_works_on_right_now() {
         .find(|source| source.listing_source_id == sources[2])
         .expect("the idle source is listed");
     assert!(idle.scraping_since.is_none() && idle.crawling_since.is_none());
+}
+
+/// A crawl's sitemap sections replace those an earlier crawl recorded on a pending URL-pattern
+/// review and keep the rest of its validation summary; a decided review keeps its summary.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_record_sitemap_sections_only_on_a_pending_url_pattern_review() {
+    let pool = get_postgres_client().await;
+    let repository = CrawlerReviewRepository::new(pool.clone());
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id).await;
+    set_crawl_root(&pool, listing_source_id, "sitemap-sections.example.com").await;
+    let review_id = repository
+        .create_url_pattern_review(
+            &listing_source_id,
+            "url_pattern_generation",
+            UrlPatternDecision::inferred(Some(&Regex::new("/product/").unwrap())),
+            &["https://sitemap-sections.example.com/product/1".to_owned()],
+            None,
+        )
+        .await
+        .unwrap();
+    let section = |file: &str| SitemapSection {
+        url: format!("https://sitemap-sections.example.com/{file}"),
+        pages: 1,
+        examples: vec!["https://sitemap-sections.example.com/product/1".to_owned()],
+    };
+    let summary = || async {
+        repository
+            .get_review(review_id)
+            .await
+            .unwrap()
+            .review
+            .validation_summary
+    };
+
+    assert!(
+        repository
+            .record_sitemap_sections(review_id, &[section("page-sitemap.xml")])
+            .await
+            .unwrap()
+    );
+    assert!(
+        repository
+            .record_sitemap_sections(review_id, &[section("product-sitemap.xml")])
+            .await
+            .unwrap()
+    );
+    let recorded = summary().await;
+    assert_eq!(
+        sitemap_sections_of(&recorded),
+        [section("product-sitemap.xml")]
+    );
+    assert_eq!(recorded["sample_count"], 1);
+    assert_eq!(recorded["candidate_product_count"], 1);
+
+    repository
+        .reject_review(
+            review_id,
+            ReviewActor::Human,
+            Some("not the catalogue"),
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(
+        !repository
+            .record_sitemap_sections(review_id, &[section("post-sitemap.xml")])
+            .await
+            .unwrap()
+    );
+    assert_eq!(summary().await, recorded);
 }

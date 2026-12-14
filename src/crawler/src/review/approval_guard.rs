@@ -19,6 +19,7 @@ use crate::review::page_content_checks::{
     sold_states_on_every_page, states_seen, states_without_availability,
 };
 use crate::review::page_coverage::{PageCoverage, page_coverages};
+use crate::review::row_identity_sweep::{MAX_NAMED, SharedRowIdentity};
 use crate::review::schema_evaluation::{
     ImplausiblePage, OptionalRuleTotalMiss, PriceTextAcceptance, implausible_pages,
     optional_rules_missing_on_every_page,
@@ -27,6 +28,7 @@ use crate::review::year_identity::{YearIdentityRule, year_identity_rules};
 use crate::scraper::scraper_service::pipeline::scrape_product::{
     RedirectTarget, is_same_logical_host,
 };
+use crate::spider::classification::listing_rows::ListingRows;
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use crate::spider::classification::url_classifier::UrlClassifier;
 use crate::spider::classification::url_metadata::UrlClass;
@@ -36,6 +38,12 @@ use std::fmt;
 use std::time::Duration;
 use time::OffsetDateTime;
 use url::Url;
+
+mod listing_row_checks;
+mod product_page_selector_checks;
+
+pub use listing_row_checks::SurveyedRows;
+pub use product_page_selector_checks::{SelectorMatch, selector_reading_from_persisted};
 
 /// One check a guarded agent approval failed, as the refusal names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -109,6 +117,12 @@ pub enum FailedApprovalCheck {
         sample_total: usize,
         pages: Vec<CapturedIdentityPage>,
     },
+    /// Identities the candidate derives from rows of the review pages' listing pages that show
+    /// different items, such as a page builder's element id the first row of every category page
+    /// carries: every listing sharing one would be parked in `SourceListingIdConflict`.
+    RowIdentityShared {
+        identities: Vec<SharedRowIdentity>,
+    },
     /// Candidate schemas that derive a year as the identity of every review page they extract
     /// one from while each page's URL names another number: many products share a year, so all
     /// but one of them would be parked in `SourceListingIdConflict` and never captured.
@@ -157,9 +171,131 @@ pub enum FailedApprovalCheck {
     SampleRedirectsNotFetched {
         probe_urls: usize,
     },
+    /// The pattern requires product markup, and none of the sample URLs it takes that the console
+    /// fetched led to a page whose structured data describes one product: nothing shows that the
+    /// shop marks its product pages up, so the scraper might keep none of its pages.
+    ProductMarkupNotShown {
+        fetched: usize,
+    },
+    /// The pattern has a product page selector, and the review's sample holds no homepage on the
+    /// crawl host, or one that led off it when the console fetched it: nothing shows the selector
+    /// leaves a page that is no product out.
+    ProductPageSelectorWithoutHomepage,
+    /// The pattern has a product page selector, and the console's latest fetch of the sample's
+    /// `homepage` failed, so nothing shows yet that the selector leaves it out; the console
+    /// fetches it again once the failure is an hour old.
+    ProductPageSelectorHomepageNotFetched {
+        homepage: String,
+    },
+    /// The pattern has a product page selector the console has not yet read on the sample's
+    /// homepage or an information page, or on enough of the sample URLs it takes, while those
+    /// fetches are still queued: what it keeps is not known yet, so the guard does not pass the
+    /// pattern.
+    ProductPageSelectorNotRead {
+        probe_urls: usize,
+    },
+    /// The pattern's product page selector matched exactly one element of `shown` pages, fewer
+    /// than the two it must (or every page the probes name on a sample with fewer), among the
+    /// `probe_urls` sample URLs it takes, and the console's latest fetch of `failed` other pages
+    /// they name failed, without which the pages read and those still queued cannot make up the
+    /// difference: nothing says yet whether it names the product template, and the console
+    /// fetches those pages again once each failure is an hour old.
+    ProductPageSelectorProbesNotFetched {
+        shown: usize,
+        failed: usize,
+        probe_urls: usize,
+    },
+    /// The pattern's product page selector matched exactly one element of `shown` pages, fewer
+    /// than the `required` two (or every page the probes name on a sample with fewer), among the
+    /// `probe_urls` sample URLs it takes, of which the console read it on `read`, and the pages it
+    /// has not read cannot make up the difference, so it may name one page rather than the
+    /// product template, and the scraper might keep none of the shop's other products. Probes
+    /// that led to one page count once.
+    ProductPageSelectorNotShown {
+        shown: usize,
+        required: usize,
+        read: usize,
+        probe_urls: usize,
+    },
+    /// The pattern's product page selector matched the shop's homepage, so it reads the shop's
+    /// chrome rather than what sets its product pages apart.
+    ProductPageSelectorMatchesHomepage {
+        homepage: String,
+    },
+    /// The pattern's product page selector matched an element of the sample's information
+    /// `pages`, such as its contact or legal notice page, which are no product pages, so it reads
+    /// what the shop's other pages carry too, such as a contact form.
+    ProductPageSelectorMatchesInformationPages {
+        pages: Vec<String>,
+    },
     /// A `NO_PATTERN` decision, which an agent never approves: nothing in a review shows that a
     /// shop has no product URLs, so a human decides it.
     NoPatternNeedsHuman,
+    /// A decision that changes or drops the listing-row rule of a ListingSource whose live pattern
+    /// has one, which an agent never approves: the items captured under it are named by its keys,
+    /// so another rule would remove them all, and a human decides it.
+    ListingRowsNeedHuman,
+    /// The console has surveyed none of the probe URLs under the candidate's listing-row rule:
+    /// what it reads on the listing pages is not known yet.
+    ListingRowsNotSurveyed {
+        probe_urls: usize,
+    },
+    /// Most surveyed listing pages show fewer than two rows with a key no other row carries: the
+    /// rule reads a page's main block or nothing, not its items.
+    ListingRowsTooFew {
+        surveyed: usize,
+        pages: Vec<String>,
+    },
+    /// Surveyed listing pages on which most rows have no key, items the rule would never capture.
+    ListingRowKeysMissing {
+        pages: Vec<String>,
+    },
+    /// Surveyed listing pages that show a key on more than one row: no item URL names one of
+    /// those rows, so none of their items is captured.
+    ListingRowKeysRepeated {
+        pages: Vec<RepeatedRowKeys>,
+    },
+    /// Surveyed listing pages whose keys are the rows' positions, 0, 1, 2 … or 1, 2, 3 …: a key
+    /// would name another item as soon as the shop adds or sells one.
+    ListingRowKeysPositional {
+        pages: Vec<String>,
+    },
+    /// Keys of surveyed listing pages that show a price or an availability: a key changes when
+    /// the shop reprices or sells its item, and the item's URL with it. `keys` names the first
+    /// of them.
+    ListingRowKeysShowPriceOrState {
+        keys: Vec<String>,
+    },
+    /// Surveyed listing pages that show most of the items of another: each item would be
+    /// captured once per page that shows it. `keys` names the first of them.
+    ListingRowKeysShared {
+        keys: Vec<String>,
+    },
+    /// Surveyed listing pages on which a selected row holds another selected row: the selector
+    /// takes containers, not items.
+    ListingRowsNested {
+        pages: Vec<String>,
+    },
+    /// Surveyed listing pages on which one row holds most of the page's text: the selector takes
+    /// the page's main block, not an item.
+    ListingRowCoversPage {
+        pages: Vec<String>,
+    },
+    /// Surveyed listing pages on which most rows with a key show fewer than
+    /// [`MIN_ROW_TEXT_CHARS`](crate::spider::classification::listing_rows::MIN_ROW_TEXT_CHARS)
+    /// characters of visible text, such as a gallery's pictures or lightbox links: an item's row
+    /// shows its title or price.
+    ListingRowsWithoutText {
+        pages: Vec<String>,
+    },
+    /// Product URLs of the ListingSource whose listings were captured as products that the
+    /// candidate's new listing-row rule takes as listing pages: a listing page is never captured
+    /// or withdrawn again, so those listings would stay published as they are, and a human adds
+    /// the rule and withdraws them. `urls` names the first of them.
+    CapturedListingPages {
+        captured_total: usize,
+        urls: Vec<String>,
+    },
     /// Product URLs of the ListingSource whose listings were captured that approval would
     /// classify as no product URL: the decision drops listings the live pattern keeps, which
     /// would then no longer be scraped. `urls` names the first of them.
@@ -171,6 +307,13 @@ pub enum FailedApprovalCheck {
     /// pattern is under way, and approval would rule every page that opened the review no product
     /// page: one more round of the loop, which the next such page would repeat.
     NonProductLoopUnresolved,
+}
+
+/// A surveyed listing page that shows `keys` on more than one row each.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RepeatedRowKeys {
+    pub url: String,
+    pub keys: Vec<String>,
 }
 
 /// A sampled captured product page an approval would break, and what it would lose: `page` when
@@ -361,6 +504,27 @@ impl fmt::Display for FailedApprovalCheck {
                     .collect::<Vec<_>>()
                     .join("; ")
             ),
+            Self::RowIdentityShared { identities } => write!(
+                formatter,
+                "the candidate derives one identity from rows of the listing pages that the scraper would not read as one item: {}; all but one such listing would be parked in SourceListingIdConflict or retired as a duplicate, so read the identity from an item number the row prints, or leave source_listing_id out so each row is captured under its own URL; when the rows are one item that two listing pages show under different titles, the URL pattern takes overlapping pages, which no schema can repair and only a human can change",
+                identities
+                    .iter()
+                    .map(|shared| format!(
+                        "{} on {}",
+                        shared.identity,
+                        shared
+                            .rows
+                            .iter()
+                            .map(|row| match &row.title {
+                                Some(title) => format!("{} ({title})", row.url),
+                                None => row.url.clone(),
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
             Self::CapturedIdentityDiffers {
                 sample_total,
                 pages,
@@ -436,9 +600,109 @@ impl fmt::Display for FailedApprovalCheck {
                 formatter,
                 "the console has not yet fetched any of the {probe_urls} sample URL(s) the pattern takes to see where they redirect; it fetches them at the shop's crawl delay, so check again in a few minutes"
             ),
+            Self::ProductMarkupNotShown { fetched } => write!(
+                formatter,
+                "the pattern requires product markup, and none of the {fetched} sample URL(s) it takes that the console fetched describes one schema.org Product in its structured data as the page's own, so the scraper might keep none of the shop's pages; write the pattern for the product URLs alone without requires_product_markup, or, when the product pages share their URL shape with other pages and carry no product markup, give a product_page_selector that matches only product pages instead"
+            ),
+            Self::ProductPageSelectorWithoutHomepage => write!(
+                formatter,
+                "the pattern has a product page selector, and the review's sample holds no homepage on the crawl host, or its homepage led to another site, to show the selector leaves the shop's other pages out; write the pattern for the product URLs alone, or leave the source to a human"
+            ),
+            Self::ProductPageSelectorHomepageNotFetched { homepage } => write!(
+                formatter,
+                "the console could not fetch the shop's homepage {homepage} to show the product page selector leaves it out; it tries again once the failure is an hour old, so keep the selector, as the review is tried again later, and leave the source to a human if the homepage keeps failing"
+            ),
+            Self::ProductPageSelectorNotRead { probe_urls } => write!(
+                formatter,
+                "the console has not yet read the product page selector on the sample's homepage, its information pages and enough of the {probe_urls} sample URL(s) the pattern takes; it fetches them at the shop's crawl delay, so check again in a few minutes; a refusal listed beside it that names what the pages already read showed stands, so fix that first, while one that names a failed fetch waits for the console like this one"
+            ),
+            Self::ProductPageSelectorProbesNotFetched {
+                shown,
+                failed,
+                probe_urls,
+            } => write!(
+                formatter,
+                "the product page selector matched exactly one element of {shown} page(s) among the {probe_urls} sample URL(s) the pattern takes that the console fetches, and its latest fetch of {failed} other page(s) they name failed, so nothing shows yet whether the selector names the product template; it tries each again once the failure is an hour old, so keep the selector, as the review is tried again later, and leave the source to a human if they keep failing"
+            ),
+            Self::ProductPageSelectorNotShown {
+                shown,
+                required,
+                read,
+                probe_urls,
+            } => write!(
+                formatter,
+                "the product page selector matched exactly one element of {shown} page(s), fewer than {required}, among the {probe_urls} sample URL(s) the pattern takes that the console fetches, of which it read the selector on {read}, and the pages it has not read cannot make up the difference, so it may name one page, such as a post's own id class, rather than the product template, and the scraper might keep none of the shop's other products; select a class every product page carries, such as the body class of the product template"
+            ),
+            Self::ProductPageSelectorMatchesHomepage { homepage } => write!(
+                formatter,
+                "the product page selector matched the shop's homepage {homepage}, so it reads the shop's layout rather than what sets its product pages apart; select an element or class only the shop's product pages carry, such as a body class of the product template"
+            ),
+            Self::ProductPageSelectorMatchesInformationPages { pages } => write!(
+                formatter,
+                "the product page selector matched the shop's information page(s) {}, which are no product pages, so it reads what the shop's other pages carry too, such as a contact form or the page layout; select an element or class only the shop's product pages carry, such as a body class of the product template",
+                pages.join(", ")
+            ),
             Self::NoPatternNeedsHuman => write!(
                 formatter,
                 "an agent does not approve NO_PATTERN; a human decides it"
+            ),
+            Self::ListingRowsNeedHuman => write!(
+                formatter,
+                "the decision changes or drops the listing-row rule the ListingSource's items were captured under, which would remove them all; keep the live rule as it is (leave listing_rows out), a human decides a change of it"
+            ),
+            Self::ListingRowsNotSurveyed { probe_urls } => write!(
+                formatter,
+                "the console has not yet read the listing-row rule on any of the {probe_urls} sample URL(s) the pattern takes; it fetches them at the shop's crawl delay, so check again in a few minutes"
+            ),
+            Self::ListingRowsTooFew { surveyed, pages } => write!(
+                formatter,
+                "on {} of the {surveyed} listing page(s) the console read, the rule finds fewer than two rows each with a key no other row carries ({}): its row selector takes the page's main block or nothing; select the element that holds one item",
+                pages.len(),
+                pages.join(", ")
+            ),
+            Self::ListingRowKeysMissing { pages } => write!(
+                formatter,
+                "most rows the selector takes have no key on {}: those items would never be captured; key the rows by what each item carries, such as its id attribute or its item number",
+                pages.join(", ")
+            ),
+            Self::ListingRowKeysRepeated { pages } => write!(
+                formatter,
+                "rows share a key on {}: no item URL can name one of them, so none of their items is captured; key the rows by what names one item, such as its id or item number rather than its title",
+                pages
+                    .iter()
+                    .map(|page| format!("{} ({})", page.url, page.keys.join(", ")))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Self::ListingRowKeysPositional { pages } => write!(
+                formatter,
+                "the keys on {} are the rows' positions 1, 2, 3 …: a key would name another item as soon as the shop adds or sells one; key the rows by what names the item itself",
+                pages.join(", ")
+            ),
+            Self::ListingRowKeysShowPriceOrState { keys } => write!(
+                formatter,
+                "keys show a price or an availability ({}): a key changes when the shop reprices or sells the item, and the item would be captured again as another; key the rows by what stays the same, such as an id attribute or an item number alone",
+                keys.join(" | ")
+            ),
+            Self::ListingRowKeysShared { keys } => write!(
+                formatter,
+                "listing pages the pattern takes show the same items ({}): each would be captured once per page; write the pattern for one set of listing pages that shows each item once, such as the categories without an all-items or new-items page",
+                keys.join(", ")
+            ),
+            Self::ListingRowsNested { pages } => write!(
+                formatter,
+                "rows the selector takes hold other rows it takes on {}: it selects containers; select the element that holds exactly one item",
+                pages.join(", ")
+            ),
+            Self::ListingRowCoversPage { pages } => write!(
+                formatter,
+                "one row holds most of the page's text on {}: the selector takes the page's main block; select the element that holds exactly one item",
+                pages.join(", ")
+            ),
+            Self::ListingRowsWithoutText { pages } => write!(
+                formatter,
+                "most rows show fewer than three characters of visible text on {}: the selector takes pictures or links, not items; select the element that holds an item's picture together with its visible title or price",
+                pages.join(", ")
             ),
             Self::CapturedProductUrlsDropped {
                 dropped_total,
@@ -446,6 +710,14 @@ impl fmt::Display for FailedApprovalCheck {
             } => write!(
                 formatter,
                 "the decision no longer takes {dropped_total} product URL(s) whose listings were captured ({}): approval would classify them as no product URLs and stop scraping their listings; take them again, for an exclusion one that matches only the non-product URLs",
+                urls.join(", ")
+            ),
+            Self::CapturedListingPages {
+                captured_total,
+                urls,
+            } => write!(
+                formatter,
+                "the listing-row rule takes {captured_total} URL(s) as listing pages whose listings were captured as products ({}): their listings would stay published and never be scraped again; leave the rule to a human, who withdraws them",
                 urls.join(", ")
             ),
             Self::NonProductLoopUnresolved => formatter.write_str(NON_PRODUCT_LOOP_UNRESOLVED),
@@ -559,6 +831,16 @@ pub(crate) fn product_schema_approval_checks(
     if !year_rules.is_empty() {
         failed.push(FailedApprovalCheck::IdentityReadsAYear { rules: year_rules });
     }
+    if !evaluation.shared_row_identities.is_empty() {
+        failed.push(FailedApprovalCheck::RowIdentityShared {
+            identities: evaluation
+                .shared_row_identities
+                .iter()
+                .take(MAX_NAMED)
+                .cloned()
+                .collect(),
+        });
+    }
     if let Some(sample) = &evaluation.captured_identity_sample {
         failed.extend(captured_identity_check(sample));
         failed.extend(captured_pages_broken_check(sample));
@@ -656,23 +938,67 @@ fn outdated_reason(
     .then(|| "it evaluated a page that is no longer on the review".to_owned())
 }
 
+/// Whether `candidate`, as its approval would store it, changes or drops `live_rows`, the
+/// ListingSource's live listing-row rule: a pattern with another rule or none, a decided
+/// `NO_PATTERN`, or a pattern that does not compile, which keeps no rule. The items captured under
+/// a live rule are named by its keys, so only a human changes it, and no agent approves or labels
+/// on such a candidate. An undecided candidate stores nothing and changes nothing.
+pub(crate) fn changes_live_listing_rows(
+    candidate: &UrlPatternReviewCandidate,
+    live_rows: Option<&ListingRows>,
+) -> bool {
+    let Some(live) = live_rows else {
+        return false;
+    };
+    match &candidate.decision {
+        UrlPatternDecision::Undecided => false,
+        decision => !matches!(
+            decision.candidate_pattern(),
+            Ok(Some(pattern)) if pattern.listing_rows() == Some(live)
+        ),
+    }
+}
+
 /// The checks an agent approval of the URL-pattern `candidate` fails, none when it may go ahead.
-/// Induction is label-blind, so the checks read no label and no page markup: the candidate is
-/// decided, its pattern compiles (decoding the candidate guarantees it), and it takes at least one
-/// URL of the review's `sample` of crawled URLs and, on a sample of at least two, not every one.
+/// Induction is label-blind, so the checks read no label: the candidate is decided, its pattern
+/// compiles (decoding the candidate guarantees it), and it takes at least one URL of the review's
+/// `sample` of crawled URLs and, on a sample of at least two, not every one.
 /// Only sample URLs on `domain`, the crawl host of the review's ListingSource and the one host the
 /// decision applies to, count. The one fetched evidence is where the [redirect probe
 /// URLs](redirect_probe_urls) led, as `redirects` records them: most of those the console fetched
 /// must not redirect to a page that is no product page under the pattern, and at least one must
-/// have been fetched. A probe URL without a recorded fetch is no evidence either way. The checks show the pattern is a usable rule, not
-/// that it is right: no URL is classified by keywords here, Claude decides what a product page is.
-/// A `NO_PATTERN` decision is a human's to approve.
+/// have been fetched. A probe URL without a recorded fetch is no evidence either way;
+/// `failed_fetches` names the probe URLs whose latest fetch failed, which the selector checks tell
+/// from those still queued.
+///
+/// A pattern that [requires product markup](ProductUrlPattern::requires_product_markup) may take
+/// every sample URL and the [probe paths](PROBE_PATHS): the scraper keeps only the pages whose
+/// structured data describes one product, so the URL's shape need not tell them apart. In their
+/// stead, at least one fetched probe page must describe one product by its own markup. A pattern
+/// with a [product page selector](ProductUrlPattern::product_page_selector) may take them alike,
+/// and must pass the [selector checks](product_page_selector_checks::product_page_selector_checks)
+/// instead: the selector matches the probe pages and neither the sample's homepage nor its
+/// information pages.
+///
+/// A candidate with a [listing-row rule](ProductUrlPattern::listing_rows) must keep `live_rows`,
+/// the ListingSource's live rule, read from the source rather than from what the candidate says
+/// of it, and pass the [listing-row checks](listing_row_checks::listing_row_checks) on what its
+/// rule read on the fetched probe pages.
+///
+/// The checks show the pattern is a usable rule, not that it is right: no URL is classified by
+/// keywords here, Claude decides what a product page is. A `NO_PATTERN` decision is a human's to
+/// approve.
 pub(crate) fn url_pattern_approval_checks(
     candidate: &UrlPatternReviewCandidate,
+    live_rows: Option<&ListingRows>,
     domain: &str,
     sample: &[String],
     redirects: &[SampleRedirect],
+    failed_fetches: &[Url],
 ) -> Vec<FailedApprovalCheck> {
+    if changes_live_listing_rows(candidate, live_rows) {
+        return vec![FailedApprovalCheck::ListingRowsNeedHuman];
+    }
     let pattern = match &candidate.decision {
         UrlPatternDecision::Undecided => return vec![FailedApprovalCheck::CandidateUndecided],
         decision => match decision.candidate_pattern() {
@@ -683,15 +1009,85 @@ pub(crate) fn url_pattern_approval_checks(
         },
     };
     let takes = |url: &Url| CrawledUrl::new(url.clone()).matches_pattern(&pattern);
-    sample_share_check(&takes, domain, sample)
+    let probe_urls = probe_urls_taken(&pattern, domain, sample);
+    let shape_checks = if reads_product_pages_apart(&pattern) {
+        vec![
+            sample_share_check(&takes, domain, sample).filter(|check| {
+                matches!(check, FailedApprovalCheck::PatternMatchesNoSampleUrl { .. })
+            }),
+            // The shared shape may take an invented route; the homepage and a query variant of a
+            // product page describe one product too, so the shape must still leave them out.
+            probe_path_check(&takes, domain, &MARKUP_PROBE_PATHS),
+            pattern
+                .requires_product_markup()
+                .then(|| product_markup_check(&probe_urls, redirects))
+                .flatten(),
+        ]
+    } else {
+        vec![
+            sample_share_check(&takes, domain, sample),
+            probe_path_check(&takes, domain, &PROBE_PATHS),
+        ]
+    };
+    shape_checks
         .into_iter()
-        .chain(probe_path_check(&takes, domain))
-        .chain(sample_redirect_check(
-            &pattern,
-            &probe_urls_taken(&takes, domain, sample),
-            redirects,
-        ))
+        .flatten()
+        .chain(sample_redirect_check(&pattern, &probe_urls, redirects))
+        .chain(
+            pattern
+                .listing_rows()
+                .map(|rule| listing_row_checks::listing_row_checks(rule, &probe_urls, redirects))
+                .unwrap_or_default(),
+        )
+        .chain(
+            pattern
+                .product_page_selector()
+                .map(|selector| {
+                    product_page_selector_checks::product_page_selector_checks(
+                        selector,
+                        &probe_urls,
+                        product_page_selector_checks::PagesLeftOut {
+                            homepage: product_page_selector_checks::sample_homepage(domain, sample)
+                                .as_ref(),
+                            information_pages:
+                                &product_page_selector_checks::sample_information_pages(
+                                    domain, sample,
+                                ),
+                        },
+                        redirects,
+                        failed_fetches,
+                    )
+                })
+                .unwrap_or_default(),
+        )
         .collect()
+}
+
+/// Whether `pattern` keeps only some of the pages it takes, by their [product
+/// markup](ProductUrlPattern::requires_product_markup) or its [product page
+/// selector](ProductUrlPattern::product_page_selector), so its URLs' shape may be shared with a
+/// shop's other pages.
+fn reads_product_pages_apart(pattern: &ProductUrlPattern) -> bool {
+    pattern.requires_product_markup() || pattern.product_page_selector().is_some()
+}
+
+/// The refusal of a pattern requiring product markup none of whose fetched `probe_urls` led to a
+/// page that describes one product. While none was fetched, [`sample_redirect_check`] refuses.
+fn product_markup_check(
+    probe_urls: &[Url],
+    redirects: &[SampleRedirect],
+) -> Option<FailedApprovalCheck> {
+    let fetched: Vec<&SampleRedirect> = probe_urls
+        .iter()
+        .filter_map(|url| redirects.iter().find(|redirect| redirect.url == *url))
+        .collect();
+    (!fetched.is_empty()
+        && !fetched
+            .iter()
+            .any(|redirect| redirect.describes_one_product))
+    .then_some(FailedApprovalCheck::ProductMarkupNotShown {
+        fetched: fetched.len(),
+    })
 }
 
 /// The most dropped captured product URLs a [`FailedApprovalCheck::CapturedProductUrlsDropped`]
@@ -725,23 +1121,73 @@ pub(crate) fn captured_product_url_check(
     })
 }
 
+/// The refusal of a URL-pattern `candidate` that adds a listing-row rule to a ListingSource whose
+/// live pattern has none (`live_rows`) while it takes some of the source's `captured` product
+/// URLs as listing pages, URLs that name no row. A live rule the candidate keeps was added by a
+/// human, who settled the listings captured before it.
+pub(crate) fn captured_listing_page_check(
+    candidate: &UrlPatternReviewCandidate,
+    live_rows: Option<&ListingRows>,
+    captured: &[String],
+    url_classifier: UrlClassifier,
+) -> Option<FailedApprovalCheck> {
+    let Ok(Some(pattern)) = candidate.decision.candidate_pattern() else {
+        return None;
+    };
+    if live_rows.is_some() || pattern.listing_rows().is_none() {
+        return None;
+    }
+    let listing_pages: Vec<&String> = captured
+        .iter()
+        .filter(|url| {
+            Url::parse(url).is_ok_and(|url| {
+                crate::spider::classification::listing_rows::row_key(&url).is_none()
+            }) && url_classifier.classify(url, Some(&pattern)) == UrlClass::ProductListing
+        })
+        .collect();
+    (!listing_pages.is_empty()).then(|| FailedApprovalCheck::CapturedListingPages {
+        captured_total: listing_pages.len(),
+        urls: listing_pages
+            .into_iter()
+            .take(MAX_DROPPED_URLS_NAMED)
+            .cloned()
+            .collect(),
+    })
+}
+
 /// The most sample URLs the console fetches to see where a URL-pattern candidate's URLs redirect.
 const MAX_REDIRECT_PROBES: usize = 5;
+/// The most sample URLs the console fetches under a pattern that [reads its product pages
+/// apart](reads_product_pages_apart): a shared shape takes a shop's routes and categories too, so
+/// more pages give its products a chance to show.
+const MAX_MARKUP_PROBES: usize = 8;
 
 /// Where the console found a sample URL to lead when it fetched it: `final_url` is the URL itself
 /// when it did not redirect. `final_url_stored_as_non_product` says whether the crawler stores the
 /// redirect target as no product URL of the review's ListingSource, as the scraper's redirect
-/// settlement reads it (`docs/crawler/networking.md#duplicate-targets`).
+/// settlement reads it (`docs/crawler/networking.md#duplicate-targets`), and
+/// `describes_one_product` whether the page it led to [describes one
+/// product](crate::review::product_markup::describes_one_product) by its structured data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SampleRedirect {
     pub url: Url,
     pub final_url: Url,
     pub final_url_stored_as_non_product: bool,
+    pub describes_one_product: bool,
+    /// What a listing-row rule read on the page, when the console fetched it for a candidate with
+    /// one.
+    pub rows: Option<SurveyedRows>,
+    /// How many elements of the page a product page selector matched, when the console fetched it
+    /// for a candidate with one.
+    pub selector_match: Option<SelectorMatch>,
 }
 
 /// The sample URLs whose redirects the guard reads for the URL-pattern `candidate`: the first
-/// [`MAX_REDIRECT_PROBES`] on the crawl host `domain` that its pattern takes, in sample order.
-/// None for a candidate without a usable pattern.
+/// [`MAX_REDIRECT_PROBES`] on the crawl host `domain` that its pattern takes, in sample order, or,
+/// under a pattern that [reads its product pages apart](reads_product_pages_apart),
+/// [`MAX_MARKUP_PROBES`] of them spread over the sample by a hash of the URL; under a product page
+/// selector, the sample's information pages and then its homepage too, which the selector must not
+/// match, each once. None for a candidate without a usable pattern.
 pub(crate) fn redirect_probe_urls(
     candidate: &UrlPatternReviewCandidate,
     domain: &str,
@@ -750,20 +1196,50 @@ pub(crate) fn redirect_probe_urls(
     let Ok(Some(pattern)) = candidate.decision.candidate_pattern() else {
         return Vec::new();
     };
-    probe_urls_taken(
-        &|url: &Url| CrawledUrl::new(url.clone()).matches_pattern(&pattern),
-        domain,
-        sample,
-    )
+    let mut probes = probe_urls_taken(&pattern, domain, sample);
+    if pattern.product_page_selector().is_some() {
+        let left_out = product_page_selector_checks::sample_information_pages(domain, sample)
+            .into_iter()
+            .chain(product_page_selector_checks::sample_homepage(
+                domain, sample,
+            ));
+        for page in left_out {
+            if !probes.contains(&page) {
+                probes.push(page);
+            }
+        }
+    }
+    probes
 }
 
-fn probe_urls_taken(takes: &impl Fn(&Url) -> bool, domain: &str, sample: &[String]) -> Vec<Url> {
-    sample
+/// The sample URLs `pattern` takes on the crawl host `domain`, in sample order; under a
+/// listing-row rule each item URL stands for the listing page it names, taken once, since the
+/// console serves an item URL as its row alone.
+fn probe_urls_taken(pattern: &ProductUrlPattern, domain: &str, sample: &[String]) -> Vec<Url> {
+    let mut listing_pages = std::collections::HashSet::new();
+    let taken = sample
         .iter()
         .filter_map(|url| Url::parse(url).ok())
-        .filter(|url| url_on_crawl_host(url, domain) && takes(url))
-        .take(MAX_REDIRECT_PROBES)
-        .collect()
+        .filter(|url| {
+            url_on_crawl_host(url, domain) && CrawledUrl::new(url.clone()).matches_pattern(pattern)
+        })
+        .map(|url| match pattern.listing_rows() {
+            Some(_) => crate::spider::classification::listing_rows::listing_page_url(&url),
+            None => url,
+        })
+        .filter(|url| pattern.listing_rows().is_none() || listing_pages.insert(url.clone()));
+    if !reads_product_pages_apart(pattern) {
+        return taken.take(MAX_REDIRECT_PROBES).collect();
+    }
+    // The sample stores the URLs of one crawl in URL order, which puts a shop's routes and
+    // categories, such as `/a-propos/` and `/boutique/`, before most products.
+    let mut taken: Vec<Url> = taken.collect();
+    taken.sort_by_cached_key(|url| {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(url.as_str().as_bytes())
+    });
+    taken.truncate(MAX_MARKUP_PROBES);
+    taken
 }
 
 /// The refusal of a pattern most of whose fetched `probe_urls` redirect to no product page under
@@ -859,10 +1335,19 @@ const PROBE_PATHS: [&str; 7] = [
     "/aura-historia-probe?aura-historia=probe",
 ];
 
-/// The refusal of a decision that takes any of the [`PROBE_PATHS`] on the crawl host `domain`.
-fn probe_path_check(takes: &impl Fn(&Url) -> bool, domain: &str) -> Option<FailedApprovalCheck> {
-    let paths: Vec<&'static str> = PROBE_PATHS
-        .into_iter()
+/// The [`PROBE_PATHS`] a pattern that requires product markup must leave out: the homepage and a
+/// query variant, which describe one product as often as the page they vary does.
+const MARKUP_PROBE_PATHS: [&str; 2] = [PROBE_PATHS[0], PROBE_PATHS[6]];
+
+/// The refusal of a decision that takes any of `probe_paths` on the crawl host `domain`.
+fn probe_path_check(
+    takes: &impl Fn(&Url) -> bool,
+    domain: &str,
+    probe_paths: &[&'static str],
+) -> Option<FailedApprovalCheck> {
+    let paths: Vec<&'static str> = probe_paths
+        .iter()
+        .copied()
         .filter(|path| Url::parse(&format!("https://{domain}{path}")).is_ok_and(|url| takes(&url)))
         .collect();
     (!paths.is_empty()).then_some(FailedApprovalCheck::PatternTakesProbePaths { paths })
@@ -887,6 +1372,7 @@ mod tests {
         CapturedFields, CapturedProductUrl, SampledCapturedPage,
     };
     use crate::review::model::PAGE_ROLE_PRIMARY;
+    use crate::review::row_identity_sweep::SweptRow;
     use crate::review::schema_evaluation::{
         evaluate_schema_matrix_for_live_review_pages, schema_matrix_deterministic_approval_ok,
     };
@@ -897,6 +1383,7 @@ mod tests {
     };
     use crate::scraper::plausibility::{CrossPageCheck, IdentityAgreementCheck};
     use crate::scraper::plausibility::{PlausibilityField, PlausibilityFinding};
+    use crate::spider::classification::product_page_selector::ProductPageSelector;
     use crate::spider::classification::product_url_pattern::UrlPatternMatching;
     use crate::{CrawlerReviewId, CrawlerReviewPageId};
     use std::collections::HashMap;
@@ -995,6 +1482,7 @@ mod tests {
             fetched_at: OffsetDateTime::now_utc() - fetched_ago,
             captured_identity_sample: Some(CapturedIdentitySample::default()),
             url_hash_review_pages: Vec::new(),
+            shared_row_identities: Vec::new(),
         });
         matrix
     }
@@ -2065,6 +2553,40 @@ mod tests {
         );
     }
 
+    /// The live matrix swept the listing pages of the review's rows and found one identity on
+    /// rows that show different items.
+    #[test]
+    fn should_refuse_an_identity_rows_of_different_items_share() {
+        let pages = [product_page("chair", "h1", "Chair")];
+        let schemas = [schema("h1")];
+        let mut matrix = live_matrix(&schemas, &[], &pages, Duration::ZERO);
+        let shared = SharedRowIdentity {
+            identity: "99b73cf".to_owned(),
+            rows: vec![
+                SweptRow {
+                    url: "https://shop.example/silber/?aura-row=99b73cf".to_owned(),
+                    title: Some("Teedose".to_owned()),
+                },
+                SweptRow {
+                    url: "https://shop.example/uhren/?aura-row=99b73cf".to_owned(),
+                    title: Some("Stockuhr".to_owned()),
+                },
+            ],
+        };
+        matrix
+            .live_evaluation
+            .as_mut()
+            .expect("live evaluation")
+            .shared_row_identities = vec![shared.clone()];
+
+        assert_eq!(
+            checks(Some(&matrix), &review_pages(&pages)),
+            vec![FailedApprovalCheck::RowIdentityShared {
+                identities: vec![shared]
+            }]
+        );
+    }
+
     /// A product page whose identity element holds the page's own URL, as a rule on the
     /// canonical link or `og:url` reads it.
     fn url_identity_page(slug: &str, title: &str) -> (CrawlerReviewPage, String) {
@@ -2469,6 +2991,9 @@ mod tests {
             value: value.to_owned(),
             exclude: None,
             matching: UrlPatternMatching::FullUrlSearch,
+            requires_product_markup: false,
+            listing_rows: None,
+            product_page_selector: None,
         }
     }
 
@@ -2477,6 +3002,9 @@ mod tests {
             value: value.to_owned(),
             exclude: Some(exclude.to_owned()),
             matching: UrlPatternMatching::FullUrlSearch,
+            requires_product_markup: false,
+            listing_rows: None,
+            product_page_selector: None,
         }
     }
 
@@ -2548,6 +3076,48 @@ mod tests {
         );
     }
 
+    /// An agent that adds a listing-row rule to a pattern that captured its listing pages as
+    /// products would leave those listings published for good; a rule a human added, which the
+    /// candidate keeps, and a candidate without one pass.
+    #[test]
+    fn should_refuse_an_added_listing_row_rule_over_listing_pages_captured_as_products() {
+        let captured: Vec<String> = [
+            "https://antique-shop.example/product-page/oak-chair",
+            "https://antique-shop.example/product-page/oak-chair?aura-row=cc-m-product-1",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let with_rows = |rows: Option<ListingRows>| {
+            UrlPatternReviewCandidate::new(
+                UrlPatternDecision::Pattern {
+                    value: "/product-page/.+".to_owned(),
+                    exclude: None,
+                    matching: UrlPatternMatching::PathAndQueryFullMatch,
+                    requires_product_markup: false,
+                    listing_rows: rows.map(Box::new),
+                    product_page_selector: None,
+                },
+                None,
+            )
+        };
+        let check = |candidate: &UrlPatternReviewCandidate, live: Option<&ListingRows>| {
+            captured_listing_page_check(candidate, live, &captured, UrlClassifier::PatternOnly)
+        };
+
+        assert_eq!(
+            check(&with_rows(Some(jimdo_rows())), None),
+            Some(FailedApprovalCheck::CapturedListingPages {
+                captured_total: 1,
+                urls: vec![captured[0].clone()],
+            })
+        );
+        assert_eq!(
+            check(&with_rows(Some(jimdo_rows())), Some(&jimdo_rows())),
+            None
+        );
+        assert_eq!(check(&with_rows(None), None), None);
+    }
+
     #[test]
     fn should_leave_an_undecided_or_no_pattern_candidate_to_its_own_refusals() {
         assert_eq!(dropped(UrlPatternDecision::Undecided), None);
@@ -2559,6 +3129,9 @@ mod tests {
             value: "/{1,2}app/module/webproduct/goto/m/[^/?#]+/?".to_owned(),
             exclude: None,
             matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: false,
+            listing_rows: None,
+            product_page_selector: None,
         }
     }
 
@@ -2567,7 +3140,487 @@ mod tests {
             url: Url::parse(url).expect("sample URL"),
             final_url: Url::parse(final_url).expect("final URL"),
             final_url_stored_as_non_product: false,
+            describes_one_product: false,
+            rows: None,
+            selector_match: None,
         }
+    }
+
+    /// A sample of a WooCommerce shop such as labrocanteamienoise.fr, whose products, categories
+    /// and pages all live at one root-level slug.
+    const ROOT_SLUG_SAMPLE: [&str; 4] = [
+        "https://antique-shop.example/huile-sur-toile-signee/",
+        "https://antique-shop.example/boite-sac-a-main/",
+        "https://antique-shop.example/decoration/",
+        "https://antique-shop.example/boutique/",
+    ];
+
+    fn root_slug_pattern(requires_product_markup: bool) -> UrlPatternDecision {
+        UrlPatternDecision::Pattern {
+            value: "/[^/?#]+/?".to_owned(),
+            exclude: None,
+            matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup,
+            listing_rows: None,
+            product_page_selector: None,
+        }
+    }
+
+    /// Each [`ROOT_SLUG_SAMPLE`] URL fetched without a redirect, the first `products` of them
+    /// product pages by their markup.
+    fn root_slug_fetches(products: usize) -> Vec<SampleRedirect> {
+        ROOT_SLUG_SAMPLE
+            .iter()
+            .enumerate()
+            .map(|(index, url)| SampleRedirect {
+                describes_one_product: index < products,
+                ..fetched(url, url)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn should_pass_a_shape_only_pattern_that_requires_product_markup_the_fetched_pages_show() {
+        assert_eq!(
+            redirect_checks(
+                root_slug_pattern(true),
+                &ROOT_SLUG_SAMPLE,
+                &root_slug_fetches(2)
+            ),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn should_refuse_the_shape_only_pattern_without_the_requirement() {
+        let checks = redirect_checks(
+            root_slug_pattern(false),
+            &ROOT_SLUG_SAMPLE,
+            &root_slug_fetches(2),
+        );
+
+        assert!(
+            checks.contains(&FailedApprovalCheck::PatternMatchesEverySampleUrl { sample_total: 4 })
+                && checks.iter().any(|check| matches!(
+                    check,
+                    FailedApprovalCheck::PatternTakesProbePaths { .. }
+                )),
+            "{checks:?}"
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_markup_requirement_no_fetched_page_shows() {
+        assert_eq!(
+            redirect_checks(
+                root_slug_pattern(true),
+                &ROOT_SLUG_SAMPLE,
+                &root_slug_fetches(0)
+            ),
+            vec![FailedApprovalCheck::ProductMarkupNotShown { fetched: 4 }]
+        );
+    }
+
+    /// A root-slug shop's sample in URL order: its routes and categories sort before its products.
+    #[test]
+    fn should_spread_the_markup_probes_over_the_sample_rather_than_take_its_first_urls() {
+        let sample: Vec<String> = [
+            "a-propos",
+            "actualites",
+            "blog",
+            "boutique",
+            "categorie-art",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .chain((1..=20).map(|n| format!("commode-louis-{n}")))
+        .map(|slug| format!("https://antique-shop.example/{slug}/"))
+        .collect();
+        let probes = |requires_product_markup| {
+            redirect_probe_urls(
+                &UrlPatternReviewCandidate::new(root_slug_pattern(requires_product_markup), None),
+                "antique-shop.example",
+                &sample,
+            )
+        };
+
+        let routes = |probes: &[Url]| {
+            probes
+                .iter()
+                .filter(|url| !url.path().starts_with("/commode-louis-"))
+                .count()
+        };
+        assert_eq!(routes(&probes(false)), 5, "in sample order");
+        let markup_probes = probes(true);
+        assert_eq!(markup_probes.len(), MAX_MARKUP_PROBES);
+        assert!(
+            routes(&markup_probes) < markup_probes.len(),
+            "{markup_probes:?}"
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_markup_pattern_that_takes_the_homepage_or_a_query_variant() {
+        let decision = UrlPatternDecision::Pattern {
+            value: ".".to_owned(),
+            exclude: None,
+            matching: UrlPatternMatching::FullUrlSearch,
+            requires_product_markup: true,
+            listing_rows: None,
+            product_page_selector: None,
+        };
+
+        assert!(
+            redirect_checks(decision, &ROOT_SLUG_SAMPLE, &root_slug_fetches(2)).contains(
+                &FailedApprovalCheck::PatternTakesProbePaths {
+                    paths: MARKUP_PROBE_PATHS.to_vec()
+                }
+            )
+        );
+    }
+
+    fn post_selector() -> ProductPageSelector {
+        ProductPageSelector::new("body.single-post").expect("valid selector")
+    }
+
+    fn root_slug_selector_pattern() -> UrlPatternDecision {
+        UrlPatternDecision::Pattern {
+            value: "/[^/?#]+/?".to_owned(),
+            exclude: None,
+            matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: false,
+            listing_rows: None,
+            product_page_selector: Some(post_selector()),
+        }
+    }
+
+    /// [`ROOT_SLUG_SAMPLE`] and its homepage, each fetched without a redirect and read under
+    /// [`post_selector`]: the first `products` slugs match it, and the homepage does when
+    /// `homepage_matches`.
+    fn root_slug_selector_fetches(products: usize, homepage_matches: bool) -> Vec<SampleRedirect> {
+        let read = |url: &str, matched| SampleRedirect {
+            selector_match: Some(SelectorMatch {
+                selector: post_selector(),
+                elements: usize::from(matched),
+            }),
+            ..fetched(url, url)
+        };
+        ROOT_SLUG_SAMPLE
+            .iter()
+            .enumerate()
+            .map(|(index, url)| read(url, index < products))
+            .chain([read(ROOT_SLUG_HOMEPAGE, homepage_matches)])
+            .collect()
+    }
+
+    const ROOT_SLUG_HOMEPAGE: &str = "https://antique-shop.example/";
+
+    fn root_slug_sample_with_homepage() -> Vec<&'static str> {
+        ROOT_SLUG_SAMPLE
+            .into_iter()
+            .chain([ROOT_SLUG_HOMEPAGE])
+            .collect()
+    }
+
+    #[test]
+    fn should_pass_a_shape_only_pattern_whose_product_page_selector_the_fetched_pages_show() {
+        assert_eq!(
+            redirect_checks(
+                root_slug_selector_pattern(),
+                &root_slug_sample_with_homepage(),
+                &root_slug_selector_fetches(2, false)
+            ),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_product_page_selector_that_matches_the_homepage_or_no_probe_page() {
+        let sample = root_slug_sample_with_homepage();
+
+        assert_eq!(
+            redirect_checks(
+                root_slug_selector_pattern(),
+                &sample,
+                &root_slug_selector_fetches(2, true)
+            ),
+            vec![FailedApprovalCheck::ProductPageSelectorMatchesHomepage {
+                homepage: ROOT_SLUG_HOMEPAGE.to_owned()
+            }]
+        );
+        assert_eq!(
+            redirect_checks(
+                root_slug_selector_pattern(),
+                &sample,
+                &root_slug_selector_fetches(0, false)
+            ),
+            vec![FailedApprovalCheck::ProductPageSelectorNotShown {
+                shown: 0,
+                required: 2,
+                read: 4,
+                probe_urls: 4
+            }]
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_product_page_selector_on_a_sample_without_a_homepage() {
+        assert_eq!(
+            redirect_checks(
+                root_slug_selector_pattern(),
+                &ROOT_SLUG_SAMPLE,
+                &root_slug_selector_fetches(2, false)
+            ),
+            vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage]
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_product_page_selector_pattern_that_takes_the_homepage_or_a_query_variant() {
+        let decision = UrlPatternDecision::Pattern {
+            value: ".".to_owned(),
+            exclude: None,
+            matching: UrlPatternMatching::FullUrlSearch,
+            requires_product_markup: false,
+            listing_rows: None,
+            product_page_selector: Some(post_selector()),
+        };
+
+        assert!(
+            redirect_checks(
+                decision,
+                &root_slug_sample_with_homepage(),
+                &root_slug_selector_fetches(2, false)
+            )
+            .contains(&FailedApprovalCheck::PatternTakesProbePaths {
+                paths: MARKUP_PROBE_PATHS.to_vec()
+            })
+        );
+    }
+
+    #[test]
+    fn should_probe_the_samples_homepage_besides_the_spread_urls_under_a_product_page_selector() {
+        let sample: Vec<String> = (1..=20)
+            .map(|n| format!("https://antique-shop.example/commode-louis-{n}/"))
+            .chain([ROOT_SLUG_HOMEPAGE.to_owned()])
+            .collect();
+
+        let probes = redirect_probe_urls(
+            &UrlPatternReviewCandidate::new(root_slug_selector_pattern(), None),
+            "antique-shop.example",
+            &sample,
+        );
+
+        assert_eq!(probes.len(), MAX_MARKUP_PROBES + 1);
+        assert_eq!(
+            probes.last().map(Url::as_str),
+            Some(ROOT_SLUG_HOMEPAGE),
+            "{probes:?}"
+        );
+    }
+
+    /// The console reads a selector on the sample's information pages before its homepage, so a
+    /// homepage read means they were tried, and fetches a page the pattern takes once.
+    #[test]
+    fn should_probe_the_samples_information_pages_before_its_homepage_under_a_product_page_selector()
+     {
+        let sample: Vec<String> = (1..=3)
+            .map(|n| format!("https://antique-shop.example/commode-louis-{n}/"))
+            .chain([
+                "https://antique-shop.example/mentions-legales/".to_owned(),
+                "https://antique-shop.example/category/contact/".to_owned(),
+                ROOT_SLUG_HOMEPAGE.to_owned(),
+            ])
+            .collect();
+
+        let probes = redirect_probe_urls(
+            &UrlPatternReviewCandidate::new(root_slug_selector_pattern(), None),
+            "antique-shop.example",
+            &sample,
+        );
+
+        let probes: Vec<&str> = probes.iter().map(Url::as_str).collect();
+        assert_eq!(probes.len(), 6, "{probes:?}");
+        assert_eq!(
+            probes[4..],
+            [
+                "https://antique-shop.example/category/contact/",
+                ROOT_SLUG_HOMEPAGE
+            ],
+            "{probes:?}"
+        );
+        assert!(probes[..4].contains(&"https://antique-shop.example/mentions-legales/"));
+    }
+
+    fn jimdo_rows() -> crate::spider::classification::listing_rows::ListingRows {
+        crate::spider::classification::listing_rows::ListingRows {
+            row: "div[id^=cc-m-product-]".to_owned(),
+            key: crate::spider::classification::listing_rows::RowKey::Attribute {
+                name: "id".to_owned(),
+            },
+        }
+    }
+
+    /// The root-slug pattern with `rows` as its listing-row rule.
+    /// A pattern for two of the [`ROOT_SLUG_SAMPLE`] pages as listing pages, with `rows` as its
+    /// listing-row rule.
+    fn root_slug_rows(
+        rows: Option<crate::spider::classification::listing_rows::ListingRows>,
+    ) -> UrlPatternDecision {
+        UrlPatternDecision::Pattern {
+            value: "/(huile-sur-toile-signee|boite-sac-a-main)/?".to_owned(),
+            exclude: None,
+            matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: false,
+            listing_rows: rows.map(Box::new),
+            product_page_selector: None,
+        }
+    }
+
+    /// [`root_slug_fetches`] with what `rule` read on each page: two items of its own each.
+    fn surveyed_fetches(
+        rule: &crate::spider::classification::listing_rows::ListingRows,
+    ) -> Vec<SampleRedirect> {
+        root_slug_fetches(0)
+            .into_iter()
+            .enumerate()
+            .map(|(index, fetch)| SampleRedirect {
+                rows: Some(SurveyedRows {
+                    rule: rule.clone(),
+                    survey: crate::spider::classification::listing_rows::RowSurvey {
+                        rows: 2,
+                        keys: vec![
+                            format!("cc-m-product-{index}1"),
+                            format!("cc-m-product-{index}2"),
+                        ],
+                        keyed_rows: Some(2),
+                        nested: false,
+                        largest_row_text_percent: 20,
+                        rows_with_text: 2,
+                    },
+                }),
+                ..fetch
+            })
+            .collect()
+    }
+
+    fn root_slug_sample() -> Vec<String> {
+        ROOT_SLUG_SAMPLE
+            .iter()
+            .map(|url| (*url).to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn should_judge_an_agent_s_listing_row_rule_on_what_it_read_on_the_fetched_pages() {
+        let decision = || root_slug_rows(Some(jimdo_rows()));
+
+        assert_eq!(
+            redirect_checks(decision(), &ROOT_SLUG_SAMPLE, &root_slug_fetches(0)),
+            vec![FailedApprovalCheck::ListingRowsNotSurveyed { probe_urls: 2 }],
+            "a page fetched without reading the rule shows nothing about it"
+        );
+        assert_eq!(
+            redirect_checks(
+                decision(),
+                &ROOT_SLUG_SAMPLE,
+                &surveyed_fetches(&jimdo_rows())
+            ),
+            Vec::new()
+        );
+    }
+
+    #[test]
+    fn should_judge_a_new_pattern_that_keeps_the_live_rule_like_any_other() {
+        let candidate = UrlPatternReviewCandidate::new(root_slug_rows(Some(jimdo_rows())), None);
+
+        assert_eq!(
+            url_pattern_approval_checks(
+                &candidate,
+                Some(&jimdo_rows()),
+                "antique-shop.example",
+                &root_slug_sample(),
+                &surveyed_fetches(&jimdo_rows()),
+                &[]
+            ),
+            Vec::new()
+        );
+    }
+
+    /// The items captured under the live rule are named by its keys.
+    #[rstest::rstest]
+    #[case::dropped(None)]
+    #[case::changed(Some(crate::spider::classification::listing_rows::ListingRows {
+        row: "div.j-product".to_owned(),
+        ..jimdo_rows()
+    }))]
+    fn should_leave_a_change_of_the_live_listing_row_rule_to_a_human(
+        #[case] rows: Option<crate::spider::classification::listing_rows::ListingRows>,
+    ) {
+        let surveyed = surveyed_fetches(rows.as_ref().unwrap_or(&jimdo_rows()));
+        // The candidate says the source has no rule: the guard reads the live one.
+        let candidate = UrlPatternReviewCandidate::new(root_slug_rows(rows), None);
+
+        assert_eq!(
+            url_pattern_approval_checks(
+                &candidate,
+                Some(&jimdo_rows()),
+                "antique-shop.example",
+                &root_slug_sample(),
+                &surveyed,
+                &[]
+            ),
+            vec![FailedApprovalCheck::ListingRowsNeedHuman]
+        );
+    }
+
+    /// A candidate that keeps no live rule changes it: one with another rule, one with no
+    /// pattern, and one whose pattern does not compile, which keeps no rule it could be read for.
+    #[rstest::rstest]
+    #[case::kept(root_slug_rows(Some(jimdo_rows())), false)]
+    #[case::changed(root_slug_rows(Some(crate::spider::classification::listing_rows::ListingRows {
+        row: "div.j-product".to_owned(),
+        ..jimdo_rows()
+    })), true)]
+    #[case::dropped(root_slug_rows(None), true)]
+    #[case::no_pattern(UrlPatternDecision::NoPattern, true)]
+    #[case::invalid(UrlPatternDecision::Pattern {
+        value: "/(unclosed".to_owned(),
+        exclude: None,
+        matching: UrlPatternMatching::PathAndQueryFullMatch,
+        requires_product_markup: false,
+        listing_rows: Some(Box::new(jimdo_rows())),
+        product_page_selector: None,
+    }, true)]
+    #[case::undecided(UrlPatternDecision::Undecided, false)]
+    fn should_tell_whether_a_candidate_changes_the_live_listing_row_rule(
+        #[case] decision: UrlPatternDecision,
+        #[case] changes: bool,
+    ) {
+        let candidate = UrlPatternReviewCandidate::new(decision, None);
+
+        assert_eq!(
+            changes_live_listing_rows(&candidate, Some(&jimdo_rows())),
+            changes
+        );
+        assert!(!changes_live_listing_rows(&candidate, None));
+    }
+
+    #[test]
+    fn should_still_refuse_a_markup_pattern_that_takes_no_sample_url() {
+        let decision = UrlPatternDecision::Pattern {
+            value: "/produit/[^/?#]+/?".to_owned(),
+            exclude: None,
+            matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: true,
+            listing_rows: None,
+            product_page_selector: None,
+        };
+
+        assert_eq!(
+            redirect_checks(decision, &ROOT_SLUG_SAMPLE, &root_slug_fetches(2)),
+            vec![FailedApprovalCheck::PatternMatchesNoSampleUrl { sample_total: 4 }]
+        );
     }
 
     fn redirect_checks(
@@ -2578,9 +3631,11 @@ mod tests {
         let sample: Vec<String> = sample.iter().map(|url| (*url).to_owned()).collect();
         url_pattern_approval_checks(
             &UrlPatternReviewCandidate::new(decision, None),
+            None,
             "antique-shop.example",
             &sample,
             redirects,
+            &[],
         )
     }
 
@@ -2632,6 +3687,7 @@ mod tests {
     fn should_refuse_a_pattern_whose_urls_redirect_to_a_page_stored_as_no_product_url() {
         let stored_non_product = SampleRedirect {
             final_url_stored_as_non_product: true,
+            describes_one_product: false,
             ..fetched(
                 "https://antique-shop.example/item/oak-chair",
                 "https://antique-shop.example/item/sold-out",
@@ -2696,6 +3752,42 @@ mod tests {
             redirect_checks(pattern("/produkt/"), &SAMPLE, &[]),
             vec![FailedApprovalCheck::PatternMatchesNoSampleUrl { sample_total: 5 }],
             "a pattern that takes no sample URL has nothing to fetch"
+        );
+    }
+
+    /// Under a listing-row rule the stored sample holds the item URLs the scraper stored beside
+    /// their listing pages; a probe fetches the listing page each names, once, since an item URL
+    /// is served as its row alone and would read as one row covering its page.
+    #[test]
+    fn should_probe_the_listing_pages_of_item_urls_under_a_listing_row_rule() {
+        let sample: Vec<String> = [
+            "https://antique-shop.example/store/?aura-row=cc-m-product-1",
+            "https://antique-shop.example/store/?aura-row=cc-m-product-2",
+            "https://antique-shop.example/store/",
+            "https://antique-shop.example/store2/?aura-row=cc-m-product-3",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let candidate = UrlPatternReviewCandidate::new(
+            UrlPatternDecision::Pattern {
+                value: "/store2?/".to_owned(),
+                exclude: None,
+                matching: UrlPatternMatching::PathAndQueryFullMatch,
+                requires_product_markup: false,
+                listing_rows: Some(Box::new(jimdo_rows())),
+                product_page_selector: None,
+            },
+            None,
+        );
+
+        let probes = redirect_probe_urls(&candidate, "antique-shop.example", &sample);
+
+        assert_eq!(
+            probes.iter().map(Url::as_str).collect::<Vec<_>>(),
+            [
+                "https://antique-shop.example/store/",
+                "https://antique-shop.example/store2/"
+            ]
         );
     }
 
@@ -2816,6 +3908,9 @@ mod tests {
             value: value.to_owned(),
             exclude: exclude.map(str::to_owned),
             matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: false,
+            listing_rows: None,
+            product_page_selector: None,
         };
         let probes = |decision| {
             sample_checks(decision, &SAMPLE)
@@ -2878,6 +3973,9 @@ mod tests {
                 value: value.to_owned(),
                 exclude: exclude.map(str::to_owned),
                 matching: UrlPatternMatching::PathAndQueryFullMatch,
+                requires_product_markup: false,
+                listing_rows: None,
+                product_page_selector: None,
             };
             assert!(
                 sample_checks(decision, &SAMPLE)
@@ -2909,6 +4007,9 @@ mod tests {
             value: r"(?:/en)?/[^/?#]+/[^/?#]*-[^/?#]*/".to_owned(),
             exclude: Some(r"^/(?:en/)?category/|^/en/[^/?#]+/$".to_owned()),
             matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: false,
+            listing_rows: None,
+            product_page_selector: None,
         };
 
         assert_eq!(sample_checks(decision, &ZEITFLAIR), Vec::new());
