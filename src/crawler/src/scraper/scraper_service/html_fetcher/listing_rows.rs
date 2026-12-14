@@ -170,16 +170,7 @@ impl ListingRowFetcher {
             .rule_on(url, Freshness::Cached)
             .await
             .map_err(|(finding, source)| row_error(url, finding, source))?;
-        // A listing page that left its host takes its items along, so the redirect names the
-        // item's URL there and counts as the item's own, as a product page's would.
-        let page = match self.listing_page(&page_url).await {
-            Err(FetchError::RedirectOffHost { target }) => {
-                return Err(FetchError::RedirectOffHost {
-                    target: item_url(&target, key),
-                });
-            }
-            page => page?,
-        };
+        let page = self.listing_page(&page_url).await?;
         let mut lookup = rule.row(&page.html, key);
         if lookup == Ok(RowLookup::Gone) && rule_read == Freshness::Cached {
             (rule, _) = self
@@ -545,34 +536,6 @@ mod tests {
                 .as_ref()
                 .is_ok_and(|page| page.final_url.as_str() == "https://maisondora.de/"
                     && page.html.contains("Willkommen")),
-            "{fetched:?}"
-        );
-    }
-
-    /// A listing page that left its host takes its items along: the item's redirect names its URL
-    /// on the new host, so it reads as the item's own move.
-    #[tokio::test]
-    async fn should_redirect_an_item_whose_listing_page_left_its_host_to_its_url_there() {
-        let mut shop = MockHtmlFetcher::new();
-        shop.expect_fetch().returning(|_| {
-            Box::pin(async {
-                Err(FetchError::RedirectOffHost {
-                    target: Url::parse("https://maisondora.com/gemaelde/")
-                        .unwrap_or_else(|error| panic!("{error}")),
-                })
-            })
-        });
-        let fetcher = ListingRowFetcher::new(Arc::new(shop), rules(Some(jimdo_rule())));
-
-        let fetched = fetcher
-            .fetch(&url(
-                "https://maisondora.de/gemaelde/?aura-row=cc-m-product-1",
-            ))
-            .await;
-
-        assert!(
-            matches!(&fetched, Err(FetchError::RedirectOffHost { target })
-                if target.as_str() == "https://maisondora.com/gemaelde/?aura-row=cc-m-product-1"),
             "{fetched:?}"
         );
     }
