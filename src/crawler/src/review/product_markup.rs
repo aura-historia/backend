@@ -63,7 +63,7 @@ pub fn shows_a_product_page(
         Some(pattern) if pattern.requires_product_markup() => describes_one_product(html, page_url),
         Some(pattern) => pattern
             .product_page_selector()
-            .is_none_or(|selector| selector.matches(html)),
+            .is_none_or(|selector| selector.matches_once(html)),
         None => true,
     }
 }

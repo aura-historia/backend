@@ -28,7 +28,7 @@ impl PageReadingArguments<'_> {
     /// decision that gives a selector or a listing-row rule, and the live selector does not carry
     /// over to one that requires product markup or gives a rule. The live rule always carries
     /// over: the items captured under it are named by its keys, and the guard leaves a change of
-    /// it to a human.
+    /// it to a human, so a selector given on a source with a live rule is refused by the console.
     pub(super) fn insert_into(&self, decision: &mut Value, live: Option<&LiveUrlPattern>) {
         let selector = self.product_page_selector.map(str::trim);
         let gives_selector = selector.is_some_and(|selector| !selector.is_empty());

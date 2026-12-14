@@ -4122,6 +4122,12 @@ async fn record_selector_fetches(
         "the sample's homepage is probed: {:?}",
         due.urls
     );
+    assert_eq!(
+        due.urls.len(),
+        ITEM_PATHS.len() + OTHER_PATHS.len() + 1,
+        "every probe is due, none read under this selector: {:?}",
+        due.urls
+    );
     for url in &due.urls {
         let reading = SelectorMatch {
             selector: selector.clone(),
@@ -4203,17 +4209,27 @@ async fn should_take_an_agent_product_page_selector_only_once_it_leaves_the_home
         "{refusal:?}"
     );
 
-    // A page read under another selector than the candidate's is due again: here, as if unread.
-    sqlx::query(
-        "UPDATE crawler_review_urls SET product_page_selector_survey = NULL WHERE review_id = $1",
-    )
-    .bind(review_id.as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    // Every page read under the refused selector is due again under the repaired one.
+    let repaired = repository
+        .update_candidate_payload(
+            review_id,
+            ReviewActor::AgentAuthor,
+            staged,
+            json!({
+                "decision": {
+                    "type": "PATTERN",
+                    "value": "/[^/?#]+(?:/[^/?#]+)*",
+                    "matching": "PATH_AND_QUERY_FULL_MATCH",
+                    "product_page_selector": "body.single-product",
+                },
+                "current_pattern": null,
+            }),
+        )
+        .await
+        .unwrap();
     record_selector_fetches(&repository, review_id, false).await;
     repository
-        .approve_review(review_id, ReviewActor::AgentReviewer, approval(staged))
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(repaired))
         .await
         .unwrap();
 
@@ -4225,7 +4241,7 @@ async fn should_take_an_agent_product_page_selector_only_once_it_leaves_the_home
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(live.as_deref(), Some("body.single-post"));
+    assert_eq!(live.as_deref(), Some("body.single-product"));
 }
 
 /// The guard judges an agent's listing-row rule against the live rule the approval replaces: a

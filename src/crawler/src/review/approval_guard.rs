@@ -178,7 +178,8 @@ pub enum FailedApprovalCheck {
         fetched: usize,
     },
     /// The pattern has a product page selector, and the review's sample holds no homepage on the
-    /// crawl host: nothing shows the selector leaves a page that is no product out.
+    /// crawl host, or one that led off it when the console fetched it: nothing shows the selector
+    /// leaves a page that is no product out.
     ProductPageSelectorWithoutHomepage,
     /// The pattern has a product page selector the console has not yet read on any of the sample
     /// URLs it takes, or on the sample's homepage: what it keeps is not known yet, so the guard
@@ -574,7 +575,7 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::ProductPageSelectorWithoutHomepage => write!(
                 formatter,
-                "the pattern has a product page selector, and the review's sample holds no homepage on the crawl host to show the selector leaves the shop's other pages out; write the pattern for the product URLs alone, or leave the source to a human"
+                "the pattern has a product page selector, and the review's sample holds no homepage on the crawl host, or its homepage led to another site, to show the selector leaves the shop's other pages out; write the pattern for the product URLs alone, or leave the source to a human"
             ),
             Self::ProductPageSelectorNotRead { probe_urls } => write!(
                 formatter,

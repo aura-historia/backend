@@ -277,17 +277,10 @@ async fn recorded_redirect_target(
                         .into(),
                     )
                 })?;
-            let selector_match = selector_match
-                .map(serde_json::from_value)
-                .transpose()
-                .map_err(|error| {
-                    sqlx::Error::Decode(
-                        format!(
-                            "invalid persisted crawler_review_urls.product_page_selector_survey: {error}"
-                        )
-                        .into(),
-                    )
-                })?;
+            // A reading whose selector today's validation refuses is none, so the probe is read
+            // again under the candidate's selector instead of failing every review's guard.
+            let selector_match =
+                selector_match.and_then(|reading| serde_json::from_value(reading).ok());
             Ok(RecordedFetch {
                 final_url,
                 describes_one_product,

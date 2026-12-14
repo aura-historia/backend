@@ -3,7 +3,7 @@
 //! on the pages it fetched as redirect probes. The contract is in
 //! `docs/crawler/extraction-and-review.md` (product page selector).
 
-use super::{FailedApprovalCheck, SampleRedirect, url_on_crawl_host};
+use super::{FailedApprovalCheck, SampleRedirect, is_same_logical_host, url_on_crawl_host};
 use crate::spider::classification::product_page_selector::ProductPageSelector;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -29,8 +29,9 @@ pub(super) fn sample_homepage(domain: &str, sample: &[String]) -> Option<Url> {
 /// The checks the product page `selector` fails on what the console read on the fetched
 /// `probe_urls` and the sample's `homepage` in `redirects`, none when the selector matched at
 /// least one probe page and not the homepage. A selector not yet read on a probe page or the
-/// homepage fails closed, and so does a sample without a homepage, since nothing then shows the
-/// selector leaves out a page that is no product.
+/// homepage fails closed, and so does a sample without a homepage or one whose homepage led off
+/// the crawl host, since nothing then shows the selector leaves out a page of the shop that is no
+/// product.
 pub(super) fn product_page_selector_checks(
     selector: &ProductPageSelector,
     probe_urls: &[Url],
@@ -40,6 +41,13 @@ pub(super) fn product_page_selector_checks(
     let Some(homepage) = homepage else {
         return vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage];
     };
+    let homepage_left_the_host = redirects
+        .iter()
+        .find(|redirect| redirect.url == *homepage)
+        .is_some_and(|redirect| !is_same_logical_host(&redirect.url, &redirect.final_url));
+    if homepage_left_the_host {
+        return vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage];
+    }
     let read = |url: &Url| {
         redirects
             .iter()
@@ -176,6 +184,28 @@ mod tests {
                 "{case}"
             );
         }
+    }
+
+    /// A homepage that leads to another site, such as a parked brand domain, shows nothing of the
+    /// shop's own layout.
+    #[test]
+    fn should_refuse_a_selector_whose_homepage_led_off_the_crawl_host() {
+        let homepage = SampleRedirect {
+            final_url: Url::parse("https://brand.example/").unwrap(),
+            ..read("/", selector(), false)
+        };
+
+        let failed = product_page_selector_checks(
+            &selector(),
+            &[url("/vase")],
+            Some(&url("/")),
+            &[homepage, read("/vase", selector(), true)],
+        );
+
+        assert_eq!(
+            failed,
+            vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage]
+        );
     }
 
     #[test]

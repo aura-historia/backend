@@ -334,7 +334,8 @@ impl ProductUrlPattern {
 
     /// Whether `other` takes the same URLs: the same regex sources for the pattern and the
     /// exclusion, matched the same way, and the same listing-row rule, which takes item URLs;
-    /// whatever either requires of the pages' markup, which classifies no URL.
+    /// whatever either requires of the pages' markup or selects of them by a product page
+    /// selector, neither of which classifies a URL.
     pub fn same_regexes(&self, other: &Self) -> bool {
         self.include_source() == other.include_source()
             && self.exclude_source() == other.exclude_source()
