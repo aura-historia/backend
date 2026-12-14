@@ -9,10 +9,11 @@ use notification_core::{
 };
 use notification_service::ports::notification_delivery_repository::UserNotificationDeliverySource;
 use product_listing_core::{
-    listing_availability::ListingAvailability, product_listing_price::ProductListingPrice,
-    product_listing_slug_id::ProductListingSlugId,
+    content_policy::ContentPolicyDecision, listing_availability::ListingAvailability,
+    product_listing_price::ProductListingPrice, product_listing_slug_id::ProductListingSlugId,
 };
 use serde_json::{Value, json};
+use url::Url;
 use user_core::newsletter_confirmation::RawNewsletterConfirmationToken;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -397,17 +398,6 @@ pub(crate) fn template_data(
             .partner_listing_source_ids
             .contains(&listing_source_id)
     };
-    let present_image_url = |image, content_policy| {
-        present_image(
-            image,
-            content_policy,
-            source
-                .presentation_preferences
-                .show_unassessed_or_sensitive_content,
-        )
-        .and_then(|image| image.url)
-        .map(|url| url.to_string())
-    };
     match localized {
         LocalizedNotificationContent::Watchlist {
             snapshot, change, ..
@@ -418,7 +408,7 @@ pub(crate) fn template_data(
                 is_partner(snapshot.listing_source_id),
                 &snapshot.product_listing_title_slug_id,
                 snapshot.title.map(|title| title.payload.to_string()),
-                present_image_url(snapshot.image, snapshot.content_policy),
+                presented_image_url(source, snapshot.image, snapshot.content_policy),
             );
             match change {
                 LocalizedNotificationWatchlistChange::PriceChange {
@@ -457,7 +447,7 @@ pub(crate) fn template_data(
                 is_partner(snapshot.listing_source_id),
                 &snapshot.product_listing_title_slug_id,
                 snapshot.title.map(|title| title.payload.to_string()),
-                present_image_url(snapshot.image, snapshot.content_policy),
+                presented_image_url(source, snapshot.image, snapshot.content_policy),
             );
             let search_filter_id = user_search_filter_id.to_string();
             data["search_filter_url"] = json!(links.search_filter(&search_filter_id));
@@ -483,6 +473,24 @@ pub(crate) fn template_data(
             links,
         ),
     }
+}
+
+/// The listing image an email may show: none when the listing's content policy hides its images
+/// from this recipient.
+fn presented_image_url(
+    source: &UserNotificationDeliverySource,
+    image: Option<Url>,
+    content_policy: Option<ContentPolicyDecision>,
+) -> Option<String> {
+    present_image(
+        image,
+        content_policy,
+        source
+            .presentation_preferences
+            .show_unassessed_or_sensitive_content,
+    )
+    .and_then(|image| image.url)
+    .map(|url| url.to_string())
 }
 
 fn add_recipient_data(
@@ -526,15 +534,6 @@ fn digest_template_data(
             let card = listings
                 .entry(product_listing_id.to_string())
                 .or_insert_with(|| {
-                    let image = present_image(
-                        snapshot.image,
-                        snapshot.content_policy,
-                        source
-                            .presentation_preferences
-                            .show_unassessed_or_sensitive_content,
-                    )
-                    .and_then(|image| image.url)
-                    .map(|url| url.to_string());
                     let mut card = product_template_data(
                         links,
                         snapshot.listing_source_name.to_string(),
@@ -543,7 +542,7 @@ fn digest_template_data(
                             .contains(&snapshot.listing_source_id),
                         &snapshot.product_listing_title_slug_id,
                         snapshot.title.map(|title| title.payload.to_string()),
-                        image,
+                        presented_image_url(source, snapshot.image, snapshot.content_policy),
                     );
                     card["searches"] = json!([]);
                     card
