@@ -15,7 +15,7 @@ const MAX_SELECTOR_CHARS: usize = 200;
 /// `body.catalog-product-view`). The element it selects names a class, an id or an attribute,
 /// since a bare element such as `body` or `article` is on most pages of any shop; it is one
 /// selector, without a pseudo-class, since a negation such as `body:not(.home)` matches every page
-/// but one, and without an escape, which would hide one.
+/// but one, and without an escape or a comment, which would hide one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ProductPageSelector(String);
@@ -35,9 +35,10 @@ pub enum ProductPageSelectorError {
     )]
     Unspecific(String),
     /// A pseudo-class such as `:not(.home)` matches pages by what they lack, a group of two
-    /// selectors can match two elements of one page, and an escape hides either from the check.
+    /// selectors can match two elements of one page, and an escape or a comment hides either from
+    /// the check.
     #[error(
-        "the product page selector `{0}` uses a pseudo-class, a group or an escape; give one selector of elements, classes, ids and attributes the product pages carry"
+        "the product page selector `{0}` uses a pseudo-class, a group, an escape or a comment; give one selector of elements, classes, ids and attributes the product pages carry"
     )]
     Unsupported(String),
 }
@@ -52,7 +53,7 @@ impl ProductPageSelector {
             return Err(ProductPageSelectorError::TooLong);
         }
         parse(&selector)?;
-        if selector.contains('\\') {
+        if selector.contains('\\') || selector.contains("/*") {
             return Err(ProductPageSelectorError::Unsupported(selector));
         }
         let structure = outside_attributes(&selector);
@@ -173,7 +174,7 @@ mod tests {
     /// two elements of one product page, an escape hides a pseudo-class from the check, and a
     /// class on an ancestor leaves the selected element itself bare.
     #[test]
-    fn should_refuse_a_pseudo_class_a_group_an_escape_and_a_bare_subject() {
+    fn should_refuse_a_pseudo_class_a_group_an_escape_a_comment_and_a_bare_subject() {
         for unsupported in [
             "body:not(.home)",
             "body.single:not(.page)",
@@ -183,6 +184,11 @@ mod tests {
             r#".zz\[, body:not(.home)"#,
             r#"[data-x="a\"b"], body:not(.home)"#,
             r#"body.md\:single"#,
+            "/*[*/body:not(.home)/*]*/",
+            "/*[*/ body.a, body:not(.home) /*]*/",
+            "body /*.x*/span",
+            "span/*.x*/",
+            "html /*[*/ body",
         ] {
             assert!(
                 matches!(
