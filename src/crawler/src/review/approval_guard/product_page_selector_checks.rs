@@ -6,6 +6,7 @@
 use super::{FailedApprovalCheck, SampleRedirect, is_same_logical_host, url_on_crawl_host};
 use crate::spider::classification::product_page_selector::ProductPageSelector;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use url::Url;
 
 /// How many elements of a page the console fetched a product page selector matched, counted up
@@ -162,7 +163,7 @@ pub(super) fn sample_information_pages(domain: &str, sample: &[String]) -> Vec<U
     });
     // One page per last segment: a relative link a crawl resolved under each category repeats
     // its segment, and one page may be stored under several spellings.
-    let mut segments = std::collections::HashSet::new();
+    let mut segments = HashSet::new();
     pages.retain(|page| segments.insert(last_path_segment(page).map(str::to_ascii_lowercase)));
     pages.truncate(MAX_INFORMATION_PAGES);
     pages
@@ -290,26 +291,33 @@ pub(super) fn product_page_selector_checks(
         );
     }
     let probes_read: Vec<(&SampleRedirect, usize)> = probe_urls.iter().filter_map(read).collect();
-    let pages_unread = |fetch_failed: bool| {
+    // A page a probe already led to adds nothing however another spelling of it fares, and a
+    // page still queued under one spelling is not also counted as failed under another.
+    let pages_read: HashSet<PageKey> = probes_read
+        .iter()
+        .flat_map(|(fetch, _)| [PageKey::of(&fetch.url), PageKey::of(&fetch.final_url)])
+        .collect();
+    let pages_unread = |fetch_failed: bool| -> HashSet<PageKey> {
         probe_urls
             .iter()
             .filter(|probe| read(probe).is_none() && failed(probe) == fetch_failed)
             .map(PageKey::of)
-            .collect::<std::collections::HashSet<_>>()
-            .len()
+            .filter(|page| !pages_read.contains(page))
+            .collect()
     };
-    let probes_queued = pages_unread(false);
-    let probes_failed = pages_unread(true);
+    let pages_queued = pages_unread(false);
+    let probes_queued = pages_queued.len();
+    let probes_failed = pages_unread(true).difference(&pages_queued).count();
     let shown = probes_read
         .iter()
         .filter(|(_, elements)| *elements == 1)
         .map(|(fetch, _)| PageKey::of(&fetch.final_url))
-        .collect::<std::collections::HashSet<_>>()
+        .collect::<HashSet<_>>()
         .len();
     let pages_probed = probe_urls
         .iter()
         .map(PageKey::of)
-        .collect::<std::collections::HashSet<_>>()
+        .collect::<HashSet<_>>()
         .len();
     let required = MIN_PROBES_SHOWN.min(pages_probed);
     if shown < required {
@@ -321,6 +329,8 @@ pub(super) fn product_page_selector_checks(
                 failed: probes_failed,
                 probe_urls: probe_urls.len(),
             });
+            // A queued page may still make the shortfall certain.
+            waiting |= probes_queued > 0;
         } else {
             checks.push(FailedApprovalCheck::ProductPageSelectorNotShown {
                 shown,
@@ -1047,6 +1057,66 @@ mod tests {
             &redirects,
         );
         assert_eq!(failed, Vec::new());
+    }
+
+    /// A queued probe may settle the verdict either way within minutes, so the guard waits for it
+    /// even when the shortfall also needs a probe that failed.
+    #[test]
+    fn should_wait_for_a_queued_probe_beside_a_failed_one() {
+        let failed = product_page_selector_checks(
+            &selector(),
+            &[url("/vase"), url("/chair"), url("/table")],
+            homepage_only(&url("/")),
+            &[
+                read("/", selector(), false),
+                read("/vase", selector(), false),
+            ],
+            &[url("/chair")],
+        );
+
+        assert_eq!(
+            failed,
+            vec![
+                FailedApprovalCheck::ProductPageSelectorNotRead { probe_urls: 3 },
+                FailedApprovalCheck::ProductPageSelectorProbesNotFetched {
+                    shown: 0,
+                    failed: 1,
+                    probe_urls: 3
+                },
+            ]
+        );
+    }
+
+    /// A failed probe whose page another probe already led to adds no page that could show the
+    /// selector, so the shortfall is certain.
+    #[test]
+    fn should_count_no_failed_probe_of_a_page_already_read() {
+        let moved = SampleRedirect {
+            final_url: url("/vase"),
+            ..read("/vase-old", selector(), true)
+        };
+
+        let failed = product_page_selector_checks(
+            &selector(),
+            &[url("/vase-old"), url("/vase"), url("/about")],
+            homepage_only(&url("/")),
+            &[
+                read("/", selector(), false),
+                moved,
+                read("/about", selector(), false),
+            ],
+            &[url("/vase")],
+        );
+
+        assert_eq!(
+            failed,
+            vec![FailedApprovalCheck::ProductPageSelectorNotShown {
+                shown: 1,
+                required: 2,
+                read: 2,
+                probe_urls: 3
+            }]
+        );
     }
 
     /// While the homepage is still queued and every probe failed, the guard waits for the one and

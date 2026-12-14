@@ -96,6 +96,7 @@ pub struct ReviewServer {
     candidate_evaluations: CandidateEvaluations,
     /// The reviews whose redirect probes a background task is fetching.
     redirect_probes: sample_redirects::ProbesInFlight,
+    redirect_probe_wait: Duration,
 }
 
 impl ReviewServer {
@@ -127,6 +128,7 @@ impl ReviewServer {
             matrix_refresh_wait: MATRIX_REFRESH_RESPONSE_WAIT,
             candidate_evaluations: CandidateEvaluations::default(),
             redirect_probes: sample_redirects::ProbesInFlight::default(),
+            redirect_probe_wait: sample_redirects::REDIRECT_PROBE_WAIT,
         }
     }
 
@@ -5246,6 +5248,114 @@ Origin: http://127.0.0.1:7878/x
                     reqwest::StatusCode::OK,
                 ))
             }
+        }
+
+        /// A shop that answers each page only once the test releases it, counting the pages
+        /// asked for.
+        struct HeldShop {
+            released: tokio::sync::Semaphore,
+            requested: std::sync::Mutex<Vec<String>>,
+        }
+
+        #[async_trait::async_trait]
+        impl HtmlFetcher for HeldShop {
+            async fn fetch(&self, url: &Url) -> Result<FetchedHtml, FetchError> {
+                self.requested
+                    .lock()
+                    .unwrap_or_else(|error| panic!("requested pages: {error}"))
+                    .push(url.path().to_owned());
+                self.released
+                    .acquire()
+                    .await
+                    .unwrap_or_else(|error| panic!("release: {error}"))
+                    .forget();
+                Ok(FetchedHtml::new(
+                    "<html></html>".to_owned(),
+                    url.clone(),
+                    reqwest::StatusCode::OK,
+                ))
+            }
+        }
+
+        impl HeldShop {
+            fn requested(&self) -> Vec<String> {
+                self.requested
+                    .lock()
+                    .unwrap_or_else(|error| panic!("requested pages: {error}"))
+                    .clone()
+            }
+
+            async fn wait_for_requests(&self, count: usize) {
+                for _ in 0..500 {
+                    if self.requested().len() >= count {
+                        return;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                panic!("the shop was asked for {:?}", self.requested());
+            }
+        }
+
+        /// A review's probes run in one task at a time: a read of its checks while the task
+        /// fetches asks the shop for nothing more, the task goes on to the pages of a candidate
+        /// staged meanwhile, and a read after it ended starts a task again.
+        #[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]
+        async fn should_run_one_probe_task_per_review_that_takes_up_a_candidate_staged_meanwhile() {
+            let pool = test_api::get_postgres_client().await;
+            let shop = Arc::new(HeldShop {
+                released: tokio::sync::Semaphore::new(0),
+                requested: std::sync::Mutex::new(Vec::new()),
+            });
+            let (server, _, review_id) = url_pattern_review_server(&pool, shop.clone()).await;
+            let server = super::ReviewServer {
+                redirect_probe_wait: std::time::Duration::from_millis(50),
+                ..server
+            };
+            let stage = |version: u64, value: &str| {
+                let server = server.clone();
+                let body = json!({
+                    "expected_candidate_version": version,
+                    "decision": { "type": "PATTERN", "value": value },
+                    "current_pattern": null,
+                })
+                .to_string();
+                async move {
+                    let (status, staged) = send_as(
+                        &server,
+                        AUTHOR_TOKEN,
+                        &format!("POST /api/reviews/{review_id}/candidate"),
+                        &body,
+                    )
+                    .await;
+                    assert!(status.starts_with("HTTP/1.1 200"), "{status} {staged}");
+                }
+            };
+            stage(1, "/item/oak-[^/]+$").await;
+
+            server.probe_sample_redirects(review_id).await;
+            shop.wait_for_requests(1).await;
+            stage(2, "/item/[^/]+$").await;
+            server.probe_sample_redirects(review_id).await;
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            assert_eq!(shop.requested(), vec!["/item/oak-chair"]);
+
+            shop.released.add_permits(1);
+            shop.wait_for_requests(2).await;
+            shop.released.add_permits(1);
+            for _ in 0..500 {
+                if server.redirect_probes.claim(review_id).is_some() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            assert_eq!(
+                shop.requested(),
+                vec!["/item/oak-chair", "/item/pine-table"]
+            );
+            assert!(
+                server.redirect_probes.claim(review_id).is_some(),
+                "the ended task released its claim"
+            );
         }
 
         /// The console fetches the sample URLs the pattern takes before the guard reads its

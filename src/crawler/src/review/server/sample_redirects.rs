@@ -7,15 +7,18 @@ use crate::CrawlerReviewId;
 use crate::review::approval_guard::{SelectorMatch, SurveyedRows};
 use crate::review::product_markup::describes_one_product;
 use crate::review::repository::{RedirectProbes, SampleFetch};
+use crate::spider::classification::listing_rows::ListingRows;
+use crate::spider::classification::product_page_selector::ProductPageSelector;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tracing::{debug, warn};
+use url::Url;
 
 /// How long a request waits for the probe fetches, leaving room within the request deadline for
 /// the guard and the verdict. Fetches still due go on in the background and record their result
 /// for the next read.
-const REDIRECT_PROBE_WAIT: Duration = Duration::from_secs(15);
+pub(super) const REDIRECT_PROBE_WAIT: Duration = Duration::from_secs(15);
 /// How long one probe fetch may take, its wait behind the shop's crawl delay included. The probe
 /// fetches in the background one URL after the other, so it does not use the live-inspection
 /// deadline a request has to answer within.
@@ -30,84 +33,110 @@ impl ReviewServer {
     /// request; the guard refuses while none of the URLs has a recorded fetch.
     ///
     /// A review's probes run in one task at a time: while one fetches, a further read of the
-    /// review's checks starts none and reads what that task has recorded so far, rather than
-    /// queueing the same URLs behind the shop's crawl delay a second time. The pages of a candidate
-    /// staged meanwhile are fetched on the first read after that task ends.
+    /// review's checks starts none and waits for nothing, rather than queueing the same URLs behind
+    /// the shop's crawl delay a second time. The task goes on to the URLs that came due meanwhile,
+    /// such as those of a candidate staged since, trying each URL once for each way of reading
+    /// it, so it ends however the fetches go.
     pub(super) async fn probe_sample_redirects(&self, review_id: CrawlerReviewId) {
         let Some(claim) = self.redirect_probes.claim(review_id) else {
             debug!(review_id = %review_id, "the review's redirect probes are already being fetched");
             return;
         };
-        let RedirectProbes {
-            urls: due,
-            listing_rows,
-            product_page_selector,
-        } = match self.repository.redirect_probes_due(review_id).await {
-            Ok(due) if !due.urls.is_empty() => due,
-            Ok(_) => return,
-            Err(error) => {
-                warn!(review_id = %review_id, error = %error, "could not read the redirect probe URLs of the review");
-                return;
-            }
+        let mut tried = TriedProbes::default();
+        let Some(first) = self.redirect_probes_due(review_id, &mut tried).await else {
+            return;
         };
         let server = self.clone();
         let probes = tokio::spawn(async move {
             let _claim = claim;
-            for url in due {
-                let fetched = match tokio::time::timeout(
-                    REDIRECT_PROBE_FETCH_DEADLINE,
-                    server.html_fetcher.fetch(&url),
-                )
-                .await
-                {
-                    Ok(Ok(fetched)) => fetched,
-                    Ok(Err(error)) => {
-                        debug!(review_id = %review_id, url = %url, error = %error, "could not fetch a redirect probe URL");
-                        server.record_probe_failure(review_id, &url).await;
-                        continue;
-                    }
-                    // The deadline counts the wait behind the shop's crawl delay, which another
-                    // probe of the same review or the crawl may have queued, so it is no failure
-                    // of the page: the URL stays due.
-                    Err(_) => {
-                        debug!(review_id = %review_id, url = %url, "a redirect probe URL's fetch timed out");
-                        continue;
-                    }
-                };
-                // A rule that cannot read the page records no survey, which the guard reads as
-                // none; the rule's selectors were validated when it was staged.
-                let rows = listing_rows.as_ref().and_then(|rule| {
-                    rule.survey(&fetched.html)
-                        .map(|survey| SurveyedRows {
-                            rule: rule.clone(),
-                            survey,
-                        })
-                        .ok()
-                });
-                let selector_match = product_page_selector
-                    .as_ref()
-                    .map(|selector| SelectorMatch {
-                        selector: selector.clone(),
-                        elements: selector.matched_elements(&fetched.html),
-                    });
-                let fetch = SampleFetch {
-                    url: &url,
-                    final_url: &fetched.final_url,
-                    describes_one_product: describes_one_product(&fetched.html, &fetched.final_url),
-                    rows: rows.as_ref(),
-                    selector_match: selector_match.as_ref(),
-                };
-                if let Err(error) = server
-                    .repository
-                    .record_sample_redirect(review_id, &fetch)
-                    .await
-                {
-                    warn!(review_id = %review_id, error = %error, "could not record where a sample URL redirected");
-                }
+            let mut due = Some(first);
+            while let Some(probes) = due {
+                server.fetch_redirect_probes(review_id, probes).await;
+                due = server.redirect_probes_due(review_id, &mut tried).await;
             }
         });
         // Dropping the handle at the deadline leaves the task running.
-        let _ = tokio::time::timeout(REDIRECT_PROBE_WAIT, probes).await;
+        let _ = tokio::time::timeout(self.redirect_probe_wait, probes).await;
+    }
+
+    /// The probe URLs of the review `review_id` due now that this task has not tried yet under
+    /// the candidate's way of reading them, marked tried, or `None` when there are none or they
+    /// cannot be read.
+    async fn redirect_probes_due(
+        &self,
+        review_id: CrawlerReviewId,
+        tried: &mut TriedProbes,
+    ) -> Option<RedirectProbes> {
+        let mut due = match self.repository.redirect_probes_due(review_id).await {
+            Ok(due) => due,
+            Err(error) => {
+                warn!(review_id = %review_id, error = %error, "could not read the redirect probe URLs of the review");
+                return None;
+            }
+        };
+        tried.keep_untried(&mut due);
+        (!due.urls.is_empty()).then_some(due)
+    }
+
+    /// Fetches the `probes` of the review `review_id` one after the other and records what each
+    /// showed, or that its fetch failed.
+    async fn fetch_redirect_probes(&self, review_id: CrawlerReviewId, probes: RedirectProbes) {
+        let RedirectProbes {
+            urls,
+            listing_rows,
+            product_page_selector,
+        } = probes;
+        for url in urls {
+            let fetched = match tokio::time::timeout(
+                REDIRECT_PROBE_FETCH_DEADLINE,
+                self.html_fetcher.fetch(&url),
+            )
+            .await
+            {
+                Ok(Ok(fetched)) => fetched,
+                Ok(Err(error)) => {
+                    debug!(review_id = %review_id, url = %url, error = %error, "could not fetch a redirect probe URL");
+                    self.record_probe_failure(review_id, &url).await;
+                    continue;
+                }
+                // The deadline counts the wait behind the shop's crawl delay, which the crawl may
+                // have queued, so it is no failure of the page: the URL stays due.
+                Err(_) => {
+                    debug!(review_id = %review_id, url = %url, "a redirect probe URL's fetch timed out");
+                    continue;
+                }
+            };
+            // A rule that cannot read the page records no survey, which the guard reads as
+            // none; the rule's selectors were validated when it was staged.
+            let rows = listing_rows.as_ref().and_then(|rule| {
+                rule.survey(&fetched.html)
+                    .map(|survey| SurveyedRows {
+                        rule: rule.clone(),
+                        survey,
+                    })
+                    .ok()
+            });
+            let selector_match = product_page_selector
+                .as_ref()
+                .map(|selector| SelectorMatch {
+                    selector: selector.clone(),
+                    elements: selector.matched_elements(&fetched.html),
+                });
+            let fetch = SampleFetch {
+                url: &url,
+                final_url: &fetched.final_url,
+                describes_one_product: describes_one_product(&fetched.html, &fetched.final_url),
+                rows: rows.as_ref(),
+                selector_match: selector_match.as_ref(),
+            };
+            if let Err(error) = self
+                .repository
+                .record_sample_redirect(review_id, &fetch)
+                .await
+            {
+                warn!(review_id = %review_id, error = %error, "could not record where a sample URL redirected");
+            }
+        }
     }
 
     /// Records that the fetch of the review `review_id`'s probe URL `url` failed, so the guard
@@ -131,7 +160,7 @@ pub(super) struct ProbesInFlight(Arc<Mutex<HashSet<CrawlerReviewId>>>);
 impl ProbesInFlight {
     /// Claims the probe task of the review `review_id`, or `None` while another task holds it.
     /// The claim ends when it is dropped, however the task ends.
-    fn claim(&self, review_id: CrawlerReviewId) -> Option<ProbeClaim> {
+    pub(super) fn claim(&self, review_id: CrawlerReviewId) -> Option<ProbeClaim> {
         self.reviews().insert(review_id).then(|| ProbeClaim {
             in_flight: self.clone(),
             review_id,
@@ -146,7 +175,7 @@ impl ProbesInFlight {
 }
 
 /// A review's claim on its probe task.
-struct ProbeClaim {
+pub(super) struct ProbeClaim {
     in_flight: ProbesInFlight,
     review_id: CrawlerReviewId,
 }
@@ -154,6 +183,27 @@ struct ProbeClaim {
 impl Drop for ProbeClaim {
     fn drop(&mut self) {
         self.in_flight.reviews().remove(&self.review_id);
+    }
+}
+
+/// The probe URLs one task tried under the way of reading them it tried them under, so a URL
+/// that stays due, such as one whose fetch failed or timed out, is not fetched again by the same
+/// task, while a candidate that reads the pages otherwise has them all fetched again.
+#[derive(Default)]
+struct TriedProbes {
+    reading: Option<(Option<ListingRows>, Option<ProductPageSelector>)>,
+    urls: HashSet<Url>,
+}
+
+impl TriedProbes {
+    /// Leaves in `due` the URLs not tried under its way of reading them, and marks them tried.
+    fn keep_untried(&mut self, due: &mut RedirectProbes) {
+        let reading = (due.listing_rows.clone(), due.product_page_selector.clone());
+        if self.reading.as_ref() != Some(&reading) {
+            self.reading = Some(reading);
+            self.urls.clear();
+        }
+        due.urls.retain(|url| self.urls.insert(url.clone()));
     }
 }
 
@@ -176,5 +226,40 @@ mod tests {
 
         drop(claim);
         assert!(in_flight.claim(review_id).is_some());
+    }
+
+    fn probes(urls: &[&str], selector: Option<&str>) -> RedirectProbes {
+        RedirectProbes {
+            urls: urls
+                .iter()
+                .map(|url| Url::parse(url).unwrap_or_else(|error| panic!("{url}: {error}")))
+                .collect(),
+            listing_rows: None,
+            product_page_selector: selector.map(|selector| {
+                ProductPageSelector::new(selector).unwrap_or_else(|error| panic!("{error}"))
+            }),
+        }
+    }
+
+    /// A task tries a URL that stays due, such as one whose fetch failed, once, so it ends; a
+    /// candidate that reads the pages otherwise has them all tried again.
+    #[test]
+    fn should_try_each_url_once_for_each_way_of_reading_it() {
+        let mut tried = TriedProbes::default();
+        let (vase, chair) = ("https://shop.example/vase", "https://shop.example/chair");
+
+        let mut first = probes(&[vase], Some("body.single-post"));
+        tried.keep_untried(&mut first);
+        let mut again = probes(&[vase, chair], Some("body.single-post"));
+        tried.keep_untried(&mut again);
+        let mut other_selector = probes(&[vase, chair], Some("body.single-product"));
+        tried.keep_untried(&mut other_selector);
+
+        assert_eq!(first.urls.len(), 1);
+        assert_eq!(
+            again.urls.iter().map(Url::as_str).collect::<Vec<_>>(),
+            vec![chair]
+        );
+        assert_eq!(other_selector.urls.len(), 2);
     }
 }

@@ -196,10 +196,10 @@ pub enum FailedApprovalCheck {
     },
     /// The pattern's product page selector matched exactly one element of `shown` pages, fewer
     /// than the two it must (or every page the probes name on a sample with fewer), among the
-    /// `probe_urls` sample URLs it takes, and the console's latest fetch of `failed` of them
-    /// failed, which alone keeps the selector from showing: nothing says yet whether it names the
-    /// product template, and the console fetches those pages again once each failure is an hour
-    /// old.
+    /// `probe_urls` sample URLs it takes, and the console's latest fetch of `failed` other pages
+    /// they name failed, without which the pages read and those still queued cannot make up the
+    /// difference: nothing says yet whether it names the product template, and the console
+    /// fetches those pages again once each failure is an hour old.
     ProductPageSelectorProbesNotFetched {
         shown: usize,
         failed: usize,
@@ -614,7 +614,7 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::ProductPageSelectorNotRead { probe_urls } => write!(
                 formatter,
-                "the console has not yet read the product page selector on the sample's homepage, its information pages and enough of the {probe_urls} sample URL(s) the pattern takes; it fetches them at the shop's crawl delay, so check again in a few minutes, and fix first any other refusal of the selector listed, which the pages already read make certain"
+                "the console has not yet read the product page selector on the sample's homepage, its information pages and enough of the {probe_urls} sample URL(s) the pattern takes; it fetches them at the shop's crawl delay, so check again in a few minutes; a refusal listed beside it that names what the pages already read showed stands, so fix that first, while one that names a failed fetch waits for the console like this one"
             ),
             Self::ProductPageSelectorProbesNotFetched {
                 shown,
@@ -622,7 +622,7 @@ impl fmt::Display for FailedApprovalCheck {
                 probe_urls,
             } => write!(
                 formatter,
-                "the product page selector matched exactly one element of {shown} page(s) among the {probe_urls} sample URL(s) the pattern takes that the console fetches, and its fetch of {failed} of them failed, so nothing shows yet whether the selector names the product template; it tries each again once the failure is an hour old, so check again then, and leave the source to a human if they keep failing"
+                "the product page selector matched exactly one element of {shown} page(s) among the {probe_urls} sample URL(s) the pattern takes that the console fetches, and its latest fetch of {failed} other page(s) they name failed, so nothing shows yet whether the selector names the product template; it tries each again once the failure is an hour old, so check again then, and leave the source to a human if they keep failing"
             ),
             Self::ProductPageSelectorNotShown {
                 shown,
