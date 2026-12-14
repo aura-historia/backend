@@ -9,7 +9,7 @@ previewText: Más búsquedas guardadas, una comparación que también mira las f
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">PLANES</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Cuando quiere más <Em>de sus alertas.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Pro y Ultimate amplían sus alertas de búsqueda</H1>
 <Paragraph paddingBottom="16">Ya usa las alertas de búsqueda con el plan gratuito. Si colecciona en varias áreas o quiere resultados más precisos, Pro y Ultimate van más allá:</Paragraph>
 <UnorderedList>
   <ListItem paddingBottom="6">Más búsquedas guardadas y una lista de seguimiento más amplia.</ListItem>

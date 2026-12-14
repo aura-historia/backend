@@ -35,8 +35,7 @@
     </mj-section>
     <mj-section padding="44px 40px 48px">
       <mj-column>
-        <mj-text mj-class="eyebrow">APPLICATION UPDATE</mj-text>
-        <mj-text mj-class="headline">An update on <em>your application.</em></mj-text>
+        <mj-text mj-class="headline">An update on your application</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">{{#if first_name}}Hello {{first_name}},{{else}}Hello,{{/if}}</mj-text>
         <mj-text>Thank you for applying to the Aura Historia partner program. After reviewing it, we're unable to approve your application at this time.</mj-text>

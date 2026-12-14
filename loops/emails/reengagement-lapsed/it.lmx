@@ -9,7 +9,7 @@ previewText: Il tuo account, le tue ricerche salvate e la tua lista di osservazi
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">IL TUO ACCOUNT</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Tutto è <Em>come l’hai lasciato.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Tutto è come l’hai lasciato</H1>
 <Paragraph paddingBottom="16">È passato un po’ dalla tua ultima visita, quindi questo è l’ultimo promemoria che ti inviamo finché non torni.</Paragraph>
 <Paragraph paddingBottom="16">Il tuo account, le tue ricerche salvate e la tua lista di osservazione restano come sono. Ogni giorno arrivano nuovi annunci di antiquari, case d’asta e negozi, per quando vorrai dare di nuovo un’occhiata.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/it/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">Cerca su Aura Historia</Button>

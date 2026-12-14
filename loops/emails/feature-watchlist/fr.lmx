@@ -9,7 +9,7 @@ previewText: Ajoutez des objets à votre liste de suivi, et nous vous écrivons 
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">LISTE DE SUIVI</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Vous avez trouvé quelque chose ? <Em>Gardez-le en vue.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Votre liste de suivi surveille le prix et la disponibilité</H1>
 <Paragraph paddingBottom="16">Vous hésitez encore ? Ajoutez l’objet à votre liste de suivi. Nous suivons l’annonce pour vous et vous écrivons quand son prix change ou quand elle n’est plus disponible.</Paragraph>
 <Paragraph paddingBottom="16">Vous pouvez ainsi attendre le bon moment, sans revenir vérifier chaque jour.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/fr/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-watchlist">Trouver un objet à suivre</Button>

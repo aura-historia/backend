@@ -35,8 +35,7 @@
     </mj-section>
     <mj-section padding="44px 40px 48px">
       <mj-column>
-        <mj-text mj-class="eyebrow">CONFERMA L'ISCRIZIONE</mj-text>
-        <mj-text mj-class="headline">Un clic e <em>sei nella lista.</em></mj-text>
+        <mj-text mj-class="headline">Conferma la tua iscrizione</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">Salve,</mj-text>
         <mj-text>Hai chiesto di ricevere la newsletter di Aura Historia. Conferma qui sotto il tuo indirizzo email per attivare l'iscrizione: fino ad allora non ti invieremo nulla.</mj-text>
@@ -49,7 +48,7 @@
     <mj-section background-color="#4A1520" padding="44px 40px 48px">
       <mj-column>
         <mj-text mj-class="eyebrow" color="#E2C9A0" padding="0 0 16px">COSA TI ASPETTA</mj-text>
-        <mj-text font-family="Newsreader, Georgia, 'Times New Roman', serif" font-size="34px" line-height="1.06" letter-spacing="-0.02em" color="#FBF8F2" padding="0 0 16px">I pezzi migliori, <em>prima che spariscano.</em></mj-text>
+        <mj-text font-family="Newsreader, Georgia, 'Times New Roman', serif" font-size="34px" line-height="1.06" letter-spacing="-0.02em" color="#FBF8F2" padding="0 0 16px">Scoperte selezionate via email</mj-text>
         <mj-text font-size="15px" color="#E6D6CC">Oggetti selezionati, andamenti del mercato e nuove funzioni, direttamente nella tua casella di posta. Puoi annullare l'iscrizione in qualsiasi momento.</mj-text>
       </mj-column>
     </mj-section>

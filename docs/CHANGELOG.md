@@ -2,6 +2,10 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-14 — Watchlist loads again (#3384)
+
+- **Fixed:** `GET /v1/me/watchlist` (`getWatchlistProductListings`) no longer times out with `503`, as every request had since 2026-12-12 (#3355). The response is unchanged.
+
 ## 2026-12-13 — Geography attribution need not be shown on screen (#3344)
 
 - **Clarified:** the `attribution` (`provider`, `attributionUrl`) of user addresses (`UserAddressAttribution`), address suggestions (`suggestAddresses`), delivery assessments (`DeliveryAssessmentAttribution`) and public locations (`PublicLocationAttribution`: party locations and the `location` of `getPublicListingSourceBySlug`) is still sent exactly as before. A client satisfies it (AWS Service Terms §82.10) with a conspicuous link to the attribution page in its end-user terms or product documentation; it need not display it next to the geography or the suggestions. It must still never remove or obscure a copyright notice the data carries (the backend sends none today). This supersedes "Display it next to that geography" in the 2026-11-29 entry (#3186) and the `swagger.yaml` descriptions that said the same. Stored geocoding results may also be shown on a map, including another provider's. No field, value or response changed.

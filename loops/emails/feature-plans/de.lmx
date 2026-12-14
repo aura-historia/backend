@@ -9,7 +9,7 @@ previewText: Mehr gespeicherte Suchen, ein Abgleich auch anhand der Fotos und fe
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">TARIFE</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Wenn Sie mehr <Em>von Ihren Suchalarmen wollen.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Pro und Ultimate erweitern Ihre Suchalarme</H1>
 <Paragraph paddingBottom="16">Sie nutzen Suchalarme bereits im kostenlosen Tarif. Wenn Sie mehrere Sammelgebiete verfolgen oder genauere Treffer möchten, gehen Pro und Ultimate weiter:</Paragraph>
 <UnorderedList>
   <ListItem paddingBottom="6">Mehr gespeicherte Suchen und eine längere Merkliste.</ListItem>

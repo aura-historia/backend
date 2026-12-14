@@ -9,7 +9,7 @@ previewText: Salva una ricerca come avviso e ogni giorno controlliamo per te i n
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">BENVENUTI</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Cosa stai <Em>cercando?</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Cosa stai cercando?</H1>
 <Paragraph paddingBottom="16">Ti diamo il benvenuto su Aura Historia. Riuniamo gli annunci di antiquari, case d’asta e negozi in un’unica ricerca, tra paesi e lingue diversi.</Paragraph>
 <Paragraph paddingBottom="16">Il modo migliore per iniziare: scrivi nella ricerca cosa stai cercando, per esempio un produttore, un’epoca o un tipo di oggetto, e salva la ricerca come avviso. Da quel momento controlliamo ogni giorno i nuovi annunci per te e ti inviamo i risultati via email.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/it/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-without-alert">Inizia a cercare</Button>

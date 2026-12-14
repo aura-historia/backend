@@ -17,11 +17,12 @@ use product_listing_core::{
     product_listing_slug_id::ProductListingSlugId, source_listing_id::SourceListingId,
 };
 use product_listing_postgres::{
-    SqlxProductListingDetailsReaderFactory, SqlxProductListingEventAppenderFactory,
-    SqlxProductListingRepositoryFactory,
+    SqlxProductListingDetailsBatchReader, SqlxProductListingDetailsReaderFactory,
+    SqlxProductListingEventAppenderFactory, SqlxProductListingRepositoryFactory,
 };
 use product_listing_service::ports::{
-    PersonalizedProductListingDetailsReadModel, ProductListingDetailsReadModel,
+    PersonalizedProductListingDetailsReadModel, ProductListingDetailsBatchReadRequest,
+    ProductListingDetailsBatchReader, ProductListingDetailsReadModel,
     ProductListingDetailsReadRequest,
 };
 use product_listing_service::ports::{
@@ -426,6 +427,69 @@ async fn should_select_earliest_search_filter_match_deterministically() {
             .as_ref()
             .map(AsRef::as_ref)
     );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_select_requested_search_filter_match_when_listing_matches_two_search_filters() {
+    let pool = get_postgres_client().await;
+    let product = persist_product(&pool, "details-batch-match-scope", None, None).await;
+    let user_id = seed_user(&pool, "FREE", false).await;
+    let earlier_filter_id = deterministic_filter_id(1);
+    let requested_filter_id = deterministic_filter_id(2);
+    let event_id = event_id_for_product(&pool, product.id()).await;
+    insert_search_filter(&pool, user_id, earlier_filter_id, "Earlier filter").await;
+    insert_search_filter(&pool, user_id, requested_filter_id, "Requested filter").await;
+    insert_search_filter_match(
+        &pool,
+        user_id,
+        earlier_filter_id,
+        product.id(),
+        event_id,
+        "Earlier filter",
+        Some(false),
+        OffsetDateTime::UNIX_EPOCH,
+    )
+    .await;
+    insert_search_filter_match(
+        &pool,
+        user_id,
+        requested_filter_id,
+        product.id(),
+        event_id,
+        "Requested filter",
+        Some(true),
+        OffsetDateTime::UNIX_EPOCH + Duration::days(1),
+    )
+    .await;
+
+    let mut details = SqlxProductListingDetailsBatchReader::new(pool.clone())
+        .find_for_user(&ProductListingDetailsBatchReadRequest {
+            user_id,
+            language: Language::En,
+            product_listing_ids: vec![product.id()],
+            search_filter_id: requested_filter_id,
+        })
+        .await
+        .unwrap_or_else(|error| panic!("failed to read product details batch: {error:?}"));
+    let search_filter = details
+        .remove(&product.id())
+        .unwrap_or_else(|| panic!("missing product details in batch"))
+        .user_state
+        .unwrap_or_default()
+        .search_filter;
+
+    assert_eq!(
+        Some(requested_filter_id),
+        search_filter.user_search_filter_id
+    );
+    assert_eq!(
+        Some("Requested filter"),
+        search_filter
+            .user_search_filter_name
+            .as_ref()
+            .map(AsRef::as_ref)
+    );
+    assert_eq!(Some(true), search_filter.match_feedback);
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
