@@ -251,6 +251,18 @@ pub fn same_product_after_identity_change(
     }
 }
 
+/// Whether `a` and `b` name one page in the spelling two URLs of one product share
+/// ([`SameProductEvidence::Spelling`]), whatever identity their pages show.
+pub fn are_spellings_of_one_page(a: &Url, b: &Url) -> bool {
+    product_spelling(a) == product_spelling(b)
+}
+
+/// The spelling of `url` that every other spelling of its page shares, as
+/// [`are_spellings_of_one_page`] compares them.
+pub fn page_spelling_key(url: &Url) -> String {
+    product_spelling(url).into()
+}
+
 /// `url` in the spelling two URLs of one product share: its [page spelling](page_spelling)
 /// without a locale before its path ([`language_codes::is_locale`]): `/en/x`, `/eng/x`,
 /// `/de-at/x` and `/x` are one spelling, `/art/x` and `/x` are not.

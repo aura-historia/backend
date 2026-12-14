@@ -5,7 +5,8 @@
 //! observe a later removal or restock. Page and schema hashes avoid needless extraction; the shared raw
 //! normalization-input hash avoids needless operational raw captures.
 
-use crate::spider::classification::listing_rows::listing_rows_from_persisted;
+use crate::scraper::same_product::are_spellings_of_one_page;
+use crate::spider::classification::listing_rows::{ROW_PARAMETER, listing_rows_from_persisted};
 use crate::spider::classification::product_url_pattern::{ProductUrlPattern, UrlPatternMatching};
 use async_trait::async_trait;
 use listing_source_core::ListingSourceId;
@@ -337,6 +338,57 @@ where
             .map_err(|error| sqlx::Error::Decode(Box::new(error)))
     })
     .transpose()
+}
+
+/// The carrier of the listing row `row_item`, an item URL whose page shows no identity: the
+/// earliest stored product URL of the ListingSource other than it that names the same row in
+/// another spelling of its listing page ([`are_spellings_of_one_page`]), such as its language
+/// directory, and carries a captured listing as an [`IdentityCarrier`] does, not retired and not in
+/// an identity conflict. Such a row is captured under the hash of its own item URL, which no
+/// other spelling shares, so it is found by its spelling instead
+/// (`docs/crawler/scheduling-and-retries.md#captured-identity`). A URL that names no row has none.
+pub async fn row_spelling_carrier<'e, E>(
+    executor: E,
+    listing_source_id: &ListingSourceId,
+    row_item: &Url,
+) -> Result<Option<IdentityCarrier>, sqlx::Error>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    let Some(key_parameter) = row_item.query().and_then(|query| {
+        query
+            .split('&')
+            .find(|pair| pair.starts_with(&format!("{ROW_PARAMETER}=")))
+    }) else {
+        return Ok(None);
+    };
+    let listing_source_id_uuid: uuid::Uuid = (*listing_source_id).into();
+    // The key's query pair narrows the source's URLs to the rows of that key; the spelling of
+    // their listing pages is compared here, as the crawler spells URLs.
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT carrier.url, carrier.last_captured_title
+         FROM listing_source_urls carrier
+         WHERE carrier.listing_source_id = $1
+           AND carrier.url <> $2
+           AND strpos(carrier.url, $3) > 0
+           AND carrier.last_source_listing_id IS NOT NULL
+           AND carrier.last_error_kind IS DISTINCT FROM 'SourceListingIdConflict'
+           AND carrier.url_class = 'product'
+           AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
+         ORDER BY carrier.created, carrier.url",
+    )
+    .bind(listing_source_id_uuid)
+    .bind(row_item.as_str())
+    .bind(key_parameter)
+    .fetch_all(executor)
+    .await?;
+    for (url, title) in rows {
+        let url = Url::parse(&url).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+        if are_spellings_of_one_page(&url, row_item) {
+            return Ok(Some(IdentityCarrier { url, title }));
+        }
+    }
+    Ok(None)
 }
 
 /// A product URL of a ListingSource that a scraped page's head names as itself, by its canonical
@@ -778,6 +830,13 @@ pub trait ScraperCandidateService: Send + Sync {
         listing_source_id: &ListingSourceId,
         source_listing_id: &str,
         excluding_url: &Url,
+    ) -> Result<Option<IdentityCarrier>, sqlx::Error>;
+    /// The [carrier](row_spelling_carrier) of the listing row `row_item`, whose page shows no
+    /// identity, among the ListingSource's other spellings of its row.
+    async fn row_spelling_carrier(
+        &self,
+        listing_source_id: &ListingSourceId,
+        row_item: &Url,
     ) -> Result<Option<IdentityCarrier>, sqlx::Error>;
     /// The [declared carrier](DeclaredCarrier) of `page` among the ListingSource's product URLs
     /// stored under one of `declared`, the pages its head names.
@@ -1997,6 +2056,14 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
             excluding_url,
         )
         .await
+    }
+
+    async fn row_spelling_carrier(
+        &self,
+        listing_source_id: &ListingSourceId,
+        row_item: &Url,
+    ) -> Result<Option<IdentityCarrier>, sqlx::Error> {
+        row_spelling_carrier(&self.pool, listing_source_id, row_item).await
     }
 
     async fn declared_carrier<'a>(

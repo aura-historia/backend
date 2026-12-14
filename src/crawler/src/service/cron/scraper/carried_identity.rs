@@ -15,9 +15,11 @@ use super::{
 };
 use crate::scraper::candidate_service::ScraperCandidate;
 use crate::scraper::same_product::{
-    PageDeclarations, ProductUrlIdentity, SameProductEvidence, same_product_evidence,
+    PageDeclarations, ProductUrlIdentity, SameProductEvidence, page_spelling_key,
+    same_product_evidence,
 };
 use crate::scraper::scraper_service::ScrapedProduct;
+use crate::spider::classification::listing_rows::row_key;
 use tracing::{debug, warn};
 
 /// The event of a scrape whose page shows an identity another product URL carries.
@@ -66,6 +68,9 @@ async fn settle_first_scrape(
     ctx: &ScrapeBatchContext,
     scraped: &ScrapedProduct,
 ) -> CarriedIdentity {
+    if scraped.extracted_source_listing_id.is_none() && row_key(&candidate.url).is_some() {
+        return settle_unidentified_row(candidate, ctx, scraped).await;
+    }
     let identity = scraped.source_listing_id.as_str();
     let page = ProductUrlIdentity {
         url: &candidate.url,
@@ -129,6 +134,88 @@ async fn settle_first_scrape(
         )
         .await,
     ))
+}
+
+/// Settles the first scrape of a listing row whose page shows no identity. It is captured under
+/// the hash of its own item URL, which no other URL carries, so the same row taken from another
+/// spelling of its listing page, such as a language version, is found by its spelling instead: it
+/// is retired as the duplicate of the stored row that names it ([`row_spelling_carrier`]), or of
+/// the row an earlier scrape of the batch claimed under that spelling, and otherwise captures and
+/// claims the spelling, as a first scrape claims its identity.
+///
+/// [`row_spelling_carrier`]: crate::scraper::candidate_service::row_spelling_carrier
+async fn settle_unidentified_row(
+    candidate: &ScraperCandidate,
+    ctx: &ScrapeBatchContext,
+    scraped: &ScrapedProduct,
+) -> CarriedIdentity {
+    let identity = scraped.source_listing_id.as_str();
+    match ctx
+        .scraper_candidates
+        .row_spelling_carrier(&candidate.listing_source_id, &candidate.url)
+        .await
+    {
+        Ok(Some(carrier)) => {
+            return CarriedIdentity::Settled(Box::new(
+                retire_row_spelling(candidate, ctx, identity, &carrier.url).await,
+            ));
+        }
+        Ok(None) => {}
+        Err(error) => return lookup_failed(candidate, &error),
+    }
+    if let Some(outcome) =
+        retire_declared_first_scrape(candidate, ctx, &scraped.page_declarations).await
+    {
+        return CarriedIdentity::Settled(Box::new(outcome));
+    }
+    match ctx.claimed_identities.claim(
+        &row_spelling_claim(&candidate.url),
+        &candidate.url,
+        scraped.title.as_deref(),
+        &scraped.page_declarations,
+    ) {
+        Ok(claim) => CarriedIdentity::Capture(Some(claim)),
+        Err(ClaimRefusal::DeclaredCopy {
+            claimant_url,
+            declaration,
+        }) => CarriedIdentity::Settled(Box::new(
+            retire_declared_copy(candidate, ctx, &claimant_url, None, declaration).await,
+        )),
+        Err(ClaimRefusal::Claimed(claimant)) => CarriedIdentity::Settled(Box::new(
+            retire_row_spelling(candidate, ctx, identity, &claimant.url).await,
+        )),
+    }
+}
+
+/// The batch claim of the row `url` names, shared by every spelling of its listing page. The space
+/// keeps it apart from every source listing id, which holds none.
+fn row_spelling_claim(url: &url::Url) -> String {
+    format!("row spelling {}", page_spelling_key(url))
+}
+
+/// Retires the row `candidate`, whose page shows no identity, as the duplicate of `carrier`, the
+/// same row under another spelling of its listing page.
+async fn retire_row_spelling(
+    candidate: &ScraperCandidate,
+    ctx: &ScrapeBatchContext,
+    identity: &str,
+    carrier: &url::Url,
+) -> ScrapeCandidateOutcome {
+    log_shown_identity(
+        candidate,
+        None,
+        identity,
+        carrier,
+        Some(SameProductEvidence::Spelling),
+    );
+    retire_duplicate_of_known_identity(
+        candidate,
+        ctx,
+        identity,
+        carrier,
+        SameProductEvidence::Spelling,
+    )
+    .await
 }
 
 async fn settle_captured_url(
@@ -659,6 +746,139 @@ mod tests {
                 &ctx,
             )
             .await;
+
+            assert!(outcome.errored);
+            assert!(outcome.capture.is_none());
+        }
+    }
+
+    /// A listing row whose page shows no identity, as most rows do, is captured under the hash
+    /// of its own item URL, which no other URL carries: the same row taken from another language
+    /// version of its listing page, as mathieuneouze.fr's `/drawings` and `/en/drawings` show it,
+    /// is found by its spelling instead and retired as its duplicate.
+    mod unidentified_row {
+        use super::*;
+
+        const ROW_HASH: &str = "url-hash-of-the-row";
+
+        fn rows() -> (url::Url, url::Url) {
+            (
+                url("https://www.mathieuneouze.fr/drawings?aura-row=Chat+endormi"),
+                url("https://www.mathieuneouze.fr/en/drawings?aura-row=Chat+endormi"),
+            )
+        }
+
+        fn without_spelling_carrier(times: usize) -> MockScraperCandidateService {
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates.expect_identity_carrier().never();
+            scraper_candidates
+                .expect_row_spelling_carrier()
+                .times(times)
+                .returning(|_, _| Box::pin(async { Ok(None) }));
+            scraper_candidates
+        }
+
+        #[tokio::test]
+        async fn should_retire_the_row_another_spelling_of_its_listing_page_captured() {
+            let (captured, page) = rows();
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates.expect_identity_carrier().never();
+            let looked_up = page.clone();
+            let carrier = captured.clone();
+            scraper_candidates
+                .expect_row_spelling_carrier()
+                .once()
+                .withf(move |_, row| *row == looked_up)
+                .returning(move |_, _| {
+                    let carrier = IdentityCarrier {
+                        url: carrier.clone(),
+                        title: Some("Chat endormi".to_owned()),
+                    };
+                    Box::pin(async move { Ok(Some(carrier)) })
+                });
+            expect_retired(
+                &mut scraper_candidates,
+                &page,
+                &captured,
+                SameProductEvidence::Spelling,
+            );
+            scraper_candidates.expect_mark_as_scraped().never();
+            let ctx = scrape_candidate_context(
+                scraper_candidates,
+                scraping(ROW_HASH, None, Some("Chat endormi")),
+            );
+
+            let outcome = scrape_candidate(scraper_candidate("ListingSource", page), &ctx).await;
+
+            assert!(outcome.capture.is_none());
+            assert!(outcome.skipped && !outcome.errored);
+        }
+
+        /// Both language versions of the listing page are scraped in one batch, before either
+        /// capture is stored: the batch's claim of the row's spelling retires the second.
+        #[tokio::test]
+        async fn should_retire_the_second_spelling_of_a_row_the_batch_captured() {
+            let (first, second) = rows();
+            let mut scraper_candidates = without_spelling_carrier(2);
+            expect_retired(
+                &mut scraper_candidates,
+                &second,
+                &first,
+                SameProductEvidence::Spelling,
+            );
+            let ctx = scrape_candidate_context(
+                scraper_candidates,
+                scraping(ROW_HASH, None, Some("Chat endormi")),
+            );
+
+            let first_outcome =
+                scrape_candidate(scraper_candidate("ListingSource", first), &ctx).await;
+            let second_outcome =
+                scrape_candidate(scraper_candidate("ListingSource", second), &ctx).await;
+
+            assert_eq!(captured_identity(&first_outcome), ROW_HASH);
+            assert!(second_outcome.capture.is_none());
+            assert!(second_outcome.skipped && !second_outcome.errored);
+        }
+
+        /// Rows of one key on two listing pages that are no spellings of one page are two items.
+        #[tokio::test]
+        async fn should_capture_a_row_of_the_same_key_on_another_listing_page() {
+            let mut scraper_candidates = without_spelling_carrier(2);
+            scraper_candidates.expect_retire_as_duplicate().never();
+            let ctx = scrape_candidate_context(
+                scraper_candidates,
+                scraping(ROW_HASH, None, Some("Chat endormi")),
+            );
+
+            let drawings =
+                scrape_candidate(scraper_candidate("ListingSource", rows().0), &ctx).await;
+            let paintings = scrape_candidate(
+                scraper_candidate(
+                    "ListingSource",
+                    url("https://www.mathieuneouze.fr/paintings?aura-row=Chat+endormi"),
+                ),
+                &ctx,
+            )
+            .await;
+
+            assert_eq!(captured_identity(&drawings), ROW_HASH);
+            assert_eq!(captured_identity(&paintings), ROW_HASH);
+        }
+
+        #[tokio::test]
+        async fn should_report_an_error_without_a_capture_when_the_spelling_lookup_fails() {
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates
+                .expect_row_spelling_carrier()
+                .returning(|_, _| Box::pin(async { Err(sqlx::Error::PoolTimedOut) }));
+            let ctx = scrape_candidate_context(
+                scraper_candidates,
+                scraping(ROW_HASH, None, Some("Chat endormi")),
+            );
+
+            let outcome =
+                scrape_candidate(scraper_candidate("ListingSource", rows().1), &ctx).await;
 
             assert!(outcome.errored);
             assert!(outcome.capture.is_none());
