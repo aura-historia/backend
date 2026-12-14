@@ -35,8 +35,7 @@
     </mj-section>
     <mj-section padding="44px 40px 48px">
       <mj-column>
-        <mj-text mj-class="eyebrow">SUIVI DE LA DEMANDE</mj-text>
-        <mj-text mj-class="headline">Du nouveau sur <em>votre demande.</em></mj-text>
+        <mj-text mj-class="headline">Du nouveau sur votre demande</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">{{#if first_name}}Bonjour {{first_name}},{{else}}Bonjour,{{/if}}</mj-text>
         <mj-text>Merci d'avoir postulé au programme partenaire d'Aura Historia. Après examen, nous ne sommes pas en mesure d'approuver votre demande pour le moment.</mj-text>

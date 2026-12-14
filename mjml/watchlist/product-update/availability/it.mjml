@@ -36,7 +36,7 @@
     <mj-section padding="44px 40px 48px">
       <mj-column>
         <mj-text mj-class="eyebrow">VARIAZIONE DI DISPONIBILITÀ</mj-text>
-        <mj-text mj-class="headline">Qualcosa è cambiato <em>nella tua lista di osservazione.</em></mj-text>
+        <mj-text mj-class="headline">Qualcosa è cambiato nella tua lista di osservazione</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">{{#if first_name}}Ciao {{first_name}},{{else}}Salve,{{/if}}</mj-text>
         <mj-text>La disponibilità di un oggetto d'antiquariato che segui è cambiata. Ecco i dettagli.</mj-text>

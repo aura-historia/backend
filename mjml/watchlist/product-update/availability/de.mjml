@@ -36,7 +36,7 @@
     <mj-section padding="44px 40px 48px">
       <mj-column>
         <mj-text mj-class="eyebrow">VERFÜGBARKEIT GEÄNDERT</mj-text>
-        <mj-text mj-class="headline">Etwas hat sich geändert — <em>auf Ihrer Merkliste.</em></mj-text>
+        <mj-text mj-class="headline">Auf Ihrer Merkliste hat sich etwas geändert</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">{{#if first_name}}Hallo {{first_name}},{{else}}Guten Tag,{{/if}}</mj-text>
         <mj-text>Die Verfügbarkeit einer Antiquität auf Ihrer Merkliste hat sich geändert. Hier sind die Details.</mj-text>
