@@ -471,6 +471,37 @@ impl ProductListingRepository for SqlxProductListingRepository<'_> {
             .map_err(|_| ProductListingRepositoryError::InvalidAggregateStatePersisted)?;
         Ok(Versioned::new(product.clone(), version))
     }
+
+    async fn keep_withdrawn(
+        &mut self,
+        product: &ProductListing,
+        expected_version: ProductListingStorageVersion,
+    ) -> Result<(), ProductListingRepositoryError> {
+        let expected_version = i64::try_from(expected_version.into_inner())
+            .map_err(|_| ProductListingRepositoryError::ProductListingUpdateFailed)?;
+        // The record goes before the listing, in the order the listings job consumes it before
+        // restoring the listing, so either this withdrawal or the restore wins, never both.
+        sqlx::query(
+            "DELETE FROM listing_source_withdrawn_listings \
+             WHERE listing_source_id = $1 AND product_listing_id = $2",
+        )
+        .bind(product.listing_source_id().into_uuid())
+        .bind(product.id().as_uuid())
+        .execute(&mut *self.connection)
+        .await
+        .map_err(ProductListingUpdateSqlxError)?;
+        sqlx::query_scalar::<_, i32>(
+            "SELECT 1 FROM product_listings \
+             WHERE product_listing_id = $1 AND version = $2 FOR UPDATE",
+        )
+        .bind(product.id().as_uuid())
+        .bind(expected_version)
+        .fetch_optional(&mut *self.connection)
+        .await
+        .map_err(ProductListingUpdateSqlxError)?
+        .ok_or(ProductListingRepositoryError::ConcurrencyConflict)?;
+        Ok(())
+    }
 }
 
 impl TryFrom<ProductListingRow> for VersionedProductListing {

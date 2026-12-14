@@ -49,6 +49,8 @@ pub trait ProductListingDeliveryReferences: Send {
         source: ListingSourceId,
     ) -> Result<(), ProductListingDeliveryError>;
     /// Locks the listing before loading it, including commands whose semantic effect is empty.
+    /// A listing of a withdrawn listing source is `Forbidden`: its delivery stays readable but
+    /// does not change.
     async fn lock_target(
         &mut self,
         key: &ProductListingKey,

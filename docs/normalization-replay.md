@@ -94,6 +94,9 @@ imports each raw revision once, and that revision's import already happened.
   restore older state over the newer stream's. The page and the locked stream both check it.
 - **Withdrawn listings are skipped.** An upsert restores its listing, so reapplication never touches
   a listing that another path withdrew.
+- **Withdrawn sources are skipped.** A stream of a
+  [withdrawn ListingSource](listing-sources.md#ingestion-refused) is skipped as
+  `LISTING_SOURCE_WITHDRAWN`.
 - **Other writers.** Like the source's next change, a reapplied revision overwrites what the
   partner or administrator API changed on a raw-fed listing since.
 - **Diagnostics.** A reapplied revision with issues refreshes its diagnostic case and counts as

@@ -165,6 +165,16 @@ pub trait ProductListingRepository: Send {
         current_event_id: EventId,
         effects: ProductListingWriteEffects,
     ) -> Result<VersionedProductListing, ProductListingRepositoryError>;
+
+    /// Records a withdrawal of a listing that is already withdrawn at `expected_version`: the
+    /// listing then stays withdrawn when its listing source is reinstated, as if this
+    /// withdrawal had withdrawn it. Locks the listing at that version until the transaction
+    /// ends; a newer version is a `ConcurrencyConflict`.
+    async fn keep_withdrawn(
+        &mut self,
+        product: &ProductListing,
+        expected_version: ProductListingStorageVersion,
+    ) -> Result<(), ProductListingRepositoryError>;
 }
 
 pub trait ProductListingRepositoryFactory<Tx>: Send + Sync {

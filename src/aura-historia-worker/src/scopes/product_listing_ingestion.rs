@@ -33,6 +33,7 @@ pub fn compose_ingestion_use_case(pool: PgPool) -> Arc<dyn ProcessProductListing
             SqlxAuctionReferenceValidatorFactory::new(),
             SqlxProductListingRawCaptureWriterFactory::new(),
             SqlxProductListingCommandReceiptStoreFactory::new(),
+            product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
         )
         .with_delivery_references(
             product_listing_postgres::delivery::SqlxProductListingDeliveryReferencesFactory,
@@ -279,6 +280,11 @@ async fn process_ingestion_job(
         Ok(ProductListingIngestionCompletion::Applied(_)) => JobDisposition::Complete("applied"),
         Ok(ProductListingIngestionCompletion::AlreadyCompleted) => {
             JobDisposition::Complete("already_completed")
+        }
+        // A withdrawn source's commands are refused for good; that is not a rejection to alarm
+        // on, since every withdrawal leaves some in flight.
+        Ok(ProductListingIngestionCompletion::SkippedWithdrawnSource) => {
+            JobDisposition::Complete("skipped_withdrawn_source")
         }
         Err(error) => match error.failure_class() {
             ProductListingIngestionFailureClass::BusinessRejection => {

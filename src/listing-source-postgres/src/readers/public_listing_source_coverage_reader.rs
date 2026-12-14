@@ -25,11 +25,12 @@ const STATEMENT_TIMEOUT: &str = "300ms";
 const AS_OF_SQL: &str = "SELECT statement_timestamp(), set_config('statement_timeout', $1, true)";
 
 /// Monitored sources per type and derived location: the `ingested=true` scope of the public
-/// search, located by the same derivation as its `country` and `subdivision` filters.
+/// search, located by the same derivation as its `country` and `subdivision` filters. Withdrawn
+/// sources are hidden publicly and never counted.
 const COVERAGE_SQL: &str = concat!(
     "SELECT s.listing_source_type, located.country, located.subdivision, count(*)::bigint AS sources FROM listing_sources s LEFT JOIN",
     source_location!(),
-    " WHERE EXISTS",
+    " WHERE s.lifecycle = 'ACTIVE' AND EXISTS",
     ingestion_method_of_source!(),
     " GROUP BY 1, 2, 3"
 );

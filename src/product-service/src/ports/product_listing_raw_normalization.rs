@@ -25,6 +25,9 @@ pub struct ProductListingRawNormalizationHead {
     pub last_processed_revision: u64,
     pub product_listing_id: Option<ProductListingId>,
     pub source_listing_id: Option<SourceListingId>,
+    /// The stream's ListingSource is withdrawn, read under a lock held with the head: its
+    /// revisions are refused, so a revision captured before the withdrawal changes no listing.
+    pub listing_source_withdrawn: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

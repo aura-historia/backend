@@ -239,6 +239,50 @@ async fn should_list_estimated_countries_next_to_their_counts() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_not_count_a_monitored_source_when_it_is_withdrawn() {
+    let pool = get_postgres_client().await;
+    let operator = uuid::Uuid::now_v7();
+    insert_party(&pool, operator, "withdrawn-coverage-operator").await;
+    let bavaria = insert_location(&pool, operator, Some("DE"), Some("DE-BY"), "ACTIVE").await;
+    let mut sources = Vec::new();
+    for slug in ["listed-dealer", "withdrawn-dealer"] {
+        let id = uuid::Uuid::now_v7();
+        insert_source(&pool, id, slug, "DEALER", operator).await;
+        select_location(&pool, id, operator, bavaria, true).await;
+        insert_ingestion_method(&pool, id, "WEB_CRAWL").await;
+        sources.push(id);
+    }
+    withdraw_source(&pool, sources[1]).await;
+
+    let coverage = coverage(&pool).await;
+
+    assert_eq!(counts(1, 0, 0, 0), coverage.total());
+    let bavarian = coverage
+        .by_country()
+        .iter()
+        .flat_map(|country| {
+            country
+                .by_subdivision()
+                .iter()
+                .map(|entry| (country.country(), entry.subdivision(), entry.sources()))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(1, bavarian.len());
+    let (country, subdivision, sources) = bavarian[0];
+    assert_eq!(counts(1, 0, 0, 0), sources);
+    assert_eq!(
+        1,
+        monitored_total(
+            &pool,
+            ListingSourceType::Dealer,
+            Some(country),
+            Some(subdivision),
+        )
+        .await
+    );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_count_from_one_read_only_snapshot_at_its_time() {
     let pool = get_postgres_client().await;
     let before: time::OffsetDateTime = sqlx::query_scalar("SELECT clock_timestamp()")
@@ -372,6 +416,17 @@ async fn insert_source(
         .execute(pool)
         .await
         .unwrap_or_else(|error| panic!("insert test source: {error}"));
+}
+
+async fn withdraw_source(pool: &sqlx::PgPool, id: uuid::Uuid) {
+    sqlx::query(
+        "UPDATE listing_sources SET lifecycle = 'WITHDRAWN', withdrawal_reason = 'ADMIN', withdrawn_at = now(), withdrawn_by = $2 WHERE listing_source_id = $1",
+    )
+    .bind(id)
+    .bind(uuid::Uuid::now_v7())
+    .execute(pool)
+    .await
+    .unwrap_or_else(|error| panic!("withdraw test source: {error}"));
 }
 
 async fn insert_ingestion_method(pool: &sqlx::PgPool, source_id: uuid::Uuid, method: &str) {

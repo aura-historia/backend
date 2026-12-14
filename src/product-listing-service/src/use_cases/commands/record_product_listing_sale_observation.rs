@@ -403,6 +403,14 @@ mod tests {
             state.listing = Some(persisted.clone());
             Ok(persisted)
         }
+
+        async fn keep_withdrawn(
+            &mut self,
+            _: &ProductListing,
+            _: ProductListingStorageVersion,
+        ) -> Result<(), ProductListingRepositoryError> {
+            panic!("a sale observation never withdraws")
+        }
     }
 
     impl ProductListingEventAppenderFactory<TxFake> for EventsFake {

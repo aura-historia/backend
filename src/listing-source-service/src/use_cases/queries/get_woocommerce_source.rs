@@ -120,6 +120,7 @@ mod tests {
             listing_source_id: ListingSourceId::new(),
             currency: None,
             language: None,
+            lifecycle: listing_source_core::ListingSourceLifecycle::Active,
         }
     }
     fn context() -> OperationContext {

@@ -3,6 +3,7 @@
 //! The crawler retains source-specific extraction mapping, but only writes changed immutable raw
 //! revisions. Canonical ProductListing normalization and events are worker-owned.
 
+use crate::service::crawl_scope::CrawlScope;
 use application::operation_context::{CorrelationId, OperationContext, Principal, RequestId};
 use async_trait::async_trait;
 use futures::{StreamExt, stream};
@@ -21,8 +22,11 @@ use product_listing_service::use_cases::{
     ProductListingIngestionSubmission, ProductListingIngestionSubmissionId,
     SubmitInternalProductListingIngestionUseCase,
 };
-use std::{collections::HashMap, sync::Arc};
-use tracing::{debug, warn};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+use tracing::{debug, info, warn};
 
 /// One crawler observation prepared for durable raw capture.
 #[derive(Debug, Clone)]
@@ -64,12 +68,13 @@ impl ProductListingRawCaptureItem {
 /// transactionally afterwards. `DiscardedUnsendable` is terminal: the observation cannot be
 /// encoded within the queue's message limit or the queue refuses it as invalid, so retrying the
 /// same page can never succeed.
-/// `DiscardedMissingSource` is terminal for an observation whose ListingSource no longer exists.
+/// `DiscardedOutOfScope` is terminal for an observation whose ListingSource left the crawler's
+/// scope while the page was in flight, for example because it was withdrawn or deleted.
 /// Neither discard claims that raw business data was persisted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ProductListingRawCaptureOutcome {
     Persisted,
-    DiscardedMissingSource,
+    DiscardedOutOfScope,
     DiscardedUnsendable,
     #[default]
     RetryableFailure,
@@ -90,20 +95,64 @@ pub trait ProductListingRawCaptureService: Send + Sync {
 /// Largest number of observations in one source-scoped ingestion submission.
 const MAX_SUBMISSION_ITEMS: usize = 100;
 
-/// Submits raw observations to the ingestion queue through the internal submission use case.
+/// Submits raw observations to the ingestion queue through the internal submission use case,
+/// behind a fence that discards the observations of ListingSources no longer in the crawler's
+/// scope.
 pub struct ProductListingRawCaptureServiceImpl {
     submit: Arc<dyn SubmitInternalProductListingIngestionUseCase>,
+    scope: Arc<dyn CrawlScope>,
     max_concurrent_sources: usize,
 }
 
 impl ProductListingRawCaptureServiceImpl {
     pub fn new(
         submit: Arc<dyn SubmitInternalProductListingIngestionUseCase>,
+        scope: Arc<dyn CrawlScope>,
         max_concurrent_sources: usize,
     ) -> Self {
         Self {
             submit,
+            scope,
             max_concurrent_sources: max_concurrent_sources.max(1),
+        }
+    }
+
+    /// The sources of `observations` still in scope, or `None` when the scope cannot be read, so
+    /// the caller keeps every observation retryable rather than submitting it unchecked.
+    async fn sources_in_scope(
+        &self,
+        observations: &[ProductListingRawCaptureItem],
+    ) -> Option<HashSet<ListingSourceId>> {
+        let mut sources = Vec::new();
+        for observation in observations {
+            if !sources.contains(&observation.command.listing_source_id) {
+                sources.push(observation.command.listing_source_id);
+            }
+        }
+        match self.scope.in_scope(&sources).await {
+            Ok(in_scope) => {
+                for source in sources.iter().filter(|source| !in_scope.contains(source)) {
+                    info!(
+                        event = "crawler.raw_capture.discarded_out_of_scope",
+                        listing_source_id = %source,
+                        observations = observations
+                            .iter()
+                            .filter(|observation| observation.command.listing_source_id == *source)
+                            .count(),
+                        "Discarded in-flight crawler observations of a ListingSource that left the crawler's scope"
+                    );
+                }
+                Some(in_scope)
+            }
+            Err(error) => {
+                warn!(
+                    event = "crawler.raw_capture.scope_unavailable",
+                    error = %error,
+                    observations = observations.len(),
+                    "Crawler scope could not be read; observations remain retryable"
+                );
+                None
+            }
         }
     }
 
@@ -282,12 +331,22 @@ impl ProductListingRawCaptureService for ProductListingRawCaptureServiceImpl {
         observations: Vec<ProductListingRawCaptureItem>,
     ) -> Vec<ProductListingRawCaptureOutcome> {
         let mut results = vec![ProductListingRawCaptureOutcome::default(); observations.len()];
+        if observations.is_empty() {
+            return results;
+        }
+        let Some(in_scope) = self.sources_in_scope(&observations).await else {
+            return results;
+        };
         let mut sources =
             Vec::<(ListingSourceId, Vec<(usize, ProductListingRawCaptureItem)>)>::new();
         let mut source_positions = HashMap::<ListingSourceId, usize>::new();
 
         for (input_index, mut observation) in observations.into_iter().enumerate() {
             let listing_source_id = observation.command.listing_source_id;
+            if !in_scope.contains(&listing_source_id) {
+                results[input_index] = ProductListingRawCaptureOutcome::DiscardedOutOfScope;
+                continue;
+            }
             let context = crawler_operation_context(listing_source_id);
             let (command, encoded) = measure_encoded_bytes(observation.command, &context);
             observation.command = command;
@@ -578,9 +637,84 @@ mod tests {
         )
     }
 
+    /// Admits the sources it holds, or fails every read when it holds none, and records each read.
+    struct FakeScope {
+        admitted: Option<HashSet<ListingSourceId>>,
+        reads: Mutex<Vec<Vec<ListingSourceId>>>,
+    }
+
+    impl FakeScope {
+        fn admitting(admitted: impl IntoIterator<Item = ListingSourceId>) -> Self {
+            Self {
+                admitted: Some(admitted.into_iter().collect()),
+                reads: Mutex::default(),
+            }
+        }
+
+        fn unavailable() -> Self {
+            Self {
+                admitted: None,
+                reads: Mutex::default(),
+            }
+        }
+
+        fn reads(&self) -> Vec<Vec<ListingSourceId>> {
+            self.reads
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone()
+        }
+    }
+
+    #[async_trait]
+    impl CrawlScope for FakeScope {
+        async fn in_scope(
+            &self,
+            listing_source_ids: &[ListingSourceId],
+        ) -> Result<HashSet<ListingSourceId>, crate::service::crawl_scope::CrawlScopeError>
+        {
+            self.reads
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(listing_source_ids.to_vec());
+            match &self.admitted {
+                Some(admitted) => Ok(listing_source_ids
+                    .iter()
+                    .copied()
+                    .filter(|id| admitted.contains(id))
+                    .collect()),
+                None => Err(crate::service::crawl_scope::CrawlScopeError(
+                    sqlx::Error::PoolTimedOut,
+                )),
+            }
+        }
+    }
+
+    /// Every source of the existing cases is in scope; the fence has cases of its own.
+    struct EverySourceInScope;
+
+    #[async_trait]
+    impl CrawlScope for EverySourceInScope {
+        async fn in_scope(
+            &self,
+            listing_source_ids: &[ListingSourceId],
+        ) -> Result<HashSet<ListingSourceId>, crate::service::crawl_scope::CrawlScopeError>
+        {
+            Ok(listing_source_ids.iter().copied().collect())
+        }
+    }
+
     fn service(use_case: &Arc<FakeSubmitUseCase>) -> ProductListingRawCaptureServiceImpl {
+        service_in(use_case, Arc::new(EverySourceInScope))
+    }
+
+    fn service_in(
+        use_case: &Arc<FakeSubmitUseCase>,
+        scope: Arc<dyn CrawlScope>,
+    ) -> ProductListingRawCaptureServiceImpl {
         ProductListingRawCaptureServiceImpl::new(
             Arc::clone(use_case) as Arc<dyn SubmitInternalProductListingIngestionUseCase>,
+            scope,
             2,
         )
     }
@@ -858,6 +992,74 @@ mod tests {
         assert_eq!(1, submissions.len());
         assert_eq!(vec!["https://example.test/p/small"], keys(&submissions[0]));
         assert_eq!(1, submissions[0].original_input_count);
+    }
+
+    #[tokio::test]
+    async fn should_discard_observations_of_sources_out_of_scope_and_submit_the_rest() {
+        let (kept, withdrawn) = (ListingSourceId::new(), ListingSourceId::new());
+        let use_case = Arc::new(FakeSubmitUseCase::accepting_all());
+        let scope = Arc::new(FakeScope::admitting([kept]));
+
+        let outcomes = service_in(&use_case, Arc::clone(&scope) as Arc<dyn CrawlScope>)
+            .capture(vec![
+                item(withdrawn, "https://withdrawn.test/1"),
+                item(kept, "https://kept.test/1"),
+                item(withdrawn, "https://withdrawn.test/2"),
+            ])
+            .await;
+
+        assert_eq!(
+            vec![
+                ProductListingRawCaptureOutcome::DiscardedOutOfScope,
+                ProductListingRawCaptureOutcome::Persisted,
+                ProductListingRawCaptureOutcome::DiscardedOutOfScope,
+            ],
+            outcomes
+        );
+        let submissions = use_case.submissions();
+        assert_eq!(1, submissions.len());
+        assert_eq!(kept, submissions[0].listing_source_id);
+        assert_eq!(vec!["https://kept.test/1"], keys(&submissions[0]));
+        assert_eq!(
+            vec![vec![withdrawn, kept]],
+            scope.reads(),
+            "one scope read per batch, each source once"
+        );
+    }
+
+    #[tokio::test]
+    async fn should_keep_every_observation_retryable_when_the_scope_cannot_be_read() {
+        let source = ListingSourceId::new();
+        let use_case = Arc::new(FakeSubmitUseCase::accepting_all());
+
+        let outcomes = service_in(&use_case, Arc::new(FakeScope::unavailable()))
+            .capture(vec![
+                item(source, "https://example.test/p/1"),
+                item(source, "https://example.test/p/2"),
+            ])
+            .await;
+
+        assert_eq!(
+            vec![ProductListingRawCaptureOutcome::RetryableFailure; 2],
+            outcomes
+        );
+        assert!(
+            use_case.submissions().is_empty(),
+            "nothing is submitted unchecked"
+        );
+    }
+
+    #[tokio::test]
+    async fn should_not_read_the_scope_for_an_empty_batch() {
+        let use_case = Arc::new(FakeSubmitUseCase::accepting_all());
+        let scope = Arc::new(FakeScope::unavailable());
+
+        let outcomes = service_in(&use_case, Arc::clone(&scope) as Arc<dyn CrawlScope>)
+            .capture(Vec::new())
+            .await;
+
+        assert!(outcomes.is_empty());
+        assert!(scope.reads().is_empty());
     }
 
     #[test]

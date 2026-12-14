@@ -340,6 +340,32 @@ async fn should_count_only_active_listings_and_sources_with_live_listings() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_not_count_active_listings_when_their_source_is_withdrawn() {
+    let pool = get_postgres_client().await;
+    let party_id = seed_party(&pool).await;
+    let listed_source = seed_source(&pool, party_id, "DEALER").await;
+    let withdrawn_source = seed_source(&pool, party_id, "AUCTION_HOUSE").await;
+    seed_listing(&pool, listed_source, Listing::active()).await;
+    // The source's listing job has not withdrawn its listing yet.
+    seed_listing(&pool, withdrawn_source, Listing::active()).await;
+    sqlx::query(
+        "UPDATE listing_sources SET lifecycle = 'WITHDRAWN', withdrawal_reason = 'ADMIN', withdrawn_at = now(), withdrawn_by = $2 WHERE listing_source_id = $1",
+    )
+    .bind(withdrawn_source)
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("failed to withdraw listing source: {error}"));
+
+    let overview = read_overview().await;
+
+    assert_eq!(1, overview.live_objects);
+    assert_eq!(1, overview.sources_indexed);
+    assert_eq!(1, overview.sources_indexed_by_type.dealers);
+    assert_eq!(0, overview.sources_indexed_by_type.auction_houses);
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_split_sources_with_live_listings_by_listing_source_type() {
     let pool = get_postgres_client().await;
     let party_id = seed_party(&pool).await;

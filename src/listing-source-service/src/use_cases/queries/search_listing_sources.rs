@@ -9,9 +9,9 @@ use application::pagination::{Cursor, KeysetCursor, ScopeBinding, SortKey};
 use application::transaction::{Transaction, UnitOfWork};
 use domain_primitives::sort::{Sort, SortOrder};
 use listing_source_core::{
-    ListingIngestionMethod, ListingSourceId, ListingSourceName, ListingSourcePresentation,
-    ListingSourceSearch, ListingSourceSlugId, ListingSourceType, PlatformTechnology,
-    ReferralConfiguration, SortListingSourceField,
+    ListingIngestionMethod, ListingSourceId, ListingSourceLifecycle, ListingSourceName,
+    ListingSourcePresentation, ListingSourceSearch, ListingSourceSlugId, ListingSourceType,
+    PlatformTechnology, ReferralConfiguration, SortListingSourceField,
 };
 use partnership_core::partnership_id::PartnershipId;
 use party_core::{party_id::PartyId, party_name::PartyName, party_slug_id::PartySlugId};
@@ -68,10 +68,14 @@ impl SearchListingSourcesRequest {
             .optional_part(search.listing_source_type.map(ListingSourceType::as_str))
             .part(sort_field_code(sort.sort))
             .part(sort.order.as_str());
-        // Appended only when present so cursors issued before this filter existed stay valid;
-        // length-prefixed parts keep both shapes distinct.
-        match search.country {
-            Some(country) => builder.part(country.alpha2()).finish(),
+        // Later filters are appended only when present so cursors issued before they existed
+        // stay valid; length-prefixed parts and the lifecycle's tag keep every shape distinct.
+        let builder = match search.country {
+            Some(country) => builder.part(country.alpha2()),
+            None => builder,
+        };
+        match search.lifecycle {
+            Some(lifecycle) => builder.part("lifecycle").part(lifecycle.as_str()).finish(),
             None => builder.finish(),
         }
     }
@@ -137,6 +141,7 @@ pub struct ListingSourceSearchSummary {
     pub ingestion_methods: std::collections::HashSet<ListingIngestionMethod>,
     pub presentation: ListingSourcePresentation,
     pub referral_configuration: Option<ReferralConfiguration>,
+    pub lifecycle: ListingSourceLifecycle,
     pub created: OffsetDateTime,
     pub updated: OffsetDateTime,
 }

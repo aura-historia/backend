@@ -53,6 +53,10 @@ pub enum ApprovePartnershipApplicationError {
     ApplicationNotApprovable,
     #[error("existing listing source not found")]
     ListingSourceNotFound,
+    /// The proposed site is the site of a withdrawn ListingSource, which an administrator
+    /// reinstates rather than creating a second source.
+    #[error("a withdrawn listing source already lists the proposed site")]
+    WithdrawnListingSourceExists { listing_source_id: ListingSourceId },
     #[error("concurrent partnership application update")]
     ConcurrencyConflict,
     #[error("partnership application notification creation failed")]
@@ -420,6 +424,21 @@ impl From<party_service::ports::PartyRepositoryError> for ApprovePartnershipAppl
         }
     }
 }
+impl From<listing_source_service::listing_source_creation::NewListingSourceError>
+    for ApprovePartnershipApplicationError
+{
+    fn from(value: listing_source_service::listing_source_creation::NewListingSourceError) -> Self {
+        match value {
+            listing_source_service::listing_source_creation::NewListingSourceError::WithdrawnSourceExists {
+                listing_source_id,
+            } => Self::WithdrawnListingSourceExists { listing_source_id },
+            listing_source_service::listing_source_creation::NewListingSourceError::Repository(
+                error,
+            ) => Self::from(error),
+        }
+    }
+}
+
 impl From<listing_source_service::ports::ListingSourceRepositoryError>
     for ApprovePartnershipApplicationError
 {
@@ -886,6 +905,14 @@ mod tests {
             self.find_by_id(id).await
         }
 
+        async fn find_withdrawn_by_site_host(
+            &mut self,
+
+            _: &str,
+        ) -> Result<Option<listing_source_core::ListingSourceId>, ListingSourceRepositoryError>
+        {
+            Ok(None)
+        }
         async fn find_deletion_blocker(
             &mut self,
             _: ListingSourceId,

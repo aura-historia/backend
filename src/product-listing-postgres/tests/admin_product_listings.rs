@@ -71,6 +71,7 @@ fn handler(
     SqlxProductListingEventAppenderFactory,
     Admin,
     SqlxAuctionReferenceValidatorFactory,
+    product_listing_postgres::SqlxListingSourceLifecycleGuardFactory,
 > {
     AdminProductListingMutationHandler::new(
         SqlxUnitOfWork::new(pool.clone()),
@@ -78,6 +79,7 @@ fn handler(
         SqlxProductListingEventAppenderFactory::new(),
         Admin,
         SqlxAuctionReferenceValidatorFactory::new(),
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     )
 }
 async fn seed(pool: &sqlx::PgPool, source: Option<ListingSourceId>, key: &str) -> ProductListingId {
@@ -595,6 +597,13 @@ impl<R: ProductListingRepository> ProductListingRepository for RacingRepository<
         self.barrier.wait().await;
         self.inner.update(product, version, event, effects).await
     }
+    async fn keep_withdrawn(
+        &mut self,
+        product: &ProductListing,
+        version: ProductListingStorageVersion,
+    ) -> Result<(), ProductListingRepositoryError> {
+        self.inner.keep_withdrawn(product, version).await
+    }
 }
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn racing_admin_sessions_preserve_typed_cas_conflict() {
@@ -607,6 +616,7 @@ async fn racing_admin_sessions_preserve_typed_cas_conflict() {
         SqlxProductListingEventAppenderFactory,
         Admin,
         SqlxAuctionReferenceValidatorFactory,
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     );
     let context = context();
     let make = |amount: u64| {
@@ -1147,4 +1157,135 @@ async fn text_revisions_invalidate_enrichment_and_fence_late_completions() {
     .await
     .unwrap();
     assert_eq!(count, 0);
+}
+
+/// A partner write check that read the source as writable, as one does just before a
+/// withdrawal commits.
+struct StaleWriteCheck;
+#[async_trait::async_trait]
+impl partnership_service::ports::ListingSourceAuthorization for StaleWriteCheck {
+    async fn can_write_source(
+        &self,
+        _: UserId,
+        _: ListingSourceId,
+    ) -> Result<bool, partnership_service::ports::SourceAuthorizationError> {
+        Ok(true)
+    }
+    async fn can_read_source(
+        &self,
+        _: UserId,
+        _: ListingSourceId,
+    ) -> Result<bool, partnership_service::ports::SourceAuthorizationError> {
+        Ok(true)
+    }
+    async fn list_sources_user_administers(
+        &self,
+        _: UserId,
+        _: u32,
+        _: Option<&partnership_service::ports::AdministeredListingSourcePosition>,
+    ) -> Result<
+        partnership_service::ports::AdministeredListingSourcePage,
+        partnership_service::ports::SourceAuthorizationError,
+    > {
+        unreachable!("management checks only the path source")
+    }
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn withdrawn_source_refuses_partner_writes_and_restores_inside_the_write_transaction() {
+    use product_listing_service::use_cases::commands::partner_product_listings::*;
+    use product_listing_service::use_cases::partner_product_listing_error::PartnerProductListingError;
+
+    let pool = get_postgres_client().await;
+    let active = seed(&pool, None, "active").await;
+    let source = detail(&pool, active).await.summary.source.listing_source_id;
+    let withdrawn = seed(&pool, Some(source), "withdrawn").await;
+    let admin = handler(&pool);
+    let admin_context = context();
+    let version = detail(&pool, withdrawn).await.summary.version;
+    WithdrawAdminProductListingUseCase::execute(
+        &admin,
+        &admin_context,
+        lifecycle(withdrawn, version),
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE listing_sources SET lifecycle = 'WITHDRAWN', withdrawal_reason = 'ADMIN', \
+         withdrawn_at = now(), withdrawn_by = $2 WHERE listing_source_id = $1",
+    )
+    .bind(source.into_uuid())
+    .bind(uuid::Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let partner = PartnerProductListingMutationHandler::new(
+        SqlxUnitOfWork::new(pool.clone()),
+        SqlxProductListingRepositoryFactory::new(),
+        SqlxProductListingEventAppenderFactory::new(),
+        StaleWriteCheck,
+        SqlxAuctionReferenceValidatorFactory::new(),
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
+    );
+    let partner_context = OperationContext {
+        principal: Principal::User(UserId::new()),
+        request_id: RequestId::new("partner-test"),
+        correlation_id: CorrelationId::new("partner-test"),
+    };
+    let withdrawn_version = detail(&pool, withdrawn).await.summary.version;
+    let active_version = detail(&pool, active).await.summary.version;
+
+    assert!(matches!(
+        RestorePartnerProductListingUseCase::execute(
+            &partner,
+            &partner_context,
+            PartnerProductListingLifecycleCommand {
+                listing_source_id: source,
+                product_listing_id: withdrawn,
+                expected_version: withdrawn_version,
+            },
+        )
+        .await,
+        Err(PartnerProductListingError::Forbidden)
+    ));
+    assert!(matches!(
+        WithdrawPartnerProductListingUseCase::execute(
+            &partner,
+            &partner_context,
+            PartnerProductListingLifecycleCommand {
+                listing_source_id: source,
+                product_listing_id: active,
+                expected_version: active_version,
+            },
+        )
+        .await,
+        Err(PartnerProductListingError::Forbidden)
+    ));
+    assert!(matches!(
+        RestoreAdminProductListingUseCase::execute(
+            &admin,
+            &admin_context,
+            lifecycle(withdrawn, withdrawn_version),
+        )
+        .await,
+        Err(AdminProductListingError::ListingSourceWithdrawn)
+    ));
+    assert_eq!(
+        ListingLifecycle::Withdrawn,
+        detail(&pool, withdrawn).await.summary.lifecycle
+    );
+    assert_eq!(
+        ListingLifecycle::Active,
+        detail(&pool, active).await.summary.lifecycle
+    );
+    // An administrator may still withdraw a listing of a withdrawn source.
+    assert!(
+        WithdrawAdminProductListingUseCase::execute(
+            &admin,
+            &admin_context,
+            lifecycle(active, active_version),
+        )
+        .await
+        .is_ok()
+    );
 }

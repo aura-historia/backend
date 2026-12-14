@@ -39,21 +39,24 @@ pub(crate) async fn authorize_partner<A: ListingSourceAuthorization>(
         Principal::User(user) | Principal::DelegatedUser { user_id: user, .. } => user,
         _ => return Err(PartnerProductListingError::Forbidden),
     };
-    let allowed =
-        authorization
-            .can_write_source(user, source)
-            .await
-            .map_err(|error| match error {
-                SourceAuthorizationError::TemporarilyUnavailable { source } => {
-                    AdminProductListingError::TemporarilyUnavailable { source }
-                }
-                SourceAuthorizationError::InvalidReadModel { source } => {
-                    AdminProductListingError::InvalidPersistedState { source }
-                }
-                SourceAuthorizationError::Internal { source } => {
-                    AdminProductListingError::Internal { source }
-                }
-            })?;
+    // A withdrawn source keeps its partner's read access but refuses its writes.
+    let access = match capability {
+        CredentialCapability::ProductListingsRead => {
+            authorization.can_read_source(user, source).await
+        }
+        _ => authorization.can_write_source(user, source).await,
+    };
+    let allowed = access.map_err(|error| match error {
+        SourceAuthorizationError::TemporarilyUnavailable { source } => {
+            AdminProductListingError::TemporarilyUnavailable { source }
+        }
+        SourceAuthorizationError::InvalidReadModel { source } => {
+            AdminProductListingError::InvalidPersistedState { source }
+        }
+        SourceAuthorizationError::Internal { source } => {
+            AdminProductListingError::Internal { source }
+        }
+    })?;
     if allowed {
         Ok(())
     } else {
@@ -94,6 +97,14 @@ mod tests {
                 Ok(true)
             }
         }
+        async fn can_read_source(
+            &self,
+            user_id: UserId,
+            listing_source_id: ListingSourceId,
+        ) -> Result<bool, SourceAuthorizationError> {
+            self.can_write_source(user_id, listing_source_id).await
+        }
+
         async fn list_sources_user_administers(
             &self,
             _: UserId,
@@ -147,6 +158,61 @@ mod tests {
                 assert_eq!(0, authorization.calls.load(Ordering::SeqCst));
             }
         }
+    }
+    /// Answers like the partner write check of a withdrawn source: readable, not writable.
+    struct WithdrawnSource;
+    #[async_trait::async_trait]
+    impl ListingSourceAuthorization for WithdrawnSource {
+        async fn can_write_source(
+            &self,
+            _: UserId,
+            _: ListingSourceId,
+        ) -> Result<bool, SourceAuthorizationError> {
+            Ok(false)
+        }
+        async fn can_read_source(
+            &self,
+            _: UserId,
+            _: ListingSourceId,
+        ) -> Result<bool, SourceAuthorizationError> {
+            Ok(true)
+        }
+        async fn list_sources_user_administers(
+            &self,
+            _: UserId,
+            _: u32,
+            _: Option<&partnership_service::ports::AdministeredListingSourcePosition>,
+        ) -> Result<
+            partnership_service::ports::AdministeredListingSourcePage,
+            SourceAuthorizationError,
+        > {
+            panic!("management checks only the path source")
+        }
+    }
+    #[tokio::test]
+    async fn should_allow_reads_and_refuse_writes_when_only_read_access_remains() {
+        let context = context(Principal::User(UserId::new()));
+        let source = ListingSourceId::new();
+        assert!(
+            authorize_partner(
+                &context,
+                &WithdrawnSource,
+                source,
+                CredentialCapability::ProductListingsRead
+            )
+            .await
+            .is_ok()
+        );
+        assert!(matches!(
+            authorize_partner(
+                &context,
+                &WithdrawnSource,
+                source,
+                CredentialCapability::ProductListingsWrite
+            )
+            .await,
+            Err(PartnerProductListingError::Forbidden)
+        ));
     }
     #[tokio::test]
     async fn preserves_authorization_failure_cause() {

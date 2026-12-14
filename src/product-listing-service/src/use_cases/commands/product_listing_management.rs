@@ -7,8 +7,9 @@ use super::{
 };
 use crate::{
     ports::{
-        ProductListingEventAppenderFactory, ProductListingRepository,
-        ProductListingRepositoryError, ProductListingRepositoryFactory,
+        ListingSourceLifecycleGuard, ListingSourceLifecycleGuardError,
+        ListingSourceLifecycleGuardFactory, ProductListingEventAppenderFactory,
+        ProductListingRepository, ProductListingRepositoryError, ProductListingRepositoryFactory,
         ProductListingStorageVersion,
     },
     use_cases::admin_product_listing_error::AdminProductListingError,
@@ -19,25 +20,33 @@ use application::{
     transaction::{Transaction, UnitOfWork},
 };
 use auction_service::ports::AuctionReferenceValidatorFactory;
-use listing_source_core::ListingSourceId;
+use listing_source_core::{ListingSourceId, ListingSourceLifecycle};
 use product_listing_core::{
     listing_lifecycle::ListingLifecycle, product_listing_id::ProductListingId,
 };
 
 /// Internal transaction machinery. Each inbound use case authorizes before calling it.
-pub(crate) struct ProductListingManagementMutation<U, R, E, V> {
+pub(crate) struct ProductListingManagementMutation<U, R, E, V, G> {
     unit_of_work: U,
     products: R,
     events: E,
     auction_references: V,
+    sources: G,
 }
-impl<U, R, E, V> ProductListingManagementMutation<U, R, E, V> {
-    pub(crate) fn new(unit_of_work: U, products: R, events: E, auction_references: V) -> Self {
+impl<U, R, E, V, G> ProductListingManagementMutation<U, R, E, V, G> {
+    pub(crate) fn new(
+        unit_of_work: U,
+        products: R,
+        events: E,
+        auction_references: V,
+        sources: G,
+    ) -> Self {
         Self {
             unit_of_work,
             products,
             events,
             auction_references,
+            sources,
         }
     }
 }
@@ -57,12 +66,13 @@ impl Action {
     }
 }
 
-impl<U, R, E, V> ProductListingManagementMutation<U, R, E, V>
+impl<U, R, E, V, G> ProductListingManagementMutation<U, R, E, V, G>
 where
     U: UnitOfWork,
     R: ProductListingRepositoryFactory<U::Tx>,
     E: ProductListingEventAppenderFactory<U::Tx>,
     V: AuctionReferenceValidatorFactory<U::Tx>,
+    G: ListingSourceLifecycleGuardFactory<U::Tx>,
 {
     pub(crate) async fn mutate(
         &self,
@@ -91,6 +101,29 @@ where
         if loaded.version != expected_version {
             return Err(AdminProductListingError::ConcurrencyConflict);
         }
+        // A partner changes nothing of a withdrawn source, and nobody restores one of its
+        // listings. The lock keeps the lifecycle until this write commits, so a withdrawal
+        // cannot slip in between.
+        if (listing_source_id.is_some() || matches!(action, Action::Restore))
+            && self
+                .sources
+                .in_transaction(&mut tx)
+                .lock_lifecycle(loaded.value.listing_source_id())
+                .await
+                .map_err(|error| match error {
+                    ListingSourceLifecycleGuardError::LockFailed { source } => {
+                        AdminProductListingError::TemporarilyUnavailable { source }
+                    }
+                    error @ ListingSourceLifecycleGuardError::InvalidLifecyclePersisted => {
+                        AdminProductListingError::InvalidPersistedState {
+                            source: box_error(error),
+                        }
+                    }
+                })?
+                == Some(ListingSourceLifecycle::Withdrawn)
+        {
+            return Err(AdminProductListingError::ListingSourceWithdrawn);
+        }
         let mut product = loaded.value;
         match action {
             Action::Update(patch) => {
@@ -107,11 +140,17 @@ where
                 .map_err(map_patch_error)?;
             }
             Action::Withdraw => {
-                product
-                    .withdraw()
-                    .map_err(|source| AdminProductListingError::InvalidPatch {
+                let outcome = product.withdraw().map_err(|source| {
+                    AdminProductListingError::InvalidPatch {
                         source: box_error(source),
-                    })?;
+                    }
+                })?;
+                if !outcome.changed() {
+                    self.products
+                        .in_transaction(&mut tx)
+                        .keep_withdrawn(&product, loaded.version)
+                        .await?;
+                }
             }
             Action::Restore => {
                 product

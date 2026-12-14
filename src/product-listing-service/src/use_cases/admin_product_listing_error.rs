@@ -20,6 +20,10 @@ pub enum AdminProductListingError {
     ConcurrencyConflict,
     #[error("product listing is withdrawn")]
     ListingWithdrawn,
+    /// The listing's ListingSource is withdrawn: partners cannot change its listings and no
+    /// listing of it is restored before the source is reinstated.
+    #[error("listing source is withdrawn")]
+    ListingSourceWithdrawn,
     #[error("invalid product listing patch")]
     InvalidPatch {
         #[source]

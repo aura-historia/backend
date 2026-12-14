@@ -141,6 +141,32 @@ async fn should_return_none_for_unknown_or_deleted_exact_slug() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_hide_a_source_by_slug_and_by_id_when_it_is_withdrawn() {
+    let pool = get_postgres_client().await;
+    let party_id = uuid::Uuid::now_v7();
+    insert_party(&pool, party_id, "withdrawn-operator", "Withdrawn Operator").await;
+    let withdrawn = uuid::Uuid::now_v7();
+    let active = uuid::Uuid::now_v7();
+    for (id, slug) in [(withdrawn, "withdrawn-source"), (active, "active-source")] {
+        insert_source(&pool, id, slug, "Source", party_id, None, None).await;
+    }
+    withdraw_source(&pool, withdrawn).await;
+    let requested = [withdrawn, active]
+        .map(|id| ListingSourceId::try_from(id).unwrap_or_else(|error| panic!("{error}")));
+
+    assert!(read(&pool, "withdrawn-source").await.is_none());
+    assert!(read(&pool, "active-source").await.is_some());
+    assert_eq!(
+        vec![active],
+        read_ids(&pool, &requested)
+            .await
+            .iter()
+            .map(|summary| *summary.listing_source_id.as_uuid())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_find_existing_ids_ordered_by_id_and_omit_unknown_ids() {
     let pool = get_postgres_client().await;
     let party_id = uuid::Uuid::now_v7();
@@ -294,6 +320,17 @@ async fn insert_source(
             .execute(pool)
             .await
             .unwrap_or_else(|error| panic!("insert test source: {error}"));
+}
+
+async fn withdraw_source(pool: &sqlx::PgPool, id: uuid::Uuid) {
+    sqlx::query(
+        "UPDATE listing_sources SET lifecycle = 'WITHDRAWN', withdrawal_reason = 'ADMIN', withdrawn_at = now(), withdrawn_by = $2 WHERE listing_source_id = $1",
+    )
+    .bind(id)
+    .bind(uuid::Uuid::now_v7())
+    .execute(pool)
+    .await
+    .unwrap_or_else(|error| panic!("withdraw test source: {error}"));
 }
 
 async fn set_referral_configuration(

@@ -1,6 +1,6 @@
 use super::{SqlxListingSourceReaders, invalid_read, read_error};
 use domain_primitives::object_id::ObjectIdError;
-use listing_source_core::ListingSourceId;
+use listing_source_core::{ListingSourceId, ListingSourceLifecycle};
 use listing_source_service::ports::{
     ListingSourceReadError, WoocommerceSource, WoocommerceSourceReader,
 };
@@ -12,6 +12,7 @@ struct WooRow {
     listing_source_id: uuid::Uuid,
     currency: Option<String>,
     language: Option<String>,
+    lifecycle: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -28,6 +29,11 @@ impl TryFrom<WooRow> for WoocommerceSource {
                 .map_err(invalid_read)?,
             currency: parse_optional_currency(row.currency.as_deref())?,
             language: parse_optional_language(row.language.as_deref())?,
+            lifecycle: ListingSourceLifecycle::from_code(&row.lifecycle).ok_or_else(|| {
+                invalid_read(std::io::Error::other(
+                    "persisted listing source lifecycle is invalid",
+                ))
+            })?,
         })
     }
 }
@@ -67,7 +73,7 @@ impl WoocommerceSourceReader for SqlxListingSourceReaders {
         id: ListingSourceId,
     ) -> Result<Option<WoocommerceSource>, ListingSourceReadError> {
         sqlx::query_as::<_, WooRow>(
-            "SELECT c.listing_source_id,c.currency,c.language \
+            "SELECT c.listing_source_id,c.currency,c.language,s.lifecycle \
              FROM listing_source_woocommerce_ingestion_configurations c \
              JOIN listing_sources s ON s.listing_source_id=c.listing_source_id \
              JOIN listing_source_ingestion_methods m \
@@ -99,6 +105,7 @@ mod tests {
             listing_source_id,
             currency: Some("EUR".to_owned()),
             language: Some("en".to_owned()),
+            lifecycle: "ACTIVE".to_owned(),
         }
     }
 

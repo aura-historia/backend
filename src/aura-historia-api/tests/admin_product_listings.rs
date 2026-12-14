@@ -189,6 +189,7 @@ async fn fixture() -> (axum::Router, ProductListingId, sqlx::PgPool) {
         SqlxProductListingEventAppenderFactory,
         check(),
         auction_postgres::SqlxAuctionReferenceValidatorFactory,
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     ));
     let state = AdminProductListingsState::new(
         Arc::new(GetAdminProductListingHandler::new(reader.clone(), check())),

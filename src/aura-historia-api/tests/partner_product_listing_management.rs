@@ -196,6 +196,7 @@ async fn fixture() -> Fixture {
         SqlxProductListingEventAppenderFactory,
         authorization(),
         auction_postgres::SqlxAuctionReferenceValidatorFactory,
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     ));
     let authenticator = Arc::new(Auth {
         admin: ids[0],
@@ -1123,6 +1124,13 @@ impl<R: ProductListingRepository> ProductListingRepository for RacingRepository<
         self.barrier.wait().await;
         self.inner.update(product, version, event, effects).await
     }
+    async fn keep_withdrawn(
+        &mut self,
+        product: &ProductListing,
+        version: ProductListingStorageVersion,
+    ) -> Result<(), ProductListingRepositoryError> {
+        self.inner.keep_withdrawn(product, version).await
+    }
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
@@ -1138,6 +1146,7 @@ async fn independent_management_sessions_surface_cas_race_as_conflict() {
         SqlxProductListingEventAppenderFactory,
         auth(),
         auction_postgres::SqlxAuctionReferenceValidatorFactory,
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     ));
     let router = app(AppState::new().with_partner_product_listing_management(
         PartnerProductListingManagementState::new(
@@ -1261,6 +1270,13 @@ impl partnership_service::ports::ListingSourceAuthorization for FaultyAuthorizat
             Err(partnership_service::ports::SourceAuthorizationError::InvalidReadModel { source })
         }
     }
+    async fn can_read_source(
+        &self,
+        user_id: UserId,
+        listing_source_id: ListingSourceId,
+    ) -> Result<bool, partnership_service::ports::SourceAuthorizationError> {
+        self.can_write_source(user_id, listing_source_id).await
+    }
     async fn list_sources_user_administers(
         &self,
         _: UserId,
@@ -1286,6 +1302,7 @@ async fn authorization_dependencies_fail_closed_without_exposing_causes_or_touch
             SqlxProductListingEventAppenderFactory,
             authorization,
             auction_postgres::SqlxAuctionReferenceValidatorFactory,
+            product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
         ));
         let router = app(AppState::new().with_partner_product_listing_management(
             PartnerProductListingManagementState::new(

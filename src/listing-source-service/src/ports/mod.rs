@@ -1,5 +1,6 @@
 mod coverage_estimate;
 mod listing_source_details_reader;
+mod listing_source_listing_jobs;
 mod listing_source_repository;
 mod listing_source_search_reader;
 mod partnership_grant_policy;
@@ -13,6 +14,7 @@ mod woocommerce_source_reader;
 
 pub use coverage_estimate::*;
 pub use listing_source_details_reader::*;
+pub use listing_source_listing_jobs::*;
 pub use listing_source_repository::*;
 pub use listing_source_search_reader::*;
 pub use partnership_grant_policy::*;

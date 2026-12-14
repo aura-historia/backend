@@ -4933,7 +4933,10 @@ dependencies = [
  "strum 0.28.0",
  "strum_macros 0.28.0",
  "thiserror 2.0.21",
+ "time",
  "url",
+ "user-core",
+ "uuid",
 ]
 
 [[package]]
@@ -6696,6 +6699,7 @@ dependencies = [
  "localization",
  "money",
  "notification-core",
+ "partnership-service",
  "party-core",
  "platform-postgres",
  "product-listing-core",

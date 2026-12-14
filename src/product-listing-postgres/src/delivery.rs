@@ -1,5 +1,5 @@
 use application::{error::box_error, operation_context::OperationContext};
-use listing_source_core::ListingSourceId;
+use listing_source_core::{ListingSourceId, ListingSourceLifecycle};
 use listing_source_postgres::SqlxSourceLocationAccessFactory;
 use listing_source_service::{
     ports::location_default::{
@@ -220,6 +220,18 @@ impl ProductListingDeliveryReferences for References<'_> {
         &mut self,
         key: &ProductListingKey,
     ) -> Result<(), ProductListingDeliveryError> {
+        // A withdrawn source refuses delivery changes while its delivery stays readable. The
+        // lock holds the source's lifecycle until this change commits.
+        let lifecycle = sqlx::query_scalar::<_, String>(
+            crate::listing_source_listing_jobs::LOCK_SOURCE_LIFECYCLE,
+        )
+        .bind(key.listing_source_id.into_uuid())
+        .fetch_optional(self.0.connection())
+        .await
+        .map_err(fail)?;
+        if lifecycle.as_deref() == Some(ListingSourceLifecycle::Withdrawn.as_str()) {
+            return Err(ProductListingDeliveryError::Forbidden);
+        }
         sqlx::query_scalar::<_,uuid::Uuid>("SELECT product_listing_id FROM product_listings WHERE listing_source_id=$1 AND source_listing_id=$2 FOR UPDATE")
             .bind(key.listing_source_id.into_uuid()).bind(key.source_listing_id.as_ref()).fetch_optional(self.0.connection()).await.map_err(fail)?.ok_or(ProductListingDeliveryError::NotFound)?;
         Ok(())

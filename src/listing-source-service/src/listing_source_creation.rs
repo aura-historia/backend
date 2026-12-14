@@ -3,14 +3,38 @@ use crate::ports::{
     StoredListingSource,
 };
 use application::error::static_error;
-use listing_source_core::{ListingSource, ListingSourceSlugId, NewListingSource};
+use listing_source_core::{ListingSource, ListingSourceId, ListingSourceSlugId, NewListingSource};
 
 /// Bounds the inserts one creation may spend on slug candidates of a heavily reused name.
 const MAX_LISTING_SOURCE_SLUG_CANDIDATES: usize = 100;
 
+#[derive(Debug, thiserror::Error)]
+pub enum NewListingSourceError {
+    /// A withdrawn ListingSource already lists the same site; bringing the provider back is a
+    /// reinstatement of that source, not a second one.
+    #[error("a withdrawn listing source already lists this site")]
+    WithdrawnSourceExists { listing_source_id: ListingSourceId },
+    #[error(transparent)]
+    Repository(#[from] ListingSourceRepositoryError),
+}
+
 /// Persists a new ListingSource with its ingestion configuration in the caller's transaction under
-/// the first of its [`ListingSourceSlugId::candidates`] that no other ListingSource holds.
+/// the first of its [`ListingSourceSlugId::candidates`] that no other ListingSource holds. A
+/// withdrawn source with the same site host refuses the creation.
 pub async fn insert_new_listing_source(
+    sources: &mut impl ListingSourceRepository,
+    input: NewListingSource,
+    configuration: &ListingSourceIngestionConfigurations,
+) -> Result<StoredListingSource, NewListingSourceError> {
+    if let Some(site_host) = input.presentation.site_host()
+        && let Some(listing_source_id) = sources.find_withdrawn_by_site_host(&site_host).await?
+    {
+        return Err(NewListingSourceError::WithdrawnSourceExists { listing_source_id });
+    }
+    Ok(insert_under_free_slug(sources, input, configuration).await?)
+}
+
+async fn insert_under_free_slug(
     sources: &mut impl ListingSourceRepository,
     input: NewListingSource,
     configuration: &ListingSourceIngestionConfigurations,
@@ -52,6 +76,8 @@ mod tests {
         taken: HashSet<String>,
         insert_error: Option<ListingSourceRepositoryError>,
         attempted: Vec<String>,
+        withdrawn_site: Option<(String, ListingSourceId)>,
+        looked_up_hosts: Vec<String>,
     }
 
     fn unexpected() -> ListingSourceRepositoryError {
@@ -81,6 +107,18 @@ mod tests {
             _: ListingSourceId,
         ) -> Result<Option<StoredListingSource>, ListingSourceRepositoryError> {
             Err(unexpected())
+        }
+
+        async fn find_withdrawn_by_site_host(
+            &mut self,
+            site_host: &str,
+        ) -> Result<Option<ListingSourceId>, ListingSourceRepositoryError> {
+            self.looked_up_hosts.push(site_host.to_owned());
+            Ok(self
+                .withdrawn_site
+                .as_ref()
+                .filter(|(host, _)| host == site_host)
+                .map(|(_, id)| *id))
         }
 
         async fn find_deletion_blocker(
@@ -205,7 +243,9 @@ mod tests {
 
         assert!(matches!(
             stored,
-            Err(ListingSourceRepositoryError::SlugConflict { .. })
+            Err(NewListingSourceError::Repository(
+                ListingSourceRepositoryError::SlugConflict { .. }
+            ))
         ));
         assert_eq!(MAX_LISTING_SOURCE_SLUG_CANDIDATES, sources.attempted.len());
     }
@@ -225,8 +265,61 @@ mod tests {
 
         assert!(matches!(
             stored,
-            Err(ListingSourceRepositoryError::ShopifyDomainConflict { .. })
+            Err(NewListingSourceError::Repository(
+                ListingSourceRepositoryError::ShopifyDomainConflict { .. }
+            ))
         ));
+        assert_eq!(vec!["antik-und-stil"], sources.attempted);
+    }
+
+    fn with_site(mut input: NewListingSource, url: &str) -> NewListingSource {
+        input.presentation.url =
+            Some(url::Url::parse(url).unwrap_or_else(|error| panic!("test URL: {error}")));
+        input
+    }
+
+    #[tokio::test]
+    async fn should_refuse_creation_when_a_withdrawn_source_lists_the_same_site() {
+        let withdrawn = ListingSourceId::new();
+        let mut sources = FakeSources {
+            withdrawn_site: Some(("antik-und-stil.de".to_owned(), withdrawn)),
+            ..FakeSources::default()
+        };
+
+        let stored = insert_new_listing_source(
+            &mut sources,
+            with_site(
+                new_source("Antik und Stil"),
+                "https://WWW.antik-und-stil.de/shop",
+            ),
+            &partner_api(),
+        )
+        .await;
+
+        assert!(matches!(
+            stored,
+            Err(NewListingSourceError::WithdrawnSourceExists { listing_source_id })
+                if listing_source_id == withdrawn
+        ));
+        assert!(sources.attempted.is_empty());
+    }
+
+    #[tokio::test]
+    async fn should_create_a_source_whose_site_no_withdrawn_source_lists() {
+        let mut sources = FakeSources {
+            withdrawn_site: Some(("other-shop.de".to_owned(), ListingSourceId::new())),
+            ..FakeSources::default()
+        };
+
+        let stored = insert_new_listing_source(
+            &mut sources,
+            with_site(new_source("Antik und Stil"), "https://antik-und-stil.de"),
+            &partner_api(),
+        )
+        .await;
+
+        assert!(stored.is_ok());
+        assert_eq!(vec!["antik-und-stil.de"], sources.looked_up_hosts);
         assert_eq!(vec!["antik-und-stil"], sources.attempted);
     }
 }

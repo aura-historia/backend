@@ -594,6 +594,14 @@ mod tests {
             lock(&self.0).updates += 1;
             Ok(Versioned::new(product.clone(), expected_version.next()))
         }
+
+        async fn keep_withdrawn(
+            &mut self,
+            _: &ProductListing,
+            _: ProductListingStorageVersion,
+        ) -> Result<(), ProductListingRepositoryError> {
+            panic!("create never withdraws")
+        }
     }
 
     impl ProductListingEventAppenderFactory<TransactionFake> for EventsFake {

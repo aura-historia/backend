@@ -253,6 +253,59 @@ async fn should_hydrate_source_operator_partner_status_in_directory_and_details(
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_hide_auctions_in_directory_and_details_when_their_source_is_withdrawn() {
+    let pool = get_postgres_client().await;
+    let listed_source = seed_listing_source(&pool, "listed-auction-house").await;
+    let withdrawn_source = seed_listing_source(&pool, "withdrawn-auction-house").await;
+    let listed_auction = seed_auction(&pool, listed_source, "listed-sale", 0).await;
+    let withdrawn_auction = seed_auction(&pool, withdrawn_source, "withdrawn-sale", 0).await;
+    sqlx::query(
+        "UPDATE listing_sources SET lifecycle = 'WITHDRAWN', withdrawal_reason = 'ADMIN', withdrawn_at = now(), withdrawn_by = $2 WHERE listing_source_id = $1",
+    )
+    .bind(withdrawn_source.into_uuid())
+    .bind(uuid::Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("failed to withdraw listing source: {error}"));
+
+    let page = SqlxAuctionDirectoryReader::new(pool.clone())
+        .list(&ListAuctionsDirectoryRequest::default())
+        .await
+        .unwrap_or_else(|error| panic!("failed to list auction directory: {error:?}"));
+    let filtered = SqlxAuctionDirectoryReader::new(pool.clone())
+        .list(&ListAuctionsDirectoryRequest {
+            listing_source_id: Some(withdrawn_source),
+            ..ListAuctionsDirectoryRequest::default()
+        })
+        .await
+        .unwrap_or_else(|error| panic!("failed to list auction directory: {error:?}"));
+    let details = SqlxPublicAuctionDetailsReader::new(pool);
+
+    assert_eq!(
+        vec![listed_auction],
+        page.items
+            .iter()
+            .map(|item| item.auction_id)
+            .collect::<Vec<_>>()
+    );
+    assert!(filtered.items.is_empty());
+    assert!(
+        details
+            .find_by_id(withdrawn_auction)
+            .await
+            .unwrap_or_else(|error| panic!("failed to read public auction details: {error:?}"))
+            .is_none()
+    );
+    assert!(
+        details
+            .find_by_id(listed_auction)
+            .await
+            .unwrap_or_else(|error| panic!("failed to read public auction details: {error:?}"))
+            .is_some()
+    );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_return_none_for_missing_public_auction_details() {
     let pool = get_postgres_client().await;
 

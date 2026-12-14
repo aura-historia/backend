@@ -1,4 +1,4 @@
-use listing_source_core::{Domain, ListingSourceId};
+use listing_source_core::{Domain, ListingSourceId, ListingSourceLifecycle};
 use listing_source_postgres::SqlxListingSourceReaders;
 use listing_source_service::ports::{
     ShopifySourceReader, WoocommerceSignatureVerification, WoocommerceSignatureVerifier,
@@ -151,6 +151,39 @@ async fn should_require_the_operator_partnership_exact_source_grant_for_provider
             .verify(source_id, body, &signature)
             .await
             .unwrap_or_else(|error| panic!("verify granted WooCommerce signature: {error}"))
+    );
+
+    // A withdrawn source keeps its configuration: WooCommerce deliveries still verify and are
+    // then skipped, while a Shopify webhook finds no source to ingest into.
+    sqlx::query(
+        "UPDATE listing_sources SET lifecycle = 'WITHDRAWN', withdrawal_reason = 'ADMIN', \
+         withdrawn_at = now(), withdrawn_by = $2 WHERE listing_source_id = $1",
+    )
+    .bind(source_id.into_uuid())
+    .bind(uuid::Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("withdraw provider source: {error}"));
+    assert!(
+        readers
+            .find_by_domain(&domain)
+            .await
+            .unwrap_or_else(|error| panic!("read withdrawn Shopify source: {error}"))
+            .is_none()
+    );
+    assert!(matches!(
+        readers
+            .find_by_id(source_id)
+            .await
+            .unwrap_or_else(|error| panic!("read withdrawn WooCommerce source: {error}")),
+        Some(source) if source.lifecycle == ListingSourceLifecycle::Withdrawn
+    ));
+    assert_eq!(
+        WoocommerceSignatureVerification::Valid,
+        readers
+            .verify(source_id, body, &signature)
+            .await
+            .unwrap_or_else(|error| panic!("verify withdrawn WooCommerce signature: {error}"))
     );
 }
 

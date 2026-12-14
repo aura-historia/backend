@@ -159,6 +159,9 @@ use listing_source_postgres::{
 };
 use listing_source_service::use_cases::commands::create_listing_source::CreateListingSourceHandler;
 use listing_source_service::use_cases::commands::delete_listing_source::DeleteListingSourceHandler;
+use listing_source_service::use_cases::commands::listing_source_lifecycle::{
+    ListingSourceLifecycleHandler, ReinstateListingSourceUseCase, WithdrawListingSourceUseCase,
+};
 use listing_source_service::use_cases::commands::update_listing_source::UpdateListingSourceHandler;
 use listing_source_service::use_cases::queries::get_listing_source::GetListingSourceHandler;
 use listing_source_service::use_cases::queries::search_listing_sources::SearchListingSourcesHandler;
@@ -1091,6 +1094,18 @@ fn compose_app(
                         .delete(listing_sources::delete_listing_source::delete_listing_source),
                 )
                 .route(
+                    "/v1/admin/listing-sources/{listing_source_id}/withdraw",
+                    axum::routing::post(
+                        listing_sources::listing_source_lifecycle::withdraw_listing_source,
+                    ),
+                )
+                .route(
+                    "/v1/admin/listing-sources/{listing_source_id}/reinstate",
+                    axum::routing::post(
+                        listing_sources::listing_source_lifecycle::reinstate_listing_source,
+                    ),
+                )
+                .route(
                     "/v1/listing-sources/{listing_source_id}/ingestion-configurations/woocommerce",
                     axum::routing::put(listing_sources::put_ingestion_configuration::put_woocommerce_configuration),
                 )
@@ -1683,6 +1698,7 @@ async fn app_state_from_config_and_runtime(
         SqlxProductListingEventAppenderFactory::new(),
         CheckUserAdminHandler::new(unit_of_work.clone(), SqlxUserAdminReaderFactory::new()),
         auction_postgres::SqlxAuctionReferenceValidatorFactory::new(),
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     ));
     let public_auctions = runtime.public_auctions();
     let address_book = runtime.private_addresses();
@@ -1712,6 +1728,12 @@ async fn app_state_from_config_and_runtime(
         SqlxListingSourceRepositoryFactory::new(),
         CheckUserAdminHandler::new(unit_of_work.clone(), SqlxUserAdminReaderFactory::new()),
     );
+    let listing_source_lifecycle = Arc::new(ListingSourceLifecycleHandler::new(
+        unit_of_work.clone(),
+        SqlxListingSourceRepositoryFactory::new(),
+        product_listing_postgres::SqlxListingSourceListingJobsFactory::new(),
+        CheckUserAdminHandler::new(unit_of_work.clone(), SqlxUserAdminReaderFactory::new()),
+    ));
     let partner_management = runtime.partner_listing_management();
     let search_listing_sources = SearchListingSourcesHandler::new(
         unit_of_work.clone(),
@@ -2057,7 +2079,11 @@ async fn app_state_from_config_and_runtime(
         Arc::clone(&public_listing_sources.coverage),
         config.public_listing_source_read_budget(),
     )
-    .with_delete(Arc::new(delete_listing_source));
+    .with_delete(Arc::new(delete_listing_source))
+    .with_lifecycle(
+        Arc::clone(&listing_source_lifecycle) as Arc<dyn WithdrawListingSourceUseCase>,
+        listing_source_lifecycle as Arc<dyn ReinstateListingSourceUseCase>,
+    );
     use party_postgres::SqlxPartyLocationAccessFactory;
     use party_service::use_cases::party_locations::*;
     let location_admin =

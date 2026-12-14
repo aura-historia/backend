@@ -764,6 +764,14 @@ mod tests {
                 Err(error) => Err(error),
             }
         }
+
+        async fn keep_withdrawn(
+            &mut self,
+            _: &ProductListing,
+            _: ProductListingStorageVersion,
+        ) -> Result<(), ProductListingRepositoryError> {
+            panic!("upsert never repeats a withdrawal")
+        }
     }
 
     impl ProductListingEventAppenderFactory<TransactionFake> for EventsFake {

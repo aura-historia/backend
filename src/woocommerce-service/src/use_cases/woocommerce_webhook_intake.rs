@@ -1,7 +1,7 @@
 use application::operation_context::{
     CredentialCapability, OperationAuthorizationError, OperationContext, Principal,
 };
-use listing_source_core::ListingSourceId;
+use listing_source_core::{ListingSourceId, ListingSourceLifecycle};
 use listing_source_service::ports::{
     ListingSourceReadError, WoocommerceSignatureVerification, WoocommerceSignatureVerifier,
     WoocommerceSource, WoocommerceSourceReader,
@@ -194,6 +194,17 @@ where
             WoocommerceSignatureVerification::SecretNotConfigured => {
                 return Err(WoocommerceWebhookIntakeError::WebhookSecretNotConfigured);
             }
+        }
+        // A withdrawn source refuses ingestion for good. The delivery is acknowledged without
+        // effect, so WooCommerce neither retries it nor disables the webhook a reinstatement
+        // relies on.
+        if source.lifecycle == ListingSourceLifecycle::Withdrawn {
+            tracing::info!(
+                event = "woocommerce.webhook.skipped_withdrawn_source",
+                listing_source_id = %source.listing_source_id,
+                outcome = "skipped",
+            );
+            return Ok(());
         }
 
         let payload: Value = serde_json::from_slice(&raw_body)
@@ -708,6 +719,7 @@ mod tests {
             listing_source_id: ListingSourceId::new(),
             currency: Some(Currency::Eur),
             language: Some(Language::En),
+            lifecycle: ListingSourceLifecycle::Active,
         }
     }
 
@@ -1592,6 +1604,69 @@ mod tests {
         );
         assert!(
             capture_commands
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .is_empty()
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn should_acknowledge_a_signed_delivery_without_effect_when_the_source_is_withdrawn()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let source = WoocommerceSource {
+            lifecycle: ListingSourceLifecycle::Withdrawn,
+            ..source()
+        };
+        let listing_source_id = source.listing_source_id;
+        let verifier_calls = Arc::new(Mutex::new(Vec::new()));
+        let capture_commands = Arc::new(Mutex::new(Vec::new()));
+        let authorization_requests = Arc::new(Mutex::new(Vec::new()));
+        let intake = WoocommerceWebhookIntake::new(
+            TestSourceReader {
+                source,
+                calls: Arc::new(Mutex::new(0)),
+            },
+            RecordingVerifier {
+                calls: Arc::clone(&verifier_calls),
+            },
+            RecordingIntake {
+                submissions: Arc::clone(&capture_commands),
+                reply: IntakeReply::Accepted,
+            },
+            RecordingAuthorization {
+                requests: Arc::clone(&authorization_requests),
+                outcome: AuthorizationOutcome::Allowed,
+            },
+        );
+
+        intake
+            .execute(
+                &delegated_context(BTreeSet::from([CredentialCapability::ProductListingsWrite])),
+                WoocommerceWebhookIntakeCommand {
+                    listing_source_id,
+                    kind: WoocommerceProductEventKind::Update,
+                    signature: b"signature".to_vec(),
+                    raw_body: br#"{"id":42,"name":"Cabinet","status":"publish"}"#.to_vec(),
+                    delivery_id: Some("withdrawn-delivery".to_owned()),
+                },
+            )
+            .await?;
+        assert_eq!(
+            1,
+            verifier_calls
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .len()
+        );
+        assert!(
+            capture_commands
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .is_empty()
+        );
+        assert!(
+            authorization_requests
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .is_empty()

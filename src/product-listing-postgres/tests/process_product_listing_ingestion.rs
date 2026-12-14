@@ -96,6 +96,7 @@ fn handler(pool: &sqlx::PgPool) -> impl ProcessProductListingIngestionUseCase {
         SqlxAuctionReferenceValidatorFactory::new(),
         SqlxProductListingRawCaptureWriterFactory::new(),
         SqlxProductListingCommandReceiptStoreFactory::new(),
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     )
 }
 
@@ -209,6 +210,13 @@ impl<R: ProductListingRepository> ProductListingRepository for RacingRepository<
             .update(product, expected_version, current_event_id, effects)
             .await
     }
+    async fn keep_withdrawn(
+        &mut self,
+        product: &ProductListing,
+        expected_version: ProductListingStorageVersion,
+    ) -> Result<(), ProductListingRepositoryError> {
+        self.inner.keep_withdrawn(product, expected_version).await
+    }
 }
 
 #[derive(Clone, Default)]
@@ -277,6 +285,7 @@ fn racing_handler(
         SqlxAuctionReferenceValidatorFactory::new(),
         SqlxProductListingRawCaptureWriterFactory::new(),
         receipts,
+        product_listing_postgres::SqlxListingSourceLifecycleGuardFactory::new(),
     )
 }
 
@@ -1938,4 +1947,83 @@ async fn create_with_missing_auction_reference_does_not_commit_or_write_receipt(
         ))
     ));
     assert_eq!(counts(&pool).await, (0, 0, 0));
+}
+
+async fn withdraw_source(pool: &sqlx::PgPool, source: ListingSourceId) {
+    sqlx::query(
+        "UPDATE listing_sources SET lifecycle = 'WITHDRAWN', withdrawal_reason = 'ADMIN', \
+         withdrawn_at = now(), withdrawn_by = $2 WHERE listing_source_id = $1",
+    )
+    .bind(source.into_uuid())
+    .bind(uuid::Uuid::now_v7())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn withdrawn_source_skips_every_command_for_good_without_effect_or_receipt() {
+    let pool = get_postgres_client().await;
+    let source = seed_source(&pool).await;
+    let (partner, _) = seed_partner(&pool, source).await;
+    let created = prepared(
+        source,
+        Principal::System,
+        "before",
+        vec![create(source, "one")],
+    )
+    .await
+    .remove(0);
+    handler(&pool).execute(created.clone()).await.unwrap();
+    assert_eq!(counts(&pool).await, (1, 1, 1));
+    withdraw_source(&pool, source).await;
+    // A redelivered command that was applied before is skipped as well, so its replay rechecks
+    // nothing that would refuse it as a rejection.
+    assert_eq!(
+        ProductListingIngestionCompletion::SkippedWithdrawnSource,
+        handler(&pool).execute(created).await.unwrap()
+    );
+
+    let mut envelopes = prepared(
+        source,
+        Principal::System,
+        "after",
+        vec![
+            upsert(source, "one", "https://source.example.test/one-again"),
+            create(source, "two"),
+            raw_capture(source, "three", "delivery-three", 1_700_000_000),
+        ],
+    )
+    .await;
+    envelopes.extend(
+        prepared(
+            source,
+            Principal::User(partner),
+            "partner-after",
+            vec![upsert(source, "four", "https://source.example.test/four")],
+        )
+        .await,
+    );
+    for envelope in envelopes {
+        assert_eq!(
+            ProductListingIngestionCompletion::SkippedWithdrawnSource,
+            handler(&pool).execute(envelope).await.unwrap()
+        );
+    }
+
+    assert_eq!(counts(&pool).await, (1, 1, 1));
+    assert_eq!(raw_counts(&pool).await, (0, 0, 0));
+    let mut tx = application::transaction::UnitOfWork::begin(&SqlxUnitOfWork::new(pool.clone()))
+        .await
+        .unwrap();
+    use product_listing_service::ports::PartnerProductListingAuthorizer as _;
+    assert!(matches!(
+        product_listing_service::ports::PartnerProductListingAuthorizerFactory::in_transaction(
+            &SqlxPartnerProductListingAuthorizerFactory::new(),
+            &mut tx,
+        )
+        .authorize(partner, source)
+        .await,
+        Err(product_listing_service::ports::PartnerProductListingAuthorizationError::Forbidden)
+    ));
 }

@@ -676,6 +676,33 @@ async fn should_approve_existing_source_and_expose_granted_source_authorization(
         .await;
     assert!(matches!(administered, Ok(sources) if sources.items.len() == 1));
 
+    // A withdrawn source keeps its partner's read access and grant but refuses partner writes.
+    let withdrawn = sqlx::query(
+        "UPDATE listing_sources SET lifecycle = 'WITHDRAWN', withdrawal_reason = 'ADMIN', \
+         withdrawn_at = now(), withdrawn_by = $2 WHERE listing_source_id = $1",
+    )
+    .bind(source_id.into_uuid())
+    .bind(uuid::Uuid::now_v7())
+    .execute(&pool)
+    .await;
+    assert!(withdrawn.is_ok());
+    assert!(matches!(
+        authorization.can_write_source(user_id, source_id).await,
+        Ok(false)
+    ));
+    assert!(matches!(
+        authorization.can_read_source(user_id, source_id).await,
+        Ok(true)
+    ));
+    let reinstated = sqlx::query(
+        "UPDATE listing_sources SET lifecycle = 'ACTIVE', withdrawal_reason = NULL, \
+         withdrawn_at = NULL, withdrawn_by = NULL WHERE listing_source_id = $1",
+    )
+    .bind(source_id.into_uuid())
+    .execute(&pool)
+    .await;
+    assert!(reinstated.is_ok());
+
     let dissolved =
         sqlx::query("UPDATE partnerships SET business_state = 'DISSOLVED' WHERE party_id = $1")
             .bind(party_id.into_uuid())
@@ -684,6 +711,10 @@ async fn should_approve_existing_source_and_expose_granted_source_authorization(
     assert!(dissolved.is_ok());
     assert!(matches!(
         authorization.can_write_source(user_id, source_id).await,
+        Ok(false)
+    ));
+    assert!(matches!(
+        authorization.can_read_source(user_id, source_id).await,
         Ok(false)
     ));
     let administered_after_dissolution = authorization

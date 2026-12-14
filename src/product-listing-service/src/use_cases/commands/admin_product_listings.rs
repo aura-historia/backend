@@ -4,8 +4,8 @@ use super::{
 };
 use crate::{
     ports::{
-        ProductListingEventAppenderFactory, ProductListingRepositoryFactory,
-        ProductListingStorageVersion,
+        ListingSourceLifecycleGuardFactory, ProductListingEventAppenderFactory,
+        ProductListingRepositoryFactory, ProductListingStorageVersion,
     },
     use_cases::admin_product_listing_error::{AdminProductListingError, authorize_admin},
 };
@@ -63,17 +63,18 @@ pub trait RestoreAdminProductListingUseCase: Send + Sync {
     ) -> Result<AdminProductListingMutationResult, AdminProductListingError>;
 }
 
-pub struct AdminProductListingMutationHandler<U, R, E, A, V> {
-    mutation: ProductListingManagementMutation<U, R, E, V>,
+pub struct AdminProductListingMutationHandler<U, R, E, A, V, G> {
+    mutation: ProductListingManagementMutation<U, R, E, V, G>,
     check_user_admin: A,
 }
-impl<U, R, E, A, V> AdminProductListingMutationHandler<U, R, E, A, V> {
+impl<U, R, E, A, V, G> AdminProductListingMutationHandler<U, R, E, A, V, G> {
     pub fn new(
         unit_of_work: U,
         products: R,
         events: E,
         check_user_admin: A,
         auction_references: V,
+        sources: G,
     ) -> Self {
         Self {
             mutation: ProductListingManagementMutation::new(
@@ -81,19 +82,21 @@ impl<U, R, E, A, V> AdminProductListingMutationHandler<U, R, E, A, V> {
                 products,
                 events,
                 auction_references,
+                sources,
             ),
             check_user_admin,
         }
     }
 }
 
-impl<U, R, E, A, V> AdminProductListingMutationHandler<U, R, E, A, V>
+impl<U, R, E, A, V, G> AdminProductListingMutationHandler<U, R, E, A, V, G>
 where
     U: UnitOfWork,
     R: ProductListingRepositoryFactory<U::Tx>,
     E: ProductListingEventAppenderFactory<U::Tx>,
     A: CheckUserAdminUseCase,
     V: AuctionReferenceValidatorFactory<U::Tx>,
+    G: ListingSourceLifecycleGuardFactory<U::Tx>,
 {
     #[tracing::instrument(name = "mutate_admin_product_listing", skip_all, fields(product_listing_id = %id, expected_version = %expected_version, principal_type = context.principal.kind(), request_id = %context.request_id, correlation_id = %context.correlation_id))]
     async fn mutate(
@@ -123,14 +126,15 @@ where
 }
 
 #[async_trait::async_trait]
-impl<U, R, E, A, V> UpdateAdminProductListingUseCase
-    for AdminProductListingMutationHandler<U, R, E, A, V>
+impl<U, R, E, A, V, G> UpdateAdminProductListingUseCase
+    for AdminProductListingMutationHandler<U, R, E, A, V, G>
 where
     U: UnitOfWork,
     R: ProductListingRepositoryFactory<U::Tx>,
     E: ProductListingEventAppenderFactory<U::Tx>,
     A: CheckUserAdminUseCase,
     V: AuctionReferenceValidatorFactory<U::Tx>,
+    G: ListingSourceLifecycleGuardFactory<U::Tx>,
 {
     async fn execute(
         &self,
@@ -147,14 +151,15 @@ where
     }
 }
 #[async_trait::async_trait]
-impl<U, R, E, A, V> WithdrawAdminProductListingUseCase
-    for AdminProductListingMutationHandler<U, R, E, A, V>
+impl<U, R, E, A, V, G> WithdrawAdminProductListingUseCase
+    for AdminProductListingMutationHandler<U, R, E, A, V, G>
 where
     U: UnitOfWork,
     R: ProductListingRepositoryFactory<U::Tx>,
     E: ProductListingEventAppenderFactory<U::Tx>,
     A: CheckUserAdminUseCase,
     V: AuctionReferenceValidatorFactory<U::Tx>,
+    G: ListingSourceLifecycleGuardFactory<U::Tx>,
 {
     async fn execute(
         &self,
@@ -171,14 +176,15 @@ where
     }
 }
 #[async_trait::async_trait]
-impl<U, R, E, A, V> RestoreAdminProductListingUseCase
-    for AdminProductListingMutationHandler<U, R, E, A, V>
+impl<U, R, E, A, V, G> RestoreAdminProductListingUseCase
+    for AdminProductListingMutationHandler<U, R, E, A, V, G>
 where
     U: UnitOfWork,
     R: ProductListingRepositoryFactory<U::Tx>,
     E: ProductListingEventAppenderFactory<U::Tx>,
     A: CheckUserAdminUseCase,
     V: AuctionReferenceValidatorFactory<U::Tx>,
+    G: ListingSourceLifecycleGuardFactory<U::Tx>,
 {
     async fn execute(
         &self,

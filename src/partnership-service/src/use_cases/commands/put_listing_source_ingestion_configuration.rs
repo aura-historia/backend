@@ -376,6 +376,15 @@ mod tests {
             Ok(state.stored.clone())
         }
 
+        async fn find_withdrawn_by_site_host(
+            &mut self,
+
+            _: &str,
+        ) -> Result<Option<listing_source_core::ListingSourceId>, ListingSourceRepositoryError>
+        {
+            Ok(None)
+        }
+
         async fn find_deletion_blocker(
             &mut self,
             _id: ListingSourceId,
@@ -431,6 +440,14 @@ mod tests {
             _listing_source_id: ListingSourceId,
         ) -> Result<bool, SourceAuthorizationError> {
             Ok(self.allowed)
+        }
+
+        async fn can_read_source(
+            &self,
+            user_id: UserId,
+            listing_source_id: ListingSourceId,
+        ) -> Result<bool, SourceAuthorizationError> {
+            self.can_write_source(user_id, listing_source_id).await
         }
 
         async fn list_sources_user_administers(
