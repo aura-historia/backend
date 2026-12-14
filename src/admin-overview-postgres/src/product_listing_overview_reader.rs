@@ -1,12 +1,9 @@
 //! Content statistics of the active ProductListings for the admin product-listing overview.
 //!
-//! Measuring every listing reads the whole table and every description, so from
-//! [`EXACT_MEASUREMENT_LISTING_LIMIT`] estimated listings on, each request measures a random
-//! block sample of about [`SAMPLE_TARGET_LISTINGS`] listings instead: its cost stays flat as
-//! the catalogue grows. The sample uses a fixed seed, so repeated requests read the same blocks
-//! and the figures move only as the data changes. Below the limit, or before the table was ever
-//! analyzed, every listing is measured.
+//! Measuring every listing reads the whole table and every description, so each request
+//! measures the active listings of [`CONTENT_SAMPLE`] (see [`crate::listing_sample`]).
 
+use crate::listing_sample::{ListingSample, SAMPLE_SEED};
 use crate::product_listing_counts::read_product_listing_counts;
 use crate::row_mapping::{
     AdminOverviewRowMappingError, count, group_measure, group_percentiles, listing_source_type,
@@ -29,18 +26,11 @@ use admin_overview_service::{
 use application::error::box_error;
 use platform_postgres::SqlxTransaction;
 
-/// Tables with fewer estimated listings are measured completely.
-const EXACT_MEASUREMENT_LISTING_LIMIT: f64 = 100_000.0;
-
-/// Listings of every lifecycle a sample reads; only the active ones among them are measured.
-const SAMPLE_TARGET_LISTINGS: f64 = 10_000.0;
-
-/// Any fixed seed keeps the sampled blocks stable between requests.
-const SAMPLE_SEED: f64 = 3181.0;
-
-// `reltuples` is -1 until the table was first vacuumed or analyzed. It only sizes the sample.
-const ESTIMATED_LISTINGS_SQL: &str =
-    "SELECT reltuples::float8 FROM pg_class WHERE oid = 'product_listings'::regclass";
+/// Only the active listings among those the sample reads are measured.
+const CONTENT_SAMPLE: ListingSample = ListingSample {
+    exact_below: 100_000.0,
+    target_listings: 10_000.0,
+};
 
 // The materialized measurement computes each length once per listing instead of once per
 // aggregate, and `octet_length` would count bytes rather than characters of non-Latin text.
@@ -167,33 +157,20 @@ impl AdminProductListingOverviewReader for SqlxAdminProductListingOverviewReader
 pub(crate) async fn read_content_statistics(
     connection: &mut sqlx::PgConnection,
 ) -> Result<(AdminProductListingMeasurement, Vec<ContentStatisticsRow>), AdminOverviewReadError> {
-    let estimated_listings: f64 = sqlx::query_scalar(ESTIMATED_LISTINGS_SQL)
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(temporary)?;
-    let (measurement, sample_percent) = measurement(estimated_listings);
+    let plan = CONTENT_SAMPLE.plan(connection).await.map_err(temporary)?;
     let rows = sqlx::query_as::<_, ContentStatisticsRow>(CONTENT_STATISTICS_SQL)
-        .bind(sample_percent)
+        .bind(plan.percent)
         .bind(SAMPLE_SEED)
         .fetch_all(&mut *connection)
         .await
         .map_err(temporary)?;
-    Ok((measurement, rows))
+    Ok((plan.measurement, rows))
 }
 
 fn temporary(source: sqlx::Error) -> AdminOverviewReadError {
     AdminOverviewReadError::TemporarilyUnavailable {
         source: box_error(source),
     }
-}
-
-/// How to measure, and the share of table blocks to read in percent.
-fn measurement(estimated_listings: f64) -> (AdminProductListingMeasurement, f32) {
-    if estimated_listings.is_nan() || estimated_listings < EXACT_MEASUREMENT_LISTING_LIMIT {
-        return (AdminProductListingMeasurement::Exact, 100.0);
-    }
-    let percent = (SAMPLE_TARGET_LISTINGS / estimated_listings * 100.0) as f32;
-    (AdminProductListingMeasurement::Sample, percent)
 }
 
 fn overview(
@@ -424,29 +401,6 @@ mod tests {
             on_request_price: 0,
             without_price: 0,
         }
-    }
-
-    #[test]
-    fn should_measure_exactly_below_the_limit_and_before_the_first_analysis() {
-        for estimated_listings in [-1.0, 0.0, 99_999.0, f64::NAN] {
-            assert_eq!(
-                (AdminProductListingMeasurement::Exact, 100.0),
-                measurement(estimated_listings),
-                "{estimated_listings}"
-            );
-        }
-    }
-
-    #[test]
-    fn should_size_the_sample_to_the_target_from_the_limit_on() {
-        assert_eq!(
-            (AdminProductListingMeasurement::Sample, 10.0),
-            measurement(100_000.0)
-        );
-        assert_eq!(
-            (AdminProductListingMeasurement::Sample, 0.5),
-            measurement(2_000_000.0)
-        );
     }
 
     #[test]

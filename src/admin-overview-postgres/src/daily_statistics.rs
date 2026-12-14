@@ -1,6 +1,7 @@
 //! The recorded figures of closed UTC days: one `admin_daily_statistics` row per day, written
 //! by the recorder and read back for the overviews' history through the same mapping.
 
+use crate::listing_sample::measurement_from_code;
 use crate::row_mapping::{AdminOverviewRowMappingError, count, matching_run, measure};
 use admin_overview_service::{
     AdminDailyListingSourceStatistics, AdminDailyProductListingCoverage,
@@ -14,7 +15,6 @@ use admin_overview_service::{
         get_admin_overview::{
             AdminOverviewProductListingLifecycleCounts, AdminOverviewUserTierCounts,
         },
-        get_admin_product_listing_overview::AdminProductListingMeasurement,
         get_admin_search_filter_overview::{
             AdminMatchFeedback, AdminSearchFilterStateCounts, ByMatchingEvidencePolicy,
         },
@@ -36,14 +36,6 @@ SELECT
 
 const HISTORY_SQL: &str =
     "SELECT * FROM admin_daily_statistics WHERE day BETWEEN $1 AND $2 ORDER BY day";
-
-/// The persisted value of each [`AdminProductListingMeasurement`].
-pub(crate) fn measurement_code(measurement: AdminProductListingMeasurement) -> &'static str {
-    match measurement {
-        AdminProductListingMeasurement::Exact => "EXACT",
-        AdminProductListingMeasurement::Sample => "SAMPLE",
-    }
-}
 
 /// One `admin_daily_statistics` row, named like its columns.
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -354,16 +346,10 @@ fn listing_sources(
 fn product_listings(
     row: &DailyStatisticsRow,
 ) -> Result<AdminDailyProductListingStatistics, AdminOverviewRowMappingError> {
-    let measurement = match row.product_listing_measurement.as_str() {
-        "EXACT" => AdminProductListingMeasurement::Exact,
-        "SAMPLE" => AdminProductListingMeasurement::Sample,
-        _ => {
-            return Err(AdminOverviewRowMappingError::Measure {
-                field: "product_listing_measurement",
-                reason: "unknown persisted measurement",
-            });
-        }
-    };
+    let measurement = measurement_from_code(
+        "product_listing_measurement",
+        &row.product_listing_measurement,
+    )?;
     Ok(AdminDailyProductListingStatistics {
         total: count("product_listings", row.product_listings)?,
         by_lifecycle: AdminOverviewProductListingLifecycleCounts {
@@ -461,6 +447,8 @@ fn temporary(source: sqlx::Error) -> AdminOverviewReadError {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::listing_sample::measurement_code;
+    use admin_overview_service::use_cases::get_admin_product_listing_overview::AdminProductListingMeasurement;
     use time::macros::{date, datetime};
 
     /// A row whose parts agree, with distinct figures.

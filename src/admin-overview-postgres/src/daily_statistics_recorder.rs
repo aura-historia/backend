@@ -4,7 +4,8 @@
 //! on their creation time.
 
 use crate::{
-    daily_statistics::{DailyStatisticsRow, measurement_code},
+    daily_statistics::DailyStatisticsRow,
+    listing_sample::measurement_code,
     product_listing_counts::read_product_listing_counts,
     product_listing_overview_reader::{content_statistics, read_content_statistics},
     stored_calculation::begin_serialized,

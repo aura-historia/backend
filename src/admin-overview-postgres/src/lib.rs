@@ -1,6 +1,7 @@
 mod admin_overview_reader;
 mod daily_statistics;
 mod daily_statistics_recorder;
+mod listing_sample;
 mod listing_source_ingestion_counts;
 mod listing_source_overview_reader;
 mod listing_source_statistics_refresher;
