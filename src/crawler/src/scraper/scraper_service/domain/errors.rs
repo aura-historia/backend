@@ -151,7 +151,8 @@ pub enum ScraperError {
     ListingRowRegistration {
         url: Url,
         #[source]
-        source: Box<crate::spider::classification::url_metadata_repository::UrlMetadataRepositoryError>,
+        source:
+            Box<crate::spider::classification::url_metadata_repository::UrlMetadataRepositoryError>,
     },
 
     #[error("Scraping '{url}' is blocked pending product schema review '{review_id}'")]
@@ -356,6 +357,7 @@ impl RemovalEvidenceKind {
             Self::DeclaredCopy => {
                 "the page names another product URL as its canonical page or translation"
             }
+            Self::ListingRowGone => "the item's listing page still shows rows, but not the item's",
         }
     }
 

@@ -2780,6 +2780,7 @@ mod tests {
             exclude: None,
             matching: UrlPatternMatching::FullUrlSearch,
             requires_product_markup: true,
+            listing_rows: None,
         };
 
         assert!(
@@ -2798,12 +2799,14 @@ mod tests {
             exclude: None,
             matching: UrlPatternMatching::PathAndQueryFullMatch,
             requires_product_markup: false,
-            listing_rows: Some(Box::new(crate::spider::classification::listing_rows::ListingRows {
-                row: "div[id^=cc-m-product-]".to_owned(),
-                key: crate::spider::classification::listing_rows::RowKey::Attribute {
-                    name: "id".to_owned(),
+            listing_rows: Some(Box::new(
+                crate::spider::classification::listing_rows::ListingRows {
+                    row: "div[id^=cc-m-product-]".to_owned(),
+                    key: crate::spider::classification::listing_rows::RowKey::Attribute {
+                        name: "id".to_owned(),
+                    },
                 },
-            })),
+            )),
         };
 
         assert_eq!(

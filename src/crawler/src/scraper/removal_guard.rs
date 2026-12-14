@@ -87,7 +87,8 @@ fn is_the_shops_answer(kind: RemovalEvidenceKind) -> bool {
         | RemovalEvidenceKind::RemovedPageClassification
         | RemovalEvidenceKind::PlaceholderPage
         | RemovalEvidenceKind::PersistentPageDirectiveRefusal
-        | RemovalEvidenceKind::DeclaredCopy => false,
+        | RemovalEvidenceKind::DeclaredCopy
+        | RemovalEvidenceKind::ListingRowGone => false,
     }
 }
 
@@ -310,6 +311,7 @@ mod tests {
     #[case::declared_copy(RemovalEvidenceKind::DeclaredCopy)]
     #[case::disallowed_redirect(RemovalEvidenceKind::RedirectToDisallowedPage)]
     #[case::page_directive_refusal(RemovalEvidenceKind::PersistentPageDirectiveRefusal)]
+    #[case::listing_row_gone(RemovalEvidenceKind::ListingRowGone)]
     fn should_end_the_episode_on_a_removal_the_crawler_judged(
         #[case] crawler_judged: RemovalEvidenceKind,
     ) {
