@@ -22,7 +22,8 @@ use product_listing_core::{
 /// Takes a listing down in the caller's transaction, so a content notice decision commits it
 /// together with the decision. `expected_version` other than the current one is a conflict, even
 /// when the listing is already taken down; with the current version that is a no-op that keeps
-/// the first takedown.
+/// the first takedown. On any error the caller must roll the transaction back: the takedown of a
+/// withdrawn listing may already have dropped its source withdrawal's record.
 pub async fn take_down_product_listing<Tx, R, E>(
     tx: &mut Tx,
     products: &R,

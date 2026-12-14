@@ -27973,7 +27973,7 @@ components:
 
         omit to preserve, use `null` to clear, or provide a value to set. `auctionId` must identify an existing Auction for this ListingSource; omit it to preserve membership, send `null` to clear it, or send an ID to set it. Upsert restores a withdrawn listing before current
 
-        facts apply. Images and URL use the field-specific rules documented below.
+        facts apply, except a taken-down one, which it leaves unchanged. Images and URL use the field-specific rules documented below.
 
         "
       required:
