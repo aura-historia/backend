@@ -142,16 +142,18 @@ fn repeated_keys(survey: &RowSurvey) -> Vec<String> {
         .collect()
 }
 
-/// Whether the survey's keys are the numbers 0, 1, 2 … or 1, 2, 3 … in page order: a row's
-/// position names another item as soon as the shop adds or sells one.
+/// Whether the survey's keys are the numbers 0, 1, 2 … or 1, 2, 3 … in page order, bare or
+/// between a text every key shares, such as `row-1`, `row-2`: a row's position names another item
+/// as soon as the shop adds or sells one.
 fn keys_are_positions(survey: &RowSurvey) -> bool {
     if survey.keys.len() < MIN_POSITIONAL_KEYS {
         return false;
     }
+    let (prefix, suffix) = shared_text_around_numbers(&survey.keys);
     let Ok(numbers) = survey
         .keys
         .iter()
-        .map(|key| key.parse::<u64>())
+        .map(|key| key[prefix..key.len() - suffix].parse::<u64>())
         .collect::<Result<Vec<u64>, _>>()
     else {
         return false;
@@ -160,6 +162,36 @@ fn keys_are_positions(survey: &RowSurvey) -> bool {
         && numbers
             .windows(2)
             .all(|pair| pair[1] == pair[0].saturating_add(1))
+}
+
+/// The lengths, in bytes, of the text every one of `keys` starts with and ends with, short of
+/// any digit, so a number the keys share the first or last digits of stays whole: `item-10`,
+/// `item-11` share `item-`, not `item-1`.
+fn shared_text_around_numbers(keys: &[String]) -> (usize, usize) {
+    let shared = |text: fn(&str) -> Box<dyn Iterator<Item = char> + '_>| {
+        let first = &keys[0];
+        let mut length = text(first)
+            .take_while(|char| !char.is_ascii_digit())
+            .map(char::len_utf8)
+            .sum::<usize>();
+        for key in &keys[1..] {
+            length = text(first)
+                .zip(text(key))
+                .take_while(|(a, b)| a == b && !a.is_ascii_digit())
+                .map(|(a, _)| a.len_utf8())
+                .sum::<usize>()
+                .min(length);
+        }
+        length
+    };
+    let prefix = shared(|key| Box::new(key.chars()));
+    let suffix = shared(|key| Box::new(key.chars().rev()));
+    // A key that is all shared text has no number between: the parse refuses it.
+    let shortest = keys.iter().map(String::len).min().unwrap_or(0);
+    (
+        prefix.min(shortest),
+        suffix.min(shortest - prefix.min(shortest)),
+    )
 }
 
 /// The first [`MAX_KEYS_NAMED`] keys of the surveyed pages that share most of their keys with
@@ -318,6 +350,8 @@ mod tests {
     #[rstest::rstest]
     #[case::from_one(&["1", "2", "3"])]
     #[case::from_zero(&["0", "1", "2", "3"])]
+    #[case::between_shared_text(&["row-1", "row-2", "row-3"])]
+    #[case::with_a_suffix(&["item0-box", "item1-box", "item2-box"])]
     fn should_refuse_keys_that_are_the_rows_positions(#[case] keys: &[&str]) {
         assert_eq!(
             checks(&[page("/gemaelde/", survey(keys))]),
@@ -336,11 +370,21 @@ mod tests {
             )]),
             Vec::new()
         );
+        for keys in [
+            ["cc-m-product-101", "cc-m-product-102", "cc-m-product-103"],
+            ["item-10", "item-11", "item-12"],
+        ] {
+            assert_eq!(
+                checks(&[page("/gemaelde/", survey(&keys))]),
+                Vec::new(),
+                "{keys:?}"
+            );
+        }
     }
 
     #[test]
     fn should_refuse_pages_that_show_the_same_items() {
-        let keys = ["cc-m-product-1", "cc-m-product-2", "cc-m-product-3"];
+        let keys = ["cc-m-product-17", "cc-m-product-42", "cc-m-product-93"];
 
         assert_eq!(
             checks(&[
@@ -348,7 +392,7 @@ mod tests {
                 page("/neu/", survey(&keys[..2]))
             ]),
             vec![FailedApprovalCheck::ListingRowKeysShared {
-                keys: vec!["cc-m-product-1".to_owned(), "cc-m-product-2".to_owned()],
+                keys: vec!["cc-m-product-17".to_owned(), "cc-m-product-42".to_owned()],
             }]
         );
     }

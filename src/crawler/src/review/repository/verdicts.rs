@@ -28,8 +28,8 @@ use super::{
 use crate::CrawlerReviewId;
 use crate::review::agent_decisions::AgentDecisionPolicy;
 use crate::review::approval_guard::{
-    CurrentReview, FailedApprovalCheck, captured_product_url_check, product_schema_approval_checks,
-    redirect_probe_urls, url_pattern_approval_checks,
+    CurrentReview, FailedApprovalCheck, captured_listing_page_check, captured_product_url_check,
+    product_schema_approval_checks, redirect_probe_urls, url_pattern_approval_checks,
 };
 use crate::review::model::*;
 use crate::review::page_coverage::{IncompleteCoverage, ReviewPageCoverage};
@@ -87,6 +87,12 @@ pub(super) async fn guarded_url_pattern_checks(
     .into_iter()
     .chain(captured_product_url_check(
         candidate,
+        &captured,
+        url_classifier,
+    ))
+    .chain(captured_listing_page_check(
+        candidate,
+        live.url_pattern_listing_rows.as_ref(),
         &captured,
         url_classifier,
     ))
@@ -233,6 +239,9 @@ impl CrawlerReviewRepository {
                 let candidate = UrlPatternReviewCandidate::deserialize(&review.candidate_payload)
                     .map_err(|_| ReviewRepositoryError::InvalidUrlPatternCandidate)?;
                 if guarded {
+                    // The guard judges the candidate against the live rule the approval replaces,
+                    // so a change of the live configuration waits until the approval ends.
+                    lock_live_url_pattern(&mut transaction, &review.listing_source_id).await?;
                     refuse_failed_checks(
                         review_id,
                         guarded_url_pattern_checks(
