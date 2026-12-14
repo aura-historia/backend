@@ -187,10 +187,10 @@ async fn settle_unidentified_row(
     }
 }
 
-/// The batch claim of the row `url` names, shared by every spelling of its listing page. The space
-/// keeps it apart from every source listing id, which holds none.
+/// The batch claim of the row `url` names, shared by every spelling of its listing page. The NUL
+/// keeps it apart from every source listing id, which `SourceListingId` refuses to hold one.
 fn row_spelling_claim(url: &url::Url) -> String {
-    format!("row spelling {}", page_spelling_key(url))
+    format!("row spelling\0{}", page_spelling_key(url))
 }
 
 /// Retires the row `candidate`, whose page shows no identity, as the duplicate of `carrier`, the
@@ -864,6 +864,35 @@ mod tests {
 
             assert_eq!(captured_identity(&drawings), ROW_HASH);
             assert_eq!(captured_identity(&paintings), ROW_HASH);
+        }
+
+        /// A row whose page shows an identity is settled by that identity, as every product page
+        /// is, so its spelling is never looked up.
+        #[tokio::test]
+        async fn should_settle_a_row_showing_an_identity_by_its_identity() {
+            let (captured, page) = rows();
+            let mut scraper_candidates = MockScraperCandidateService::new();
+            scraper_candidates.expect_row_spelling_carrier().never();
+            carrying(
+                &mut scraper_candidates,
+                "INV-7",
+                Some((captured.as_str(), Some("Chat endormi"))),
+            );
+            expect_retired(
+                &mut scraper_candidates,
+                &page,
+                &captured,
+                SameProductEvidence::Spelling,
+            );
+            let ctx = scrape_candidate_context(
+                scraper_candidates,
+                scraping("INV-7", Some("INV-7"), Some("Chat endormi")),
+            );
+
+            let outcome = scrape_candidate(scraper_candidate("ListingSource", page), &ctx).await;
+
+            assert!(outcome.capture.is_none());
+            assert!(outcome.skipped && !outcome.errored);
         }
 
         #[tokio::test]

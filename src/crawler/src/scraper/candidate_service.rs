@@ -343,8 +343,11 @@ where
 /// The carrier of the listing row `row_item`, an item URL whose page shows no identity: the
 /// earliest stored product URL of the ListingSource other than it that names the same row in
 /// another spelling of its listing page ([`are_spellings_of_one_page`]), such as its language
-/// directory, and carries a captured listing as an [`IdentityCarrier`] does, not retired and not in
-/// an identity conflict. Such a row is captured under the hash of its own item URL, which no
+/// directory, and carries a captured listing as an [`IdentityCarrier`] does: a product URL, not
+/// retired, not in an identity conflict and without a removal the mass-removal guard holds, whose
+/// last capture recorded a product (a captured removal clears the title, as it clears the
+/// identity an [`IdentityCarrier`] shows). Such a row is captured under the hash of its own item
+/// URL, which no
 /// other spelling shares, so it is found by its spelling instead
 /// (`docs/crawler/scheduling-and-retries.md#captured-identity`). A URL that names no row has none.
 pub async fn row_spelling_carrier<'e, E>(
@@ -363,16 +366,18 @@ where
         return Ok(None);
     };
     let listing_source_id_uuid: uuid::Uuid = (*listing_source_id).into();
-    // The key's query pair narrows the source's URLs to the rows of that key; the spelling of
-    // their listing pages is compared here, as the crawler spells URLs.
+    // The key's query pair, which an item URL ends with (`item_url`), narrows the source's URLs to
+    // the rows of that key; the spelling of their listing pages is compared here, as the crawler
+    // spells URLs.
     let rows: Vec<(String, Option<String>)> = sqlx::query_as(
         "SELECT carrier.url, carrier.last_captured_title
          FROM listing_source_urls carrier
          WHERE carrier.listing_source_id = $1
            AND carrier.url <> $2
-           AND strpos(carrier.url, $3) > 0
+           AND right(carrier.url, length($3) + 1) IN ('?' || $3, '&' || $3)
            AND carrier.last_source_listing_id IS NOT NULL
-           AND carrier.last_error_kind IS DISTINCT FROM 'SourceListingIdConflict'
+           AND carrier.last_captured_title IS NOT NULL
+           AND COALESCE(carrier.last_error_kind, '') NOT IN ('SourceListingIdConflict', $4)
            AND carrier.url_class = 'product'
            AND carrier.crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
          ORDER BY carrier.created, carrier.url",
@@ -380,6 +385,7 @@ where
     .bind(listing_source_id_uuid)
     .bind(row_item.as_str())
     .bind(key_parameter)
+    .bind(MASS_REMOVAL_HELD_ERROR_KIND)
     .fetch_all(executor)
     .await?;
     for (url, title) in rows {
