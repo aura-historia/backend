@@ -325,31 +325,17 @@ mod tests {
     #[test]
     fn should_draw_every_listing_photo_as_a_background_on_the_image_ground_outside_outlook()
     -> Result<(), Box<dyn std::error::Error>> {
-        const IMAGE: &str = "https://images.example.test/bronze-vase.jpg";
+        const IMAGE: &str = "https://images.example.test/bronze-vase.jpg?v=1&w=800";
+        // IMAGE as Handlebars writes it into an attribute.
+        const RENDERED: &str =
+            "https://images.example.test/bronze-vase.jpg?v&#x3D;1&amp;w&#x3D;800";
         let mut handlebars = Handlebars::new();
         handlebars.set_strict_mode(true);
-        let product_data = json!({
-            "first_name": "Ada",
-            "listing_source_name": "Aster Antiques",
-            "listing_source_partner": false,
-            "title": "Bronze Vase",
-            "image_url": IMAGE,
-            "product_listing_url": "https://aura-historia.com/en/products/bronze-vase-a1b2c3",
-            "home_url": "https://aura-historia.com/en",
-            "watchlist_url": "https://aura-historia.com/en/me/watchlist",
-            "search_filter_url": "https://aura-historia.com/en/me/search-filter/a1b2c3d4",
-            "search_filter_id": "a1b2c3d4",
-            "search_filter_name": "Art Nouveau",
-            "old_availability": "Available",
-            "new_availability": "In stock",
-            "old_price": "100,00 €",
-            "new_price": "90,00 €",
-        });
         let mut rendered = Vec::new();
         for contract in product_listing_template_contracts() {
             rendered.push((
                 contract.path.to_owned(),
-                render_template(&handlebars, contract.template, &product_data)?,
+                render_template(&handlebars, contract.template, &product_data(Some(IMAGE)))?,
             ));
         }
         for language in ["de", "en", "es", "fr", "it"] {
@@ -362,20 +348,77 @@ mod tests {
             let other_clients = outside_outlook(&html);
             assert!(
                 other_clients.contains(&format!(
-                    "background-color:#E6DDCD;background-image:url('{IMAGE}');"
+                    "background:#E6DDCD url('{RENDERED}') center / cover no-repeat;\
+                     background-color:#E6DDCD;background-image:url('{RENDERED}');"
                 )),
                 "{path} does not draw the photo on the image ground"
             );
             assert!(
-                !other_clients.contains(&format!("src=\"{IMAGE}\"")),
+                !other_clients.contains(&format!("src=\"{RENDERED}\"")),
                 "{path} shows the photo as an <img> outside Outlook"
             );
             assert!(
-                html.contains(&format!("<!--[if mso]><img src=\"{IMAGE}\"")),
-                "{path} gives Outlook no <img> fallback"
+                html.contains(&format!("<!--[if mso]><img src=\"{RENDERED}\""))
+                    && html.contains("<!--[if !mso]><!--><div "),
+                "{path} does not split the photo between Outlook and the other clients"
             );
         }
         Ok(())
+    }
+
+    /// A listing without a photo keeps the design's empty state (no photo row on a single card,
+    /// the NO IMAGE placeholder in the digest) and draws no background or Outlook image.
+    #[test]
+    fn should_draw_no_photo_when_the_listing_has_no_image() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut handlebars = Handlebars::new();
+        handlebars.set_strict_mode(true);
+        let mut rendered = Vec::new();
+        for contract in product_listing_template_contracts() {
+            rendered.push((
+                contract.path.to_owned(),
+                render_template(&handlebars, contract.template, &product_data(None))?,
+            ));
+        }
+        for language in ["de", "en", "es", "fr", "it"] {
+            let (path, template) = digest_template(language)?;
+            let data = digest_data(vec![digest_card("Aster Antiques", false, None)]);
+            let html = render_template(&handlebars, &template, &data)?;
+            assert!(
+                html.contains("<div class=\"ah-grid-photo\" style=\"height:188px;"),
+                "{path} does not draw the NO IMAGE placeholder"
+            );
+            rendered.push((path, html));
+        }
+
+        for (path, html) in rendered {
+            assert!(
+                !html.contains("background-image") && !html.contains("<!--[if mso]><img"),
+                "{path} draws a photo for a listing without one"
+            );
+        }
+        Ok(())
+    }
+
+    /// Delivery data for the single listing templates, with the listing's photo URL.
+    fn product_data(image_url: Option<&str>) -> Value {
+        json!({
+            "first_name": "Ada",
+            "listing_source_name": "Aster Antiques",
+            "listing_source_partner": false,
+            "title": "Bronze Vase",
+            "image_url": image_url,
+            "product_listing_url": "https://aura-historia.com/en/products/bronze-vase-a1b2c3",
+            "home_url": "https://aura-historia.com/en",
+            "watchlist_url": "https://aura-historia.com/en/me/watchlist",
+            "search_filter_url": "https://aura-historia.com/en/me/search-filter/a1b2c3d4",
+            "search_filter_id": "a1b2c3d4",
+            "search_filter_name": "Art Nouveau",
+            "old_availability": "Available",
+            "new_availability": "In stock",
+            "old_price": "100,00 €",
+            "new_price": "90,00 €",
+        })
     }
 
     struct ProductListingTemplateContract {

@@ -496,8 +496,8 @@ fn presented_image_url(
 /// The templates draw a listing photo as a CSS `background-image:url('…')`, so a photo that
 /// fails to load leaves the image ground instead of a broken-image icon. A serialized URL can
 /// still hold `'` (path, fragment) and `\` (query, fragment), which would end or escape that
-/// string, so those and the `url()` parentheses are percent-encoded; the address stays the same
-/// resource.
+/// string, so those and the `url()` parentheses are percent-encoded. Image hosts resolve the
+/// encoded form like the raw one in practice, though RFC 3986 does not promise it.
 fn css_url_safe(url: &Url) -> String {
     let serialized = url.as_str();
     let mut encoded = String::with_capacity(serialized.len());
@@ -1118,8 +1118,8 @@ mod tests {
     #[rstest]
     #[case("https://shop.example/image.jpg", "https://shop.example/image.jpg")]
     #[case(
-        "https://shop.example/it's (1).jpg?q=a'b\\c#f'g\\h",
-        "https://shop.example/it%27s%20%281%29.jpg?q=a%27b%5Cc#f%27g%5Ch"
+        "https://shop.example/it's (1).jpg?q=a\\c#f'g\\h",
+        "https://shop.example/it%27s%20%281%29.jpg?q=a%5Cc#f%27g%5Ch"
     )]
     fn should_keep_the_image_url_inside_the_quoted_css_url_of_the_templates(
         #[case] image: &str,

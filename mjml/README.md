@@ -40,7 +40,9 @@ When you add or change a template:
   change", "Application approved"). It adds to the headline instead of repeating it; leave it
   out when it would only repeat it.
 - **Listing photos** are a CSS `background-image` on the image ground (`#E6DDCD`), cropped to
-  the artboard's frame (3:2 on a single listing card, 4:3 on a digest card), never an `<img>`.
+  a fixed-height frame that follows the artboard's ratio (3:2 on a single listing card, 4:3 on
+  a digest card) at full and phone width, never an `<img>`. The `background` shorthand comes
+  first, for the Gmail apps that read `background-size` only there, then the longhands.
   A provider's image can be gone or refuse the request, and a failed `<img>` shows the mail
   client's broken-image icon where a failed background leaves the ground. Only Outlook for
   Windows, which draws no CSS backgrounds, gets an `<img>` inside `<!--[if mso]>`. The adapter
