@@ -357,12 +357,16 @@ mod tests {
                 !other_clients.contains(&format!("src=\"{RENDERED}\"")),
                 "{path} shows the photo as an <img> outside Outlook"
             );
+            let frame = if path.contains("/digest/") {
+                "ah-grid-photo"
+            } else {
+                "ah-photo"
+            };
             assert!(
-                html.contains(&format!("<!--[if mso]><img src=\"{RENDERED}\""))
-                    && (html.contains("<![endif]--><!--[if !mso]><!--><div class=\"ah-photo\"")
-                        || html.contains(
-                            "<![endif]--><!--[if !mso]><!--><div class=\"ah-grid-photo\""
-                        )),
+                html.split_once(&format!("<!--[if mso]><img src=\"{RENDERED}\""))
+                    .and_then(|(_, outlook)| outlook.split_once("<![endif]-->"))
+                    .is_some_and(|(_, after)| after
+                        .starts_with(&format!("<!--[if !mso]><!--><div class=\"{frame}\""))),
                 "{path} does not split the photo between Outlook and the other clients"
             );
         }
