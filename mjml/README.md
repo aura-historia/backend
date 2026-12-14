@@ -36,8 +36,9 @@ When you add or change a template:
   one plain statement that names the thing or the state, with no full stop (a question keeps its
   question mark), no `<em>` or other italic for effect, and no slogan or pair of short sentences.
   Quotation marks, not italics, set off a value such as a saved search's name. An eyebrow
-  (`mj-class="eyebrow"`) is only for context the headline does not give, such as the status
-  ("Price change"), and never restates the headline; leave it out otherwise.
+  (`mj-class="eyebrow"`) is only for context, such as the kind of email or its status ("Price
+  change", "Application approved"). It adds to the headline instead of repeating it; leave it
+  out when it would only repeat it.
 - Each variable a template uses must be in the template data. The adapter's template tests
   render every file in Handlebars strict mode to prove it; delivery itself renders leniently,
   so a missing variable would silently render empty.

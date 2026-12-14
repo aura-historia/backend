@@ -9,7 +9,7 @@ previewText: Plus de recherches enregistrées, une correspondance qui regarde au
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">OFFRES</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Pro et Ultimate étendent vos alertes recherche</H1>
+<H1 paddingTop="36" paddingBottom="20">Pro et Ultimate étoffent vos alertes recherche</H1>
 <Paragraph paddingBottom="16">Vous utilisez déjà les alertes recherche avec l’offre gratuite. Si vous collectionnez dans plusieurs domaines ou souhaitez des résultats plus justes, Pro et Ultimate vont plus loin :</Paragraph>
 <UnorderedList>
   <ListItem paddingBottom="6">Plus de recherches enregistrées et une liste de suivi plus longue.</ListItem>

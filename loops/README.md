@@ -71,8 +71,8 @@ fallback.firstName: there
   [Headings](https://github.com/aura-historia/webapp/blob/develop/docs/design-guidelines.md#headings):
   the `<H1>` is one plain statement that names what the email is about, with no full stop (a
   question keeps its question mark), no `<Em>` or other italic for effect, and no slogan or pair of
-  short sentences. Quotation marks, not italics, set off a value. The masthead kicker is only for
-  context, such as the kind of email, and never restates the headline.
+  short sentences. Quotation marks, not italics, set off a value. The masthead kicker only labels
+  the email's topic or kind (`SEARCH ALERTS`, `WELCOME`); it does not carry the message.
 - Footers can use only `{system.company_name}`, `{system.company_address}`,
   `{system.mailing_list_name}`, `{contact.email}` and must link to `{system.unsubscribe_link}`.
   Loops takes the company name and address from its domain settings.
