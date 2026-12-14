@@ -1461,3 +1461,48 @@ async fn content_notice_takedown_of_a_withdrawn_listing_records_only_its_mark() 
         Err(AdminProductListingError::ConcurrencyConflict)
     ));
 }
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn takedown_check_refuses_a_takedown_without_a_complete_decision() {
+    let pool = get_postgres_client().await;
+    let active = seed(&pool, None, "active-takedown").await;
+    let withdrawn = seed(&pool, None, "incomplete-takedown").await;
+    WithdrawAdminProductListingUseCase::execute(
+        &handler(&pool),
+        &context(),
+        lifecycle(withdrawn, detail(&pool, withdrawn).await.summary.version),
+    )
+    .await
+    .unwrap();
+    let notice = uuid::Uuid::now_v7();
+    let admin = uuid::Uuid::now_v7();
+
+    for (listing, reason, content_notice_id, admin) in [
+        (withdrawn, None, None, Some(admin)),
+        (withdrawn, None, Some(notice), Some(admin)),
+        (withdrawn, Some("ADMIN"), Some(notice), Some(admin)),
+        (withdrawn, Some("CONTENT_NOTICE"), None, Some(admin)),
+        (withdrawn, Some("ADMIN"), None, None),
+        (active, Some("ADMIN"), None, Some(admin)),
+    ] {
+        let error = sqlx::query(
+            "UPDATE product_listings SET takedown_reason = $2, takedown_content_notice_id = $3, \
+             taken_down_at = now(), taken_down_by = $4 WHERE product_listing_id = $1",
+        )
+        .bind(listing.into_uuid())
+        .bind(reason)
+        .bind(content_notice_id)
+        .bind(admin)
+        .execute(&pool)
+        .await
+        .expect_err("an incomplete takedown violates the check");
+
+        assert_eq!(
+            Some("product_listings_takedown_check"),
+            error
+                .as_database_error()
+                .and_then(|error| error.constraint()),
+            "{reason:?} {content_notice_id:?} {admin:?}"
+        );
+    }
+}
