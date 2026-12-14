@@ -89,7 +89,7 @@ pub struct AdminListingSourcePresence {
 
 /// How many listings the sources of a group have; all zero for a group without sources.
 /// Estimated per source from a sample when the measurement says so: a source with few listings
-/// then often counts zero, so the median is rough while the mean stays unbiased.
+/// can then count zero, so the median and p90 are rough while the mean stays unbiased.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct AdminListingsPerSource {
     pub total: AdminCountDistribution,

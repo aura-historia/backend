@@ -27,7 +27,7 @@ use time::OffsetDateTime;
 // per type that has sources. A source is quiet when its newest listing was created more than
 // 720 hours (30 days) before the calculation; hours keep the session time zone out of it.
 // Presence follows the exact flag, not the estimated counts, which may be zero for a source
-// with listings; the maximum of an estimate is rounded to a whole listing.
+// with listings.
 const LISTING_STATISTICS_SQL: &str = r#"
 WITH sources AS (
     SELECT
@@ -43,33 +43,33 @@ WITH sources AS (
         statistics.listings_created_last_7_days,
         statistics.last_listing_created < calculation.as_of - interval '720 hours' AS created_nothing_last_30_days
     FROM listing_sources source
-    LEFT JOIN admin_listing_source_statistics statistics
+    LEFT JOIN admin_listing_source_listing_statistics statistics
       ON statistics.listing_source_id = source.listing_source_id
-    LEFT JOIN admin_listing_source_statistics_calculation calculation ON true
+    LEFT JOIN admin_listing_source_listing_statistics_calculation calculation ON true
 )
 SELECT
-    (SELECT as_of FROM admin_listing_source_statistics_calculation) AS as_of,
-    (SELECT listings_per_source_measurement FROM admin_listing_source_statistics_calculation)
+    (SELECT as_of FROM admin_listing_source_listing_statistics_calculation) AS as_of,
+    (SELECT listings_per_source_measurement FROM admin_listing_source_listing_statistics_calculation)
         AS listings_per_source_measurement,
     listing_source_type,
     COUNT(*) FILTER (WHERE has_active_listings)::bigint AS with_active_listings,
     COUNT(*) FILTER (WHERE NOT has_active_listings)::bigint AS only_withdrawn_listings,
     COUNT(*) FILTER (WHERE without_listings)::bigint AS without_listings,
-    AVG(total) AS total_mean,
-    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY total) AS total_percentiles,
-    round(MAX(total))::bigint AS total_max,
-    AVG(active) AS active_mean,
-    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY active) AS active_percentiles,
-    round(MAX(active))::bigint AS active_max,
-    AVG(withdrawn) AS withdrawn_mean,
-    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY withdrawn) AS withdrawn_percentiles,
-    round(MAX(withdrawn))::bigint AS withdrawn_max,
-    AVG(active_sold_or_unavailable) AS active_sold_or_unavailable_mean,
-    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY active_sold_or_unavailable) AS active_sold_or_unavailable_percentiles,
-    round(MAX(active_sold_or_unavailable))::bigint AS active_sold_or_unavailable_max,
-    AVG(active_other) AS active_other_mean,
-    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY active_other) AS active_other_percentiles,
-    round(MAX(active_other))::bigint AS active_other_max,
+    AVG(total)::float8 AS total_mean,
+    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY total::float8) AS total_percentiles,
+    MAX(total) AS total_max,
+    AVG(active)::float8 AS active_mean,
+    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY active::float8) AS active_percentiles,
+    MAX(active) AS active_max,
+    AVG(withdrawn)::float8 AS withdrawn_mean,
+    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY withdrawn::float8) AS withdrawn_percentiles,
+    MAX(withdrawn) AS withdrawn_max,
+    AVG(active_sold_or_unavailable)::float8 AS active_sold_or_unavailable_mean,
+    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY active_sold_or_unavailable::float8) AS active_sold_or_unavailable_percentiles,
+    MAX(active_sold_or_unavailable) AS active_sold_or_unavailable_max,
+    AVG(active_other)::float8 AS active_other_mean,
+    percentile_cont(ARRAY[0.5, 0.9]::float8[]) WITHIN GROUP (ORDER BY active_other::float8) AS active_other_percentiles,
+    MAX(active_other) AS active_other_max,
     COALESCE(SUM(listings_created_last_7_days), 0)::bigint AS listings_created_last_7_days,
     COUNT(*) FILTER (WHERE listings_created_last_7_days > 0)::bigint AS sources_with_new_listings_last_7_days,
     COUNT(*) FILTER (WHERE has_active_listings AND created_nothing_last_30_days)::bigint AS quiet_sources

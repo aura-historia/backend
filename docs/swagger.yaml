@@ -28089,9 +28089,10 @@ components:
           description: |
             How `listingsPerSource` was counted. `EXACT` counts every listing of each source.
             `SAMPLE`, used once the catalogue is large, counts each source's listings in a fixed
-            random sample of the table and scales them up, so its figures are approximate: means,
-            `p90` and `max`, which depend mostly on large sources, hold up, while a source with
-            few listings often estimates 0 and makes `median` rough. `presence` and `activity`
+            random sample of the table's blocks and scales them up to whole listings, so its
+            figures are approximate. `mean` and `max`, which depend mostly on large sources, stay
+            close. A source's listings tend to share blocks, so a source with a few hundred
+            listings can estimate 0, and `median` and `p90` are rough. `presence` and `activity`
             are exact either way.
         all:
           $ref: "#/components/schemas/AdminListingSourceGroupStatisticsData"
@@ -28148,8 +28149,7 @@ components:
       description: |
         How many listings a source has, over the sources with at least one listing
         (`withActiveListings` plus `onlyWithdrawnListings`), exact or estimated as
-        `listingsPerSourceMeasurement` says. A sampled source's estimates are fractional, which
-        means keep, and `max` is rounded to a whole listing. `activeSoldOrUnavailable` and
+        `listingsPerSourceMeasurement` says. `activeSoldOrUnavailable` and
         `activeOther` partition `active`; `active` and `withdrawn` partition `total`.
       required: [total, active, withdrawn, activeSoldOrUnavailable, activeOther]
       properties:

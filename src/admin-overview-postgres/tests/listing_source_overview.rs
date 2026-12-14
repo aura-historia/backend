@@ -67,12 +67,25 @@ async fn refresh(
     pool: &sqlx::PgPool,
     max_age: Duration,
 ) -> Option<AdminListingSourceStatisticsRefresh> {
+    refresh_with(
+        pool,
+        SqlxAdminListingSourceStatisticsRefresherFactory::new(),
+        max_age,
+    )
+    .await
+}
+
+async fn refresh_with(
+    pool: &sqlx::PgPool,
+    refresher: SqlxAdminListingSourceStatisticsRefresherFactory,
+    max_age: Duration,
+) -> Option<AdminListingSourceStatisticsRefresh> {
     let unit_of_work = platform_postgres::SqlxUnitOfWork::new(pool.clone());
     let mut tx = unit_of_work
         .begin()
         .await
         .unwrap_or_else(|error| panic!("failed to begin refresh transaction: {error}"));
-    let refresh = SqlxAdminListingSourceStatisticsRefresherFactory::new()
+    let refresh = refresher
         .in_transaction(&mut tx)
         .refresh_if_older_than(max_age)
         .await
@@ -354,6 +367,83 @@ async fn should_store_per_source_statistics_and_group_them_by_current_type() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_scale_up_the_listings_a_sample_counts_per_source() {
+    let pool = get_postgres_client().await;
+    let party_id = seed_party(&pool).await;
+    for _ in 0..2 {
+        let dealer = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
+        for _ in 0..150 {
+            seed_product_listing(&pool, dealer, ListingSeed::ACTIVE).await;
+        }
+    }
+    sqlx::query("ANALYZE product_listings")
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("failed to analyze listings: {error}"));
+    let estimated_listings: f64 = sqlx::query_scalar(
+        "SELECT reltuples::float8 FROM pg_class WHERE oid = 'product_listings'::regclass",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("failed to read the estimate: {error}"));
+    let target_listings = estimated_listings * 0.6;
+    let percent = (target_listings / estimated_listings * 100.0) as f32;
+    let scale = 100.0 / f64::from(percent);
+
+    let refreshed = refresh_with(
+        &pool,
+        SqlxAdminListingSourceStatisticsRefresherFactory::with_sample_size(0.0, target_listings),
+        Duration::ZERO,
+    )
+    .await
+    .unwrap_or_else(|| panic!("expected a due refresh"));
+    let estimates: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT estimated_listings, estimated_active_listings FROM admin_listing_source_listing_statistics",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap_or_else(|error| panic!("failed to read the estimates: {error}"));
+    let statistics = read_overview()
+        .await
+        .listing_statistics
+        .unwrap_or_else(|| panic!("expected stored statistics"));
+
+    assert_eq!(
+        AdminProductListingMeasurement::Sample,
+        refreshed.measurement
+    );
+    assert!(
+        (1..=300).contains(&refreshed.measured_listings),
+        "the sample read {} listings",
+        refreshed.measured_listings
+    );
+    let mut sampled_listings = 0;
+    for (listings, active) in estimates {
+        let sampled = (listings as f64 / scale).round();
+        assert_eq!(
+            listings,
+            (sampled * scale).round() as i64,
+            "an estimate is not a sample count scaled by {scale}"
+        );
+        assert_eq!(listings, active);
+        sampled_listings += sampled as u64;
+    }
+    assert_eq!(refreshed.measured_listings, sampled_listings);
+    assert_eq!(
+        AdminProductListingMeasurement::Sample,
+        statistics.listings_per_source_measurement
+    );
+    assert_eq!(
+        AdminListingSourcePresence {
+            with_active_listings: 2,
+            only_withdrawn_listings: 0,
+            without_listings: 0,
+        },
+        statistics.all.presence
+    );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_read_presence_from_exact_flags_when_a_sample_estimated_the_counts() {
     let pool = get_postgres_client().await;
     let party_id = seed_party(&pool).await;
@@ -361,18 +451,18 @@ async fn should_read_presence_from_exact_flags_when_a_sample_estimated_the_count
     let unsampled_dealer = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
     let withdrawn_dealer = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
     sqlx::query(
-        "INSERT INTO admin_listing_source_statistics_calculation (as_of, listings_per_source_measurement) VALUES (now(), 'SAMPLE')",
+        "INSERT INTO admin_listing_source_listing_statistics_calculation (as_of, listings_per_source_measurement) VALUES (now(), 'SAMPLE')",
     )
     .execute(&pool)
     .await
     .unwrap_or_else(|error| panic!("failed to store the calculation: {error}"));
     for (listing_source_id, has_active_listings, listings, active) in [
-        (large_dealer, true, 450.4, 250.25),
-        (unsampled_dealer, true, 0.0, 0.0),
-        (withdrawn_dealer, false, 22.5, 0.0),
+        (large_dealer, true, 450_i64, 250_i64),
+        (unsampled_dealer, true, 0, 0),
+        (withdrawn_dealer, false, 20, 0),
     ] {
         sqlx::query(
-            "INSERT INTO admin_listing_source_statistics (listing_source_id, has_active_listings, last_listing_created, listings_created_last_7_days, estimated_listings, estimated_active_listings, estimated_active_sold_or_unavailable_listings) VALUES ($1, $2, now(), 0, $3, $4, 0)",
+            "INSERT INTO admin_listing_source_listing_statistics (listing_source_id, has_active_listings, last_listing_created, listings_created_last_7_days, estimated_listings, estimated_active_listings, estimated_active_sold_or_unavailable_listings) VALUES ($1, $2, now(), 0, $3, $4, 0)",
         )
         .bind(listing_source_id)
         .bind(has_active_listings)
@@ -401,12 +491,8 @@ async fn should_read_presence_from_exact_flags_when_a_sample_estimated_the_count
         statistics.all.presence
     );
     let per_source = statistics.all.listings_per_source;
-    assert_distribution(
-        (472.9 / 3.0, 22.5, 22.5 + 0.8 * (450.4 - 22.5), 450),
-        per_source.total,
-        "total",
-    );
-    assert_distribution((250.25 / 3.0, 0.0, 200.2, 250), per_source.active, "active");
+    assert_distribution((470.0 / 3.0, 20.0, 364.0, 450), per_source.total, "total");
+    assert_distribution((250.0 / 3.0, 0.0, 200.0, 250), per_source.active, "active");
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
@@ -445,7 +531,7 @@ async fn should_store_nothing_after_waiting_for_a_concurrent_refresh() {
 async fn wait_for_a_refresh_waiting_on_the_lock(pool: &sqlx::PgPool) {
     for _ in 0..200 {
         let waiting: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM pg_locks WHERE NOT granted AND relation = 'admin_listing_source_statistics_calculation'::regclass",
+            "SELECT COUNT(*) FROM pg_locks WHERE NOT granted AND relation = 'admin_listing_source_listing_statistics_calculation'::regclass",
         )
         .fetch_one(pool)
         .await

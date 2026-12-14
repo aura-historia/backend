@@ -19,6 +19,7 @@ const ESTIMATED_LISTINGS_SQL: &str =
 
 /// How large a table one measurement still reads completely, and how many listings it reads
 /// from a larger one.
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct ListingSample {
     /// Tables with fewer estimated listings are measured completely.
     pub(crate) exact_below: f64,
@@ -65,6 +66,14 @@ pub(crate) fn measurement_code(measurement: AdminProductListingMeasurement) -> &
     match measurement {
         AdminProductListingMeasurement::Exact => "EXACT",
         AdminProductListingMeasurement::Sample => "SAMPLE",
+    }
+}
+
+impl ListingSamplePlan {
+    /// The inverse sampling fraction: a count in the sample times it estimates the count in the
+    /// table without bias, since every block is read with the same probability.
+    pub(crate) fn scale(&self) -> f64 {
+        100.0 / f64::from(self.percent)
     }
 }
 
@@ -120,6 +129,12 @@ mod tests {
             plan(AdminProductListingMeasurement::Sample, 0.5),
             SAMPLE.plan_for(2_000_000.0)
         );
+    }
+
+    #[test]
+    fn should_scale_sample_counts_up_by_the_inverse_sampling_fraction() {
+        assert_eq!(1.0, SAMPLE.plan_for(0.0).scale());
+        assert_eq!(20.0, SAMPLE.plan_for(200_000.0).scale());
     }
 
     #[test]
