@@ -4244,6 +4244,101 @@ async fn should_take_an_agent_product_page_selector_only_once_it_leaves_the_home
     assert_eq!(live.as_deref(), Some("body.single-product"));
 }
 
+/// The guard waits for an information page the console has yet to fetch, since it may show the
+/// selector, and judges without one whose fetch failed, which the console tries again only an hour
+/// later.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_wait_for_an_information_page_until_its_fetch_is_read_or_failed() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 3);
+    let listing_source_id = listing_source_on(&pool, SHOP).await;
+    let sample: Vec<String> = ITEM_PATHS
+        .iter()
+        .chain(&OTHER_PATHS)
+        .chain(&["/"])
+        .map(|path| shop_url(path))
+        .collect();
+    let review_id = repository
+        .create_url_pattern_review(
+            &listing_source_id,
+            "manual_url_pattern_required",
+            UrlPatternDecision::Undecided,
+            &sample,
+            None,
+        )
+        .await
+        .unwrap();
+    let staged = repository
+        .update_candidate_payload(
+            review_id,
+            ReviewActor::AgentAuthor,
+            version(&repository, review_id).await,
+            json!({
+                "decision": {
+                    "type": "PATTERN",
+                    "value": "/[^/?#]+(?:/[^/?#]+)*",
+                    "matching": "PATH_AND_QUERY_FULL_MATCH",
+                    "product_page_selector": "body.single-post",
+                },
+                "current_pattern": null,
+            }),
+        )
+        .await
+        .unwrap();
+    let due = repository.redirect_probes_due(review_id).await.unwrap();
+    let selector = due.product_page_selector.unwrap();
+    let impressum = shop_url("/impressum");
+    for url in due.urls.iter().filter(|url| url.as_str() != impressum) {
+        let reading = SelectorMatch {
+            selector: selector.clone(),
+            elements: usize::from(url.path().starts_with("/item/")),
+        };
+        repository
+            .record_sample_redirect(
+                review_id,
+                &SampleFetch {
+                    url,
+                    final_url: url,
+                    describes_one_product: false,
+                    rows: None,
+                    selector_match: Some(&reading),
+                },
+            )
+            .await
+            .unwrap();
+    }
+
+    let refusal = repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(staged))
+        .await;
+    assert!(
+        matches!(
+            &refusal,
+            Err(ReviewRepositoryError::AgentApprovalRefused { failed_checks, .. })
+                if matches!(failed_checks.as_slice(), [FailedApprovalCheck::ProductPageSelectorNotRead { .. }])
+        ),
+        "{refusal:?}"
+    );
+
+    repository
+        .record_sample_probe_failure(review_id, &url::Url::parse(&impressum).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        repository
+            .redirect_probes_due(review_id)
+            .await
+            .unwrap()
+            .urls,
+        Vec::<url::Url>::new(),
+        "a failed fetch is tried again only later"
+    );
+    repository
+        .approve_review(review_id, ReviewActor::AgentReviewer, approval(staged))
+        .await
+        .unwrap();
+}
+
 /// The guard judges an agent's listing-row rule against the live rule the approval replaces: a
 /// rule a human sets while the approval waits for the source's row is a live rule the agent's
 /// approval would change, which the guard refuses.

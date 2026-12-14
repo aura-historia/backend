@@ -28,6 +28,9 @@ use url::Url;
 /// day, so the console fetches a review's probe URLs at most about daily however often its approval
 /// checks are read.
 const REDIRECT_EVIDENCE_MAX_AGE_SECS: f64 = 86_400.0;
+/// How long a failed fetch of a sample URL stands, in seconds: an hour, after which the console
+/// fetches the URL again, and until which the guard reads it as failed rather than queued.
+const FAILED_PROBE_RETRY_SECS: f64 = 3_600.0;
 
 /// The redirect probe URLs the console has yet to fetch for a review, and the listing-row rule
 /// and the product page selector whose reading of each page it records with the fetch.
@@ -100,7 +103,9 @@ impl CrawlerReviewRepository {
                         .is_some_and(|reading| reading.selector == *selector)
                 })
             };
-            if !recorded.as_ref().is_some_and(surveyed) {
+            if !recorded.as_ref().is_some_and(surveyed)
+                && !recently_failed(&mut transaction, review_id, &url).await?
+            {
                 urls.push(url);
             }
         }
@@ -109,6 +114,29 @@ impl CrawlerReviewRepository {
             listing_rows,
             product_page_selector,
         })
+    }
+
+    /// Records that the console's fetch of the sample URL `url` of the review `review_id` failed
+    /// now, on the [sample rows that stand for it](probe_rows), so the guard reads it as failed
+    /// rather than queued and the console tries it again only after [`FAILED_PROBE_RETRY_SECS`].
+    /// A URL outside the review's sample records nothing.
+    pub async fn record_sample_probe_failure(
+        &self,
+        review_id: CrawlerReviewId,
+        url: &Url,
+    ) -> Result<(), sqlx::Error> {
+        let mut transaction = self.pool.begin().await?;
+        let rows_of_probe = probe_rows(&mut transaction, review_id, url).await?;
+        sqlx::query(
+            "UPDATE crawler_review_urls SET redirect_probe_failed = clock_timestamp() \
+             WHERE review_id = $1 AND url = ANY($2)",
+        )
+        .bind(review_id.as_uuid())
+        .bind(rows_of_probe)
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        Ok(())
     }
 
     /// Records the console's `fetch` of a sample URL of the review `review_id` now on the
@@ -135,7 +163,7 @@ impl CrawlerReviewRepository {
             "UPDATE crawler_review_urls \
              SET redirect_target = $3, redirect_checked = clock_timestamp(), \
                  redirect_target_describes_one_product = $4, listing_row_survey = $5, \
-                 product_page_selector_survey = $6 \
+                 product_page_selector_survey = $6, redirect_probe_failed = NULL \
              WHERE review_id = $1 AND url = ANY($2)",
         )
         .bind(review_id.as_uuid())
@@ -149,6 +177,42 @@ impl CrawlerReviewRepository {
         transaction.commit().await?;
         Ok(())
     }
+}
+
+/// The review's `probe_urls` whose latest fetch failed within [`FAILED_PROBE_RETRY_SECS`], which
+/// the approval guard tells from those still queued.
+pub(super) async fn fetch_failed_probes(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    review_id: CrawlerReviewId,
+    probe_urls: &[Url],
+) -> Result<Vec<Url>, sqlx::Error> {
+    let mut failed = Vec::new();
+    for url in probe_urls {
+        if recently_failed(transaction, review_id, url).await? {
+            failed.push(url.clone());
+        }
+    }
+    Ok(failed)
+}
+
+/// Whether the console's latest fetch of the sample URL `url`, as its [rows](probe_rows) record
+/// it, failed within [`FAILED_PROBE_RETRY_SECS`].
+async fn recently_failed(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    review_id: CrawlerReviewId,
+    url: &Url,
+) -> Result<bool, sqlx::Error> {
+    let rows_of_probe = probe_rows(transaction, review_id, url).await?;
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM crawler_review_urls \
+         WHERE review_id = $1 AND url = ANY($2) \
+           AND redirect_probe_failed > NOW() - make_interval(secs => $3))",
+    )
+    .bind(review_id.as_uuid())
+    .bind(rows_of_probe)
+    .bind(FAILED_PROBE_RETRY_SECS)
+    .fetch_one(&mut **transaction)
+    .await
 }
 
 /// The recorded fetches of the review's `probe_urls`, as the approval guard reads them: each

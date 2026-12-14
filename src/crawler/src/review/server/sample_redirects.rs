@@ -23,9 +23,9 @@ impl ReviewServer {
     /// Fetches the redirect probe URLs of the review `review_id` that have no recent fetch
     /// recorded, one after the other at the shop's pacing, and records where each led, what the
     /// candidate's listing-row rule, if it has one, read on the page, and whether its product page
-    /// selector, if it has one, matched it. Best effort: a URL whose
-    /// fetch fails records nothing, and nothing here refuses the request; the guard refuses while
-    /// none of the URLs has a recorded fetch.
+    /// selector, if it has one, matched it. Best effort: a URL whose fetch fails records the
+    /// failure, and nothing here refuses the request; the guard refuses while none of the URLs has
+    /// a recorded fetch.
     pub(super) async fn probe_sample_redirects(&self, review_id: CrawlerReviewId) {
         let RedirectProbes {
             urls: due,
@@ -51,10 +51,12 @@ impl ReviewServer {
                     Ok(Ok(fetched)) => fetched,
                     Ok(Err(error)) => {
                         debug!(review_id = %review_id, url = %url, error = %error, "could not fetch a redirect probe URL");
+                        server.record_probe_failure(review_id, &url).await;
                         continue;
                     }
                     Err(_) => {
                         debug!(review_id = %review_id, url = %url, "a redirect probe URL's fetch timed out");
+                        server.record_probe_failure(review_id, &url).await;
                         continue;
                     }
                 };
@@ -92,5 +94,17 @@ impl ReviewServer {
         });
         // Dropping the handle at the deadline leaves the task running.
         let _ = tokio::time::timeout(REDIRECT_PROBE_WAIT, probes).await;
+    }
+
+    /// Records that the fetch of the review `review_id`'s probe URL `url` failed, so the guard
+    /// reads it as failed rather than still queued. Best effort, as the fetch is.
+    async fn record_probe_failure(&self, review_id: CrawlerReviewId, url: &url::Url) {
+        if let Err(error) = self
+            .repository
+            .record_sample_probe_failure(review_id, url)
+            .await
+        {
+            warn!(review_id = %review_id, error = %error, "could not record a failed redirect probe fetch");
+        }
     }
 }

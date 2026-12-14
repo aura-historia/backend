@@ -178,21 +178,24 @@ pub enum FailedApprovalCheck {
         fetched: usize,
     },
     /// The pattern has a product page selector, and the review's sample holds no homepage on the
-    /// crawl host, or one that led off it when the console fetched it: nothing shows the selector
-    /// leaves a page that is no product out.
+    /// crawl host, or one that led off it or failed when the console fetched it: nothing shows the
+    /// selector leaves a page that is no product out.
     ProductPageSelectorWithoutHomepage,
-    /// The pattern has a product page selector the console has not yet read on any of the sample
-    /// URLs it takes, or on the sample's homepage: what it keeps is not known yet, so the guard
-    /// does not pass the pattern.
+    /// The pattern has a product page selector the console has not yet read on the sample's
+    /// homepage or an information page, or on enough of the sample URLs it takes, while those
+    /// fetches are still queued: what it keeps is not known yet, so the guard does not pass the
+    /// pattern.
     ProductPageSelectorNotRead {
         probe_urls: usize,
     },
-    /// The pattern's product page selector matched exactly one element of fewer than two pages
-    /// among the `probe_urls` sample URLs it takes, of which the console read it on `read`, so it
-    /// may name one page rather than the product template, and the scraper might keep none of the
-    /// shop's other products. Probes that led to one page count once.
+    /// The pattern's product page selector matched exactly one element of `shown` pages, fewer
+    /// than the `required` two (or every probe on a sample with fewer), among the `probe_urls`
+    /// sample URLs it takes, of which the console read it on `read` and failed to fetch the rest,
+    /// so it may name one page rather than the product template, and the scraper might keep none
+    /// of the shop's other products. Probes that led to one page count once.
     ProductPageSelectorNotShown {
         shown: usize,
+        required: usize,
         read: usize,
         probe_urls: usize,
     },
@@ -585,19 +588,20 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::ProductPageSelectorWithoutHomepage => write!(
                 formatter,
-                "the pattern has a product page selector, and the review's sample holds no homepage on the crawl host, or its homepage led to another site, to show the selector leaves the shop's other pages out; write the pattern for the product URLs alone, or leave the source to a human"
+                "the pattern has a product page selector, and the review's sample holds no homepage on the crawl host, or its homepage led to another site or could not be fetched, to show the selector leaves the shop's other pages out; write the pattern for the product URLs alone, or leave the source to a human"
             ),
             Self::ProductPageSelectorNotRead { probe_urls } => write!(
                 formatter,
-                "the console has not yet read the product page selector on the sample's homepage and on at least one of the {probe_urls} sample URL(s) the pattern takes; it fetches them at the shop's crawl delay, so check again in a few minutes"
+                "the console has not yet read the product page selector on the sample's homepage, its information pages and enough of the {probe_urls} sample URL(s) the pattern takes; it fetches them at the shop's crawl delay, so check again in a few minutes"
             ),
             Self::ProductPageSelectorNotShown {
                 shown,
+                required,
                 read,
                 probe_urls,
             } => write!(
                 formatter,
-                "the product page selector matched exactly one element of {shown} page(s), fewer than two, among the {probe_urls} sample URL(s) the pattern takes that the console fetches, of which it read the selector on {read} (a URL whose fetch failed is not read), so it may name one page, such as a post's own id class, rather than the product template, and the scraper might keep none of the shop's other products; select a class every product page carries, such as the body class of the product template"
+                "the product page selector matched exactly one element of {shown} page(s), fewer than {required}, among the {probe_urls} sample URL(s) the pattern takes that the console fetches, of which it read the selector on {read} and could not fetch the rest, so it may name one page, such as a post's own id class, rather than the product template, and the scraper might keep none of the shop's other products; select a class every product page carries, such as the body class of the product template"
             ),
             Self::ProductPageSelectorMatchesHomepage { homepage } => write!(
                 formatter,
@@ -933,7 +937,9 @@ pub(crate) fn changes_live_listing_rows(
 /// decision applies to, count. The one fetched evidence is where the [redirect probe
 /// URLs](redirect_probe_urls) led, as `redirects` records them: most of those the console fetched
 /// must not redirect to a page that is no product page under the pattern, and at least one must
-/// have been fetched. A probe URL without a recorded fetch is no evidence either way.
+/// have been fetched. A probe URL without a recorded fetch is no evidence either way;
+/// `failed_fetches` names the probe URLs whose latest fetch failed, which the selector checks tell
+/// from those still queued.
 ///
 /// A pattern that [requires product markup](ProductUrlPattern::requires_product_markup) may take
 /// every sample URL and the [probe paths](PROBE_PATHS): the scraper keeps only the pages whose
@@ -941,7 +947,8 @@ pub(crate) fn changes_live_listing_rows(
 /// stead, at least one fetched probe page must describe one product by its own markup. A pattern
 /// with a [product page selector](ProductUrlPattern::product_page_selector) may take them alike,
 /// and must pass the [selector checks](product_page_selector_checks::product_page_selector_checks)
-/// instead: the selector matches a fetched probe page and not the sample's homepage.
+/// instead: the selector matches the probe pages and neither the sample's homepage nor its
+/// information pages.
 ///
 /// A candidate with a [listing-row rule](ProductUrlPattern::listing_rows) must keep `live_rows`,
 /// the ListingSource's live rule, read from the source rather than from what the candidate says
@@ -957,6 +964,7 @@ pub(crate) fn url_pattern_approval_checks(
     domain: &str,
     sample: &[String],
     redirects: &[SampleRedirect],
+    failed_fetches: &[Url],
 ) -> Vec<FailedApprovalCheck> {
     if changes_live_listing_rows(candidate, live_rows) {
         return vec![FailedApprovalCheck::ListingRowsNeedHuman];
@@ -1017,6 +1025,7 @@ pub(crate) fn url_pattern_approval_checks(
                                 ),
                         },
                         redirects,
+                        failed_fetches,
                     )
                 })
                 .unwrap_or_default(),
@@ -1138,8 +1147,8 @@ pub(crate) struct SampleRedirect {
     /// What a listing-row rule read on the page, when the console fetched it for a candidate with
     /// one.
     pub rows: Option<SurveyedRows>,
-    /// Whether a product page selector matched the page, when the console fetched it for a
-    /// candidate with one.
+    /// How many elements of the page a product page selector matched, when the console fetched it
+    /// for a candidate with one.
     pub selector_match: Option<SelectorMatch>,
 }
 
@@ -3317,6 +3326,7 @@ mod tests {
             ),
             vec![FailedApprovalCheck::ProductPageSelectorNotShown {
                 shown: 0,
+                required: 2,
                 read: 4,
                 probe_urls: 4
             }]
@@ -3500,7 +3510,8 @@ mod tests {
                 Some(&jimdo_rows()),
                 "antique-shop.example",
                 &root_slug_sample(),
-                &surveyed_fetches(&jimdo_rows())
+                &surveyed_fetches(&jimdo_rows()),
+                &[]
             ),
             Vec::new()
         );
@@ -3526,7 +3537,8 @@ mod tests {
                 Some(&jimdo_rows()),
                 "antique-shop.example",
                 &root_slug_sample(),
-                &surveyed
+                &surveyed,
+                &[]
             ),
             vec![FailedApprovalCheck::ListingRowsNeedHuman]
         );
@@ -3593,6 +3605,7 @@ mod tests {
             "antique-shop.example",
             &sample,
             redirects,
+            &[],
         )
     }
 

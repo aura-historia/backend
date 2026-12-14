@@ -205,29 +205,30 @@ pub(super) struct PagesLeftOut<'a> {
 
 /// The checks the product page `selector` fails on what the console read on the fetched
 /// `probe_urls` and on the pages it must leave out in `redirects`, none when the selector matched
-/// exactly one element, as the scraper keeps a page, of [`MIN_PROBES_SHOWN`] probe pages, or of
-/// every one on a sample with fewer, and no element of the homepage or of an information page. A
-/// selector not yet read on a probe page or the homepage fails closed, and so does a sample
-/// without a homepage or one whose homepage led off the crawl host, since nothing then shows the
-/// selector leaves out a page of the shop that is no product; an information page whose fetch
-/// failed is no evidence either way. The console fetches the information pages before the
-/// homepage, so a homepage read means they were tried.
+/// exactly one element, as the scraper keeps a page, of [`MIN_PROBES_SHOWN`] pages the probes led
+/// to, or of every one on a sample with fewer, and no element of the homepage or of an
+/// information page. `failed_fetches` are the URLs whose latest fetch failed, which tell a page
+/// that will not be read from one still queued: while a page the checks need is neither read nor
+/// failed, they wait (fail closed) rather than judge without it. So does a selector read on too
+/// few probes while the probes still queued could show it. A sample without a homepage, or whose
+/// homepage led off the crawl host or failed, fails too, since nothing then shows the selector
+/// leaves out a page of the shop that is no product; an information page that failed or led off
+/// the crawl host is no evidence either way.
 pub(super) fn product_page_selector_checks(
     selector: &ProductPageSelector,
     probe_urls: &[Url],
     left_out: PagesLeftOut<'_>,
     redirects: &[SampleRedirect],
+    failed_fetches: &[Url],
 ) -> Vec<FailedApprovalCheck> {
+    let not_read = || {
+        vec![FailedApprovalCheck::ProductPageSelectorNotRead {
+            probe_urls: probe_urls.len(),
+        }]
+    };
     let Some(homepage) = left_out.homepage else {
         return vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage];
     };
-    let homepage_left_the_host = redirects
-        .iter()
-        .find(|redirect| redirect.url == *homepage)
-        .is_some_and(|redirect| !is_same_logical_host(&redirect.url, &redirect.final_url));
-    if homepage_left_the_host {
-        return vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage];
-    }
     let read = |url: &Url| {
         redirects
             .iter()
@@ -237,53 +238,95 @@ pub(super) fn product_page_selector_checks(
                     .selector_match
                     .as_ref()
                     .filter(|reading| reading.selector == *selector)
-                    .map(|reading| (&redirect.final_url, reading.elements))
+                    .map(|reading| (redirect, reading.elements))
             })
     };
-    let probes_read: Vec<(&Url, usize)> = probe_urls.iter().filter_map(read).collect();
-    let Some((_, homepage_elements)) = read(homepage) else {
-        return vec![FailedApprovalCheck::ProductPageSelectorNotRead {
-            probe_urls: probe_urls.len(),
-        }];
+    let failed = |url: &Url| failed_fetches.contains(url);
+    let Some((homepage_fetch, homepage_elements)) = read(homepage) else {
+        return if failed(homepage) {
+            vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage]
+        } else {
+            not_read()
+        };
     };
-    if probes_read.is_empty() {
-        return vec![FailedApprovalCheck::ProductPageSelectorNotRead {
-            probe_urls: probe_urls.len(),
-        }];
+    if !is_same_logical_host(&homepage_fetch.url, &homepage_fetch.final_url) {
+        return vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage];
     }
-    let mut failed = Vec::new();
+    if left_out
+        .information_pages
+        .iter()
+        .any(|page| read(page).is_none() && !failed(page))
+    {
+        return not_read();
+    }
+    let probes_read: Vec<(&SampleRedirect, usize)> = probe_urls.iter().filter_map(read).collect();
+    let probes_queued = probe_urls
+        .iter()
+        .filter(|probe| read(probe).is_none() && !failed(probe))
+        .count();
     let shown = probes_read
         .iter()
         .filter(|(_, elements)| *elements == 1)
-        .map(|(page, _)| page.as_str())
+        .map(|(fetch, _)| PageKey::of(&fetch.final_url))
         .collect::<std::collections::HashSet<_>>()
         .len();
-    if shown < MIN_PROBES_SHOWN.min(probe_urls.len()) {
-        failed.push(FailedApprovalCheck::ProductPageSelectorNotShown {
+    let required = MIN_PROBES_SHOWN.min(probe_urls.len());
+    if shown < required && shown + probes_queued >= required {
+        return not_read();
+    }
+    let mut checks = Vec::new();
+    if shown < required {
+        checks.push(FailedApprovalCheck::ProductPageSelectorNotShown {
             shown,
+            required,
             read: probes_read.len(),
             probe_urls: probe_urls.len(),
         });
     }
     if homepage_elements > 0 {
-        failed.push(FailedApprovalCheck::ProductPageSelectorMatchesHomepage {
+        checks.push(FailedApprovalCheck::ProductPageSelectorMatchesHomepage {
             homepage: homepage.to_string(),
         });
     }
     let information_pages_shown: Vec<String> = left_out
         .information_pages
         .iter()
-        .filter(|page| read(page).is_some_and(|(_, elements)| elements > 0))
+        .filter(|page| {
+            read(page).is_some_and(|(fetch, elements)| {
+                elements > 0 && is_same_logical_host(&fetch.url, &fetch.final_url)
+            })
+        })
         .map(Url::to_string)
         .collect();
     if !information_pages_shown.is_empty() {
-        failed.push(
+        checks.push(
             FailedApprovalCheck::ProductPageSelectorMatchesInformationPages {
                 pages: information_pages_shown,
             },
         );
     }
-    failed
+    checks
+}
+
+/// A page as the crawler names it whatever its spelling: its host without `www.`, its path
+/// without a trailing slash, and its query, regardless of http or https.
+#[derive(PartialEq, Eq, Hash)]
+struct PageKey {
+    host: Option<String>,
+    path: String,
+    query: Option<String>,
+}
+
+impl PageKey {
+    fn of(url: &Url) -> Self {
+        Self {
+            host: url
+                .host_str()
+                .map(|host| host.strip_prefix("www.").unwrap_or(host).to_owned()),
+            path: url.path().trim_end_matches('/').to_owned(),
+            query: url.query().map(str::to_owned),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -299,6 +342,16 @@ mod tests {
             homepage: Some(homepage),
             information_pages: &[],
         }
+    }
+
+    /// The checks with every page the console did not read still queued.
+    fn checks(
+        selector: &ProductPageSelector,
+        probe_urls: &[Url],
+        left_out: PagesLeftOut<'_>,
+        redirects: &[SampleRedirect],
+    ) -> Vec<FailedApprovalCheck> {
+        product_page_selector_checks(selector, probe_urls, left_out, redirects, &[])
     }
 
     fn url(path: &str) -> Url {
@@ -328,7 +381,7 @@ mod tests {
             read("/about", selector(), false),
         ];
 
-        let failed = product_page_selector_checks(
+        let failed = checks(
             &selector(),
             &[url("/vase"), url("/chair"), url("/about")],
             homepage_only(&url("/")),
@@ -349,7 +402,7 @@ mod tests {
             read("/about", selector(), false),
         ];
 
-        let failed = product_page_selector_checks(
+        let failed = checks(
             &selector(),
             &[url("/vase"), url("/chair"), url("/about")],
             homepage_only(&url("/")),
@@ -360,6 +413,7 @@ mod tests {
             failed,
             vec![FailedApprovalCheck::ProductPageSelectorNotShown {
                 shown: 1,
+                required: 2,
                 read: 3,
                 probe_urls: 3
             }]
@@ -370,7 +424,7 @@ mod tests {
     fn should_refuse_a_selector_that_matches_the_homepage() {
         let redirects = [read("/", selector(), true), read("/vase", selector(), true)];
 
-        let failed = product_page_selector_checks(
+        let failed = checks(
             &selector(),
             &[url("/vase")],
             homepage_only(&url("/")),
@@ -393,7 +447,7 @@ mod tests {
             read("/chair", selector(), false),
         ];
 
-        let failed = product_page_selector_checks(
+        let failed = checks(
             &selector(),
             &[url("/vase"), url("/chair")],
             homepage_only(&url("/")),
@@ -404,6 +458,7 @@ mod tests {
             failed,
             vec![FailedApprovalCheck::ProductPageSelectorNotShown {
                 shown: 0,
+                required: 2,
                 read: 2,
                 probe_urls: 2
             }]
@@ -423,7 +478,7 @@ mod tests {
         ];
 
         for (case, redirects) in cases {
-            let failed = product_page_selector_checks(
+            let failed = checks(
                 &selector(),
                 &[url("/vase")],
                 homepage_only(&url("/")),
@@ -447,7 +502,7 @@ mod tests {
             ..read("/", selector(), false)
         };
 
-        let failed = product_page_selector_checks(
+        let failed = checks(
             &selector(),
             &[url("/vase")],
             homepage_only(&url("/")),
@@ -473,7 +528,7 @@ mod tests {
             ..read(path, selector(), false)
         };
 
-        let failed = product_page_selector_checks(
+        let failed = checks(
             &selector(),
             &[url("/vase"), url("/chair"), url("/category")],
             homepage_only(&url("/")),
@@ -491,7 +546,7 @@ mod tests {
             }]
         );
 
-        let failed = product_page_selector_checks(
+        let failed = checks(
             &selector(),
             &[url("/category")],
             homepage_only(&url("/")),
@@ -501,6 +556,7 @@ mod tests {
             failed,
             vec![FailedApprovalCheck::ProductPageSelectorNotShown {
                 shown: 0,
+                required: 1,
                 read: 1,
                 probe_urls: 1
             }]
@@ -520,7 +576,7 @@ mod tests {
                 ..read("/", selector(), true)
             };
 
-            let failed = product_page_selector_checks(
+            let failed = checks(
                 &selector(),
                 &[url("/vase")],
                 homepage_only(&url("/")),
@@ -567,7 +623,7 @@ mod tests {
 
     #[test]
     fn should_refuse_a_selector_when_the_sample_has_no_homepage() {
-        let failed = product_page_selector_checks(
+        let failed = checks(
             &selector(),
             &[url("/vase")],
             PagesLeftOut {
@@ -604,6 +660,7 @@ mod tests {
                 information_pages: &[url("/kontakt/"), url("/impressum/"), url("/agb/")],
             },
             &redirects,
+            &[url("/agb/")],
         );
 
         assert_eq!(
@@ -625,7 +682,7 @@ mod tests {
             ..read("/vase-old", selector(), true)
         };
 
-        let failed = product_page_selector_checks(
+        let failed = checks(
             &selector(),
             &[url("/vase"), url("/vase-old"), url("/about")],
             homepage_only(&url("/")),
@@ -641,6 +698,7 @@ mod tests {
             failed,
             vec![FailedApprovalCheck::ProductPageSelectorNotShown {
                 shown: 1,
+                required: 2,
                 read: 3,
                 probe_urls: 3
             }]
@@ -752,6 +810,148 @@ mod tests {
             segments,
             ["datenschutz", "impressum", "kontakt"],
             "{pages:?}"
+        );
+    }
+
+    /// A page the console has yet to fetch may still refuse the selector, so the guard waits for
+    /// it; a page whose fetch failed will not, so the guard judges without it.
+    #[test]
+    fn should_wait_for_an_information_page_still_queued_and_judge_without_one_that_failed() {
+        let redirects = [
+            read("/", selector(), false),
+            read("/vase", selector(), true),
+            read("/chair", selector(), true),
+        ];
+        let information_pages = [url("/kontakt/")];
+        let left_out = || PagesLeftOut {
+            homepage: Some(&redirects[0].url),
+            information_pages: &information_pages,
+        };
+        let probes = [url("/vase"), url("/chair")];
+
+        assert_eq!(
+            product_page_selector_checks(&selector(), &probes, left_out(), &redirects, &[]),
+            vec![FailedApprovalCheck::ProductPageSelectorNotRead { probe_urls: 2 }]
+        );
+        assert_eq!(
+            product_page_selector_checks(
+                &selector(),
+                &probes,
+                left_out(),
+                &redirects,
+                &information_pages
+            ),
+            Vec::new()
+        );
+    }
+
+    /// Probes still queued may show the selector; once they failed, the selector is judged on
+    /// the pages read.
+    #[test]
+    fn should_wait_while_queued_probes_could_show_the_selector_and_refuse_once_they_failed() {
+        let redirects = [
+            read("/", selector(), false),
+            read("/vase", selector(), true),
+        ];
+        let probes = [url("/vase"), url("/chair")];
+
+        assert_eq!(
+            product_page_selector_checks(
+                &selector(),
+                &probes,
+                homepage_only(&url("/")),
+                &redirects,
+                &[]
+            ),
+            vec![FailedApprovalCheck::ProductPageSelectorNotRead { probe_urls: 2 }]
+        );
+        assert_eq!(
+            product_page_selector_checks(
+                &selector(),
+                &probes,
+                homepage_only(&url("/")),
+                &redirects,
+                &[url("/chair")]
+            ),
+            vec![FailedApprovalCheck::ProductPageSelectorNotShown {
+                shown: 1,
+                required: 2,
+                read: 1,
+                probe_urls: 2
+            }]
+        );
+    }
+
+    #[test]
+    fn should_refuse_a_selector_whose_homepage_failed() {
+        let failed = product_page_selector_checks(
+            &selector(),
+            &[url("/vase")],
+            homepage_only(&url("/")),
+            &[read("/vase", selector(), true)],
+            &[url("/")],
+        );
+
+        assert_eq!(
+            failed,
+            vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage]
+        );
+    }
+
+    /// A legal page a shop hosts with a provider is no page of the shop's own layout.
+    #[test]
+    fn should_take_no_evidence_from_an_information_page_that_led_off_the_crawl_host() {
+        let policy = SampleRedirect {
+            final_url: Url::parse("https://legal-provider.example/shop/datenschutz").unwrap(),
+            ..read("/datenschutz", selector(), true)
+        };
+        let redirects = [
+            read("/", selector(), false),
+            read("/vase", selector(), true),
+            read("/chair", selector(), true),
+            policy,
+        ];
+
+        let failed = checks(
+            &selector(),
+            &[url("/vase"), url("/chair")],
+            PagesLeftOut {
+                homepage: Some(&url("/")),
+                information_pages: &[url("/datenschutz")],
+            },
+            &redirects,
+        );
+
+        assert_eq!(failed, Vec::new());
+    }
+
+    /// A shop that serves a page under several spellings without redirecting shows one page.
+    #[test]
+    fn should_count_spellings_of_one_page_once() {
+        let other_spelling = SampleRedirect {
+            final_url: Url::parse("http://www.shop.example/vase/").unwrap(),
+            ..read("/vase/", selector(), true)
+        };
+
+        let failed = checks(
+            &selector(),
+            &[url("/vase"), url("/vase/")],
+            homepage_only(&url("/")),
+            &[
+                read("/", selector(), false),
+                read("/vase", selector(), true),
+                other_spelling,
+            ],
+        );
+
+        assert_eq!(
+            failed,
+            vec![FailedApprovalCheck::ProductPageSelectorNotShown {
+                shown: 1,
+                required: 2,
+                read: 2,
+                probe_urls: 2
+            }]
         );
     }
 

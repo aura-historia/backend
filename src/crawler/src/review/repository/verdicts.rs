@@ -17,7 +17,7 @@ use super::review_events::{
     commit_with_event, has_no_sold_page_record,
 };
 use super::sample_labels::url_pattern_review_crawl_host;
-use super::sample_redirects::fetch_sample_redirects;
+use super::sample_redirects::{fetch_failed_probes, fetch_sample_redirects};
 use super::schema_payload::ProductSchemaReviewCandidate;
 use super::url_pattern_sample::fetch_sample_urls;
 use super::{
@@ -70,6 +70,7 @@ pub(super) async fn guarded_url_pattern_checks(
     let probe_urls = redirect_probe_urls(candidate, &crawl_host, &sample);
     let redirects =
         fetch_sample_redirects(transaction, review_id, listing_source_id, &probe_urls).await?;
+    let failed_fetches = fetch_failed_probes(transaction, review_id, &probe_urls).await?;
     let captured = captured_product_urls(transaction, listing_source_id).await?;
     // The live rule as the source stores it, never as an edit of the candidate says it is.
     let live = read_live_url_pattern(&mut **transaction, listing_source_id)
@@ -83,6 +84,7 @@ pub(super) async fn guarded_url_pattern_checks(
         &crawl_host,
         &sample,
         &redirects,
+        &failed_fetches,
     )
     .into_iter()
     .chain(captured_product_url_check(
