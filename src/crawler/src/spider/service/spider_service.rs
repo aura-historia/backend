@@ -583,7 +583,7 @@ impl SpiderServiceImpl {
                         return Err(SpiderServiceError::UrlMetadata(error));
                     };
                     adoptions += 1;
-                    self.adopt_live_pattern(state, listing_source_id, live)
+                    self.adopt_live_pattern(state, listing_source_id, live.map(|live| *live))
                         .await?;
                 }
                 stored => break stored?,
@@ -3216,7 +3216,7 @@ mod service_tests {
                 classified_under.is_some_and(|pattern| pattern.exclude_source().is_none())
             })
             .returning(move |_, _, _| {
-                let live = Some(refused_live.clone());
+                let live = Some(Box::new(refused_live.clone()));
                 Box::pin(async move {
                     Err(UrlMetadataRepositoryError::PatternChangedDuringCrawl { live })
                 })

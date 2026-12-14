@@ -253,7 +253,8 @@ impl SeedCase {
             seed_url: Url::parse("https://example.com/products/seed").unwrap(),
             pattern: ProductUrlPattern::parse("/products/")
                 .unwrap()
-                .requiring_product_markup(requires_product_markup),
+                .requiring_product_markup(requires_product_markup)
+                .unwrap(),
         }
     }
 }

@@ -77,11 +77,8 @@ impl UrlPatternDecision {
                 listing_rows,
             } => ProductUrlPattern::parse_matching(value, *matching)
                 .and_then(|pattern| pattern.with_exclude(exclude.as_deref()))
-                .and_then(|pattern| {
-                    pattern
-                        .requiring_product_markup(*requires_product_markup)
-                        .with_listing_rows(listing_rows.as_deref().cloned())
-                })
+                .and_then(|pattern| pattern.requiring_product_markup(*requires_product_markup))
+                .and_then(|pattern| pattern.with_listing_rows(listing_rows.as_deref().cloned()))
                 .map(Some),
             Self::NoPattern | Self::Undecided => Ok(None),
         }

@@ -18,6 +18,7 @@ fn markup_pattern() -> ProductUrlPattern {
     ProductUrlPattern::parse("/products/")
         .unwrap_or_else(|error| panic!("{error}"))
         .requiring_product_markup(true)
+        .unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn scraper(html: String, candidates: MockScraperCandidateService) -> ScraperServiceImpl {

@@ -93,9 +93,19 @@ pub struct ProductUrlPattern {
     /// `include` anchored to the whole text it is matched against, under a full-match scope.
     anchored: Option<Regex>,
     exclude: Option<Regex>,
-    requires_product_markup: bool,
+    pages: PageReading,
+}
+
+/// Which of the pages a [`ProductUrlPattern`] takes the scraper keeps as product pages, and how:
+/// each one whole, only those whose own structured data describes one product, or the rows of
+/// each as the items of a listing page. A pattern reads its pages one way.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum PageReading {
+    #[default]
+    Whole,
+    ProductMarkup,
     /// Boxed, so the patterns errors carry stay small.
-    listing_rows: Option<Box<ListingRows>>,
+    ListingRows(Box<ListingRows>),
 }
 
 #[derive(Debug, Error)]
@@ -129,8 +139,7 @@ impl ProductUrlPattern {
             matching: UrlPatternMatching::FullUrlSearch,
             anchored: None,
             exclude: None,
-            requires_product_markup: false,
-            listing_rows: None,
+            pages: PageReading::Whole,
         }
     }
 
@@ -175,28 +184,30 @@ impl ProductUrlPattern {
                 let matching = matching.ok_or(ProductUrlPatternError::MissingMatching)?;
                 Self::parse_matching(include, matching)?
                     .with_exclude(exclude)?
-                    .requiring_product_markup(requires_product_markup)
+                    .requiring_product_markup(requires_product_markup)?
                     .with_listing_rows(listing_rows)
             })
             .transpose()
     }
 
     /// This pattern with the listing-row rule `listing_rows`, or without one for `None`. A rule
-    /// whose selectors do not parse is refused.
+    /// whose selectors do not parse, or one under a product markup requirement, is refused.
     pub fn with_listing_rows(
         self,
         listing_rows: Option<ListingRows>,
     ) -> Result<Self, ProductUrlPatternError> {
-        if let Some(rows) = &listing_rows {
-            if self.requires_product_markup {
+        let pages = match (listing_rows, self.pages) {
+            (Some(_), PageReading::ProductMarkup) => {
                 return Err(ProductUrlPatternError::ListingRowsWithProductMarkup);
             }
-            rows.validate()?;
-        }
-        Ok(Self {
-            listing_rows: listing_rows.map(Box::new),
-            ..self
-        })
+            (Some(rows), _) => {
+                rows.validate()?;
+                PageReading::ListingRows(Box::new(rows))
+            }
+            (None, PageReading::ListingRows(_)) => PageReading::Whole,
+            (None, pages) => pages,
+        };
+        Ok(Self { pages, ..self })
     }
 
     /// The rule that reads the items of the listing pages the pattern takes, for a shop whose
@@ -204,15 +215,27 @@ impl ProductUrlPattern {
     /// (`docs/crawler/extraction-and-review.md#listing-rows`). With one, the pattern takes a
     /// listing page and every item URL of its rows.
     pub fn listing_rows(&self) -> Option<&ListingRows> {
-        self.listing_rows.as_deref()
+        match &self.pages {
+            PageReading::ListingRows(rows) => Some(rows),
+            PageReading::Whole | PageReading::ProductMarkup => None,
+        }
     }
 
-    /// This pattern, requiring product markup of the pages it takes or not.
-    pub fn requiring_product_markup(self, requires_product_markup: bool) -> Self {
-        Self {
-            requires_product_markup,
-            ..self
-        }
+    /// This pattern, requiring product markup of the pages it takes or not. A requirement of a
+    /// pattern with a listing-row rule is refused.
+    pub fn requiring_product_markup(
+        self,
+        requires_product_markup: bool,
+    ) -> Result<Self, ProductUrlPatternError> {
+        let pages = match (requires_product_markup, self.pages) {
+            (true, PageReading::ListingRows(_)) => {
+                return Err(ProductUrlPatternError::ListingRowsWithProductMarkup);
+            }
+            (true, _) => PageReading::ProductMarkup,
+            (false, PageReading::ProductMarkup) => PageReading::Whole,
+            (false, pages) => pages,
+        };
+        Ok(Self { pages, ..self })
     }
 
     /// Whether only the pages the pattern takes whose own structured data describes one product,
@@ -221,7 +244,7 @@ impl ProductUrlPattern {
     /// URL shape. It changes no URL's classification, only which fetched pages the scraper keeps
     /// (`docs/crawler/extraction-and-review.md#product-markup-requirement`).
     pub fn requires_product_markup(&self) -> bool {
-        self.requires_product_markup
+        self.pages == PageReading::ProductMarkup
     }
 
     /// This pattern with the exclusion `exclude`, or without one for `None`.
@@ -262,7 +285,7 @@ impl ProductUrlPattern {
         self.include_source() == other.include_source()
             && self.exclude_source() == other.exclude_source()
             && self.matching == other.matching
-            && self.listing_rows == other.listing_rows
+            && self.listing_rows() == other.listing_rows()
     }
 
     /// Whether the pattern takes the one page that goes by the URL `spellings`: one of them
@@ -293,20 +316,21 @@ impl ProductUrlPattern {
     /// `spelling` as the pattern matches it: under a listing-row rule an item URL without its row
     /// key, otherwise as it is.
     fn listing_page_spelling<'a>(&self, spelling: &'a str) -> Cow<'a, str> {
-        match self.listing_rows {
-            Some(_) => url::Url::parse(spelling).map_or(Cow::Borrowed(spelling), |url| {
-                Cow::Owned(listing_page_url(&url).to_string())
-            }),
-            None => Cow::Borrowed(spelling),
+        match self.pages {
+            PageReading::ListingRows(_) => url::Url::parse(spelling)
+                .map_or(Cow::Borrowed(spelling), |url| {
+                    Cow::Owned(listing_page_url(&url).to_string())
+                }),
+            PageReading::Whole | PageReading::ProductMarkup => Cow::Borrowed(spelling),
         }
     }
 }
 
-/// Two patterns are equal when they are [the same regexes](ProductUrlPattern::same_regexes) with
-/// the same markup requirement.
+/// Two patterns are equal when they are [the same regexes](ProductUrlPattern::same_regexes) that
+/// read their pages the same way.
 impl PartialEq for ProductUrlPattern {
     fn eq(&self, other: &Self) -> bool {
-        self.same_regexes(other) && self.requires_product_markup == other.requires_product_markup
+        self.same_regexes(other) && self.pages == other.pages
     }
 }
 
@@ -339,15 +363,20 @@ mod tests {
             },
         };
 
-        let pattern = ProductUrlPattern::parse("/shop/").map(|pattern| {
-            pattern
-                .requiring_product_markup(true)
-                .with_listing_rows(Some(rows))
-        });
+        let markup_first = ProductUrlPattern::parse("/shop/")
+            .and_then(|pattern| pattern.requiring_product_markup(true))
+            .and_then(|pattern| pattern.with_listing_rows(Some(rows.clone())));
+        let rows_first = ProductUrlPattern::parse("/shop/")
+            .and_then(|pattern| pattern.with_listing_rows(Some(rows)))
+            .and_then(|pattern| pattern.requiring_product_markup(true));
 
         assert!(matches!(
-            pattern,
-            Ok(Err(ProductUrlPatternError::ListingRowsWithProductMarkup))
+            markup_first,
+            Err(ProductUrlPatternError::ListingRowsWithProductMarkup)
+        ));
+        assert!(matches!(
+            rows_first,
+            Err(ProductUrlPatternError::ListingRowsWithProductMarkup)
         ));
     }
 
