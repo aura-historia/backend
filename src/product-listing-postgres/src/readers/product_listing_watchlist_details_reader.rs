@@ -302,7 +302,11 @@ const SELECT_PRODUCT_WATCHLIST_DETAILS: &str = r#"
         selected_match.feedback AS selected_match_feedback,
         notification_state.unseen_notification_ids,
         watchlist.created AS watchlist_created
-    FROM product_listings p
+    -- The watchlist drives the read. PostgreSQL reorders at most join_collapse_limit (8)
+    -- relations, so a watchlist joined after them would only filter a join of every listing.
+    FROM product_listing_watchlist watchlist
+    JOIN product_listings p
+        ON p.product_listing_id = watchlist.product_listing_id
     JOIN listing_sources listing_source
         ON listing_source.listing_source_id = p.listing_source_id
     JOIN parties listing_source_operator
@@ -319,9 +323,6 @@ const SELECT_PRODUCT_WATCHLIST_DETAILS: &str = r#"
         ON assessment.product_listing_id = p.product_listing_id
         AND assessment.source_event_id = p.content_source_event_id
     LEFT JOIN users authenticated_user ON authenticated_user.user_id = $2
-    LEFT JOIN product_listing_watchlist watchlist
-        ON watchlist.user_id = $2
-        AND watchlist.product_listing_id = p.product_listing_id
     LEFT JOIN ranked_matches selected_match
         ON selected_match.product_listing_id = p.product_listing_id
         AND selected_match.product_position = 1

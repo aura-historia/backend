@@ -210,6 +210,74 @@ async fn should_page_watchlisted_products_by_created_desc_then_product_listing_i
     assert_eq!(second_page.cursor.search_after, None);
 }
 
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_fetch_only_watched_listings_when_unwatched_listings_exist() {
+    let pool = get_postgres_client().await;
+    let user_id = seed_user(&pool, "FREE", false).await;
+    for index in 0..20 {
+        persist_product(&pool, &format!("watchlist-unwatched-{index}"), None, None).await;
+    }
+    let watched = persist_product(&pool, "watchlist-watched", None, None).await;
+    insert_watchlist(
+        &pool,
+        user_id,
+        watched.id(),
+        true,
+        OffsetDateTime::UNIX_EPOCH,
+    )
+    .await;
+
+    let unit_of_work = SqlxUnitOfWork::new(pool.clone());
+    let mut tx = begin(&unit_of_work).await;
+    // With only index-driven nested loops left, the join order alone decides how many
+    // listings the read fetches. Starting anywhere but the watchlist fetches every listing.
+    sqlx::raw_sql(
+        "SET LOCAL enable_seqscan = off; \
+         SET LOCAL enable_hashjoin = off; \
+         SET LOCAL enable_mergejoin = off;",
+    )
+    .execute(tx.connection())
+    .await
+    .unwrap_or_else(|error| panic!("failed to restrict planner: {error}"));
+    let fetched_before = fetched_listings(&mut tx).await;
+    let page = SqlxProductListingWatchlistDetailsReaderFactory::new()
+        .in_transaction(&mut tx)
+        .find_for_user(&ProductListingWatchlistDetailsRequest {
+            user_id,
+            language: Language::En,
+            cursor: Cursor {
+                size: 100,
+                search_after: None,
+            },
+        })
+        .await
+        .unwrap_or_else(|error| panic!("failed to read product watchlist details: {error:?}"));
+    let fetched_by_read = fetched_listings(&mut tx).await - fetched_before;
+    commit(tx).await;
+
+    assert_eq!(
+        page.items
+            .iter()
+            .map(|product| product.item.product_listing_id)
+            .collect::<Vec<_>>(),
+        vec![watched.id()]
+    );
+    assert_eq!(1, fetched_by_read);
+}
+
+/// Listing rows this backend has read but not yet flushed to the shared statistics.
+/// The counter also holds earlier transactions on the pooled connection, and it is not
+/// flushed inside a transaction, so callers compare two readings in one transaction.
+async fn fetched_listings(tx: &mut platform_postgres::SqlxTransaction) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COALESCE(seq_tup_read, 0) + COALESCE(idx_tup_fetch, 0) \
+         FROM pg_stat_xact_user_tables WHERE relid = 'product_listings'::regclass",
+    )
+    .fetch_one(tx.connection())
+    .await
+    .unwrap_or_else(|error| panic!("failed to read listing table statistics: {error}"))
+}
+
 async fn find_for_user(
     pool: &sqlx::PgPool,
     user_id: UserId,
