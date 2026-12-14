@@ -121,6 +121,7 @@ export class HostMonitoring extends Construct {
         alarmDescription: description,
         ...alarmProps,
       }));
+    const logGroup = (service: (typeof CONTAINER_LOG_SERVICES)[number]) => this.logGroups[CONTAINER_LOG_SERVICES.indexOf(service)];
     const minute = cdk.Duration.minutes(1);
     const fiveMinutes = cdk.Duration.minutes(5);
 
@@ -171,9 +172,8 @@ export class HostMonitoring extends Construct {
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     // A rejected command is acknowledged without effect, so neither custody nor backlog sees it.
-    const worker = this.logGroups[CONTAINER_LOG_SERVICES.indexOf("worker")];
     const rejected = new logs.MetricFilter(this, "IngestionRejectedFilter", {
-      logGroup: worker,
+      logGroup: logGroup("worker"),
       filterPattern: logs.FilterPattern.literal('{ $.ingestion_outcome = "rejected" }'),
       metricNamespace: config.host.metricNamespace,
       metricName: INGESTION_REJECTED_METRIC,
@@ -238,7 +238,7 @@ export class HostMonitoring extends Construct {
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     const searches = new logs.MetricFilter(this, "SearchLatencyFilter", {
-      logGroup: this.logGroups[CONTAINER_LOG_SERVICES.indexOf("caddy")],
+      logGroup: logGroup("caddy"),
       filterPattern: logs.FilterPattern.literal(SEARCH_LATENCY_FILTER),
       metricNamespace: config.host.metricNamespace,
       metricName: SEARCH_LATENCY_METRIC,
@@ -255,7 +255,7 @@ export class HostMonitoring extends Construct {
     // CloudFront's 5xx rate alarm needs a share of all traffic; one failing endpoint, such as
     // /similar on 2026-12-09, stays far below it.
     const failures = new logs.MetricFilter(this, "Origin5xxFilter", {
-      logGroup: this.logGroups[CONTAINER_LOG_SERVICES.indexOf("caddy")],
+      logGroup: logGroup("caddy"),
       filterPattern: logs.FilterPattern.literal(ORIGIN_5XX_FILTER),
       metricNamespace: config.host.metricNamespace,
       metricName: ORIGIN_5XX_METRIC,

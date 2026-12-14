@@ -47,6 +47,14 @@ function metricFilter(template: Template, metricName: string): Resource {
   return found[0];
 }
 
+function logGroupId(template: Template, name: string): string {
+  const ids = Object.entries(template.findResources("AWS::Logs::LogGroup"))
+    .filter(([, group]) => group.Properties.LogGroupName === name)
+    .map(([id]) => id);
+  expect(ids).toHaveLength(1);
+  return ids[0];
+}
+
 function topicId(template: Template): string {
   const ids = Object.keys(template.findResources("AWS::SNS::Topic"));
   expect(ids).toHaveLength(1);
@@ -160,8 +168,7 @@ describe("monitoring stacks", () => {
 
   test("time search requests from Caddy's access log, whose URIs carry no query string", () => {
     expect(readFileSync(join(__dirname, "../../host/prod/caddy/Caddyfile"), "utf8")).toContain("request>uri regexp");
-    const caddy = Object.entries(monitoring.findResources("AWS::Logs::LogGroup"))
-      .find(([, group]) => group.Properties.LogGroupName === "/aura-historia/prod/host/caddy")![0];
+    const caddy = logGroupId(monitoring, "/aura-historia/prod/host/caddy");
     expect(metricFilter(monitoring, SEARCH_LATENCY_METRIC).Properties).toMatchObject({
       LogGroupName: { Ref: caddy },
       MetricTransformations: [{ MetricNamespace: "AuraHistoria/Host", MetricValue: "$.duration" }],
@@ -173,8 +180,7 @@ describe("monitoring stacks", () => {
   });
 
   test("count origin 5xx from Caddy's access log, so one failing endpoint alarms", () => {
-    const caddy = Object.entries(monitoring.findResources("AWS::Logs::LogGroup"))
-      .find(([, group]) => group.Properties.LogGroupName === "/aura-historia/prod/host/caddy")![0];
+    const caddy = logGroupId(monitoring, "/aura-historia/prod/host/caddy");
     expect(metricFilter(monitoring, ORIGIN_5XX_METRIC).Properties).toMatchObject({
       LogGroupName: { Ref: caddy },
       FilterPattern: '{ $.logger = "http.log.access" && $.status >= 500 }',
