@@ -359,7 +359,10 @@ mod tests {
             );
             assert!(
                 html.contains(&format!("<!--[if mso]><img src=\"{RENDERED}\""))
-                    && html.contains("<!--[if !mso]><!--><div "),
+                    && (html.contains("<![endif]--><!--[if !mso]><!--><div class=\"ah-photo\"")
+                        || html.contains(
+                            "<![endif]--><!--[if !mso]><!--><div class=\"ah-grid-photo\""
+                        )),
                 "{path} does not split the photo between Outlook and the other clients"
             );
         }
@@ -393,7 +396,9 @@ mod tests {
 
         for (path, html) in rendered {
             assert!(
-                !html.contains("background-image") && !html.contains("<!--[if mso]><img"),
+                !html.contains("background-image")
+                    && !html.contains("url('")
+                    && !html.contains("<!--[if mso]><img"),
                 "{path} draws a photo for a listing without one"
             );
         }
