@@ -42,6 +42,17 @@ export const ORIGIN_5XX_METRIC = "Origin5xxResponses";
 const ORIGIN_5XX_FILTER = '{ $.logger = "http.log.access" && $.status >= 500 }';
 
 /**
+ * Statements over sqlx's 1 s slow threshold in the API's and MCP's logs. sqlx-core's query logger
+ * warns with this message under the `sqlx::query` target, and platform-observability's JSON layer
+ * nests the message under `fields`.
+ */
+export const SLOW_STATEMENTS_METRIC = "SlowStatements";
+export const SLOW_STATEMENT_FILTER =
+  '{ $.target = "sqlx::query" && $.fields.message = "slow statement: execution time exceeded alert threshold" }';
+/** The services whose slow statements are serving reads; the worker's batch work is slow by design. */
+const SLOW_STATEMENT_SERVICES = ["api", "mcp"] as const;
+
+/**
  * The metric counted from the worker's log: the ingestion scope prints one static
  * `{"ingestion_outcome":…}` line per job that does not complete (src/aura-historia-worker/src/scopes/product_listing_ingestion.rs).
  */
@@ -267,6 +278,24 @@ export class HostMonitoring extends Construct {
       comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
       evaluationPeriods: 2,
       datapointsToAlarm: 2,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    // A failing low-traffic route stays below origin-5xx; its statements reach the 5 s statement
+    // timeout, and sqlx logs each of them as a slow statement.
+    for (const service of SLOW_STATEMENT_SERVICES) {
+      new logs.MetricFilter(this, `${toPascalCase(service)}SlowStatementFilter`, {
+        logGroup: logGroup(service),
+        filterPattern: logs.FilterPattern.literal(SLOW_STATEMENT_FILTER),
+        metricNamespace: config.host.metricNamespace,
+        metricName: SLOW_STATEMENTS_METRIC,
+        metricValue: "1",
+      });
+    }
+    alarm("slow-statements", `At least ${monitoring.maximumSlowStatementsPer15Minutes} API or MCP statements took over 1 s in 15 minutes; see Monitoring in host/prod/README.md for where to look.`, {
+      metric: metric(SLOW_STATEMENTS_METRIC, "Sum", quarterHour),
+      threshold: monitoring.maximumSlowStatementsPer15Minutes,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     // install.sh creates each marker when it schedules the job, so a missing figure means the

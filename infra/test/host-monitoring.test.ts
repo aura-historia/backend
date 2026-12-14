@@ -6,7 +6,7 @@ import { createApplicationStacks } from "../src/application-stack";
 import { CONTAINER_LOG_SERVICES, stageConfig } from "../src/config";
 import {
   CRAWLER_METRICS, DISK_HEALTH_METRICS, HOST_METRICS, INGESTION_REJECTED_METRIC, ORIGIN_5XX_METRIC, RESOURCE_HEALTH_METRICS,
-  SEARCH_LATENCY_METRIC,
+  SEARCH_LATENCY_METRIC, SLOW_STATEMENT_FILTER, SLOW_STATEMENTS_METRIC,
 } from "../src/constructs/host-monitoring";
 
 type Resource = { readonly Properties: Record<string, any>; readonly DeletionPolicy?: string };
@@ -55,6 +55,17 @@ function logGroupId(template: Template, name: string): string {
   return ids[0];
 }
 
+/**
+ * Whether a JSON log line satisfies every `$.path = "value"` term of a conjunctive filter pattern,
+ * the only form the slow-statement filter uses.
+ */
+function matchesJsonFilter(pattern: string, line: string): boolean {
+  const terms = [...pattern.matchAll(/\$\.([\w.]+) = "([^"]*)"/g)];
+  expect(pattern).toBe(`{ ${terms.map((term) => term[0]).join(" && ")} }`);
+  const event = JSON.parse(line);
+  return terms.every(([, path, value]) => path.split(".").reduce((field, key) => field?.[key], event) === value);
+}
+
 function topicId(template: Template): string {
   const ids = Object.keys(template.findResources("AWS::SNS::Topic"));
   expect(ids).toHaveLength(1);
@@ -95,7 +106,7 @@ describe("monitoring stacks", () => {
     const worker = readFileSync(join(__dirname, "../../src/aura-historia-worker/src/health_metrics.rs"), "utf8");
     for (const name of Object.values(HOST_METRICS)) expect(worker).toContain(`: &str = "${name}";`);
     const hostAlarms = alarmsIn(monitoring, config.host.metricNamespace);
-    expect(hostAlarms).toHaveLength(20);
+    expect(hostAlarms).toHaveLength(21);
     for (const resource of hostAlarms) {
       expect(resource.Properties.AlarmName.startsWith("aura-historia-prod-host-")).toBe(true);
       const metrics = resource.Properties.Metrics
@@ -104,7 +115,7 @@ describe("monitoring stacks", () => {
       for (const watched of metrics) {
         expect([
           ...Object.values(HOST_METRICS), ...Object.values(DISK_HEALTH_METRICS), ...Object.values(RESOURCE_HEALTH_METRICS),
-          INGESTION_REJECTED_METRIC, SEARCH_LATENCY_METRIC, ORIGIN_5XX_METRIC,
+          INGESTION_REJECTED_METRIC, SEARCH_LATENCY_METRIC, ORIGIN_5XX_METRIC, SLOW_STATEMENTS_METRIC,
         ]).toContain(watched.MetricName);
       }
     }
@@ -189,6 +200,31 @@ describe("monitoring stacks", () => {
     expect(alarm(monitoring, "aura-historia-prod-host-origin-5xx").Properties).toMatchObject({
       MetricName: ORIGIN_5XX_METRIC, Statistic: "Sum", Period: 300, Threshold: config.monitoring.maximumOrigin5xxPer5Minutes,
       ComparisonOperator: "GreaterThanOrEqualToThreshold", EvaluationPeriods: 2, DatapointsToAlarm: 2, TreatMissingData: "notBreaching",
+    });
+  });
+
+  test("count the API's and MCP's slow statements into one metric, so a failing quiet route alarms", () => {
+    // Emitted by sqlx-core 0.9.1's query logger through platform-observability's JSON layer.
+    const slow = String.raw`{"level":"WARN","fields":{"message":"slow statement: execution time exceeded alert threshold","summary":"SELECT w.product_id FROM watchlist_products …","db.statement":"\n\nSELECT w.product_id FROM watchlist_products w WHERE w.user_id = $1 ORDER BY w.created DESC LIMIT $2\n","rows_affected":0,"rows_returned":0,"elapsed":"97ns","elapsed_secs":9.7e-8,"slow_threshold":"0ns"},"target":"sqlx::query","span":{"method":"GET","path":"/v1/me/watchlist","request_id":"req-1","name":"http.request"},"spans":[{"method":"GET","path":"/v1/me/watchlist","request_id":"req-1","name":"http.request"}]}`;
+    expect(matchesJsonFilter(SLOW_STATEMENT_FILTER, slow)).toBe(true);
+    const other = JSON.stringify({ level: "WARN", fields: { message: "Request failed" }, target: "sqlx::query" });
+    expect(matchesJsonFilter(SLOW_STATEMENT_FILTER, other)).toBe(false);
+
+    const filters = resources(monitoring, "AWS::Logs::MetricFilter")
+      .filter((resource) => resource.Properties.MetricTransformations[0].MetricName === SLOW_STATEMENTS_METRIC);
+    expect(filters.map((filter) => filter.Properties.LogGroupName.Ref).sort()).toEqual(
+      ["api", "mcp"].map((service) => logGroupId(monitoring, `/aura-historia/prod/host/${service}`)).sort(),
+    );
+    for (const filter of filters) {
+      expect(filter.Properties).toMatchObject({
+        FilterPattern: SLOW_STATEMENT_FILTER,
+        MetricTransformations: [{ MetricNamespace: "AuraHistoria/Host", MetricName: SLOW_STATEMENTS_METRIC, MetricValue: "1" }],
+      });
+    }
+    expect(alarm(monitoring, "aura-historia-prod-host-slow-statements").Properties).toMatchObject({
+      MetricName: SLOW_STATEMENTS_METRIC, Namespace: "AuraHistoria/Host", Statistic: "Sum", Period: 900,
+      Threshold: config.monitoring.maximumSlowStatementsPer15Minutes,
+      ComparisonOperator: "GreaterThanOrEqualToThreshold", EvaluationPeriods: 1, TreatMissingData: "notBreaching",
     });
   });
 
@@ -304,7 +340,7 @@ describe("monitoring stacks", () => {
       const paths = stack.node.findAll().map((construct) => construct.node.path);
       expect(paths.filter((path) => path.includes("resolve"))).toEqual([]);
     }
-    expect(resources(monitoring, "AWS::CloudWatch::Alarm")).toHaveLength(23);
+    expect(resources(monitoring, "AWS::CloudWatch::Alarm")).toHaveLength(24);
     expect(resources(edge, "AWS::CloudWatch::Alarm")).toHaveLength(2);
   });
 });
