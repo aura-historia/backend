@@ -1,4 +1,6 @@
-use super::product_listing_details_reader::{ProductListingDetailsRow, product_details_select};
+use super::product_listing_details_reader::{
+    ProductListingDetailsRow, SelectedMatch, product_details_select,
+};
 use application::error::box_error;
 use product_listing_core::product_listing_id::ProductListingId;
 use product_listing_service::ports::{
@@ -65,12 +67,11 @@ impl ProductListingDetailsBatchReader for SqlxProductListingDetailsBatchReader {
             .copied()
             .map(|id| id.into_uuid())
             .collect::<Vec<_>>();
-        let search_filter_id = request.search_filter_id.as_uuid();
         let select = product_details_select(
             r#"
     requested_products AS (
         SELECT DISTINCT requested.product_listing_id
-        FROM UNNEST($3::uuid[]) AS requested(product_listing_id)
+        FROM UNNEST($4::uuid[]) AS requested(product_listing_id)
     ),
     notification_states AS (
         SELECT
@@ -87,19 +88,15 @@ impl ProductListingDetailsBatchReader for SqlxProductListingDetailsBatchReader {
         GROUP BY notification.product_listing_id
     )
 "#,
-        )
-        .replace(
-            "AND matched.product_listing_id = p.product_listing_id",
-            "AND matched.product_listing_id = p.product_listing_id AND matched.user_search_filter_id = $4",
         );
         let mut query = QueryBuilder::<Postgres>::new(select);
-        query.push(" WHERE p.product_listing_id = ANY($3)");
+        query.push(" WHERE p.product_listing_id = ANY($4)");
         let rows = query
             .build_query_as::<ProductListingDetailsRow>()
             .bind(request.language.as_str())
             .bind(request.user_id.as_uuid())
+            .bind(SelectedMatch::OfSearchFilter(request.search_filter_id).search_filter_id())
             .bind(product_listing_ids)
-            .bind(search_filter_id)
             .fetch_all(&self.pool)
             .await
             .map_err(ProductListingDetailsBatchQuerySqlxError)?;
