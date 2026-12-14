@@ -1777,6 +1777,9 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
             .await?;
 
         let mut candidates = Vec::new();
+        // The sources whose invalid rule was logged, so a source warns once per read, not once
+        // per due URL.
+        let mut invalid_rules = std::collections::HashSet::new();
         for row in rows {
             let Some(url) = Url::parse(&row.url).ok() else {
                 continue;
@@ -1808,11 +1811,13 @@ impl ScraperCandidateService for ScraperCandidateServiceImpl {
             ) {
                 Ok(url_pattern) => url_pattern,
                 Err(error) => {
-                    crate::logging::warn_in_source!(
-                        listing_source_id = %row.listing_source_id,
-                        error = ?error,
-                        "Not scraping a ListingSource whose stored listing-row rule is invalid"
-                    );
+                    if invalid_rules.insert(row.listing_source_id) {
+                        crate::logging::warn_in_source!(
+                            listing_source_id = %row.listing_source_id,
+                            error = ?error,
+                            "Not scraping a ListingSource whose stored listing-row rule is invalid"
+                        );
+                    }
                     continue;
                 }
             };

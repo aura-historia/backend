@@ -3163,6 +3163,7 @@ mod tests {
                             format!("cc-m-product-{index}1"),
                             format!("cc-m-product-{index}2"),
                         ],
+                        keyed_rows: Some(2),
                         nested: false,
                         largest_row_text_percent: 20,
                         rows_with_text: 2,

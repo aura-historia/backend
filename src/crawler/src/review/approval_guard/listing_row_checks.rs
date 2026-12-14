@@ -74,11 +74,11 @@ pub(super) fn listing_row_checks(
     };
     let too_few = pages(&|survey| unique_keys(survey) < MIN_KEYED_ROWS);
     let keys_missing =
-        pages(&|survey| survey.rows >= MIN_KEYED_ROWS && survey.keys.len() * 2 < survey.rows);
+        pages(&|survey| survey.rows >= MIN_KEYED_ROWS && survey.keyed() * 2 < survey.rows);
     let positional = pages(&keys_are_positions);
     let nested = pages(&|survey| survey.nested);
     let covering = pages(&|survey| survey.largest_row_text_percent > MAX_ROW_TEXT_PERCENT);
-    let textless = pages(&|survey| survey.rows_with_text * 2 < survey.keys.len());
+    let textless = pages(&|survey| survey.rows_with_text * 2 < survey.keyed());
     let repeated: Vec<RepeatedRowKeys> = surveyed
         .iter()
         .filter_map(|(redirect, survey)| {
@@ -310,7 +310,7 @@ fn shared_keys(surveyed: &[(&SampleRedirect, &RowSurvey)]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::spider::classification::listing_rows::RowKey;
+    use crate::spider::classification::listing_rows::{MAX_SURVEYED_KEYS, RowKey};
 
     fn rule() -> ListingRows {
         ListingRows {
@@ -325,6 +325,7 @@ mod tests {
         RowSurvey {
             rows: keys.len(),
             keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+            keyed_rows: Some(keys.len()),
             nested: false,
             largest_row_text_percent: 10,
             rows_with_text: keys.len(),
@@ -588,6 +589,31 @@ mod tests {
                     pages: vec![url("/c/")]
                 },
             ]
+        );
+    }
+
+    /// A page with more keyed rows than a survey keeps keys of is not judged by the kept keys: a
+    /// page of 2,500 keyed rows is no page whose rows mostly lack a key.
+    #[test]
+    fn should_count_every_keyed_row_of_a_page_beyond_the_keys_a_survey_keeps() {
+        let names: Vec<String> = (0..MAX_SURVEYED_KEYS)
+            .map(|index| format!("cc-m-product-{index}"))
+            .collect();
+        let mut large = survey(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        large.rows = 2_500;
+        large.keyed_rows = Some(2_500);
+        large.rows_with_text = 2_500;
+
+        assert_eq!(
+            checks(&[page("/a/", large.clone()), page("/b/", large)])
+                .into_iter()
+                .filter(|check| matches!(
+                    check,
+                    FailedApprovalCheck::ListingRowKeysMissing { .. }
+                        | FailedApprovalCheck::ListingRowsWithoutText { .. }
+                ))
+                .count(),
+            0
         );
     }
 }

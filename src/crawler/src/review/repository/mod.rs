@@ -2097,7 +2097,7 @@ fn duplicate_page_error(
 }
 
 /// The approved product URL pattern of the ListingSource, `None` without one or when its regex
-/// does not decode. A URL a reviewer may not add, off the ListingSource's crawl host or not an http(s) URL
+/// does not compile; a listing-row rule that does not decode or parse fails. A URL a reviewer may not add, off the ListingSource's crawl host or not an http(s) URL
 /// on the default port without credentials, is refused.
 async fn review_source_url_pattern<'e>(
     executor: impl sqlx::PgExecutor<'e>,
@@ -2133,23 +2133,25 @@ async fn review_source_url_pattern<'e>(
             without_credentials(url).to_string(),
         ));
     }
-    // A rule that does not decode fails, so its listing pages are never judged as product pages.
+    // A rule that does not decode, or whose selectors do not parse, fails, so its listing pages are
+    // never judged as product pages; a pattern without a rule that does not compile reads as none,
+    // as before the rule existed.
     let listing_rows = listing_rows_from_persisted(listing_rows)
         .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
-    Ok(
-        UrlPatternMatching::from_persisted_column(matching.as_deref())
-            .and_then(|matching| {
-                ProductUrlPattern::from_stored(
-                    include.as_deref(),
-                    exclude.as_deref(),
-                    matching,
-                    requires_product_markup,
-                    listing_rows,
-                )
-            })
-            .ok()
-            .flatten(),
-    )
+    let has_rule = listing_rows.is_some();
+    match UrlPatternMatching::from_persisted_column(matching.as_deref()).and_then(|matching| {
+        ProductUrlPattern::from_stored(
+            include.as_deref(),
+            exclude.as_deref(),
+            matching,
+            requires_product_markup,
+            listing_rows,
+        )
+    }) {
+        Ok(pattern) => Ok(pattern),
+        Err(error) if has_rule => Err(sqlx::Error::Decode(Box::new(error)).into()),
+        Err(_) => Ok(None),
+    }
 }
 
 fn log_approved_schema_edit(

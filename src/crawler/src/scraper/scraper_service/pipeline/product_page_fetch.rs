@@ -15,6 +15,7 @@ use crate::scraper::scraper_service::pipeline::scrape_product::{
     RedirectTarget, is_same_logical_host,
 };
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
+use crate::spider::classification::listing_rows::row_key;
 use tracing::debug;
 use url::Url;
 
@@ -281,6 +282,14 @@ impl ScraperServiceImpl {
         };
         record_product_page_fetch(answered_status(&fetch_result), fetch_started_at.elapsed());
         match fetch_result {
+            // An item's listing page that moved to another listing page without rows, such as a
+            // category renamed and emptied, answers with that page, which is no page of the item.
+            Ok(fetched) if serves_another_listing_page(request, &fetched) => {
+                record_transport_success();
+                Err(self
+                    .missing_listing_row(request, url.clone(), ListingRowFinding::NoRows, None)
+                    .await)
+            }
             Ok(fetched) => {
                 record_transport_success();
                 Ok(fetched)
@@ -461,6 +470,18 @@ impl ScraperServiceImpl {
             }
         }
     }
+}
+
+/// Whether `fetched`, the answer to `request`'s item URL, is a whole page its URL pattern takes as
+/// a listing page rather than the item's row: the row fetcher answers a moved listing page that
+/// shows no rows as the shop answered it, so the redirect is judged, which only a page off the
+/// pattern, such as the homepage, may settle.
+fn serves_another_listing_page(request: &ScrapeRequest, fetched: &FetchedHtml) -> bool {
+    row_key(&request.url).is_some()
+        && row_key(&fetched.final_url).is_none()
+        && request.product_url_pattern.as_ref().is_some_and(|pattern| {
+            pattern.listing_rows().is_some() && pattern.takes_page([fetched.final_url.as_str()])
+        })
 }
 
 #[cfg(test)]

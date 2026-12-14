@@ -224,3 +224,35 @@ async fn should_fail_a_captured_item_without_removing_it_when_its_page_shows_not
         "{result:?}"
     );
 }
+
+/// An item whose listing page moved to another listing page that shows no rows, such as a
+/// category renamed and emptied, is no product page there: the moved page is not captured as the
+/// item, and the item fails as on a listing page without rows.
+#[tokio::test]
+async fn should_capture_no_listing_page_an_items_moved_listing_page_now_is() {
+    let pattern = ProductUrlPattern::parse("/(gemaelde|moebel)/")
+        .and_then(|pattern| pattern.with_listing_rows(rows_pattern().listing_rows().cloned()))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let moved = Url::parse("https://example.com/moebel/").unwrap_or_else(|error| panic!("{error}"));
+    let mut candidates = MockScraperCandidateService::new();
+    candidates.expect_rule_no_product_page().never();
+
+    let result = scraper(
+        Ok(fetch_result_for(
+            "<html><body><h1>Möbel</h1><p>Derzeit keine Angebote.</p></body></html>".to_owned(),
+            moved,
+        )),
+        candidates,
+    )
+    .scrape(ScrapeRequest {
+        product_url_pattern: Some(pattern),
+        ..request(item("cc-m-product-9"), true)
+    })
+    .await
+    .result;
+
+    assert!(
+        matches!(result, Err(ScraperError::HttpError { .. })),
+        "{result:?}"
+    );
+}

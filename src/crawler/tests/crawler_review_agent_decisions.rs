@@ -4013,6 +4013,7 @@ async fn record_surveyed_fetches(
             survey: RowSurvey {
                 rows: keys.len(),
                 keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+                keyed_rows: Some(keys.len()),
                 nested: false,
                 largest_row_text_percent: 10,
                 rows_with_text: keys.len(),

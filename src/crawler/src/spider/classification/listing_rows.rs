@@ -63,6 +63,10 @@ pub struct RowSurvey {
     /// The key of every row that has one, in document order, keys several rows share included;
     /// the first [`MAX_SURVEYED_KEYS`] of them.
     pub keys: Vec<String>,
+    /// How many selected rows have a key, beyond the [`MAX_SURVEYED_KEYS`] `keys` keeps too;
+    /// `None` in a survey recorded before it was counted, which `keys` then counts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyed_rows: Option<usize>,
     /// Whether a selected row holds another selected row, as a selector of any `div` does.
     pub nested: bool,
     /// The largest share of the page body's text one row holds, in percent, as a row that is the
@@ -72,6 +76,13 @@ pub struct RowSurvey {
     /// visible text: an item's row shows its title or price, while a row that is only a picture,
     /// such as a gallery's lightbox link, shows none.
     pub rows_with_text: usize,
+}
+
+impl RowSurvey {
+    /// How many selected rows have a key.
+    pub fn keyed(&self) -> usize {
+        self.keyed_rows.unwrap_or(self.keys.len())
+    }
 }
 
 /// The most row keys a [`RowSurvey`] keeps.
@@ -165,6 +176,7 @@ impl ListingRows {
                 .zip(&row_chars)
                 .filter(|(key, chars)| key.is_some() && **chars >= MIN_ROW_TEXT_CHARS)
                 .count(),
+            keyed_rows: Some(keys.iter().flatten().count()),
             keys: keys.into_iter().flatten().take(MAX_SURVEYED_KEYS).collect(),
             nested,
             largest_row_text_percent: u8::try_from(
@@ -409,6 +421,7 @@ mod tests {
             RowSurvey {
                 rows: 3,
                 keys: vec!["Chair".to_owned(), "Chair".to_owned()],
+                keyed_rows: Some(2),
                 nested: false,
                 largest_row_text_percent: 34,
                 rows_with_text: 2,
