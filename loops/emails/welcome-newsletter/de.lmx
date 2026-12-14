@@ -9,7 +9,7 @@ previewText: Der Kunst- und Antiquitätenmarkt in einer Suche und neue Funde per
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">WILLKOMMEN</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Der Kunst- und Antiquitätenmarkt, <Em>in einer einzigen Suche.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Stöbern Sie in Angeboten von Händlern, Auktionshäusern und Shops</H1>
 <Paragraph paddingBottom="16">Danke für Ihr Abonnement. Aura Historia bündelt die Angebote von Händlern, Auktionshäusern und Shops aus vielen Ländern in einer Suche, in Ihrer Sprache.</Paragraph>
 <Paragraph paddingBottom="16">Mit einem kostenlosen Konto speichern Sie eine Suche als Suchalarm: Wir prüfen täglich neue Angebote und schicken Ihnen die Treffer per E-Mail. Außerdem führen Sie eine Merkliste und bekommen eine E-Mail, wenn sich Preis oder Verfügbarkeit ändern.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/de/login?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-newsletter">Kostenloses Konto erstellen</Button>

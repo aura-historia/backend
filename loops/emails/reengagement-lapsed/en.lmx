@@ -9,7 +9,7 @@ previewText: Your account, saved searches and watchlist are waiting, whenever yo
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">YOUR ACCOUNT</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Everything is <Em>just as you left it.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Everything is just as you left it</H1>
 <Paragraph paddingBottom="16">It has been a while since your last visit, so this is the last reminder we send you until you come back.</Paragraph>
 <Paragraph paddingBottom="16">Your account, your saved searches and your watchlist stay as they are. New listings from dealers, auction houses and shops arrive every day, whenever you want to look again.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/en/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-lapsed">Search Aura Historia</Button>

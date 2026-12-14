@@ -1,5 +1,5 @@
 ---
-subject: Let the market come to you
+subject: Search alerts watch the market for you
 previewText: Save a search as an alert, and the matches reach your inbox once a day.
 ---
 <Style backgroundColor="#EDE5D7" backgroundXPadding="0" backgroundYPadding="32" bodyColor="#F4EEE3" bodyXPadding="36" bodyYPadding="36" borderColor="#E5DED4" borderWidth="1" borderRadius="14" bodyFontFamily="Geist" bodyFontCategory="sans-serif" textBaseColor="#4F4441" textBaseFontSize="16" textBaseLineHeight="160" textBaseLetterSpacing="0" textLinkColor="#170D0E" heading1Color="#170D0E" heading1FontSize="36" heading1LineHeight="112" heading1LetterSpacing="-0.5" buttonBodyColor="#170D0E" buttonBodyXPadding="24" buttonBodyYPadding="14" buttonBorderColor="#170D0E" buttonBorderWidth="0" buttonBorderRadius="999" buttonTextColor="#FBF8F2" buttonTextFontSize="15" buttonTextFormat="1" dividerColor="#D5CFC5" dividerBorderWidth="1" />
@@ -9,7 +9,7 @@ previewText: Save a search as an alert, and the matches reach your inbox once a 
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">SEARCH ALERTS</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Search once. <Em>We keep looking.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Search alerts watch the market for you</H1>
 <Paragraph paddingBottom="16">New listings appear every day, and good pieces rarely stay long. Instead of searching again and again, save your search as an alert.</Paragraph>
 <OrderedList>
   <ListItem paddingBottom="6">Search for what you collect, as broad or as specific as you like.</ListItem>

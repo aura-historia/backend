@@ -9,7 +9,7 @@ previewText: The art and antiques market in a single search, and new finds by em
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">WELCOME</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">The art and antiques market, <Em>in a single search.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Browse listings from dealers, auction houses and shops</H1>
 <Paragraph paddingBottom="16">Thank you for subscribing. Aura Historia brings together the listings of dealers, auction houses and shops from many countries in one search, in your language.</Paragraph>
 <Paragraph paddingBottom="16">With a free account, you can save a search as an alert: we check new listings every day and email you the matches. You can also keep a watchlist and get an email when a price or availability changes.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/en/login?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-newsletter">Create a free account</Button>

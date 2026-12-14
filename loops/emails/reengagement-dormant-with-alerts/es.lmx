@@ -9,7 +9,7 @@ previewText: Durante su ausencia, sus alertas revisaron cada nuevo anuncio. Valo
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">SUS ALERTAS DE BÚSQUEDA</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Durante su ausencia, <Em>sus alertas siguieron buscando.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Sus alertas siguieron buscando durante su ausencia</H1>
 <Paragraph paddingBottom="16">Cada día, sus alertas de búsqueda revisan los nuevos anuncios de anticuarios, casas de subastas y tiendas, y los resultados se reúnen en sus búsquedas guardadas.</Paragraph>
 <Paragraph paddingBottom="16">Dedique unos minutos a revisarlos y valore cada resultado con «me gusta» o «no me gusta». Cada valoración nos muestra lo que usted busca, y usamos las valoraciones para mejorar la comparación.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/es/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-with-alerts">Valorar mis resultados</Button>

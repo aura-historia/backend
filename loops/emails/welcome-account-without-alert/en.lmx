@@ -9,7 +9,7 @@ previewText: Save a search as an alert, and we check new listings for you every 
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">WELCOME</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">What are you <Em>looking for?</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">What are you looking for?</H1>
 <Paragraph paddingBottom="16">Welcome to Aura Historia. We bring together the listings of dealers, auction houses and shops in one search, across countries and languages.</Paragraph>
 <Paragraph paddingBottom="16">The best way to start: type what you are looking for into the search, such as a maker, a period or a type of object, and save the search as an alert. From then on, we check new listings for you every day and email you the matches.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/en/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-without-alert">Start your search</Button>

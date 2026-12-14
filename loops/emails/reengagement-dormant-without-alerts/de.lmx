@@ -9,7 +9,7 @@ previewText: Speichern Sie eine Suche als Suchalarm, und neue Treffer kommen ein
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">SUCHALARM</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Noch auf der Suche? <Em>Wir halten Ausschau.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Ein Suchalarm prüft neue Angebote für Sie</H1>
 <Paragraph paddingBottom="16">Jeden Tag kommen neue Angebote von Händlern, Auktionshäusern und Shops hinzu, und gute Stücke sind oft schnell vergeben. Speichern Sie eine Suche als Suchalarm, und wir prüfen jedes neue Angebot für Sie.</Paragraph>
 <OrderedList>
   <ListItem paddingBottom="6">Suchen Sie nach dem, was Sie sammeln, so breit oder so genau, wie Sie möchten.</ListItem>

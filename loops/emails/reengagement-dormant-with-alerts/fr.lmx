@@ -9,7 +9,7 @@ previewText: Pendant votre absence, vos alertes ont vérifié chaque nouvelle an
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">VOS ALERTES RECHERCHE</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Pendant votre absence, <Em>vos alertes ont continué à chercher.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Vos alertes ont continué à chercher pendant votre absence</H1>
 <Paragraph paddingBottom="16">Chaque jour, vos alertes vérifient les nouvelles annonces de marchands, de maisons de ventes et de boutiques, et les résultats s’accumulent dans vos recherches enregistrées.</Paragraph>
 <Paragraph paddingBottom="16">Prenez quelques minutes pour les parcourir et notez chaque résultat d’un « j’aime » ou d’un « je n’aime pas ». Chaque note nous montre ce que vous cherchez vraiment, et nous utilisons vos notes pour améliorer la correspondance.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/fr/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-with-alerts">Noter mes résultats</Button>
