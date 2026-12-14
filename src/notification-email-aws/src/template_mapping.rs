@@ -490,7 +490,27 @@ fn presented_image_url(
             .show_unassessed_or_sensitive_content,
     )
     .and_then(|image| image.url)
-    .map(|url| url.to_string())
+    .map(|url| css_url_safe(&url))
+}
+
+/// The templates draw a listing photo as a CSS `background-image:url('…')`, so a photo that
+/// fails to load leaves the image ground instead of a broken-image icon. A serialized URL can
+/// still hold `'` (path, fragment) and `\` (query, fragment), which would end or escape that
+/// string, so those and the `url()` parentheses are percent-encoded; the address stays the same
+/// resource.
+fn css_url_safe(url: &Url) -> String {
+    let serialized = url.as_str();
+    let mut encoded = String::with_capacity(serialized.len());
+    for character in serialized.chars() {
+        match character {
+            '\'' => encoded.push_str("%27"),
+            '(' => encoded.push_str("%28"),
+            ')' => encoded.push_str("%29"),
+            '\\' => encoded.push_str("%5C"),
+            other => encoded.push(other),
+        }
+    }
+    encoded
 }
 
 fn add_recipient_data(
@@ -1092,6 +1112,28 @@ mod tests {
         let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert_eq!(expected_image_url, data["image_url"].as_str());
+        Ok(())
+    }
+
+    #[rstest]
+    #[case("https://shop.example/image.jpg", "https://shop.example/image.jpg")]
+    #[case(
+        "https://shop.example/it's (1).jpg?q=a'b\\c#f'g\\h",
+        "https://shop.example/it%27s%20%281%29.jpg?q=a%27b%5Cc#f%27g%5Ch"
+    )]
+    fn should_keep_the_image_url_inside_the_quoted_css_url_of_the_templates(
+        #[case] image: &str,
+        #[case] expected_image_url: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let mut source = source(false, Some(ContentPolicyDecision::Allowed))?;
+        let NotificationContent::Watchlist { snapshot, .. } = &mut source.content else {
+            return Err("watchlist content".into());
+        };
+        snapshot.image = Some(Url::parse(image)?);
+
+        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+
+        assert_eq!(Some(expected_image_url), data["image_url"].as_str());
         Ok(())
     }
 

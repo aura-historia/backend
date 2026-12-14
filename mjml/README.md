@@ -39,6 +39,12 @@ When you add or change a template:
   (`mj-class="eyebrow"`) is only for context, such as the kind of email or its status ("Price
   change", "Application approved"). It adds to the headline instead of repeating it; leave it
   out when it would only repeat it.
+- **Listing photos** are a CSS `background-image` on the image ground (`#E6DDCD`), cropped to
+  the artboard's frame (3:2 on a single listing card, 4:3 on a digest card), never an `<img>`.
+  A provider's image can be gone or refuse the request, and a failed `<img>` shows the mail
+  client's broken-image icon where a failed background leaves the ground. Only Outlook for
+  Windows, which draws no CSS backgrounds, gets an `<img>` inside `<!--[if mso]>`. The adapter
+  percent-encodes the characters of the image URL that would end the quoted `url('…')`.
 - Each variable a template uses must be in the template data. The adapter's template tests
   render every file in Handlebars strict mode to prove it; delivery itself renders leniently,
   so a missing variable would silently render empty.
