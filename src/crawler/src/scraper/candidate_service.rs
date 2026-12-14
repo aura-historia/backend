@@ -345,11 +345,12 @@ where
 /// another spelling of its listing page ([`are_spellings_of_one_page`]), such as its language
 /// directory, and carries a captured listing as an [`IdentityCarrier`] does: a product URL, not
 /// retired, not in an identity conflict and without a removal the mass-removal guard holds, whose
-/// last capture recorded a product (a captured removal clears the title, as it clears the
-/// identity an [`IdentityCarrier`] shows). Such a row is captured under the hash of its own item
-/// URL, which no
-/// other spelling shares, so it is found by its spelling instead
-/// (`docs/crawler/scheduling-and-retries.md#captured-identity`). A URL that names no row has none.
+/// last capture recorded a titled product (a captured removal clears the title, as it clears the
+/// identity an [`IdentityCarrier`] shows, so an untitled row carries nothing and its spelling is
+/// captured as a duplicate rather than retired against a withdrawn listing). Such a row is captured
+/// under the hash of its own item URL, which no other spelling shares, so it is found by its
+/// spelling instead (`docs/crawler/scheduling-and-retries.md#captured-identity`). A URL that names
+/// no row has none.
 pub async fn row_spelling_carrier<'e, E>(
     executor: E,
     listing_source_id: &ListingSourceId,

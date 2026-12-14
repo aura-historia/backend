@@ -316,6 +316,7 @@ pub fn listing_rows_from_persisted(
 /// The item URL of the row `key` on the listing page `page`.
 pub fn item_url(page: &Url, key: &str) -> Url {
     let mut url = listing_page_url(page);
+    url.set_fragment(None);
     url.query_pairs_mut().append_pair(ROW_PARAMETER, key);
     url
 }
@@ -604,6 +605,20 @@ mod tests {
                 if document.contains(r#"<base href="https://cdn.example/shop/">"#)
                     && !document.contains("canonical")),
             "{row:?}"
+        );
+    }
+
+    /// A listing page reached by a redirect may keep the `Location`'s fragment, which the crawler
+    /// never stores (`docs/crawler/networking.md#stored-urls`): its item URLs end with their key.
+    #[test]
+    fn should_leave_the_fragment_of_a_redirected_listing_page_out_of_its_item_urls() {
+        let page = Url::parse("https://rows.example.com/en/drawings/#gallery").unwrap();
+
+        let item = item_url(&page, "Chat endormi");
+
+        assert_eq!(
+            item.as_str(),
+            "https://rows.example.com/en/drawings/?aura-row=Chat+endormi"
         );
     }
 
