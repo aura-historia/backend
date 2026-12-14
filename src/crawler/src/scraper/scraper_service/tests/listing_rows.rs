@@ -257,43 +257,52 @@ async fn should_capture_no_listing_page_an_items_moved_listing_page_now_is() {
     );
 }
 
-/// An item stored on a host the source left follows its listing page's redirect to the item's
-/// row on the crawl host, and a crawl host page that is another listing page without rows holds
-/// no row of it, whose page is named in the failure.
+/// An item stored on a host the source left, which has no listing-row rule, follows its listing
+/// page's redirect to the item's row on the crawl host through the crawler's row fetcher, and a
+/// crawl host page that is another listing page without rows holds no row of it, whose page is
+/// named in the failure.
 #[tokio::test]
 async fn should_follow_an_items_listing_page_onto_the_crawl_host_to_its_row() {
+    use crate::scraper::scraper_service::html_fetcher::listing_rows::ListingRowFetcher;
+    use crate::spider::classification::listing_rows::MockListingRowRules;
+
     let old_item = Url::parse("https://old-example.com/gemaelde/?aura-row=cc-m-product-9")
         .unwrap_or_else(|error| panic!("{error}"));
-    let listing_target = store_url();
-    let moved = Url::parse("https://example.com/moebel/").unwrap_or_else(|error| panic!("{error}"));
     let pattern = ProductUrlPattern::parse("/(gemaelde|moebel)/")
         .and_then(|pattern| pattern.with_listing_rows(rows_pattern().listing_rows().cloned()))
         .unwrap_or_else(|error| panic!("{error}"));
-    let mut fetcher = MockHtmlFetcher::new();
-    let requested = old_item.clone();
-    fetcher
-        .expect_fetch()
+    let mut shop = MockHtmlFetcher::new();
+    shop.expect_fetch()
         .once()
-        .withf(move |fetched| fetched == &requested)
-        .returning(move |_| {
-            let target = listing_target.clone();
-            Box::pin(async move { Err(FetchError::RedirectOffHost { target }) })
+        .withf(|fetched| fetched.as_str() == "https://old-example.com/gemaelde/")
+        .returning(|_| {
+            Box::pin(async {
+                Err(FetchError::RedirectOffHost {
+                    target: store_url(),
+                })
+            })
         });
-    fetcher
-        .expect_fetch()
+    shop.expect_fetch()
         .once()
-        .withf(|fetched| fetched == &item("cc-m-product-9"))
-        .returning(move |_| {
-            let moved = moved.clone();
-            Box::pin(async move {
+        .withf(|fetched| fetched == &store_url())
+        .returning(|_| {
+            Box::pin(async {
                 Ok(fetch_result_for(
                     "<html><body><h1>Möbel</h1><p>Derzeit keine Angebote.</p></body></html>"
                         .to_owned(),
-                    moved,
+                    Url::parse("https://example.com/moebel/")
+                        .unwrap_or_else(|error| panic!("{error}")),
                 ))
             })
         });
-    fetcher.expect_domain_fetch_stats().returning(|_| None);
+    shop.expect_domain_fetch_stats().returning(|_| None);
+    let mut rules = MockListingRowRules::new();
+    rules.expect_listing_rows_on().returning(|host| {
+        let rule = (host == "example.com")
+            .then(|| rows_pattern().listing_rows().cloned())
+            .flatten();
+        Box::pin(async move { Ok(rule) })
+    });
     let mut schemas = MockProductListingSchemaService::new();
     schemas
         .expect_find_product_schema()
@@ -301,7 +310,7 @@ async fn should_follow_an_items_listing_page_onto_the_crawl_host_to_its_row() {
     let mut candidates = MockScraperCandidateService::new();
     candidates.expect_rule_no_product_page().never();
     let scraper = ScraperServiceImpl::new_with_schema_seed_pages(
-        Box::new(fetcher),
+        Box::new(ListingRowFetcher::new(Arc::new(shop), Arc::new(rules))),
         Box::new(schemas),
         Arc::new(candidates),
         1,

@@ -15,7 +15,7 @@ use crate::scraper::scraper_service::pipeline::scrape_product::{
     RedirectTarget, answers_another_listing_page, is_same_logical_host,
 };
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
-use crate::spider::classification::listing_rows::{item_url, row_key};
+use crate::spider::classification::listing_rows::{item_url, listing_page_url, row_key};
 use tracing::debug;
 use url::Url;
 
@@ -201,6 +201,18 @@ impl ScraperServiceImpl {
         .await
     }
 
+    /// Where the listing page of `url`, an item URL on a host the ListingSource left, redirects off
+    /// that host, as the item's URL there: a host without a crawl-enabled source has no listing-row
+    /// rule, so the item's own fetch reads no row, while the shop sends the page on to its new host.
+    /// None when the page does not redirect off its host or `url` is no item URL.
+    async fn left_hosts_listing_page_target(&self, url: &Url) -> Option<Url> {
+        let key = row_key(url)?;
+        match self.html_fetcher.fetch(&listing_page_url(url)).await {
+            Err(FetchError::RedirectOffHost { target }) => Some(item_url(&target, &key)),
+            _ => None,
+        }
+    }
+
     /// Fetches `target`, the page on the ListingSource's crawl host that `request`'s URL, stored on
     /// a host the source left such as a shop's former domain, redirected to
     /// (`docs/crawler/networking.md#destination-policy`). The target is admitted by robots.txt and
@@ -208,9 +220,8 @@ impl ScraperServiceImpl {
     /// the target answers is never removal evidence. A failure the scrape circuit counts (a
     /// timeout, a lost connection, 408, 429, 503, 504) is the crawl host's own answer, with its
     /// status and `Retry-After`, so the circuit holds the crawl host back as for any of its pages;
-    /// any other failure at the target fails the URL as the redirect off its host. An item's
-    /// listing page that redirected is followed to the item's row on the target, and a target that
-    /// is another listing page holds no row of it.
+    /// any other failure at the target fails the URL as the redirect off its host. A target that
+    /// is another listing page holds no row of the item that followed it.
     async fn follow_onto_crawl_host(
         &self,
         request: &ScrapeRequest,
@@ -218,11 +229,6 @@ impl ScraperServiceImpl {
         target: Url,
         fetch_started_at: std::time::Instant,
     ) -> Result<FetchedHtml, ScraperError> {
-        // An item's listing page redirected, so the item is the same row of the target.
-        let target = match row_key(&request.url) {
-            Some(key) if row_key(&target).is_none() => item_url(&target, &key),
-            _ => target,
-        };
         debug!(target = %target, "Following a redirect from a former host onto the crawl host");
         let followed = self.html_fetcher.fetch(&target).await;
         record_product_page_fetch(answered_status(&followed), fetch_started_at.elapsed());
@@ -294,7 +300,19 @@ impl ScraperServiceImpl {
             request.expected_last_captured_raw_input_sha256.as_deref();
         debug!(domain, "Fetching product page HTML");
         let fetch_started_at = std::time::Instant::now();
-        let fetch_result = match self.html_fetcher.fetch(url).await {
+        let mut fetched = self.html_fetcher.fetch(url).await;
+        if matches!(
+            &fetched,
+            Err(FetchError::ListingRow {
+                finding: ListingRowFinding::NoRule,
+                ..
+            })
+        ) && !url_on_crawl_host(url, &request.crawl_host)
+            && let Some(target) = self.left_hosts_listing_page_target(url).await
+        {
+            fetched = Err(FetchError::RedirectOffHost { target });
+        }
+        let fetch_result = match fetched {
             Err(FetchError::RedirectOffHost { target })
                 if url_on_crawl_host(&target, &request.crawl_host) =>
             {

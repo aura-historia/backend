@@ -2433,10 +2433,10 @@ echo "end $role $review" >> "$dir/order.log"
         );
     }
 
-    /// A final round left open on a candidate that changes the live listing-row rule, here an
-    /// author that ended without a label, is handed to a human on the console before the runner
-    /// holds it, so the console lists it among the reviews that need a human; a refused handover
-    /// holds nothing and cools the review down instead.
+    /// A final-round author that ends without a report on a candidate that changes the live
+    /// listing-row rule leaves the round open on the console, so the runner hands the review to a human there
+    /// before it holds it, and the console lists it among the reviews that need a human; a refused
+    /// hand-over holds nothing and cools the review down instead.
     #[tokio::test]
     async fn should_hand_a_listing_row_rule_change_to_a_human_before_leaving_it() {
         let ended = CrawlerReview {
@@ -2449,9 +2449,13 @@ echo "end $role $review" >> "$dir/order.log"
         };
         let fixture = Fixture::new(vec![ended.clone(), refused.clone()]).await;
         for open in [&ended, &refused] {
-            fixture.claude.mark("final_ended", open.review_id);
+            fixture.claude.mark("human", open.review_id);
+            fixture.claude.mark("final_due", open.review_id);
             fixture.claude.mark("guard_rule_change", open.review_id);
         }
+        let mut no_report = author_envelope("STAGED", 0.5);
+        no_report["structured_output"] = Value::Null;
+        fixture.claude.answer("author", no_report);
         fixture.claude.refuse_handover(refused.review_id);
 
         let run = summary(&run_with(&fixture.settings(&[], &[])).await);

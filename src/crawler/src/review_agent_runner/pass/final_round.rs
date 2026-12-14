@@ -615,6 +615,7 @@ impl Pass<'_> {
                 warn!(
                     review_id = %review.review_id,
                     error = %error,
+                    cause = ?std::error::Error::source(&error),
                     "Cannot read whether a review whose candidate changes the live listing-row rule waits for a human; it is worked again after the cooldown"
                 );
                 false
