@@ -47,9 +47,9 @@ const MAX_INFORMATION_PAGES: usize = 3;
 /// privacy, terms or shipping page, in the languages of the shops the crawler reads, and that no
 /// item's name holds: a URL's last path segment of at most [`MAX_INFORMATION_PAGE_WORDS`] words
 /// holding one of them names such a page. Words an item's name may hold, such as `contact` (a
-/// contact print), `privacy` (a privacy screen) or `legal`, name one only as the whole segment
-/// ([`INFORMATION_PAGES`]).
-const INFORMATION_WORDS: [&str; 24] = [
+/// contact print), `privacy` (a privacy screen), `livraison` (a delivery van) or `legales`, name
+/// one only as the whole segment ([`INFORMATION_PAGES`]).
+const INFORMATION_WORDS: [&str; 20] = [
     "agb",
     "cgu",
     "cgv",
@@ -65,11 +65,7 @@ const INFORMATION_WORDS: [&str; 24] = [
     "impressum",
     "kontakt",
     "kontaktformular",
-    "legales",
-    "legali",
-    "livraison",
     "privacidad",
-    "spedizioni",
     "versandkosten",
     "widerruf",
     "widerrufsbelehrung",
@@ -77,11 +73,14 @@ const INFORMATION_WORDS: [&str; 24] = [
 ];
 
 /// Last path segments that name a page about the shop as a whole, words joined by `-`.
-const INFORMATION_PAGES: [&str; 31] = [
+const INFORMATION_PAGES: [&str; 41] = [
     "a-propos",
     "about",
     "about-us",
+    "aviso-legal",
+    "avisos-legales",
     "chi-siamo",
+    "conditions-de-livraison",
     "conditions-de-vente",
     "conditions-generales-de-vente",
     "contact",
@@ -90,9 +89,12 @@ const INFORMATION_PAGES: [&str; 31] = [
     "cookie-policy",
     "faq",
     "faqs",
+    "frais-de-livraison",
     "legal",
     "legal-notice",
+    "livraison",
     "mentions-legales",
+    "note-legali",
     "over-ons",
     "privacy",
     "privacy-notice",
@@ -100,15 +102,19 @@ const INFORMATION_PAGES: [&str; 31] = [
     "quienes-somos",
     "qui-sommes-nous",
     "shipping",
+    "spedizioni",
+    "spese-di-spedizione",
     "terms",
     "terms-and-conditions",
-    "terms-and-conditions-of-use",
     "terms-of-service",
+    "terms-of-use",
+    "textos-legales",
     "uber-uns",
     "ueber-uns",
     "versand",
     "wir-uber-uns",
     "wir-ueber-uns",
+    "zahlung-und-versand",
 ];
 
 /// The most words, besides numbers, the last path segment of an information page holds: an
@@ -206,14 +212,16 @@ pub(super) struct PagesLeftOut<'a> {
 /// The checks the product page `selector` fails on what the console read on the fetched
 /// `probe_urls` and on the pages it must leave out in `redirects`, none when the selector matched
 /// exactly one element, as the scraper keeps a page, of [`MIN_PROBES_SHOWN`] pages the probes led
-/// to, or of every one on a sample with fewer, and no element of the homepage or of an
-/// information page. `failed_fetches` are the URLs whose latest fetch failed, which tell a page
-/// that will not be read from one still queued: while a page the checks need is neither read nor
-/// failed, they wait (fail closed) rather than judge without it. So does a selector read on too
-/// few probes while the probes still queued could show it. A sample without a homepage, or whose
-/// homepage led off the crawl host or failed, fails too, since nothing then shows the selector
-/// leaves out a page of the shop that is no product; an information page that failed or led off
-/// the crawl host is no evidence either way.
+/// to, or of every page the probes name on a sample with fewer, and no element of the homepage or
+/// of an information page. `failed_fetches` are the URLs whose latest fetch failed, which tell a
+/// page that will not be read from one still queued: while the homepage or an information page is
+/// neither read nor failed, or while too few probes showed the selector and those still queued
+/// could make up the difference, the checks wait (fail closed) with
+/// [`FailedApprovalCheck::ProductPageSelectorNotRead`], besides any refusal the pages already read
+/// make certain. A sample without a homepage, or whose homepage led off the crawl host, fails, since
+/// nothing then shows the selector leaves out a page of the shop that is no product, and so does
+/// one whose homepage failed, until the console tries it again; an information page that failed
+/// or led off the crawl host is no evidence either way.
 pub(super) fn product_page_selector_checks(
     selector: &ProductPageSelector,
     probe_urls: &[Url],
@@ -221,11 +229,6 @@ pub(super) fn product_page_selector_checks(
     redirects: &[SampleRedirect],
     failed_fetches: &[Url],
 ) -> Vec<FailedApprovalCheck> {
-    let not_read = || {
-        vec![FailedApprovalCheck::ProductPageSelectorNotRead {
-            probe_urls: probe_urls.len(),
-        }]
-    };
     let Some(homepage) = left_out.homepage else {
         return vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage];
     };
@@ -242,22 +245,44 @@ pub(super) fn product_page_selector_checks(
             })
     };
     let failed = |url: &Url| failed_fetches.contains(url);
-    let Some((homepage_fetch, homepage_elements)) = read(homepage) else {
-        return if failed(homepage) {
-            vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage]
-        } else {
-            not_read()
-        };
-    };
-    if !is_same_logical_host(&homepage_fetch.url, &homepage_fetch.final_url) {
-        return vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage];
+    let mut checks = Vec::new();
+    let mut waiting = false;
+    match read(homepage) {
+        Some((fetch, _)) if !is_same_logical_host(&fetch.url, &fetch.final_url) => {
+            return vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage];
+        }
+        Some((_, elements)) if elements > 0 => {
+            checks.push(FailedApprovalCheck::ProductPageSelectorMatchesHomepage {
+                homepage: homepage.to_string(),
+            });
+        }
+        Some(_) => {}
+        None if failed(homepage) => {
+            checks.push(FailedApprovalCheck::ProductPageSelectorHomepageNotFetched {
+                homepage: homepage.to_string(),
+            });
+        }
+        None => waiting = true,
     }
-    if left_out
-        .information_pages
-        .iter()
-        .any(|page| read(page).is_none() && !failed(page))
-    {
-        return not_read();
+    let mut information_pages_shown = Vec::new();
+    for page in left_out.information_pages {
+        match read(page) {
+            Some((fetch, elements))
+                if elements > 0 && is_same_logical_host(&fetch.url, &fetch.final_url) =>
+            {
+                information_pages_shown.push(page.to_string());
+            }
+            Some(_) => {}
+            None if failed(page) => {}
+            None => waiting = true,
+        }
+    }
+    if !information_pages_shown.is_empty() {
+        checks.push(
+            FailedApprovalCheck::ProductPageSelectorMatchesInformationPages {
+                pages: information_pages_shown,
+            },
+        );
     }
     let probes_read: Vec<(&SampleRedirect, usize)> = probe_urls.iter().filter_map(read).collect();
     let probes_queued = probe_urls
@@ -270,38 +295,29 @@ pub(super) fn product_page_selector_checks(
         .map(|(fetch, _)| PageKey::of(&fetch.final_url))
         .collect::<std::collections::HashSet<_>>()
         .len();
-    let required = MIN_PROBES_SHOWN.min(probe_urls.len());
-    if shown < required && shown + probes_queued >= required {
-        return not_read();
-    }
-    let mut checks = Vec::new();
-    if shown < required {
-        checks.push(FailedApprovalCheck::ProductPageSelectorNotShown {
-            shown,
-            required,
-            read: probes_read.len(),
-            probe_urls: probe_urls.len(),
-        });
-    }
-    if homepage_elements > 0 {
-        checks.push(FailedApprovalCheck::ProductPageSelectorMatchesHomepage {
-            homepage: homepage.to_string(),
-        });
-    }
-    let information_pages_shown: Vec<String> = left_out
-        .information_pages
+    let pages_probed = probe_urls
         .iter()
-        .filter(|page| {
-            read(page).is_some_and(|(fetch, elements)| {
-                elements > 0 && is_same_logical_host(&fetch.url, &fetch.final_url)
-            })
-        })
-        .map(Url::to_string)
-        .collect();
-    if !information_pages_shown.is_empty() {
-        checks.push(
-            FailedApprovalCheck::ProductPageSelectorMatchesInformationPages {
-                pages: information_pages_shown,
+        .map(PageKey::of)
+        .collect::<std::collections::HashSet<_>>()
+        .len();
+    let required = MIN_PROBES_SHOWN.min(pages_probed);
+    if shown < required {
+        if shown + probes_queued >= required {
+            waiting = true;
+        } else {
+            checks.push(FailedApprovalCheck::ProductPageSelectorNotShown {
+                shown,
+                required,
+                read: probes_read.len(),
+                probe_urls: probe_urls.len(),
+            });
+        }
+    }
+    if waiting {
+        checks.insert(
+            0,
+            FailedApprovalCheck::ProductPageSelectorNotRead {
+                probe_urls: probe_urls.len(),
             },
         );
     }
@@ -719,6 +735,8 @@ mod tests {
             "https://shop.example/privacy-policy/",
             "https://shop.example/faq/",
             "https://shop.example/conditions-generales-de-vente",
+            "https://shop.example/es/aviso-legal/",
+            "https://shop.example/livraison/",
         ];
         let others = [
             "https://shop.example/",
@@ -732,6 +750,9 @@ mod tests {
             "https://shop.example/mentions-1900/",
             "https://shop.example/contact-print-man-ray/",
             "https://shop.example/kontakt-1900/",
+            "https://shop.example/123-camion-de-livraison.html",
+            "https://shop.example/documentos-legales-antiguos/",
+            "https://shop.example/vaso-spedizioni-1920/",
             "https://other.example/impressum/",
         ];
         let sample: Vec<String> = information_pages
@@ -894,7 +915,40 @@ mod tests {
 
         assert_eq!(
             failed,
-            vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage]
+            vec![FailedApprovalCheck::ProductPageSelectorHomepageNotFetched {
+                homepage: "https://shop.example/".to_owned()
+            }]
+        );
+    }
+
+    /// The pages already read refuse the selector for good while the queued ones are awaited,
+    /// so a dry run that fetches nothing still names the refusal.
+    #[test]
+    fn should_name_the_refusals_the_pages_read_make_certain_while_waiting_for_the_others() {
+        let failed = checks(
+            &selector(),
+            &[url("/vase"), url("/chair")],
+            PagesLeftOut {
+                homepage: Some(&url("/")),
+                information_pages: &[url("/kontakt/"), url("/impressum/")],
+            },
+            &[
+                read("/", selector(), true),
+                read("/kontakt/", selector(), true),
+            ],
+        );
+
+        assert_eq!(
+            failed,
+            vec![
+                FailedApprovalCheck::ProductPageSelectorNotRead { probe_urls: 2 },
+                FailedApprovalCheck::ProductPageSelectorMatchesHomepage {
+                    homepage: "https://shop.example/".to_owned()
+                },
+                FailedApprovalCheck::ProductPageSelectorMatchesInformationPages {
+                    pages: vec!["https://shop.example/kontakt/".to_owned()]
+                },
+            ]
         );
     }
 
@@ -925,34 +979,44 @@ mod tests {
         assert_eq!(failed, Vec::new());
     }
 
-    /// A shop that serves a page under several spellings without redirecting shows one page.
+    /// A shop that serves a page under several spellings without redirecting shows one page, and
+    /// a sample that names one page in two spellings offers one page to show it.
     #[test]
     fn should_count_spellings_of_one_page_once() {
         let other_spelling = SampleRedirect {
             final_url: Url::parse("http://www.shop.example/vase/").unwrap(),
             ..read("/vase/", selector(), true)
         };
+        let redirects = [
+            read("/", selector(), false),
+            read("/vase", selector(), true),
+            other_spelling,
+            read("/about", selector(), false),
+        ];
 
         let failed = checks(
             &selector(),
-            &[url("/vase"), url("/vase/")],
+            &[url("/vase"), url("/vase/"), url("/about")],
             homepage_only(&url("/")),
-            &[
-                read("/", selector(), false),
-                read("/vase", selector(), true),
-                other_spelling,
-            ],
+            &redirects,
         );
-
         assert_eq!(
             failed,
             vec![FailedApprovalCheck::ProductPageSelectorNotShown {
                 shown: 1,
                 required: 2,
-                read: 2,
-                probe_urls: 2
+                read: 3,
+                probe_urls: 3
             }]
         );
+
+        let failed = checks(
+            &selector(),
+            &[url("/vase"), url("/vase/")],
+            homepage_only(&url("/")),
+            &redirects,
+        );
+        assert_eq!(failed, Vec::new());
     }
 
     #[test]

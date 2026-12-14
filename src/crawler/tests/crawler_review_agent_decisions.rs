@@ -4339,6 +4339,101 @@ async fn should_wait_for_an_information_page_until_its_fetch_is_read_or_failed()
         .unwrap();
 }
 
+/// A failed fetch of a probe stands for an hour, after which the console tries the URL again,
+/// and a fetch that then succeeds clears it.
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_fetch_a_failed_probe_again_after_an_hour_and_clear_the_failure_on_success() {
+    let pool = get_postgres_client().await;
+    let repository = capped(&pool, 3);
+    let listing_source_id = listing_source_on(&pool, SHOP).await;
+    let sample: Vec<String> = ITEM_PATHS
+        .iter()
+        .chain(&OTHER_PATHS)
+        .chain(&["/"])
+        .map(|path| shop_url(path))
+        .collect();
+    let review_id = repository
+        .create_url_pattern_review(
+            &listing_source_id,
+            "manual_url_pattern_required",
+            UrlPatternDecision::Undecided,
+            &sample,
+            None,
+        )
+        .await
+        .unwrap();
+    repository
+        .update_candidate_payload(
+            review_id,
+            ReviewActor::AgentAuthor,
+            version(&repository, review_id).await,
+            json!({
+                "decision": {
+                    "type": "PATTERN",
+                    "value": "/[^/?#]+(?:/[^/?#]+)*",
+                    "matching": "PATH_AND_QUERY_FULL_MATCH",
+                    "product_page_selector": "body.single-post",
+                },
+                "current_pattern": null,
+            }),
+        )
+        .await
+        .unwrap();
+    let impressum = url::Url::parse(&shop_url("/impressum")).unwrap();
+    repository
+        .record_sample_probe_failure(review_id, &impressum)
+        .await
+        .unwrap();
+    let probes = repository.redirect_probes_due(review_id).await.unwrap();
+    assert!(!probes.urls.contains(&impressum), "{:?}", probes.urls);
+
+    sqlx::query(
+        "UPDATE crawler_review_urls SET redirect_probe_failed = NOW() - INTERVAL '61 minutes' \
+         WHERE review_id = $1 AND redirect_probe_failed IS NOT NULL",
+    )
+    .bind(review_id.as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let probes = repository.redirect_probes_due(review_id).await.unwrap();
+    assert!(probes.urls.contains(&impressum), "{:?}", probes.urls);
+
+    repository
+        .record_sample_probe_failure(review_id, &impressum)
+        .await
+        .unwrap();
+    let reading = SelectorMatch {
+        selector: probes.product_page_selector.unwrap(),
+        elements: 0,
+    };
+    repository
+        .record_sample_redirect(
+            review_id,
+            &SampleFetch {
+                url: &impressum,
+                final_url: &impressum,
+                describes_one_product: false,
+                rows: None,
+                selector_match: Some(&reading),
+            },
+        )
+        .await
+        .unwrap();
+    let failed: Option<bool> = sqlx::query_scalar(
+        "SELECT bool_or(redirect_probe_failed IS NOT NULL) FROM crawler_review_urls \
+         WHERE review_id = $1",
+    )
+    .bind(review_id.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        failed,
+        Some(false),
+        "a fetch that succeeds clears the failure"
+    );
+}
+
 /// The guard judges an agent's listing-row rule against the live rule the approval replaces: a
 /// rule a human sets while the approval waits for the source's row is a live rule the agent's
 /// approval would change, which the guard refuses.

@@ -23,9 +23,9 @@ impl ReviewServer {
     /// Fetches the redirect probe URLs of the review `review_id` that have no recent fetch
     /// recorded, one after the other at the shop's pacing, and records where each led, what the
     /// candidate's listing-row rule, if it has one, read on the page, and whether its product page
-    /// selector, if it has one, matched it. Best effort: a URL whose fetch fails records the
-    /// failure, and nothing here refuses the request; the guard refuses while none of the URLs has
-    /// a recorded fetch.
+    /// selector, if it has one, matched it. Best effort: a URL the fetcher fails records the
+    /// failure, one whose fetch outlasts the deadline records nothing, and nothing here refuses the
+    /// request; the guard refuses while none of the URLs has a recorded fetch.
     pub(super) async fn probe_sample_redirects(&self, review_id: CrawlerReviewId) {
         let RedirectProbes {
             urls: due,
@@ -54,9 +54,11 @@ impl ReviewServer {
                         server.record_probe_failure(review_id, &url).await;
                         continue;
                     }
+                    // The deadline counts the wait behind the shop's crawl delay, which another
+                    // probe of the same review or the crawl may have queued, so it is no failure
+                    // of the page: the URL stays due.
                     Err(_) => {
                         debug!(review_id = %review_id, url = %url, "a redirect probe URL's fetch timed out");
-                        server.record_probe_failure(review_id, &url).await;
                         continue;
                     }
                 };

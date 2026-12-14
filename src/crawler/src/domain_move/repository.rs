@@ -415,10 +415,11 @@ async fn carry_over_review_urls(
                  JOIN crawler_reviews r USING (review_id) WHERE r.listing_source_id = $1 AND ",
                 on_former_host!("t.url")
             ),
-            // The redirect the console recorded for the former URL says nothing about the new
-            // one, so the console fetches the new URL again.
+            // The redirect the console recorded for the former URL, or its failed fetch, says
+            // nothing about the new one, so the console fetches the new URL again.
             "UPDATE crawler_review_urls t
-             SET url = moved.new_url, redirect_target = NULL, redirect_checked = NULL
+             SET url = moved.new_url, redirect_target = NULL, redirect_checked = NULL,
+                 redirect_probe_failed = NULL
              FROM UNNEST($1::uuid[], $2::text[]) AS moved(row_key, new_url)
              WHERE t.review_url_id = moved.row_key",
         ),

@@ -103,9 +103,11 @@ impl CrawlerReviewRepository {
                         .is_some_and(|reading| reading.selector == *selector)
                 })
             };
-            if !recorded.as_ref().is_some_and(surveyed)
-                && !recently_failed(&mut transaction, review_id, &url).await?
-            {
+            // Only a selector's checks tell a failed fetch from a queued one, so only under a
+            // selector does a failure wait out its hour; the other checks fetch it again.
+            let waits_out_failure = product_page_selector.is_some()
+                && recently_failed(&mut transaction, review_id, &url).await?;
+            if !recorded.as_ref().is_some_and(surveyed) && !waits_out_failure {
                 urls.push(url);
             }
         }

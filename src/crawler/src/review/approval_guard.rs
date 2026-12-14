@@ -178,9 +178,15 @@ pub enum FailedApprovalCheck {
         fetched: usize,
     },
     /// The pattern has a product page selector, and the review's sample holds no homepage on the
-    /// crawl host, or one that led off it or failed when the console fetched it: nothing shows the
-    /// selector leaves a page that is no product out.
+    /// crawl host, or one that led off it when the console fetched it: nothing shows the selector
+    /// leaves a page that is no product out.
     ProductPageSelectorWithoutHomepage,
+    /// The pattern has a product page selector, and the console's latest fetch of the sample's
+    /// `homepage` failed, so nothing shows yet that the selector leaves it out; the console
+    /// fetches it again once the failure is an hour old.
+    ProductPageSelectorHomepageNotFetched {
+        homepage: String,
+    },
     /// The pattern has a product page selector the console has not yet read on the sample's
     /// homepage or an information page, or on enough of the sample URLs it takes, while those
     /// fetches are still queued: what it keeps is not known yet, so the guard does not pass the
@@ -189,10 +195,11 @@ pub enum FailedApprovalCheck {
         probe_urls: usize,
     },
     /// The pattern's product page selector matched exactly one element of `shown` pages, fewer
-    /// than the `required` two (or every probe on a sample with fewer), among the `probe_urls`
-    /// sample URLs it takes, of which the console read it on `read` and failed to fetch the rest,
-    /// so it may name one page rather than the product template, and the scraper might keep none
-    /// of the shop's other products. Probes that led to one page count once.
+    /// than the `required` two (or every page the probes name on a sample with fewer), among the
+    /// `probe_urls` sample URLs it takes, of which the console read it on `read` and the rest
+    /// failed or are too few to make up the difference, so it may name one page rather than the
+    /// product template, and the scraper might keep none of the shop's other products. Probes
+    /// that led to one page count once.
     ProductPageSelectorNotShown {
         shown: usize,
         required: usize,
@@ -588,7 +595,11 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::ProductPageSelectorWithoutHomepage => write!(
                 formatter,
-                "the pattern has a product page selector, and the review's sample holds no homepage on the crawl host, or its homepage led to another site or could not be fetched, to show the selector leaves the shop's other pages out; write the pattern for the product URLs alone, or leave the source to a human"
+                "the pattern has a product page selector, and the review's sample holds no homepage on the crawl host, or its homepage led to another site, to show the selector leaves the shop's other pages out; write the pattern for the product URLs alone, or leave the source to a human"
+            ),
+            Self::ProductPageSelectorHomepageNotFetched { homepage } => write!(
+                formatter,
+                "the console could not fetch the shop's homepage {homepage} to show the product page selector leaves it out; it tries again once the failure is an hour old, so check again then, and leave the source to a human if the homepage keeps failing"
             ),
             Self::ProductPageSelectorNotRead { probe_urls } => write!(
                 formatter,
@@ -601,7 +612,7 @@ impl fmt::Display for FailedApprovalCheck {
                 probe_urls,
             } => write!(
                 formatter,
-                "the product page selector matched exactly one element of {shown} page(s), fewer than {required}, among the {probe_urls} sample URL(s) the pattern takes that the console fetches, of which it read the selector on {read} and could not fetch the rest, so it may name one page, such as a post's own id class, rather than the product template, and the scraper might keep none of the shop's other products; select a class every product page carries, such as the body class of the product template"
+                "the product page selector matched exactly one element of {shown} page(s), fewer than {required}, among the {probe_urls} sample URL(s) the pattern takes that the console fetches, of which it read the selector on {read}, while the rest failed or are too few to make up the difference, so it may name one page, such as a post's own id class, rather than the product template, and the scraper might keep none of the shop's other products; select a class every product page carries, such as the body class of the product template"
             ),
             Self::ProductPageSelectorMatchesHomepage { homepage } => write!(
                 formatter,

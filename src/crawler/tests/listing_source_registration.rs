@@ -528,9 +528,10 @@ async fn should_carry_urls_and_review_pages_and_samples_onto_the_spelling_of_the
     .unwrap();
     sqlx::query(
         "INSERT INTO crawler_review_urls \
-             (review_url_id, review_id, url, redirect_target, redirect_checked) \
+             (review_url_id, review_id, url, redirect_target, redirect_checked, \
+              redirect_probe_failed) \
          VALUES ($1, $2, 'https://www.old-home.example/item?id=1', \
-                 'https://new-home.example/item?id=1', NOW())",
+                 'https://new-home.example/item?id=1', NOW(), NOW())",
     )
     .bind(*ListingSourceId::new().as_uuid())
     .bind(review_id)
@@ -570,16 +571,18 @@ async fn should_carry_urls_and_review_pages_and_samples_onto_the_spelling_of_the
             .await
             .unwrap();
     assert_eq!(review_page, "https://new-home.example/list");
-    let review_sample: (String, Option<String>) =
-        sqlx::query_as("SELECT url, redirect_target FROM crawler_review_urls WHERE review_id = $1")
-            .bind(review_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let review_sample: (String, Option<String>, bool) = sqlx::query_as(
+        "SELECT url, redirect_target, redirect_probe_failed IS NOT NULL \
+         FROM crawler_review_urls WHERE review_id = $1",
+    )
+    .bind(review_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         review_sample,
-        ("https://new-home.example/item?id=1".to_owned(), None),
-        "a carried sample forgets the redirect recorded for its former URL"
+        ("https://new-home.example/item?id=1".to_owned(), None, false),
+        "a carried sample forgets the redirect and the failed fetch recorded for its former URL"
     );
 }
 
