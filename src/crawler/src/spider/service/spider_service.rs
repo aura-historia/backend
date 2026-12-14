@@ -20,7 +20,7 @@ use crate::spider::classification::url_pattern_service::{
 use crate::spider::crawl_frontier_repository::{CrawlFrontierRepository, KnownUrls};
 use crate::spider::crawled_root::{CrawlOutcomeWrite, CrawledRoot, FullCrawlCoverage};
 use crate::spider::discovery::frontier::{
-    CrawlDiscovery, CrawlKind, CrawlRequest, CrawlSeeds, FrontierProgress,
+    CrawlDiscovery, CrawlKind, CrawlRequest, CrawlSeeds, FrontierProgress, FrontierYieldCounts,
 };
 use crate::spider::discovery::page_status::RateLimitSignal;
 use crate::spider::discovery::sitemap::locations::SitemapSource;
@@ -56,9 +56,15 @@ pub struct SpiderRunResult {
     /// decision for the crawl's re-reads to find, so the scheduler records the
     /// wait only while the review is still pending.
     pub pending_url_pattern_review: Option<CrawlerReviewId>,
-    /// Product pages the ListingSource stores that an incremental crawl found linked
-    /// and did not fetch again; never counted in `product_urls_count`.
+    /// Known product pages the delivered pages link that the crawl did not fetch: those the
+    /// ListingSource stores, which an incremental crawl or a continuation skips, and those its
+    /// sitemaps registered (`CrawlDiagnostics::known_skipped`).
     pub known_product_urls_skipped: usize,
+    /// What the pages the crawl fetched from its frontier, after its walk from the root, met of
+    /// product pages, which tells a crawler trap from a large catalogue
+    /// (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`).
+    #[serde(default)]
+    pub frontier_yield: FrontierYieldCounts,
     /// What the crawl left unvisited for the next one, its frontier.
     pub frontier: FrontierProgress,
     /// Time the run spent awaiting the database for its seeds and its crawled URLs,
@@ -89,6 +95,10 @@ impl EndedCrawl {
     /// found no product page (`docs/crawler/scheduling-and-retries.md#discovery-coverage`).
     fn skipped_known_products(&self) -> usize {
         self.diagnostics.known_skipped
+    }
+
+    fn frontier_yield(&self) -> FrontierYieldCounts {
+        self.diagnostics.frontier_yield
     }
 }
 
@@ -1328,6 +1338,7 @@ impl SpiderServiceImpl {
             completion,
             pending_url_pattern_review: state.pending_url_pattern_review(),
             known_product_urls_skipped: ended.skipped_known_products(),
+            frontier_yield: ended.frontier_yield(),
             frontier: frontier_progress(diagnostics, discovery),
             db_wait,
             ran_out_of_time: diagnostics.ran_out_of_time,

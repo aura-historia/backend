@@ -176,22 +176,27 @@ const _: () = assert!(
 );
 
 /// A truncated run is unproductive while fewer than one product page in this many of the pages
-/// it fetched was there. Whether the product pages are new does not matter: a large catalogue
-/// that adds no product for weeks still meets its known product pages on every crawl, while a
-/// crawler trap meets almost none, as antikum.de's crawls met 2 in 3,289 pages.
+/// it fetched from its frontier was one or was linked from one. Whether the product pages are new
+/// does not matter: a large catalogue that adds no product for weeks still meets its known
+/// product pages wherever its frontier leads, while a crawler trap's pages meet almost none.
 const PRODUCT_PAGE_SHARE: usize = 100;
 
-/// Whether a truncated run met fewer than one product page per [`PRODUCT_PAGE_SHARE`] pages it
-/// fetched although it classified its URLs with a product pattern. The product pages it met are
-/// those it stored and the known ones it found linked and did not fetch again, which a crawl
-/// continuing a frontier skips. A run without a pattern, such as one gathering the sample of a
-/// URL-pattern review, cannot tell.
+/// Pages a run must have fetched from its frontier before its product pages tell anything about
+/// it; with fewer, as when its walk from the root took its whole budget, it cannot tell.
+const MIN_FRONTIER_PAGES: usize = 50;
+
+/// Whether a truncated run stored no new product URL and met fewer than one product page per
+/// [`PRODUCT_PAGE_SHARE`] pages it fetched from its frontier, although it classified its URLs
+/// with a product pattern. Only the pages after the walk from the root count: every crawl walks
+/// the same pages near the root, which in a real shop link the same stored products however
+/// deep a trap below them goes. A run without a pattern, such as one gathering the sample of a
+/// URL-pattern review, or with fewer than [`MIN_FRONTIER_PAGES`] frontier pages cannot tell.
 fn met_too_few_product_pages(result: &SpiderRunResult) -> bool {
-    let product_pages = result
-        .product_urls_count
-        .saturating_add(result.known_product_urls_skipped);
+    let frontier = result.frontier_yield;
     result.product_pattern.is_some()
-        && product_pages.saturating_mul(PRODUCT_PAGE_SHARE) < result.total_links
+        && result.new_product_urls_count == 0
+        && frontier.pages >= MIN_FRONTIER_PAGES
+        && frontier.product_pages.saturating_mul(PRODUCT_PAGE_SHARE) < frontier.pages
 }
 
 /// The unproductive truncation count counts, among the truncations [`next_truncation_count`]
@@ -550,6 +555,8 @@ macro_rules! log_truncated_run {
             total_crawled = log.result.total_links,
             product_urls_count = log.result.product_urls_count,
             known_product_urls_skipped = log.result.known_product_urls_skipped,
+            frontier_pages = log.result.frontier_yield.pages,
+            frontier_product_pages = log.result.frontier_yield.product_pages,
             frontier_carried = frontier.carried,
             frontier_deferred = frontier.deferred,
             frontier_left = frontier.left,
@@ -1494,7 +1501,7 @@ mod tests {
         MockListingSourceRegistrationRepository, MockListingSourceRegistrationSource,
     };
     use crate::spider::candidate_service::{MockSpiderCandidateService, SpiderCandidate};
-    use crate::spider::discovery::frontier::FrontierProgress;
+    use crate::spider::discovery::frontier::{FrontierProgress, FrontierYieldCounts};
     use crate::spider::discovery::website_spider::{CrawlCompletion, CrawlDiagnostics};
     use crate::spider::local_lock::LocalLockManager;
     use crate::spider::service::MockSpiderService;
@@ -2014,33 +2021,51 @@ mod tests {
             spider_candidates
         }
 
-        /// A continuation of a crawler trap, as antikum.de's were before its links were bounded:
-        /// 2 product pages, both new, among 3,289 pages fetched.
+        /// A continuation of a crawler trap inside a real shop: its walk from the root met the
+        /// shop's 546 stored product pages, as antikum.de's did, and the 2,400 nested pages it
+        /// then fetched from its frontier linked 3 of them, from a template's sidebar.
         fn trap_run() -> SpiderRunResult {
             SpiderRunResult {
                 total_links: 3_289,
                 product_urls_count: 2,
-                new_product_urls_count: 2,
-                known_product_urls_skipped: 0,
+                new_product_urls_count: 0,
+                known_product_urls_skipped: 546,
+                frontier_yield: FrontierYieldCounts {
+                    pages: 2_400,
+                    product_pages: 3,
+                },
                 ..truncated_run(true, Some(80_000))
             }
         }
 
-        /// A continuation of a large catalogue that added no product: it fetched listing pages
-        /// and skipped the known product pages they link.
+        /// A continuation of a large catalogue that added no product: the listing pages it
+        /// fetched from its frontier link known product pages, which it skips.
         fn catalogue_run_without_new_products() -> SpiderRunResult {
             SpiderRunResult {
                 total_links: 3_289,
                 product_urls_count: 0,
                 new_product_urls_count: 0,
                 known_product_urls_skipped: 2_400,
+                frontier_yield: FrontierYieldCounts {
+                    pages: 2_400,
+                    product_pages: 1_900,
+                },
                 ..truncated_run(true, Some(80_000))
             }
         }
 
+        fn with_frontier_yield(pages: usize, product_pages: usize) -> SpiderRunResult {
+            SpiderRunResult {
+                frontier_yield: FrontierYieldCounts {
+                    pages,
+                    product_pages,
+                },
+                ..trap_run()
+            }
+        }
+
         #[test]
-        fn should_count_a_truncation_unproductive_when_it_met_too_few_product_pages_even_new_ones()
-        {
+        fn should_count_a_trap_unproductive_whatever_its_walk_from_the_root_met() {
             let candidate = candidate_after(3);
 
             assert_eq!(
@@ -2053,10 +2078,9 @@ mod tests {
         fn should_end_the_unproductive_streak_when_a_truncation_meets_enough_product_pages_or_cannot_tell()
          {
             let candidate = candidate_after(3);
-            let stored_known_products = SpiderRunResult {
-                product_urls_count: 1_200,
-                new_product_urls_count: 0,
-                ..truncated_run(true, Some(80_000))
+            let stored_a_new_product_url = SpiderRunResult {
+                new_product_urls_count: 1,
+                ..trap_run()
             };
             let without_pattern = SpiderRunResult {
                 product_pattern: None,
@@ -2070,35 +2094,51 @@ mod tests {
                 frontier: FrontierProgress::default(),
                 ..trap_run()
             };
+            let walked_from_the_root_only = with_frontier_yield(0, 0);
 
             for result in [
                 catalogue_run_without_new_products(),
-                stored_known_products,
+                stored_a_new_product_url,
                 without_pattern,
                 ended_early,
                 frontier_unknown,
+                walked_from_the_root_only,
             ] {
                 assert_eq!(next_unproductive_truncation_count(&candidate, &result), 0);
             }
         }
 
         #[test]
-        fn should_count_a_truncation_unproductive_only_below_one_product_page_per_hundred_fetched()
-        {
+        fn should_count_a_truncation_unproductive_only_below_one_product_page_per_hundred_frontier_pages()
+         {
             let candidate = candidate_after(3);
-            let with_product_pages = |stored, skipped| SpiderRunResult {
-                total_links: 3_300,
-                product_urls_count: stored,
-                known_product_urls_skipped: skipped,
-                ..trap_run()
-            };
 
             assert_eq!(
-                next_unproductive_truncation_count(&candidate, &with_product_pages(20, 13)),
+                next_unproductive_truncation_count(&candidate, &with_frontier_yield(3_300, 33)),
                 0
             );
             assert_eq!(
-                next_unproductive_truncation_count(&candidate, &with_product_pages(20, 12)),
+                next_unproductive_truncation_count(&candidate, &with_frontier_yield(3_300, 32)),
+                4
+            );
+        }
+
+        #[test]
+        fn should_tell_nothing_from_fewer_frontier_pages_than_its_minimum() {
+            let candidate = candidate_after(3);
+
+            assert_eq!(
+                next_unproductive_truncation_count(
+                    &candidate,
+                    &with_frontier_yield(MIN_FRONTIER_PAGES - 1, 0)
+                ),
+                0
+            );
+            assert_eq!(
+                next_unproductive_truncation_count(
+                    &candidate,
+                    &with_frontier_yield(MIN_FRONTIER_PAGES, 0)
+                ),
                 4
             );
         }
@@ -2133,8 +2173,8 @@ mod tests {
                 )
             );
             assert_eq!(truncated[0].field("next_crawl_at"), None);
-            assert_eq!(truncated[0].field("product_urls_count"), Some("2"));
-            assert_eq!(truncated[0].field("known_product_urls_skipped"), Some("0"));
+            assert_eq!(truncated[0].field("frontier_pages"), Some("2400"));
+            assert_eq!(truncated[0].field("frontier_product_pages"), Some("3"));
         }
 
         #[tokio::test]
@@ -2657,6 +2697,7 @@ mod tests {
             completion,
             pending_url_pattern_review: None,
             known_product_urls_skipped: 0,
+            frontier_yield: FrontierYieldCounts::default(),
             frontier: FrontierProgress::default(),
             db_wait: Duration::ZERO,
             ran_out_of_time: false,
@@ -2762,6 +2803,7 @@ mod tests {
                         completion: CrawlCompletion::Completed,
                         pending_url_pattern_review: None,
                         known_product_urls_skipped: 0,
+                        frontier_yield: FrontierYieldCounts::default(),
                         frontier: FrontierProgress::default(),
                         db_wait: Duration::ZERO,
                         ran_out_of_time: false,
@@ -2861,6 +2903,7 @@ mod tests {
                         completion: CrawlCompletion::Completed,
                         pending_url_pattern_review: None,
                         known_product_urls_skipped: 0,
+                        frontier_yield: FrontierYieldCounts::default(),
                         frontier: FrontierProgress::default(),
                         db_wait: Duration::ZERO,
                         ran_out_of_time: false,
@@ -2928,6 +2971,7 @@ mod tests {
                         completion: CrawlCompletion::Completed,
                         pending_url_pattern_review: None,
                         known_product_urls_skipped: 0,
+                        frontier_yield: FrontierYieldCounts::default(),
                         frontier: FrontierProgress::default(),
                         db_wait: Duration::ZERO,
                         ran_out_of_time: false,
@@ -3691,6 +3735,7 @@ mod tests {
             completion,
             pending_url_pattern_review: None,
             known_product_urls_skipped: 0,
+            frontier_yield: FrontierYieldCounts::default(),
             frontier: FrontierProgress::default(),
             db_wait: Duration::ZERO,
             ran_out_of_time: false,
@@ -4086,6 +4131,7 @@ mod tests {
                         completion: CrawlCompletion::Completed,
                         pending_url_pattern_review: None,
                         known_product_urls_skipped: 0,
+                        frontier_yield: FrontierYieldCounts::default(),
                         frontier: FrontierProgress::default(),
                         db_wait: Duration::ZERO,
                         ran_out_of_time: false,

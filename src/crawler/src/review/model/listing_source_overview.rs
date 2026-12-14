@@ -148,7 +148,7 @@ pub struct CrawlStateOverview {
     /// completes.
     pub crawl_truncation_count: i32,
     /// Of those, the consecutive latest that met fewer than one product page per 100 pages
-    /// fetched, which stops the crawl for an operator once it reaches its escalation count
+    /// fetched from their frontier, which stops the crawl for an operator once it reaches its escalation count
     /// (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`).
     pub crawl_unproductive_truncation_count: i32,
     #[serde(with = "time::serde::rfc3339::option")]

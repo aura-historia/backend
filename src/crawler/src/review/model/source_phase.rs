@@ -339,8 +339,8 @@ pub const fn crawl_failure_blocker(kind: CrawlFailureKind) -> SourceBlocker {
 
 /// Every persisted `last_crawl_error_kind` that blocks, with its blocker: each
 /// [`CrawlFailureKind`], the kinds of a crawl that delivered pages but found no product URL
-/// ([`NO_PRODUCT_URL_ERROR_KINDS`]), and the parked crawl whose truncations stored no new product
-/// URL ([`UNPRODUCTIVE_TRUNCATION_ERROR_KIND`]). Any other kind, such as the crawler's own
+/// ([`NO_PRODUCT_URL_ERROR_KINDS`]), and the parked crawl whose truncations met too few product
+/// pages ([`UNPRODUCTIVE_TRUNCATION_ERROR_KIND`]). Any other kind, such as the crawler's own
 /// `spider_run_error`, is the crawler's fault and blocks no source.
 pub fn crawl_error_kind_blockers() -> impl Iterator<Item = (&'static str, SourceBlocker)> {
     CrawlFailureKind::ALL
