@@ -256,3 +256,70 @@ async fn should_capture_no_listing_page_an_items_moved_listing_page_now_is() {
         "{result:?}"
     );
 }
+
+/// An item stored on a host the source left follows its listing page's redirect to the item's
+/// row on the crawl host, and a crawl host page that is another listing page without rows holds
+/// no row of it, whose page is named in the failure.
+#[tokio::test]
+async fn should_follow_an_items_listing_page_onto_the_crawl_host_to_its_row() {
+    let old_item = Url::parse("https://old-example.com/gemaelde/?aura-row=cc-m-product-9")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let listing_target = store_url();
+    let moved = Url::parse("https://example.com/moebel/").unwrap_or_else(|error| panic!("{error}"));
+    let pattern = ProductUrlPattern::parse("/(gemaelde|moebel)/")
+        .and_then(|pattern| pattern.with_listing_rows(rows_pattern().listing_rows().cloned()))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let mut fetcher = MockHtmlFetcher::new();
+    let requested = old_item.clone();
+    fetcher
+        .expect_fetch()
+        .once()
+        .withf(move |fetched| fetched == &requested)
+        .returning(move |_| {
+            let target = listing_target.clone();
+            Box::pin(async move { Err(FetchError::RedirectOffHost { target }) })
+        });
+    fetcher
+        .expect_fetch()
+        .once()
+        .withf(|fetched| fetched == &item("cc-m-product-9"))
+        .returning(move |_| {
+            let moved = moved.clone();
+            Box::pin(async move {
+                Ok(fetch_result_for(
+                    "<html><body><h1>Möbel</h1><p>Derzeit keine Angebote.</p></body></html>"
+                        .to_owned(),
+                    moved,
+                ))
+            })
+        });
+    fetcher.expect_domain_fetch_stats().returning(|_| None);
+    let mut schemas = MockProductListingSchemaService::new();
+    schemas
+        .expect_find_product_schema()
+        .returning(|_| Box::pin(async { Ok(None) }));
+    let mut candidates = MockScraperCandidateService::new();
+    candidates.expect_rule_no_product_page().never();
+    let scraper = ScraperServiceImpl::new_with_schema_seed_pages(
+        Box::new(fetcher),
+        Box::new(schemas),
+        Arc::new(candidates),
+        1,
+        DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE,
+    );
+
+    let result = scraper
+        .scrape(ScrapeRequest {
+            product_url_pattern: Some(pattern),
+            crawl_host: crate::network::policy::canonical_crawl_host("example.com"),
+            ..request(old_item, true)
+        })
+        .await
+        .result;
+
+    assert!(
+        matches!(&result, Err(ScraperError::HttpError { details, .. })
+            if details.contains("https://example.com/moebel/")),
+        "{result:?}"
+    );
+}

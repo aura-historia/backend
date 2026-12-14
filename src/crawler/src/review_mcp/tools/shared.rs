@@ -14,6 +14,7 @@ use crate::review_mcp::views::{
     SelectorProbeView, VerdictTaken, relative_url,
 };
 use crate::review_mcp::wire;
+use crate::review_mcp::wire::LiveUrlPattern;
 use crate::spider::classification::listing_rows::ListingRows;
 use crate::spider::classification::product_url_pattern::UrlPatternMatching;
 use crate::{CrawlerReviewId, CrawlerReviewPageId};
@@ -88,7 +89,7 @@ const REFRESH_MATRIX: &str = "Evaluate a product-schema review's current candida
 
 const CHECK_APPROVAL: &str = "Run the console's approval guard on a review's current candidate without approving it: failed_checks lists every check an agent approval would fail now, by its code (such as PATTERN_MATCHES_NO_SAMPLE_URL, PATTERN_MATCHES_EVERY_SAMPLE_URL, PATTERN_TAKES_PROBE_PATHS, SAMPLE_URLS_REDIRECT_TO_NON_PRODUCT_PAGES, SAMPLE_REDIRECTS_NOT_FETCHED, PRODUCT_MARKUP_NOT_SHOWN, LISTING_ROWS_TOO_FEW, LISTING_ROW_KEYS_REPEATED, NO_PATTERN_NEEDS_HUMAN or LISTING_ROWS_NEED_HUMAN on a URL-pattern review, PAGES_NOT_COVERED, CONTENT_RULE_MISSING, NO_SOLD_PAGE_TESTED, SOLD_STATE_ON_EVERY_PAGE or STATE_NAMES_NO_AVAILABILITY on a product-schema review) with what it names, the same answer an approval would get; an empty list means the guard would pass. A product-schema review is judged on its stored matrix, so refresh_matrix first: LIVE_MATRIX_MISSING, LIVE_MATRIX_OUTDATED and LIVE_MATRIX_EXPIRED say that the matrix is absent, for another candidate or too old, and are the only checks then worth reading. The four-eyes rule and the hourly cap of agent approvals are not part of the answer. Reads only; fetches nothing from the shop.";
 
-const CHECK_URL_PATTERN: &str = "Run the console's approval guard on a URL pattern you only propose for a URL_PATTERN review, without staging it, so you know before you stage or ask for it whether an agent could approve it. Give review_id, value (a regex matched by full match against a URL's path and ?query, as update_candidate takes it) and, optionally, exclude (a regex searched anywhere in them) and requires_product_markup, as update_candidate takes it. failed_checks lists every check an agent approval of that pattern would fail on the review's whole stored sample, as check_approval names them (such as PATTERN_TAKES_PROBE_PATHS for a pattern that constrains no more than a URL's shape, which a slug that must hold a separator or a digit avoids, PATTERN_MATCHES_EVERY_SAMPLE_URL or CAPTURED_PRODUCT_URLS_DROPPED); empty means it would pass them. Where the pattern's URLs redirect, and whether their pages describe one product, is checked only once it is staged: check_approval reads it then. sample_total counts the sample URLs on the shop's crawl host, taken_total those the pattern takes, and changed lists, as path and ?query, up to 50 of the changed_total sample URLs the pattern decides otherwise than the review's candidate, each with taken true when the pattern takes it and the candidate does not. listing_rows proposes a listing-row rule as update_candidate's pattern gives it; left out, the check judges the ListingSource's live rule, as update_candidate keeps it. Whether a rule reads the listing pages' rows is checked only once it is staged. Changes nothing and fetches nothing from the shop.";
+const CHECK_URL_PATTERN: &str = "Run the console's approval guard on a URL pattern you only propose for a URL_PATTERN review, without staging it, so you know before you stage or ask for it whether an agent could approve it. Give review_id, value (a regex matched by full match against a URL's path and ?query, as update_candidate takes it) and, optionally, exclude (a regex searched anywhere in them) and requires_product_markup, as update_candidate takes it and, left out, keeps it. failed_checks lists every check an agent approval of that pattern would fail on the review's whole stored sample, as check_approval names them (such as PATTERN_TAKES_PROBE_PATHS for a pattern that constrains no more than a URL's shape, which a slug that must hold a separator or a digit avoids, PATTERN_MATCHES_EVERY_SAMPLE_URL or CAPTURED_PRODUCT_URLS_DROPPED); empty means it would pass them. Where the pattern's URLs redirect, and whether their pages describe one product, is checked only once it is staged: check_approval reads it then. sample_total counts the sample URLs on the shop's crawl host, taken_total those the pattern takes, and changed lists, as path and ?query, up to 50 of the changed_total sample URLs the pattern decides otherwise than the review's candidate, each with taken true when the pattern takes it and the candidate does not. listing_rows proposes a listing-row rule as update_candidate's pattern gives it; left out, the check judges the ListingSource's live rule, as update_candidate keeps it. Whether a rule reads the listing pages' rows is checked only once it is staged. Changes nothing and fetches nothing from the shop.";
 
 const MARK_NEEDS_REPAIR: &str = "Give the review the needs-repair verdict: it stays pending, and your notes become its repair request, which tells the author agent or a human what to fix. Use it when the candidate is wrong but can be fixed. notes are required and must be concrete: name the page URL, the schema index or field, and what is wrong with it. Each needs-repair verdict of an agent is one round of the agents' back-and-forth on the review: the verdict that reaches the cap is taken, and from then on the review waits for a human (human_required true), so this and every other change or verdict of yours on it is refused with CONFLICT and reason HUMAN_REQUIRED. The reviewer agent gives one verdict per candidate: once it asked for a repair, its further verdict waits for a change of the author or a human and until then is refused with CONFLICT and reason REVIEWER_ALREADY_JUDGED. Changes no candidate; refused for a review that is no longer pending.";
 
@@ -195,9 +196,9 @@ pub(super) struct CheckUrlPatternArguments {
     #[serde(default)]
     exclude: Option<String>,
     /// Whether the proposal requires product markup, as update_candidate's pattern says it;
-    /// left out, it does not.
+    /// left out, as the ListingSource's live pattern has it, as update_candidate keeps it.
     #[serde(default)]
-    requires_product_markup: bool,
+    requires_product_markup: Option<bool>,
     /// The proposed listing-row rule, as update_candidate's pattern gives it; left out, the
     /// ListingSource's live rule, as update_candidate keeps it.
     #[serde(default)]
@@ -434,22 +435,29 @@ pub(super) struct ChangedSampleUrl {
     taken: bool,
 }
 
-/// The decision check_url_pattern proposes: `arguments`' pattern, with their listing-row rule or,
-/// left out, `live_rows`, the ListingSource's live one, as update_candidate stages it.
+/// The decision check_url_pattern proposes: `arguments`' pattern, with their product-markup flag
+/// and listing-row rule or, each left out, those of `live`, the ListingSource's live pattern, as
+/// update_candidate stages it.
 fn proposed_decision(
     arguments: &CheckUrlPatternArguments,
-    live_rows: Option<&ListingRows>,
+    live: Option<&LiveUrlPattern>,
 ) -> serde_json::Value {
     let mut decision = json!({
         "type": "PATTERN",
         "value": arguments.value,
         "matching": UrlPatternMatching::PathAndQueryFullMatch,
-        "requires_product_markup": arguments.requires_product_markup,
+        "requires_product_markup": arguments
+            .requires_product_markup
+            .unwrap_or(live.is_some_and(|live| live.requires_product_markup)),
     });
     if let Some(exclude) = &arguments.exclude {
         decision["exclude"] = json!(exclude);
     }
-    if let Some(listing_rows) = arguments.listing_rows.as_ref().or(live_rows) {
+    if let Some(listing_rows) = arguments
+        .listing_rows
+        .as_ref()
+        .or(live.and_then(|live| live.listing_rows.as_ref()))
+    {
         decision["listing_rows"] = json!(listing_rows);
     }
     decision
@@ -460,13 +468,12 @@ async fn check_url_pattern(
     context: Arc<ToolContext>,
 ) -> Result<UrlPatternCheck, ToolError> {
     let detail = review_detail(&context, arguments.review_id).await?;
-    let live_rows = match arguments.listing_rows {
-        Some(_) => None,
-        None => live_url_pattern(&context, detail.review.listing_source_id)
-            .await?
-            .and_then(|live| live.listing_rows),
+    let live = if arguments.requires_product_markup.is_none() || arguments.listing_rows.is_none() {
+        live_url_pattern(&context, detail.review.listing_source_id).await?
+    } else {
+        None
     };
-    let decision = proposed_decision(&arguments, live_rows.as_ref());
+    let decision = proposed_decision(&arguments, live.as_ref());
     let crawl_host = detail.review.listing_source_crawl_host;
     let mut check: UrlPatternCheck = context
         .console
@@ -561,8 +568,9 @@ mod tests {
         }
     }
 
-    /// A dry run judges what update_candidate would stage: the live listing-row rule when the
-    /// proposal leaves it out, and the proposal's own rule when it gives one.
+    /// A dry run judges what update_candidate would stage: the live product-markup flag and
+    /// listing-row rule when the proposal leaves them out, and the proposal's own when it gives
+    /// them.
     #[test]
     fn should_propose_the_live_listing_row_rule_unless_the_check_gives_one() {
         let rows = |row: &str| ListingRows {
@@ -575,18 +583,39 @@ mod tests {
             review_id: CrawlerReviewId::new(),
             value: "/store/".to_owned(),
             exclude: None,
-            requires_product_markup: false,
+            requires_product_markup: None,
             listing_rows,
         };
-        let live = rows("div.live");
+        let live = LiveUrlPattern {
+            requires_product_markup: false,
+            listing_rows: Some(rows("div.live")),
+        };
+        let markup_live = LiveUrlPattern {
+            requires_product_markup: true,
+            listing_rows: None,
+        };
 
         assert_eq!(
             proposed_decision(&arguments(None), Some(&live))["listing_rows"],
-            json!(live)
+            json!(rows("div.live"))
         );
         assert_eq!(
             proposed_decision(&arguments(Some(rows("div.proposed"))), Some(&live))["listing_rows"],
             json!(rows("div.proposed"))
+        );
+        assert_eq!(
+            proposed_decision(&arguments(None), Some(&markup_live))["requires_product_markup"],
+            json!(true)
+        );
+        assert_eq!(
+            proposed_decision(
+                &CheckUrlPatternArguments {
+                    requires_product_markup: Some(false),
+                    ..arguments(None)
+                },
+                Some(&markup_live)
+            )["requires_product_markup"],
+            json!(false)
         );
         assert!(
             proposed_decision(&arguments(None), None)

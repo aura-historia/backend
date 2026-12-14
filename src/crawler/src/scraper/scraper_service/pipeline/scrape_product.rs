@@ -34,6 +34,7 @@ use crate::scraper::scraper_service::service::ScraperServiceImpl;
 use crate::scraper::scraper_service::util::hash::{
     EXTRACTOR_VERSION, fingerprint_scraper_context, hash_extractions,
 };
+use crate::spider::classification::listing_rows::row_key;
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
 use crate::spider::classification::url_metadata::CrawlerUrlWriteOutcome;
 use crate::spider::utils::url::CrawledUrl;
@@ -141,6 +142,22 @@ pub(crate) fn is_redirect_to_non_product_page(
 ) -> bool {
     is_same_logical_host(original_url, final_url)
         && !RedirectTarget::of(original_url, final_url, product_url_pattern).is_product_page()
+}
+
+/// Whether an item URL under a listing-row rule, `requested`, was answered at `final_url`, a whole
+/// page its URL pattern takes as a listing page rather than the item's row: the row fetcher answers
+/// a moved listing page that shows no rows as the shop answered it, and only a page off the
+/// pattern, such as the homepage, is a [redirect to a non-product page](is_redirect_to_non_product_page).
+pub(crate) fn answers_another_listing_page(
+    requested: &Url,
+    final_url: &Url,
+    product_url_pattern: Option<&ProductUrlPattern>,
+) -> bool {
+    row_key(requested).is_some()
+        && row_key(final_url).is_none()
+        && product_url_pattern.is_some_and(|pattern| {
+            pattern.listing_rows().is_some() && pattern.takes_page([final_url.as_str()])
+        })
 }
 
 /// Whether `left` and `right` name one path and query apart from the language segment before the

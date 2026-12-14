@@ -8,7 +8,9 @@ use crate::scraper::scraper_service::domain::product::{
 };
 use crate::scraper::scraper_service::html_fetcher::{DomainFetchStats, FetchError};
 use crate::scraper::scraper_service::pipeline::empty_document::empty_document;
-use crate::scraper::scraper_service::pipeline::scrape_product::is_redirect_to_non_product_page;
+use crate::scraper::scraper_service::pipeline::scrape_product::{
+    answers_another_listing_page, is_redirect_to_non_product_page,
+};
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
 use crate::spider::classification::listing_rows::row_key;
 use crate::spider::classification::product_url_pattern::ProductUrlPattern;
@@ -79,6 +81,10 @@ impl ScraperServiceImpl {
             match self.html_fetcher.fetch(&sample_url).await {
                 Ok(sample) => {
                     if is_redirect_to_non_product_page(
+                        &sample_url,
+                        &sample.final_url,
+                        product_url_pattern,
+                    ) || answers_another_listing_page(
                         &sample_url,
                         &sample.final_url,
                         product_url_pattern,

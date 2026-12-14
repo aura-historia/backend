@@ -12,10 +12,10 @@ use crate::scraper::scraper_service::domain::product::{
 use crate::scraper::scraper_service::html_fetcher::listing_rows::ListingRowFinding;
 use crate::scraper::scraper_service::html_fetcher::{FetchError, FetchedHtml, robots_refusal_kind};
 use crate::scraper::scraper_service::pipeline::scrape_product::{
-    RedirectTarget, is_same_logical_host,
+    RedirectTarget, answers_another_listing_page, is_same_logical_host,
 };
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
-use crate::spider::classification::listing_rows::row_key;
+use crate::spider::classification::listing_rows::{item_url, row_key};
 use tracing::debug;
 use url::Url;
 
@@ -161,7 +161,7 @@ impl ScraperServiceImpl {
         request: &ScrapeRequest,
         item_url: Url,
         finding: ListingRowFinding,
-        source: Option<&(dyn std::error::Error + Send + Sync)>,
+        source: Option<&(dyn std::fmt::Display + Sync)>,
     ) -> ScraperError {
         let url = request.url.clone();
         let mut details = format!("listing row {finding}: item_url={item_url}");
@@ -188,6 +188,19 @@ impl ScraperServiceImpl {
         ScraperError::NotProductPage { url, details }
     }
 
+    /// The failure of an item whose listing page moved to `final_url`, another listing page,
+    /// which holds no row of the item.
+    async fn moved_listing_page(&self, request: &ScrapeRequest, final_url: &Url) -> ScraperError {
+        let moved = format!("the listing page answered as {final_url}");
+        self.missing_listing_row(
+            request,
+            request.url.clone(),
+            ListingRowFinding::NoRows,
+            Some(&moved),
+        )
+        .await
+    }
+
     /// Fetches `target`, the page on the ListingSource's crawl host that `request`'s URL, stored on
     /// a host the source left such as a shop's former domain, redirected to
     /// (`docs/crawler/networking.md#destination-policy`). The target is admitted by robots.txt and
@@ -195,7 +208,9 @@ impl ScraperServiceImpl {
     /// the target answers is never removal evidence. A failure the scrape circuit counts (a
     /// timeout, a lost connection, 408, 429, 503, 504) is the crawl host's own answer, with its
     /// status and `Retry-After`, so the circuit holds the crawl host back as for any of its pages;
-    /// any other failure at the target fails the URL as the redirect off its host.
+    /// any other failure at the target fails the URL as the redirect off its host. An item's
+    /// listing page that redirected is followed to the item's row on the target, and a target that
+    /// is another listing page holds no row of it.
     async fn follow_onto_crawl_host(
         &self,
         request: &ScrapeRequest,
@@ -203,10 +218,19 @@ impl ScraperServiceImpl {
         target: Url,
         fetch_started_at: std::time::Instant,
     ) -> Result<FetchedHtml, ScraperError> {
+        // An item's listing page redirected, so the item is the same row of the target.
+        let target = match row_key(&request.url) {
+            Some(key) if row_key(&target).is_none() => item_url(&target, &key),
+            _ => target,
+        };
         debug!(target = %target, "Following a redirect from a former host onto the crawl host");
         let followed = self.html_fetcher.fetch(&target).await;
         record_product_page_fetch(answered_status(&followed), fetch_started_at.elapsed());
         let error = match followed {
+            Ok(fetched) if serves_another_listing_page(request, &fetched.final_url) => {
+                record_transport_success();
+                return Err(self.moved_listing_page(request, &fetched.final_url).await);
+            }
             Ok(fetched) => {
                 record_transport_success();
                 return Ok(fetched);
@@ -284,11 +308,9 @@ impl ScraperServiceImpl {
         match fetch_result {
             // An item's listing page that moved to another listing page without rows, such as a
             // category renamed and emptied, answers with that page, which is no page of the item.
-            Ok(fetched) if serves_another_listing_page(request, &fetched) => {
+            Ok(fetched) if serves_another_listing_page(request, &fetched.final_url) => {
                 record_transport_success();
-                Err(self
-                    .missing_listing_row(request, url.clone(), ListingRowFinding::NoRows, None)
-                    .await)
+                Err(self.moved_listing_page(request, &fetched.final_url).await)
             }
             Ok(fetched) => {
                 record_transport_success();
@@ -364,7 +386,14 @@ impl ScraperServiceImpl {
             }) => {
                 record_transport_success();
                 Err(self
-                    .missing_listing_row(request, item_url, finding, source.as_deref())
+                    .missing_listing_row(
+                        request,
+                        item_url,
+                        finding,
+                        source
+                            .as_deref()
+                            .map(|source| source as &(dyn std::fmt::Display + Sync)),
+                    )
                     .await)
             }
             // The shop answered with a redirect off its host and off the crawl host, which is not
@@ -472,16 +501,14 @@ impl ScraperServiceImpl {
     }
 }
 
-/// Whether `fetched`, the answer to `request`'s item URL, is a whole page its URL pattern takes as
-/// a listing page rather than the item's row: the row fetcher answers a moved listing page that
-/// shows no rows as the shop answered it, so the redirect is judged, which only a page off the
-/// pattern, such as the homepage, may settle.
-fn serves_another_listing_page(request: &ScrapeRequest, fetched: &FetchedHtml) -> bool {
-    row_key(&request.url).is_some()
-        && row_key(&fetched.final_url).is_none()
-        && request.product_url_pattern.as_ref().is_some_and(|pattern| {
-            pattern.listing_rows().is_some() && pattern.takes_page([fetched.final_url.as_str()])
-        })
+/// Whether `final_url`, where `request`'s item URL was answered, is another listing page rather
+/// than the item's row ([`answers_another_listing_page`]).
+fn serves_another_listing_page(request: &ScrapeRequest, final_url: &Url) -> bool {
+    answers_another_listing_page(
+        &request.url,
+        final_url,
+        request.product_url_pattern.as_ref(),
+    )
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@ use super::*;
 use crate::network::policy::NetworkErrorKind;
 use crate::scraper::candidate_service::SchemaSeedCandidate;
 use crate::scraper::scraper_service::{ScraperError, html_fetcher::FetchError};
+use crate::spider::classification::listing_rows::{ListingRows, RowKey};
 
 #[tokio::test]
 async fn should_seed_schema_generation_with_additional_sample_pages_on_cache_miss() {
@@ -227,20 +228,47 @@ async fn should_propagate_circuit_failure_from_extra_schema_seed_fetch() {
 /// Asserts that a sampled seed page the shop answers with `seed_html` at `seed_final_url` is left
 /// out of schema generation, which then sees the primary page alone.
 async fn assert_seed_page_is_skipped(seed_html: String, seed_final_url: Url) {
-    assert_seed_page_is_skipped_under(seed_html, seed_final_url, sample_html(), false).await;
+    assert_seed_page_is_skipped_under(
+        seed_html,
+        seed_final_url,
+        sample_html(),
+        SeedCase::products(false),
+    )
+    .await;
 }
 
-/// [`assert_seed_page_is_skipped`] for a primary page `primary_html` under a `/products/` pattern
-/// that requires product markup or does not.
+/// The primary page, the sampled seed URL and the pattern a seed case scrapes under.
+struct SeedCase {
+    primary_url: Url,
+    seed_url: Url,
+    pattern: ProductUrlPattern,
+}
+
+impl SeedCase {
+    /// A product page and a seed under a `/products/` pattern that requires product markup or
+    /// does not.
+    fn products(requires_product_markup: bool) -> Self {
+        Self {
+            primary_url: product_url(),
+            seed_url: Url::parse("https://example.com/products/seed").unwrap(),
+            pattern: ProductUrlPattern::parse("/products/")
+                .unwrap()
+                .requiring_product_markup(requires_product_markup),
+        }
+    }
+}
+
+/// [`assert_seed_page_is_skipped`] for a primary page `primary_html` in `case`.
 async fn assert_seed_page_is_skipped_under(
     seed_html: String,
     seed_final_url: Url,
     primary_html: String,
-    requires_product_markup: bool,
+    case: SeedCase,
 ) {
     let id = listing_source_id();
-    let url = product_url();
-    let sample_seed_url = Url::parse("https://example.com/products/seed").unwrap();
+    let url = case.primary_url;
+    let sample_seed_url = case.seed_url;
+    let primary_final_url = url.clone();
     let expected_primary_url = url.clone();
     let served_primary_html = primary_html.clone();
 
@@ -254,9 +282,10 @@ async fn assert_seed_page_is_skipped_under(
             let seed_final_url = seed_final_url.clone();
             let seed_html = seed_html.clone();
             let primary_html = served_primary_html.clone();
+            let primary_final_url = primary_final_url.clone();
             Box::pin(async move {
                 if requested_url == expected_primary_url {
-                    Ok(fetch_result(primary_html))
+                    Ok(fetch_result_for(primary_html, primary_final_url))
                 } else {
                     Ok(fetch_result_for(seed_html, seed_final_url))
                 }
@@ -311,12 +340,9 @@ async fn assert_seed_page_is_skipped_under(
         DEFAULT_MAX_LLM_CALLS_PER_LISTING_SOURCE,
     );
 
-    let request = normal_request_with_pattern(&id, &url, r"/products/");
     let request = ScrapeRequest {
-        product_url_pattern: request
-            .product_url_pattern
-            .map(|pattern| pattern.requiring_product_markup(requires_product_markup)),
-        ..request
+        product_url_pattern: Some(case.pattern),
+        ..normal_request_with_pattern(&id, &url, r"/products/")
     };
     let result = with_test_scrape_observation(service.scrape(request))
         .await
@@ -337,7 +363,37 @@ async fn should_skip_a_schema_seed_page_without_product_markup_under_a_markup_pa
         sample_html(),
         Url::parse("https://example.com/products/seed").unwrap(),
         product_page,
-        true,
+        SeedCase::products(true),
+    )
+    .await;
+}
+
+/// Under a listing-row rule an item's listing page that moved to another listing page without
+/// rows answers with that page, which would teach the first schema a category page.
+#[tokio::test]
+async fn should_skip_a_schema_seed_item_whose_listing_page_moved_to_another_listing_page() {
+    let item = |page: &str, key: &str| {
+        Url::parse(&format!("https://example.com/{page}/?aura-row={key}")).unwrap()
+    };
+    let pattern = ProductUrlPattern::parse("/(gemaelde|moebel)/")
+        .and_then(|pattern| {
+            pattern.with_listing_rows(Some(ListingRows {
+                row: "div[id^=cc-m-product-]".to_owned(),
+                key: RowKey::Attribute {
+                    name: "id".to_owned(),
+                },
+            }))
+        })
+        .unwrap();
+    assert_seed_page_is_skipped_under(
+        "<html><body><h1>Möbel</h1><p>Derzeit keine Angebote.</p></body></html>".to_owned(),
+        Url::parse("https://example.com/moebel/").unwrap(),
+        sample_html(),
+        SeedCase {
+            primary_url: item("gemaelde", "cc-m-product-1"),
+            seed_url: item("gemaelde", "cc-m-product-2"),
+            pattern,
+        },
     )
     .await;
 }
