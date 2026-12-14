@@ -40,6 +40,7 @@ use crate::spider::discovery::frontier::{
     MAX_SEED_URLS, SeedAdmission,
 };
 use crate::spider::discovery::known_pages::{KnownPageAnswers, KnownPages};
+use crate::spider::discovery::link_path::{MAX_PATH_SEGMENTS, is_followed_path};
 use crate::spider::discovery::page_identity::page_identity_evidence;
 use crate::spider::discovery::page_status::{RateLimitSignal, StatusCounts};
 use crate::spider::discovery::redirects::{RedirectAnswer, RedirectFollower};
@@ -50,8 +51,8 @@ use crate::spider::discovery::robots::{
 use crate::spider::discovery::root_host::{RootReroot, dominant_twin};
 use crate::spider::discovery::sitemap::fetch::CrawlSitemapFetcher;
 use crate::spider::discovery::sitemap::reader::{
-    SitemapDiagnostics, SitemapLimits, SitemapListing, SitemapReading, read_sitemaps,
-    sitemap_time_share,
+    SitemapDiagnostics, SitemapLimits, SitemapListing, SitemapReading, SitemapSection,
+    read_sitemaps, sitemap_time_share,
 };
 use crate::spider::discovery::sitemap::register;
 use crate::spider::discovery::url_shape::ShapeYields;
@@ -539,6 +540,9 @@ pub struct SpiderCrawl {
     /// What the crawl left unvisited, once it has ended. A crawl that cannot
     /// tell drops the sender, and the caller keeps the frontier it had.
     pub discovery: oneshot::Receiver<CrawlDiscovery>,
+    /// How the shop's sitemaps group its pages, read before Spider starts, so a URL-pattern review
+    /// the crawl opens shows them at once (`docs/crawler/extraction-and-review.md#url-pattern-sample-evidence`).
+    pub sitemap_sections: Vec<SitemapSection>,
 }
 
 #[derive(Debug, Error)]
@@ -2141,13 +2145,21 @@ fn duration_millis(duration: Duration) -> u64 {
 ///
 /// Spider admits the link the decoder hands back (host whitelist, deny list, robots.txt, visited
 /// set), so the rewritten URL is only handed back when it passes the same rules. Otherwise Spider
-/// judges the raw link, and the filter task drops it if Spider fetches it.
+/// judges the raw link, and the filter task drops it if Spider fetches it. A link whose path
+/// nests itself or goes deeper than the crawl follows ([`is_followed_path`]) is handed back as
+/// [`UNFOLLOWED_LINK`], which Spider refuses, so a relative-link loop is not walked from the root
+/// either.
 struct FoundLinkDecoder {
     host_whitelist: Regex,
     /// Spider's URL deny list: [`CrawledUrl::spider_deny_patterns`] and the robots.txt rules.
     deny_list: Arc<RegexSet>,
     refused: RefusedLinks,
 }
+
+/// What the decoder hands Spider for a link the crawl does not follow: off every crawl root's host,
+/// so Spider's host whitelist refuses it, and under the `.invalid` top-level domain, which never
+/// resolves (RFC 2606), should anything request it.
+const UNFOLLOWED_LINK: &str = "https://unfollowed-link.invalid/";
 
 /// Raw links whose rewritten form the decoder refused, shared with the filter task.
 type RefusedLinks = Arc<Mutex<HashSet<String>>>;
@@ -2167,6 +2179,9 @@ impl FoundLinkDecoder {
         let stored = match Url::parse(&decoded) {
             Ok(url) => {
                 let stored = CrawledUrl::new(url.clone());
+                if !is_followed_path(stored.as_url()) {
+                    return UNFOLLOWED_LINK.into();
+                }
                 if !entities_decoded && stored.as_url() == &url {
                     return link;
                 }
@@ -2350,7 +2365,7 @@ impl SpiderImpl {
             kind,
             frontier_seeds.seeded().next().is_some(),
         );
-        let directive_hook = JudgedDirectives::default();
+        let directive_hook = JudgedDirectives::walking_from(&root_url);
         website
             .configuration
             .with_auto_throttle(auto_throttle_config(delay_millis));
@@ -2364,6 +2379,7 @@ impl SpiderImpl {
             .with_respect_robots_txt(false)
             .with_return_page_links(true)
             .with_on_should_crawl_callback_closure(Some(directive_hook.clone().into_hook()))
+            .with_depth(MAX_PATH_SEGMENTS)
             .with_headers(Some(spider_request_headers()))
             .with_user_agent(Some(CRAWLER_USER_AGENT))
             .with_request_timeout(Some(request_timeout))
@@ -2419,6 +2435,7 @@ impl SpiderImpl {
         let crawl_frontier_seeds = Arc::clone(&frontier_seeds);
         let crawl_known_pages = Arc::clone(&known_pages);
         let sitemap_rate_limit = sitemap_listing.rate_limit;
+        let sitemap_sections = sitemap_listing.diagnostics.sections.clone();
         // A rate-limit answer to a sitemap request, or the crawler's shutdown while the crawl read
         // the sitemaps, stops the crawl before Spider starts.
         let stopped_before_spider = match sitemap_rate_limit {
@@ -2547,6 +2564,7 @@ impl SpiderImpl {
             pages: rx,
             diagnostics: diagnostics_rx,
             discovery: discovery_rx,
+            sitemap_sections,
         })
     }
 }
@@ -2774,20 +2792,28 @@ async fn relay_library_pages(
         if is_root && root_accepted && !directives.forbids_following() {
             pending.extend(sitemap_products.drain(..));
         }
-        // A page whose directives forbid following its links has them neither crawled (Spider's
-        // should-crawl hook refused them) nor kept for the frontier.
+        // A page whose directives forbid following its links, or a page below the root that
+        // answered a client error, has them neither crawled (Spider's should-crawl hook refused
+        // them) nor kept for the frontier.
         if directives.forbids_following() {
             diagnostics.nofollow_pages += 1;
         }
         if is_page {
             filter.found_links.record_delivered(page.get_url());
             if !directives.forbids_following() {
-                filter.found_links.record(
-                    page.get_url(),
-                    status_code,
-                    page.get_html_bytes_u8(),
-                    page.page_links.as_deref().into_iter().flatten(),
-                );
+                if gives_links(status_code, is_root) {
+                    filter.found_links.record(
+                        page.get_url(),
+                        status_code,
+                        page.get_html_bytes_u8(),
+                        page.page_links.as_deref().into_iter().flatten(),
+                    );
+                } else {
+                    // Recorded without its links, so a redirect that waited on it is settled.
+                    filter
+                        .found_links
+                        .record(page.get_url(), status_code, &[], std::iter::empty());
+                }
             }
         }
         // A redirect's target is its one link: it waits in the found links like the others.
@@ -2816,8 +2842,9 @@ async fn relay_library_pages(
         }
 
         // A page below the root that still answers a page error after Spider's retries, such as
-        // a link the shop builds wrongly, is not stored: the scraper would fetch it in vain. Its
-        // links are kept, and the next crawl that finds it again asks for it again.
+        // a link the shop builds wrongly, is not stored: the scraper would fetch it in vain. The
+        // links of a server error are kept, a client error gives none, and the next crawl that
+        // finds the page again asks for it again.
         if !is_root && is_page_error_status(status_code) {
             diagnostics.count_rejection(LocalRejection::PageError);
             continue;
@@ -2876,30 +2903,34 @@ struct JudgedDirectives {
     /// The pages Spider answered on the walk from the root, the known pages' answers included,
     /// until the crawl [takes them](Self::take_walk_answers).
     walk_answers: Arc<Mutex<Option<HashSet<CaseInsensitiveString>>>>,
+    /// The crawl root Spider walks from, whose links it follows whatever the root answered.
+    root: Arc<Url>,
 }
 
-impl Default for JudgedDirectives {
-    /// Directives judged on no page yet, recording what Spider answers on the walk from the root.
-    fn default() -> Self {
+impl JudgedDirectives {
+    /// Directives judged on no page yet, recording what Spider answers on the walk from `root`.
+    fn walking_from(root: &Url) -> Self {
         Self {
             judged: Arc::default(),
             all_relayed: Arc::default(),
             following_paused: Arc::default(),
             walk_answers: Arc::new(Mutex::new(Some(HashSet::new()))),
+            root: Arc::new(root.clone()),
         }
     }
-}
 
-impl JudgedDirectives {
     /// Spider's should-crawl hook: false when the page's robots directives forbid following its
     /// links, so Spider does not crawl them (`docs/crawler/networking.md#page-robots-directives`),
-    /// or while following is paused. The links are recorded either way unless the directives
-    /// forbid following.
+    /// when a page below the root answered a client error ([`gives_links`]), or while following
+    /// is paused. The links are recorded either way unless the directives forbid following or
+    /// the page gives none.
     fn into_hook(self) -> impl Fn(&Page) -> bool + Send + Sync + 'static {
         move |page| {
             self.record_answered(page.get_url());
             let directives = answered_page_directives(page);
-            let allows_following = !directives.forbids_following();
+            let is_root = is_same_page(page.get_url(), &self.root);
+            let allows_following =
+                !directives.forbids_following() && gives_links(page.status_code.as_u16(), is_root);
             self.judged
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -2999,6 +3030,21 @@ impl JudgedDirectives {
             all_relayed.await;
         }
     }
+}
+
+/// Whether a page that answered `status_code` gives the crawl links to follow and keep. A client
+/// error below the root says the page does not exist, so its links are the error template's, and
+/// a template that links its neighbours relatively, as antikum.de's 404 page does, nests them
+/// under every missing path without end
+/// (`docs/crawler/scheduling-and-retries.md#self-nesting-paths`). The crawl root gives its links
+/// whatever it answered: they are the shop's entry, and a root that gives nothing fails the crawl.
+fn gives_links(status_code: u16, is_root: bool) -> bool {
+    is_root || !(400..500).contains(&status_code)
+}
+
+/// Whether Spider's page URL `page_url` names the page `url`, whatever its trailing slash.
+fn is_same_page(page_url: &str, url: &Url) -> bool {
+    page_url.trim_end_matches('/') == url.as_str().trim_end_matches('/')
 }
 
 /// The robots directives of an answered page. Only a 2xx answer that is the shop's page carries
@@ -4048,6 +4094,18 @@ mod tests {
     }
 
     #[test]
+    fn link_decoder_should_hand_spider_a_refused_link_when_the_link_nests_its_own_path() {
+        let decoder = link_decoder_with_robots("");
+        let nesting =
+            "https://www.example.com/tische/impressum/wegbeschreibung/impressum/wegbeschreibung/";
+        let deep = "https://www.example.com/de/moebel/schraenke/vitrinen/biedermeier/vitrine-123/";
+
+        assert_eq!(decode_link(&decoder, nesting), UNFOLLOWED_LINK);
+        assert!(!decoder.admits(UNFOLLOWED_LINK));
+        assert_eq!(decode_link(&decoder, deep), deep);
+    }
+
+    #[test]
     fn link_decoder_should_decode_backslash_reference_like_a_literal_backslash() {
         let decoder = link_decoder_with_robots("");
         let link = "https://www.example.com/a&bsol;..&bsol;admin";
@@ -4766,6 +4824,7 @@ mod tests {
             mut pages,
             diagnostics,
             discovery,
+            ..
         } = spider
             .crawl_with_body_limit(
                 CrawlRequest {
@@ -4824,6 +4883,7 @@ mod tests {
             mut pages,
             diagnostics,
             discovery,
+            ..
         } = spider
             .crawl_with_body_limit(
                 CrawlRequest {
@@ -5665,6 +5725,7 @@ mod tests {
             mut pages,
             diagnostics,
             discovery,
+            ..
         } = spider
             .crawl_with_body_limit(
                 CrawlRequest {
@@ -6860,6 +6921,7 @@ mod tests {
             mut pages,
             diagnostics,
             discovery,
+            ..
         } = spider
             .crawl_with_body_limit(
                 CrawlRequest::from_root("http://example.com/", CrawlPace::default()),
@@ -7218,10 +7280,11 @@ mod tests {
         assert_eq!(diagnostics.failure_kind, None, "{diagnostics:?}");
     }
 
-    /// Only a 2xx answer carries directives the spider honours: the links of an error page that
-    /// says `noindex, nofollow` are still followed, and the page counts as no `nofollow` page.
+    /// Only a 2xx answer carries directives the spider honours: an error page that says
+    /// `noindex, nofollow` counts as neither a `nofollow` page nor a page its directives refuse;
+    /// its status alone decides, and a client error's links are not followed.
     #[tokio::test]
-    async fn should_follow_the_links_of_an_error_page_that_says_nofollow() {
+    async fn should_judge_an_error_page_by_its_status_and_not_by_its_directives() {
         let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
             "/" => SiteResponse::Html("200 OK", r#"<a href="/gone">a</a>"#.to_string()),
             "/gone" => SiteResponse::HtmlWithHeaders(
@@ -7235,21 +7298,155 @@ mod tests {
         .await;
         let spider = SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
 
-        let (discovered, diagnostics) = run_crawl(&spider, "http://example.com/").await.unwrap();
+        let (_, diagnostics) = run_crawl(&spider, "http://example.com/").await.unwrap();
         let requested = site.finish().await;
 
         assert!(
-            discovered.contains("http://example.com/behind-gone"),
-            "{discovered:?}"
+            requested.iter().any(|(_, target, ..)| target == "/gone"),
+            "{requested:?}"
         );
         assert!(
             requested
                 .iter()
-                .any(|(_, target, ..)| target == "/behind-gone"),
+                .all(|(_, target, ..)| target != "/behind-gone"),
             "{requested:?}"
         );
         assert_eq!(diagnostics.nofollow_pages, 0, "{diagnostics:?}");
         assert_eq!(diagnostics.rejected_page_directive, 0, "{diagnostics:?}");
+    }
+
+    /// A redirect carries no directives the spider honours either: the target of a redirect that
+    /// says `nofollow` is still followed.
+    #[tokio::test]
+    async fn should_follow_the_target_of_a_redirect_that_says_nofollow() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            "/" => SiteResponse::Html("200 OK", r#"<a href="/moved">a</a>"#.to_string()),
+            "/moved" => SiteResponse::HtmlWithHeaders(
+                "301 Moved Permanently",
+                "Location: /target\r\nX-Robots-Tag: nofollow\r\n",
+                String::new(),
+            ),
+            _ => SiteResponse::Html("200 OK", "<p>p</p>".to_string()),
+        }))
+        .await;
+        let spider = SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
+
+        let (discovered, diagnostics) = run_crawl(&spider, "http://example.com/").await.unwrap();
+        site.finish().await;
+
+        assert!(
+            discovered.contains("http://example.com/target"),
+            "{discovered:?}"
+        );
+        assert_eq!(diagnostics.nofollow_pages, 0, "{diagnostics:?}");
+    }
+
+    /// The crawl root gives its links whatever it answers: a root that answers a client error
+    /// with the shop's navigation is still the shop's entry.
+    #[tokio::test]
+    async fn should_follow_the_links_of_a_root_that_answers_a_client_error() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            "/" => SiteResponse::Html("404 Not Found", r#"<a href="/linked">a</a>"#.to_string()),
+            _ => SiteResponse::Html("200 OK", "<p>p</p>".to_string()),
+        }))
+        .await;
+        let spider = SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
+
+        let (discovered, _) = run_crawl(&spider, "http://example.com/").await.unwrap();
+        site.finish().await;
+
+        assert!(
+            discovered.contains("http://example.com/linked"),
+            "{discovered:?}"
+        );
+    }
+
+    /// A page that answers a client error does not exist for the crawl, so its links are neither
+    /// followed nor kept for the frontier: an error template that links its neighbours relatively,
+    /// as antikum.de's 404 page does, would otherwise nest them under every missing path.
+    #[tokio::test]
+    async fn should_neither_follow_nor_keep_the_links_of_a_page_that_answers_a_client_error() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            "/" => SiteResponse::Html("200 OK", r#"<a href="/kategorie/">k</a>"#.to_string()),
+            "/kategorie/" => {
+                SiteResponse::Html("200 OK", r#"<a href="./impressum/">i</a>"#.to_string())
+            }
+            "/kategorie/impressum/" => SiteResponse::Html(
+                "404 Not Found",
+                r#"<a href="./oeffnungszeiten/">o</a><a href="/behind-gone">b</a>"#.to_string(),
+            ),
+            _ => SiteResponse::Html("200 OK", "<p>p</p>".to_string()),
+        }))
+        .await;
+        let spider = SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
+
+        let (delivered, _, discovery) = run_seeded_crawl(&spider, CrawlSeeds::default()).await;
+        let requested = site.finish().await;
+
+        assert!(
+            delivered.contains("http://example.com/kategorie/"),
+            "{delivered:?}"
+        );
+        assert!(
+            requested
+                .iter()
+                .any(|(_, target, ..)| target == "/kategorie/impressum/"),
+            "{requested:?}"
+        );
+        for unfollowed in ["/kategorie/impressum/oeffnungszeiten/", "/behind-gone"] {
+            assert!(
+                requested.iter().all(|(_, target, ..)| target != unfollowed),
+                "{unfollowed}: {requested:?}"
+            );
+            assert!(
+                discovery
+                    .frontier
+                    .iter()
+                    .all(|url| url.path() != unfollowed),
+                "{unfollowed}: {discovery:?}"
+            );
+        }
+    }
+
+    /// A frontier URL that now answers a client error adds none of its links to the frontier the
+    /// crawl leaves, so a trap an earlier crawl stored dies out instead of growing.
+    #[tokio::test]
+    async fn should_keep_no_link_of_a_frontier_page_that_answers_a_client_error() {
+        let site = TestSite::spawn(Arc::new(|target: &str, _: usize| match target {
+            "/" => SiteResponse::Html("200 OK", "<p>root</p>".to_string()),
+            "/gone/" => SiteResponse::Html(
+                "404 Not Found",
+                r#"<a href="./impressum/">i</a><a href="/behind-gone">b</a>"#.to_string(),
+            ),
+            _ => SiteResponse::Html("200 OK", "<p>p</p>".to_string()),
+        }))
+        .await;
+        let spider = SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
+        let seeds = CrawlSeeds {
+            frontier: vec![example("/gone/")],
+            ..CrawlSeeds::default()
+        };
+
+        let (_, _, discovery) = run_seeded_crawl(&spider, seeds).await;
+        let requested = site.finish().await;
+
+        assert!(
+            requested.iter().any(|(_, target, ..)| target == "/gone/"),
+            "{requested:?}"
+        );
+        for unfollowed in ["/gone/impressum/", "/behind-gone"] {
+            assert!(
+                requested.iter().all(|(_, target, ..)| target != unfollowed),
+                "{unfollowed}: {requested:?}"
+            );
+            assert!(
+                discovery
+                    .frontier
+                    .iter()
+                    .all(|url| url.path() != unfollowed),
+                "{unfollowed}: {discovery:?}"
+            );
+        }
     }
 
     /// A crawl root whose own directives forbid following its links is the shop's opt-out: a
@@ -7933,7 +8130,9 @@ mod tests {
 
     fn local_filter() -> LocalFilter {
         LocalFilter {
-            page_directives: JudgedDirectives::default(),
+            page_directives: JudgedDirectives::walking_from(
+                &Url::parse("https://example.com/").unwrap(),
+            ),
             configured_root: Url::parse("https://example.com/").unwrap(),
             root_redirect_rejected: false,
             refused_links: RefusedLinks::default(),

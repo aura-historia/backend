@@ -9,7 +9,7 @@ previewText: Guarde una búsqueda como alerta y reciba los nuevos resultados una
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">ALERTAS DE BÚSQUEDA</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">¿Sigue buscando? <Em>Nosotros vigilamos.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Una alerta de búsqueda revisa los nuevos anuncios por usted</H1>
 <Paragraph paddingBottom="16">Cada día aparecen nuevos anuncios de anticuarios, casas de subastas y tiendas, y las buenas piezas no suelen durar. Guarde una búsqueda como alerta y revisaremos cada nuevo anuncio por usted.</Paragraph>
 <OrderedList>
   <ListItem paddingBottom="6">Busque lo que colecciona, de forma tan amplia o tan concreta como quiera.</ListItem>

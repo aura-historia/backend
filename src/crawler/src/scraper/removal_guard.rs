@@ -49,8 +49,8 @@ pub const MASS_REMOVAL_SELF_CONFIRMATION_HOURS: u32 = 24;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HeldBatch {
     /// Product pages the batch found still offered: captured, or unchanged since their last
-    /// capture. A page that failed to load or waits on a review and a recheck of a removal
-    /// already captured show none.
+    /// capture. A page that failed to load or waits on a review, a recheck of a removal already
+    /// captured and a listing page under a listing-row rule show none.
     pub live_pages: u64,
     /// Whether every held removal is the shop's own answer for the product URL, a gone status or
     /// a redirect to its homepage or to a page a review rejected. A removal the crawler judged
@@ -87,7 +87,8 @@ fn is_the_shops_answer(kind: RemovalEvidenceKind) -> bool {
         | RemovalEvidenceKind::RemovedPageClassification
         | RemovalEvidenceKind::PlaceholderPage
         | RemovalEvidenceKind::PersistentPageDirectiveRefusal
-        | RemovalEvidenceKind::DeclaredCopy => false,
+        | RemovalEvidenceKind::DeclaredCopy
+        | RemovalEvidenceKind::ListingRowGone => false,
     }
 }
 
@@ -310,6 +311,7 @@ mod tests {
     #[case::declared_copy(RemovalEvidenceKind::DeclaredCopy)]
     #[case::disallowed_redirect(RemovalEvidenceKind::RedirectToDisallowedPage)]
     #[case::page_directive_refusal(RemovalEvidenceKind::PersistentPageDirectiveRefusal)]
+    #[case::listing_row_gone(RemovalEvidenceKind::ListingRowGone)]
     fn should_end_the_episode_on_a_removal_the_crawler_judged(
         #[case] crawler_judged: RemovalEvidenceKind,
     ) {

@@ -9,7 +9,7 @@ previewText: Save a search as an alert, and new matches reach your inbox once a 
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">SEARCH ALERTS</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Still looking? <Em>Let us keep watch.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">A search alert checks new listings for you</H1>
 <Paragraph paddingBottom="16">New listings from dealers, auction houses and shops appear every day, and good pieces rarely stay long. Save a search as an alert, and we check every new listing for you.</Paragraph>
 <OrderedList>
   <ListItem paddingBottom="6">Search for what you collect, as broad or as specific as you like.</ListItem>

@@ -1,6 +1,6 @@
 use super::product_listing_details_reader::{
     DEFAULT_NOTIFICATION_STATES, ProductListingDetailsRow, ProductListingDetailsRowMappingError,
-    product_details_select,
+    SelectedMatch, product_details_select,
 };
 use application::{
     error::box_error,
@@ -61,15 +61,16 @@ impl AuctionCatalogueReader for SqlxAuctionCatalogueReader<'_> {
         let user_id = request.user_id.map(|id| id.into_uuid());
 
         let mut select = product_details_select(DEFAULT_NOTIFICATION_STATES);
-        select.push_str(" WHERE p.auction_id = $3 AND p.lifecycle = 'ACTIVE'");
+        select.push_str(" WHERE p.auction_id = $4 AND p.lifecycle = 'ACTIVE'");
         let rows = match request.cursor.search_after {
             None => {
                 select.push_str(
-                    " ORDER BY p.catalogue_position ASC NULLS LAST, p.product_listing_id ASC LIMIT $4",
+                    " ORDER BY p.catalogue_position ASC NULLS LAST, p.product_listing_id ASC LIMIT $5",
                 );
                 sqlx::query_as::<_, ProductListingDetailsRow>(AssertSqlSafe(select))
                     .bind(requested_language)
                     .bind(user_id)
+                    .bind(SelectedMatch::Earliest.search_filter_id())
                     .bind(request.auction_id.as_uuid())
                     .bind(limit)
                     .fetch_all(&mut *self.connection)
@@ -77,11 +78,12 @@ impl AuctionCatalogueReader for SqlxAuctionCatalogueReader<'_> {
             }
             Some(cursor) if cursor.catalogue_position.is_some() => {
                 select.push_str(
-                    " AND (p.catalogue_position IS NULL OR p.catalogue_position > $4 OR (p.catalogue_position = $4 AND p.product_listing_id > $5)) ORDER BY p.catalogue_position ASC NULLS LAST, p.product_listing_id ASC LIMIT $6",
+                    " AND (p.catalogue_position IS NULL OR p.catalogue_position > $5 OR (p.catalogue_position = $5 AND p.product_listing_id > $6)) ORDER BY p.catalogue_position ASC NULLS LAST, p.product_listing_id ASC LIMIT $7",
                 );
                 sqlx::query_as::<_, ProductListingDetailsRow>(AssertSqlSafe(select))
                     .bind(requested_language)
                     .bind(user_id)
+                    .bind(SelectedMatch::Earliest.search_filter_id())
                     .bind(request.auction_id.as_uuid())
                     .bind(i64::from(cursor.catalogue_position.unwrap_or_default()))
                     .bind(cursor.product_listing_id.as_uuid())
@@ -91,11 +93,12 @@ impl AuctionCatalogueReader for SqlxAuctionCatalogueReader<'_> {
             }
             Some(cursor) => {
                 select.push_str(
-                    " AND p.catalogue_position IS NULL AND p.product_listing_id > $4 ORDER BY p.catalogue_position ASC NULLS LAST, p.product_listing_id ASC LIMIT $5",
+                    " AND p.catalogue_position IS NULL AND p.product_listing_id > $5 ORDER BY p.catalogue_position ASC NULLS LAST, p.product_listing_id ASC LIMIT $6",
                 );
                 sqlx::query_as::<_, ProductListingDetailsRow>(AssertSqlSafe(select))
                     .bind(requested_language)
                     .bind(user_id)
+                    .bind(SelectedMatch::Earliest.search_filter_id())
                     .bind(request.auction_id.as_uuid())
                     .bind(cursor.product_listing_id.as_uuid())
                     .bind(limit)

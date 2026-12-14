@@ -530,9 +530,10 @@ async fn should_carry_urls_and_review_pages_and_samples_onto_the_spelling_of_the
     .unwrap();
     sqlx::query(
         "INSERT INTO crawler_review_urls \
-             (review_url_id, review_id, url, redirect_target, redirect_checked) \
+             (review_url_id, review_id, url, redirect_target, redirect_checked, \
+              redirect_probe_failed) \
          VALUES ($1, $2, 'https://www.old-home.example/item?id=1', \
-                 'https://new-home.example/item?id=1', NOW())",
+                 'https://new-home.example/item?id=1', NOW(), NOW())",
     )
     .bind(*ListingSourceId::new().as_uuid())
     .bind(review_id)
@@ -572,16 +573,18 @@ async fn should_carry_urls_and_review_pages_and_samples_onto_the_spelling_of_the
             .await
             .unwrap();
     assert_eq!(review_page, "https://new-home.example/list");
-    let review_sample: (String, Option<String>) =
-        sqlx::query_as("SELECT url, redirect_target FROM crawler_review_urls WHERE review_id = $1")
-            .bind(review_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+    let review_sample: (String, Option<String>, bool) = sqlx::query_as(
+        "SELECT url, redirect_target, redirect_probe_failed IS NOT NULL \
+         FROM crawler_review_urls WHERE review_id = $1",
+    )
+    .bind(review_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(
         review_sample,
-        ("https://new-home.example/item?id=1".to_owned(), None),
-        "a carried sample forgets the redirect recorded for its former URL"
+        ("https://new-home.example/item?id=1".to_owned(), None, false),
+        "a carried sample forgets the redirect and the failed fetch recorded for its former URL"
     );
 }
 
@@ -608,13 +611,21 @@ async fn should_carry_a_pending_url_pattern_review_over_or_supersede_it_when_unm
             sqlx::query(
                 "INSERT INTO crawler_reviews \
                      (review_id, listing_source_id, artifact_type, status, reason, \
-                      candidate_payload) \
+                      candidate_payload, validation_summary) \
                  VALUES ($1, $2, 'URL_PATTERN', 'PENDING_REVIEW', 'manual_url_pattern_required', \
-                         $3)",
+                         $3, $4)",
             )
             .bind(review_id)
             .bind(listing_source_id.as_uuid())
             .bind(payload)
+            .bind(serde_json::json!({
+                "sample_count": 1,
+                "sitemap_sections": [{
+                    "url": "https://old-home.example/product-sitemap.xml",
+                    "pages": 1,
+                    "examples": ["https://old-home.example/item/1"],
+                }],
+            }))
             .execute(&pool)
             .await
             .unwrap();
@@ -686,8 +697,9 @@ async fn should_carry_a_pending_url_pattern_review_over_or_supersede_it_when_unm
     let review = |review_id: uuid::Uuid| {
         let pool = pool.clone();
         async move {
-            sqlx::query_as::<_, (String, serde_json::Value)>(
-                "SELECT status, candidate_payload FROM crawler_reviews WHERE review_id = $1",
+            sqlx::query_as::<_, (String, serde_json::Value, serde_json::Value)>(
+                "SELECT status, candidate_payload, validation_summary FROM crawler_reviews \
+                 WHERE review_id = $1",
             )
             .bind(review_id)
             .fetch_one(&pool)
@@ -695,8 +707,13 @@ async fn should_carry_a_pending_url_pattern_review_over_or_supersede_it_when_unm
             .unwrap()
         }
     };
-    let (status, payload) = review(movable_review).await;
+    let (status, payload, validation_summary) = review(movable_review).await;
     assert_eq!(status, "PENDING_REVIEW");
+    assert_eq!(
+        validation_summary,
+        serde_json::json!({ "sample_count": 1 }),
+        "the former host's sitemap sections are dropped, the rest of the summary kept"
+    );
     assert_eq!(payload["decision"]["value"], r"new\-home\.example/item/");
     assert_eq!(
         payload["sample_labels"]["labels"][0]["url"],

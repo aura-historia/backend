@@ -9,7 +9,7 @@ previewText: Salva una ricerca come avviso e ricevi i nuovi risultati una volta 
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">AVVISI DI RICERCA</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Ancora in cerca? <Em>Teniamo d’occhio il mercato.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Un avviso di ricerca controlla i nuovi annunci per te</H1>
 <Paragraph paddingBottom="16">Ogni giorno compaiono nuovi annunci di antiquari, case d’asta e negozi, e i pezzi belli spesso spariscono in fretta. Salva una ricerca come avviso e controlliamo ogni nuovo annuncio per te.</Paragraph>
 <OrderedList>
   <ListItem paddingBottom="6">Cerca ciò che collezioni, in modo ampio o preciso, come preferisci.</ListItem>

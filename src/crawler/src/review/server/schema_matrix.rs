@@ -3,7 +3,10 @@
 //! only an explicit refresh does. The contract is in `docs/crawler/extraction-and-review.md`
 //! (review rail), `docs/crawler/networking.md` and `docs/crawler/operations.md` (review service).
 
-use super::{ReviewServer, live_fetch_error, live_jobs_busy, review_error, review_page_url};
+use super::{
+    ReviewServer, live_fetch_error, live_fetch_failure, live_jobs_busy, review_error,
+    review_page_url,
+};
 use crate::CrawlerReviewId;
 use crate::network::robots::MAX_CRAWL_DELAY;
 use crate::review::captured_identity_sample::{CapturedProductUrl, SampledCapturedPage};
@@ -16,10 +19,25 @@ use crate::review::model::{
     SchemaMatrix,
 };
 use crate::review::repository::ReviewRepositoryError;
+use crate::review::row_identity_sweep::{
+    MAX_SWEPT_LISTING_PAGES, MAX_SWEPT_PAGE_FETCHES, SweepPlan, SweptListingPage,
+    listing_pages_to_sweep,
+};
 use crate::review::schema_evaluation::stored_schema_matrix;
+use crate::scraper::scraper_service::html_fetcher::HtmlFetcher;
+use crate::spider::classification::listing_rows::row_key;
+use crate::spider::utils::url::CrawledUrl;
 use serde_json::json;
 use std::time::Duration;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
+
+/// The pages a matrix refresh fetched live: the review pages with their HTML, the sampled
+/// captured product URLs and the listing pages of the review's listing rows.
+type LivePages = (
+    Vec<(CrawlerReviewPage, String)>,
+    Vec<SampledCapturedPage>,
+    Vec<SweptListingPage>,
+);
 
 /// A matrix refresh fetches every review page at the shop's `Crawl-delay`, so it runs in
 /// the background with a budget per page: the longest honoured delay plus a full fetch.
@@ -121,25 +139,35 @@ impl ReviewServer {
         Ok(detail)
     }
 
-    /// Fetches each of the review's `pages` that is no marked non-product page live, and then
-    /// the `captured_sample`, within one deadline sized for the shop's pacing. A review page that
-    /// fails to fetch fails the refresh; a sampled captured URL that fails is recorded as not
-    /// fetched, as a captured product may be gone since.
+    /// Fetches each of the review's `pages` that is no marked non-product page live, the
+    /// `captured_sample`, and the listing pages the review's listing rows come from, within one
+    /// deadline sized for the shop's pacing. A review page or a listing page that fails to fetch
+    /// fails the refresh, so a candidate is never judged without its rows' siblings; a sampled
+    /// captured URL that fails is recorded as not fetched, as a captured product may be gone
+    /// since.
     async fn live_review_pages(
         &self,
         review_id: CrawlerReviewId,
         pages: Vec<CrawlerReviewPage>,
         captured_sample: Vec<CapturedProductUrl>,
-    ) -> Result<(Vec<(CrawlerReviewPage, String)>, Vec<SampledCapturedPage>), HttpResponse> {
+        source_item_urls: Vec<url::Url>,
+    ) -> Result<LivePages, HttpResponse> {
         let pages: Vec<CrawlerReviewPage> = pages
             .into_iter()
             .filter(|page| !page.is_marked_not_product())
             .collect();
-        let deadline = matrix_refresh_deadline(pages.len() + captured_sample.len());
+        let deadline =
+            matrix_refresh_deadline(pages.len() + captured_sample.len() + MAX_SWEPT_PAGE_FETCHES);
         let fetch_all = async {
             let pages = self.fetch_review_pages(pages).await?;
             let sample = self.fetch_captured_sample(captured_sample).await;
-            Ok((pages, sample))
+            let review_page_urls: Vec<url::Url> = pages
+                .iter()
+                .filter_map(|(page, _)| url::Url::parse(&page.url).ok())
+                .collect();
+            let plan = listing_pages_to_sweep(review_page_urls.iter(), source_item_urls.iter());
+            let listing_pages = fetch_swept_listing_pages(self.html_fetcher.as_ref(), plan).await?;
+            Ok((pages, sample, listing_pages))
         };
         tokio::time::timeout(deadline, fetch_all)
             .await
@@ -209,12 +237,26 @@ impl ReviewServer {
             .captured_identity_sample_urls(review_id)
             .await
             .map_err(review_error)?;
-        let (pages, captured_sample) = self
-            .live_review_pages(review_id, review.pages, captured_sample)
+        let source_item_urls = if has_listing_row_pages(&review.pages) {
+            self.repository
+                .listing_row_item_urls(review_id)
+                .await
+                .map_err(review_error)?
+        } else {
+            Vec::new()
+        };
+        let (pages, captured_sample, swept_listing_pages) = self
+            .live_review_pages(review_id, review.pages, captured_sample, source_item_urls)
             .await?;
         let evaluated = self
             .repository
-            .evaluate_schema_matrix_for_live_pages(review_id, pages, captured_sample, fetched_at)
+            .evaluate_schema_matrix_for_live_pages(
+                review_id,
+                pages,
+                captured_sample,
+                swept_listing_pages,
+                fetched_at,
+            )
             .await
             .map_err(review_error)?;
         self.repository
@@ -222,6 +264,72 @@ impl ReviewServer {
             .await
             .map_err(|error| refused_matrix_store(actor, hand_back, error))
     }
+}
+
+/// Whether any of the review's `pages` is a listing row, so the refresh sweeps listing pages.
+fn has_listing_row_pages(pages: &[CrawlerReviewPage]) -> bool {
+    pages.iter().any(|page| {
+        url::Url::parse(&page.url)
+            .ok()
+            .is_some_and(|url| row_key(&url).is_some())
+    })
+}
+
+/// Fetches the listing pages of `plan` live, one after the other at the shop's pacing: each of
+/// the review rows' pages, failing when one fails, then the pages of the ListingSource's other
+/// items until [`MAX_SWEPT_LISTING_PAGES`] are swept, passing over one that fails or redirects to
+/// another page, whose rows the scraper would not register under it. Each page is named by the
+/// URL its fetch ended at, as the scraper names the items it registers from it.
+async fn fetch_swept_listing_pages(
+    fetcher: &dyn HtmlFetcher,
+    plan: SweepPlan,
+) -> Result<Vec<SweptListingPage>, HttpResponse> {
+    let mut swept = Vec::new();
+    for url in plan.review_pages {
+        let fetched = fetcher.fetch(&url).await.map_err(|error| {
+            warn!(
+                url = %url,
+                error = ?error,
+                "Failed to fetch the listing page of a review row for the live matrix's row-identity sweep"
+            );
+            live_fetch_failure(
+                url.as_str(),
+                "failed to fetch the listing page of a review row",
+                &error,
+            )
+        })?;
+        swept.push(SweptListingPage {
+            url: fetched.final_url,
+            html: fetched.html,
+        });
+    }
+    for url in plan.other_pages {
+        if swept.len() >= MAX_SWEPT_LISTING_PAGES {
+            break;
+        }
+        match fetcher.fetch(&url).await {
+            Ok(fetched)
+                if CrawledUrl::new(fetched.final_url.clone())
+                    .is_same_page(&CrawledUrl::new(url.clone())) =>
+            {
+                swept.push(SweptListingPage {
+                    url: fetched.final_url,
+                    html: fetched.html,
+                });
+            }
+            Ok(fetched) => info!(
+                url = %url,
+                final_url = %fetched.final_url,
+                "A listing page of the row-identity sweep redirects to another page; passed over"
+            ),
+            Err(error) => info!(
+                url = %url,
+                error = ?error,
+                "A listing page of the row-identity sweep could not be fetched; passed over"
+            ),
+        }
+    }
+    Ok(swept)
 }
 
 /// Why the review refused to store `actor`'s refreshed matrix, which started after `hand_back`. A
@@ -305,4 +413,88 @@ pub(super) fn matrix_refresh_timeout(
             "details": format!("live review pages did not finish within {}s", deadline.as_secs()),
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::network::policy::NetworkErrorKind;
+    use crate::scraper::scraper_service::html_fetcher::{FetchError, FetchedHtml};
+    use std::sync::Mutex;
+    use url::Url;
+
+    /// A shop whose `/weg/` page is gone and whose `/alt/` page redirects to its home page; every
+    /// other page answers with its path. It records each URL it was asked for.
+    #[derive(Default)]
+    struct Shop {
+        fetched: Mutex<Vec<String>>,
+    }
+
+    #[async_trait::async_trait]
+    impl HtmlFetcher for Shop {
+        async fn fetch(&self, url: &Url) -> Result<FetchedHtml, FetchError> {
+            self.fetched
+                .lock()
+                .expect("lock")
+                .push(url.path().to_owned());
+            match url.path() {
+                "/weg/" => Err(FetchError::Network {
+                    kind: NetworkErrorKind::HttpStatus(404),
+                    details: "gone".to_owned(),
+                }),
+                "/alt/" => Ok(FetchedHtml::new(
+                    "<html><body>Home</body></html>".to_owned(),
+                    url.join("/").expect("url"),
+                    reqwest::StatusCode::OK,
+                )),
+                path => Ok(FetchedHtml::new(
+                    format!("<html><body>{path}</body></html>"),
+                    url.clone(),
+                    reqwest::StatusCode::OK,
+                )),
+            }
+        }
+    }
+
+    fn pages(paths: &[&str]) -> Vec<Url> {
+        paths
+            .iter()
+            .map(|path| Url::parse(&format!("https://antique-shop.example{path}")).expect("url"))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn should_pass_over_other_pages_that_fail_or_moved_until_the_sweep_is_full() {
+        let shop = Shop::default();
+        let plan = SweepPlan {
+            review_pages: pages(&["/silber/"]),
+            other_pages: pages(&["/weg/", "/alt/", "/uhren/", "/glas/", "/moebel/"]),
+        };
+
+        let Ok(swept) = fetch_swept_listing_pages(&shop, plan).await else {
+            panic!("the sweep failed");
+        };
+
+        assert_eq!(
+            swept.iter().map(|page| page.url.path()).collect::<Vec<_>>(),
+            vec!["/silber/", "/uhren/", "/glas/"]
+        );
+        assert_eq!(
+            *shop.fetched.lock().expect("lock"),
+            vec!["/silber/", "/weg/", "/alt/", "/uhren/", "/glas/"],
+            "no page is fetched once the sweep is full"
+        );
+    }
+
+    #[tokio::test]
+    async fn should_fail_when_the_listing_page_of_a_review_row_fails() {
+        let plan = SweepPlan {
+            review_pages: pages(&["/silber/", "/weg/"]),
+            other_pages: pages(&["/uhren/"]),
+        };
+
+        let failed = fetch_swept_listing_pages(&Shop::default(), plan).await;
+
+        assert!(failed.is_err());
+    }
 }

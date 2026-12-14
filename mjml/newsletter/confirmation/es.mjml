@@ -35,8 +35,7 @@
     </mj-section>
     <mj-section padding="44px 40px 48px">
       <mj-column>
-        <mj-text mj-class="eyebrow">CONFIRME SU SUSCRIPCIÓN</mj-text>
-        <mj-text mj-class="headline">Un clic y <em>ya está en la lista.</em></mj-text>
+        <mj-text mj-class="headline">Confirme su suscripción</mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px" color="#170D0E">Hola,</mj-text>
         <mj-text>Ha solicitado recibir el boletín de Aura Historia. Confirme su dirección de correo electrónico a continuación para activar su suscripción; no le enviaremos nada hasta entonces.</mj-text>
@@ -49,7 +48,7 @@
     <mj-section background-color="#4A1520" padding="44px 40px 48px">
       <mj-column>
         <mj-text mj-class="eyebrow" color="#E2C9A0" padding="0 0 16px">LO QUE VIENE</mj-text>
-        <mj-text font-family="Newsreader, Georgia, 'Times New Roman', serif" font-size="34px" line-height="1.06" letter-spacing="-0.02em" color="#FBF8F2" padding="0 0 16px">Los mejores hallazgos, <em>antes de que desaparezcan.</em></mj-text>
+        <mj-text font-family="Newsreader, Georgia, 'Times New Roman', serif" font-size="34px" line-height="1.06" letter-spacing="-0.02em" color="#FBF8F2" padding="0 0 16px">Hallazgos seleccionados por correo</mj-text>
         <mj-text font-size="15px" color="#E6D6CC">Objetos seleccionados, tendencias del mercado y nuevas funciones, directamente en su bandeja de entrada. Puede darse de baja en cualquier momento.</mj-text>
       </mj-column>
     </mj-section>

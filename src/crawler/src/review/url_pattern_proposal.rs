@@ -119,7 +119,21 @@ pub fn proposal_checks(
     UrlPatternProposalChecks {
         failed_checks: failed_checks
             .into_iter()
-            .filter(|check| !matches!(check, FailedApprovalCheck::SampleRedirectsNotFetched { .. }))
+            // The dry run fetches nothing: only a staged candidate's pages are fetched, read for
+            // its markup, surveyed under its listing-row rule and read under its product page
+            // selector, so what a fetch has not yet read, or what a failed fetch kept it from
+            // reading, says nothing of the proposal.
+            .filter(|check| {
+                !matches!(
+                    check,
+                    FailedApprovalCheck::SampleRedirectsNotFetched { .. }
+                        | FailedApprovalCheck::ProductMarkupNotShown { .. }
+                        | FailedApprovalCheck::ListingRowsNotSurveyed { .. }
+                        | FailedApprovalCheck::ProductPageSelectorNotRead { .. }
+                        | FailedApprovalCheck::ProductPageSelectorHomepageNotFetched { .. }
+                        | FailedApprovalCheck::ProductPageSelectorProbesNotFetched { .. }
+                )
+            })
             .collect(),
         sample_total,
         taken_total,
@@ -193,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn should_leave_out_the_redirect_check_a_proposal_had_no_fetch_for_when_it_checks_a_proposal() {
+    fn should_leave_out_the_fetch_checks_a_proposal_had_no_fetch_for_when_it_checks_a_proposal() {
         let checks = proposal_checks(
             &pattern("^/[^/?#]+/[^/?#]+$"),
             None,
@@ -204,6 +218,16 @@ mod tests {
                     paths: vec!["/aurahistoriaprobe/aurahistoriaprobe"],
                 },
                 FailedApprovalCheck::SampleRedirectsNotFetched { probe_urls: 2 },
+                FailedApprovalCheck::ListingRowsNotSurveyed { probe_urls: 2 },
+                FailedApprovalCheck::ProductPageSelectorNotRead { probe_urls: 2 },
+                FailedApprovalCheck::ProductPageSelectorHomepageNotFetched {
+                    homepage: "https://shop.example/".to_owned(),
+                },
+                FailedApprovalCheck::ProductPageSelectorProbesNotFetched {
+                    shown: 0,
+                    failed: 2,
+                    probe_urls: 2,
+                },
             ],
         );
 

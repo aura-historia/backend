@@ -9,7 +9,7 @@ previewText: Add objects to your watchlist, and we email you when their price or
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">WATCHLIST</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Found something? <Em>Keep it in sight.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Your watchlist follows price and availability</H1>
 <Paragraph paddingBottom="16">Not ready to decide yet? Add the object to your watchlist. We follow the listing for you and email you when its price changes or when it is no longer available.</Paragraph>
 <Paragraph paddingBottom="16">So you can wait for the right moment, without checking back every day.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/en/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-watchlist">Find something to watch</Button>

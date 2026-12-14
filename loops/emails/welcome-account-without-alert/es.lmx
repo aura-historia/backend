@@ -9,7 +9,7 @@ previewText: Guarde una búsqueda como alerta y revisaremos cada día los nuevos
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">BIENVENIDA</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">¿Qué está <Em>buscando?</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">¿Qué está buscando?</H1>
 <Paragraph paddingBottom="16">Le damos la bienvenida a Aura Historia. Reunimos los anuncios de anticuarios, casas de subastas y tiendas en una sola búsqueda, en distintos países e idiomas.</Paragraph>
 <Paragraph paddingBottom="16">La mejor forma de empezar: escriba en el buscador lo que busca, por ejemplo un fabricante, una época o un tipo de objeto, y guarde la búsqueda como alerta. A partir de entonces, revisaremos cada día los nuevos anuncios por usted y le enviaremos los resultados por correo.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/es/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-without-alert">Empezar a buscar</Button>

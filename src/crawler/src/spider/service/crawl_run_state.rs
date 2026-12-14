@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::CrawlerReviewId;
 use crate::logging::SourceLogContext;
+use crate::spider::discovery::sitemap::reader::SitemapSection;
 use crate::spider::discovery::website_spider::CrawledPage;
 use crate::spider::service::product_pattern::ProductListingPattern;
 use crate::spider::utils::url::CrawledUrl;
@@ -52,6 +53,9 @@ pub struct CrawlRunState {
     /// Time the crawl spent awaiting the storage of its crawled URLs, connection-pool waits
     /// included; it tells a run the database starved apart from one the shop's size cut short.
     pub url_store_wait: Duration,
+    /// How the shop's sitemaps group its pages, read before the crawl's first page; the crawl
+    /// records them on the URL-pattern review it comes to wait on.
+    pub sitemap_sections: Vec<SitemapSection>,
 }
 
 /// A crawl's wait on a pending URL-pattern review.
@@ -89,6 +93,12 @@ impl CrawlRunState {
         Some(taken as f64 / self.inference_sample.len() as f64)
     }
 
+    /// The run state of a crawl whose sitemaps grouped the shop's pages into `sections`.
+    pub fn with_sitemap_sections(mut self, sections: Vec<SitemapSection>) -> Self {
+        self.sitemap_sections = sections;
+        self
+    }
+
     /// The share of the crawled pages that were URLs with a query string.
     pub fn query_url_share(&self) -> f64 {
         match self.total_crawled {
@@ -123,6 +133,7 @@ impl CrawlRunState {
             preloaded_sample_urls: 0,
             shop_platform: None,
             url_store_wait: Duration::ZERO,
+            sitemap_sections: Vec::new(),
         }
     }
 

@@ -9,9 +9,10 @@ use crate::scraper::scraper_service::domain::product::{
     FetchFailureSource, ScrapeRequest, answers_responsively, record_product_page_fetch,
     record_transport_failure, record_transport_success,
 };
+use crate::scraper::scraper_service::html_fetcher::listing_rows::ListingRowFinding;
 use crate::scraper::scraper_service::html_fetcher::{FetchError, FetchedHtml, robots_refusal_kind};
 use crate::scraper::scraper_service::pipeline::scrape_product::{
-    RedirectTarget, is_same_logical_host,
+    RedirectTarget, answers_another_listing_page, is_same_logical_host,
 };
 use crate::scraper::scraper_service::service::ScraperServiceImpl;
 use tracing::debug;
@@ -149,6 +150,56 @@ impl ScraperServiceImpl {
         ScraperError::NotProductPage { url, details }
     }
 
+    /// The scrape error of an item URL whose listing page answered without its row
+    /// (`docs/crawler/extraction-and-review.md#listing-rows`). A page that still shows rows but not
+    /// the item's removes a captured listing, under the mass-removal guard as every removal, and
+    /// gives a never-captured URL the no-product verdict; a page without rows, or a host without a
+    /// readable rule, shows nothing about the item and fails the URL without removing it.
+    async fn missing_listing_row(
+        &self,
+        request: &ScrapeRequest,
+        item_url: Url,
+        finding: ListingRowFinding,
+        source: Option<&(dyn std::fmt::Display + Sync)>,
+    ) -> ScraperError {
+        let url = request.url.clone();
+        let mut details = format!("listing row {finding}: item_url={item_url}");
+        if let Some(source) = source {
+            details.push_str(&format!(": {source}"));
+        }
+        if finding != ListingRowFinding::Gone {
+            return ScraperError::HttpError {
+                url,
+                kind: NetworkErrorKind::Unknown,
+                details,
+            };
+        }
+        if request.has_captured_listing() {
+            return ScraperError::product_listing_removed(
+                url,
+                details,
+                RemovalEvidence::page(RemovalEvidenceKind::ListingRowGone, item_url, None),
+                Vec::new(),
+            );
+        }
+        self.rule_no_product_page_best_effort(&request.listing_source_id, &url)
+            .await;
+        ScraperError::NotProductPage { url, details }
+    }
+
+    /// The failure of an item whose listing page moved to `final_url`, another listing page,
+    /// which holds no row of the item.
+    async fn moved_listing_page(&self, request: &ScrapeRequest, final_url: &Url) -> ScraperError {
+        let moved = format!("the listing page answered as {final_url}");
+        self.missing_listing_row(
+            request,
+            request.url.clone(),
+            ListingRowFinding::NoRows,
+            Some(&moved),
+        )
+        .await
+    }
+
     /// Fetches `target`, the page on the ListingSource's crawl host that `request`'s URL, stored on
     /// a host the source left such as a shop's former domain, redirected to
     /// (`docs/crawler/networking.md#destination-policy`). The target is admitted by robots.txt and
@@ -243,6 +294,12 @@ impl ScraperServiceImpl {
         };
         record_product_page_fetch(answered_status(&fetch_result), fetch_started_at.elapsed());
         match fetch_result {
+            // An item's listing page that moved to another listing page without rows, such as a
+            // category renamed and emptied, answers with that page, which is no page of the item.
+            Ok(fetched) if serves_another_listing_page(request, &fetched.final_url) => {
+                record_transport_success();
+                Err(self.moved_listing_page(request, &fetched.final_url).await)
+            }
             Ok(fetched) => {
                 record_transport_success();
                 Ok(fetched)
@@ -308,6 +365,24 @@ impl ScraperServiceImpl {
             }) => {
                 record_transport_success();
                 Err(self.non_html_answer(request, final_url, media_type).await)
+            }
+            // The listing page answered, without the item's row.
+            Err(FetchError::ListingRow {
+                item_url,
+                finding,
+                source,
+            }) => {
+                record_transport_success();
+                Err(self
+                    .missing_listing_row(
+                        request,
+                        item_url,
+                        finding,
+                        source
+                            .as_deref()
+                            .map(|source| source as &(dyn std::fmt::Display + Sync)),
+                    )
+                    .await)
             }
             // The shop answered with a redirect off its host and off the crawl host, which is not
             // followed: the URL fails, and the target tells the scrape circuit where the shop's
@@ -412,6 +487,16 @@ impl ScraperServiceImpl {
             }
         }
     }
+}
+
+/// Whether `final_url`, where `request`'s item URL was answered, is another listing page rather
+/// than the item's row ([`answers_another_listing_page`]).
+fn serves_another_listing_page(request: &ScrapeRequest, final_url: &Url) -> bool {
+    answers_another_listing_page(
+        &request.url,
+        final_url,
+        request.product_url_pattern.as_ref(),
+    )
 }
 
 #[cfg(test)]

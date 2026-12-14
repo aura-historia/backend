@@ -9,7 +9,7 @@ previewText: Your alerts checked every new listing while you were away. Rate the
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">YOUR SEARCH ALERTS</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">While you were away, <Em>your alerts kept looking.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Your alerts kept looking while you were away</H1>
 <Paragraph paddingBottom="16">Every day, your search alerts check new listings from dealers, auction houses and shops, and the matches collect in your saved searches.</Paragraph>
 <Paragraph paddingBottom="16">Take a few minutes to look through them and give each match a like or a dislike. Every rating shows us what you mean by your search, and we use your ratings to make the matching better.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/en/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-with-alerts">Rate your matches</Button>

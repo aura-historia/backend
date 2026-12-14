@@ -4,6 +4,7 @@
 //! tools are neither listed nor callable.
 
 mod author;
+mod page_reading;
 mod qualifier;
 mod reviewer;
 mod shared;
@@ -407,8 +408,6 @@ pub fn tools_for_artifact(
 ) -> Result<Vec<ToolDefinition>, ToolSchemaError> {
     Ok(tools_for(role)?
         .into_iter()
-        // Neither agent reads a page of a URL-pattern review; the console refuses it as well.
-        .filter(|tool| !(artifact_type == ARTIFACT_URL_PATTERN && tool.name() == "inspect_page"))
         .filter_map(|tool| tool.for_artifact(artifact_type))
         .collect())
 }
@@ -437,6 +436,21 @@ async fn review_detail(
         .get(&review_path(review_id, ""))
         .await?
         .decode()?)
+}
+
+/// The live URL pattern of `listing_source_id` as the console has it now, `None` without one: what a
+/// field an agent's URL-pattern decision leaves out stays as. A review stores the pattern only as it
+/// was when the review opened, which a human may have changed since.
+async fn live_url_pattern(
+    context: &ToolContext,
+    listing_source_id: listing_source_core::ListingSourceId,
+) -> Result<Option<wire::LiveUrlPattern>, ToolError> {
+    let detail: wire::ListingSourceDetail = context
+        .console
+        .get(&format!("/api/listing-sources/{listing_source_id}"))
+        .await?
+        .decode()?;
+    Ok(detail.url_pattern)
 }
 
 /// The review's candidate, decoded from the payload its artifact type stores.
@@ -713,6 +727,8 @@ mod tests {
             [
                 "list_pending_reviews",
                 "get_review",
+                "inspect_page",
+                "probe_selectors",
                 "check_approval",
                 "check_url_pattern",
                 "mark_needs_repair",
@@ -751,6 +767,8 @@ mod tests {
             [
                 "list_pending_reviews",
                 "get_review",
+                "inspect_page",
+                "probe_selectors",
                 "check_approval",
                 "check_url_pattern",
                 "mark_needs_repair",
@@ -764,6 +782,7 @@ mod tests {
                 "list_pending_reviews",
                 "get_review",
                 "inspect_page",
+                "probe_selectors",
                 "check_approval",
                 "mark_needs_repair",
                 "update_candidate",

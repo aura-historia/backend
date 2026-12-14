@@ -17,7 +17,7 @@ use super::review_events::{
     commit_with_event, has_no_sold_page_record,
 };
 use super::sample_labels::url_pattern_review_crawl_host;
-use super::sample_redirects::fetch_sample_redirects;
+use super::sample_redirects::{fetch_failed_probes, fetch_sample_redirects};
 use super::schema_payload::ProductSchemaReviewCandidate;
 use super::url_pattern_sample::fetch_sample_urls;
 use super::{
@@ -28,8 +28,8 @@ use super::{
 use crate::CrawlerReviewId;
 use crate::review::agent_decisions::AgentDecisionPolicy;
 use crate::review::approval_guard::{
-    CurrentReview, FailedApprovalCheck, captured_product_url_check, product_schema_approval_checks,
-    redirect_probe_urls, url_pattern_approval_checks,
+    CurrentReview, FailedApprovalCheck, captured_listing_page_check, captured_product_url_check,
+    product_schema_approval_checks, redirect_probe_urls, url_pattern_approval_checks,
 };
 use crate::review::model::*;
 use crate::review::page_coverage::{IncompleteCoverage, ReviewPageCoverage};
@@ -42,6 +42,7 @@ use crate::scraper::css_selector::removed_page_schema_repository::{
     lock_stored_removed_page_schemas, store_removed_page_schemas, stored_removed_page_schemas,
 };
 use crate::spider::candidate_service::AWAITING_URL_PATTERN_REVIEW_CRAWL_OUTCOME;
+use crate::spider::classification::listing_rows::listing_rows_from_persisted;
 use crate::spider::classification::product_url_pattern::{ProductUrlPattern, UrlPatternMatching};
 use crate::spider::classification::url_classifier::UrlClassifier;
 use crate::spider::classification::url_metadata::UrlClass;
@@ -69,17 +70,35 @@ pub(super) async fn guarded_url_pattern_checks(
     let probe_urls = redirect_probe_urls(candidate, &crawl_host, &sample);
     let redirects =
         fetch_sample_redirects(transaction, review_id, listing_source_id, &probe_urls).await?;
+    let failed_fetches = fetch_failed_probes(transaction, review_id, &probe_urls).await?;
     let captured = captured_product_urls(transaction, listing_source_id).await?;
-    Ok(
-        url_pattern_approval_checks(candidate, &crawl_host, &sample, &redirects)
-            .into_iter()
-            .chain(captured_product_url_check(
-                candidate,
-                &captured,
-                url_classifier,
-            ))
-            .collect(),
+    // The live rule as the source stores it, never as an edit of the candidate says it is.
+    let live = read_live_url_pattern(&mut **transaction, listing_source_id)
+        .await?
+        .ok_or(ReviewRepositoryError::ListingSourceNotFound(
+            *listing_source_id,
+        ))?;
+    Ok(url_pattern_approval_checks(
+        candidate,
+        live.url_pattern_listing_rows.as_ref(),
+        &crawl_host,
+        &sample,
+        &redirects,
+        &failed_fetches,
     )
+    .into_iter()
+    .chain(captured_product_url_check(
+        candidate,
+        &captured,
+        url_classifier,
+    ))
+    .chain(captured_listing_page_check(
+        candidate,
+        live.url_pattern_listing_rows.as_ref(),
+        &captured,
+        url_classifier,
+    ))
+    .collect())
 }
 
 /// The ListingSource's active product URLs whose listings were captured, which approving a URL
@@ -222,6 +241,9 @@ impl CrawlerReviewRepository {
                 let candidate = UrlPatternReviewCandidate::deserialize(&review.candidate_payload)
                     .map_err(|_| ReviewRepositoryError::InvalidUrlPatternCandidate)?;
                 if guarded {
+                    // The guard judges the candidate against the live rule the approval replaces,
+                    // so a change of the live configuration waits until the approval ends.
+                    lock_live_url_pattern(&mut transaction, &review.listing_source_id).await?;
                     refuse_failed_checks(
                         review_id,
                         guarded_url_pattern_checks(
@@ -724,7 +746,9 @@ async fn make_reviewed_url_pattern_live(
 /// The columns of a ListingSource's live URL-pattern decision, of the ListingSource bound as `$1`.
 macro_rules! live_url_pattern_select {
     () => {
-        "SELECT url_pattern, url_pattern_exclude, url_pattern_matching, url_pattern_state \
+        "SELECT url_pattern, url_pattern_exclude, url_pattern_matching, \
+                url_pattern_requires_product_markup, url_pattern_listing_rows, \
+                url_pattern_product_page_selector, url_pattern_state \
          FROM listing_sources WHERE listing_source_id = $1"
     };
 }
@@ -744,7 +768,15 @@ pub(super) async fn lock_live_url_pattern(
 }
 
 /// A row of [`live_url_pattern_select`].
-type LiveUrlPatternRow = (Option<String>, Option<String>, Option<String>, String);
+type LiveUrlPatternRow = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    bool,
+    Option<serde_json::Value>,
+    Option<String>,
+    String,
+);
 
 /// Reads the ListingSource's live URL-pattern decision without locking it; `None` when no such
 /// ListingSource exists.
@@ -762,7 +794,15 @@ pub(super) async fn read_live_url_pattern<'e>(
 
 /// The decision a [`live_url_pattern_select`] row holds; a stored matching it cannot read fails.
 fn live_url_pattern_of_row(
-    (url_pattern, url_pattern_exclude, url_pattern_matching, url_pattern_state): LiveUrlPatternRow,
+    (
+        url_pattern,
+        url_pattern_exclude,
+        url_pattern_matching,
+        url_pattern_requires_product_markup,
+        url_pattern_listing_rows,
+        url_pattern_product_page_selector,
+        url_pattern_state,
+    ): LiveUrlPatternRow,
 ) -> Result<LiveUrlPattern, ReviewRepositoryError> {
     Ok(LiveUrlPattern {
         url_pattern,
@@ -771,6 +811,10 @@ fn live_url_pattern_of_row(
             url_pattern_matching.as_deref(),
         )
         .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+        url_pattern_requires_product_markup,
+        url_pattern_listing_rows: listing_rows_from_persisted(url_pattern_listing_rows)
+            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+        url_pattern_product_page_selector,
         url_pattern_state,
     })
 }
@@ -788,7 +832,8 @@ pub(super) async fn make_url_pattern_live(
     sqlx::query(
         "UPDATE listing_sources \
          SET url_pattern = $2, url_pattern_exclude = $3, url_pattern_matching = $4, \
-             url_pattern_state = $5 \
+             url_pattern_state = $5, url_pattern_requires_product_markup = $6, \
+             url_pattern_listing_rows = $7, url_pattern_product_page_selector = $8 \
          WHERE listing_source_id = $1",
     )
     .bind(uuid::Uuid::from(*listing_source_id))
@@ -800,6 +845,14 @@ pub(super) async fn make_url_pattern_live(
             .map(UrlPatternMatching::as_str),
     )
     .bind(&decision.url_pattern_state)
+    .bind(decision.url_pattern_requires_product_markup)
+    .bind(
+        decision
+            .url_pattern_listing_rows
+            .as_ref()
+            .map(sqlx::types::Json),
+    )
+    .bind(decision.url_pattern_product_page_selector.as_deref())
     .execute(&mut **transaction)
     .await?;
     let live_pattern = decision

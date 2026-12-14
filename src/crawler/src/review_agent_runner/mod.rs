@@ -725,6 +725,10 @@ mod tests {
                                 })
                             {
                                 review_detail(review, &claude_dir)
+                            } else if path.starts_with("/api/listing-sources/")
+                                && request.starts_with("GET ")
+                            {
+                                (200, json!({ "source_label": null }).to_string())
                             } else if path == AGENT_LIMITS_ROUTE
                                 && !claude_dir.join("limits_unreadable").exists()
                             {
@@ -1039,12 +1043,20 @@ mod tests {
     }
 
     /// `GET /api/reviews/{id}/approval-checks`: the guard's refusal when the review is marked
-    /// `guard_refused/<id>`, otherwise none.
+    /// `guard_refused/<id>`, its refusal of a change of the live listing-row rule when it is marked
+    /// `guard_rule_change/<id>`, otherwise none.
     fn approval_checks(review: &CrawlerReview, claude_dir: &Path) -> (u16, String) {
-        let refused = claude_dir
-            .join("guard_refused")
-            .join(review.review_id.to_string())
-            .exists();
+        let marked = |mark: &str| {
+            claude_dir
+                .join(mark)
+                .join(review.review_id.to_string())
+                .exists()
+        };
+        if marked("guard_rule_change") {
+            let failed = json!([{ "check": "LISTING_ROWS_NEED_HUMAN" }]);
+            return (200, json!({ "failed_checks": failed }).to_string());
+        }
+        let refused = marked("guard_refused");
         let failed = match (refused, review.artifact_type.as_str()) {
             (false, _) => json!([]),
             (true, "URL_PATTERN") => {
@@ -1170,6 +1182,7 @@ echo "end $role $review" >> "$dir/order.log"
                 "final_open",
                 "final_ended",
                 "park_refused",
+                "guard_rule_change",
                 "unreachable",
                 "labelled",
                 "call_counts",
@@ -2378,6 +2391,124 @@ echo "end $role $review" >> "$dir/order.log"
                 run.processes
             ),
             (1, 0, 1, 2)
+        );
+    }
+
+    /// A final round on a candidate that changes the live listing-row rule parks nothing: the
+    /// console refuses an agent's label on it, so the runner leaves the review to a human at once
+    /// instead of asking for the same refused park after every cooldown, and no later run works it.
+    #[tokio::test]
+    async fn should_leave_a_final_round_on_a_listing_row_rule_change_to_a_human() {
+        let ended = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![ended.clone()]).await;
+        fixture.claude.mark("human", ended.review_id);
+        fixture.claude.mark("final_ended", ended.review_id);
+        fixture.claude.mark("guard_rule_change", ended.review_id);
+        let settings = fixture.settings(&[], &[]);
+
+        let first = summary(&run_with(&settings).await);
+        let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+        let second = summary(&run_with(&settings).await);
+
+        assert_eq!(
+            (first.processes, first.parked, first.left_for_human),
+            (0, 0, 1)
+        );
+        assert!(
+            state.left_for_human.contains_key(&ended.review_id)
+                && !state.cooldowns.contains_key(&ended.review_id),
+            "{state:?}"
+        );
+        assert_eq!(
+            (second.processes, second.parked, second.left_for_human),
+            (0, 0, 0),
+            "the review stays with a human"
+        );
+        assert!(
+            !fixture.claude.directory.path().join("parked.log").exists(),
+            "no park is asked for"
+        );
+    }
+
+    /// A final-round author that ends without a report on a candidate that changes the live
+    /// listing-row rule leaves the round open on the console, so the runner hands the review to a human there
+    /// before it holds it, and the console lists it among the reviews that need a human; a refused
+    /// hand-over holds nothing and cools the review down instead.
+    #[tokio::test]
+    async fn should_hand_a_listing_row_rule_change_to_a_human_before_leaving_it() {
+        let ended = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let refused = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![ended.clone(), refused.clone()]).await;
+        for open in [&ended, &refused] {
+            fixture.claude.mark("human", open.review_id);
+            fixture.claude.mark("final_due", open.review_id);
+            fixture.claude.mark("guard_rule_change", open.review_id);
+        }
+        let mut no_report = author_envelope("STAGED", 0.5);
+        no_report["structured_output"] = Value::Null;
+        fixture.claude.answer("author", no_report);
+        fixture.claude.refuse_handover(refused.review_id);
+
+        let run = summary(&run_with(&fixture.settings(&[], &[])).await);
+        let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+
+        let handovers = fixture.claude.handovers();
+        assert!(
+            handovers.len() == 1
+                && handovers[0].starts_with(&format!("{} NEEDS_HUMAN OTHER ", ended.review_id))
+                && handovers[0].contains("LISTING_ROWS_NEED_HUMAN"),
+            "{handovers:?}"
+        );
+        assert_eq!((run.parked, run.left_for_human), (0, 1));
+        assert!(
+            state.left_for_human.contains_key(&ended.review_id)
+                && !state.left_for_human.contains_key(&refused.review_id)
+                && state.cooldowns.contains_key(&refused.review_id),
+            "{state:?}"
+        );
+    }
+
+    /// A final-round author that reports the source labelled while the console refused the label,
+    /// because the candidate changes the live listing-row rule, leaves the review to a human rather
+    /// than recording a park the source never got.
+    #[tokio::test]
+    async fn should_leave_a_refused_author_label_on_a_listing_row_rule_change_to_a_human() {
+        let stuck = CrawlerReview {
+            artifact_type: "URL_PATTERN".to_owned(),
+            ..review("PENDING_REVIEW", true)
+        };
+        let fixture = Fixture::new(vec![stuck.clone()]).await;
+        fixture.claude.mark("human", stuck.review_id);
+        fixture.claude.mark("final_due", stuck.review_id);
+        fixture.claude.mark("guard_rule_change", stuck.review_id);
+        fixture
+            .claude
+            .answer("author", author_envelope("SOURCE_LABELLED", 0.5));
+
+        let run = summary(&run_with(&fixture.settings(&[], &[])).await);
+        let state = load_state(fixture.state.path()).unwrap_or_else(|e| panic!("{e}"));
+
+        assert_eq!(
+            (run.final_rounds, run.parked, run.left_for_human),
+            (1, 0, 1)
+        );
+        assert!(
+            state.left_for_human.contains_key(&stuck.review_id),
+            "{state:?}"
+        );
+        let handovers = fixture.claude.handovers();
+        assert!(
+            handovers.len() == 1 && handovers[0].contains("LISTING_ROWS_NEED_HUMAN"),
+            "{handovers:?}"
         );
     }
 

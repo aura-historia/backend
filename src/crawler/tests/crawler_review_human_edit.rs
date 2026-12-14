@@ -232,6 +232,7 @@ async fn store_live_matrix(repository: &CrawlerReviewRepository, review_id: Craw
             review_id,
             pages,
             Vec::new(),
+            Vec::new(),
             OffsetDateTime::now_utc(),
         )
         .await
@@ -377,6 +378,9 @@ async fn should_open_a_url_pattern_review_of_the_live_decision_that_approves_unc
             value: "/item/[a-z-]+".to_owned(),
             exclude: Some("gift-card".to_owned()),
             matching: UrlPatternMatching::PathAndQueryFullMatch,
+            requires_product_markup: false,
+            listing_rows: None,
+            product_page_selector: None,
         }
     );
     assert_eq!(

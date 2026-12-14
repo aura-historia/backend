@@ -9,7 +9,7 @@ previewText: Un «mi piace» o «non mi piace» su un risultato ci mostra cosa c
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">VALUTA I RISULTATI</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Quali risultati <Em>corrispondono alla tua ricerca?</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Dicci quali risultati corrispondono alla tua ricerca</H1>
 <Paragraph paddingBottom="16">Il tuo avviso legge ogni nuovo annuncio e decide se corrisponde alla tua ricerca. Le tue valutazioni ci mostrano dove ha visto giusto e dove ha sbagliato.</Paragraph>
 <Paragraph paddingBottom="16">Apri la tua ricerca salvata e valuta qualche risultato con «mi piace» o «non mi piace». Ogni valutazione ci mostra cosa cerchi, e usiamo le valutazioni per migliorare il confronto.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/it/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-rate-matches">Valuta i risultati</Button>

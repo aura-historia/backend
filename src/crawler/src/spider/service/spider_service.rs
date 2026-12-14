@@ -24,6 +24,7 @@ use crate::spider::discovery::frontier::{
 };
 use crate::spider::discovery::page_status::RateLimitSignal;
 use crate::spider::discovery::sitemap::locations::SitemapSource;
+use crate::spider::discovery::sitemap::reader::SitemapSection;
 use crate::spider::discovery::url_shape::ShapeYields;
 use crate::spider::discovery::website_spider::{
     CrawlBudgetScale, CrawlCompletion, CrawlDiagnostics, CrawlFailureKind, CrawlPace,
@@ -466,6 +467,32 @@ impl SpiderServiceImpl {
         }
     }
 
+    /// Records what the crawl's sitemaps listed on the URL-pattern review the crawl comes to wait
+    /// on, as it starts to wait and before the review's agents can read it, so the pattern's
+    /// authors see how the shop's sitemaps group its pages
+    /// (`docs/crawler/extraction-and-review.md#url-pattern-sample-evidence`). A crawl whose sitemaps listed
+    /// nothing keeps what an earlier crawl recorded; a failure loses only evidence.
+    async fn record_sitemap_sections_best_effort(
+        &self,
+        review_id: CrawlerReviewId,
+        sections: &[SitemapSection],
+    ) {
+        if sections.is_empty() {
+            return;
+        }
+        if let Err(error) = self
+            .pattern_service
+            .record_sitemap_sections(review_id, sections)
+            .await
+        {
+            warn_in_source!(
+                error = ?error,
+                review_id = %review_id,
+                "Failed to record the crawl's sitemap sections on its URL-pattern review"
+            );
+        }
+    }
+
     /// Stores `pages` classified by `pattern`, each product page under its canonical URL
     /// ([`canonical_product_url`]). This is the one path every discovered URL is stored through,
     /// so the canonical rules cover every page a crawl stores.
@@ -481,8 +508,12 @@ impl SpiderServiceImpl {
             return Ok(Vec::new());
         }
 
+        // A crawl may visit one page twice in a batch, such as its root reached once directly and
+        // once through a link that redirects to it, and storage refuses a URL given twice.
+        let mut seen = HashSet::new();
         let links = pages
             .iter()
+            .filter(|page| seen.insert(page.url.as_url()))
             .map(|page| self.discovered_url(page, pattern, shop_platform))
             .collect::<Vec<_>>();
 
@@ -552,7 +583,7 @@ impl SpiderServiceImpl {
                         return Err(SpiderServiceError::UrlMetadata(error));
                     };
                     adoptions += 1;
-                    self.adopt_live_pattern(state, listing_source_id, live)
+                    self.adopt_live_pattern(state, listing_source_id, live.map(|live| *live))
                         .await?;
                 }
                 stored => break stored?,
@@ -691,6 +722,8 @@ impl SpiderServiceImpl {
                 review_id,
                 stored_pages: Vec::new(),
             });
+            self.record_sitemap_sections_best_effort(review_id, &state.sitemap_sections)
+                .await;
             return Ok(());
         }
 
@@ -1019,22 +1052,17 @@ impl SpiderServiceImpl {
         }
     }
 
-    /// Consumes every page the crawl delivers under the ListingSource's `initial_pattern`,
-    /// classifying at the threshold and flushing full batches.
+    /// Consumes every page the crawl delivers into its run `state`, which starts with the
+    /// ListingSource's stored pattern, classifying at the threshold and flushing full batches.
     async fn consume_pages(
         &self,
         mut crawl_rx: mpsc::Receiver<CrawledPage>,
-        initial_pattern: Option<ProductUrlPattern>,
+        mut state: CrawlRunState,
         configured_root: &Url,
         listing_source_id: &ListingSourceId,
         crawl_root_url: &str,
         classify_threshold: usize,
     ) -> Result<CrawlRunState, SpiderServiceError> {
-        let mut state = CrawlRunState::new(
-            SourceLogContext::of_run(*listing_source_id),
-            initial_pattern,
-        );
-
         if state.pattern_loaded_from_store {
             debug!("Loaded persisted product URL pattern");
         }
@@ -1120,7 +1148,8 @@ impl SpiderServiceImpl {
         let consumed = self
             .consume_pages(
                 crawl.pages,
-                pattern,
+                CrawlRunState::new(SourceLogContext::of_run(*listing_source_id), pattern)
+                    .with_sitemap_sections(crawl.sitemap_sections),
                 &configured_root,
                 listing_source_id,
                 crawl_root_url,
@@ -1824,6 +1853,7 @@ mod service_tests {
                         pages: rx,
                         diagnostics: diagnostics_rx,
                         discovery: discovery_unknown(),
+                        sitemap_sections: Vec::new(),
                     })
                 })
             });
@@ -1871,6 +1901,7 @@ mod service_tests {
                         pages: rx,
                         diagnostics: diagnostics_rx,
                         discovery: discovery_rx,
+                        sitemap_sections: Vec::new(),
                     })
                 })
             });
@@ -2092,6 +2123,7 @@ mod service_tests {
                     pages: rx,
                     diagnostics: diagnostics_rx,
                     discovery: discovery_rx,
+                    sitemap_sections: Vec::new(),
                 })
             })
         });
@@ -3184,7 +3216,7 @@ mod service_tests {
                 classified_under.is_some_and(|pattern| pattern.exclude_source().is_none())
             })
             .returning(move |_, _, _| {
-                let live = Some(refused_live.clone());
+                let live = Some(Box::new(refused_live.clone()));
                 Box::pin(async move {
                     Err(UrlMetadataRepositoryError::PatternChangedDuringCrawl { live })
                 })
@@ -3890,6 +3922,7 @@ mod service_tests {
                     pages: rx,
                     diagnostics: diagnostics_rx,
                     discovery: discovery_unknown(),
+                    sitemap_sections: Vec::new(),
                 })
             })
         });
@@ -4126,6 +4159,7 @@ mod service_tests {
                         pages: rx,
                         diagnostics: diagnostics_rx,
                         discovery: discovery_unknown(),
+                        sitemap_sections: Vec::new(),
                     })
                 })
             });
@@ -4321,6 +4355,7 @@ mod service_tests {
                     pages: rx,
                     diagnostics: diagnostics_rx,
                     discovery: discovery_unknown(),
+                    sitemap_sections: Vec::new(),
                 })
             })
         });
@@ -4495,6 +4530,7 @@ mod service_tests {
                         pages: rx,
                         diagnostics: diagnostics_rx,
                         discovery: discovery_unknown(),
+                        sitemap_sections: Vec::new(),
                     })
                 })
             });
@@ -5491,6 +5527,54 @@ mod service_tests {
             Arc::new(MockUrlMetadataRepository::new()),
             Arc::new(repository),
         )
+    }
+
+    /// A page a crawl visited twice in one batch is stored once: the repository refuses a batch
+    /// that names a URL twice, which failed every crawl of a shop whose root was also reached
+    /// through a redirect.
+    #[tokio::test]
+    async fn should_store_a_page_the_crawl_visited_twice_in_a_batch_once() {
+        let mut repository = MockUrlMetadataRepository::new();
+        repository
+            .expect_upsert_links_batch()
+            .once()
+            .withf(|_, links, _| {
+                links
+                    .iter()
+                    .map(|link| link.url.path().to_owned())
+                    .collect::<Vec<_>>()
+                    == ["/", "/product/1"]
+            })
+            .returning(|listing_source_id, links, _| {
+                let stored = stored_as_given(listing_source_id, links);
+                Box::pin(async move { Ok(stored) })
+            });
+        let service = SpiderServiceImpl::new(
+            SpiderServiceConfig::default(),
+            Box::new(MockSpider::new()),
+            Box::new(MockUrlPatternService::new()),
+            Arc::new(repository),
+            Arc::new(MockCrawlFrontierRepository::new()),
+        );
+        let pattern = ProductListingPattern::Known(ProductUrlPattern::parse("/product/").unwrap());
+        let mut store_wait = Duration::ZERO;
+
+        let stored = service
+            .persist_url_metadata_batch(
+                &ListingSourceId::new(),
+                &[
+                    crawled_page("/"),
+                    crawled_page("/product/1"),
+                    crawled_page("/"),
+                ],
+                &pattern,
+                None,
+                &mut store_wait,
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(stored.len(), 2);
     }
 
     #[tokio::test]

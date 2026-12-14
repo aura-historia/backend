@@ -29,6 +29,22 @@ pub(super) struct ReviewDetail {
     pub(super) events: Vec<ReviewEvent>,
 }
 
+/// `GET /api/listing-sources/{id}`, with only its live URL pattern.
+#[derive(Debug, Deserialize)]
+pub(super) struct ListingSourceDetail {
+    pub(super) url_pattern: Option<LiveUrlPattern>,
+}
+
+/// A ListingSource's live URL pattern, with only what a left-out field of an agent's URL-pattern
+/// decision takes from it.
+#[derive(Debug, Deserialize)]
+pub(super) struct LiveUrlPattern {
+    pub(super) requires_product_markup: bool,
+    pub(super) listing_rows: Option<crate::spider::classification::listing_rows::ListingRows>,
+    pub(super) product_page_selector:
+        Option<crate::spider::classification::product_page_selector::ProductPageSelector>,
+}
+
 /// One event of `GET /api/reviews/{id}`; its details stay with the console.
 #[derive(Debug, Deserialize)]
 pub(super) struct ReviewEvent {

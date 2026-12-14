@@ -1091,6 +1091,7 @@ async fn approve_removed_page_template_for_notice_page(
             review_id,
             pages,
             Vec::new(),
+            Vec::new(),
             time::OffsetDateTime::now_utc(),
         )
         .await

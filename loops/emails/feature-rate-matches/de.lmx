@@ -9,7 +9,7 @@ previewText: Ein „Gefällt mir“ oder „Gefällt mir nicht“ zeigt uns, was
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">TREFFER BEWERTEN</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Welche Treffer <Em>passen zu Ihrer Suche?</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Sagen Sie uns, welche Treffer zu Ihrer Suche passen</H1>
 <Paragraph paddingBottom="16">Ihr Suchalarm liest jedes neue Angebot und entscheidet, ob es zu Ihrer Suche passt. Ihre Bewertungen zeigen uns, wo er richtig lag und wo nicht.</Paragraph>
 <Paragraph paddingBottom="16">Öffnen Sie Ihre gespeicherte Suche und bewerten Sie ein paar Treffer mit „Gefällt mir“ oder „Gefällt mir nicht“. Jede Bewertung zeigt uns, was Sie mit Ihrer Suche meinen, und wir nutzen die Bewertungen, um den Abgleich zu verbessern.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/de/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-rate-matches">Treffer bewerten</Button>

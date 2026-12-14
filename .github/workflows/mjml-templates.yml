@@ -49,8 +49,24 @@ jobs:
         run: |
           set -euo pipefail
           template_count=0
+          minify_options="$(cat mjml/minify-options.json)"
           while IFS= read -r -d '' template; do
-            mjml/node_modules/.bin/mjml "$template" --output /dev/null
+            # Compiled as the image build compiles it (Dockerfile). Minifying may only collapse
+            # whitespace and drop the slash of void tags: every Handlebars expression, attribute,
+            # comment and style must stay as written.
+            plain="$(mjml/node_modules/.bin/mjml "$template" --stdout --noStdoutFileComment)"
+            minified="$(mjml/node_modules/.bin/mjml "$template" --config.minify true \
+              --config.minifyOptions "$minify_options" --stdout --noStdoutFileComment)"
+            if ! diff <(grep -o '{{[^}]*}}' <<< "$plain" || true) \
+              <(grep -o '{{[^}]*}}' <<< "$minified" || true); then
+              echo "::error file=$template::Minifying changes the template's Handlebars expressions"
+              exit 1
+            fi
+            if ! cmp -s <(sed -E 's#[[:space:]]*/>#>#g' <<< "$plain" | tr -d '[:space:]') \
+              <(sed -E 's#[[:space:]]*/>#>#g' <<< "$minified" | tr -d '[:space:]'); then
+              echo "::error file=$template::Minifying changes the template beyond its whitespace"
+              exit 1
+            fi
             template_count=$((template_count + 1))
           done < <(git ls-files -z -- 'mjml/**/*.mjml')
           test "$template_count" -gt 0

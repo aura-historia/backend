@@ -9,7 +9,7 @@ previewText: Ihre Suchalarme haben in Ihrer Abwesenheit jedes neue Angebot gepr�
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">IHRE SUCHALARME</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">In Ihrer Abwesenheit <Em>haben Ihre Suchalarme weitergesucht.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Ihre Suchalarme haben in Ihrer Abwesenheit weitergesucht</H1>
 <Paragraph paddingBottom="16">Jeden Tag prüfen Ihre Suchalarme neue Angebote von Händlern, Auktionshäusern und Shops, und die Treffer sammeln sich in Ihren gespeicherten Suchen.</Paragraph>
 <Paragraph paddingBottom="16">Nehmen Sie sich ein paar Minuten, sehen Sie die Treffer durch und bewerten Sie sie mit „Gefällt mir“ oder „Gefällt mir nicht“. Jede Bewertung zeigt uns, was Sie mit Ihrer Suche meinen, und wir nutzen die Bewertungen, um den Abgleich zu verbessern.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/de/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=reengagement&amp;utm_content=reengagement-dormant-with-alerts">Treffer bewerten</Button>

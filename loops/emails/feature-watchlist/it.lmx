@@ -9,7 +9,7 @@ previewText: Aggiungi oggetti alla tua lista di osservazione e ti scriviamo quan
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">LISTA DI OSSERVAZIONE</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Hai trovato qualcosa? <Em>Tienilo d’occhio.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">La tua lista di osservazione segue prezzo e disponibilità</H1>
 <Paragraph paddingBottom="16">Non hai ancora deciso? Aggiungi l’oggetto alla tua lista di osservazione. Seguiamo l’annuncio per te e ti scriviamo quando cambia il prezzo o quando non è più disponibile.</Paragraph>
 <Paragraph paddingBottom="16">Così puoi aspettare il momento giusto, senza ricontrollare ogni giorno.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/it/search?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=feature-watchlist">Trova qualcosa da osservare</Button>

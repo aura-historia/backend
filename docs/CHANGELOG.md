@@ -2,7 +2,7 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
-## 2026-12-13 — Withdraw and reinstate a ListingSource (#3364)
+## 2026-12-14— Withdraw and reinstate a ListingSource (#3364)
 
 - **Additive:** `POST /v1/admin/listing-sources/{listingSourceId}/withdraw` (`adminWithdrawListingSource`) and `POST /v1/admin/listing-sources/{listingSourceId}/reinstate` (`adminReinstateListingSource`) take `{ "expectedVersion": n }` and answer `200` with `listingSourceId`, `lifecycle`, the resulting `expectedVersion` and `outcome` (`CHANGED` or `UNCHANGED`). They need the `ADMIN` role and `listing-sources:write`, refuse internal principals with `403`, return `409 LISTING_SOURCE_CONCURRENCY_CONFLICT` for a stale version, and always send `Cache-Control: no-store`. Withdrawing hides the source publicly, refuses its ingestion with its configuration kept and withdraws its listings in the background; reinstating restores the listings that withdrawal withdrew and nothing changed or withdrew again since, with unknown availability like any restore ([listing sources](listing-sources.md)).
 - **Additive:** `GET /v1/admin/listing-sources/{listingSourceId}` (`adminGetListingSource`) carries `lifecycle` (`ACTIVE` or `WITHDRAWN`), `version`, `withdrawal` (`reason`, `contentNoticeId` for `CONTENT_NOTICE`, `withdrawnAt`, `withdrawnBy`) while withdrawn, and `listingJob` (`action`, `state`, `processed`, `changed`, `total`, `failedAttempts`, `scheduledAt`, `completedAt`) once the source was first withdrawn. `GET /v1/admin/listing-sources` (`adminSearchListingSources`) accepts `lifecycle` and carries `lifecycle` on every item.
@@ -12,6 +12,10 @@ Only document REST API contract and user-visible behavior changes here. No inter
 - **Changed:** withdrawing a product listing that its ListingSource's withdrawal withdrew (`withdrawAdminProductListing`, `withdrawPartnerProductListing`), while the source is withdrawn or before its reinstatement restores the listing, keeps it withdrawn after the reinstatement; the response is unchanged.
 - **Changed:** `POST /v1/admin/listing-sources` (`adminCreateListingSource`) and approving a partnership application that proposes a new ListingSource (`adminDecidePartnershipApplication`) return `409 LISTING_SOURCE_WITHDRAWN` when a withdrawn ListingSource already lists the same site; the detail names that source, which an administrator reinstates instead.
 - **MCP:** the public tools built on these reads (`searchPublicListingSources`, `getPublicListingSourceBySlug`, `getPublicListingSourceCoverage`, `getPublicOverview`, `listAuctions`, `getAuction`, `getAuctionCatalogue`) hide withdrawn sources and their Auctions the same way. No tool was renamed or removed, and their descriptions are unchanged.
+
+## 2026-12-14 — Watchlist loads again (#3384)
+
+- **Fixed:** `GET /v1/me/watchlist` (`getWatchlistProductListings`) no longer times out with `503`, as every request had since 2026-12-12 (#3355). The response is unchanged.
 
 ## 2026-12-13 — Geography attribution need not be shown on screen (#3344)
 

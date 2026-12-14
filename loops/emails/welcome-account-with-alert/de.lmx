@@ -9,7 +9,7 @@ previewText: Was Ihnen die tägliche E-Mail bringt und warum es hilft, Treffer z
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">WILLKOMMEN</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Ihr Suchalarm <Em>beobachtet den Markt.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Ihr Suchalarm beobachtet den Markt</H1>
 <Paragraph paddingBottom="16">Willkommen bei Aura Historia. Sie haben schon eine Suche gespeichert. Deshalb prüfen wir jeden Tag neue Angebote von Händlern, Auktionshäusern und Shops und schicken Ihnen eine E-Mail mit den neuen Treffern.</Paragraph>
 <Paragraph paddingBottom="16">Jeden Treffer können Sie mit „Gefällt mir“ oder „Gefällt mir nicht“ bewerten. Bewerten Sie ein paar: Jede Bewertung zeigt uns, was Sie mit Ihrer Suche meinen, und wir nutzen die Bewertungen, um den Abgleich zu verbessern.</Paragraph>
 <Button paddingTop="16" paddingBottom="28" href="https://aura-historia.com/de/me/search-filters?utm_source=loops&amp;utm_medium=email&amp;utm_campaign=onboarding&amp;utm_content=welcome-account-with-alert">Gespeicherte Suchen öffnen</Button>

@@ -84,13 +84,6 @@ impl ReviewServer {
         if let Err(error) = self.repository.check_live_job(review_id, actor).await {
             return review_error(error);
         }
-        if let Err(error) = self
-            .repository
-            .check_page_inspection(review_id, actor)
-            .await
-        {
-            return review_error(error);
-        }
         let pages = match self.probed_pages(review_id, payload.pages).await {
             Ok(pages) => pages,
             Err(response) => return response,
@@ -193,9 +186,10 @@ impl ReviewServer {
             Ok(Ok(fetched)) => fetched,
         };
         let html = fetched.html;
+        let final_url = fetched.final_url.clone();
         let probes = std::sync::Arc::clone(selectors);
         let probed = tokio::task::spawn_blocking(move || {
-            let product = describes_one_product(&html);
+            let product = describes_one_product(&html, &final_url);
             let results = probe(&scraper::Html::parse_document(&html), &probes);
             (results, product)
         })

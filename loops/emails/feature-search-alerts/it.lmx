@@ -1,5 +1,5 @@
 ---
-subject: Lascia che sia il mercato a venire da te
+subject: Gli avvisi di ricerca tengono d’occhio il mercato per te
 previewText: Salva una ricerca come avviso e ricevi i risultati una volta al giorno.
 ---
 <Style backgroundColor="#EDE5D7" backgroundXPadding="0" backgroundYPadding="32" bodyColor="#F4EEE3" bodyXPadding="36" bodyYPadding="36" borderColor="#E5DED4" borderWidth="1" borderRadius="14" bodyFontFamily="Geist" bodyFontCategory="sans-serif" textBaseColor="#4F4441" textBaseFontSize="16" textBaseLineHeight="160" textBaseLetterSpacing="0" textLinkColor="#170D0E" heading1Color="#170D0E" heading1FontSize="36" heading1LineHeight="112" heading1LetterSpacing="-0.5" buttonBodyColor="#170D0E" buttonBodyXPadding="24" buttonBodyYPadding="14" buttonBorderColor="#170D0E" buttonBorderWidth="0" buttonBorderRadius="999" buttonTextColor="#FBF8F2" buttonTextFontSize="15" buttonTextFormat="1" dividerColor="#D5CFC5" dividerBorderWidth="1" />
@@ -9,7 +9,7 @@ previewText: Salva una ricerca come avviso e ricevi i risultati una volta al gio
     <ColumnItem verticalAlignment="middle"><Paragraph align="right" fontSize="12" lineHeight="140"><Text textColor="#B8935A">AVVISI DI RICERCA</Text></Paragraph></ColumnItem>
   </Columns>
 </Section>
-<H1 paddingTop="36" paddingBottom="20">Cerca una volta. <Em>Noi continuiamo.</Em></H1>
+<H1 paddingTop="36" paddingBottom="20">Gli avvisi di ricerca tengono d’occhio il mercato per te</H1>
 <Paragraph paddingBottom="16">Ogni giorno compaiono nuovi annunci, e i pezzi belli spesso spariscono in fretta. Invece di cercare ancora e ancora, salva la tua ricerca come avviso.</Paragraph>
 <OrderedList>
   <ListItem paddingBottom="6">Cerca ciò che collezioni, in modo ampio o preciso, come preferisci.</ListItem>
