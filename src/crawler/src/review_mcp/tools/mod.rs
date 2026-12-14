@@ -437,6 +437,21 @@ async fn review_detail(
         .decode()?)
 }
 
+/// The live URL pattern of `listing_source_id` as the console has it now, `None` without one: what a
+/// field an agent's URL-pattern decision leaves out stays as. A review stores the pattern only as it
+/// was when the review opened, which a human may have changed since.
+async fn live_url_pattern(
+    context: &ToolContext,
+    listing_source_id: listing_source_core::ListingSourceId,
+) -> Result<Option<wire::LiveUrlPattern>, ToolError> {
+    let detail: wire::ListingSourceDetail = context
+        .console
+        .get(&format!("/api/listing-sources/{listing_source_id}"))
+        .await?
+        .decode()?;
+    Ok(detail.url_pattern)
+}
+
 /// The review's candidate, decoded from the payload its artifact type stores.
 fn candidate_of(detail: &wire::ReviewDetail) -> Result<wire::Candidate, ToolError> {
     let payload = detail.review.candidate_payload.clone();

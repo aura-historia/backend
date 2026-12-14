@@ -809,6 +809,86 @@ async fn should_work_reviews_through_each_role_s_own_tools_within_the_console_s_
         "{refused}"
     );
 
+    // A field the decision leaves out stays as the live pattern has it now, not as it was when
+    // the review opened: here a human set a listing-row rule, and later the markup requirement.
+    let live_source = |markup: bool, rows: Option<Value>| {
+        let pool = pool.clone();
+        async move {
+            let live = markup || rows.is_some();
+            sqlx::query(
+                "UPDATE listing_sources s SET \
+                     url_pattern_state = CASE WHEN $2 THEN 'MATCHED' ELSE 'UNKNOWN' END, \
+                     url_pattern = CASE WHEN $2 THEN '/shop/[^/]+$' END, \
+                     url_pattern_matching = CASE WHEN $2 THEN 'PATH_AND_QUERY_FULL_MATCH' END, \
+                     url_pattern_requires_product_markup = $3, \
+                     url_pattern_listing_rows = $4::jsonb \
+                 FROM crawler_reviews r \
+                 WHERE r.review_id = $1 AND r.listing_source_id = s.listing_source_id",
+            )
+            .bind(url_pattern.as_uuid())
+            .bind(live)
+            .bind(markup)
+            .bind(rows)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    };
+    let stage_leaving_out = |expected_version: Value| {
+        json!({
+            "review_id": url_pattern.to_string(),
+            "expected_candidate_version": expected_version,
+            "candidate": { "kind": "URL_PATTERN", "decision": { "type": "PATTERN", "value": "/shop/[^/]+$" } },
+        })
+    };
+    let live_rule = json!({ "row": "div.item", "key": { "type": "ATTRIBUTE", "name": "id" } });
+    live_source(false, Some(live_rule.clone())).await;
+    let with_rule = author
+        .call(
+            "update_candidate",
+            stage_leaving_out(no_match["candidate_version"].clone()),
+        )
+        .await
+        .unwrap();
+    let staged = author
+        .call(
+            "get_review",
+            json!({ "review_id": url_pattern.to_string() }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        staged["candidate"]["decision"]["listing_rows"], live_rule,
+        "{staged}"
+    );
+    live_source(true, None).await;
+    let kept = author
+        .call(
+            "update_candidate",
+            stage_leaving_out(with_rule["candidate_version"].clone()),
+        )
+        .await
+        .unwrap();
+    let staged = author
+        .call(
+            "get_review",
+            json!({ "review_id": url_pattern.to_string() }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        staged["candidate"]["decision"]["requires_product_markup"],
+        json!(true),
+        "{staged}"
+    );
+    assert!(
+        staged["candidate"]["decision"]
+            .get("listing_rows")
+            .is_none(),
+        "{staged}"
+    );
+    live_source(false, None).await;
+
     // A console restart rotates the agents' tokens; each server reads its new token on the 401.
     running_console.abort();
     let _ = running_console.await;
@@ -824,7 +904,7 @@ async fn should_work_reviews_through_each_role_s_own_tools_within_the_console_s_
             "update_candidate",
             json!({
                 "review_id": url_pattern.to_string(),
-                "expected_candidate_version": no_match["candidate_version"],
+                "expected_candidate_version": kept["candidate_version"],
                 "candidate": { "kind": "URL_PATTERN", "decision": { "type": "PATTERN", "value": "/item/[^/]+$", "exclude": "-gift-card$" } },
             }),
         )
@@ -879,6 +959,8 @@ async fn should_work_reviews_through_each_role_s_own_tools_within_the_console_s_
     assert_eq!(
         trail,
         [
+            (json!("AGENT_AUTHOR"), json!("CANDIDATE_EDITED")),
+            (json!("AGENT_AUTHOR"), json!("CANDIDATE_EDITED")),
             (json!("AGENT_AUTHOR"), json!("CANDIDATE_EDITED")),
             (json!("AGENT_AUTHOR"), json!("CANDIDATE_EDITED")),
             (json!("AGENT_REVIEWER"), json!("APPROVED")),

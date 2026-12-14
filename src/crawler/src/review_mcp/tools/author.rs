@@ -2,8 +2,9 @@
 
 use super::shared::{ApprovalChecks, approval_checks, encoded, refreshed_matrix};
 use super::{
-    Artifact, Effect, ToolContext, ToolDefinition, ToolSchemaError, candidate_of, review_detail,
-    review_path, review_source_crawl_host, review_source_url, review_source_urls, settled,
+    Artifact, Effect, ToolContext, ToolDefinition, ToolSchemaError, candidate_of, live_url_pattern,
+    review_detail, review_path, review_source_crawl_host, review_source_url, review_source_urls,
+    settled,
 };
 use crate::review::model::{CrawlerReviewPage, SourceLabel};
 use crate::review_mcp::errors::ToolError;
@@ -465,7 +466,8 @@ async fn update_candidate(
         }
         CandidateArgument::UrlPattern { decision } => {
             // The ListingSource's pattern when the review opened stays as the review stores it.
-            let current = match candidate_of(&review_detail(&context, review_id).await?)? {
+            let detail = review_detail(&context, review_id).await?;
+            let current = match candidate_of(&detail)? {
                 wire::Candidate::UrlPattern(candidate) => candidate,
                 wire::Candidate::ProductSchema(_) => {
                     return Err(ToolError::NotApplicable(
@@ -484,12 +486,20 @@ async fn update_candidate(
                         requires_product_markup,
                         listing_rows,
                     } => {
+                        // A left-out field stays as the live pattern has it now, which a human may
+                        // have changed since the review opened.
+                        let live = if requires_product_markup.is_none() || listing_rows.is_none() {
+                            live_url_pattern(&context, detail.review.listing_source_id).await?
+                        } else {
+                            None
+                        };
                         let mut decision = json!({
                             "type": "PATTERN",
                             "value": value,
                             "matching": matching,
-                            "requires_product_markup": requires_product_markup
-                                .unwrap_or(current.current_requires_product_markup),
+                            "requires_product_markup": requires_product_markup.unwrap_or(
+                                live.as_ref().is_some_and(|live| live.requires_product_markup)
+                            ),
                         });
                         if let Some(exclude) = exclude {
                             decision["exclude"] = json!(exclude);
@@ -498,7 +508,7 @@ async fn update_candidate(
                         // its keys, and the guard leaves a change of it to a human.
                         if let Some(listing_rows) = listing_rows
                             .as_ref()
-                            .or(current.current_listing_rows.as_deref())
+                            .or(live.as_ref().and_then(|live| live.listing_rows.as_ref()))
                         {
                             decision["listing_rows"] = json!(listing_rows);
                         }

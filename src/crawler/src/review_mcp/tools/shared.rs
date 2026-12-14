@@ -2,8 +2,9 @@
 //! matrix, and the needs-repair verdict.
 
 use super::{
-    Artifact, Effect, ToolContext, ToolDefinition, ToolSchemaError, candidate_of, review_detail,
-    review_path, review_source_crawl_host, review_source_url, review_source_urls, settled,
+    Artifact, Effect, ToolContext, ToolDefinition, ToolSchemaError, candidate_of, live_url_pattern,
+    review_detail, review_path, review_source_crawl_host, review_source_url, review_source_urls,
+    settled,
 };
 use crate::review::model::PendingReviewPage;
 use crate::review::page_projection::PageView;
@@ -459,11 +460,13 @@ async fn check_url_pattern(
     context: Arc<ToolContext>,
 ) -> Result<UrlPatternCheck, ToolError> {
     let detail = review_detail(&context, arguments.review_id).await?;
-    let live_rows = match candidate_of(&detail)? {
-        wire::Candidate::UrlPattern(candidate) => candidate.current_listing_rows,
-        wire::Candidate::ProductSchema(_) => None,
+    let live_rows = match arguments.listing_rows {
+        Some(_) => None,
+        None => live_url_pattern(&context, detail.review.listing_source_id)
+            .await?
+            .and_then(|live| live.listing_rows),
     };
-    let decision = proposed_decision(&arguments, live_rows.as_deref());
+    let decision = proposed_decision(&arguments, live_rows.as_ref());
     let crawl_host = detail.review.listing_source_crawl_host;
     let mut check: UrlPatternCheck = context
         .console
