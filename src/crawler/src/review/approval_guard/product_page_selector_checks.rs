@@ -8,12 +8,31 @@ use crate::spider::classification::product_page_selector::ProductPageSelector;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-/// Whether a product page selector matched a page the console fetched, recorded with the
-/// selector, so a reading of another selector is no evidence for this one.
+/// How many elements of a page the console fetched a product page selector matched, counted up
+/// to two (2 for two or more), recorded with the selector, so a reading of another selector is no
+/// evidence for this one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelectorMatch {
     pub selector: ProductPageSelector,
-    pub matched: bool,
+    pub elements: usize,
+}
+
+/// A reading as `crawler_review_urls.product_page_selector_survey` stores it.
+#[derive(Deserialize)]
+struct StoredSelectorMatch {
+    selector: String,
+    elements: usize,
+}
+
+/// The stored `reading`; `None` when its selector is one today's validation refuses, so the page
+/// is read again under the candidate's selector. A reading of another shape fails.
+pub fn selector_reading_from_persisted(
+    reading: serde_json::Value,
+) -> Result<Option<SelectorMatch>, serde_json::Error> {
+    let StoredSelectorMatch { selector, elements } = serde_json::from_value(reading)?;
+    Ok(ProductPageSelector::new(selector)
+        .ok()
+        .map(|selector| SelectorMatch { selector, elements }))
 }
 
 /// The sample's homepage on the crawl host `domain`: the root without a query. The console reads
@@ -27,8 +46,9 @@ pub(super) fn sample_homepage(domain: &str, sample: &[String]) -> Option<Url> {
 }
 
 /// The checks the product page `selector` fails on what the console read on the fetched
-/// `probe_urls` and the sample's `homepage` in `redirects`, none when the selector matched at
-/// least one probe page and not the homepage. A selector not yet read on a probe page or the
+/// `probe_urls` and the sample's `homepage` in `redirects`, none when the selector matched exactly
+/// one element of at least one probe page, as the scraper keeps a page, and no element of the
+/// homepage. A selector not yet read on a probe page or the
 /// homepage fails closed, and so does a sample without a homepage or one whose homepage led off
 /// the crawl host, since nothing then shows the selector leaves out a page of the shop that is no
 /// product.
@@ -54,10 +74,10 @@ pub(super) fn product_page_selector_checks(
             .find(|redirect| redirect.url == *url)
             .and_then(|redirect| redirect.selector_match.as_ref())
             .filter(|reading| reading.selector == *selector)
-            .map(|reading| reading.matched)
+            .map(|reading| reading.elements)
     };
-    let probes_read: Vec<bool> = probe_urls.iter().filter_map(read).collect();
-    let Some(homepage_matched) = read(homepage) else {
+    let probes_read: Vec<usize> = probe_urls.iter().filter_map(read).collect();
+    let Some(homepage_elements) = read(homepage) else {
         return vec![FailedApprovalCheck::ProductPageSelectorNotRead {
             probe_urls: probe_urls.len(),
         }];
@@ -68,12 +88,12 @@ pub(super) fn product_page_selector_checks(
         }];
     }
     let mut failed = Vec::new();
-    if !probes_read.iter().any(|matched| *matched) {
+    if !probes_read.contains(&1) {
         failed.push(FailedApprovalCheck::ProductPageSelectorNotShown {
             read: probes_read.len(),
         });
     }
-    if homepage_matched {
+    if homepage_elements > 0 {
         failed.push(FailedApprovalCheck::ProductPageSelectorMatchesHomepage {
             homepage: homepage.to_string(),
         });
@@ -100,7 +120,10 @@ mod tests {
             final_url_stored_as_non_product: false,
             describes_one_product: false,
             rows: None,
-            selector_match: Some(SelectorMatch { selector, matched }),
+            selector_match: Some(SelectorMatch {
+                selector,
+                elements: usize::from(matched),
+            }),
         }
     }
 
@@ -205,6 +228,106 @@ mod tests {
         assert_eq!(
             failed,
             vec![FailedApprovalCheck::ProductPageSelectorWithoutHomepage]
+        );
+    }
+
+    /// A homepage that shows the selected element at all, such as a blog roll that repeats a
+    /// post's card, shows the selector reads the shop's layout; a probe page shows one product
+    /// only when the selector matches one element of it.
+    #[test]
+    fn should_refuse_a_selector_the_homepage_shows_and_count_only_a_probe_it_matches_once() {
+        let counted = |path: &str, elements| SampleRedirect {
+            selector_match: Some(SelectorMatch {
+                selector: selector(),
+                elements,
+            }),
+            ..read(path, selector(), false)
+        };
+
+        let failed = product_page_selector_checks(
+            &selector(),
+            &[url("/vase"), url("/category")],
+            Some(&url("/")),
+            &[
+                counted("/", 2),
+                counted("/vase", 1),
+                counted("/category", 2),
+            ],
+        );
+        assert_eq!(
+            failed,
+            vec![FailedApprovalCheck::ProductPageSelectorMatchesHomepage {
+                homepage: "https://shop.example/".to_owned()
+            }]
+        );
+
+        let failed = product_page_selector_checks(
+            &selector(),
+            &[url("/category")],
+            Some(&url("/")),
+            &[counted("/", 0), counted("/category", 2)],
+        );
+        assert_eq!(
+            failed,
+            vec![FailedApprovalCheck::ProductPageSelectorNotShown { read: 1 }]
+        );
+    }
+
+    /// A redirect to the same shop's other spelling or language path is the shop's homepage.
+    #[test]
+    fn should_read_a_homepage_that_redirected_on_the_crawl_host() {
+        for target in [
+            "https://www.shop.example/",
+            "http://shop.example/",
+            "https://shop.example/de/",
+        ] {
+            let homepage = SampleRedirect {
+                final_url: Url::parse(target).unwrap(),
+                ..read("/", selector(), true)
+            };
+
+            let failed = product_page_selector_checks(
+                &selector(),
+                &[url("/vase")],
+                Some(&url("/")),
+                &[homepage, read("/vase", selector(), true)],
+            );
+
+            assert_eq!(
+                failed,
+                vec![FailedApprovalCheck::ProductPageSelectorMatchesHomepage {
+                    homepage: "https://shop.example/".to_owned()
+                }],
+                "{target}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_read_a_stored_reading_whose_selector_is_refused_now_as_none_and_fail_on_a_malformed_one()
+     {
+        assert_eq!(
+            selector_reading_from_persisted(
+                serde_json::json!({"selector": "body.single-post", "elements": 1})
+            )
+            .unwrap(),
+            Some(SelectorMatch {
+                selector: selector(),
+                elements: 1
+            })
+        );
+        assert_eq!(
+            selector_reading_from_persisted(
+                serde_json::json!({"selector": "body:not(.home)", "elements": 0})
+            )
+            .unwrap(),
+            None
+        );
+        assert!(
+            selector_reading_from_persisted(
+                serde_json::json!({"selector": "body.single-post", "matched": "yes"})
+            )
+            .is_err()
         );
     }
 

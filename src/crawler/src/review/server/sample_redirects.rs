@@ -72,7 +72,7 @@ impl ReviewServer {
                     .as_ref()
                     .map(|selector| SelectorMatch {
                         selector: selector.clone(),
-                        matched: selector.matches_once(&fetched.html),
+                        elements: selector.matched_elements(&fetched.html),
                     });
                 let fetch = SampleFetch {
                     url: &url,

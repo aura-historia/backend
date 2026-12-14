@@ -4131,11 +4131,11 @@ async fn record_selector_fetches(
     for url in &due.urls {
         let reading = SelectorMatch {
             selector: selector.clone(),
-            matched: if url.path() == "/" {
+            elements: usize::from(if url.path() == "/" {
                 homepage_matches
             } else {
                 url.path().starts_with("/item/")
-            },
+            }),
         };
         repository
             .record_sample_redirect(

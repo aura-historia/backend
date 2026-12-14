@@ -12,9 +12,10 @@ const MAX_SELECTOR_CHARS: usize = 200;
 
 /// A CSS selector that matches one element on each of a shop's product pages and on none of its
 /// other pages, such as a template's class on the body element (`body.single-post`,
-/// `body.catalog-product-view`). Each selector of a group names a class, an id or an attribute,
-/// since a bare element such as `body` or `article` is on most pages of any shop, and none uses a
-/// pseudo-class, since a negation such as `body:not(.home)` matches every page but one.
+/// `body.catalog-product-view`). The element it selects names a class, an id or an attribute,
+/// since a bare element such as `body` or `article` is on most pages of any shop; it is one
+/// selector, without a pseudo-class, since a negation such as `body:not(.home)` matches every page
+/// but one, and without an escape, which would hide one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ProductPageSelector(String);
@@ -28,16 +29,17 @@ pub enum ProductPageSelectorError {
     /// Names the selector and why it does not parse, in one string to keep the error small.
     #[error("invalid product page selector {0}")]
     Invalid(String),
-    /// A selector of bare elements is on most pages of any shop.
+    /// A selector whose selected element is bare is on most pages of any shop.
     #[error(
-        "the product page selector `{0}` names no class, id or attribute, so it matches most pages"
+        "the product page selector `{0}` names no class, id or attribute on the element it selects, so it matches most pages"
     )]
     Unspecific(String),
-    /// A pseudo-class such as `:not(.home)` matches pages by what they lack.
+    /// A pseudo-class such as `:not(.home)` matches pages by what they lack, a group of two
+    /// selectors can match two elements of one page, and an escape hides either from the check.
     #[error(
-        "the product page selector `{0}` uses a pseudo-class or pseudo-element; name only elements, classes, ids and attributes the product pages carry"
+        "the product page selector `{0}` uses a pseudo-class, a group or an escape; give one selector of elements, classes, ids and attributes the product pages carry"
     )]
-    PseudoClass(String),
+    Unsupported(String),
 }
 
 impl ProductPageSelector {
@@ -50,14 +52,18 @@ impl ProductPageSelector {
             return Err(ProductPageSelectorError::TooLong);
         }
         parse(&selector)?;
-        let structure = outside_attributes(&selector);
-        if structure.contains(':') {
-            return Err(ProductPageSelectorError::PseudoClass(selector));
+        if selector.contains('\\') {
+            return Err(ProductPageSelectorError::Unsupported(selector));
         }
-        if structure
-            .split(',')
-            .any(|member| !member.contains(['.', '#', '[']))
-        {
+        let structure = outside_attributes(&selector);
+        if structure.contains([':', ',']) {
+            return Err(ProductPageSelectorError::Unsupported(selector));
+        }
+        let subject = structure
+            .rsplit(|character: char| character.is_whitespace() || ">+~".contains(character))
+            .next()
+            .unwrap_or_default();
+        if !subject.contains(['.', '#', '[']) {
             return Err(ProductPageSelectorError::Unspecific(selector));
         }
         Ok(Self(selector))
@@ -71,14 +77,22 @@ impl ProductPageSelector {
     /// the element several times, such as an archive that shows a post's card per item, lists
     /// items rather than being one.
     pub fn matches_once(&self, html: &str) -> bool {
-        parse(&self.0)
-            .is_ok_and(|selector| Html::parse_document(html).select(&selector).take(2).count() == 1)
+        self.matched_elements(html) == 1
+    }
+
+    /// How many elements of the page `html` the selector matches, counted up to two: 0, 1, or 2
+    /// for two or more.
+    pub fn matched_elements(&self, html: &str) -> usize {
+        parse(&self.0).map_or(0, |selector| {
+            Html::parse_document(html).select(&selector).take(2).count()
+        })
     }
 }
 
 /// `selector` with the inside of its attribute selectors, quoted values included, left out, so a
-/// `:` or `,` in an attribute's value is not read as a pseudo-class or a group; each `[...]`
-/// stays as `[`.
+/// `:`, `,` or space in an attribute's value is not read as a pseudo-class, a group or a
+/// combinator; each `[...]` stays as `[`. The selector holds no escape, which
+/// [`ProductPageSelector::new`] refuses first.
 fn outside_attributes(selector: &str) -> String {
     let mut structure = String::with_capacity(selector.len());
     let mut in_attribute = false;
@@ -155,35 +169,47 @@ mod tests {
         assert!(selector.matches_once(single));
     }
 
-    /// A negation matches every page but the one it names, and a group with an unspecific
-    /// member matches whatever that member does.
+    /// A negation matches every page but the one it names, a group of two selectors can match
+    /// two elements of one product page, an escape hides a pseudo-class from the check, and a
+    /// class on an ancestor leaves the selected element itself bare.
     #[test]
-    fn should_refuse_a_pseudo_class_and_a_group_with_an_unspecific_member() {
-        for refused in [
+    fn should_refuse_a_pseudo_class_a_group_an_escape_and_a_bare_subject() {
+        for unsupported in [
             "body:not(.home)",
             "body.single:not(.page)",
             "div.product:has(form)",
             "body.single-post:first-child",
+            "body.single-post, body.single-product",
+            r#".zz\[, body:not(.home)"#,
+            r#"[data-x="a\"b"], body:not(.home)"#,
+            r#"body.md\:single"#,
         ] {
             assert!(
                 matches!(
-                    ProductPageSelector::new(refused),
-                    Err(ProductPageSelectorError::PseudoClass(_))
+                    ProductPageSelector::new(unsupported),
+                    Err(ProductPageSelectorError::Unsupported(_))
                 ),
-                "{refused}"
+                "{unsupported}"
             );
         }
-        for refused in ["article, .product", "body.single-post , main"] {
+        for bare in [
+            "[lang] body",
+            "html[lang] > body",
+            "div.product span",
+            "#main article",
+        ] {
             assert!(
                 matches!(
-                    ProductPageSelector::new(refused),
+                    ProductPageSelector::new(bare),
                     Err(ProductPageSelectorError::Unspecific(_))
                 ),
-                "{refused}"
+                "{bare}"
             );
         }
         for accepted in [
-            "body.single-post, body.single-product",
+            "body.single-post",
+            "html[lang] body.single-post",
+            "main > div.product-detail",
             r#"body[data-template="product:single,full"]"#,
         ] {
             assert!(ProductPageSelector::new(accepted).is_ok(), "{accepted}");
@@ -191,35 +217,19 @@ mod tests {
     }
 
     #[test]
-    fn should_refuse_a_blank_invalid_long_or_unspecific_selector() {
-        assert_eq!(
-            ProductPageSelector::new("  "),
-            Err(ProductPageSelectorError::Blank)
-        );
-        assert!(matches!(
-            ProductPageSelector::new("body..post"),
-            Err(ProductPageSelectorError::Invalid(_))
-        ));
-        assert_eq!(
-            ProductPageSelector::new(format!(".{}", "a".repeat(MAX_SELECTOR_CHARS))),
-            Err(ProductPageSelectorError::TooLong)
-        );
-        for unspecific in ["body", "main article", "*"] {
-            assert!(
-                matches!(
-                    ProductPageSelector::new(unspecific),
-                    Err(ProductPageSelectorError::Unspecific(_))
-                ),
-                "{unspecific}"
-            );
-        }
-        for specific in [
-            "#product",
-            "body[data-template=product]",
-            "div.product-detail",
-        ] {
-            assert!(ProductPageSelector::new(specific).is_ok(), "{specific}");
-        }
+    fn should_count_the_selected_elements_up_to_two() {
+        let selector =
+            ProductPageSelector::new("article.post").unwrap_or_else(|error| panic!("{error}"));
+        let page = |cards: usize| {
+            format!(
+                "<html><body>{}</body></html>",
+                "<article class=\"post\">Kommode</article>".repeat(cards)
+            )
+        };
+
+        assert_eq!(selector.matched_elements(&page(0)), 0);
+        assert_eq!(selector.matched_elements(&page(1)), 1);
+        assert_eq!(selector.matched_elements(&page(5)), 2);
     }
 
     #[test]

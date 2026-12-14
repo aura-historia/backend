@@ -50,7 +50,8 @@ pub(crate) fn marks_up_one_product(html: &str) -> bool {
 
 /// Whether the page `html` fetched at `page_url` is a product page by what the pages of
 /// `pattern` must show: under a markup requirement its own structured data [describes one
-/// product](describes_one_product), under a product page selector the selector matches it, and
+/// product](describes_one_product), under a product page selector the selector matches exactly one
+/// element of it, and
 /// any page is one under a pattern without either, or without a pattern
 /// (`docs/crawler/extraction-and-review.md#product-markup-requirement`,
 /// `#product-page-selector`).

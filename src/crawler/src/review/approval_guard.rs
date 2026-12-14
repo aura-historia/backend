@@ -43,7 +43,7 @@ mod listing_row_checks;
 mod product_page_selector_checks;
 
 pub use listing_row_checks::SurveyedRows;
-pub use product_page_selector_checks::SelectorMatch;
+pub use product_page_selector_checks::{SelectorMatch, selector_reading_from_persisted};
 
 /// One check a guarded agent approval failed, as the refusal names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -3229,7 +3229,7 @@ mod tests {
         let read = |url: &str, matched| SampleRedirect {
             selector_match: Some(SelectorMatch {
                 selector: post_selector(),
-                matched,
+                elements: usize::from(matched),
             }),
             ..fetched(url, url)
         };
