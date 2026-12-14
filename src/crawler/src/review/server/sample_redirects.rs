@@ -7,6 +7,8 @@ use crate::CrawlerReviewId;
 use crate::review::approval_guard::{SelectorMatch, SurveyedRows};
 use crate::review::product_markup::describes_one_product;
 use crate::review::repository::{RedirectProbes, SampleFetch};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tracing::{debug, warn};
 
@@ -26,7 +28,16 @@ impl ReviewServer {
     /// selector, if it has one, matched it. Best effort: a URL the fetcher fails records the
     /// failure, one whose fetch outlasts the deadline records nothing, and nothing here refuses the
     /// request; the guard refuses while none of the URLs has a recorded fetch.
+    ///
+    /// A review's probes run in one task at a time: while one fetches, a further read of the
+    /// review's checks starts none and reads what that task has recorded so far, rather than
+    /// queueing the same URLs behind the shop's crawl delay a second time. The pages of a candidate
+    /// staged meanwhile are fetched on the first read after that task ends.
     pub(super) async fn probe_sample_redirects(&self, review_id: CrawlerReviewId) {
+        let Some(claim) = self.redirect_probes.claim(review_id) else {
+            debug!(review_id = %review_id, "the review's redirect probes are already being fetched");
+            return;
+        };
         let RedirectProbes {
             urls: due,
             listing_rows,
@@ -41,6 +52,7 @@ impl ReviewServer {
         };
         let server = self.clone();
         let probes = tokio::spawn(async move {
+            let _claim = claim;
             for url in due {
                 let fetched = match tokio::time::timeout(
                     REDIRECT_PROBE_FETCH_DEADLINE,
@@ -108,5 +120,61 @@ impl ReviewServer {
         {
             warn!(review_id = %review_id, error = %error, "could not record a failed redirect probe fetch");
         }
+    }
+}
+
+/// The reviews whose redirect probes a background task is fetching, shared by every clone of the
+/// console.
+#[derive(Clone, Default)]
+pub(super) struct ProbesInFlight(Arc<Mutex<HashSet<CrawlerReviewId>>>);
+
+impl ProbesInFlight {
+    /// Claims the probe task of the review `review_id`, or `None` while another task holds it.
+    /// The claim ends when it is dropped, however the task ends.
+    fn claim(&self, review_id: CrawlerReviewId) -> Option<ProbeClaim> {
+        self.reviews().insert(review_id).then(|| ProbeClaim {
+            in_flight: self.clone(),
+            review_id,
+        })
+    }
+
+    /// The claimed reviews. A task that panicked while holding the lock left the set itself
+    /// whole, as each change to it is one insert or remove, so the lock is taken over.
+    fn reviews(&self) -> std::sync::MutexGuard<'_, HashSet<CrawlerReviewId>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A review's claim on its probe task.
+struct ProbeClaim {
+    in_flight: ProbesInFlight,
+    review_id: CrawlerReviewId,
+}
+
+impl Drop for ProbeClaim {
+    fn drop(&mut self) {
+        self.in_flight.reviews().remove(&self.review_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A review's probes run in one task at a time, so a second read of its checks does not queue
+    /// the same fetches behind the shop's crawl delay again.
+    #[test]
+    fn should_let_one_probe_task_of_a_review_run_at_a_time() {
+        let in_flight = ProbesInFlight::default();
+        let review_id = CrawlerReviewId::new();
+        let other_review = CrawlerReviewId::new();
+
+        let claim = in_flight.claim(review_id);
+        assert!(claim.is_some());
+        assert!(in_flight.claim(review_id).is_none());
+        assert!(in_flight.claim(other_review).is_some());
+
+        drop(claim);
+        assert!(in_flight.claim(review_id).is_some());
     }
 }

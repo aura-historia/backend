@@ -48,7 +48,8 @@ const MAX_INFORMATION_PAGES: usize = 3;
 /// item's name holds: a URL's last path segment of at most [`MAX_INFORMATION_PAGE_WORDS`] words
 /// holding one of them names such a page. Words an item's name may hold, such as `contact` (a
 /// contact print), `privacy` (a privacy screen), `livraison` (a delivery van) or `legales`, name
-/// one only as the whole segment ([`INFORMATION_PAGES`]).
+/// one only within a whole segment [`INFORMATION_PAGES`] lists, such as `livraison` or
+/// `mentions-legales`.
 const INFORMATION_WORDS: [&str; 20] = [
     "agb",
     "cgu",
@@ -218,7 +219,11 @@ pub(super) struct PagesLeftOut<'a> {
 /// neither read nor failed, or while too few probes showed the selector and those still queued
 /// could make up the difference, the checks wait (fail closed) with
 /// [`FailedApprovalCheck::ProductPageSelectorNotRead`], besides any refusal the pages already read
-/// make certain. A sample without a homepage, or whose homepage led off the crawl host, fails, since
+/// make certain. Too few probes showing the selector because probes failed, while those still
+/// queued could not make up the difference, fails with
+/// [`FailedApprovalCheck::ProductPageSelectorProbesNotFetched`] until the console tries them again,
+/// and only a shortfall the pages read make certain with
+/// [`FailedApprovalCheck::ProductPageSelectorNotShown`]. A sample without a homepage, or whose homepage led off the crawl host, fails, since
 /// nothing then shows the selector leaves out a page of the shop that is no product, and so does
 /// one whose homepage failed, until the console tries it again; an information page that failed
 /// or led off the crawl host is no evidence either way.
@@ -285,10 +290,16 @@ pub(super) fn product_page_selector_checks(
         );
     }
     let probes_read: Vec<(&SampleRedirect, usize)> = probe_urls.iter().filter_map(read).collect();
-    let probes_queued = probe_urls
-        .iter()
-        .filter(|probe| read(probe).is_none() && !failed(probe))
-        .count();
+    let pages_unread = |fetch_failed: bool| {
+        probe_urls
+            .iter()
+            .filter(|probe| read(probe).is_none() && failed(probe) == fetch_failed)
+            .map(PageKey::of)
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+    };
+    let probes_queued = pages_unread(false);
+    let probes_failed = pages_unread(true);
     let shown = probes_read
         .iter()
         .filter(|(_, elements)| *elements == 1)
@@ -304,6 +315,12 @@ pub(super) fn product_page_selector_checks(
     if shown < required {
         if shown + probes_queued >= required {
             waiting = true;
+        } else if shown + probes_queued + probes_failed >= required {
+            checks.push(FailedApprovalCheck::ProductPageSelectorProbesNotFetched {
+                shown,
+                failed: probes_failed,
+                probe_urls: probe_urls.len(),
+            });
         } else {
             checks.push(FailedApprovalCheck::ProductPageSelectorNotShown {
                 shown,
@@ -752,7 +769,8 @@ mod tests {
             "https://shop.example/kontakt-1900/",
             "https://shop.example/123-camion-de-livraison.html",
             "https://shop.example/documentos-legales-antiguos/",
-            "https://shop.example/vaso-spedizioni-1920/",
+            "https://shop.example/vaso-spedizioni-antico/",
+            "https://shop.example/codici-legali-antichi/",
             "https://other.example/impressum/",
         ];
         let sample: Vec<String> = information_pages
@@ -866,38 +884,50 @@ mod tests {
         );
     }
 
-    /// Probes still queued may show the selector; once they failed, the selector is judged on
-    /// the pages read.
+    /// Probes still queued may show the selector, and probes whose fetch failed say nothing of
+    /// it: only a probe read without one match makes the shortfall the selector's.
     #[test]
-    fn should_wait_while_queued_probes_could_show_the_selector_and_refuse_once_they_failed() {
-        let redirects = [
+    fn should_wait_for_queued_probes_name_failed_ones_and_refuse_once_the_pages_read_fall_short() {
+        let probes = [url("/vase"), url("/chair")];
+        let checks = |redirects: &[SampleRedirect], failed: &[Url]| {
+            product_page_selector_checks(
+                &selector(),
+                &probes,
+                homepage_only(&url("/")),
+                redirects,
+                failed,
+            )
+        };
+        let shown_once = [
             read("/", selector(), false),
             read("/vase", selector(), true),
         ];
-        let probes = [url("/vase"), url("/chair")];
 
         assert_eq!(
-            product_page_selector_checks(
-                &selector(),
-                &probes,
-                homepage_only(&url("/")),
-                &redirects,
-                &[]
-            ),
+            checks(&shown_once, &[]),
             vec![FailedApprovalCheck::ProductPageSelectorNotRead { probe_urls: 2 }]
         );
         assert_eq!(
-            product_page_selector_checks(
-                &selector(),
-                &probes,
-                homepage_only(&url("/")),
-                &redirects,
-                &[url("/chair")]
+            checks(&shown_once, &[url("/chair")]),
+            vec![FailedApprovalCheck::ProductPageSelectorProbesNotFetched {
+                shown: 1,
+                failed: 1,
+                probe_urls: 2
+            }]
+        );
+        assert_eq!(
+            checks(
+                &[
+                    read("/", selector(), false),
+                    read("/vase", selector(), true),
+                    read("/chair", selector(), false),
+                ],
+                &[]
             ),
             vec![FailedApprovalCheck::ProductPageSelectorNotShown {
                 shown: 1,
                 required: 2,
-                read: 1,
+                read: 2,
                 probe_urls: 2
             }]
         );
@@ -1017,6 +1047,33 @@ mod tests {
             &redirects,
         );
         assert_eq!(failed, Vec::new());
+    }
+
+    /// While the homepage is still queued and every probe failed, the guard waits for the one and
+    /// names the others as unfetched, not as a selector that does not show.
+    #[test]
+    fn should_wait_for_a_queued_homepage_and_name_probes_that_all_failed() {
+        let probes = [url("/vase"), url("/chair")];
+
+        let failed = product_page_selector_checks(
+            &selector(),
+            &probes,
+            homepage_only(&url("/")),
+            &[],
+            &probes,
+        );
+
+        assert_eq!(
+            failed,
+            vec![
+                FailedApprovalCheck::ProductPageSelectorNotRead { probe_urls: 2 },
+                FailedApprovalCheck::ProductPageSelectorProbesNotFetched {
+                    shown: 0,
+                    failed: 2,
+                    probe_urls: 2
+                },
+            ]
+        );
     }
 
     #[test]

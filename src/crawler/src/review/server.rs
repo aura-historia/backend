@@ -94,6 +94,8 @@ pub struct ReviewServer {
     matrix_refreshes: MatrixRefreshes,
     matrix_refresh_wait: Duration,
     candidate_evaluations: CandidateEvaluations,
+    /// The reviews whose redirect probes a background task is fetching.
+    redirect_probes: sample_redirects::ProbesInFlight,
 }
 
 impl ReviewServer {
@@ -124,6 +126,7 @@ impl ReviewServer {
             matrix_refreshes: MatrixRefreshes::default(),
             matrix_refresh_wait: MATRIX_REFRESH_RESPONSE_WAIT,
             candidate_evaluations: CandidateEvaluations::default(),
+            redirect_probes: sample_redirects::ProbesInFlight::default(),
         }
     }
 

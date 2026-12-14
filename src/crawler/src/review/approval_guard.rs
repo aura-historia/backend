@@ -195,9 +195,20 @@ pub enum FailedApprovalCheck {
         probe_urls: usize,
     },
     /// The pattern's product page selector matched exactly one element of `shown` pages, fewer
+    /// than the two it must (or every page the probes name on a sample with fewer), among the
+    /// `probe_urls` sample URLs it takes, and the console's latest fetch of `failed` of them
+    /// failed, which alone keeps the selector from showing: nothing says yet whether it names the
+    /// product template, and the console fetches those pages again once each failure is an hour
+    /// old.
+    ProductPageSelectorProbesNotFetched {
+        shown: usize,
+        failed: usize,
+        probe_urls: usize,
+    },
+    /// The pattern's product page selector matched exactly one element of `shown` pages, fewer
     /// than the `required` two (or every page the probes name on a sample with fewer), among the
-    /// `probe_urls` sample URLs it takes, of which the console read it on `read` and the rest
-    /// failed or are too few to make up the difference, so it may name one page rather than the
+    /// `probe_urls` sample URLs it takes, of which the console read it on `read`, and the pages it
+    /// has not read cannot make up the difference, so it may name one page rather than the
     /// product template, and the scraper might keep none of the shop's other products. Probes
     /// that led to one page count once.
     ProductPageSelectorNotShown {
@@ -603,7 +614,15 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::ProductPageSelectorNotRead { probe_urls } => write!(
                 formatter,
-                "the console has not yet read the product page selector on the sample's homepage, its information pages and enough of the {probe_urls} sample URL(s) the pattern takes; it fetches them at the shop's crawl delay, so check again in a few minutes"
+                "the console has not yet read the product page selector on the sample's homepage, its information pages and enough of the {probe_urls} sample URL(s) the pattern takes; it fetches them at the shop's crawl delay, so check again in a few minutes, and fix first any other refusal of the selector listed, which the pages already read make certain"
+            ),
+            Self::ProductPageSelectorProbesNotFetched {
+                shown,
+                failed,
+                probe_urls,
+            } => write!(
+                formatter,
+                "the product page selector matched exactly one element of {shown} page(s) among the {probe_urls} sample URL(s) the pattern takes that the console fetches, and its fetch of {failed} of them failed, so nothing shows yet whether the selector names the product template; it tries each again once the failure is an hour old, so check again then, and leave the source to a human if they keep failing"
             ),
             Self::ProductPageSelectorNotShown {
                 shown,
@@ -612,7 +631,7 @@ impl fmt::Display for FailedApprovalCheck {
                 probe_urls,
             } => write!(
                 formatter,
-                "the product page selector matched exactly one element of {shown} page(s), fewer than {required}, among the {probe_urls} sample URL(s) the pattern takes that the console fetches, of which it read the selector on {read}, while the rest failed or are too few to make up the difference, so it may name one page, such as a post's own id class, rather than the product template, and the scraper might keep none of the shop's other products; select a class every product page carries, such as the body class of the product template"
+                "the product page selector matched exactly one element of {shown} page(s), fewer than {required}, among the {probe_urls} sample URL(s) the pattern takes that the console fetches, of which it read the selector on {read}, and the pages it has not read cannot make up the difference, so it may name one page, such as a post's own id class, rather than the product template, and the scraper might keep none of the shop's other products; select a class every product page carries, such as the body class of the product template"
             ),
             Self::ProductPageSelectorMatchesHomepage { homepage } => write!(
                 formatter,
