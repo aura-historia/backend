@@ -187,16 +187,25 @@ pub enum FailedApprovalCheck {
     ProductPageSelectorNotRead {
         probe_urls: usize,
     },
-    /// The pattern's product page selector matched exactly one element of fewer than two of the
-    /// sample URLs it takes that the console read it on, so it may name one page rather than the
-    /// product template, and the scraper might keep none of the shop's other products.
+    /// The pattern's product page selector matched exactly one element of fewer than two pages
+    /// among the `probe_urls` sample URLs it takes, of which the console read it on `read`, so it
+    /// may name one page rather than the product template, and the scraper might keep none of the
+    /// shop's other products. Probes that led to one page count once.
     ProductPageSelectorNotShown {
+        shown: usize,
         read: usize,
+        probe_urls: usize,
     },
     /// The pattern's product page selector matched the shop's homepage, so it reads the shop's
     /// chrome rather than what sets its product pages apart.
     ProductPageSelectorMatchesHomepage {
         homepage: String,
+    },
+    /// The pattern's product page selector matched an element of the sample's information
+    /// `pages`, such as its contact or legal notice page, which are no product pages, so it reads
+    /// what the shop's other pages carry too, such as a contact form.
+    ProductPageSelectorMatchesInformationPages {
+        pages: Vec<String>,
     },
     /// A `NO_PATTERN` decision, which an agent never approves: nothing in a review shows that a
     /// shop has no product URLs, so a human decides it.
@@ -582,13 +591,22 @@ impl fmt::Display for FailedApprovalCheck {
                 formatter,
                 "the console has not yet read the product page selector on the sample's homepage and on at least one of the {probe_urls} sample URL(s) the pattern takes; it fetches them at the shop's crawl delay, so check again in a few minutes"
             ),
-            Self::ProductPageSelectorNotShown { read } => write!(
+            Self::ProductPageSelectorNotShown {
+                shown,
+                read,
+                probe_urls,
+            } => write!(
                 formatter,
-                "the product page selector matched exactly one element of fewer than two of the {read} sample URL(s) the pattern takes that the console read it on, so it may name one page, such as a post's own id class, rather than the product template, and the scraper might keep none of the shop's other products; select a class every product page carries, such as the body class of the product template"
+                "the product page selector matched exactly one element of {shown} page(s), fewer than two, among the {probe_urls} sample URL(s) the pattern takes that the console fetches, of which it read the selector on {read} (a URL whose fetch failed is not read), so it may name one page, such as a post's own id class, rather than the product template, and the scraper might keep none of the shop's other products; select a class every product page carries, such as the body class of the product template"
             ),
             Self::ProductPageSelectorMatchesHomepage { homepage } => write!(
                 formatter,
                 "the product page selector matched the shop's homepage {homepage}, so it reads the shop's layout rather than what sets its product pages apart; select an element or class only the shop's product pages carry, such as a body class of the product template"
+            ),
+            Self::ProductPageSelectorMatchesInformationPages { pages } => write!(
+                formatter,
+                "the product page selector matched the shop's information page(s) {}, which are no product pages, so it reads what the shop's other pages carry too, such as a contact form or the page layout; select an element or class only the shop's product pages carry, such as a body class of the product template",
+                pages.join(", ")
             ),
             Self::NoPatternNeedsHuman => write!(
                 formatter,
@@ -990,7 +1008,14 @@ pub(crate) fn url_pattern_approval_checks(
                     product_page_selector_checks::product_page_selector_checks(
                         selector,
                         &probe_urls,
-                        product_page_selector_checks::sample_homepage(domain, sample).as_ref(),
+                        product_page_selector_checks::PagesLeftOut {
+                            homepage: product_page_selector_checks::sample_homepage(domain, sample)
+                                .as_ref(),
+                            information_pages:
+                                &product_page_selector_checks::sample_information_pages(
+                                    domain, sample,
+                                ),
+                        },
                         redirects,
                     )
                 })
@@ -1122,8 +1147,8 @@ pub(crate) struct SampleRedirect {
 /// [`MAX_REDIRECT_PROBES`] on the crawl host `domain` that its pattern takes, in sample order, or,
 /// under a pattern that [reads its product pages apart](reads_product_pages_apart),
 /// [`MAX_MARKUP_PROBES`] of them spread over the sample by a hash of the URL; under a product page
-/// selector, the sample's homepage too, which the selector must not match. None for a candidate
-/// without a usable pattern.
+/// selector, the sample's information pages and then its homepage too, which the selector must not
+/// match, each once. None for a candidate without a usable pattern.
 pub(crate) fn redirect_probe_urls(
     candidate: &UrlPatternReviewCandidate,
     domain: &str,
@@ -1132,13 +1157,20 @@ pub(crate) fn redirect_probe_urls(
     let Ok(Some(pattern)) = candidate.decision.candidate_pattern() else {
         return Vec::new();
     };
-    let homepage = pattern
-        .product_page_selector()
-        .and_then(|_| product_page_selector_checks::sample_homepage(domain, sample));
-    probe_urls_taken(&pattern, domain, sample)
-        .into_iter()
-        .chain(homepage)
-        .collect()
+    let mut probes = probe_urls_taken(&pattern, domain, sample);
+    if pattern.product_page_selector().is_some() {
+        let left_out = product_page_selector_checks::sample_information_pages(domain, sample)
+            .into_iter()
+            .chain(product_page_selector_checks::sample_homepage(
+                domain, sample,
+            ));
+        for page in left_out {
+            if !probes.contains(&page) {
+                probes.push(page);
+            }
+        }
+    }
+    probes
 }
 
 /// The sample URLs `pattern` takes on the crawl host `domain`, in sample order; under a
@@ -3283,7 +3315,11 @@ mod tests {
                 &sample,
                 &root_slug_selector_fetches(0, false)
             ),
-            vec![FailedApprovalCheck::ProductPageSelectorNotShown { read: 4 }]
+            vec![FailedApprovalCheck::ProductPageSelectorNotShown {
+                shown: 0,
+                read: 4,
+                probe_urls: 4
+            }]
         );
     }
 
@@ -3341,6 +3377,39 @@ mod tests {
             Some(ROOT_SLUG_HOMEPAGE),
             "{probes:?}"
         );
+    }
+
+    /// The console reads a selector on the sample's information pages before its homepage, so a
+    /// homepage read means they were tried, and fetches a page the pattern takes once.
+    #[test]
+    fn should_probe_the_samples_information_pages_before_its_homepage_under_a_product_page_selector()
+     {
+        let sample: Vec<String> = (1..=3)
+            .map(|n| format!("https://antique-shop.example/commode-louis-{n}/"))
+            .chain([
+                "https://antique-shop.example/mentions-legales/".to_owned(),
+                "https://antique-shop.example/category/contact/".to_owned(),
+                ROOT_SLUG_HOMEPAGE.to_owned(),
+            ])
+            .collect();
+
+        let probes = redirect_probe_urls(
+            &UrlPatternReviewCandidate::new(root_slug_selector_pattern(), None),
+            "antique-shop.example",
+            &sample,
+        );
+
+        let probes: Vec<&str> = probes.iter().map(Url::as_str).collect();
+        assert_eq!(probes.len(), 6, "{probes:?}");
+        assert_eq!(
+            probes[4..],
+            [
+                "https://antique-shop.example/category/contact/",
+                ROOT_SLUG_HOMEPAGE
+            ],
+            "{probes:?}"
+        );
+        assert!(probes[..4].contains(&"https://antique-shop.example/mentions-legales/"));
     }
 
     fn jimdo_rows() -> crate::spider::classification::listing_rows::ListingRows {

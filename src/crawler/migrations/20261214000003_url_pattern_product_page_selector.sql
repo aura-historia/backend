@@ -1,5 +1,5 @@
 -- The product page selector of a ListingSource's live product URL pattern: a CSS selector that
--- matches an element on each product page and on none of the shop's other pages, for a shop whose
+-- matches exactly one element of each product page and none of the shop's other pages, for a shop whose
 -- product, category and information pages share one URL shape and whose product pages carry no
 -- product markup, such as a WordPress site whose items are posts (#3272). The scraper keeps only
 -- the pages it takes that the selector matches; it classifies no URL. A selector exists only with
@@ -16,8 +16,9 @@ ALTER TABLE listing_sources
         )
     );
 
--- Whether a URL-pattern candidate's product page selector matched the page a sample URL led to,
--- when the console fetched it as a redirect probe: `{ "selector": <css>, "matched": <bool> }`, the
--- approval guard's evidence for a selector an agent wrote. NULL where no fetch read a selector.
+-- How many elements of the page a sample URL led to a URL-pattern candidate's product page
+-- selector matched, counted up to two, when the console fetched it as a redirect probe:
+-- `{ "selector": <css>, "elements": 0 | 1 | 2 }`, the approval guard's evidence for a selector an
+-- agent wrote. NULL where no fetch read a selector.
 ALTER TABLE crawler_review_urls
     ADD COLUMN product_page_selector_survey JSONB;
