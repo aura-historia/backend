@@ -187,8 +187,9 @@ pub enum FailedApprovalCheck {
     ProductPageSelectorNotRead {
         probe_urls: usize,
     },
-    /// The pattern's product page selector matched none of the sample URLs it takes that the
-    /// console read it on, so the scraper might keep none of the shop's pages.
+    /// The pattern's product page selector matched exactly one element of fewer than two of the
+    /// sample URLs it takes that the console read it on, so it may name one page rather than the
+    /// product template, and the scraper might keep none of the shop's other products.
     ProductPageSelectorNotShown {
         read: usize,
     },
@@ -583,7 +584,7 @@ impl fmt::Display for FailedApprovalCheck {
             ),
             Self::ProductPageSelectorNotShown { read } => write!(
                 formatter,
-                "the product page selector matched none of the {read} sample URL(s) the pattern takes that the console read it on, so the scraper might keep none of the shop's pages; select an element or class only the shop's product pages carry"
+                "the product page selector matched exactly one element of fewer than two of the {read} sample URL(s) the pattern takes that the console read it on, so it may name one page, such as a post's own id class, rather than the product template, and the scraper might keep none of the shop's other products; select a class every product page carries, such as the body class of the product template"
             ),
             Self::ProductPageSelectorMatchesHomepage { homepage } => write!(
                 formatter,

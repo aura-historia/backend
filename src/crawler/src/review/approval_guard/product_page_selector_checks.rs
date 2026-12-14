@@ -35,6 +35,11 @@ pub fn selector_reading_from_persisted(
         .map(|selector| SelectorMatch { selector, elements }))
 }
 
+/// The fewest probe pages a selector must match exactly one element of, unless the sample offers
+/// fewer: a class one page carries, such as a post's own id, matches a single page, while a
+/// product template's matches the products among the probes.
+const MIN_PROBES_SHOWN: usize = 2;
+
 /// The sample's homepage on the crawl host `domain`: the root without a query. The console reads
 /// a candidate's selector on it, since a selector that matches the homepage matches the shop's
 /// chrome rather than its product pages.
@@ -47,8 +52,8 @@ pub(super) fn sample_homepage(domain: &str, sample: &[String]) -> Option<Url> {
 
 /// The checks the product page `selector` fails on what the console read on the fetched
 /// `probe_urls` and the sample's `homepage` in `redirects`, none when the selector matched exactly
-/// one element of at least one probe page, as the scraper keeps a page, and no element of the
-/// homepage. A selector not yet read on a probe page or the
+/// one element, as the scraper keeps a page, of [`MIN_PROBES_SHOWN`] probe pages, or of every one
+/// on a sample with fewer, and no element of the homepage. A selector not yet read on a probe page or the
 /// homepage fails closed, and so does a sample without a homepage or one whose homepage led off
 /// the crawl host, since nothing then shows the selector leaves out a page of the shop that is no
 /// product.
@@ -88,7 +93,11 @@ pub(super) fn product_page_selector_checks(
         }];
     }
     let mut failed = Vec::new();
-    if !probes_read.contains(&1) {
+    let shown = probes_read
+        .iter()
+        .filter(|elements| **elements == 1)
+        .count();
+    if shown < MIN_PROBES_SHOWN.min(probe_urls.len()) {
         failed.push(FailedApprovalCheck::ProductPageSelectorNotShown {
             read: probes_read.len(),
         });
@@ -132,17 +141,42 @@ mod tests {
         let redirects = [
             read("/", selector(), false),
             read("/vase", selector(), true),
+            read("/chair", selector(), true),
             read("/about", selector(), false),
         ];
 
         let failed = product_page_selector_checks(
             &selector(),
-            &[url("/vase"), url("/about")],
+            &[url("/vase"), url("/chair"), url("/about")],
             Some(&url("/")),
             &redirects,
         );
 
         assert_eq!(failed, Vec::new());
+    }
+
+    /// A class one page carries, such as the id of a single post, matches one probe page only;
+    /// a product template's matches the products among the probes.
+    #[test]
+    fn should_refuse_a_selector_that_matches_a_single_probe_page_of_several() {
+        let redirects = [
+            read("/", selector(), false),
+            read("/vase", selector(), true),
+            read("/chair", selector(), false),
+            read("/about", selector(), false),
+        ];
+
+        let failed = product_page_selector_checks(
+            &selector(),
+            &[url("/vase"), url("/chair"), url("/about")],
+            Some(&url("/")),
+            &redirects,
+        );
+
+        assert_eq!(
+            failed,
+            vec![FailedApprovalCheck::ProductPageSelectorNotShown { read: 3 }]
+        );
     }
 
     #[test]
@@ -246,11 +280,12 @@ mod tests {
 
         let failed = product_page_selector_checks(
             &selector(),
-            &[url("/vase"), url("/category")],
+            &[url("/vase"), url("/chair"), url("/category")],
             Some(&url("/")),
             &[
                 counted("/", 2),
                 counted("/vase", 1),
+                counted("/chair", 1),
                 counted("/category", 2),
             ],
         );
