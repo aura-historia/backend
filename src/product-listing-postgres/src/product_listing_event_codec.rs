@@ -1826,6 +1826,12 @@ mod tests {
             presented(&title_change_wire("Vase", "✨✨"))
         );
         assert_eq!((None, None), presented(&title_change_wire("🌿", "✨")));
+        let mut added = title_change_wire("🌿", "🌿");
+        added["title"]["previous"] = Value::Null;
+        assert_eq!((None, None), presented(&added));
+        let mut cleared = title_change_wire("🌿", "🌿");
+        cleared["title"]["current"] = Value::Null;
+        assert_eq!((None, None), presented(&cleared));
     }
 
     #[test]

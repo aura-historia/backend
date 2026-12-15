@@ -130,10 +130,12 @@ Readers present the current canonical value without rewriting immutable history;
 aggregate write stores it. A stored title change whose texts the current constructor presents
 as equal, such as `𝐕𝐚𝐬𝐞` to `Vase`, stays readable and is shown with equal values; one whose
 stored texts are equal is invalid. A title with no text left, such as one made only of
-pictographs, is absent on either side of a change; a stored empty title is invalid. Notification
-snapshots, which hold titles written by an earlier constructor, are presented the same way.
-Leading whitespace, case/punctuation changes and overlength titles still fail validation. This
-compatibility does not regenerate public IDs or slugs.
+pictographs, is absent on either side of a change; a stored empty title is invalid. Leading
+whitespace, case/punctuation changes and overlength titles still fail validation. This
+compatibility does not regenerate public IDs or slugs. Notification snapshots hold titles
+written by an earlier constructor too: they are presented through the constructor without
+structural validation, and a title with no text left is left out so that another language is
+shown.
 
 After construction, text comparisons trim and collapse Unicode whitespace runs while retaining
 word boundaries, language and presence. Equivalent text preserves stored formatting and is a
