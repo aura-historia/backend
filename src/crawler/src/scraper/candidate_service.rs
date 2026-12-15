@@ -1727,12 +1727,21 @@ macro_rules! first_due_urls_of_source {
 /// [`scrapable_sources_cte`] parameters. It picks the sources at random among those with a due
 /// URL first and then reads the first due URLs of each, so the work of a call grows with the
 /// sources and URLs it returns, not with how many URLs are due over all sources or in one source.
+///
+/// The sources are shuffled before their due URLs are looked up, and the lookups stop once `$3`
+/// sources have one: a source's lookup reads past every URL at the head of its due range that
+/// waits out a retry delay, which a failed scrape leaves there because it does not move
+/// `last_scraped`, so looking up every scrapable source on every call read thousands of such
+/// URLs for each of the few sources that hold them (#3378). The first `$3` sources with a due URL
+/// in a random order are a random choice among all of them, as shuffling after the lookups was.
 const SCRAPER_CANDIDATE_QUERY: &str = concat!(
     scrapable_sources_cte!(),
     r#",
     selected_sources AS (
         SELECT s.*
-        FROM scrapable_sources s
+        -- Postgres keeps the order of a subquery with its own `ORDER BY` and runs the lateral
+        -- lookup for one source after the other until the `LIMIT` is met.
+        FROM (SELECT * FROM scrapable_sources ORDER BY random()) s
         -- One due URL per source, looked up source by source: an `EXISTS` here is planned
         -- as a join over every due URL of every source.
         CROSS JOIN LATERAL (
@@ -1744,7 +1753,6 @@ const SCRAPER_CANDIDATE_QUERY: &str = concat!(
     r#"
             LIMIT 1
         ) due
-        ORDER BY random()
         LIMIT $3
     )
     SELECT
@@ -3126,6 +3134,22 @@ mod candidate_query_tests {
         assert!(
             SCRAPER_CANDIDATE_QUERY.contains("crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')")
         );
+    }
+
+    #[test]
+    fn should_shuffle_the_sources_before_looking_up_their_due_urls() {
+        let selection = &SCRAPER_CANDIDATE_QUERY[SCRAPER_CANDIDATE_QUERY
+            .find("selected_sources AS (")
+            .expect("the query selects its sources in a CTE")..];
+        let lookup = selection
+            .find(") due")
+            .expect("the selection looks up a due URL per source");
+
+        assert!(
+            selection[..lookup]
+                .contains("FROM (SELECT * FROM scrapable_sources ORDER BY random()) s")
+        );
+        assert!(!selection[lookup..].contains("random()"));
     }
 
     #[test]
