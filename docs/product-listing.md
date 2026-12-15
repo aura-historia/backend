@@ -111,14 +111,17 @@ non-Latin letters, punctuation, identifiers, superscripts and `©`, `®` and `�
 preserved. Structure follows: outer whitespace and sentence-final periods are removed,
 the first letter is capitalized and overlong titles are truncated with a stable ellipsis.
 A title left without any lowercase letter, such as `ANTIKER EICHENSTUHL`, is written in
-capitals that carry no information, so each of its words is capitalized
-(`Antiker Eichenstuhl`) and Roman numerals up to 39 stay as they are (`Louis XV Kommode`).
+capitals that carry no information, so each of its words is capitalized (`Antiker Eichenstuhl`).
 Words are capitalized instead of lowercased because antique titles consist mostly of proper
-names and nouns, and German nouns are capitalized in any case. A title with a lowercase
-letter is never changed, since its capitals are deliberate, and neither is one without a
-word of at least four capitals, so `KPM` and `BMW R75` stay. Acronyms inside a repaired
-title cannot be told from short words and are capitalized like them. Stored titles are
-presented repaired without a rewrite; slugs are unchanged.
+names and nouns, and German nouns are capitalized in any case. Three kinds of word keep their
+capitals: Roman numerals up to 49 (`Louis XV Kommode`), words of two to five Latin capitals
+without a vowel, which are taken for acronyms and units (`KPM`, `WMF`, `CM`), and Greek words,
+whose capitals have lost the accents a lowercase form needs. Other acronyms, such as `IWC`,
+cannot be told from short words and are capitalized like them. Whether a title is shouted is
+decided on the text that remains after the first letter is capitalized and the title is
+truncated. A title that keeps a lowercase letter after that is never repaired, since its
+capitals are deliberate, and neither is one without a word of at least four capitals, so `KPM`
+and `BMW R75` stay.
 Partner writes reject a submitted title without remaining text, and raw normalization
 reports `TitleEmpty`; a stored title without remaining text is absent.
 

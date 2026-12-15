@@ -5,16 +5,19 @@
 //! capitalized: `Antiker Eichenstuhl Mit Geschnitzter Lehne`.
 //!
 //! Words are capitalized rather than lowercased after the first letter because antique titles
-//! consist mostly of proper names, nouns and loanwords, and German nouns are capitalized in
-//! any case; sentence case would turn `MEISSEN` or `EICHENSTUHL` into a lowercase word. The cost
-//! is a capitalized `Mit`, which is far less jarring than capitals. Roman numerals such as the
-//! `XV` of `LOUIS XV KOMMODE` stay as they are.
+//! consist mostly of proper names, nouns and loanwords, and German nouns are capitalized in any
+//! case; sentence case would turn `MEISSEN` or `EICHENSTUHL` into a lowercase word. The cost is a
+//! capitalized `Mit`, which is far less jarring than capitals.
 //!
-//! A title is repaired only when it has no lowercase letter at all. Mixed-case titles are
-//! never touched, because their capitals are deliberate: acronyms (`WMF`), Roman numerals,
-//! brands and the nouns of German. A title needs a word of several capitals to count, so a bare
-//! acronym such as `KPM` or `BMW R75` stays. An acronym inside a repaired title cannot be told
-//! from a short word and is capitalized like one.
+//! Some words keep their capitals because a capitalized form would be wrong: Roman numerals such
+//! as the `XV` of `LOUIS XV KOMMODE`, acronyms and units such as `KPM`, `WMF` and `CM`, and Greek
+//! words, whose capitals have lost the accents a lowercase form needs.
+//!
+//! A title is repaired only when it has no lowercase letter at all. Mixed-case titles are never
+//! touched, because their capitals are deliberate: acronyms (`WMF`), Roman numerals, brands and
+//! the nouns of German. A title needs a word of several capitals to count, so a bare acronym such
+//! as `KPM` or `BMW R75` stays. An acronym with a vowel, such as `IWC`, cannot be told from a
+//! short word and is capitalized like one.
 
 use regex::{Regex, regex};
 use std::borrow::Cow;
@@ -54,14 +57,13 @@ fn is_lowercase_letter(c: char) -> bool {
 /// Keeps the word's first character, which is already a capital or has no case, and lowercases
 /// the rest. Keeping it avoids the expansion of `ß` and `ẞ` into `SS`.
 fn capitalize_word(word: &str) -> String {
-    if is_roman_numeral(word) {
+    if keeps_capitals(word) {
         return word.to_owned();
     }
     let mut chars = word.chars();
     let Some(first) = chars.next() else {
         return String::new();
     };
-    // Lowercase the whole word, not its tail: Greek final sigma depends on the letters before it.
     let lower = word.to_lowercase();
     let tail: String = lower.chars().skip(first.to_lowercase().count()).collect();
     // `İ` lowercases to `i` and a combining dot, which only repeats the dot of the `i`.
@@ -72,7 +74,25 @@ fn capitalize_word(word: &str) -> String {
     capitalized
 }
 
-/// Matches the Roman numerals up to 39 that titles use for rulers, centuries and series.
+fn keeps_capitals(word: &str) -> bool {
+    is_roman_numeral(word) || is_acronym(word) || is_greek(word)
+}
+
+/// Matches two to five Latin capitals without a vowel, the abbreviations and units that few
+/// words are spelled like: `KPM`, `WMF`, `DDR`, `BMW`, `NR` and `CM`. `Y` counts as a vowel.
+fn is_acronym(word: &str) -> bool {
+    (2..=5).contains(&word.len())
+        && word
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() && !b"AEIOUY".contains(&byte))
+}
+
+/// Greek capitals carry no accents, so a lowercase form would be misspelled.
+fn is_greek(word: &str) -> bool {
+    regex!(r"\p{Greek}").is_match(word)
+}
+
+/// Matches the Roman numerals up to 49 that titles use for rulers, centuries and series.
 /// Larger numerals are left out because they spell ordinary words, such as `MIX` and `DIV`.
 fn is_roman_numeral(word: &str) -> bool {
     regex!(r"^(?:XL|X{0,3})(?:IX|IV|V?I{0,3})$").is_match(word)
@@ -97,7 +117,6 @@ mod tests {
     #[case::inner_apostrophe("L'ANGE ET DON'T", "L'ange Et Don't")]
     #[case::accents("ÖLGEMÄLDE ÉCOLE FRANÇAISE", "Ölgemälde École Française")]
     #[case::sharp_s("GROßE STÜHLE", "Große Stühle")]
-    #[case::final_sigma("ΕΛΛΑΣ ΑΣ", "Ελλας Ας")]
     #[case::ordinal_indicator("LOTE Nº 5 ANTIGUO", "Lote Nº 5 Antiguo")]
     #[case::dotted_capital_i("İZMİR TEPPICH", "İzmir Teppich")]
     fn should_capitalize_each_word_when_title_is_shouted(
@@ -114,6 +133,43 @@ mod tests {
     #[case::word_spelled_like_a_larger_numeral("MIX AUS PORZELLAN", "Mix Aus Porzellan")]
     fn should_keep_roman_numerals_when_title_is_shouted(#[case] raw: &str, #[case] expected: &str) {
         assert_eq!(normalize(raw), expected);
+    }
+
+    #[rstest::rstest]
+    #[case::brand("KPM BERLIN TELLER", "KPM Berlin Teller")]
+    #[case::brand_after_words("SCHALE VON WMF, 120 CM", "Schale Von WMF, 120 CM")]
+    #[case::country("DDR PLAKAT 1960", "DDR Plakat 1960")]
+    #[case::longest_acronym("PRSTN KOMMODE", "PRSTN Kommode")]
+    #[case::six_letters_without_a_vowel("PRSTNK KOMMODE", "Prstnk Kommode")]
+    #[case::acronym_with_a_vowel("IWC SCHAFFHAUSEN", "Iwc Schaffhausen")]
+    #[case::acronym_with_a_digit("BMW R75 SIDECAR", "BMW R75 Sidecar")]
+    fn should_keep_acronyms_when_title_is_shouted(#[case] raw: &str, #[case] expected: &str) {
+        assert_eq!(normalize(raw), expected);
+    }
+
+    #[rstest::rstest]
+    #[case::greek_only("ΑΡΧΑΙΑ ΒΑΣΗ ΜΑΡΜΑΡΟ", "ΑΡΧΑΙΑ ΒΑΣΗ ΜΑΡΜΑΡΟ")]
+    #[case::greek_among_latin("ΑΡΧΑΙΑ VASE KOMMODE", "ΑΡΧΑΙΑ Vase Kommode")]
+    fn should_leave_greek_words_when_title_is_shouted(#[case] raw: &str, #[case] expected: &str) {
+        assert_eq!(normalize(raw), expected);
+    }
+
+    #[rstest::rstest]
+    #[case::forty_nine("LOUIS XLIX KOMMODE", "Louis XLIX Kommode")]
+    #[case::thirty_nine("LOUIS XXXIX KOMMODE", "Louis XXXIX Kommode")]
+    #[case::fifty("LOUIS L KOMMODE", "Louis L Kommode")]
+    #[case::fifty_one("LOUIS LI KOMMODE", "Louis Li Kommode")]
+    #[case::sixty_four("LOUIS LXIV KOMMODE", "Louis Lxiv Kommode")]
+    fn should_keep_roman_numerals_up_to_forty_nine(#[case] raw: &str, #[case] expected: &str) {
+        assert_eq!(normalize(raw), expected);
+    }
+
+    #[test]
+    fn should_capitalize_decomposed_input() {
+        assert_eq!(
+            normalize("OLGEMA\u{308}LDE ECOLE"),
+            "Olgema\u{308}lde Ecole"
+        );
     }
 
     #[rstest::rstest]
