@@ -60,8 +60,8 @@ impl MemoryUsage {
         }
     }
 
-    /// Logs the sample in MiB at INFO, with the trim that followed it; the trim's effect shows in
-    /// the next sample. It is a log event and no metric, because every metric is billed
+    /// Logs the sample in MiB at INFO, with the trim that followed it and the anonymous resident
+    /// memory around that trim. It is a log event and no metric, because every metric is billed
     /// (`crate::metrics`).
     fn report(&self, trim: Option<HeapTrim>) {
         let process = self.process;
@@ -79,6 +79,7 @@ impl MemoryUsage {
             heap_arena_mib = heap.map(|h| bytes_to_mib(h.arena_bytes)),
             heap_sample_ms = self.heap_sample_ms,
             heap_trim_ms = trim.map(|t| t.duration_ms),
+            rss_anon_before_trim_mib = trim.and_then(|t| t.rss_anon_before_kib).map(kib_to_mib),
             rss_anon_after_trim_mib = trim.and_then(|t| t.rss_anon_after_kib).map(kib_to_mib),
             "Crawler memory usage"
         );
@@ -165,21 +166,25 @@ impl HeapUsage {
 
 /// One return of the arenas' free pages to the system (`malloc_trim(3)`).
 ///
-/// What it released is the drop in anonymous resident memory from the sample to just after the
-/// trim. `malloc_trim`'s own result cannot tell: it reports success whenever it advises the kernel
-/// about a free page, even one no longer resident.
+/// What it released is the drop in anonymous resident memory from just before to just after the
+/// trim, read on both sides so the heap sample's walk stays out of it. `malloc_trim`'s own result
+/// cannot tell: it reports success whenever it advises the kernel about a free page, even one no
+/// longer resident.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct HeapTrim {
     /// How long the trim took: like the heap sample it locks each arena in turn while it walks
     /// that arena, so allocation in the arena waits that long.
     duration_ms: u64,
-    /// The process's anonymous resident memory just after the trim, unless it could not be read.
+    /// The process's anonymous resident memory just before the trim, unless it could not be read.
+    rss_anon_before_kib: Option<u64>,
+    /// The same just after the trim.
     rss_anon_after_kib: Option<u64>,
 }
 
 impl HeapTrim {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     fn run() -> Option<Self> {
+        let rss_anon_before_kib = ProcessMemory::read().map(|p| p.rss_anon_kib);
         let started = Instant::now();
         // SAFETY: `malloc_trim` only changes malloc's own state under its locks. A padding of zero
         // keeps nothing spare at the top of the main heap. Its result is ignored (see the type).
@@ -187,6 +192,7 @@ impl HeapTrim {
         let duration_ms = millis_since(started);
         Some(Self {
             duration_ms,
+            rss_anon_before_kib,
             rss_anon_after_kib: ProcessMemory::read().map(|p| p.rss_anon_kib),
         })
     }
@@ -267,6 +273,7 @@ mod tests {
         };
         let trim = HeapTrim {
             duration_ms: 41,
+            rss_anon_before_kib: Some(8_388_608),
             rss_anon_after_kib: Some(5_242_880),
         };
         let (events, _guard) = LoggedEvents::capture();
@@ -289,6 +296,7 @@ mod tests {
             ("heap_arena_mib", "6000"),
             ("heap_sample_ms", "87"),
             ("heap_trim_ms", "41"),
+            ("rss_anon_before_trim_mib", "8192"),
             ("rss_anon_after_trim_mib", "5120"),
         ];
         for (name, value) in fields {
@@ -315,6 +323,28 @@ mod tests {
         assert_eq!(event.field("rss_anon_after_trim_mib"), None);
     }
 
+    #[test]
+    fn should_log_the_trim_without_resident_memory_that_could_not_be_read() {
+        let usage = MemoryUsage {
+            process: None,
+            heap: None,
+            heap_sample_ms: None,
+        };
+        let trim = HeapTrim {
+            duration_ms: 12,
+            rss_anon_before_kib: None,
+            rss_anon_after_kib: None,
+        };
+        let (events, _guard) = LoggedEvents::capture();
+
+        usage.report(Some(trim));
+
+        let [event] = events.all().try_into().expect("one memory report");
+        assert_eq!(event.field("heap_trim_ms"), Some("12"));
+        assert_eq!(event.field("rss_anon_before_trim_mib"), None);
+        assert_eq!(event.field("rss_anon_after_trim_mib"), None);
+    }
+
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
     fn should_sample_this_process_and_its_heap_on_linux_with_glibc() {
@@ -332,12 +362,10 @@ mod tests {
 
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
-    fn should_trim_the_heap_and_read_resident_memory_after_it_on_linux_with_glibc() {
+    fn should_time_the_trim_and_read_anonymous_resident_memory_around_it_on_linux_with_glibc() {
         let trim = HeapTrim::run().expect("glibc trims its arenas");
 
-        assert!(
-            trim.rss_anon_after_kib.is_some(),
-            "resident memory is read after the trim"
-        );
+        assert!(trim.rss_anon_before_kib.is_some(), "read before the trim");
+        assert!(trim.rss_anon_after_kib.is_some(), "read after the trim");
     }
 }
