@@ -51,8 +51,7 @@ impl MemoryUsage {
             .and_then(ProcessMemory::parse);
         let started = Instant::now();
         let heap = HeapUsage::sample();
-        let heap_sample_ms =
-            heap.map(|_| u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
+        let heap_sample_ms = heap.map(|_| millis_since(started));
         Self {
             process,
             heap,
@@ -151,6 +150,10 @@ impl HeapUsage {
     fn sample() -> Option<Self> {
         None
     }
+}
+
+fn millis_since(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 fn kib_to_mib(kib: u64) -> u64 {
