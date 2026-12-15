@@ -4,9 +4,9 @@ Only document REST API contract and user-visible behavior changes here. No inter
 
 ## 2026-12-15 — Taken-down listings are hidden (#3399)
 
-- **Changed:** while a product listing is taken down, `GET /v1/product-listings/{productListingId}/history` (`getProductListingHistory`) returns `404 PRODUCT_LISTING_NOT_FOUND`, like its public detail, instead of its history.
+- **Changed:** while a product listing is taken down, `GET /v1/product-listings/{productListingId}/history` (`getProductListingHistory`) and `GET /v1/product-listings/{productListingId}/similar` (`getSimilarProductListings`) return `404 PRODUCT_LISTING_NOT_FOUND`, like its public detail, instead of its history or similar listings.
 - **Changed:** while a product listing is taken down, `GET /v1/me/watchlist` (`getWatchlistProductListings`), `GET /v1/me/search-filters/{userSearchFilterId}/matches` (`listSearchFilterMatches`) and `GET /v1/me/notifications` (`listNotifications`) leave it, its matches and its notifications out, with no placeholder, and `PATCH /v1/me/watchlist/{productListingId}` (`patchWatchlistProduct`) returns `404 PRODUCT_LISTING_NOT_FOUND` for its entry. A notification email of it that is still pending is not sent. Its watchlist entries count toward no watchlist quota. Lifting the takedown shows everything again; nothing is deleted. Administrator reads still show the listing, and partner reads still show it as `WITHDRAWN`.
-- **MCP:** `getProductListingHistory`, `getWatchlistProductListings`, `patchWatchlistProduct`, `listSearchFilterMatches` and `listNotifications` hide a taken-down listing the same way. No tool was renamed or removed, and their descriptions are unchanged.
+- **MCP:** `getProductListingHistory`, `getSimilarProductListings`, `getWatchlistProductListings`, `patchWatchlistProduct`, `listSearchFilterMatches` and `listNotifications` hide a taken-down listing the same way. No tool was renamed or removed, and their descriptions are unchanged.
 
 ## 2026-12-14 — Durable product listing takedown (#3365)
 

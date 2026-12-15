@@ -559,7 +559,7 @@ async fn should_reactivate_only_plan_restricted_resources_on_upgrade() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_neither_rank_nor_change_watchlist_entries_of_taken_down_listings() {
+async fn should_rank_watchlist_entries_of_taken_down_listings_last() {
     let pool = get_postgres_client().await;
     let unit = SqlxUnitOfWork::new(pool.clone());
     let entitlements = SqlxUserTierEntitlementsFactory::new();
@@ -578,21 +578,24 @@ async fn should_neither_rank_nor_change_watchlist_entries_of_taken_down_listings
         .execute(&pool)
         .await
         .unwrap_or_else(|error| panic!("failed to take down product listing: {error:?}"));
-    let taken_down_version = version_for_watchlist_entry(&pool, user_id, taken_down).await;
 
     reconcile(&unit, &entitlements, user_id, UserTier::Free).await;
 
+    // The visible entries take every active slot; the hidden newest one is parked.
     assert_eq!(
         "ACTIVE",
         state_for_watchlist_entry(&pool, user_id, oldest).await
     );
     assert_eq!(
-        "ACTIVE",
+        "INACTIVE_BY_RESTRICTED_PLAN",
         state_for_watchlist_entry(&pool, user_id, taken_down).await
     );
+
+    reconcile(&unit, &entitlements, user_id, UserTier::Ultimate).await;
+
     assert_eq!(
-        taken_down_version,
-        version_for_watchlist_entry(&pool, user_id, taken_down).await
+        "ACTIVE",
+        state_for_watchlist_entry(&pool, user_id, taken_down).await
     );
 }
 

@@ -4234,7 +4234,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "404":
-          description: Product not found
+          description: Product not found, or taken down
           content:
             application/problem+json:
               schema:

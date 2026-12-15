@@ -8,29 +8,30 @@ use user_service::ports::{
     UserTierEntitlements, UserTierEntitlementsError, UserTierEntitlementsFactory,
 };
 
-/// Entries of taken-down listings are hidden and occupy no quota, so reconciliation neither
-/// ranks nor changes them (docs/product-listing.md#takedown).
+/// Entries of taken-down listings are hidden and occupy no quota, so they rank after every
+/// visible entry: a downgrade parks them first and an upgrade reactivates them
+/// (docs/product-listing.md#takedown).
 const RECONCILE_WATCHLIST_SQL: &str = r#"
 WITH locked AS MATERIALIZED (
     SELECT
         watchlist.product_listing_id,
         watchlist.created,
-        watchlist.state
+        watchlist.state,
+        EXISTS (
+            SELECT 1
+            FROM product_listings taken_down
+            WHERE taken_down.product_listing_id = watchlist.product_listing_id
+              AND taken_down.taken_down_at IS NOT NULL
+        ) AS hidden
     FROM product_listing_watchlist watchlist
     WHERE watchlist.user_id = $1
       AND watchlist.state IN ('ACTIVE', 'INACTIVE_BY_RESTRICTED_PLAN')
-      AND NOT EXISTS (
-          SELECT 1
-          FROM product_listings taken_down
-          WHERE taken_down.product_listing_id = watchlist.product_listing_id
-            AND taken_down.taken_down_at IS NOT NULL
-      )
     FOR UPDATE OF watchlist
 ), ranked AS (
     SELECT
         product_listing_id,
         CASE
-            WHEN row_number() OVER (ORDER BY created DESC, product_listing_id ASC) <= $2
+            WHEN row_number() OVER (ORDER BY hidden ASC, created DESC, product_listing_id ASC) <= $2
                 THEN 'ACTIVE'
             ELSE 'INACTIVE_BY_RESTRICTED_PLAN'
         END AS target_state
