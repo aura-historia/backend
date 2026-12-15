@@ -4,6 +4,7 @@
 
 use super::ListingSourceOverviewReader;
 use super::listing_source_overview::{OverviewScope, order_by, ranked_select};
+use super::source_url_totals::UrlTotals;
 use crate::review::model::{
     AgeDistribution, ApproachQuality, BlockerCount, CRAWL_RUN_HOURS, Coverage, CrawlFreshness,
     FailureKindCount, FailureKinds, Freshness, HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES,
@@ -61,7 +62,8 @@ impl ListingSourceOverviewReader {
     /// many each phase passes and blocks with what, how fresh the crawls of those that passed the
     /// Reachable phase and the pages of the live ones are, the longest idle stale ones and the recent work.
     pub async fn source_metrics(&self) -> Result<SourceMetrics, sqlx::Error> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(source_metrics_sql()))
+        let url_totals = self.url_totals().await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(source_metrics_sql(url_totals)))
             .bind(OverviewScope::AllSources.listing_source_id())
             .bind(NEEDS_OPERATOR_CRAWL_OUTCOME)
             .bind(MASS_REMOVAL_HELD_ERROR_KIND)
@@ -234,12 +236,12 @@ fn page_freshness(row: &PgRow) -> Result<PageFreshness, sqlx::Error> {
 }
 
 /// The one row of [`ListingSourceOverviewReader::source_metrics`], aggregated over the ranked
-/// overview rows of all ListingSources; binds `$1` to `$3` of [`OverviewScope::ctes`]. It names
-/// `ranked` once, so Postgres plans the URL pass for the columns read here only. A live source is one without a
-/// blocker; a source reached the Extractable phase when it is blocked there or later, or is live.
-/// The crawl freshness counts the crawl-enabled sources that reached it, whose pages the spider
-/// receives.
-fn source_metrics_sql() -> String {
+/// overview rows of all ListingSources with `url_totals`; binds `$1` to `$3` of
+/// [`OverviewScope::ctes`]. It names `ranked` once, so Postgres plans the URL pass for the columns
+/// read here only. A live source is one without a blocker; a source reached the Extractable phase
+/// when it is blocked there or later, or is live. The crawl freshness counts the crawl-enabled
+/// sources that reached it, whose pages the spider receives.
+fn source_metrics_sql(url_totals: UrlTotals) -> String {
     format!(
         "{ctes}
          ), ranked AS ({ranked})
@@ -313,7 +315,7 @@ fn source_metrics_sql() -> String {
         crawl_ages = age_aggregates("last_crawl_run_at", "crawl_age"),
         longest_idle = longest_idle_aggregates(),
         crawl_runs = crawl_run_aggregates(),
-        ctes = OverviewScope::AllSources.ctes(),
+        ctes = OverviewScope::AllSources.ctes(url_totals),
         ranked = ranked_select(),
         blockers = blocker_aggregates(),
         reached_extractable = "(blocker IS NULL OR phase IN ('extractable', 'live'))",

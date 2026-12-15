@@ -1,7 +1,117 @@
 //! The totals of each ListingSource's live product URLs that the
 //! [overview](super::listing_source_overview) shows: how many there are, how many failing, held,
 //! in a conflict or due, and when they were last scraped. They are the overview's one pass over
-//! every product URL. The contract is in `docs/crawler/operations.md` (review service).
+//! every product URL. A read of all ListingSources may take them from a stored copy, which it
+//! rebuilds once the copy is older than its maximum age ([`UrlTotals::Stored`]); the copy holds
+//! nothing the URLs do not. The contract is in `docs/crawler/operations.md` (review service).
+
+use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
+use sqlx::PgPool;
+use std::time::Duration;
+
+/// How old the stored totals that the console's list and first page read may grow before a read
+/// rebuilds them.
+pub const URL_TOTALS_MAX_AGE: Duration = Duration::from_secs(5 * 60);
+
+/// The table the totals are stored in, one row per ListingSource with live product URLs.
+const STORED_TOTALS: &str = "listing_source_url_totals";
+
+/// The columns of a totals row, in the order [`aggregated`] selects them.
+const TOTALS_COLUMNS: &str = "listing_source_id, product_urls, held_removal_urls, \
+     last_successful_scrape, held_since, identity_conflict_urls, identity_conflict_since, \
+     failing_page_urls, tried_page_urls, page_identity_changed_urls, scraped_1h, found_24h, \
+     never_scraped, not_scraped_for_a_day, overdue_pages";
+
+/// Advisory lock key that lets one transaction at a time rebuild the stored totals, so reads that
+/// find them old together wait for one rebuild instead of each running their own.
+const REBUILD_LOCK: i64 = 0x3378_0001;
+
+/// Where an overview read takes the URL totals from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum UrlTotals {
+    /// Aggregated from the URLs within the read itself.
+    Aggregated,
+    /// Read from the stored copy, which the read first rebuilds when it is older than `max_age`.
+    Stored { max_age: Duration },
+}
+
+impl UrlTotals {
+    /// Makes these totals readable: rebuilds the stored copy when it is older than its maximum
+    /// age; aggregated totals need nothing.
+    pub(super) async fn prepare(self, pool: &PgPool) -> Result<(), sqlx::Error> {
+        match self {
+            Self::Aggregated => Ok(()),
+            Self::Stored { max_age } => rebuild_if_older_than(pool, max_age).await,
+        }
+    }
+
+    /// The relation a read joins as the totals, `held_removal_kind` being the placeholder the
+    /// statement binds the error kind of a held removal to.
+    pub(super) fn relation(self, held_removal_kind: &str) -> String {
+        match self {
+            Self::Aggregated => aggregated(held_removal_kind),
+            Self::Stored { .. } => STORED_TOTALS.to_owned(),
+        }
+    }
+}
+
+/// Rebuilds the stored totals unless they were rebuilt within `max_age`. A read that finds them
+/// old while another read rebuilds them waits for that rebuild and then finds them fresh.
+async fn rebuild_if_older_than(pool: &PgPool, max_age: Duration) -> Result<(), sqlx::Error> {
+    if rebuilt_within(pool, max_age).await? {
+        return Ok(());
+    }
+    let mut transaction = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(REBUILD_LOCK)
+        .execute(&mut *transaction)
+        .await?;
+    if !rebuilt_within(&mut *transaction, max_age).await? {
+        rebuild(&mut transaction).await?;
+    }
+    transaction.commit().await
+}
+
+/// Whether the stored totals were rebuilt within `max_age` of now.
+async fn rebuilt_within<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    max_age: Duration,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM listing_source_url_totals_rebuild
+             WHERE rebuilt_at > NOW() - make_interval(secs => $1)
+         )",
+    )
+    .bind(max_age.as_secs_f64())
+    .fetch_one(executor)
+    .await
+}
+
+/// Replaces the stored totals with one pass over every live product URL and records when.
+async fn rebuild(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {STORED_TOTALS}")))
+        .execute(&mut **transaction)
+        .await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO {STORED_TOTALS} ({TOTALS_COLUMNS})
+         SELECT {TOTALS_COLUMNS} FROM {totals} totals",
+        totals = aggregated("$1"),
+    )))
+    .bind(MASS_REMOVAL_HELD_ERROR_KIND)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
+        "INSERT INTO listing_source_url_totals_rebuild (singleton, rebuilt_at)
+         VALUES (TRUE, NOW())
+         ON CONFLICT (singleton) DO UPDATE SET rebuilt_at = EXCLUDED.rebuilt_at",
+    )
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
 
 /// The URL totals of every ListingSource that has live product URLs, one row per ListingSource,
 /// as a parenthesized subquery; `held_removal_kind` is the placeholder the statement binds the
@@ -10,7 +120,7 @@
 /// counted on their own, and `tried_page_urls` those scraped or failing, so a page whose first
 /// scrape failed is in both. A URL's identity conflict run is read only while
 /// `SourceListingIdConflict` is its last error kind.
-pub(super) fn aggregated(held_removal_kind: &str) -> String {
+fn aggregated(held_removal_kind: &str) -> String {
     format!(
         "(
         -- The only pass over every URL: the overview reads each other count of URLs from an
@@ -68,6 +178,18 @@ mod tests {
             )),
             "the overdue condition names STALE_AFTER_DAYS as a literal"
         );
+    }
+
+    #[test]
+    fn should_name_every_stored_column_among_the_aggregated_totals() {
+        let totals = aggregated("$1");
+
+        for column in TOTALS_COLUMNS.split(',').map(str::trim) {
+            assert!(
+                column == "listing_source_id" || totals.contains(&format!("AS {column}")),
+                "the totals select {column}"
+            );
+        }
     }
 
     #[test]
