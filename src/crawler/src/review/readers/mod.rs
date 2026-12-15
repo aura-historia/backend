@@ -15,6 +15,7 @@ mod source_blockers;
 mod source_events;
 mod source_metrics;
 mod source_product_urls;
+mod source_url_totals;
 
 pub use console_overview::ConsoleOverviewReader;
 pub use held_removals::HeldRemovalReader;
@@ -28,3 +29,4 @@ pub use review_queue::{ReviewQuery, ReviewQueueReader};
 pub use source_events::SourceEventReader;
 pub use source_metrics::{HealthCounts, SourceMetrics};
 pub use source_product_urls::{MAX_SOURCE_PRODUCT_URLS, SourceProductUrlReader};
+pub use source_url_totals::URL_TOTALS_MAX_AGE;
