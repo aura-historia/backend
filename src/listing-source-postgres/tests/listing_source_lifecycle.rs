@@ -155,6 +155,48 @@ async fn should_filter_administrator_search_by_lifecycle_and_find_a_withdrawn_si
     );
 }
 
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_refuse_a_withdrawal_that_lacks_part_of_its_decision() {
+    let pool = get_postgres_client().await;
+    let source = insert_source(
+        &pool,
+        "incomplete-withdrawal",
+        "https://incomplete.example/",
+    )
+    .await;
+    let notice = uuid::Uuid::now_v7();
+    let admin = uuid::Uuid::now_v7();
+
+    for (reason, content_notice_id, withdrawn_by) in [
+        (None, None, Some(admin)),
+        (None, Some(notice), Some(admin)),
+        (Some("ADMIN"), Some(notice), Some(admin)),
+        (Some("CONTENT_NOTICE"), None, Some(admin)),
+        (Some("ADMIN"), None, None),
+    ] {
+        let error = sqlx::query(
+            "UPDATE listing_sources SET lifecycle = 'WITHDRAWN', withdrawal_reason = $2, \
+             withdrawal_content_notice_id = $3, withdrawn_at = now(), withdrawn_by = $4 \
+             WHERE listing_source_id = $1",
+        )
+        .bind(source.into_uuid())
+        .bind(reason)
+        .bind(content_notice_id)
+        .bind(withdrawn_by)
+        .execute(&pool)
+        .await
+        .expect_err("an incomplete withdrawal violates the check");
+
+        assert_eq!(
+            Some("listing_sources_withdrawal_check"),
+            error
+                .as_database_error()
+                .and_then(|error| error.constraint()),
+            "{reason:?} {content_notice_id:?} {withdrawn_by:?}"
+        );
+    }
+}
+
 async fn change(
     pool: &sqlx::PgPool,
     source: ListingSourceId,
