@@ -49,10 +49,7 @@ struct MemoryUsage {
 
 impl MemoryUsage {
     fn sample() -> Self {
-        let process = std::fs::read_to_string("/proc/self/status")
-            .ok()
-            .as_deref()
-            .and_then(ProcessMemory::parse);
+        let process = ProcessMemory::read();
         let started = Instant::now();
         let heap = HeapUsage::sample();
         let heap_sample_ms = heap.map(|_| millis_since(started));
@@ -81,8 +78,8 @@ impl MemoryUsage {
             heap_free_mib = heap.map(|h| bytes_to_mib(h.free_bytes)),
             heap_arena_mib = heap.map(|h| bytes_to_mib(h.arena_bytes)),
             heap_sample_ms = self.heap_sample_ms,
-            heap_trim_released = trim.map(|t| t.released),
             heap_trim_ms = trim.map(|t| t.duration_ms),
+            rss_anon_after_trim_mib = trim.and_then(|t| t.rss_anon_after_kib).map(kib_to_mib),
             "Crawler memory usage"
         );
     }
@@ -98,6 +95,13 @@ struct ProcessMemory {
 }
 
 impl ProcessMemory {
+    fn read() -> Option<Self> {
+        std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .as_deref()
+            .and_then(Self::parse)
+    }
+
     /// Reads the fields from `status`; `None` unless every one is present and numeric.
     fn parse(status: &str) -> Option<Self> {
         let field = |name: &str| {
@@ -160,13 +164,17 @@ impl HeapUsage {
 }
 
 /// One return of the arenas' free pages to the system (`malloc_trim(3)`).
+///
+/// What it released is the drop in anonymous resident memory from the sample to just after the
+/// trim. `malloc_trim`'s own result cannot tell: it reports success whenever it advises the kernel
+/// about a free page, even one no longer resident.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct HeapTrim {
-    /// Whether any memory went back to the system.
-    released: bool,
     /// How long the trim took: like the heap sample it locks each arena in turn while it walks
     /// that arena, so allocation in the arena waits that long.
     duration_ms: u64,
+    /// The process's anonymous resident memory just after the trim, unless it could not be read.
+    rss_anon_after_kib: Option<u64>,
 }
 
 impl HeapTrim {
@@ -174,11 +182,12 @@ impl HeapTrim {
     fn run() -> Option<Self> {
         let started = Instant::now();
         // SAFETY: `malloc_trim` only changes malloc's own state under its locks. A padding of zero
-        // keeps nothing spare at the top of the main heap.
-        let released = unsafe { libc::malloc_trim(0) } == 1;
+        // keeps nothing spare at the top of the main heap. Its result is ignored (see the type).
+        unsafe { libc::malloc_trim(0) };
+        let duration_ms = millis_since(started);
         Some(Self {
-            released,
-            duration_ms: millis_since(started),
+            duration_ms,
+            rss_anon_after_kib: ProcessMemory::read().map(|p| p.rss_anon_kib),
         })
     }
 
@@ -257,8 +266,8 @@ mod tests {
             heap_sample_ms: Some(87),
         };
         let trim = HeapTrim {
-            released: true,
             duration_ms: 41,
+            rss_anon_after_kib: Some(5_242_880),
         };
         let (events, _guard) = LoggedEvents::capture();
 
@@ -279,8 +288,8 @@ mod tests {
             ("heap_free_mib", "4000"),
             ("heap_arena_mib", "6000"),
             ("heap_sample_ms", "87"),
-            ("heap_trim_released", "true"),
             ("heap_trim_ms", "41"),
+            ("rss_anon_after_trim_mib", "5120"),
         ];
         for (name, value) in fields {
             assert_eq!(event.field(name), Some(value), "{name}");
@@ -302,8 +311,8 @@ mod tests {
         assert_eq!(event.field("rss_anon_mib"), None);
         assert_eq!(event.field("heap_live_mib"), None);
         assert_eq!(event.field("heap_sample_ms"), None);
-        assert_eq!(event.field("heap_trim_released"), None);
         assert_eq!(event.field("heap_trim_ms"), None);
+        assert_eq!(event.field("rss_anon_after_trim_mib"), None);
     }
 
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -323,19 +332,12 @@ mod tests {
 
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
-    fn should_return_free_pages_between_live_chunks_to_the_system_on_linux_with_glibc() {
-        // Chunks below the mmap threshold come from an arena; freeing every other one leaves free
-        // pages between live chunks that only a trim returns.
-        let mut chunks: Vec<Vec<u8>> = (0..512).map(|_| vec![1_u8; 64 * 1024]).collect();
-        let mut index = 0;
-        chunks.retain(|_| {
-            index += 1;
-            index % 2 == 0
-        });
-
+    fn should_trim_the_heap_and_read_resident_memory_after_it_on_linux_with_glibc() {
         let trim = HeapTrim::run().expect("glibc trims its arenas");
 
-        assert!(trim.released, "the freed pages went back to the system");
-        drop(std::hint::black_box(chunks));
+        assert!(
+            trim.rss_anon_after_kib.is_some(),
+            "resident memory is read after the trim"
+        );
     }
 }
