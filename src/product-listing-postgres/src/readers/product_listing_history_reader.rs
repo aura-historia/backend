@@ -360,4 +360,22 @@ mod tests {
             }]
         );
     }
+
+    #[test]
+    fn should_present_title_side_without_text_as_absent() {
+        let payload = product_listing_event_codec::decode("PRODUCT_LISTING_CHANGED", 1, &json!({
+            "title":{"previous":{"text":"🌿","language":"de"},"current":{"text":"Vase","language":"de"}}
+        })).unwrap();
+        let ProductListingHistoryEntryKind::Changed(changes) = history_kind(payload).unwrap()
+        else {
+            panic!("changed history")
+        };
+        assert_eq!(
+            changes.as_slice(),
+            &[ProductListingHistoryChange::TitleChanged {
+                previous: None,
+                current: Some(Localized::new(Language::De, Title::from("Vase"))),
+            }]
+        );
+    }
 }

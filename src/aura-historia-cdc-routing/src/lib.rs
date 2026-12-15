@@ -642,8 +642,9 @@ fn validate_text_change(value: &Value, field: &str) -> Result<(), CdcRouteError>
         }
         let raw = require_string(required_object(value)?, "text")?;
         // Stored texts are compared: a title change that normalization presents as equal, such
-        // as `𝐕𝐚𝐬𝐞` to `Vase`, is a valid stored event.
-        if field == "title" && Title::from(raw.as_str()).as_ref().is_empty() {
+        // as `𝐕𝐚𝐬𝐞` to `Vase`, is a valid stored event, and so is a side with no text left,
+        // such as `🌿`, which is presented as absent. Only a stored empty title is invalid.
+        if field == "title" && raw.is_empty() {
             return Err(CdcRouteError::InvalidProductListingEventPayload);
         }
         Ok(Some(raw))
@@ -1612,6 +1613,112 @@ mod tests {
                 Err(CdcRouteError::InvalidProductListingEventPayload)
             ));
         }
+    }
+
+    #[test]
+    fn changed_event_routes_title_changes_with_a_side_that_presents_without_text() {
+        let changed = |previous: Value, current: Value| {
+            change(
+                "product_listing_events",
+                json!({
+                    "event_id": "01900000-0000-7000-8000-000000000004",
+                    "product_listing_id": "01900000-0000-7000-8000-000000000003",
+                    "event_type": "PRODUCT_LISTING_CHANGED",
+                    "event_group": "DOMAIN",
+                    "event_type_schema_version": 1,
+                    "payload": {"title": {"previous": previous, "current": current}}
+                }),
+            )
+        };
+        let text = |language: &str, text: &str| json!({"language": language, "text": text});
+        for (previous, current) in [
+            (text("de", "🌿"), text("de", "Vase")),
+            (text("de", "Vase"), text("de", "✨✨")),
+            (text("de", "🌿"), text("de", "✨")),
+            (text("de", "𝐕𝐚𝐬𝐞"), Value::Null),
+            (Value::Null, text("de", "🌿")),
+        ] {
+            assert!(
+                route_change(&changed(previous.clone(), current.clone())).is_ok(),
+                "{previous} -> {current}"
+            );
+        }
+        for (previous, current) in [
+            (text("de", ""), text("de", "Vase")),
+            (text("de", "Vase"), text("de", "")),
+            (Value::Null, Value::Null),
+        ] {
+            assert!(
+                matches!(
+                    route_change(&changed(previous.clone(), current.clone())),
+                    Err(CdcRouteError::InvalidProductListingEventPayload)
+                ),
+                "{previous} -> {current}"
+            );
+        }
+    }
+
+    #[test]
+    fn changed_event_routes_title_changes_that_differ_only_by_language() {
+        let changed = |previous: &str, previous_language: &str, current_language: &str| {
+            change(
+                "product_listing_events",
+                json!({
+                    "event_id": "01900000-0000-7000-8000-000000000004",
+                    "product_listing_id": "01900000-0000-7000-8000-000000000003",
+                    "event_type": "PRODUCT_LISTING_CHANGED",
+                    "event_group": "DOMAIN",
+                    "event_type_schema_version": 1,
+                    "payload": {"title": {
+                        "previous": {"language": previous_language, "text": previous},
+                        "current": {"language": current_language, "text": "Vase"}
+                    }}
+                }),
+            )
+        };
+        for previous in ["Vase", "𝐕𝐚𝐬𝐞"] {
+            assert!(
+                route_change(&changed(previous, "de", "en")).is_ok(),
+                "{previous}"
+            );
+        }
+    }
+
+    #[test]
+    fn changed_event_routes_the_same_jobs_for_a_title_change_that_presents_as_equal() {
+        let changed = |previous: &str| {
+            change(
+                "product_listing_events",
+                json!({
+                    "event_id": "01900000-0000-7000-8000-000000000004",
+                    "product_listing_id": "01900000-0000-7000-8000-000000000003",
+                    "event_type": "PRODUCT_LISTING_CHANGED",
+                    "event_group": "DOMAIN",
+                    "event_type_schema_version": 1,
+                    "payload": {"title": {
+                        "previous": {"language": "de", "text": previous},
+                        "current": {"language": "de", "text": "Vase"}
+                    }}
+                }),
+            )
+        };
+        let queues = |previous: &str| {
+            route_change(&changed(previous))
+                .unwrap_or_else(|error| panic!("{previous:?}: {error}"))
+                .into_iter()
+                .map(|job| job.target_queue)
+                .collect::<Vec<_>>()
+        };
+
+        // The work reads the current listing, so repeating it for a presented no-op is harmless.
+        let expected = vec![
+            WorkerQueue::ProductListingOpenSearch,
+            WorkerQueue::ProductListingContentAssessment,
+            WorkerQueue::ProductListingTranslate,
+            WorkerQueue::ProductListingEmbed,
+        ];
+        assert_eq!(expected, queues("Antike Vase"));
+        assert_eq!(expected, queues("𝐕𝐚𝐬𝐞"));
     }
 
     #[test]
