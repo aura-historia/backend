@@ -641,15 +641,12 @@ fn validate_text_change(value: &Value, field: &str) -> Result<(), CdcRouteError>
             return Ok(None);
         }
         let raw = require_string(required_object(value)?, "text")?;
-        if field == "title" {
-            let title = Title::from(raw);
-            if title.as_ref().is_empty() {
-                return Err(CdcRouteError::InvalidProductListingEventPayload);
-            }
-            Ok(Some(title.to_string()))
-        } else {
-            Ok(Some(raw))
+        // Stored texts are compared: a title change that normalization presents as equal, such
+        // as `ANTIKER STUHL` to `Antiker Stuhl`, is a valid stored event.
+        if field == "title" && Title::from(raw.as_str()).as_ref().is_empty() {
+            return Err(CdcRouteError::InvalidProductListingEventPayload);
         }
+        Ok(Some(raw))
     };
     let previous = text(&change["previous"])?;
     let current = text(&change["current"])?;
@@ -1577,6 +1574,45 @@ mod tests {
                 route_change(&discovered(title)),
                 Err(CdcRouteError::NonCanonicalProductListingEventField { field })
                     if field == "title.text"
+            ));
+        }
+    }
+
+    #[test]
+    fn changed_event_routes_title_changes_whose_stored_texts_present_as_equal() {
+        let changed = |previous: &str, current: &str| {
+            change(
+                "product_listing_events",
+                json!({
+                    "event_id": "01900000-0000-7000-8000-000000000004",
+                    "product_listing_id": "01900000-0000-7000-8000-000000000003",
+                    "event_type": "PRODUCT_LISTING_CHANGED",
+                    "event_group": "DOMAIN",
+                    "event_type_schema_version": 1,
+                    "payload": {"title": {
+                        "previous": {"language": "de", "text": previous},
+                        "current": {"language": "de", "text": current}
+                    }}
+                }),
+            )
+        };
+        for (previous, current) in [
+            ("ANTIKER STUHL", "Antiker Stuhl"),
+            ("Vase", "VASE"),
+            ("𝐕𝐚𝐬𝐞", "Vase"),
+        ] {
+            assert!(
+                route_change(&changed(previous, current)).is_ok(),
+                "{previous:?} -> {current:?}"
+            );
+        }
+        for (previous, current) in [
+            ("Antiker Stuhl", "Antiker Stuhl"),
+            ("Antiker Stuhl", "Antiker  Stuhl"),
+        ] {
+            assert!(matches!(
+                route_change(&changed(previous, current)),
+                Err(CdcRouteError::InvalidProductListingEventPayload)
             ));
         }
     }

@@ -136,8 +136,11 @@ Stored titles and events, and in-flight ingestion jobs and outbox snapshots, wri
 constructor remain readable when they satisfy the structural rules, including the bounded
 trailing whitespace of the old constructor and shortened ellipses from prior rehydration.
 Readers present the current canonical value without rewriting immutable history; a later
-aggregate write stores it. Leading whitespace, case/punctuation changes and overlength
-titles still fail validation. This compatibility does not regenerate public IDs or slugs.
+aggregate write stores it. A stored title change whose texts the current constructor presents
+as equal, such as `ANTIKER STUHL` to `Antiker Stuhl`, stays readable and is shown with equal
+values; one whose stored texts are equal is invalid. Leading whitespace, case/punctuation
+changes and overlength titles still fail validation. This compatibility does not regenerate
+public IDs or slugs.
 
 After construction, text comparisons trim and collapse Unicode whitespace runs while retaining
 word boundaries, language and presence. Equivalent text preserves stored formatting and is a
