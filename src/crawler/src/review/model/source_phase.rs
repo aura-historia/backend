@@ -7,7 +7,9 @@
 
 use super::{QueryValue, SourceLabel};
 use crate::network::policy::DomainFailureKind;
-use crate::spider::candidate_service::NO_PRODUCT_URL_ERROR_KINDS;
+use crate::spider::candidate_service::{
+    NO_PRODUCT_URL_ERROR_KINDS, UNPRODUCTIVE_TRUNCATION_ERROR_KIND,
+};
 use crate::spider::discovery::website_spider::CrawlFailureKind;
 use serde::Serialize;
 
@@ -336,9 +338,10 @@ pub const fn crawl_failure_blocker(kind: CrawlFailureKind) -> SourceBlocker {
 }
 
 /// Every persisted `last_crawl_error_kind` that blocks, with its blocker: each
-/// [`CrawlFailureKind`], and the kinds of a crawl that delivered pages but found no product URL
-/// ([`NO_PRODUCT_URL_ERROR_KINDS`]). Any other kind, such as the crawler's own `spider_run_error`,
-/// is the crawler's fault and blocks no source.
+/// [`CrawlFailureKind`], the kinds of a crawl that delivered pages but found no product URL
+/// ([`NO_PRODUCT_URL_ERROR_KINDS`]), and the parked crawl whose truncations met too few product
+/// pages ([`UNPRODUCTIVE_TRUNCATION_ERROR_KIND`]). Any other kind, such as the crawler's own
+/// `spider_run_error`, is the crawler's fault and blocks no source.
 pub fn crawl_error_kind_blockers() -> impl Iterator<Item = (&'static str, SourceBlocker)> {
     CrawlFailureKind::ALL
         .into_iter()
@@ -346,6 +349,7 @@ pub fn crawl_error_kind_blockers() -> impl Iterator<Item = (&'static str, Source
         .chain(
             NO_PRODUCT_URL_ERROR_KINDS
                 .into_iter()
+                .chain([UNPRODUCTIVE_TRUNCATION_ERROR_KIND])
                 .map(|kind| (kind, SourceBlocker::NoProductUrls)),
         )
 }
@@ -437,7 +441,10 @@ mod tests {
                 kind.as_str()
             );
         }
-        for kind in NO_PRODUCT_URL_ERROR_KINDS {
+        for kind in NO_PRODUCT_URL_ERROR_KINDS
+            .into_iter()
+            .chain([UNPRODUCTIVE_TRUNCATION_ERROR_KIND])
+        {
             assert!(
                 crawl_error_kind_blockers()
                     .any(|(each, blocker)| each == kind && blocker.phase() == Extractable),

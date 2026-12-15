@@ -405,6 +405,7 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
                  last_crawl_error_kind = NULL, \
                  last_crawl_outcome = NULL, \
                  crawl_truncation_count = 0, \
+                 crawl_unproductive_truncation_count = 0, \
                  crawl_rate_limit_streak = 0, \
                  crawl_rate_limited_until = NULL, \
                  last_crawl_run_at = NULL, \

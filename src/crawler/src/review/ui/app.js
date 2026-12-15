@@ -1840,9 +1840,12 @@ function sourceConditions(source) {
     const conditions = [];
     if (source.last_crawl_outcome === 'NEEDS_OPERATOR') {
         const failure = describeFailure(source.last_crawl_error_kind);
+        const streak = source.last_crawl_error_kind === 'UnproductiveTruncation'
+            ? pluralize(Number(source.crawl_unproductive_truncation_count) || 0, 'unfinished crawl among too few product pages', 'unfinished crawls among too few product pages')
+            : pluralize(Number(source.crawl_failure_count) || 0, 'failed crawl', 'failed crawls');
         conditions.push({
             key: 'crawl_needs_operator', text: 'Crawl needs operator',
-            more: `${failure.label} · ${pluralize(Number(source.crawl_failure_count) || 0, 'failed crawl', 'failed crawls')}`,
+            more: `${failure.label} · ${streak}`,
             detail: failure.cause,
             title: 'The crawl is not retried until an operator resumes it, the presentation URL changes in the admin API or crawling is disabled'
         });
@@ -2014,6 +2017,8 @@ const FAILURES = {
     InsufficientInferenceSample: {label: 'Too few pages to classify', cause: 'The crawl found too few pages to tell which URLs are products.', profile: 'recoverable'},
     NoProductUrls: {label: 'No product URLs', cause: 'The crawl found no URL that looks like a product page.', profile: 'recoverable'},
     NoUrlPattern: {label: 'No URL pattern', cause: 'No URL pattern separates the shop\'s product pages.', profile: 'recoverable'},
+    UnproductiveTruncation: {label: 'Crawls never finish', cause: 'Its crawls kept running out of time with pages left while the pages fetched from their frontier met fewer than one product page per 100, as a crawler trap does.', profile: 'recoverable',
+        next: 'Not crawled again until an operator resumes it; resuming continues from the pages the last crawl left.'},
     PendingUrlPatternReview: {label: 'URL pattern in review', cause: 'The crawl waits for the URL-pattern review.', profile: 'recoverable'},
     spider_run_error: {label: 'Crawler error', cause: 'The crawl failed on an internal or configuration fault.', profile: 'internal'},
     TIMEOUT: {label: 'Timeouts', cause: 'Pages of the shop do not answer in time.', profile: 'circuit'},
@@ -2070,6 +2075,16 @@ function describeFailure(kind, statusCode = null) {
 
 function failureDetail(failure) {
     return [failure.cause, failure.next].filter(Boolean).join(' ');
+}
+
+// The source's run of unfinished full crawls, and how many of the latest met too few product pages,
+// which parks the crawl for an operator once it is long enough.
+function truncationStreakText(source) {
+    const truncations = Number(source.crawl_truncation_count) || 0;
+    if (truncations === 0) return '';
+    const unproductive = Number(source.crawl_unproductive_truncation_count) || 0;
+    const unproductiveText = unproductive > 0 ? ` (${formatCount(unproductive)} among too few product pages)` : '';
+    return ` · ${pluralize(truncations, 'unfinished crawl', 'unfinished crawls')} in a row${unproductiveText}`;
 }
 
 // A source with crawling off, labelled or disabled, has no next crawl whatever its timer says.
@@ -2444,7 +2459,7 @@ function renderSourceHealth(source) {
     if (qualification) lines.push(qualification);
     if (openQualificationForms.has(source.listing_source_id)) lines.push(renderQualificationForm(source.listing_source_id));
     const crawl = source.last_crawl_outcome
-        ? `${escapeHtml(reasonWord(source.last_crawl_outcome))}${source.last_successful_crawl ? ` ${timeBadge(source.last_successful_crawl, 'Last successful crawl')}` : ''}${Number(source.crawl_failure_count) > 0 && source.last_crawl_outcome !== 'NEEDS_OPERATOR' ? ` · ${pluralize(Number(source.crawl_failure_count), 'failed crawl', 'failed crawls')}` : ''}`
+        ? `${escapeHtml(reasonWord(source.last_crawl_outcome))}${source.last_successful_crawl ? ` ${timeBadge(source.last_successful_crawl, 'Last successful crawl')}` : ''}${Number(source.crawl_failure_count) > 0 && source.last_crawl_outcome !== 'NEEDS_OPERATOR' ? ` · ${pluralize(Number(source.crawl_failure_count), 'failed crawl', 'failed crawls')}` : ''}${truncationStreakText(source)}`
         : 'not crawled yet';
     // The status lines say what the failure streak is; this row adds only when the source last scraped.
     const scrape = source.last_successful_scrape

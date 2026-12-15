@@ -46,6 +46,12 @@ pub const NO_PRODUCT_URL_ERROR_KINDS: [&str; 3] = [
     "NoUrlPattern",
 ];
 
+/// Persisted `last_crawl_error_kind` of a ListingSource that waits for an operator because its
+/// truncated full crawls kept running out of time among too few product pages, as a crawler
+/// trap's continuations do (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`). No
+/// crawl failed: the kind names why the source left the schedule.
+pub const UNPRODUCTIVE_TRUNCATION_ERROR_KIND: &str = "UnproductiveTruncation";
+
 /// Whether [`SpiderCandidateService::mark_crawl_awaiting_url_pattern_review`] recorded the wait.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UrlPatternReviewWaitWrite {
@@ -58,6 +64,53 @@ pub enum UrlPatternReviewWaitWrite {
     /// The ListingSource moved to another crawl root after the run started, or was removed; nothing
     /// was written ([`CrawlOutcomeWrite::RootMoved`]).
     RootMoved,
+}
+
+/// What a truncated full crawl records: the ListingSource's new truncation streaks and what follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CrawlTruncationWrite {
+    /// Consecutive truncations that ran out of time with URLs left.
+    pub truncation_count: i32,
+    /// Of those, the consecutive latest that met fewer than one product page per 100 pages
+    /// fetched from their frontier.
+    pub unproductive_truncation_count: i32,
+    pub follow_up: TruncationFollowUp,
+}
+
+/// What follows a truncated full crawl.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TruncationFollowUp {
+    /// The next crawl continues the frontier the crawl left, from `next_crawl_at` on.
+    Continue { next_crawl_at: time::OffsetDateTime },
+    /// The ListingSource's unproductive truncations reached their escalation count: it waits for
+    /// an operator as [`NEEDS_OPERATOR_CRAWL_OUTCOME`] with [`UNPRODUCTIVE_TRUNCATION_ERROR_KIND`].
+    WaitForOperator,
+}
+
+impl TruncationFollowUp {
+    /// When the next crawl is due; `None` while the ListingSource waits for an operator.
+    pub fn next_crawl_at(self) -> Option<time::OffsetDateTime> {
+        match self {
+            Self::Continue { next_crawl_at } => Some(next_crawl_at),
+            Self::WaitForOperator => None,
+        }
+    }
+
+    /// The persisted `last_crawl_outcome` the truncation records.
+    pub fn crawl_outcome(self) -> &'static str {
+        match self {
+            Self::Continue { .. } => CrawlCompletion::HardTimeoutTruncated.as_str(),
+            Self::WaitForOperator => NEEDS_OPERATOR_CRAWL_OUTCOME,
+        }
+    }
+
+    /// The `last_crawl_error_kind` the truncation records; `None` keeps the stored one.
+    pub fn error_kind(self) -> Option<&'static str> {
+        match self {
+            Self::Continue { .. } => None,
+            Self::WaitForOperator => Some(UNPRODUCTIVE_TRUNCATION_ERROR_KIND),
+        }
+    }
 }
 
 /// What a run whose crawl a shop's rate-limit answer stopped records,
@@ -78,6 +131,10 @@ pub struct SpiderCandidate {
     pub last_crawl_error_kind: Option<String>,
     /// Consecutive hard-timeout truncations since the last full crawl.
     pub crawl_truncation_count: i32,
+    /// Of those, the consecutive latest that met fewer than one product page per 100 pages
+    /// fetched from their frontier
+    /// (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`).
+    pub crawl_unproductive_truncation_count: i32,
     /// The ListingSource's rate-limit streak: it grows with each crawl a shop's
     /// rate-limit answer stopped, shrinks with each crawl the wall-clock budget
     /// cut short without one and clears with a full crawl. It slows the
@@ -133,13 +190,14 @@ pub trait SpiderCandidateService: Send + Sync {
         root: &CrawledRoot,
         completion: CrawlCompletion,
     ) -> Result<CrawlOutcomeWrite, sqlx::Error>;
-    /// Records a hard-timeout truncation without touching failure state; it
-    /// steps the rate-limit streak down by one.
+    /// Records a hard-timeout truncation of a full crawl without touching the failure streak; it
+    /// steps the rate-limit streak down by one. A truncation that waits for an operator records
+    /// [`NEEDS_OPERATOR_CRAWL_OUTCOME`] with [`UNPRODUCTIVE_TRUNCATION_ERROR_KIND`] and no next
+    /// crawl.
     async fn mark_crawl_truncated(
         &self,
         root: &CrawledRoot,
-        crawl_truncation_count: i32,
-        next_crawl_at: time::OffsetDateTime,
+        truncation: CrawlTruncationWrite,
     ) -> Result<CrawlOutcomeWrite, sqlx::Error>;
     /// Records a crawl the crawler's shutdown ended ([`CrawlCompletion::Stopped`]) without
     /// touching failure, truncation or rate-limit state; the next crawl is due at `next_crawl_at`
@@ -205,6 +263,7 @@ struct SpiderCandidateRow {
     crawl_failure_count: i32,
     last_crawl_error_kind: Option<String>,
     crawl_truncation_count: i32,
+    crawl_unproductive_truncation_count: i32,
     crawl_rate_limit_streak: i32,
     full_crawl_due: bool,
 }
@@ -230,6 +289,7 @@ impl SpiderCandidateService for SpiderCandidateServiceImpl {
                    crawl_failure_count,
                    last_crawl_error_kind,
                    crawl_truncation_count,
+                   crawl_unproductive_truncation_count,
                    crawl_rate_limit_streak,
                    (last_crawled IS NULL
                     OR last_crawled < NOW() - make_interval(secs => $3)) AS full_crawl_due
@@ -267,6 +327,7 @@ impl SpiderCandidateService for SpiderCandidateServiceImpl {
                     crawl_failure_count: row.crawl_failure_count,
                     last_crawl_error_kind: row.last_crawl_error_kind,
                     crawl_truncation_count: row.crawl_truncation_count,
+                    crawl_unproductive_truncation_count: row.crawl_unproductive_truncation_count,
                     crawl_rate_limit_streak: row.crawl_rate_limit_streak,
                     kind: match row.full_crawl_due {
                         true => CrawlKind::Full,
@@ -327,6 +388,7 @@ impl SpiderCandidateService for SpiderCandidateServiceImpl {
                  last_crawl_error_kind = NULL,
                  next_crawl_at = NULL,
                  crawl_truncation_count = 0,
+                 crawl_unproductive_truncation_count = 0,
                  crawl_rate_limit_streak = 0,
                  crawl_rate_limited_until = NULL,
                  last_crawl_outcome = $2,
@@ -345,22 +407,26 @@ impl SpiderCandidateService for SpiderCandidateServiceImpl {
     async fn mark_crawl_truncated(
         &self,
         root: &CrawledRoot,
-        crawl_truncation_count: i32,
-        next_crawl_at: time::OffsetDateTime,
+        truncation: CrawlTruncationWrite,
     ) -> Result<CrawlOutcomeWrite, sqlx::Error> {
+        let follow_up = truncation.follow_up;
         let result = sqlx::query(
             "UPDATE listing_sources
              SET crawl_truncation_count = $2,
+                 crawl_unproductive_truncation_count = $3,
                  crawl_rate_limit_streak = GREATEST(crawl_rate_limit_streak - 1, 0),
-                 next_crawl_at = $3,
-                 last_crawl_outcome = $4,
+                 next_crawl_at = $4,
+                 last_crawl_outcome = $5,
+                 last_crawl_error_kind = COALESCE($6, last_crawl_error_kind),
                  last_crawl_run_at = NOW()
-             WHERE listing_source_id = $1 AND crawl_root_url = $5",
+             WHERE listing_source_id = $1 AND crawl_root_url = $7",
         )
         .bind(root.listing_source_id.as_uuid())
-        .bind(crawl_truncation_count)
-        .bind(next_crawl_at)
-        .bind(CrawlCompletion::HardTimeoutTruncated.as_str())
+        .bind(truncation.truncation_count)
+        .bind(truncation.unproductive_truncation_count)
+        .bind(follow_up.next_crawl_at())
+        .bind(follow_up.crawl_outcome())
+        .bind(follow_up.error_kind())
         .bind(&root.crawl_root_url)
         .execute(&self.pool)
         .await?;

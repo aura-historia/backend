@@ -149,6 +149,8 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
         s.last_crawl_outcome IS NOT DISTINCT FROM 'FAILED' AS crawl_failed,
         s.last_crawl_error_kind,
         s.crawl_failure_count,
+        s.crawl_truncation_count,
+        s.crawl_unproductive_truncation_count,
         s.next_crawl_at,
         s.scrape_failure_streak,
         s.last_scrape_status_code,
@@ -697,6 +699,9 @@ fn overview_of_row(
             last_crawl_outcome: row.try_get("last_crawl_outcome")?,
             last_crawl_error_kind: row.try_get("last_crawl_error_kind")?,
             crawl_failure_count: row.try_get("crawl_failure_count")?,
+            crawl_truncation_count: row.try_get("crawl_truncation_count")?,
+            crawl_unproductive_truncation_count: row
+                .try_get("crawl_unproductive_truncation_count")?,
             next_crawl_at: row.try_get("next_crawl_at")?,
             scrape_failure_streak: row.try_get("scrape_failure_streak")?,
             last_scrape_status_code: row.try_get("last_scrape_status_code")?,

@@ -144,6 +144,13 @@ pub struct CrawlStateOverview {
     pub last_crawl_outcome: Option<String>,
     pub last_crawl_error_kind: Option<String>,
     pub crawl_failure_count: i32,
+    /// Consecutive truncated full crawls that ran out of time with URLs left; 0 once a full crawl
+    /// completes.
+    pub crawl_truncation_count: i32,
+    /// Of those, the consecutive latest that met fewer than one product page per 100 pages
+    /// fetched from their frontier, which stops the crawl for an operator once it reaches its escalation count
+    /// (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`).
+    pub crawl_unproductive_truncation_count: i32,
     #[serde(with = "time::serde::rfc3339::option")]
     pub next_crawl_at: Option<time::OffsetDateTime>,
     /// The source's consecutive scrape failures of one kind, as its scraper circuit records them;
@@ -209,6 +216,8 @@ mod tests {
                 last_crawl_outcome: Some("NEEDS_OPERATOR".to_owned()),
                 last_crawl_error_kind: Some("NoUrlPattern".to_owned()),
                 crawl_failure_count: 5,
+                crawl_truncation_count: 30,
+                crawl_unproductive_truncation_count: 28,
                 next_crawl_at: None,
                 scrape_failure_streak: 3,
                 last_scrape_status_code: Some(503),
@@ -275,6 +284,8 @@ mod tests {
         assert_eq!(json["last_crawl_outcome"], "NEEDS_OPERATOR");
         assert_eq!(json["last_crawl_error_kind"], "NoUrlPattern");
         assert_eq!(json["crawl_failure_count"], 5);
+        assert_eq!(json["crawl_truncation_count"], 30);
+        assert_eq!(json["crawl_unproductive_truncation_count"], 28);
         assert!(json["next_crawl_at"].is_null());
     }
 
