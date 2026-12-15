@@ -154,7 +154,21 @@ bash "$alt/scripts/linux/package-release.sh" "$sha_d" "$tmp/build" "$tmp/release
 
 export CRAWLER_ROOT="$tmp/opt2" CRAWLER_RELEASES_API_URL="https://example.test/api"
 mkdir -p "$CRAWLER_ROOT"
-api() { for sha in "$@"; do printf '{"tag_name": "crawler-%s"},\n' "$sha"; done > "$FAKE_API_JSON"; }
+# The releases list as GitHub serves it: one line, a release's tag before its publication time and
+# its assets' own times. api_dated takes <sha>@<published_at> pairs in list order; api lists newest
+# first, as GitHub mostly does.
+api_dated() {
+  local entry sep="" id=0
+  printf '['
+  for entry in "$@"; do
+    id=$((id + 1))
+    printf '%s{"id":%s,"tag_name":"crawler-%s","name":"x","draft":false,"created_at":"2000-01-01T00:00:00Z","published_at":"%s","assets":[{"name":"a","created_at":"2099-01-01T00:00:00Z","updated_at":"2099-01-01T00:00:00Z"}],"body":"\\"published_at\\": \\"2099-01-01T00:00:00Z\\""}' \
+      "$sep" "$id" "${entry%@*}" "${entry#*@}"
+    sep=","
+  done
+  printf ']\n'
+} > "$FAKE_API_JSON"
+api() { local i=$# entries=(); for sha in "$@"; do entries+=("${sha}@2026-01-01T00:00:$(printf '%02d' "$i")Z"); i=$((i - 1)); done; api_dated "${entries[@]}"; }
 autodeploy() { bash "$SCRIPT_DIR/autodeploy.sh" > "$tmp/log/autodeploy.out" 2>&1; }
 
 deploy "$sha_a" >/dev/null 2>&1
@@ -260,6 +274,26 @@ status=0; FAKE_FAIL_DAEMON_RELOAD=1 deploy --db-restored --install-units "$sha_d
 [[ "$status" -eq 4 ]] || fail "a failed daemon-reload exited ${status}, not 4"
 bin_is "$sha_e" || fail "a failed deploy left the build it switched to, not the one it replaced"
 if ! active crawler-server || ! active review-agent-runner; then fail "the services stayed stopped after a failed deploy"; fi
+
+# GitHub does not list releases in date order (#3403): the release published last is deployed, even
+# when the running one is listed first, and a draft or another workflow's release does not count.
+bash "$alt/scripts/linux/package-release.sh" "$sha_f" "$tmp/build" "$tmp/releases-out" >/dev/null
+api_dated "${sha_e}@2026-02-01T10:00:00Z" "${sha_f}@2026-02-01T16:00:00Z" "${sha_c}@2026-02-01T11:00:00Z"
+sed -i 's/}\]$/},{"tag_name":"crawler-'"$sha_g"'","draft":true,"published_at":null},{"tag_name":"backend-1","published_at":"2099-01-01T00:00:00Z"}]/' "$FAKE_API_JSON"
+autodeploy || fail "autodeploy of a release published after the listed-first running one failed"
+bin_is "$sha_f" || fail "autodeploy took the first listed release, not the one published last"
+
+# A newest release that stays undeployed says so at every run, without failing the unit.
+deploy "$sha_e" >/dev/null 2>&1 || fail "the manual rollback to ${sha_e} failed"
+: > "$FAKE_LOG"; autodeploy || fail "a newest release left to an operator failed the unit"
+bin_is "$sha_e" && ! grep -q "systemctl" "$FAKE_LOG" || fail "autodeploy undid a manual rollback"
+grep -q "the newest release ${sha_f} does not run" "$tmp/log/autodeploy.out" || fail "an undeployed newest release was not logged"
+
+# A list whose tags cannot be paired with their publication times fails the unit and changes nothing.
+printf '[{"published_at":"2026-03-01T00:00:00Z","tag_name":"crawler-%s"}]\n' "$sha_h" > "$FAKE_API_JSON"
+: > "$FAKE_LOG"
+autodeploy && fail "autodeploy took an unreadable releases list for one without a newer release"
+! grep -q "systemctl" "$FAKE_LOG" || fail "autodeploy acted on an unreadable releases list"
 
 # --- A legacy host: rollback to the adopted binaries, partial releases and pruning. ---
 export CRAWLER_ROOT="$tmp/opt3"
