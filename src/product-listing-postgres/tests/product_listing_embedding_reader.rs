@@ -20,9 +20,21 @@ async fn should_find_no_similarity_seed_of_a_taken_down_listing_until_lifted() {
         ProductListingEmbeddingLookup::ById(product_listing_id),
         ProductListingEmbeddingLookup::ByTitleSlug(title_slug_id),
     ];
+    // A withdrawn listing keeps its embedding and its seed: only a takedown hides it.
+    sqlx::query("UPDATE product_listings SET lifecycle = 'WITHDRAWN', availability = NULL WHERE product_listing_id = $1")
+        .bind(product_listing_id.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("withdraw listing: {error}"));
+    for lookup in lookups.clone() {
+        assert!(
+            find_embedding(&pool, &lookup).await.is_some(),
+            "withdrawn seed is missing: {lookup:?}"
+        );
+    }
+
     set_taken_down(&pool, product_listing_id, true).await;
 
-    // A withdrawn listing keeps its embedding, so only the takedown hides the seed.
     for lookup in lookups.clone() {
         assert_eq!(None, find_embedding(&pool, &lookup).await, "{lookup:?}");
     }
