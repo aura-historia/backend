@@ -2,6 +2,12 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-15 — Taken-down listings are hidden (#3399)
+
+- **Changed:** while a product listing is taken down, `GET /v1/product-listings/{productListingId}/history` (`getProductListingHistory`) returns `404 PRODUCT_LISTING_NOT_FOUND`, like its public detail, instead of its history.
+- **Changed:** while a product listing is taken down, `GET /v1/me/watchlist` (`getWatchlistProductListings`), `GET /v1/me/search-filters/{userSearchFilterId}/matches` (`listSearchFilterMatches`) and `GET /v1/me/notifications` (`listNotifications`) leave it, its matches and its notifications out, with no placeholder, and `PATCH /v1/me/watchlist/{productListingId}` (`patchWatchlistProduct`) returns `404 PRODUCT_LISTING_NOT_FOUND` for its entry. A notification email of it that is still pending is not sent. Its watchlist entries count toward no watchlist quota. Lifting the takedown shows everything again; nothing is deleted. Administrator reads still show the listing, and partner reads still show it as `WITHDRAWN`.
+- **MCP:** `getProductListingHistory`, `getWatchlistProductListings`, `patchWatchlistProduct`, `listSearchFilterMatches` and `listNotifications` hide a taken-down listing the same way. No tool was renamed or removed, and their descriptions are unchanged.
+
 ## 2026-12-14 — Durable product listing takedown (#3365)
 
 - **Additive:** `POST /v1/admin/product-listings/{productListingId}/takedown` (`takeDownAdminProductListing`) and `POST /v1/admin/product-listings/{productListingId}/takedown/lift` (`liftAdminProductListingTakedown`) take `{ "expectedVersion": n }` and answer `200` with `productListingId`, the resulting `expectedVersion` and `outcome` (`CHANGED` or `UNCHANGED`), like restore. They need the `ADMIN` role and `product-listings:write`, refuse service and system principals with `403`, return `409 PRODUCT_LISTING_CONCURRENCY_CONFLICT` for a stale version, and always send `Cache-Control: private, no-store`. Taking down withdraws the listing and keeps it withdrawn until the takedown is lifted; taking down a taken-down listing keeps the first takedown. Lifting restores it like an explicit restore, with unknown availability, and returns `409 LISTING_SOURCE_WITHDRAWN` while its ListingSource is withdrawn ([takedown](product-listing.md#takedown)).

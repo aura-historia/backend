@@ -85,6 +85,10 @@ impl SearchFilterMatchReader for SqlxSearchFilterReader {
     }
 }
 
+/// Matches of taken-down listings are hidden (docs/product-listing.md#takedown), so they neither
+/// fill a page nor end it early.
+const EXCEPT_TAKEN_DOWN_LISTINGS: &str = " AND NOT EXISTS (SELECT 1 FROM product_listings taken_down WHERE taken_down.product_listing_id=search_filter_matches.product_listing_id AND taken_down.taken_down_at IS NOT NULL)";
+
 async fn match_rows(
     pool: &PgPool,
     filter_id: uuid::Uuid,
@@ -95,7 +99,8 @@ async fn match_rows(
     let mut query_builder = QueryBuilder::<Postgres>::new("SELECT ");
     query_builder
         .push(MATCH_COLUMNS)
-        .push(" FROM search_filter_matches WHERE user_search_filter_id=$1");
+        .push(" FROM search_filter_matches WHERE user_search_filter_id=$1")
+        .push(EXCEPT_TAKEN_DOWN_LISTINGS);
     query_builder.push(match (order, after.is_some()) {
         (SortOrder::Asc, true) => {
             " AND (created>$2 OR (created=$2 AND product_listing_id>$3)) ORDER BY created ASC, product_listing_id ASC LIMIT $4"

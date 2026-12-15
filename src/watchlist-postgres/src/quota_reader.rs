@@ -51,8 +51,10 @@ impl WatchlistQuotaReader for SqlxWatchlistQuotaReader<'_> {
         &mut self,
         user_id: UserId,
     ) -> Result<usize, WatchlistQuotaReadError> {
+        // An entry of a taken-down listing is hidden from its user, who can neither see nor
+        // remove it, so it occupies no quota (docs/product-listing.md#takedown).
         let count = sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM product_listing_watchlist WHERE user_id = $1 AND state = 'ACTIVE'",
+            "SELECT count(*) FROM product_listing_watchlist watchlist WHERE watchlist.user_id = $1 AND watchlist.state = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM product_listings taken_down WHERE taken_down.product_listing_id = watchlist.product_listing_id AND taken_down.taken_down_at IS NOT NULL)",
         )
         .bind(user_id.into_uuid())
         .fetch_one(self.tx.connection())

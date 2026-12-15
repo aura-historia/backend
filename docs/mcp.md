@@ -269,7 +269,7 @@ operations such as the `/v1/admin/listing-source-estimates` routes: MCP register
 | `getProductListing` | `productListingId`, language/currency; returns the complete public detail envelope. |
 | `getProductListingByTitleSlug` | `productListingTitleSlugId`, language/currency; returns the same detail envelope. |
 | `getSimilarProductListings` | `productListingId`, language/currency, optional `size` (default 20, clamped to 1–50); returns `EMBEDDING_PENDING` or `READY` with `items`. |
-| `getProductListingHistory` | `productListingId`, optional `currency`; returns every shared history entry inside `{ "result": [...] }`. |
+| `getProductListingHistory` | `productListingId`, optional `currency`; returns every shared history entry inside `{ "result": [...] }`. A [taken-down](product-listing.md#takedown) listing is not found. |
 | `listAuctions` | Source, format, reported status, schedule range, `timeRole`, sort/order, `pageSize`, `searchAfter`; returns the public auction directory. |
 | `getAuction` | `auctionId`; returns source metadata, schedule, reported status/counts, visible count and catalogue/outbound links. |
 | `getAuctionCatalogue` | `auctionId`, language/currency, `pageSize`, `searchAfter`; returns public lots with existing listing presentation. |

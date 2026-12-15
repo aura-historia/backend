@@ -1115,7 +1115,6 @@ impl From<ListSearchFilterMatchesError> for ApiError {
                     .with_detail("Search filter was not found.")
             }
             ListSearchFilterMatchesError::ProductListingDetailsInvalid { .. }
-            | ListSearchFilterMatchesError::MatchedProductListingMissing { .. }
             | ListSearchFilterMatchesError::PricingFxSnapshotInvalid { .. }
             | ListSearchFilterMatchesError::SaleFxSnapshotMismatch { .. }
             | ListSearchFilterMatchesError::ProductListingPriceConversionFailed { .. } => {

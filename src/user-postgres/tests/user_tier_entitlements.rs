@@ -559,6 +559,44 @@ async fn should_reactivate_only_plan_restricted_resources_on_upgrade() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_neither_rank_nor_change_watchlist_entries_of_taken_down_listings() {
+    let pool = get_postgres_client().await;
+    let unit = SqlxUnitOfWork::new(pool.clone());
+    let entitlements = SqlxUserTierEntitlementsFactory::new();
+    let user_id = seed_user(&pool, "tier-entitlements-taken-down@example.com", "FREE").await;
+    let quota = usize::from(
+        UserTier::Free
+            .active_watchlist_quota()
+            .unwrap_or_else(|| panic!("FREE has a watchlist quota")),
+    );
+    // One entry more than the quota; the newest, last, is of a taken-down listing.
+    let watchlist_ids =
+        seed_watchlist_entries(&pool, user_id, quota + 1, OffsetDateTime::now_utc()).await;
+    let (oldest, taken_down) = (watchlist_ids[0], watchlist_ids[quota]);
+    sqlx::query("UPDATE product_listings SET lifecycle = 'WITHDRAWN', availability = NULL, takedown_reason = 'ADMIN', taken_down_at = now(), taken_down_by = gen_random_uuid() WHERE product_listing_id = $1")
+        .bind(taken_down)
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("failed to take down product listing: {error:?}"));
+    let taken_down_version = version_for_watchlist_entry(&pool, user_id, taken_down).await;
+
+    reconcile(&unit, &entitlements, user_id, UserTier::Free).await;
+
+    assert_eq!(
+        "ACTIVE",
+        state_for_watchlist_entry(&pool, user_id, oldest).await
+    );
+    assert_eq!(
+        "ACTIVE",
+        state_for_watchlist_entry(&pool, user_id, taken_down).await
+    );
+    assert_eq!(
+        taken_down_version,
+        version_for_watchlist_entry(&pool, user_id, taken_down).await
+    );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_keep_newest_filters_active_and_restore_the_rest_when_ultimate_exceeds_its_quota() {
     let pool = get_postgres_client().await;
     let unit = SqlxUnitOfWork::new(pool.clone());

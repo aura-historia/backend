@@ -4107,7 +4107,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "404":
-          description: Product not found
+          description: Product not found, or taken down
           content:
             application/problem+json:
               schema:
@@ -5671,7 +5671,8 @@ paths:
         Returns persisted product-listing matches associated with the authenticated user’s saved
         search filter. Results are read from stored match state and returned with cursor-based
         pagination in ascending persisted match-creation order. This endpoint does not execute a
-        live search or preview the filter against current product listings.
+        live search or preview the filter against current product listings. Matches of a taken-down
+        listing are left out while the takedown stands.
 
         New matches are discovered by bounded scheduled matching of active ordinary and enhanced
         filters, subject to product-search projection lag. Semantic candidates are individually
@@ -6068,6 +6069,7 @@ paths:
       summary: List user's watchlist product-listings
       description:
         "Retrieves all product-listings in the authenticated user's watchlist in watchlist creation order.
+        Entries of a taken-down listing are left out while the takedown stands; they count toward no watchlist quota.
 
         Each result contains current product data and user-specific state. Cognito users receive every section;
 
@@ -10446,7 +10448,8 @@ paths:
         Returns personalized product data (`item` and `userState`) after applying the update, including
         for an empty `{}` no-op. `userState.watchlist.watching` reflects whether the entry is active, and
         `userState.watchlist.notifications` reflects the stored notification setting. Withdrawn
-        listings retain their usual redaction.
+        listings retain their usual redaction. The entry of a taken-down listing returns
+        `404 PRODUCT_LISTING_NOT_FOUND` while the takedown stands.
 
         Requires a valid user bearer credential. Delegated credentials require `watchlist:write` for the update.
         Like other listing reads, each `userState` section in the response requires its read scope, so
@@ -10675,7 +10678,9 @@ paths:
 
         is applied from the user’s preferences. Product image URLs are presented according to the authenticated
 
-        user’s `showUnassessedOrSensitiveContent` preference.
+        user’s `showUnassessedOrSensitiveContent` preference. Notifications of a taken-down listing are left out
+
+        while the takedown stands.
 
         "
       operationId: listNotifications

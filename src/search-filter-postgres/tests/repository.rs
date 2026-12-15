@@ -1,7 +1,9 @@
 mod support;
 
+use application::pagination::Cursor;
 use application::transaction::{Transaction, UnitOfWork};
 use domain_primitives::event_id::EventId;
+use domain_primitives::sort::SortOrder;
 use fxrate_core::FxRateId;
 use localization::Language;
 use money::Currency;
@@ -24,11 +26,12 @@ use search_filter_postgres::{
     SqlxSearchFilterRepositoryFactory,
 };
 use search_filter_service::ports::{
-    SearchFilterMatchNotificationSourceReader, SearchFilterMatchNotificationSourceReaderFactory,
-    SearchFilterMatchPersistOutcome, SearchFilterMatchRepository,
-    SearchFilterMatchRepositoryFactory, SearchFilterMatchWriter, SearchFilterMatchWriterFactory,
-    SearchFilterQuotaReader, SearchFilterQuotaReaderFactory, SearchFilterReader,
-    SearchFilterRepository, SearchFilterRepositoryFactory,
+    SearchFilterMatchListQuery, SearchFilterMatchNotificationSourceReader,
+    SearchFilterMatchNotificationSourceReaderFactory, SearchFilterMatchPersistOutcome,
+    SearchFilterMatchReader, SearchFilterMatchRepository, SearchFilterMatchRepositoryFactory,
+    SearchFilterMatchWriter, SearchFilterMatchWriterFactory, SearchFilterQuotaReader,
+    SearchFilterQuotaReaderFactory, SearchFilterReader, SearchFilterRepository,
+    SearchFilterRepositoryFactory,
 };
 use std::time::Duration;
 use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_postgres_client};
@@ -309,6 +312,64 @@ async fn should_keep_exact_historical_match_source_after_unrelated_newer_product
     assert!(result.is_ok(), "historical match source: {result:?}");
 }
 
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_leave_matches_of_taken_down_listings_out_of_match_pages() {
+    let pool = get_postgres_client().await;
+    let unit = SqlxUnitOfWork::new(pool.clone());
+    let user_id = seed_user(&pool, "search-filter-postgres-taken-down@example.com").await;
+    let filter = sample_filter(user_id, "taken-down filter");
+    let taken_down = seed_product(&pool, "search-filter-taken-down-product").await;
+    let visible = seed_product(&pool, "search-filter-visible-product").await;
+    let mut tx = begin(&unit).await;
+    SqlxSearchFilterRepositoryFactory
+        .in_transaction(&mut tx)
+        .insert(&filter)
+        .await
+        .unwrap_or_else(|error| panic!("insert filter failed: {error:?}"));
+    for product_listing_id in [taken_down, visible] {
+        let event_id = seed_product_event(&pool, product_listing_id).await;
+        SqlxSearchFilterMatchRepositoryFactory
+            .in_transaction(&mut tx)
+            .insert(&product_match(&filter, product_listing_id, event_id))
+            .await
+            .unwrap_or_else(|error| panic!("insert match failed: {error:?}"));
+    }
+    commit(tx).await;
+    sqlx::query("UPDATE product_listings SET lifecycle = 'WITHDRAWN', availability = NULL, takedown_reason = 'ADMIN', taken_down_at = now(), taken_down_by = gen_random_uuid() WHERE product_listing_id = $1")
+        .bind(taken_down.into_uuid())
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("take down product failed: {error:?}"));
+    let reader = SqlxSearchFilterReader::new(pool.clone());
+
+    // In either order one page of one match would hold the taken-down match first.
+    for order in [SortOrder::Asc, SortOrder::Desc] {
+        let page = reader
+            .list_for_owned_filter(&SearchFilterMatchListQuery {
+                user_id,
+                search_filter_id: filter.id(),
+                cursor: Some(Cursor {
+                    size: 1,
+                    search_after: None,
+                }),
+                order,
+            })
+            .await
+            .unwrap_or_else(|error| panic!("list matches failed: {error:?}"))
+            .unwrap_or_else(|| panic!("owned filter is missing"));
+
+        assert_eq!(
+            vec![visible],
+            page.items
+                .iter()
+                .map(|item| item.product_listing_id)
+                .collect::<Vec<_>>(),
+            "{order:?}"
+        );
+        assert_eq!(None, page.cursor.search_after, "{order:?}");
+    }
+}
+
 fn product_match(
     filter: &SearchFilter,
     product_listing_id: ProductListingId,
@@ -368,7 +429,7 @@ async fn seed_user(pool: &sqlx::PgPool, email: &str) -> UserId {
 
 async fn seed_product(pool: &sqlx::PgPool, source_listing_id: &str) -> ProductListingId {
     let product_listing_id = ProductListingId::new();
-    let title_slug_id = ProductListingSlugId::raw("search-filter-match-product-a1b2c3")
+    let title_slug_id = ProductListingSlugId::raw(&format!("{source_listing_id}-a1b2c3"))
         .unwrap_or_else(|error| panic!("valid fixture title slug: {error}"));
     let slug = source_listing_id;
     let listing_source_id = uuid::Uuid::now_v7();
