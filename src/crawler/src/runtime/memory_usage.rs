@@ -1,4 +1,4 @@
-//! The crawler process's memory and glibc malloc's account of it, logged once a minute
+//! The crawler process's memory and glibc malloc's account of it, logged every five minutes
 //! ([operations](../../../../docs/crawler/operations.md#memory-usage)).
 //!
 //! Resident memory alone cannot tell live data from memory the allocator holds free in its
@@ -9,11 +9,11 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
-const REPORT_INTERVAL: Duration = Duration::from_mins(1);
+const REPORT_INTERVAL: Duration = Duration::from_mins(5);
 const BYTES_PER_MIB: u64 = 1024 * 1024;
 const KIB_PER_MIB: u64 = 1024;
 
-/// Starts logging the process's memory once a minute, until the handle is aborted. Only Linux
+/// Starts logging the process's memory every five minutes, until the handle is aborted. Only Linux
 /// with glibc has the sources the report reads, so elsewhere nothing starts.
 pub(super) fn start_reporting() -> Option<JoinHandle<()>> {
     cfg!(all(target_os = "linux", target_env = "gnu")).then(|| tokio::spawn(report_periodically()))
