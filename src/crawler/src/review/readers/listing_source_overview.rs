@@ -4,7 +4,7 @@
 //! [aggregated](super::source_metrics) from the same rows.
 
 use super::source_blockers::{blocker_columns, evidence_columns, phase_column};
-use super::source_url_totals::{UrlTotals, UrlTotalsSource};
+use super::source_url_totals::{StoredUrlTotals, UrlTotals, UrlTotalsSource};
 use crate::review::model::{
     AppliedQualification, AppliedSourceLabel, CrawlStateOverview, ListPage, ListWindow,
     ListingSourceOverview, Qualification, ReviewActor, SearchTerm, SortDirection, SourceActivity,
@@ -276,14 +276,12 @@ impl ListingSourceOverviewReader {
     }
 
     /// This reader taking the URL totals of all ListingSources, for the list and the first page,
-    /// from their stored copy, which a read rebuilds once it is older than `max_age`. A
-    /// ListingSource's own page still counts its URLs live.
+    /// from their stored copy, which a read finding it older than `max_age` has rebuilt in the
+    /// background while it answers from the copy there is. A ListingSource's own page still
+    /// counts its URLs live.
     pub fn with_stored_url_totals(self, max_age: Duration) -> Self {
         Self {
-            url_totals: UrlTotalsSource::Stored {
-                pool: self.pool.clone(),
-                max_age,
-            },
+            url_totals: UrlTotalsSource::Stored(StoredUrlTotals::new(self.pool.clone(), max_age)),
             ..self
         }
     }
