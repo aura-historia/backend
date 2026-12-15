@@ -95,29 +95,17 @@ async fn match_rows(
     let mut query_builder = QueryBuilder::<Postgres>::new("SELECT ");
     query_builder
         .push(MATCH_COLUMNS)
-        .push(" FROM search_filter_matches ");
-    match (order, after.is_some()) {
+        .push(" FROM search_filter_matches WHERE user_search_filter_id=$1");
+    query_builder.push(match (order, after.is_some()) {
         (SortOrder::Asc, true) => {
-            query_builder.push(
-                "WHERE user_search_filter_id=$1 AND (created>$2 OR (created=$2 AND product_listing_id>$3)) ORDER BY created ASC, product_listing_id ASC LIMIT $4",
-            );
+            " AND (created>$2 OR (created=$2 AND product_listing_id>$3)) ORDER BY created ASC, product_listing_id ASC LIMIT $4"
         }
-        (SortOrder::Asc, false) => {
-            query_builder.push(
-                "WHERE user_search_filter_id=$1 ORDER BY created ASC, product_listing_id ASC LIMIT $2",
-            );
-        }
+        (SortOrder::Asc, false) => " ORDER BY created ASC, product_listing_id ASC LIMIT $2",
         (SortOrder::Desc, true) => {
-            query_builder.push(
-                "WHERE user_search_filter_id=$1 AND (created<$2 OR (created=$2 AND product_listing_id>$3)) ORDER BY created DESC, product_listing_id ASC LIMIT $4",
-            );
+            " AND (created<$2 OR (created=$2 AND product_listing_id>$3)) ORDER BY created DESC, product_listing_id ASC LIMIT $4"
         }
-        (SortOrder::Desc, false) => {
-            query_builder.push(
-                "WHERE user_search_filter_id=$1 ORDER BY created DESC, product_listing_id ASC LIMIT $2",
-            );
-        }
-    }
+        (SortOrder::Desc, false) => " ORDER BY created DESC, product_listing_id ASC LIMIT $2",
+    });
     let mut query = query_builder.build_query_as::<MatchRow>().bind(filter_id);
     if let Some(after) = after {
         query = query
