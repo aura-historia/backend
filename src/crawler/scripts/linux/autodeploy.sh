@@ -20,17 +20,23 @@ DEPLOY="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/deploy.sh"
 # Prints the commit of the crawler-<sha> release published last in the releases list on stdin, or
 # nothing when it holds none. The API does not list releases in date order (#3403), so the position
 # in the list says nothing. A draft (no publication time) is not a release yet and is skipped.
-# Returns 1, printing nothing but the reason on stderr, when the answer is not a list or a tag
-# cannot be paired with a readable publication time, which follows it in each release object: an
-# unreadable list must not pass for one without a newer release.
+# Returns 1, printing nothing but the reason on stderr, when the answer is not a whole list, holds a
+# release tag it cannot read, or a tag cannot be paired with the publication time that follows it in
+# each release object: an unreadable list must not pass for one without a newer release.
 newest_release() {
-  local list dated crawler
+  local list pairs dated crawler
   list="$(cat)"
-  [[ "$list" == "["* ]] || { echo "autodeploy: the releases answer is not a list" >&2; return 1; }
-  dated="$({ grep -o '"tag_name": *"[^"]*"\|"published_at": *\("[^"]*"\|null\)' <<< "$list" || true; } | awk -F'"' '
+  [[ "$list" == "["*"]" ]] || { echo "autodeploy: the releases answer is not a whole list" >&2; return 1; }
+  pairs="$(grep -oE '"tag_name": *"[^"]*"|"published_at": *("[^"]*"|null)' <<< "$list" || true)"
+  if (( $(grep -o '"tag_name"' <<< "$list" | wc -l) != $(grep -c '^"tag_name"' <<< "$pairs" || true) )); then
+    echo "autodeploy: a release tag in the list is unreadable" >&2
+    return 1
+  fi
+  [[ -n "$pairs" ]] || return 0
+  dated="$(awk -F'"' '
     $2 == "tag_name" { if (tag != "") exit 1; tag = $4; next }
-    { if (tag == "") exit 1; if ($4 != "") print $4, tag; tag = "" }
-    END { if (tag != "") exit 1 }')" \
+    { if (tag == "") exit 1; if ($3 !~ /null/) print $4, tag; tag = "" }
+    END { if (tag != "") exit 1 }' <<< "$pairs")" \
     || { echo "autodeploy: a release tag in the list has no publication time after it" >&2; return 1; }
   crawler="$(grep -E ' crawler-[a-f0-9]{40}$' <<< "$dated" || true)"
   [[ -n "$crawler" ]] || return 0
@@ -82,8 +88,9 @@ case "$status" in
   0) printf '%s\n' "$latest" > "$SEEN_FILE" ;;
   3|4)
     # Decided about (needs an operator, failed backup, or unhealthy: rolled back, or left for a
-    # restore when it applied migrations), not to be retried every tick: the unit stays failed
-    # until an operator acts. Exit 1 (a lock conflict, a missing backup unit) is retried.
+    # restore when it applied migrations), not to be retried every tick. This run fails the unit;
+    # later runs succeed, and log the release while it does not run. Exit 1 (a lock conflict, a
+    # missing backup unit) is retried.
     printf '%s\n' "$latest" > "$SEEN_FILE"
     echo "autodeploy: ${latest} needs an operator (exit ${status}); see the journal" >&2
     exit 1 ;;

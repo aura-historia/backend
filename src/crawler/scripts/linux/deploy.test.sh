@@ -179,7 +179,7 @@ api "$sha_b" "$sha_a"
 autodeploy || fail "autodeploy of a newer release failed"
 bin_is "$sha_b" || fail "autodeploy did not deploy the newest release"
 : > "$FAKE_LOG"; autodeploy
-[[ ! -s "$FAKE_LOG" ]] || fail "autodeploy acted although the newest release runs"
+[[ ! -s "$FAKE_LOG" && ! -s "$tmp/log/autodeploy.out" ]] || fail "autodeploy acted or logged although the newest release runs"
 
 # An unreachable releases API fails the unit, so it shows in systemctl --failed, and changes nothing.
 : > "$FAKE_LOG"
@@ -289,13 +289,20 @@ deploy "$sha_e" >/dev/null 2>&1 || fail "the manual rollback to ${sha_e} failed"
 bin_is "$sha_e" && ! grep -q "systemctl" "$FAKE_LOG" || fail "autodeploy undid a manual rollback"
 grep -q "the newest release ${sha_f} does not run" "$tmp/log/autodeploy.out" || fail "an undeployed newest release was not logged"
 
-# An answer that is not a list, a tag without a publication time after it, or a crawler release with
-# an unreadable one fails the unit and changes nothing, even when the release it names is packaged.
+# An answer that is not a whole list, a release tag it cannot read or that has no publication time
+# after it, or a crawler release with an unreadable one fails the unit and changes nothing, even when
+# a release it names is packaged.
 bash "$alt/scripts/linux/package-release.sh" "$sha_g" "$tmp/build" "$tmp/releases-out" >/dev/null
 unreadable_lists=(
   '{"message": "API rate limit exceeded"}'
   "[{\"published_at\":\"2026-03-01T00:00:00Z\",\"tag_name\":\"crawler-${sha_g}\"}]"
   "[{\"tag_name\":\"crawler-${sha_g}\",\"published_at\":\"2026-03-01T00:00:00.5Z\"},{\"tag_name\":\"crawler-${sha_c}\",\"published_at\":\"2026-01-01T00:00:00Z\"}]"
+  "[{\"tag_name\":\"crawler-${sha_g}\",\"published_at\":\"\"},{\"tag_name\":\"crawler-${sha_c}\",\"published_at\":\"2026-01-01T00:00:00Z\"}]"
+  "[{\"tag_name\":\"crawler-${sha_c}\"},{\"tag_name\":\"crawler-${sha_g}\",\"published_at\":\"2026-03-01T00:00:00Z\"}]"
+  "[{\"tag_name\":\"crawler-${sha_g}\",\"published_at\":\"2026-03-01T00:00:00Z\"},{\"tag_name\":\"backend-1\"}]"
+  "[{\"published_at\":\"2026-03-01T00:00:00Z\"},{\"tag_name\":\"crawler-${sha_c}\",\"published_at\":\"2026-01-01T00:00:00Z\"}]"
+  "[{\"tag_name\" : \"crawler-${sha_g}\",\"published_at\" : \"2026-03-01T00:00:00Z\"}]"
+  "[{\"tag_name\":\"crawler-${sha_g}\",\"published_at\":\"2026-03-01T00:00:00Z\",\"body\":\"cut"
 )
 for list in "${unreadable_lists[@]}"; do
   printf '%s\n' "$list" > "$FAKE_API_JSON"
@@ -303,6 +310,13 @@ for list in "${unreadable_lists[@]}"; do
   autodeploy && fail "autodeploy took an unreadable releases list for one without a newer release: ${list}"
   grep -q "could not read the releases list" "$tmp/log/autodeploy.out" || fail "an unreadable releases list was not reported as one: ${list}"
   bin_is "$sha_e" && ! grep -q "systemctl" "$FAKE_LOG" || fail "autodeploy acted on an unreadable releases list: ${list}"
+done
+
+# An empty list, or one without crawler releases, is readable: the run succeeds and deploys nothing.
+for list in '[]' '[{"tag_name":"backend-1","published_at":"2026-03-01T00:00:00Z"}]'; do
+  printf '%s\n' "$list" > "$FAKE_API_JSON"
+  autodeploy || fail "autodeploy failed on a readable list without crawler releases: ${list}"
+  grep -q "no crawler release found" "$tmp/log/autodeploy.out" || fail "a list without crawler releases was not reported as one: ${list}"
 done
 
 # --- A legacy host: rollback to the adopted binaries, partial releases and pruning. ---
