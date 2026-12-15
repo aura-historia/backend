@@ -4,9 +4,8 @@
 # deploy.sh --unattended on it, which backs the database up first when the release adds migrations.
 # A rollback over applied migrations is left for an operator, and the newest release is handled
 # once: after a manual rollback the timer stays quiet until a newer release is published. It never
-# downgrades: a release
-# whose commit does not come after the running one on develop (an older commit released later) is
-# skipped. Stop it with: systemctl disable --now crawler-autodeploy.timer
+# downgrades: a release whose commit does not come after the running one on develop (an older
+# commit released later) is skipped. Stop it with: systemctl disable --now crawler-autodeploy.timer
 # Contract: docs/crawler/operations.md#automatic-deploys
 set -euo pipefail
 
@@ -17,11 +16,16 @@ COMPARE_URL="${CRAWLER_COMPARE_API_URL:-https://api.github.com/repos/${REPOSITOR
 SEEN_FILE="${ROOT}/autodeploy.handled"
 DEPLOY="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/deploy.sh"
 
+# Prints the commit of the newest crawler-<sha> release in the releases list on stdin, or nothing.
 # The API lists releases newest first; only releases of this workflow count.
+newest_release() {
+  grep -o '"tag_name": *"crawler-[a-f0-9]\{40\}"' | head -n1 | grep -o '[a-f0-9]\{40\}' || true
+}
+
 # A failed request fails the unit (it shows in systemctl --failed) and is retried at the next run.
 releases="$(curl -fsSL --retry 3 --max-time 30 "$API_URL")" \
   || { echo "autodeploy: could not list the releases; retrying at the next run" >&2; exit 1; }
-latest="$(grep -o '"tag_name": *"crawler-[a-f0-9]\{40\}"' <<< "$releases" | head -n1 | grep -o '[a-f0-9]\{40\}' || true)"
+latest="$(newest_release <<< "$releases")"
 [[ -n "$latest" ]] || { echo "autodeploy: no crawler release found"; exit 0; }
 
 running=""
