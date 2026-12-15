@@ -18,7 +18,7 @@ the commerce platform over its underlying CMS. Unknown platform remains absent.
 
 ## Country indexes
 
-All six country runs use `countries/ISO2/`:
+Country runs use `countries/ISO2/`:
 
 | Country | Notes | Domain index | Evidence ledger |
 | --- | --- | --- | --- |
@@ -27,6 +27,8 @@ All six country runs use `countries/ISO2/`:
 | France (FR) | [Notes](countries/FR/README.md) | [Index](countries/FR/index.tsv) | [Ledger](countries/FR/dealers.jsonl) |
 | United Kingdom (GB) | [Notes](countries/GB/README.md) | [Index](countries/GB/index.tsv) | [Ledger](countries/GB/dealers.jsonl) |
 | Italy (IT) | [Notes](countries/IT/README.md) | [Index](countries/IT/index.tsv) | [Ledger](countries/IT/dealers.jsonl) |
+| Luxembourg (LU) | [Notes](countries/LU/README.md) | [Index](countries/LU/index.tsv) | [Ledger](countries/LU/dealers.jsonl) |
+| Monaco (MC) | [Notes](countries/MC/README.md) | [Index](countries/MC/index.tsv) | [Ledger](countries/MC/dealers.jsonl) |
 | Netherlands (NL) | [Notes](countries/NL/README.md) | [Index](countries/NL/index.tsv) | [Ledger](countries/NL/dealers.jsonl) |
 
 Each country keeps its evidence and checkpoint history in `dealers.jsonl`, queued leads

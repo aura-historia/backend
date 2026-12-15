@@ -1,0 +1,48 @@
+{
+  "run": "2026-12-14-mc-06",
+  "verifiedAt": "2026-12-15T07:00:24.546684Z",
+  "scope": "FULL",
+  "environment": "https://api.aura-historia.com",
+  "fullVerifiedAt": "2026-12-15T07:00:24.546684Z",
+  "dealersCheckedThisRun": 1,
+  "dealersReused": 0,
+  "counts": {
+    "parties": 1,
+    "listingSources": 1,
+    "locations": 1,
+    "logos": 0,
+    "identifiedPlatforms": 1,
+    "deliveryProfiles": 0,
+    "emptyIngestionMethods": 1,
+    "ingestionConfigured": 0,
+    "excluded": 0,
+    "deferred": 0
+  },
+  "environmentCounts": {
+    "parties": 6884,
+    "listingSources": 6954
+  },
+  "paidDataSpendUsd": 0.0,
+  "checks": [
+    "Live managed Party contacts and ownership match reviewed evidence",
+    "Location/default/profile readbacks dated individually; unchanged observations may reuse prior checks",
+    "Live ingestion methods recorded per dealer (discovery never enables them); platform metadata independent",
+    "Profile terms and active defaults match reviewed observations",
+    "Inventory inheritance has explicit evidence or the single-location dealer policy"
+  ],
+  "dealers": [
+    {
+      "domain": "proantic.com",
+      "listingSourceId": "ls_01m9v3b540ef9bn6dbx27ds8t1",
+      "partyId": "pty_01m9v3b53xe7z8qfwm45vxza3p",
+      "locations": 1,
+      "logo": false,
+      "platform": "PROANTIC",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T07:00:24.541241Z",
+      "observationDigest": "b6f8df8af228b17aace31b23381c30a5ac6b478f365513633f9473087a96eedc"
+    }
+  ]
+}
