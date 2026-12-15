@@ -1674,10 +1674,9 @@ macro_rules! scrapable_sources_cte {
 /// its recheck delay only while its ListingSource stores no product schema: once one is stored,
 /// however it got there, the target can be judged, so the URL is due at its scrape interval.
 ///
-/// The class, disposition and last-scrape conditions are spelled exactly as the predicates and
-/// keys of `idx_listing_source_urls_scrape_due`, where each source's due URLs are one range, and
-/// `idx_listing_source_urls_scrape_due_since`, which an exact count of every due URL reads: a URL
-/// never scraped sorts as scraped at `-infinity`, before every scraped one.
+/// The class, disposition and last-scrape conditions are spelled exactly as the predicate and
+/// keys of `idx_listing_source_urls_scrape_due`, where each source's due URLs are one range: a
+/// URL never scraped sorts as scraped at `-infinity`, before every scraped one.
 macro_rules! due_url_conditions {
     () => {
         concat!(
