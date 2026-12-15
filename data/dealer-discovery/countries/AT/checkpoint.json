@@ -1,40 +1,51 @@
 {
-  "run": "2026-11-04-at-169",
-  "checkpointedAt": "2026-11-04T17:15:16.181808Z",
-  "discoveryStatus": "ACTIVE",
+  "run": "2026-12-15-at-close",
+  "checkpointedAt": "2026-12-15T17:37:07.063909Z",
+  "discoveryStatus": "NEAR_SATURATION",
   "country": "AT",
   "counts": {
-    "parties": 232,
-    "listingSources": 236,
-    "locations": 298,
-    "logos": 185,
-    "identifiedPlatforms": 197,
-    "deliveryProfiles": 132,
-    "emptyIngestionMethods": 169,
-    "excluded": 27,
-    "deferred": 218
+    "parties": 149,
+    "listingSources": 149,
+    "locations": 179,
+    "logos": 118,
+    "identifiedPlatforms": 123,
+    "deliveryProfiles": 90,
+    "emptyIngestionMethods": 8,
+    "ingestionConfigured": 141,
+    "excluded": 498,
+    "deferred": 199
   },
-  "verificationStatus": "FAILED_EXTERNAL_INGESTION_CHANGE",
-  "verificationAttemptedAt": "2026-11-04T17:15:16.181808Z",
-  "sourceMetadataObservedAt": "2026-11-04T17:10:47.558825Z",
-  "lastPassedRun": "2026-11-03-at-103",
-  "lastPassedAt": "2026-11-03T20:11:25.800277Z",
-  "lastPassedFullVerifiedAt": "2026-11-03T19:59:40.645621Z",
-  "verificationExceptions": "data/dealer-discovery/countries/AT/verification-exceptions.json",
+  "verificationStatus": "PASSED",
+  "lastPassedRun": "2026-12-15-at-close",
+  "lastPassedAt": "2026-12-15T17:36:32.230152Z",
+  "lastPassedFullVerifiedAt": "2026-12-15T17:36:32.230152Z",
   "ledgerComponents": [
     "data/dealer-discovery/countries/AT/dealers.jsonl",
+    "data/dealer-discovery/countries/AT/hosted/bettina-greslehner/dealers.jsonl",
+    "data/dealer-discovery/countries/AT/hosted/christian-aspermayr/dealers.jsonl",
+    "data/dealer-discovery/countries/AT/hosted/corinna-sadleder/dealers.jsonl",
+    "data/dealer-discovery/countries/AT/hosted/gabriele-ehmann/dealers.jsonl",
     "data/dealer-discovery/countries/AT/hosted/mayrhofer/dealers.jsonl",
     "data/dealer-discovery/countries/AT/hosted/nostalgie-antik/dealers.jsonl",
     "data/dealer-discovery/countries/AT/hosted/schrattenecker/dealers.jsonl",
-    "data/dealer-discovery/countries/AT/hosted/stefan-muellner/dealers.jsonl",
-    "data/dealer-discovery/countries/AT/hosted/christian-aspermayr/dealers.jsonl",
-    "data/dealer-discovery/countries/AT/hosted/bettina-greslehner/dealers.jsonl",
-    "data/dealer-discovery/countries/AT/hosted/corinna-sadleder/dealers.jsonl",
-    "data/dealer-discovery/countries/AT/hosted/gabriele-ehmann/dealers.jsonl"
+    "data/dealer-discovery/countries/AT/hosted/stefan-muellner/dealers.jsonl"
   ],
   "paidDataSpendUsd": 0,
-  "blockers": [],
-  "verificationLimitations": [
-    "Strict empty-ingestion invariant fails on externally changed managed sources; affected settings retained. Independent discovery continues."
-  ]
+  "marketEstimate": {
+    "dealers": 205,
+    "estimatedAt": "2026-12-15T09:22:28.440617Z",
+    "workingRange": [
+      190,
+      225
+    ],
+    "countryLocatedSources": 180,
+    "publicMonitoredSources": 172
+  },
+  "runChanges": {
+    "newDealers": 5,
+    "existingGeographiesEnriched": 1,
+    "newShippingProfiles": 3,
+    "excluded": 34,
+    "deferred": 37
+  }
 }

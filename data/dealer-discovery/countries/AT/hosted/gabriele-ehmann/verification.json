@@ -1,9 +1,9 @@
 {
-  "run": "2026-11-25-removal-refresh",
-  "verifiedAt": "2026-11-25T08:42:44.246916Z",
+  "run": "2026-12-15-at-close",
+  "verifiedAt": "2026-12-15T17:36:18.897735Z",
   "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-11-25T08:42:44.246916Z",
+  "fullVerifiedAt": "2026-12-15T17:36:18.897735Z",
   "dealersCheckedThisRun": 0,
   "dealersReused": 0,
   "counts": {
@@ -19,8 +19,8 @@
     "deferred": 0
   },
   "environmentCounts": {
-    "parties": 4428,
-    "listingSources": 4465
+    "parties": 6823,
+    "listingSources": 6888
   },
   "paidDataSpendUsd": 0.0,
   "checks": [

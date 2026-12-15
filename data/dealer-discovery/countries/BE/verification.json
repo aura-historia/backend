@@ -1,26 +1,26 @@
 {
-  "run": "2026-12-07-BE-full-r4",
-  "verifiedAt": "2026-12-07T22:11:39.986145Z",
-  "scope": "FULL",
+  "run": "2026-12-15-be-final",
+  "verifiedAt": "2026-12-15T17:46:12.274733Z",
+  "scope": "INCREMENTAL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-12-07T22:11:39.986145Z",
-  "dealersCheckedThisRun": 181,
-  "dealersReused": 0,
+  "fullVerifiedAt": "2026-12-15T17:42:42.842713Z",
+  "dealersCheckedThisRun": 1,
+  "dealersReused": 190,
   "counts": {
-    "parties": 180,
-    "listingSources": 181,
-    "locations": 208,
-    "logos": 101,
-    "identifiedPlatforms": 116,
-    "deliveryProfiles": 85,
-    "emptyIngestionMethods": 181,
+    "parties": 190,
+    "listingSources": 191,
+    "locations": 220,
+    "logos": 104,
+    "identifiedPlatforms": 126,
+    "deliveryProfiles": 93,
+    "emptyIngestionMethods": 191,
     "ingestionConfigured": 0,
-    "excluded": 583,
-    "deferred": 158
+    "excluded": 592,
+    "deferred": 173
   },
   "environmentCounts": {
-    "parties": 6669,
-    "listingSources": 6738
+    "parties": 6827,
+    "listingSources": 6892
   },
   "paidDataSpendUsd": 1.12,
   "checks": [
@@ -41,7 +41,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:25.573110Z",
+      "verifiedAt": "2026-12-15T17:42:27.558262Z",
       "observationDigest": "daecdd73531f5e26bc6e440f3aa5d7411d3dbfeb0a75758c4403297e266cf755"
     },
     {
@@ -54,7 +54,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:25.617803Z",
+      "verifiedAt": "2026-12-15T17:42:27.544476Z",
       "observationDigest": "875cc316187ec268d6501a5864e91a68e931122732c73b6552828830a5046f4a"
     },
     {
@@ -67,7 +67,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:25.607929Z",
+      "verifiedAt": "2026-12-15T17:42:27.561984Z",
       "observationDigest": "b62587dc9bfc1b778d34e05b3e9539122cf7af6d4f142c24629c503d868c6378"
     },
     {
@@ -80,7 +80,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:25.829174Z",
+      "verifiedAt": "2026-12-15T17:42:27.800655Z",
       "observationDigest": "cebb331c7fae8c77f85e1fe62dd8faac21b981a6180ec67945cf798235899eac"
     },
     {
@@ -93,7 +93,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:25.877506Z",
+      "verifiedAt": "2026-12-15T17:42:27.852900Z",
       "observationDigest": "dec28ab97210cea7272607814217ce24a24eac746b5491a98623bf02c2f1189c"
     },
     {
@@ -106,7 +106,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:25.897484Z",
+      "verifiedAt": "2026-12-15T17:42:27.856194Z",
       "observationDigest": "0f13e85dd7421243d0713b5c0097edeec34f7a1a36fb3b9dc34a8d60288bc185"
     },
     {
@@ -119,7 +119,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.074107Z",
+      "verifiedAt": "2026-12-15T17:42:28.047767Z",
       "observationDigest": "ccc620b062bcb9f77bf47ddc4305314d092f55e48417d61f79ed81580a601f03"
     },
     {
@@ -132,7 +132,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.116749Z",
+      "verifiedAt": "2026-12-15T17:42:28.098551Z",
       "observationDigest": "f6c104d67222e1a64932d7ebda77599a979e639ce84488e11a9936ee5ad39d75"
     },
     {
@@ -145,7 +145,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.133091Z",
+      "verifiedAt": "2026-12-15T17:42:28.104767Z",
       "observationDigest": "5377e73d8ec1640326c7c3ced28ef2afa5274587dd6f569dddbc828ee754f535"
     },
     {
@@ -158,7 +158,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.364555Z",
+      "verifiedAt": "2026-12-15T17:42:28.350568Z",
       "observationDigest": "d81e7df6e83be008bf92456205f988906cffcbce7247765a53933af77e781178"
     },
     {
@@ -171,7 +171,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.351313Z",
+      "verifiedAt": "2026-12-15T17:42:28.326946Z",
       "observationDigest": "18a1f175b4c4c8086fd9643c07ff8f5d12af3827a1cb769e543abc08ca93f850"
     },
     {
@@ -184,7 +184,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.350908Z",
+      "verifiedAt": "2026-12-15T17:42:28.371468Z",
       "observationDigest": "9993c36905485541bf435eb26ba95f42f6743d86a2464dea37965dd0a1b62843"
     },
     {
@@ -197,7 +197,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.618544Z",
+      "verifiedAt": "2026-12-15T17:42:28.598120Z",
       "observationDigest": "0b9e8197b17fb0401abe6a8130fb90e5bbf8012b834a2e24bea77476b11cc52b"
     },
     {
@@ -210,7 +210,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.601919Z",
+      "verifiedAt": "2026-12-15T17:42:28.607392Z",
       "observationDigest": "bd0abedde0ef19e70bbbbdcda35bf7a7b8ca9180a48af2d92ae451e24ad3a295"
     },
     {
@@ -223,7 +223,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.617623Z",
+      "verifiedAt": "2026-12-15T17:42:28.624250Z",
       "observationDigest": "741a475f9134a75f5d26ab7da0a492b4569c1f197865bcef7f645a84587c2e6b"
     },
     {
@@ -236,7 +236,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.884132Z",
+      "verifiedAt": "2026-12-15T17:42:28.895974Z",
       "observationDigest": "c234281412fa78c404d9768cca625a68d0f546bc477e0dae9d4342bc2fc408b5"
     },
     {
@@ -249,7 +249,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.896477Z",
+      "verifiedAt": "2026-12-15T17:42:28.911971Z",
       "observationDigest": "b5440c4bde6d2d0507bbb0e086009e72801f53f950dcf563da2d0f4509f44f55"
     },
     {
@@ -262,7 +262,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.854402Z",
+      "verifiedAt": "2026-12-15T17:42:28.873794Z",
       "observationDigest": "2684defc189c0b2018280f1989e2d5070878dfe3e9ed0c0827ce143665451213"
     },
     {
@@ -275,7 +275,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.094202Z",
+      "verifiedAt": "2026-12-15T17:42:29.118224Z",
       "observationDigest": "73ff95599a349cffb27018be2e229422ef6e9ef21a64dc40aac8c4fc5ba6fceb"
     },
     {
@@ -288,7 +288,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.084157Z",
+      "verifiedAt": "2026-12-15T17:42:29.096499Z",
       "observationDigest": "d1e3c1ef620a68416551cfda7b6a31c751c84aa0d4687ff034e2a11bcf776c2b"
     },
     {
@@ -301,7 +301,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.138777Z",
+      "verifiedAt": "2026-12-15T17:42:29.144752Z",
       "observationDigest": "4eed358a60f93e9608e9e535aa51a629ddb1fb40e6bf2bbc1383c47f8788c4c1"
     },
     {
@@ -314,7 +314,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.291976Z",
+      "verifiedAt": "2026-12-15T17:42:29.299110Z",
       "observationDigest": "ba33177001505de7f700bea7e819cf99d1fe77dc12a7f9eb7d94f1823fe850a3"
     },
     {
@@ -327,7 +327,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.358768Z",
+      "verifiedAt": "2026-12-15T17:42:29.358992Z",
       "observationDigest": "e9b73066ebf8974d306ae66967a829fc48ac58ef45320b34a7eb489690c6237f"
     },
     {
@@ -340,7 +340,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.369906Z",
+      "verifiedAt": "2026-12-15T17:42:29.355265Z",
       "observationDigest": "c9de0e3739772a6ce33a985f19b8ca3b67efdbc20a3c66377cbe1556bb9c0ff0"
     },
     {
@@ -353,7 +353,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.660732Z",
+      "verifiedAt": "2026-12-15T17:42:29.552058Z",
       "observationDigest": "087e606cd393d053c3b0f2e74953440131281bd152c5eda19c5d331a3d615c6b"
     },
     {
@@ -366,7 +366,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.663796Z",
+      "verifiedAt": "2026-12-15T17:42:29.595529Z",
       "observationDigest": "ec518f2fff5410f956af8d9f5c008c5be6e625e905b799773d3f3b2365b7b9db"
     },
     {
@@ -379,7 +379,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.635454Z",
+      "verifiedAt": "2026-12-15T17:42:29.573571Z",
       "observationDigest": "5f9a23cb24294ed4339bff1ec54efe90d76170c12f65e3141bc696e47268ec36"
     },
     {
@@ -392,7 +392,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.842978Z",
+      "verifiedAt": "2026-12-15T17:42:29.750027Z",
       "observationDigest": "e7a10aaf8dddad8cf12ea669a76357b5e9e5a818d3b950ab9b9a7877885cdbb0"
     },
     {
@@ -405,7 +405,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.873421Z",
+      "verifiedAt": "2026-12-15T17:42:29.781193Z",
       "observationDigest": "665466af8181a299411b1f03263b67e715bc015e12de2b2d3d57f72474270a34"
     },
     {
@@ -418,7 +418,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.870242Z",
+      "verifiedAt": "2026-12-15T17:42:29.793074Z",
       "observationDigest": "d5dd1b41b5f41fa2ac8e4b599629f96800ac5e88c8dd0e4725a6a3dfdb0ad78e"
     },
     {
@@ -431,7 +431,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.038544Z",
+      "verifiedAt": "2026-12-15T17:42:29.968161Z",
       "observationDigest": "543dc43935f9a78b3ed7dd173951758290e88c26ab98118add1343066d6895ac"
     },
     {
@@ -444,7 +444,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.064355Z",
+      "verifiedAt": "2026-12-15T17:42:29.991427Z",
       "observationDigest": "4c9081a9d8b4453a8b9c154661aed068af6f1a0cb8b303659a32cda30e5c41b7"
     },
     {
@@ -457,7 +457,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.072291Z",
+      "verifiedAt": "2026-12-15T17:42:30.013981Z",
       "observationDigest": "96312ec0ae8dbe43c96bbd12da67c2880b34190a0aceebd62280a64771c3ea4e"
     },
     {
@@ -470,7 +470,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.264017Z",
+      "verifiedAt": "2026-12-15T17:42:30.170455Z",
       "observationDigest": "b62643ff8893bb92b499e8395988e2197d01a9d821d4c81c52e623be7ef52f5f"
     },
     {
@@ -483,7 +483,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.334819Z",
+      "verifiedAt": "2026-12-15T17:42:30.246134Z",
       "observationDigest": "de13352d370b90d0def273ae195f1ec61c84177eb5aba478fb35b6306221d3d6"
     },
     {
@@ -496,7 +496,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.304746Z",
+      "verifiedAt": "2026-12-15T17:42:30.225855Z",
       "observationDigest": "c1d4aa8666f2870fc3fe2402517d358e68e0020b0a304e4fc17caabaadee17aa"
     },
     {
@@ -509,7 +509,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.518470Z",
+      "verifiedAt": "2026-12-15T17:42:30.423106Z",
       "observationDigest": "0d613b3de34f475d2fc7ff15bce3c771f8961a1c03c7c049df01047f4d1d9353"
     },
     {
@@ -522,7 +522,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.521528Z",
+      "verifiedAt": "2026-12-15T17:42:30.443163Z",
       "observationDigest": "cab6719fb6cad80328cb46c28adc991e180773a34e3e03898572e8a5107f6a19"
     },
     {
@@ -535,7 +535,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.546208Z",
+      "verifiedAt": "2026-12-15T17:42:30.472946Z",
       "observationDigest": "199055c79c7ef1741b861a504ad0d1c681d410f59fa2e6b631eb47ef29d70e9e"
     },
     {
@@ -548,7 +548,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.720683Z",
+      "verifiedAt": "2026-12-15T17:42:30.626251Z",
       "observationDigest": "910a754cfb45f11daeb0e946c81e02b282593c7ae6fd81857deba670a69bb560"
     },
     {
@@ -561,7 +561,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.723548Z",
+      "verifiedAt": "2026-12-15T17:42:30.653483Z",
       "observationDigest": "3ca6b9fa6e9d4cfbcf6aa4f6a905055f61ae04cdec42e84d860c9294654a0968"
     },
     {
@@ -574,7 +574,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.751905Z",
+      "verifiedAt": "2026-12-15T17:42:30.680957Z",
       "observationDigest": "7730892998cfbef49ba8668442149f04526cb7170e23556198360fe239d2a45c"
     },
     {
@@ -587,7 +587,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.931494Z",
+      "verifiedAt": "2026-12-15T17:42:30.853184Z",
       "observationDigest": "bc2e628e0a474de5803a764dca7b09d4921e87e443558ea32ba776481c5dec3f"
     },
     {
@@ -600,7 +600,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.973395Z",
+      "verifiedAt": "2026-12-15T17:42:30.923258Z",
       "observationDigest": "53a6ff9434c6e60e5f81ab239ff8093d42d919bacb0bb09e8b9e75481f065f45"
     },
     {
@@ -613,7 +613,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.956620Z",
+      "verifiedAt": "2026-12-15T17:42:30.908604Z",
       "observationDigest": "df8d576409e17c116b745b205dea723b684ecc104d4edacc34925f482ad043cb"
     },
     {
@@ -626,7 +626,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.130202Z",
+      "verifiedAt": "2026-12-15T17:42:31.061680Z",
       "observationDigest": "79a14a2e9f9b38ece257e3c1a01fb1738edeb3ff1a14856bc9d5fb43ba0086d5"
     },
     {
@@ -639,7 +639,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.187476Z",
+      "verifiedAt": "2026-12-15T17:42:31.221634Z",
       "observationDigest": "7bcc8725143379291db44f4df4058827e5651dca76d0d816a1053438b4c864af"
     },
     {
@@ -652,7 +652,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.172150Z",
+      "verifiedAt": "2026-12-15T17:42:31.154532Z",
       "observationDigest": "47d772c2ae390a2c68b4efec3ab257d3f4bfb1e3614e94d58bb77f67e08658bd"
     },
     {
@@ -665,7 +665,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.331463Z",
+      "verifiedAt": "2026-12-15T17:42:31.271734Z",
       "observationDigest": "f44d4ca3486c90bbbfa8d88770bf038a2884df697e132abb7c1c4aa3379faecc"
     },
     {
@@ -678,7 +678,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.399165Z",
+      "verifiedAt": "2026-12-15T17:42:31.352968Z",
       "observationDigest": "e5013da58820a91746848010c4b99e62b69b62a761fabdc05b8fdadf4751d6af"
     },
     {
@@ -691,7 +691,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.435292Z",
+      "verifiedAt": "2026-12-15T17:42:31.481359Z",
       "observationDigest": "bd980af61e935a362066efe2f93e29ef61996cfa4c9ed8808ff79d50b1e00532"
     },
     {
@@ -704,7 +704,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.611242Z",
+      "verifiedAt": "2026-12-15T17:42:31.571220Z",
       "observationDigest": "1bf90e15fdf600d070e70671c8ef18e9d40e7f629dcabb17f84e55f73fa99079"
     },
     {
@@ -717,7 +717,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.672208Z",
+      "verifiedAt": "2026-12-15T17:42:31.635316Z",
       "observationDigest": "fc67794a10187ee6d1eaba962a6f96aa11821e20ea4661700fc9787d72cdd1a9"
     },
     {
@@ -730,7 +730,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.650012Z",
+      "verifiedAt": "2026-12-15T17:42:31.688471Z",
       "observationDigest": "dacb8dc4ea9f11fd9bb0342c525b2bac6a0531f53db2cf3be9b75c8712e3174e"
     },
     {
@@ -743,7 +743,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.801949Z",
+      "verifiedAt": "2026-12-15T17:42:31.792913Z",
       "observationDigest": "56dc2ce037aa1c1f0d4b006248e3954eeccc30ee3749d91fdf4e8fee9a24b8eb"
     },
     {
@@ -756,7 +756,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.888898Z",
+      "verifiedAt": "2026-12-15T17:42:31.875508Z",
       "observationDigest": "ab02f613905c0647bf7bcec00df2c27b381715cced00f9b6fab634bc5d45131e"
     },
     {
@@ -769,7 +769,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.863516Z",
+      "verifiedAt": "2026-12-15T17:42:31.888608Z",
       "observationDigest": "d6f1dd0495e8752bdbfca0b1d0c048aa6df3eb1e74fbe92a00e5beb59b469014"
     },
     {
@@ -782,7 +782,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.044018Z",
+      "verifiedAt": "2026-12-15T17:42:32.033989Z",
       "observationDigest": "7b001019d36f6189e2d7721c1ff07ce0a8e8d3551204f34899844f337663d54d"
     },
     {
@@ -795,7 +795,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.071682Z",
+      "verifiedAt": "2026-12-15T17:42:32.078223Z",
       "observationDigest": "a05758389b26a2b94c5e0ef4099886ccf5740dd75075aba47dd19e6d159ea8ce"
     },
     {
@@ -808,7 +808,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.131407Z",
+      "verifiedAt": "2026-12-15T17:42:32.123249Z",
       "observationDigest": "88b8b8ad92ca411a777ec4e278db7db42a3178300d29d46a20847ecef4552939"
     },
     {
@@ -821,7 +821,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.272687Z",
+      "verifiedAt": "2026-12-15T17:42:32.283126Z",
       "observationDigest": "574ac8bd851e0d2b100f3889419c211d0957bf107235742b3f929720047c70d9"
     },
     {
@@ -834,7 +834,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.304941Z",
+      "verifiedAt": "2026-12-15T17:42:32.327087Z",
       "observationDigest": "bfa6073bc774ca9b8d25d253da09819d564136028269f864ba59bab04810a109"
     },
     {
@@ -847,7 +847,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.407707Z",
+      "verifiedAt": "2026-12-15T17:42:32.403361Z",
       "observationDigest": "fd8ba3b43fdfc9c461904f4bcb164d6b03d115e85b17b896375d470d4ee0ec79"
     },
     {
@@ -860,7 +860,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.474306Z",
+      "verifiedAt": "2026-12-15T17:42:32.496700Z",
       "observationDigest": "5a0730b7fc9f0cf656cb81d4889f25abc2c89045e977d5986dc969bc4e32d387"
     },
     {
@@ -873,7 +873,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.563770Z",
+      "verifiedAt": "2026-12-15T17:42:32.609348Z",
       "observationDigest": "0d33c67f0602401136a71cee0bdaac19864a113b133de50076d0d46856f4a166"
     },
     {
@@ -886,7 +886,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.676350Z",
+      "verifiedAt": "2026-12-15T17:42:32.649910Z",
       "observationDigest": "ee8e9f01ab5d882770c0c50d94eac152d14d4d6485a169e06237ec00c033ef6f"
     },
     {
@@ -899,7 +899,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.688054Z",
+      "verifiedAt": "2026-12-15T17:42:32.746634Z",
       "observationDigest": "91f85ae54346ab01b10a6ea483f9b5165e00e2f6921d39864b3d35451d35ab38"
     },
     {
@@ -912,7 +912,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.800994Z",
+      "verifiedAt": "2026-12-15T17:42:32.891668Z",
       "observationDigest": "4841dc3c03604048fd67d308c192534487cb096c4302904e23d586a3d7ce6f70"
     },
     {
@@ -925,7 +925,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.873788Z",
+      "verifiedAt": "2026-12-15T17:42:32.868828Z",
       "observationDigest": "8d42b941e974e9f42414ac68e26d7f460dcb6011585fb2210146b67e646287fd"
     },
     {
@@ -938,7 +938,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.915497Z",
+      "verifiedAt": "2026-12-15T17:42:32.980993Z",
       "observationDigest": "f4e98e3b30485107f6fdbc65963ee1333bbcf491e08d9432b7ad0fcb2e7731d1"
     },
     {
@@ -951,7 +951,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.015366Z",
+      "verifiedAt": "2026-12-15T17:42:33.081650Z",
       "observationDigest": "eb3669e7a25d4b3345bc6f285f86bac954a542f0b4497477bd175bc1f3cc16fa"
     },
     {
@@ -964,7 +964,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.093182Z",
+      "verifiedAt": "2026-12-15T17:42:33.100918Z",
       "observationDigest": "535bd6449ac56a46a66ce455c47580e11d1a40c9771e5e34dfbee281ff4e8fc0"
     },
     {
@@ -977,7 +977,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.172893Z",
+      "verifiedAt": "2026-12-15T17:42:33.212833Z",
       "observationDigest": "4cfac008f77f056f97bd19a29c2cf7e0729cad5ffb3eb89efc4e90c0395284dc"
     },
     {
@@ -990,7 +990,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.220026Z",
+      "verifiedAt": "2026-12-15T17:42:33.278577Z",
       "observationDigest": "103e13ad56aebe8ab49e97a899d22c3aa0ea585ed4e204a3061c4b8a0e2641be"
     },
     {
@@ -1003,7 +1003,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.295181Z",
+      "verifiedAt": "2026-12-15T17:42:33.302795Z",
       "observationDigest": "06846eeec422349cd84e2762ff639db8c34adce6145279d717f241f503707b53"
     },
     {
@@ -1016,7 +1016,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.375659Z",
+      "verifiedAt": "2026-12-15T17:42:33.425764Z",
       "observationDigest": "7e8e07264122aa292453f7ed3d4e57fcae813079d616ef3be739becefe01b84b"
     },
     {
@@ -1029,7 +1029,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.454825Z",
+      "verifiedAt": "2026-12-15T17:42:33.515612Z",
       "observationDigest": "80ae1674eb2a0feace3cc2af4ede3ae505558b87e0e5a2d3da3f7a43b27d6a81"
     },
     {
@@ -1042,7 +1042,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.503419Z",
+      "verifiedAt": "2026-12-15T17:42:33.502480Z",
       "observationDigest": "1b705b1a6cf3f04f14807966333bcf6445eb27daf4e16c6782ece24f6c48a61b"
     },
     {
@@ -1055,7 +1055,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.606426Z",
+      "verifiedAt": "2026-12-15T17:42:33.676950Z",
       "observationDigest": "f3100d2f4b2079a66f536b63458b62b73be1f459f6fc5d960fa8abfde753033f"
     },
     {
@@ -1068,7 +1068,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.702098Z",
+      "verifiedAt": "2026-12-15T17:42:33.759913Z",
       "observationDigest": "85980155e433a38436bcfd1ed363f449d5bb05ec9d5472ce44946e8e5aa0500a"
     },
     {
@@ -1081,7 +1081,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.727120Z",
+      "verifiedAt": "2026-12-15T17:42:33.732602Z",
       "observationDigest": "3a20cf5e085dc9420a94132c83c8caa08072490b71569ba4775b867996118702"
     },
     {
@@ -1094,7 +1094,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.824513Z",
+      "verifiedAt": "2026-12-15T17:42:33.877380Z",
       "observationDigest": "6309645a9ebf1171e538cc1dc651553d568fa0ec6dc602bc437a8ab20832abcc"
     },
     {
@@ -1107,7 +1107,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.905333Z",
+      "verifiedAt": "2026-12-15T17:42:33.946404Z",
       "observationDigest": "09274ac8f6b7325228bcdd58ea92e0a0556aa8b8a30548b9d5cf9a3a344c9ac1"
     },
     {
@@ -1120,7 +1120,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.007050Z",
+      "verifiedAt": "2026-12-15T17:42:34.053442Z",
       "observationDigest": "d5ee0018bf89d1e839034bb5c3debf5fb091c1ca2b68efe899f2839db910b83b"
     },
     {
@@ -1133,7 +1133,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.032689Z",
+      "verifiedAt": "2026-12-15T17:42:34.092547Z",
       "observationDigest": "5a1fd210e06687c5d961240cf2ea39bcd679dd470f2aac0d0db4b066a2e32e0a"
     },
     {
@@ -1146,7 +1146,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.164467Z",
+      "verifiedAt": "2026-12-15T17:42:34.203637Z",
       "observationDigest": "af16363b950f4057244ce2c7fe6d157f1aeaf902f447c76bb81e16daf4ff81f7"
     },
     {
@@ -1159,7 +1159,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.310749Z",
+      "verifiedAt": "2026-12-15T17:42:34.334849Z",
       "observationDigest": "4a88b034db274da8bc9d59138b043fddbfaa9e2b5ccfb32f0c28df4acad0c209"
     },
     {
@@ -1172,7 +1172,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.286555Z",
+      "verifiedAt": "2026-12-15T17:42:34.338228Z",
       "observationDigest": "0399267a08f42c5fe01be95377421966446f68403bfa7db811f1d723c9b0584e"
     },
     {
@@ -1185,7 +1185,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.405021Z",
+      "verifiedAt": "2026-12-15T17:42:34.401342Z",
       "observationDigest": "571c89ae0f0d1e5f7f8447d94c40d048766fb4036948c71a38114ef4dac99069"
     },
     {
@@ -1198,7 +1198,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.516224Z",
+      "verifiedAt": "2026-12-15T17:42:34.561507Z",
       "observationDigest": "5127f6b740274af282fecea4e7f85e662c748f9ac42129c28e36f33c3566ff3f"
     },
     {
@@ -1211,7 +1211,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.523252Z",
+      "verifiedAt": "2026-12-15T17:42:34.576849Z",
       "observationDigest": "b0d6d417fa3a2eaf393e23214266603ecd7f9f453a420bc7a0d0c4227f5fc8a6"
     },
     {
@@ -1224,7 +1224,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.673477Z",
+      "verifiedAt": "2026-12-15T17:42:34.660568Z",
       "observationDigest": "b76bf476bddc6b6f70db3ad02f10d6896f43d5f107a9936b6f8505cc544a0b8b"
     },
     {
@@ -1237,7 +1237,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.758941Z",
+      "verifiedAt": "2026-12-15T17:42:34.768772Z",
       "observationDigest": "1ada50c9b069a77a83b275ee2137a88b88a532f86dd69dd15cd21faea00f9562"
     },
     {
@@ -1250,7 +1250,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.841106Z",
+      "verifiedAt": "2026-12-15T17:42:34.809342Z",
       "observationDigest": "f69fc9355fd9f1aba71180047bc80b9954fc309a347ce5a8f149f92c0eb03dcb"
     },
     {
@@ -1263,7 +1263,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.965681Z",
+      "verifiedAt": "2026-12-15T17:42:34.962996Z",
       "observationDigest": "ec50d298fa599cb8a119351e18bc9235ad5d730b18a60dcdfe953aabc098f197"
     },
     {
@@ -1276,7 +1276,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.977902Z",
+      "verifiedAt": "2026-12-15T17:42:35.022663Z",
       "observationDigest": "cf3bacdf5e85fddf802b601c8ebe878c81d5eb2ab46ba2d57359fbd2024ff888"
     },
     {
@@ -1289,7 +1289,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.260235Z",
+      "verifiedAt": "2026-12-15T17:42:35.127427Z",
       "observationDigest": "84cef34e40944bee2f12e10cab17e6a14285ae682e4c80d91720ead91e8bc83e"
     },
     {
@@ -1302,7 +1302,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.307899Z",
+      "verifiedAt": "2026-12-15T17:42:35.235562Z",
       "observationDigest": "aa6bb78e19ef216b6c58c1be0e1888e5259a132a5d93baf2ec674ccc1eb9b5ca"
     },
     {
@@ -1315,7 +1315,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.226127Z",
+      "verifiedAt": "2026-12-15T17:42:35.261761Z",
       "observationDigest": "f670a913d910124f477e488d6e10bc4443fc6ed6e523c9a3906a0aaab0fc364b"
     },
     {
@@ -1328,7 +1328,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.500036Z",
+      "verifiedAt": "2026-12-15T17:42:35.401807Z",
       "observationDigest": "9ae253a42ba76720c01bcc4659b08b4adc33fc812e02a732081f9f465934a00f"
     },
     {
@@ -1341,7 +1341,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.533021Z",
+      "verifiedAt": "2026-12-15T17:42:35.467840Z",
       "observationDigest": "e677b1a39076fef16f38a742ad79f783cdbc0351e052d14ac06f40b84fb7767b"
     },
     {
@@ -1354,7 +1354,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.519463Z",
+      "verifiedAt": "2026-12-15T17:42:35.464167Z",
       "observationDigest": "6fa3fb0feb391b67fcfede69218a465cc316fa3851d6b682c8cc35da7d38e788"
     },
     {
@@ -1367,7 +1367,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.797670Z",
+      "verifiedAt": "2026-12-15T17:42:35.686009Z",
       "observationDigest": "44673d72168ff8f7c60cabbeab88654d6a38ddff80fa84d34df19e8113417f14"
     },
     {
@@ -1380,7 +1380,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.786061Z",
+      "verifiedAt": "2026-12-15T17:42:35.715421Z",
       "observationDigest": "c5700bc42bd31d65e2b60590f2a353f0d2929c3c4c5da50b0cacb6c7e01817a1"
     },
     {
@@ -1393,7 +1393,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.757433Z",
+      "verifiedAt": "2026-12-15T17:42:35.676193Z",
       "observationDigest": "7c3726466def7a6b098e1b5cba6b142347e5e4080f6cc1915689f4cdc4cf5a00"
     },
     {
@@ -1406,7 +1406,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.980373Z",
+      "verifiedAt": "2026-12-15T17:42:35.906593Z",
       "observationDigest": "44886aa1e1e8f8fe7b2eb9cd0d491935c0abb5a89d150b50f2e47d85df07228b"
     },
     {
@@ -1419,7 +1419,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.004318Z",
+      "verifiedAt": "2026-12-15T17:42:35.927225Z",
       "observationDigest": "91649bb7f31fe74b8bafdc12ecea25a7bb9e62b1b19aca930da6e1a9fbf7740b"
     },
     {
@@ -1432,7 +1432,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.063132Z",
+      "verifiedAt": "2026-12-15T17:42:36.010296Z",
       "observationDigest": "15c33492dbf2d29e257c15b7579aa1e415d4cc7ae9632277c4d9ef2f1f0499c5"
     },
     {
@@ -1445,7 +1445,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.230720Z",
+      "verifiedAt": "2026-12-15T17:42:36.147605Z",
       "observationDigest": "cf96ef387c635688fc5d6f331b055f4e1a5ec08cac50e81688271e2a0929ddcb"
     },
     {
@@ -1458,7 +1458,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.260252Z",
+      "verifiedAt": "2026-12-15T17:42:36.159506Z",
       "observationDigest": "c3efc293a22a7a540ab61cc64cb59662d4d240d30de0050a5066e3d98787c2c9"
     },
     {
@@ -1471,7 +1471,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.280511Z",
+      "verifiedAt": "2026-12-15T17:42:36.209826Z",
       "observationDigest": "ba017bc77ec16df70e951599515aab2219be4a8d4053b30246249c0460ccc51e"
     },
     {
@@ -1484,7 +1484,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.460648Z",
+      "verifiedAt": "2026-12-15T17:42:36.347265Z",
       "observationDigest": "53a6fc989a96112d1168f9fe6e0c32c555d1ad8eb40723137614079dec7ebcfb"
     },
     {
@@ -1497,7 +1497,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.511791Z",
+      "verifiedAt": "2026-12-15T17:42:36.397036Z",
       "observationDigest": "36e5bc63ac59fcea1be12fc5a0bb98bdfdc9e3ba487be21e6df4121508c8ef36"
     },
     {
@@ -1510,7 +1510,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.530439Z",
+      "verifiedAt": "2026-12-15T17:42:36.462858Z",
       "observationDigest": "ad224c28b9e909633b857132a6675cad0193ba8408ce51f44fb57fd0a87d6bd8"
     },
     {
@@ -1523,7 +1523,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.622136Z",
+      "verifiedAt": "2026-12-15T17:42:36.521036Z",
       "observationDigest": "666bf05fb32377b78101e9ee0196f43b2275aced67815aef381fdc272f925a5d"
     },
     {
@@ -1536,7 +1536,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.750125Z",
+      "verifiedAt": "2026-12-15T17:42:36.642616Z",
       "observationDigest": "0fdca5fb2e5e459892f75d64f2006ea7b5859c1629ecb199c1d4e697309188a7"
     },
     {
@@ -1549,7 +1549,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.738478Z",
+      "verifiedAt": "2026-12-15T17:42:36.665676Z",
       "observationDigest": "9aa346f39d344f5a0eda2d2cf48000ee418173dd09085013301efb0588568d07"
     },
     {
@@ -1562,7 +1562,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.853722Z",
+      "verifiedAt": "2026-12-15T17:42:36.765962Z",
       "observationDigest": "77143e810cbe250c151099fc9164e57b42807ed5f43c162351d748585c02e9c3"
     },
     {
@@ -1575,7 +1575,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.975252Z",
+      "verifiedAt": "2026-12-15T17:42:36.926622Z",
       "observationDigest": "eca13cc1a55e0db02ca6093e9f40887776565db2c29eb2b5874b7f5e4e467cf7"
     },
     {
@@ -1588,7 +1588,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.991489Z",
+      "verifiedAt": "2026-12-15T17:42:36.944211Z",
       "observationDigest": "7140f36c51547e1fa16e179b87f1fb4cf533a71659723f7a08f14f1b1238fa40"
     },
     {
@@ -1601,7 +1601,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.068795Z",
+      "verifiedAt": "2026-12-15T17:42:36.995033Z",
       "observationDigest": "836b5276fd90b93120a2c1ca1bc8aa8d23ab4f4e69d95471d41f186279d85801"
     },
     {
@@ -1614,7 +1614,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.171379Z",
+      "verifiedAt": "2026-12-15T17:42:37.142148Z",
       "observationDigest": "c3686b7080a05318b33d63969cfb96ef66060c97be1130d0481fb63c0b68bb7b"
     },
     {
@@ -1627,7 +1627,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.187421Z",
+      "verifiedAt": "2026-12-15T17:42:37.162185Z",
       "observationDigest": "8cf38b3c91502690333dc7d526892794b8a900fbcbfa75d0ee98f6c827db33f2"
     },
     {
@@ -1640,7 +1640,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.270168Z",
+      "verifiedAt": "2026-12-15T17:42:37.204590Z",
       "observationDigest": "4c0ad245845c538596971223a037289245a76996930aae7d9218d1078e3712d6"
     },
     {
@@ -1653,7 +1653,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.368396Z",
+      "verifiedAt": "2026-12-15T17:42:37.367387Z",
       "observationDigest": "1e411dd4ab2c97af6421cdf1568fa5525bb0e6f469f72f79e2ae26571a7f0c83"
     },
     {
@@ -1666,7 +1666,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.425761Z",
+      "verifiedAt": "2026-12-15T17:42:37.430003Z",
       "observationDigest": "9bd98a1ea95ed099688ec8eb75bdc46cee932ed41eec3afc3905bda9ec0758b5"
     },
     {
@@ -1679,7 +1679,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.534152Z",
+      "verifiedAt": "2026-12-15T17:42:37.420478Z",
       "observationDigest": "5d83ac3b0f5398833ba7a819e872aa5b259668fe75a693a7c206d327b4df3027"
     },
     {
@@ -1692,7 +1692,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.629549Z",
+      "verifiedAt": "2026-12-15T17:42:37.641117Z",
       "observationDigest": "f3f8dc42a79a00ca6141d2390432f645a2417df00f0a06c84eaed4dadace90a1"
     },
     {
@@ -1705,7 +1705,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.660653Z",
+      "verifiedAt": "2026-12-15T17:42:37.658617Z",
       "observationDigest": "255308b3df24adfc2343c46b5f9ca5ee4ca4e9f47f3e81b82eaaa6f2143d1d7c"
     },
     {
@@ -1718,7 +1718,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.766803Z",
+      "verifiedAt": "2026-12-15T17:42:37.674223Z",
       "observationDigest": "af535ff9d60d068e76f32382fcd3ead0af49dfcf914b986559010518a13c6ffc"
     },
     {
@@ -1731,7 +1731,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.903479Z",
+      "verifiedAt": "2026-12-15T17:42:37.942364Z",
       "observationDigest": "3c9f2351436c8847043a33fa7381ffa4621a0f767a0f22ad0e77a9f8bc38c3f0"
     },
     {
@@ -1744,7 +1744,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.907225Z",
+      "verifiedAt": "2026-12-15T17:42:37.912606Z",
       "observationDigest": "fbbc6a3c011b60ab34d3a7715dca95a5009364e091888c1074f4466fc30b4310"
     },
     {
@@ -1757,7 +1757,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.004401Z",
+      "verifiedAt": "2026-12-15T17:42:37.932459Z",
       "observationDigest": "8262977624c2161e0caabbf8f3514f5d02d3012459b15a6df3be20f72ec362e9"
     },
     {
@@ -1770,7 +1770,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.147348Z",
+      "verifiedAt": "2026-12-15T17:42:38.154304Z",
       "observationDigest": "a40079a9a0d7ce1d6e59aa045775d5a6c0262398329c0562055b089c4104085e"
     },
     {
@@ -1783,7 +1783,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.148181Z",
+      "verifiedAt": "2026-12-15T17:42:38.171283Z",
       "observationDigest": "6b82bdcc4a62efa2f28731e11254d3858f4776305a25771390714b29b251aa67"
     },
     {
@@ -1796,7 +1796,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.210577Z",
+      "verifiedAt": "2026-12-15T17:42:38.144506Z",
       "observationDigest": "c9785d857b51450ab9a03be2f13fbcbdbb86c705f396454e2e2721222372dd5b"
     },
     {
@@ -1809,7 +1809,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.399139Z",
+      "verifiedAt": "2026-12-15T17:42:38.382879Z",
       "observationDigest": "f6867a9aea768866f974909c29aab5e807be1e66091d503002abbf8e29ad9e33"
     },
     {
@@ -1822,7 +1822,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.365139Z",
+      "verifiedAt": "2026-12-15T17:42:38.360467Z",
       "observationDigest": "8287aa5714b3e89c7910b8208a12ab438b74b984b8767b5f3d7d1a0e21e9e8b6"
     },
     {
@@ -1835,7 +1835,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.415508Z",
+      "verifiedAt": "2026-12-15T17:42:38.372194Z",
       "observationDigest": "6cb3ab99a7eeecb7def683a8f28c9a0324549451f4a81df3e99612bfd43498a0"
     },
     {
@@ -1848,7 +1848,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.561418Z",
+      "verifiedAt": "2026-12-15T17:42:38.571912Z",
       "observationDigest": "7c2ac4b88fd314a1a3e5358a83acae17cdc8c81a0e7d43ade1db9d9a659c2351"
     },
     {
@@ -1861,7 +1861,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.629416Z",
+      "verifiedAt": "2026-12-15T17:42:38.615656Z",
       "observationDigest": "378cde2d1c10360f5f85fda8117ef8a27b4666a694578f6d519b7044093aae33"
     },
     {
@@ -1874,7 +1874,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.640060Z",
+      "verifiedAt": "2026-12-15T17:42:38.627341Z",
       "observationDigest": "25fd0f80e787f7790a4692b617bc0621dc5b2adc691120242f08dfe807e5172f"
     },
     {
@@ -1887,7 +1887,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.839350Z",
+      "verifiedAt": "2026-12-15T17:42:38.824044Z",
       "observationDigest": "389136e1dabed80784094cbae32aaf22b36928fcdfdb65dd6e6162844330371b"
     },
     {
@@ -1900,7 +1900,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.866242Z",
+      "verifiedAt": "2026-12-15T17:42:38.834859Z",
       "observationDigest": "fc69a8164d6294bf1ed5b770b6f646c058f8a8ad3d9903417244c568835fcca7"
     },
     {
@@ -1913,7 +1913,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.914389Z",
+      "verifiedAt": "2026-12-15T17:42:38.881712Z",
       "observationDigest": "468ad85d90b96fb37621ff8b29158dcb3150c340680d24b176fd8b095061c936"
     },
     {
@@ -1926,7 +1926,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.040518Z",
+      "verifiedAt": "2026-12-15T17:42:39.022880Z",
       "observationDigest": "0c3bf8096586cc70ffcdf1145d4c29076a083490c886e1c5ee841f8f8349ec5f"
     },
     {
@@ -1939,7 +1939,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.101568Z",
+      "verifiedAt": "2026-12-15T17:42:39.073099Z",
       "observationDigest": "a49a4e2d2c8901e19cc029c7750fcd3d2f6e621de6f06ab44c91896d3343635f"
     },
     {
@@ -1952,7 +1952,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.121288Z",
+      "verifiedAt": "2026-12-15T17:42:39.089792Z",
       "observationDigest": "fd1ded3b3fc71f0dba38d0906d90573d4b2808a4de080e68bf353d9509b59c9a"
     },
     {
@@ -1965,7 +1965,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.270049Z",
+      "verifiedAt": "2026-12-15T17:42:39.225722Z",
       "observationDigest": "18a5da26494743faca493cc23b38f9adebff4c858807c747c19b1141b2b56435"
     },
     {
@@ -1978,7 +1978,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.349680Z",
+      "verifiedAt": "2026-12-15T17:42:39.445096Z",
       "observationDigest": "b2365681fc76430bad2713279a5ff19c454f68cd939ad1aaef449e2306b80eef"
     },
     {
@@ -1991,7 +1991,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.362869Z",
+      "verifiedAt": "2026-12-15T17:42:39.462999Z",
       "observationDigest": "75a6be23f3478995c977c8efb113a93dbdf7c4f191566087dca645b3055acaff"
     },
     {
@@ -2004,7 +2004,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.521439Z",
+      "verifiedAt": "2026-12-15T17:42:39.578958Z",
       "observationDigest": "89333927e3ed410938ef83032b83435dcae14c89e1bc3b003c69ec1d7c454c0a"
     },
     {
@@ -2017,7 +2017,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.590352Z",
+      "verifiedAt": "2026-12-15T17:42:39.670504Z",
       "observationDigest": "9993f578828788204bb74d6e861e4016ee6e8375b7738cbc1b69aaea9525ca5e"
     },
     {
@@ -2030,7 +2030,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.653493Z",
+      "verifiedAt": "2026-12-15T17:42:39.720507Z",
       "observationDigest": "dae6c0ffa8919358e56c1ce2a2d1fa664f0758069fc8ebd123ebc293184d8448"
     },
     {
@@ -2043,7 +2043,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.760153Z",
+      "verifiedAt": "2026-12-15T17:42:39.779817Z",
       "observationDigest": "0c71ddfd7696789f4c3498c463ee54efb52d9af02a53acf559fb03e33046a7a0"
     },
     {
@@ -2056,7 +2056,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.862975Z",
+      "verifiedAt": "2026-12-15T17:42:39.909771Z",
       "observationDigest": "77a999fd00567c025f18ff3a89c98a3b8d7e7718f898f06d6286ef76a77f6c3d"
     },
     {
@@ -2069,7 +2069,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.886721Z",
+      "verifiedAt": "2026-12-15T17:42:39.929169Z",
       "observationDigest": "8bd3766fba5938f6736b3f26bff741799fd3c774d6e5176aa07d31fdf081b379"
     },
     {
@@ -2082,7 +2082,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.022818Z",
+      "verifiedAt": "2026-12-15T17:42:39.988178Z",
       "observationDigest": "fa63218df9fa020d371220ef01abc295598c81e0c7e194b04f7a8f0946c8360d"
     },
     {
@@ -2095,7 +2095,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.153239Z",
+      "verifiedAt": "2026-12-15T17:42:40.146070Z",
       "observationDigest": "bf996235c0297acbf5487914706111c851c4460a036d53b347930a9a58bd8c35"
     },
     {
@@ -2108,7 +2108,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.156510Z",
+      "verifiedAt": "2026-12-15T17:42:40.132525Z",
       "observationDigest": "6dcee9c15417c0cac9807b7aaabc5d6772039e282373255acbf1e826871e35dd"
     },
     {
@@ -2121,7 +2121,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.245630Z",
+      "verifiedAt": "2026-12-15T17:42:40.205494Z",
       "observationDigest": "70433acc2f7a3bf36db6ce5b7717e5879d399735a1a8e9c3ed44ab21f85959af"
     },
     {
@@ -2134,7 +2134,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.383529Z",
+      "verifiedAt": "2026-12-15T17:42:40.341649Z",
       "observationDigest": "e4697fab89e0edb1518b88c24b4e11d451ff864f33da91b72192d706380d7381"
     },
     {
@@ -2147,7 +2147,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.384302Z",
+      "verifiedAt": "2026-12-15T17:42:40.353726Z",
       "observationDigest": "7e47d83c6982e24d526bfcc71d6e5d5e6771fabfd424bf15e027bc290dc223fb"
     },
     {
@@ -2160,7 +2160,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.478143Z",
+      "verifiedAt": "2026-12-15T17:42:40.411192Z",
       "observationDigest": "66c43346729eaf38f535934e740429ff48f5c6a7b8eaf15fd720faa37e83e0b7"
     },
     {
@@ -2173,7 +2173,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.623421Z",
+      "verifiedAt": "2026-12-15T17:42:40.539937Z",
       "observationDigest": "4df8aef1daa842d0e0d03c621683e8996d753f0dee62eff5997d6476b934dfce"
     },
     {
@@ -2186,7 +2186,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.672929Z",
+      "verifiedAt": "2026-12-15T17:42:40.600299Z",
       "observationDigest": "5c450a1275faa34912f30274e1f9ce70a188fd7e82242a07670e3cff7b4b8b6a"
     },
     {
@@ -2199,7 +2199,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.801361Z",
+      "verifiedAt": "2026-12-15T17:42:40.647894Z",
       "observationDigest": "e98df2b72035d72a4b142c06f8521414a3244a36cb724911e1169db5322a3fa2"
     },
     {
@@ -2212,7 +2212,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.896478Z",
+      "verifiedAt": "2026-12-15T17:42:40.745393Z",
       "observationDigest": "6781ea0d7c98d781b0b9f385b76e2618bdc6fb1fd3c20695e644765916105807"
     },
     {
@@ -2225,7 +2225,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.920330Z",
+      "verifiedAt": "2026-12-15T17:42:40.802770Z",
       "observationDigest": "5d87e90a3b14479717273c304f2f081090cacfaf2e118f33af79761fa015300b"
     },
     {
@@ -2238,7 +2238,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.061887Z",
+      "verifiedAt": "2026-12-15T17:42:40.894426Z",
       "observationDigest": "fa49adf021d01f08d1e8cda94c71c7ccf38c4e128ead9556046a6877c2774a69"
     },
     {
@@ -2251,7 +2251,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.155316Z",
+      "verifiedAt": "2026-12-15T17:42:41.026864Z",
       "observationDigest": "76bba8207ff0cc3cbd9ed1e68016f8f4c8d2c2286476205cac83309ca7a583bf"
     },
     {
@@ -2264,7 +2264,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.179584Z",
+      "verifiedAt": "2026-12-15T17:42:41.054291Z",
       "observationDigest": "f47b2160b41bf39240a4289b6fa130a67e5a2095b3822c2630827c619717da03"
     },
     {
@@ -2277,7 +2277,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.319139Z",
+      "verifiedAt": "2026-12-15T17:42:41.137303Z",
       "observationDigest": "ddaefd1cd1f4cf16c2bd9376ae18fef3e3300802c704f02a6431b73938bef76a"
     },
     {
@@ -2290,7 +2290,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.463578Z",
+      "verifiedAt": "2026-12-15T17:42:41.300270Z",
       "observationDigest": "cf0d8ebecbae41ec52189ce9f426bb958eb91c0fbd1e267c4badb6c5c3e8aca9"
     },
     {
@@ -2303,7 +2303,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.445763Z",
+      "verifiedAt": "2026-12-15T17:42:41.305853Z",
       "observationDigest": "bf54e16684c98d6c0b4f0feeae0b689e9181e65c311c8eb4dec40839128d18e6"
     },
     {
@@ -2316,7 +2316,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.583590Z",
+      "verifiedAt": "2026-12-15T17:42:41.384799Z",
       "observationDigest": "8354dac47d4f71fb8def1ee5a48ce0f8d6bd25eece1a65f0bff79914c5e16c76"
     },
     {
@@ -2329,7 +2329,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.668014Z",
+      "verifiedAt": "2026-12-15T17:42:41.508064Z",
       "observationDigest": "b2a53b1b3da39a8e563b8dd788883d085301233124f90e8385c19e1e27ba99e4"
     },
     {
@@ -2342,7 +2342,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.717914Z",
+      "verifiedAt": "2026-12-15T17:42:41.553346Z",
       "observationDigest": "8fba51400b38864a42288e1f8ddbf35932261e6fca2f951ba34de69516e7c70f"
     },
     {
@@ -2355,7 +2355,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.836931Z",
+      "verifiedAt": "2026-12-15T17:42:41.641734Z",
       "observationDigest": "76521734973e80a8ea5a68bd1f289d8b8306a531dfe3b602d9ab2c691175c955"
     },
     {
@@ -2368,7 +2368,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.937225Z",
+      "verifiedAt": "2026-12-15T17:42:41.760538Z",
       "observationDigest": "4eeaabcc4dc2dfdc88a0268d9b6275775d34c339e852bd0de2fbf7b2b740b663"
     },
     {
@@ -2381,8 +2381,237 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.962753Z",
+      "verifiedAt": "2026-12-15T17:42:41.769139Z",
       "observationDigest": "21207798cb517d2dcca215184cad1b09ac1585e8d8bac69c663c2e384325d0d7"
+    },
+    {
+      "domain": "belgianmovieposter.com",
+      "listingSourceId": "ls_01m9whn9b2ercr5a8m244qss5n",
+      "partyId": "pty_01m9whn9apeez89p0v33nxfrtk",
+      "locations": 1,
+      "logo": false,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T17:42:41.889910Z",
+      "observationDigest": "a67dff8191e78d1b95fb76ecfad7382c8256bf06e01e5bcc138d12c675bfaa84"
+    },
+    {
+      "domain": "nicolight.be",
+      "listingSourceId": "ls_01m9whnatdenzvnmewfdskgws4",
+      "partyId": "pty_01m9whnatbeq6s2vzrqnvz09jr",
+      "locations": 2,
+      "logo": true,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T17:42:42.009899Z",
+      "observationDigest": "7e1b699df33eaf66f6426c2322979423938a44bfbe0e9542dccfa8335bf99b28"
+    },
+    {
+      "domain": "galerieguerrin.com",
+      "listingSourceId": "ls_01m9whq62te10tpfnn7weabm53",
+      "partyId": "pty_01m9whq62rehx9w69qc18zqtm0",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T17:42:41.981639Z",
+      "observationDigest": "fde9d453a17dc3b3ab43a6890d400d2694f9d4721dbee3e0146122ffd4facb95"
+    },
+    {
+      "domain": "mystiles.be",
+      "listingSourceId": "ls_01m9whq73eed7922d8g5qy87zy",
+      "partyId": "pty_01m9whq73deym8ag7rynfv28cs",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T17:42:42.133675Z",
+      "observationDigest": "ea6eb7e4adb98c88380222a3dd4178b023b40ecd1f02669e29b9c995fbddd017"
+    },
+    {
+      "domain": "vintagehulk.com",
+      "listingSourceId": "ls_01m9xc8gf3e0btmsccw95asawv",
+      "partyId": "pty_01m9xc8gf0eyct0bta8ys979v5",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T17:42:42.213190Z",
+      "observationDigest": "fec2339a4514f72df71434fa2844b7e03ecd6495c24c4ebab6902b919d061b00"
+    },
+    {
+      "domain": "postepasse.be",
+      "listingSourceId": "ls_01m9xc8hg8ea19vjkk67rdgtjh",
+      "partyId": "pty_01m9xc8hg6e2nth0antmzp0r4z",
+      "locations": 1,
+      "logo": false,
+      "platform": "ODOO",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T17:42:42.262147Z",
+      "observationDigest": "b7487effb609e6be7666da2fb38a244b787801d482aea93a8594011f81f43955"
+    },
+    {
+      "domain": "memhome.be",
+      "listingSourceId": "ls_01m9xc8jjrexdstptzxtx087at",
+      "partyId": "pty_01m9xc8jjpetprt819as0tzmad",
+      "locations": 2,
+      "logo": false,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T17:42:42.539090Z",
+      "observationDigest": "264b67cb1f77bbb5938d89cc8377986d8e9672ac9f743b4a1f54917a19cfade6"
+    },
+    {
+      "domain": "diddenantiques.com",
+      "listingSourceId": "ls_01m9xcg0byefpvdb57rppbvzx7",
+      "partyId": "pty_01m9xcg0bpe8br4csjk5sg2a3v",
+      "locations": 1,
+      "logo": false,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T17:42:42.570619Z",
+      "observationDigest": "07a1b97f8c2667c652f8423e8222a8818efced20ba3ee22e2e2451e1dae06e96"
+    },
+    {
+      "domain": "auroraantiqua.com",
+      "listingSourceId": "ls_01m9xcg1gmehxapjwxnn2zdevt",
+      "partyId": "pty_01m9xcg1gke1e8nhs7hvavensb",
+      "locations": 1,
+      "logo": false,
+      "platform": "SHOPIFY",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T17:42:42.610514Z",
+      "observationDigest": "0deeb5afb1d2c5aaf4c8f8373aed9f7df90288ae8a405a2b3bb202c0fe17f8f8"
+    },
+    {
+      "domain": "hhartdesign.be",
+      "listingSourceId": "ls_01m9xcg2pherg930jjkrea8p25",
+      "partyId": "pty_01m9xcg2pdekqbamfatn7sc3db",
+      "locations": 1,
+      "logo": false,
+      "platform": "JOUWWEB",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T17:46:12.270396Z",
+      "observationDigest": "c702ab23f70921699236b41ec26a456df19fe5ffe732fc82eca4e26191df93e3"
     }
-  ]
+  ],
+  "newLocationReadback": [
+    {
+      "domain": "belgianmovieposter.com",
+      "id": "ploc_01m9whn9hketz9ccnpg2e82270",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-VLG",
+      "hasSelectedCandidate": true
+    },
+    {
+      "domain": "nicolight.be",
+      "id": "ploc_01m9whnb0te2ebdhmkp5a1m6t6",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-WAL",
+      "hasSelectedCandidate": true
+    },
+    {
+      "domain": "nicolight.be",
+      "id": "ploc_01m9whnb57e8zvvjzxdwyfts3k",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-WAL",
+      "hasSelectedCandidate": true
+    },
+    {
+      "domain": "galerieguerrin.com",
+      "id": "ploc_01m9whq693eprsesef7mj61y1j",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-BRU",
+      "hasSelectedCandidate": true
+    },
+    {
+      "domain": "mystiles.be",
+      "id": "ploc_01m9whq7a6e57v2j66h735mmta",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-VLG",
+      "hasSelectedCandidate": true
+    },
+    {
+      "domain": "vintagehulk.com",
+      "id": "ploc_01m9xc8gm1esqv512ferfpsks1",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-VLG",
+      "hasSelectedCandidate": true
+    },
+    {
+      "domain": "postepasse.be",
+      "id": "ploc_01m9xc8hn3e0ys1j9n19dz6hey",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-VLG",
+      "hasSelectedCandidate": true
+    },
+    {
+      "domain": "memhome.be",
+      "id": "ploc_01m9xc8jqmenysg4ebcs654r5z",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-VLG",
+      "hasSelectedCandidate": true
+    },
+    {
+      "domain": "memhome.be",
+      "id": "ploc_01m9xc8jv0e3mbfqc4pcwwmrsf",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-BRU",
+      "hasSelectedCandidate": true
+    },
+    {
+      "domain": "diddenantiques.com",
+      "id": "ploc_01m9xcg0htecwbxc11ee4csn2z",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-VLG",
+      "hasSelectedCandidate": true
+    },
+    {
+      "domain": "auroraantiqua.com",
+      "id": "ploc_01m9xcg1nveen8b068f2831pb1",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-WAL",
+      "hasSelectedCandidate": true
+    },
+    {
+      "domain": "hhartdesign.be",
+      "id": "ploc_01m9xcg2vterh9s07wh4s16xp8",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-VLG",
+      "hasSelectedCandidate": true
+    }
+  ],
+  "paidDataSpendThisRunUsd": 0
 }

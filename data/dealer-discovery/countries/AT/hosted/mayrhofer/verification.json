@@ -1,11 +1,11 @@
 {
-  "run": "2026-11-03-at-103",
-  "verifiedAt": "2026-11-03T20:11:15.990298Z",
-  "scope": "INCREMENTAL",
+  "run": "2026-12-15-at-close",
+  "verifiedAt": "2026-12-15T17:36:20.151082Z",
+  "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-11-03T19:59:40.645621Z",
-  "dealersCheckedThisRun": 0,
-  "dealersReused": 1,
+  "fullVerifiedAt": "2026-12-15T17:36:20.151082Z",
+  "dealersCheckedThisRun": 1,
+  "dealersReused": 0,
   "counts": {
     "parties": 1,
     "listingSources": 1,
@@ -14,20 +14,21 @@
     "identifiedPlatforms": 1,
     "deliveryProfiles": 1,
     "emptyIngestionMethods": 1,
+    "ingestionConfigured": 0,
     "excluded": 0,
     "deferred": 0
   },
   "environmentCounts": {
-    "parties": 3512,
-    "listingSources": 3548
+    "parties": 6823,
+    "listingSources": 6888
   },
   "paidDataSpendUsd": 0.0,
   "checks": [
     "Live managed Party contacts and ownership match reviewed evidence",
     "Location/default/profile readbacks dated individually; unchanged observations may reuse prior checks",
-    "Managed ingestion lists empty; platform metadata independent",
+    "Live ingestion methods recorded per dealer (discovery never enables them); platform metadata independent",
     "Profile terms and active defaults match reviewed observations",
-    "Inventory inheritance requires explicit separate evidence"
+    "Inventory inheritance has explicit evidence or the single-location dealer policy"
   ],
   "dealers": [
     {
@@ -40,7 +41,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-03T19:59:40.645346Z",
+      "verifiedAt": "2026-12-15T17:36:20.147609Z",
       "observationDigest": "1d38b7759061ccea3bee65e9bbdade576da683eb4d01674e8173bdb099d431d9"
     }
   ]

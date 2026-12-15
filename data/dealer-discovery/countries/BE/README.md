@@ -2,7 +2,7 @@
 
 Owner: Belgium (BE), continuous discovery started 2026-11-03. BE is Belgium’s ISO 3166-1 alpha-2 code, supported by ISO’s Belgium subdivision bulletin (https://www.iso.org/iso/iso_3166-2_newsletter_ii-3_2011-12-13.pdf).
 
-Research and authorized API onboarding continue until stopped. Write only this country directory and manage only its identities. Read all country and nested hosted-dealer ledgers for duplicates; existing ownership takes precedence over geography. Assign new dealers by verified business home country. Foreign leads and proposed enrichment for other owners remain in this frontier.
+This country ledger owns Belgian dealer identities and their authorized onboarding. Write only this country directory and manage only its identities. Read all country and nested hosted-dealer ledgers for duplicates; existing ownership takes precedence over geography. Assign new dealers by verified business home country. Foreign leads and proposed enrichment for other owners remain in this frontier.
 
 Evidence and mutation journal: `dealers.jsonl`; research queue and dated follow-ups: `frontier.jsonl`; free search coverage: `searches.jsonl`; generated lookup: `index.tsv`; country live readbacks: `verification.json`. Raw pages, API snapshots and original asset previews are cached under `/tmp/aura-dealer-discovery/BE/`. Credentials remain external.
 
@@ -10,11 +10,33 @@ Import only current first-party facts assessed strictly above 95% confidence. Ex
 
 ## Current checkpoint
 
-be-2026-11-04-136, 2026-11-04T17:12:08.549736Z. IBASHO prior legal deferral resolved and added with a unique folio containing23original silver-gelatin photographs, current purchase offer, actual assets and two officially bound gallery sites. In-Gate Gallery added with original drawing enquiry and distinct visiting/registered locations. KIN newly deferred for specific sale-stock proof; existing venue duplicates and FRLaForestDivonne ownership retained. All twelve ledgers passed incremental verification:211 Parties,212 sources,all ingestion empty. No exclusions, paid spend, uncertain writes or country blocker. Continue NECA44–51 and related INDEPENDANCEcatalogue qualification; FULL140 due, country coverage open.
+The 15 December 2026 discovery added **10 verified own-site dealers**, bringing Belgium to **191 eligible operators out of an estimated 215 (88.8%)**. The working range is **205–230**. The final targeted screen added zero across 36 apparent merchant roots. It reached existing owners, mixed or inaccessible catalogues, business-service sites and unresolved legal operators. Research spend for this run was USD 0. [Checkpoint](checkpoint.json) · [Searches](searches.jsonl) · [Frontier](frontier.jsonl).
 
-Verified country totals: {"parties": 211, "listingSources": 212, "locations": 290, "logos": 125, "identifiedPlatforms": 145, "deliveryProfiles": 102, "emptyIngestionMethods": 212, "excluded": 41, "deferred": 353}. All ingestion empty. Paid-data spend USD 0. No country blocker; coverage remains open.
+Full live readback and the final incremental check covered 193 catalogue sources, 192 Parties, 223 locations and 93 delivery profiles across the main and two active nested ledgers. The coverage estimate uses distinct operators with their own eligible catalogues. The previous nested records include one own-site operator and one legacy Anticstore-only operator. The public map counts ingestion-enabled sources, and the ten new sources were verified with empty ingestion. [Main verification](verification.json) · [Antiqves Prove](hosted/antiqves-prove/verification.json) · [Seghers & Pang](hosted/seghers-pang/verification.json) · [Public coverage](https://api.aura-historia.com/v1/listing-sources/coverage).
 
-## Continuation
+Nine exclusions are new, one marketplace exclusion was reconfirmed, and 15 leads were deferred. All 12 ledgers passed audit. The generated index includes the nested ledger decisions. The run adds no paid research spend to the previous cumulative USD 1.12. [Ledger](dealers.jsonl) · [Index](index.tsv) · [Checkpoints](checkpoints.jsonl).
+
+### Market estimate
+
+| Round | New operators | Verified own-site operators | Ceiling | Observed yield |
+| --- | ---: | ---: | ---: | --- |
+| Starting inventory | 0 | 181 | 215 | Full live readback and the existing pooled estimate. |
+| Regional coverage | 4 | 185 | 215 | Lier cinema posters, Walloon Art Deco lighting, Brussels tribal art and Buggenhout antique tiles. |
+| Specialist follow-up | 3 | 188 | 215 | Zottegem historical lighting, Deinze postcards and Brussels/Ostend antique rugs. |
+| National specialist sweep | 3 | 191 | 215 | Asian ceramics, antiquities and a design warehouse. |
+| Marginal yield review | 0 | 191 | 215 | Two keyword indexes supplied 36 roots for a final check. The stronger leads still lacked an eligible stock majority, current availability or a confirmed seller. |
+
+The initial estimate used 140 recaptures among 157 sampled dealers in seven comparison countries and a 4% allowance for eligible dealers missed by search. This run recovered managed businesses in each regional pass and screened specialist gaps. Searches were targeted, and the current range remains a working estimate. Roster and domain overlaps make raw profile counts unsuitable as denominators. Offline shops with unpublished catalogues, temporarily inaccessible sites and unconfirmed stock remain in the frontier. The estimate and basis were read back after each round. [Search history](searches.jsonl) · [Vintage keyword index](https://onderde.be/vlaams/woorden/vintage.html) · [Antiques keyword index](https://onderde.be/vlaams/woorden/antiek.html).
+
+### Shipping and geography
+
+The 10 operators added 12 verified locations and eight shipping profiles. All 12 sites have premises-precision geocoding in the live readback. The roles retain the difference between showrooms, warehouses and registered addresses. NICOLIGHT's showrooms are in Jemeppe-sur-Sambre and Les Bons Villers. MemHome's Ostend showroom is separate from its Oudergem registered office, and the workshop's street remains unverified. [Location readback](verification.json) · [NICOLIGHT catalogue](https://www.nicolight.be/lampes-en-vente) · [NICOLIGHT second showroom](https://www.nicolight.be/contact) · [MemHome Ostend showroom](https://www.memhome.be/en/pages/ostende).
+
+Profiles preserve the published geography, delivery conditions and collection terms. Belgium and Netherlands are explicit for VintageHulk, while other EU countries require contact. Poste Passé advertises worldwide service and appointment collection in Deinze. Its basket-count and framing tariffs remain in the ledger. Didden supplies geography and estimated transit times by destination, with weight tariffs retained in evidence. Aurora supplies EU free shipping, conditional non-EU insured export and Belgian dispatch at country precision. Two dealers had no verifiable shipping policy. [VintageHulk FAQ](https://vintagehulk.com/faq/) · [Poste Passé terms](https://www.postepasse.be/algemene-voorwaarden) · [Didden tariff](https://diddenantiques.com/pages/shipping-policy-costs) · [Aurora shipping policy](https://auroraantiqua.com/policies/shipping-policy).
+
+The due activity checks reconfirmed the closed Rossaert branch and an orderable Brocanterie De Klok item. L’Égide published its holiday closure through 4 January 2027. Rodenbach's first-party pages timed out and its physical access remains unresolved. Amfora's worldwide container shipping and tile take-away stay in the frontier as possible enrichment of the existing dealer. [Activity observations](dealers.jsonl) · [Frontier](frontier.jsonl).
+
+## November 2026 research
 
 For legal identity gaps, the official Belgian KBO Public Search is a free primary register. Match its active legal entity and full published business address to current dealer evidence; commercial directories and search snippets provide lookup leads only. Register activity alone does not establish current stock.
 
