@@ -27,8 +27,10 @@ buying data subscriptions or changing backend runtime code.
 ## Qualification and evidence
 
 - Include independent businesses selling genuine antiques, vintage, art or design
-  from their own stock. Exclude marketplaces and businesses that mainly are auctions
-  (decided 2026-11-26): auction houses and auctioneer-led operations, auction platforms,
+  from their own stock. Exclude marketplaces and sellers whose only URL is a gallery
+  page on a shared marketplace host such as anticoantico.com or proantic (decided
+  2026-12-15; such a seller counts only through its own shop domain), and businesses
+  that mainly are auctions (decided 2026-11-26): auction houses and auctioneer-led operations, auction platforms,
   auction brokerage, sellers whose stock is offered mainly in auction format, and a shop
   that is only the retail corner of an auction house. A dealer who sells its own stock at
   fixed prices through an own inspectable shop stays eligible when auctions are only a side
