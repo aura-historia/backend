@@ -560,13 +560,13 @@ pub(super) fn ranked_select() -> &'static str {
     &RANKED_SELECT
 }
 
-/// The ListingSources of `scope` filtered, ranked by `sort` in `direction`, and one window of
-/// them. Binds `$1` to `$3` of [`OverviewScope::ctes`], `$4` and `$5`, the ListingSources the spider
-/// and the scraper of this process work right now, `$6`, the `ILIKE` pattern of the name or host
-/// or null, `$7`, the activity filter or null, `$8`, the status filter or null, `$9`, the rows to
+/// The ListingSources of `scope` filtered, ranked by `sort` in `direction`, and one window of them.
+/// Binds `$1` to `$3` of [`OverviewScope::ctes`], `$4` and `$5`, the ListingSources the spider and
+/// the scraper of this process work right now, `$6`, the `ILIKE` pattern of the name or host or
+/// null, `$7`, the activity filter or null, `$8`, the status filter or null, `$9`, the rows to
 /// skip, `$10`, the most rows to answer, `$11`, the label filter or null, `$12`, the phase filter
-/// or null, `$13`, the blocker filter or null, and `$14`, the primary blocker filter or null.
-/// Every row carries the total; an empty window is one row with the total and no ListingSource.
+/// or null, `$13`, the blocker filter or null, and `$14`, the primary blocker filter or null. Every
+/// row carries the total; an empty window is one row with the total and no ListingSource.
 ///
 /// The SQL is assembled from static fragments only, chosen by `scope`, `url_totals`, `sort` and
 /// `direction`, never from request text.

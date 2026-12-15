@@ -1,8 +1,8 @@
 //! The console's shared overview: `GET /api/overview` reads every ListingSource, and every open
 //! console tab polls it every 15 seconds. The console answers all of them from one read for
 //! [`OVERVIEW_MAX_AGE`], reads at most once at a time, and reads again after a human changed
-//! something, so their change shows at once; the agents' changes show with the next read. The contract is in `docs/crawler/operations.md`
-//! (review service).
+//! something, so their change shows at once; the agents' changes show with the next read. The
+//! contract is in `docs/crawler/operations.md` (review service).
 
 use crate::review::model::ConsoleOverview;
 use std::future::Future;

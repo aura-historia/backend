@@ -2,8 +2,10 @@
 //! [overview](super::listing_source_overview) shows: how many there are, how many failing, held,
 //! in a conflict or due, and when they were last scraped. They are the overview's one pass over
 //! every product URL. A read of all ListingSources may take them from a stored copy, which it
-//! rebuilds once the copy is older than its maximum age ([`UrlTotals::Stored`]); the copy holds
-//! nothing the URLs do not. The contract is in `docs/crawler/operations.md` (review service).
+//! rebuilds once the copy is older than its maximum age ([`UrlTotals::Stored`]). The copy is a
+//! cache of the URLs: it holds nothing they do not, any rebuild replaces it whole, and it is the
+//! one table these readers write. The contract is in `docs/crawler/operations.md` (review
+//! service).
 
 use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
 use sqlx::PgPool;
@@ -23,7 +25,7 @@ const TOTALS_COLUMNS: &str = "listing_source_id, product_urls, held_removal_urls
      never_scraped, not_scraped_for_a_day, overdue_pages";
 
 /// Advisory lock key that lets one transaction at a time rebuild the stored totals, so reads that
-/// find them old together wait for one rebuild instead of each running their own.
+/// find them old together run one rebuild instead of each running their own.
 const REBUILD_LOCK: i64 = 0x3378_0001;
 
 /// Where an overview read takes the URL totals from.
@@ -56,16 +58,27 @@ impl UrlTotals {
 }
 
 /// Rebuilds the stored totals unless they were rebuilt within `max_age`. A read that finds them
-/// old while another read rebuilds them waits for that rebuild and then finds them fresh.
+/// old while another read rebuilds them reads the copy there is rather than hold one of the
+/// console's few connections while it waits; only before the first rebuild, with no copy to read,
+/// does it wait for that rebuild.
 async fn rebuild_if_older_than(pool: &PgPool, max_age: Duration) -> Result<(), sqlx::Error> {
     if rebuilt_within(pool, max_age).await? {
         return Ok(());
     }
     let mut transaction = pool.begin().await?;
-    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+    let rebuilds: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
         .bind(REBUILD_LOCK)
-        .execute(&mut *transaction)
+        .fetch_one(&mut *transaction)
         .await?;
+    if !rebuilds {
+        if ever_rebuilt(&mut *transaction).await? {
+            return Ok(());
+        }
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(REBUILD_LOCK)
+            .execute(&mut *transaction)
+            .await?;
+    }
     if !rebuilt_within(&mut *transaction, max_age).await? {
         rebuild(&mut transaction).await?;
     }
@@ -86,6 +99,13 @@ async fn rebuilt_within<'e>(
     .bind(max_age.as_secs_f64())
     .fetch_one(executor)
     .await
+}
+
+/// Whether the stored totals were ever rebuilt, so that there is a copy to read.
+async fn ever_rebuilt<'e>(executor: impl sqlx::PgExecutor<'e>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM listing_source_url_totals_rebuild)")
+        .fetch_one(executor)
+        .await
 }
 
 /// Replaces the stored totals with one pass over every live product URL and records when.
@@ -198,5 +218,64 @@ mod tests {
 
         assert!(totals.contains("last_error_kind = $7"));
         assert!(!totals.contains("{held_removal_kind}"));
+    }
+
+    mod rebuild {
+        use super::*;
+        use test_api::IntegrationTestService as _;
+
+        /// A transaction of its own that holds the rebuild lock until it ends.
+        async fn hold_rebuild_lock(pool: &PgPool) -> sqlx::Transaction<'static, sqlx::Postgres> {
+            let mut holder = pool.begin().await.unwrap();
+            sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                .bind(REBUILD_LOCK)
+                .execute(&mut *holder)
+                .await
+                .unwrap();
+            holder
+        }
+
+        async fn rebuilt_at(pool: &PgPool) -> Option<time::OffsetDateTime> {
+            sqlx::query_scalar("SELECT rebuilt_at FROM listing_source_url_totals_rebuild")
+                .fetch_optional(pool)
+                .await
+                .unwrap()
+        }
+
+        #[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]
+        async fn should_read_the_copy_there_is_while_another_read_rebuilds_it() {
+            let pool = test_api::get_postgres_client().await;
+            rebuild_if_older_than(&pool, Duration::ZERO).await.unwrap();
+            let first = rebuilt_at(&pool).await;
+            let holder = hold_rebuild_lock(&pool).await;
+
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                rebuild_if_older_than(&pool, Duration::ZERO),
+            )
+            .await
+            .expect("the read does not wait for the other rebuild")
+            .unwrap();
+
+            assert_eq!(rebuilt_at(&pool).await, first);
+            holder.rollback().await.unwrap();
+        }
+
+        #[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]
+        async fn should_wait_for_the_first_rebuild_without_a_copy_to_read() {
+            let pool = test_api::get_postgres_client().await;
+            let holder = hold_rebuild_lock(&pool).await;
+            let read = tokio::spawn({
+                let pool = pool.clone();
+                async move { rebuild_if_older_than(&pool, Duration::ZERO).await }
+            });
+
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert!(!read.is_finished(), "the read waits for the lock");
+            holder.rollback().await.unwrap();
+
+            read.await.unwrap().unwrap();
+            assert!(rebuilt_at(&pool).await.is_some());
+        }
     }
 }

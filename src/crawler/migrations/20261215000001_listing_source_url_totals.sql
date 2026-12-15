@@ -1,9 +1,9 @@
 -- The totals of each ListingSource's live product URLs that the console's ListingSource list and
--- first page show (`src/crawler/src/review/readers/source_url_totals.rs`, docs/crawler/operations.md
--- review service). Each of those reads aggregated every product URL, the whole table, on every
--- request (#3378); they now read this copy of one such pass, which a read rebuilds once it is
--- older than its maximum age. It holds nothing the URLs do not and is rebuilt as a whole, so it
--- has no foreign key: a ListingSource deleted since the last rebuild leaves a row no read joins
+-- first page show (`src/crawler/src/review/readers/source_url_totals.rs`,
+-- docs/crawler/operations.md review service). Each of those reads aggregated every product URL,
+-- the whole table, on every request (#3378); they now read this copy of one such pass, which a
+-- read rebuilds once it is older than its maximum age. It is a cache of the URLs: it holds nothing
+-- they do not and is rebuilt as a whole, so it has no foreign key: a ListingSource deleted since the last rebuild leaves a row no read joins
 -- to, and a rebuild that raced the deletion cannot fail on it.
 CREATE TABLE listing_source_url_totals (
     listing_source_id          UUID        PRIMARY KEY,
