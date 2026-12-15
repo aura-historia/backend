@@ -268,9 +268,18 @@ impl OverviewScope {
         }
     }
 
-    /// [`OVERVIEW_CTES`] restricted to this scope, with the `overview` CTE left open.
+    /// [`OVERVIEW_CTES`] restricted to this scope, with the `overview` CTE left open. One
+    /// ListingSource is a plain equality, which Postgres carries into every per-source aggregate,
+    /// so its read takes only that source's URLs and reviews. Written as `$1 IS NULL OR …`, as
+    /// both scopes once shared it, the filter could not reach the aggregates under the generic
+    /// plan Postgres caches for a prepared statement, and a source's page aggregated every URL
+    /// (#3378).
     pub(super) fn ctes(self) -> String {
-        format!("{OVERVIEW_CTES}    WHERE $1::uuid IS NULL OR s.listing_source_id = $1\n")
+        let filter = match self {
+            Self::AllSources => "$1::uuid IS NULL",
+            Self::OneSource(_) => "s.listing_source_id = $1",
+        };
+        format!("{OVERVIEW_CTES}    WHERE {filter}\n")
     }
 }
 
@@ -877,6 +886,14 @@ mod tests {
                 assert!(ranked.contains(&format!("'{name}'")), "{name}");
             }
         }
+    }
+
+    #[test]
+    fn should_restrict_one_source_by_equality_alone() {
+        let ctes = OverviewScope::OneSource(ListingSourceId::new()).ctes();
+
+        assert!(ctes.ends_with("WHERE s.listing_source_id = $1\n"), "{ctes}");
+        assert!(!ctes.contains("IS NULL OR s.listing_source_id"));
     }
 
     #[test]
