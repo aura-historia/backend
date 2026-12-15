@@ -1768,14 +1768,24 @@ mod tests {
         ] {
             let wire = title_change_wire(previous, current);
             assert!(
-                decode("PRODUCT_LISTING_CHANGED", 1, &wire).is_err(),
+                matches!(
+                    decode("PRODUCT_LISTING_CHANGED", 1, &wire),
+                    Err(ProductListingEventCodecError::InvalidDomainEvent {
+                        source: product_listing_core::product_listing_event::RehydrateProductListingEventError::EqualValues {
+                            field: "title"
+                        }
+                    })
+                ),
                 "{previous:?} -> {current:?}"
             );
         }
         let mut absent = title_change_wire("Antiker Stuhl", "Antiker Stuhl");
         absent["title"]["previous"] = Value::Null;
         absent["title"]["current"] = Value::Null;
-        assert!(decode("PRODUCT_LISTING_CHANGED", 1, &absent).is_err());
+        assert!(matches!(
+            decode("PRODUCT_LISTING_CHANGED", 1, &absent),
+            Err(ProductListingEventCodecError::InvalidDomainEvent { .. })
+        ));
     }
 
     #[test]

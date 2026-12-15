@@ -421,6 +421,8 @@ impl ProductListingChanged {
     pub fn delivery(&self) -> Option<&ValueChange<Option<ListingDelivery>>> {
         self.delivery.as_deref()
     }
+    /// The title change. A rehydrated change may carry equal values: the stored texts differed
+    /// only by what title normalization has since rewritten.
     pub fn title(&self) -> Option<&ValueChange<Option<Localized<Language, Title>>>> {
         self.title.as_deref()
     }

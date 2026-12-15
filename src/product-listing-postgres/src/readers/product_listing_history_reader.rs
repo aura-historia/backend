@@ -341,4 +341,24 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn should_present_title_change_with_equal_values_when_stored_texts_differ_only_by_normalization()
+     {
+        let payload = product_listing_event_codec::decode("PRODUCT_LISTING_CHANGED", 1, &json!({
+            "title":{"previous":{"text":"ANTIKER STUHL","language":"de"},"current":{"text":"Antiker Stuhl","language":"de"}}
+        })).unwrap();
+        let ProductListingHistoryEntryKind::Changed(changes) = history_kind(payload).unwrap()
+        else {
+            panic!("changed history")
+        };
+        let title = Some(Localized::new(Language::De, Title::from("Antiker Stuhl")));
+        assert_eq!(
+            changes.as_slice(),
+            &[ProductListingHistoryChange::TitleChanged {
+                previous: title.clone(),
+                current: title,
+            }]
+        );
+    }
 }

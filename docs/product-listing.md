@@ -119,8 +119,8 @@ without a vowel, which are taken for acronyms and units (`KPM`, `WMF`, `CM`), an
 whose capitals have lost the accents a lowercase form needs. Other acronyms, such as `IWC`,
 cannot be told from short words and are capitalized like them. Whether a title is shouted is
 decided on the text that remains after the first letter is capitalized and the title is
-truncated. A title that keeps a lowercase letter after that is never repaired, since its
-capitals are deliberate, and neither is one without a word of at least four capitals, so `KPM`
+truncated. A title that keeps a lowercase letter after that, other than `ß`, `ª` and `º`, is
+never repaired, since its capitals are deliberate, and neither is one without a word of at least four capitals, so `KPM`
 and `BMW R75` stay.
 Partner writes reject a submitted title without remaining text, and raw normalization
 reports `TitleEmpty`; a stored title without remaining text is absent.
@@ -141,8 +141,8 @@ trailing whitespace of the old constructor and shortened ellipses from prior reh
 Readers present the current canonical value without rewriting immutable history; a later
 aggregate write stores it. A stored title change whose texts the current constructor presents
 as equal, such as `ANTIKER STUHL` to `Antiker Stuhl`, stays readable and is shown with equal
-values; one whose stored texts are equal is invalid. Leading whitespace, case/punctuation
-changes and overlength titles still fail validation. This compatibility does not regenerate
+values; one whose stored texts are equal is invalid. Leading whitespace, a lowercase first
+letter, punctuation changes and overlength titles still fail validation. This compatibility does not regenerate
 public IDs or slugs.
 
 After construction, text comparisons trim and collapse Unicode whitespace runs while retaining
