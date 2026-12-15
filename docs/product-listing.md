@@ -110,6 +110,15 @@ or dangling separators; whitespace collapses and text is NFC-composed. Accented 
 non-Latin letters, punctuation, identifiers, superscripts and `©`, `®` and `™` are
 preserved. Structure follows: outer whitespace and sentence-final periods are removed,
 the first letter is capitalized and overlong titles are truncated with a stable ellipsis.
+A title left without any lowercase letter, such as `ANTIKER EICHENSTUHL`, is written in
+capitals that carry no information, so each of its words is capitalized
+(`Antiker Eichenstuhl`) and Roman numerals up to 39 stay as they are (`Louis XV Kommode`).
+Words are capitalized instead of lowercased because antique titles consist mostly of proper
+names and nouns, and German nouns are capitalized in any case. A title with a lowercase
+letter is never changed, since its capitals are deliberate, and neither is one without a
+word of at least four capitals, so `KPM` and `BMW R75` stay. Acronyms inside a repaired
+title cannot be told from short words and are capitalized like them. Stored titles are
+presented repaired without a rewrite; slugs are unchanged.
 Partner writes reject a submitted title without remaining text, and raw normalization
 reports `TitleEmpty`; a stored title without remaining text is absent.
 

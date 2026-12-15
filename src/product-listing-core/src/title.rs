@@ -1,6 +1,7 @@
 use domain_primitives::string_newtype;
 use unicode_normalization::UnicodeNormalization;
 
+mod shouting;
 mod typography;
 
 string_newtype!(
@@ -15,8 +16,10 @@ impl Title {
     /// Returns whether `text` satisfies the structural title rules: trimmed, without a
     /// sentence-final period, capitalized and at most [`Self::MAX_CHARS`] characters.
     ///
-    /// Every constructed title does, and so do titles stored before typography normalization.
-    /// Readers of stored or in-flight titles accept such values and present `Title::from(text)`.
+    /// Every constructed title does, and so do titles stored before typography normalization
+    /// or before the case repair of titles written in capitals, which is not part of the
+    /// structure. Readers of stored or in-flight titles accept such values and present
+    /// `Title::from(text)`.
     pub fn has_canonical_structure(text: &str) -> bool {
         truncate(capitalize(strip_sentence_periods(text))) == text
     }
@@ -67,9 +70,14 @@ fn is_question_mark(c: char) -> bool {
 impl From<&str> for Title {
     fn from(s: &str) -> Self {
         let text = typography::normalize(s);
+        let capitalized = capitalize(strip_sentence_periods(&text));
+        // Styled capitals such as `ＶＡＳＥ` read as shouting only once typography made them plain,
+        // and capitalizing the first letter can leave a title without lowercase letters, as for
+        // `aPPV`. Repairing after both keeps normalization idempotent.
+        let repaired = shouting::normalize(&capitalized);
         // Capitalization can decompose a letter, as for `ΐ`; recompose before truncating.
-        let capitalized: String = capitalize(strip_sentence_periods(&text)).nfc().collect();
-        Title(truncate(capitalized))
+        let recomposed: String = repaired.nfc().collect();
+        Title(truncate(recomposed))
     }
 }
 
@@ -294,6 +302,48 @@ mod tests {
     }
 
     #[test]
+    fn should_capitalize_each_word_when_title_is_written_in_capitals() {
+        let title = Title::from("ANTIKER EICHENSTUHL MIT GESCHNITZTER LEHNE.");
+        assert_eq!(title.as_ref(), "Antiker Eichenstuhl Mit Geschnitzter Lehne");
+    }
+
+    #[test]
+    fn should_capitalize_each_word_when_capitals_are_styled() {
+        let title = Title::from("ＬＯＵＩＳ ＸＶ ＫＯＭＭＯＤＥ 🌿");
+        assert_eq!(title.as_ref(), "Louis XV Kommode");
+    }
+
+    #[test]
+    fn should_capitalize_each_word_when_first_letter_was_the_only_lowercase_letter() {
+        let title = Title::from("vASE KOMMODE");
+        assert_eq!(title.as_ref(), "Vase Kommode");
+        assert_eq!(Title::from(title.as_ref()), title);
+    }
+
+    #[test]
+    fn should_keep_capitals_when_title_has_lowercase_letters() {
+        let title = Title::from("WMF Silber Schale, 20 cm");
+        assert_eq!(title.as_ref(), "WMF Silber Schale, 20 cm");
+    }
+
+    #[test]
+    fn should_truncate_after_capitalizing_words() {
+        let title = Title::from("ANTIK ".repeat(40).as_str());
+        assert_eq!(title.as_ref().chars().count(), Title::MAX_CHARS);
+        assert!(title.as_ref().starts_with("Antik Antik "));
+        assert!(title.as_ref().ends_with("..."));
+    }
+
+    #[test]
+    fn should_accept_stored_capitals_title_as_canonical_structure() {
+        assert!(Title::has_canonical_structure("ANTIKER EICHENSTUHL"));
+        assert_eq!(
+            Title::from("ANTIKER EICHENSTUHL").as_ref(),
+            "Antiker Eichenstuhl"
+        );
+    }
+
+    #[test]
     fn should_normalize_idempotently() {
         for raw in [
             "𝐄𝐢𝐧 𝐌ö𝐛𝐞𝐥, 𝐝𝐚𝐬 𝐑𝐮𝐡𝐞 𝐢𝐧 𝐃𝐞𝐢𝐧 𝐙𝐮𝐡𝐚𝐮𝐬𝐞 𝐛𝐫𝐢𝐧𝐠𝐭 🌿✨Anrichte Biedermeier Kirschbaum | 3360",
@@ -302,6 +352,10 @@ mod tests {
             "ⓂⒺⒾⓈⓈⒺⓃ 🅰\u{FE0F} 1\u{FE0F}\u{20E3}",
             "Ölgemälde Größe ß",
             "  vase  \u{A0} rot.  ",
+            "ANTIKER EICHENSTUHL MIT GESCHNITZTER LEHNE.",
+            "LOUIS XV KOMMODE 🌿",
+            "ＶＡＳＥ ΕΛΛΑΣ İSTANBUL ΐ",
+            "ß GROßE ǅ",
         ] {
             let title = Title::from(raw);
             assert_eq!(Title::from(title.as_ref()), title, "{raw:?}");

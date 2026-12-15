@@ -65,6 +65,19 @@ mod tests {
     }
 
     #[test]
+    fn presents_titles_stored_in_capitals_with_each_word_capitalized() {
+        for (text, expected) in [
+            ("ANTIKER EICHENSTUHL", "Antiker Eichenstuhl"),
+            ("LOUIS XV KOMMODE", "Louis XV Kommode"),
+            ("ANTIKER EICHENSTUHL\t", "Antiker Eichenstuhl"),
+        ] {
+            let title = decode_title(text).unwrap();
+            assert_eq!(expected, title.as_ref());
+            assert_eq!(Title::from(title.as_ref()), title);
+        }
+    }
+
+    #[test]
     fn presents_titles_without_text_as_absent_for_readers_requiring_text() {
         assert_eq!(
             "Vase",

@@ -1523,6 +1523,20 @@ mod tests {
     }
 
     #[test]
+    fn create_title_written_in_capitals_decodes_with_each_word_capitalized() {
+        let mut shouted = golden_fixtures().remove(0);
+        shouted["payload"]["command"]["title"]["value"] = json!("BLUE VASE");
+        let envelope = decode_value(&shouted).unwrap();
+        let ProductListingIngestionIntent::Create(create) = envelope.into_intent().unwrap() else {
+            panic!("expected create intent");
+        };
+        assert_eq!(
+            Some("Blue Vase"),
+            create.title.as_ref().map(|title| title.payload.as_ref())
+        );
+    }
+
+    #[test]
     fn golden_fingerprint_tracks_patch_auction_image_order_unicode_and_raw_evidence() {
         let fixtures = golden_fixtures();
         let create = decode(&fixtures[0].to_string()).unwrap();

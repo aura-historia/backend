@@ -2,6 +2,10 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-15 — Listing titles in capitals are capitalized word by word (#3402)
+
+- **Changed:** ProductListing titles that sources publish entirely in capitals, such as `ANTIKER EICHENSTUHL MIT GESCHNITZTER LEHNE`, are returned with each word capitalized (`Antiker Eichenstuhl Mit Geschnitzter Lehne`) in listing, watchlist, search and history responses and in the MCP tools built on them. Roman numerals up to 39 keep their capitals (`Louis XV Kommode`). A title that contains any lowercase letter, such as `WMF Silber Schale`, and a title without a word of at least four capitals, such as `KPM`, is unchanged. Existing listings are presented this way; their public slugs do not change. Partner writes normalize submitted titles the same way, and no request or response shape changed ([title normalization](product-listing.md#application-api-and-search-contracts)).
+
 ## 2026-12-14 — Durable product listing takedown (#3365)
 
 - **Additive:** `POST /v1/admin/product-listings/{productListingId}/takedown` (`takeDownAdminProductListing`) and `POST /v1/admin/product-listings/{productListingId}/takedown/lift` (`liftAdminProductListingTakedown`) take `{ "expectedVersion": n }` and answer `200` with `productListingId`, the resulting `expectedVersion` and `outcome` (`CHANGED` or `UNCHANGED`), like restore. They need the `ADMIN` role and `product-listings:write`, refuse service and system principals with `403`, return `409 PRODUCT_LISTING_CONCURRENCY_CONFLICT` for a stale version, and always send `Cache-Control: private, no-store`. Taking down withdraws the listing and keeps it withdrawn until the takedown is lifted; taking down a taken-down listing keeps the first takedown. Lifting restores it like an explicit restore, with unknown availability, and returns `409 LISTING_SOURCE_WITHDRAWN` while its ListingSource is withdrawn ([takedown](product-listing.md#takedown)).

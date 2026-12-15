@@ -1,0 +1,146 @@
+//! Case normalization for listing titles written entirely in capitals.
+//!
+//! Some sources publish every title in capitals (`ANTIKER EICHENSTUHL MIT GESCHNITZTER LEHNE`),
+//! which reads as shouting. Capitals carry no information in such a title, so each word is
+//! capitalized: `Antiker Eichenstuhl Mit Geschnitzter Lehne`.
+//!
+//! Words are capitalized rather than lowercased after the first letter because antique titles
+//! consist mostly of proper names, nouns and loanwords, and German nouns are capitalized in
+//! any case; sentence case would turn `MEISSEN` or `EICHENSTUHL` into a lowercase word. The cost
+//! is a capitalized `Mit`, which is far less jarring than capitals. Roman numerals such as the
+//! `XV` of `LOUIS XV KOMMODE` stay as they are.
+//!
+//! A title is repaired only when it has no lowercase letter at all. Mixed-case titles are
+//! never touched, because their capitals are deliberate: acronyms (`WMF`), Roman numerals,
+//! brands and the nouns of German. A title needs a word of several capitals to count, so a bare
+//! acronym such as `KPM` or `BMW R75` stays. An acronym inside a repaired title cannot be told
+//! from a short word and is capitalized like one.
+
+use regex::{Regex, regex};
+use std::borrow::Cow;
+
+/// Capitals a single word needs for a title to count as shouted.
+const MIN_SHOUTED_WORD_CAPITALS: usize = 4;
+
+pub(super) fn normalize(text: &str) -> Cow<'_, str> {
+    if !is_shouted(text) {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(
+        words()
+            .replace_all(text, |word: &regex::Captures| capitalize_word(&word[0]))
+            .into_owned(),
+    )
+}
+
+/// Matches a word: letters, digits and combining marks, joined by inner apostrophes.
+fn words() -> &'static Regex {
+    regex!(r"[\p{L}\p{N}\p{M}]+(?:['’][\p{L}\p{N}\p{M}]+)*")
+}
+
+fn is_shouted(text: &str) -> bool {
+    !text.chars().any(is_lowercase_letter)
+        && words().find_iter(text).any(|word| {
+            word.as_str().chars().filter(|c| c.is_uppercase()).count() >= MIN_SHOUTED_WORD_CAPITALS
+        })
+}
+
+/// Letters that have no capital in ordinary capitals text: `ß` is spelled `SS` or kept, and
+/// the ordinal indicators of `Nº` stay as they are.
+fn is_lowercase_letter(c: char) -> bool {
+    c.is_lowercase() && !matches!(c, 'ß' | 'ª' | 'º')
+}
+
+fn capitalize_word(word: &str) -> String {
+    if is_roman_numeral(word) {
+        return word.to_owned();
+    }
+    // Lowercase the whole word first: Greek final sigma depends on the letters before it.
+    let lower = word.to_lowercase();
+    let mut chars = lower.chars();
+    match chars.next() {
+        None => String::new(),
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+    }
+}
+
+/// Matches the Roman numerals up to 39 that titles use for rulers, centuries and series.
+/// Larger numerals are left out because they spell ordinary words, such as `MIX` and `DIV`.
+fn is_roman_numeral(word: &str) -> bool {
+    regex!(r"^(?:XL|X{0,3})(?:IX|IV|V?I{0,3})$").is_match(word)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize;
+
+    #[rstest::rstest]
+    #[case::german(
+        "ANTIKER EICHENSTUHL MIT GESCHNITZTER LEHNE",
+        "Antiker Eichenstuhl Mit Geschnitzter Lehne"
+    )]
+    #[case::single_word("MEISSEN", "Meissen")]
+    #[case::short_title("VASE", "Vase")]
+    #[case::digits_and_punctuation(
+        "KOMMODE, UM 1920 - 2ND HAND (RESTAURIERT)",
+        "Kommode, Um 1920 - 2nd Hand (Restauriert)"
+    )]
+    #[case::hyphenated("LOUIS-QUINZE KOMMODE", "Louis-Quinze Kommode")]
+    #[case::inner_apostrophe("L'ANGE ET DON'T", "L'ange Et Don't")]
+    #[case::accents("ÖLGEMÄLDE ÉCOLE FRANÇAISE", "Ölgemälde École Française")]
+    #[case::sharp_s("GROßE STÜHLE", "Große Stühle")]
+    #[case::final_sigma("ΕΛΛΑΣ ΑΣ", "Ελλας Ας")]
+    #[case::ordinal_indicator("LOTE Nº 5 ANTIGUO", "Lote Nº 5 Antiguo")]
+    fn should_capitalize_each_word_when_title_is_shouted(
+        #[case] raw: &str,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(normalize(raw), expected);
+    }
+
+    #[rstest::rstest]
+    #[case::ruler("LOUIS XV KOMMODE", "Louis XV Kommode")]
+    #[case::century("XIX JAHRHUNDERT SCHRANK", "XIX Jahrhundert Schrank")]
+    #[case::series("NAPOLEON III STIL", "Napoleon III Stil")]
+    #[case::word_spelled_like_a_larger_numeral("MIX AUS PORZELLAN", "Mix Aus Porzellan")]
+    fn should_keep_roman_numerals_when_title_is_shouted(#[case] raw: &str, #[case] expected: &str) {
+        assert_eq!(normalize(raw), expected);
+    }
+
+    #[rstest::rstest]
+    #[case::mixed_case("Antiker Eichenstuhl")]
+    #[case::acronym_among_lowercase("WMF Silber Schale")]
+    #[case::one_lowercase_word("ANTIKER SCHRANK, 120 cm")]
+    #[case::lowercase_ending("ANTIKER STUHL aus Eiche")]
+    #[case::bare_acronym("KPM")]
+    #[case::acronyms_only("WMF KPM DDR")]
+    #[case::model_designation("BMW R75")]
+    #[case::no_letters("1920 - 1930")]
+    #[case::caseless_script("宋代青瓷碗")]
+    #[case::empty("")]
+    fn should_leave_title_unchanged_when_it_is_not_shouted(#[case] raw: &str) {
+        assert_eq!(normalize(raw), raw);
+    }
+
+    #[test]
+    fn should_borrow_when_nothing_changes() {
+        assert!(matches!(
+            normalize("Antiker Stuhl"),
+            std::borrow::Cow::Borrowed(_)
+        ));
+    }
+
+    #[test]
+    fn should_be_stable_when_applied_to_its_own_output() {
+        for raw in [
+            "ANTIKER EICHENSTUHL MIT GESCHNITZTER LEHNE",
+            "LOUIS XV KOMMODE",
+            "L'ANGE ET DON'T",
+            "ΕΛΛΑΣ ΑΣ",
+            "İSTANBUL TEPPICH",
+        ] {
+            let once = normalize(raw).into_owned();
+            assert_eq!(normalize(&once), once, "{raw:?}");
+        }
+    }
+}
