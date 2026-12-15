@@ -37,7 +37,7 @@ use crate::network::robots_directives::PageDirectives;
 use crate::network::{CRAWLER_USER_AGENT, crawler_request_headers};
 use crate::spider::discovery::frontier::{
     CrawlDiscovery, CrawlKind, CrawlRequest, FollowRules, FoundLinks, FrontierOrder, FrontierSeeds,
-    MAX_SEED_URLS, SeedAdmission,
+    FrontierYieldCounts, MAX_SEED_URLS, SeedAdmission,
 };
 use crate::spider::discovery::known_pages::{KnownPageAnswers, KnownPages};
 use crate::spider::discovery::link_path::{MAX_PATH_SEGMENTS, is_followed_path};
@@ -488,6 +488,9 @@ pub struct CrawlDiagnostics {
     /// fetch, each page once: the stored ones an incremental crawl skips and
     /// those the crawl's sitemaps registered.
     pub known_skipped: usize,
+    /// What the pages the crawl fetched from its frontier, after its walk from the root, met of
+    /// product pages (`docs/crawler/scheduling-and-retries.md#unproductive-truncation`).
+    pub frontier_yield: FrontierYieldCounts,
     /// Links to known pages an incremental crawl answered itself instead of
     /// requesting them, each link once: links whose stored spelling Spider
     /// had not marked visited, such as under a Shopify collection
@@ -1823,6 +1826,16 @@ async fn crawl_frontier_batches(
 /// it, so the bound only keeps a crawl from waiting out its budget.
 const RELAY_WAIT_LIMIT: Duration = Duration::from_secs(30);
 
+/// The `frontier_yield` of a crawl that `lagged` pages tells nothing: the pages it never relayed
+/// are missing from it, and the walk's pages a lag hurried past may be counted as the frontier's.
+fn trusted_frontier_yield(frontier_yield: FrontierYieldCounts, lagged: u64) -> FrontierYieldCounts {
+    if lagged > 0 {
+        FrontierYieldCounts::default()
+    } else {
+        frontier_yield
+    }
+}
+
 /// Waits until the filter task relayed every page Spider fetched, so the next batch is chosen
 /// from every link the crawl found, for at most [`RELAY_WAIT_LIMIT`] and `remaining`. A link of a
 /// page relayed later carries over in the frontier. True when the filter task stopped the crawl.
@@ -2535,6 +2548,8 @@ impl SpiderImpl {
                     // Every page is relayed by now, so its links are known.
                     let mut discovery = found_links.frontier(&frontier_seeds, known_pages.known());
                     diagnostics.known_skipped = found_links.skipped_known(known_pages.known());
+                    diagnostics.frontier_yield =
+                        trusted_frontier_yield(found_links.frontier_yield(), diagnostics.lagged);
                     diagnostics.known_fetches_saved = known_pages.answered_links();
                     diagnostics.ran_out_of_time = !outcome.stopped
                         && outcome.completion == CrawlCompletion::HardTimeoutTruncated;
@@ -5529,6 +5544,59 @@ mod tests {
         );
         assert_eq!(diagnostics.completion, CrawlCompletion::Completed);
         assert!(discovery.frontier.is_empty(), "{discovery:?}");
+    }
+
+    #[test]
+    fn should_trust_no_frontier_yield_of_a_crawl_that_lagged() {
+        let counted = FrontierYieldCounts {
+            pages: 400,
+            product_pages: 1,
+        };
+
+        assert_eq!(trusted_frontier_yield(counted, 0), counted);
+        assert_eq!(
+            trusted_frontier_yield(counted, 3),
+            FrontierYieldCounts::default()
+        );
+    }
+
+    /// The root links both products, which its walk fetches; the frontier's deep pages link none,
+    /// so the crawl's frontier yield counts those two pages and no product page.
+    #[tokio::test]
+    async fn should_count_the_product_pages_only_the_frontier_pages_met() {
+        let site = TestSite::spawn(Arc::new(carried_over_site)).await;
+        let spider = SpiderImpl::with_transport(test_config(), site.transport(&["example.com"]));
+
+        let SpiderCrawl {
+            mut pages,
+            diagnostics,
+            ..
+        } = spider
+            .crawl_with_body_limit(
+                CrawlRequest {
+                    seeds: CrawlSeeds {
+                        frontier: vec![example("/deep/1")],
+                        ..CrawlSeeds::default()
+                    },
+                    product_pattern: Some(ProductUrlPattern::parse(r"/product/").unwrap()),
+                    ..CrawlRequest::from_root("http://example.com/", CrawlPace::default())
+                },
+                Some("8388608"),
+            )
+            .await
+            .unwrap();
+        while pages.recv().await.is_some() {}
+        site.finish().await;
+        let diagnostics = diagnostics.await.unwrap();
+
+        assert_eq!(
+            diagnostics.frontier_yield,
+            FrontierYieldCounts {
+                pages: 2,
+                product_pages: 0,
+            },
+            "{diagnostics:?}"
+        );
     }
 
     /// Spider counts a link visited once it takes it to fetch: the walk from the root that runs

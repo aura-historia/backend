@@ -17,8 +17,9 @@ use crawler::scraper::removal_guard::{HeldBatch, MASS_REMOVAL_HELD_ERROR_KIND};
 use crawler::scraper::same_product::{PageDeclaration, SameProductEvidence};
 use crawler::scraper::scraper_service::domain::errors::RemovalEvidenceKind;
 use crawler::spider::candidate_service::{
-    AWAITING_URL_PATTERN_REVIEW_CRAWL_OUTCOME, CrawlRateLimitWrite, NEEDS_OPERATOR_CRAWL_OUTCOME,
-    RATE_LIMITED_CRAWL_OUTCOME, SpiderCandidateService, SpiderCandidateServiceImpl,
+    AWAITING_URL_PATTERN_REVIEW_CRAWL_OUTCOME, CrawlRateLimitWrite, CrawlTruncationWrite,
+    NEEDS_OPERATOR_CRAWL_OUTCOME, RATE_LIMITED_CRAWL_OUTCOME, SpiderCandidateService,
+    SpiderCandidateServiceImpl, TruncationFollowUp, UNPRODUCTIVE_TRUNCATION_ERROR_KIND,
     UrlPatternReviewWaitWrite,
 };
 use crawler::spider::classification::product_url_pattern::ProductUrlPattern;
@@ -894,6 +895,26 @@ async fn crawl_state(pool: &sqlx::PgPool, listing_source_id: ListingSourceId) ->
 // crawl outcomes — truncation keeps failure state, completion clears it
 // ---------------------------------------------------------------------------
 
+/// A truncation of `truncation_count` consecutive ones, each unproductive, continued at
+/// `next_crawl_at`.
+fn continuing(truncation_count: i32, next_crawl_at: time::OffsetDateTime) -> CrawlTruncationWrite {
+    CrawlTruncationWrite {
+        truncation_count,
+        unproductive_truncation_count: truncation_count,
+        follow_up: TruncationFollowUp::Continue { next_crawl_at },
+    }
+}
+
+async fn unproductive_truncations(pool: &sqlx::PgPool, listing_source_id: ListingSourceId) -> i32 {
+    sqlx::query_scalar(
+        "SELECT crawl_unproductive_truncation_count FROM listing_sources WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
 async fn due_spider_candidate(
     pool: &sqlx::PgPool,
     service: &SpiderCandidateServiceImpl,
@@ -962,7 +983,7 @@ async fn spider_rate_limit_state_should_slow_the_source_until_a_full_crawl() {
     assert!((stored_next.unwrap() - not_before).whole_seconds().abs() <= 1);
 
     service
-        .mark_crawl_truncated(&root, 1, time::OffsetDateTime::now_utc())
+        .mark_crawl_truncated(&root, continuing(1, time::OffsetDateTime::now_utc()))
         .await
         .unwrap();
     assert!(
@@ -1106,7 +1127,7 @@ async fn spider_mark_crawl_truncated_should_keep_failure_metadata_and_defer_retr
 
     let next_crawl_at = time::OffsetDateTime::now_utc() + time::Duration::hours(24);
     service
-        .mark_crawl_truncated(&root, 1, next_crawl_at)
+        .mark_crawl_truncated(&root, continuing(1, next_crawl_at))
         .await
         .unwrap();
 
@@ -1150,6 +1171,59 @@ async fn spider_mark_crawl_truncated_should_keep_failure_metadata_and_defer_retr
 }
 
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn spider_mark_crawl_truncated_should_park_the_source_when_its_truncations_wait_for_an_operator()
+ {
+    let pool = get_postgres_client().await;
+    let service = SpiderCandidateServiceImpl::new(pool.clone());
+
+    let listing_source_id = ListingSourceId::new();
+    insert_listing_source(&pool, listing_source_id, "spider-trap.example.com").await;
+    let root = crawled_root(listing_source_id, "spider-trap.example.com");
+    let past = time::OffsetDateTime::now_utc() - time::Duration::hours(1);
+    service
+        .mark_crawl_truncated(&root, continuing(27, past))
+        .await
+        .unwrap();
+    assert!(
+        due_spider_candidate(&pool, &service, listing_source_id)
+            .await
+            .is_some_and(|candidate| candidate.crawl_unproductive_truncation_count == 27),
+        "a continuing source is due with its unproductive streak"
+    );
+
+    service
+        .mark_crawl_truncated(
+            &root,
+            CrawlTruncationWrite {
+                truncation_count: 28,
+                unproductive_truncation_count: 28,
+                follow_up: TruncationFollowUp::WaitForOperator,
+            },
+        )
+        .await
+        .unwrap();
+
+    let (failure_count, error_kind, next_crawl_at, outcome, truncations, last_crawled) =
+        crawl_state(&pool, listing_source_id).await;
+    assert_eq!(failure_count, 0, "no crawl failed");
+    assert_eq!(
+        error_kind.as_deref(),
+        Some(UNPRODUCTIVE_TRUNCATION_ERROR_KIND)
+    );
+    assert_eq!(next_crawl_at, None);
+    assert_eq!(outcome.as_deref(), Some(NEEDS_OPERATOR_CRAWL_OUTCOME));
+    assert_eq!(truncations, 28);
+    assert_eq!(unproductive_truncations(&pool, listing_source_id).await, 28);
+    assert!(last_crawled.is_none());
+    assert!(
+        due_spider_candidate(&pool, &service, listing_source_id)
+            .await
+            .is_none(),
+        "a source that waits for an operator is not crawled again, whatever its timer"
+    );
+}
+
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn spider_mark_crawl_completed_should_clear_failure_and_truncation_state() {
     let pool = get_postgres_client().await;
     let service = SpiderCandidateServiceImpl::new(pool.clone());
@@ -1163,7 +1237,7 @@ async fn spider_mark_crawl_completed_should_clear_failure_and_truncation_state()
         .await
         .unwrap();
     service
-        .mark_crawl_truncated(&root, 3, future)
+        .mark_crawl_truncated(&root, continuing(3, future))
         .await
         .unwrap();
 
@@ -1179,6 +1253,7 @@ async fn spider_mark_crawl_completed_should_clear_failure_and_truncation_state()
     assert_eq!(next_crawl_at, None);
     assert_eq!(outcome.as_deref(), Some("PAGE_BUDGET_REACHED"));
     assert_eq!(truncations, 0);
+    assert_eq!(unproductive_truncations(&pool, listing_source_id).await, 0);
 }
 
 #[aura_integration_test(services = [POSTGRES], isolated = true)]

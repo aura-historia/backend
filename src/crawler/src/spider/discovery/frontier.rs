@@ -27,6 +27,7 @@ mod found_links;
 mod test_support;
 
 pub(super) use found_links::FoundLinks;
+pub use found_links::FrontierYieldCounts;
 
 /// Most URLs one batch of a crawl hands Spider as seeds. Spider keeps at most 25,000 seed links
 /// in memory.

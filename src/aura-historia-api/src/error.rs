@@ -231,6 +231,8 @@ pub(crate) const PRODUCT_LISTING_CONCURRENCY_CONFLICT: ApiErrorCode =
     ApiErrorCode("PRODUCT_LISTING_CONCURRENCY_CONFLICT");
 pub(crate) const PRODUCT_LISTING_WITHDRAWN: ApiErrorCode =
     ApiErrorCode("PRODUCT_LISTING_WITHDRAWN");
+pub(crate) const PRODUCT_LISTING_TAKEN_DOWN: ApiErrorCode =
+    ApiErrorCode("PRODUCT_LISTING_TAKEN_DOWN");
 pub(crate) const PRODUCT_LISTING_NOT_FOUND: ApiErrorCode =
     ApiErrorCode("PRODUCT_LISTING_NOT_FOUND");
 pub(crate) const PRODUCT_LISTING_UNAVAILABLE: ApiErrorCode =
@@ -1771,6 +1773,10 @@ impl From<UpsertProductListingError> for ApiError {
             }
             UpsertProductListingError::ListingWithdrawn => {
                 ApiError::conflict(CONFLICT).with_detail("ProductListing has been withdrawn.")
+            }
+            UpsertProductListingError::ListingTakenDown => {
+                ApiError::conflict(PRODUCT_LISTING_TAKEN_DOWN)
+                    .with_detail("ProductListing has been taken down.")
             }
             UpsertProductListingError::AuctionNotFound => {
                 ApiError::not_found(AUCTION_NOT_FOUND).with_detail("Auction was not found.")

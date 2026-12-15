@@ -1,6 +1,7 @@
 use crate::description::Description;
 use crate::listing_availability::ListingAvailability;
 use crate::listing_lifecycle::ListingLifecycle;
+use crate::listing_takedown::ListingTakedown;
 pub use crate::product_listing_auction::{
     CataloguePosition, InvalidCataloguePosition, InvalidLotNumber, InvalidProductListingAuction,
     LotNumber, ProductListingAuction,
@@ -37,6 +38,7 @@ pub struct ProductListing {
     sale_observation: Option<ListingSaleObservation>,
     availability: Option<ListingAvailability>,
     lifecycle: ListingLifecycle,
+    takedown: Option<ListingTakedown>,
     url: Url,
     images: IndexSet<ProductListingImage>,
     auction: Option<ProductListingAuction>,
@@ -73,6 +75,7 @@ pub struct RehydratedProductListingState {
     pub sale_observation: Option<ListingSaleObservation>,
     pub availability: Option<ListingAvailability>,
     pub lifecycle: ListingLifecycle,
+    pub takedown: Option<ListingTakedown>,
     pub url: Url,
     pub images: IndexSet<ProductListingImage>,
     pub auction: Option<ProductListingAuction>,
@@ -134,6 +137,8 @@ pub enum RehydrateProductListingError {
     DeliverySourceMismatch,
     #[error("withdrawn listing has availability")]
     WithdrawnListingHasAvailability,
+    #[error("taken-down listing is not withdrawn")]
+    TakenDownListingNotWithdrawn,
     #[error("product listing image count exceeds u64")]
     ImageCountOverflow,
 }
@@ -152,6 +157,9 @@ pub enum ChangeProductListingError {
     EmptyTitle,
     #[error("listing is withdrawn")]
     ListingWithdrawn,
+    /// Only lifting the takedown restores the listing.
+    #[error("listing is taken down")]
+    ListingTakenDown,
     #[error("product listing image count exceeds u64")]
     ImageCountOverflow,
     #[error("initial discovery cannot contain a lifecycle change")]
@@ -196,6 +204,7 @@ impl ProductListing {
             sale_observation: None,
             availability: input.availability,
             lifecycle: ListingLifecycle::Active,
+            takedown: None,
             url: input.url,
             images: input.images,
             auction,
@@ -214,6 +223,9 @@ impl ProductListing {
     ) -> Result<Self, RehydrateProductListingError> {
         if state.lifecycle == ListingLifecycle::Withdrawn && state.availability.is_some() {
             return Err(RehydrateProductListingError::WithdrawnListingHasAvailability);
+        }
+        if state.takedown.is_some() && state.lifecycle != ListingLifecycle::Withdrawn {
+            return Err(RehydrateProductListingError::TakenDownListingNotWithdrawn);
         }
         if state
             .delivery
@@ -239,6 +251,7 @@ impl ProductListing {
             sale_observation: state.sale_observation,
             availability: state.availability,
             lifecycle: state.lifecycle,
+            takedown: state.takedown,
             url: state.url,
             images: state.images,
             auction: ProductListingAuction::normalize(state.auction),
@@ -292,7 +305,37 @@ impl ProductListing {
         Ok(ChangeOutcome::Changed)
     }
 
+    /// Takes the listing down: withdraws it if it is active and marks it so that nothing but
+    /// [`Self::lift_takedown`] restores it. A listing that is already withdrawn changes only by
+    /// the mark, without a change event. A listing already taken down keeps its first takedown.
+    pub fn take_down(
+        &mut self,
+        takedown: ListingTakedown,
+    ) -> Result<ChangeOutcome, ChangeProductListingError> {
+        if self.takedown.is_some() {
+            return Ok(ChangeOutcome::Unchanged);
+        }
+        self.withdraw()?;
+        self.takedown = Some(takedown);
+        Ok(ChangeOutcome::Changed)
+    }
+
+    /// Removes the takedown and restores the listing like [`Self::restore`].
+    pub fn lift_takedown(&mut self) -> Result<ChangeOutcome, ChangeProductListingError> {
+        let Some(takedown) = self.takedown.take() else {
+            return Ok(ChangeOutcome::Unchanged);
+        };
+        if let Err(error) = self.restore() {
+            self.takedown = Some(takedown);
+            return Err(error);
+        }
+        Ok(ChangeOutcome::Changed)
+    }
+
     pub fn restore(&mut self) -> Result<ChangeOutcome, ChangeProductListingError> {
+        if self.takedown.is_some() {
+            return Err(ChangeProductListingError::ListingTakenDown);
+        }
         if self.lifecycle == ListingLifecycle::Active {
             return Ok(ChangeOutcome::Unchanged);
         }
@@ -590,6 +633,9 @@ impl ProductListing {
     pub fn lifecycle(&self) -> ListingLifecycle {
         self.lifecycle
     }
+    pub fn takedown(&self) -> Option<ListingTakedown> {
+        self.takedown
+    }
     pub fn url(&self) -> &Url {
         &self.url
     }
@@ -727,6 +773,7 @@ mod tests {
             sale_observation: None,
             availability: source.availability,
             lifecycle: ListingLifecycle::Active,
+            takedown: None,
             url: source.url,
             images: source.images,
             auction: source.auction,
@@ -1016,6 +1063,7 @@ mod tests {
             sale_observation: None,
             availability: source.availability,
             lifecycle: ListingLifecycle::Active,
+            takedown: None,
             url: source.url,
             images: source.images,
             auction: source.auction,
@@ -1136,6 +1184,7 @@ mod tests {
             sale_observation: None,
             availability: None,
             lifecycle: ListingLifecycle::Withdrawn,
+            takedown: None,
             url: withdrawn.url,
             images: withdrawn.images,
             auction: withdrawn.auction,
@@ -1211,6 +1260,7 @@ mod tests {
             sale_observation: Some(observation),
             availability: source.availability,
             lifecycle: ListingLifecycle::Active,
+            takedown: None,
             url: source.url,
             images: source.images,
             auction: source.auction,
@@ -1614,5 +1664,111 @@ mod tests {
             Err(ChangeProductListingError::ListingWithdrawn)
         );
         assert!(listing.take_pending_event_payload().is_none());
+    }
+
+    fn takedown() -> ListingTakedown {
+        ListingTakedown {
+            reason: crate::listing_takedown::ListingTakedownReason::Admin,
+            taken_down_at: OffsetDateTime::UNIX_EPOCH,
+            taken_down_by: user_core::user_id::UserId::new(),
+        }
+    }
+
+    fn lifecycle_change(listing: &mut ProductListing) -> Option<ProductListingLifecycleChange> {
+        match listing.take_pending_event_payload() {
+            Some(ProductListingEventPayload::Changed(changed)) => changed.lifecycle().cloned(),
+            Some(ProductListingEventPayload::Discovered(_)) => panic!("unexpected discovery"),
+            None => None,
+        }
+    }
+
+    #[test]
+    fn should_withdraw_and_mark_an_active_listing_when_it_is_taken_down() {
+        let mut listing = rehydrated();
+        listing
+            .set_availability(ListingAvailability::InStock)
+            .unwrap_or_else(|error| panic!("set availability: {error}"));
+        listing.take_pending_event_payload();
+        let takedown = takedown();
+
+        assert_eq!(Ok(ChangeOutcome::Changed), listing.take_down(takedown));
+
+        assert_eq!(ListingLifecycle::Withdrawn, listing.lifecycle());
+        assert_eq!(None, listing.availability());
+        assert_eq!(Some(takedown), listing.takedown());
+        assert_eq!(
+            Some(ProductListingLifecycleChange::Withdrawn {
+                previous_availability: Some(ListingAvailability::InStock)
+            }),
+            lifecycle_change(&mut listing)
+        );
+    }
+
+    #[test]
+    fn should_mark_a_withdrawn_listing_without_a_change_event_and_keep_the_first_takedown() {
+        let mut listing = rehydrated();
+        listing
+            .withdraw()
+            .unwrap_or_else(|error| panic!("withdraw: {error}"));
+        listing.take_pending_event_payload();
+        let first = takedown();
+
+        assert_eq!(Ok(ChangeOutcome::Changed), listing.take_down(first));
+        assert_eq!(None, listing.take_pending_event_payload());
+        assert_eq!(Ok(ChangeOutcome::Unchanged), listing.take_down(takedown()));
+        assert_eq!(Some(first), listing.takedown());
+    }
+
+    #[test]
+    fn should_restore_a_taken_down_listing_only_when_the_takedown_is_lifted() {
+        let mut listing = rehydrated();
+        listing
+            .take_down(takedown())
+            .unwrap_or_else(|error| panic!("take down: {error}"));
+        listing.take_pending_event_payload();
+
+        assert_eq!(
+            Err(ChangeProductListingError::ListingTakenDown),
+            listing.restore()
+        );
+        assert_eq!(ListingLifecycle::Withdrawn, listing.lifecycle());
+        assert_eq!(None, listing.take_pending_event_payload());
+
+        assert_eq!(Ok(ChangeOutcome::Changed), listing.lift_takedown());
+        assert_eq!(ListingLifecycle::Active, listing.lifecycle());
+        assert_eq!(None, listing.takedown());
+        assert_eq!(
+            Some(ProductListingLifecycleChange::Restored),
+            lifecycle_change(&mut listing)
+        );
+        assert_eq!(Ok(ChangeOutcome::Unchanged), listing.lift_takedown());
+    }
+
+    #[test]
+    fn should_reject_persisted_state_when_a_taken_down_listing_is_active() {
+        let source = input();
+        let state = |lifecycle| RehydratedProductListingState {
+            delivery: None,
+            id: source.id,
+            title_slug_id: source.title_slug_id.clone(),
+            listing_source_id: source.listing_source_id,
+            source_listing_id: source.source_listing_id.clone(),
+            title: None,
+            description: None,
+            pricing: ProductListingPricing::default(),
+            sale_observation: None,
+            availability: None,
+            lifecycle,
+            takedown: Some(takedown()),
+            url: source.url.clone(),
+            images: IndexSet::new(),
+            auction: None,
+        };
+
+        assert_eq!(
+            Err(RehydrateProductListingError::TakenDownListingNotWithdrawn),
+            ProductListing::rehydrate(state(ListingLifecycle::Active))
+        );
+        assert!(ProductListing::rehydrate(state(ListingLifecycle::Withdrawn)).is_ok());
     }
 }

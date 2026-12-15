@@ -57,6 +57,9 @@ pub enum ProductListingIngestionCompletion {
     /// The command's ListingSource is withdrawn. Its ingestion is refused for good: the command
     /// completes without effect or receipt, never retried and never parked.
     SkippedWithdrawnSource,
+    /// The command would restore a taken-down listing. It completes without effect or receipt,
+    /// never retried and never parked, and the listing stays withdrawn.
+    SkippedTakenDownListing,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -194,6 +197,7 @@ impl ProductListingIngestionError {
                 UpsertProductListingError::AuctionSourceMismatch => "UPSERT_AUCTION_SOURCE_MISMATCH",
                 UpsertProductListingError::AuctionReferenceTemporarilyUnavailable { .. } => "UPSERT_AUCTION_REFERENCE_TEMPORARILY_UNAVAILABLE",
                 UpsertProductListingError::ListingWithdrawn => "UPSERT_LISTING_WITHDRAWN",
+                UpsertProductListingError::ListingTakenDown => "UPSERT_LISTING_TAKEN_DOWN",
                 UpsertProductListingError::InvalidProductListing { .. } => "UPSERT_INVALID_PRODUCT_LISTING",
                 UpsertProductListingError::ProductListingTitleSlugGenerationExhausted => "UPSERT_TITLE_SLUG_GENERATION_EXHAUSTED",
                 UpsertProductListingError::PersistenceFailed { .. } => "UPSERT_PERSISTENCE_FAILED",
@@ -320,6 +324,7 @@ impl ProductListingIngestionError {
                 | UpsertProductListingError::AuctionNotFound
                 | UpsertProductListingError::AuctionSourceMismatch
                 | UpsertProductListingError::ListingWithdrawn
+                | UpsertProductListingError::ListingTakenDown
                 | UpsertProductListingError::InvalidProductListing { .. } => Class::BusinessRejection,
                 UpsertProductListingError::InvalidDeliveryPersisted { .. } => Class::Unprocessable,
                 UpsertProductListingError::PartnerAuthorizationTemporarilyUnavailable { .. }
@@ -675,6 +680,13 @@ where
                                 continue;
                             }
                             return Err(UpsertProductListingError::ProductListingTitleSlugGenerationExhausted.into());
+                        }
+                        // Like a withdrawn source's, these keep arriving for as long as the
+                        // provider lists the listing, so they are no rejection to alarm on.
+                        Err(UpsertProductListingApplyError::Failed(
+                            UpsertProductListingError::ListingTakenDown,
+                        )) => {
+                            return Ok(ProductListingIngestionCompletion::SkippedTakenDownListing);
                         }
                         Err(UpsertProductListingApplyError::Failed(error)) => {
                             return Err(error.into());

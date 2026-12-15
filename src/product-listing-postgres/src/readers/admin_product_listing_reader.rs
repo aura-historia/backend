@@ -4,7 +4,7 @@ use crate::{
     product_listing_auction::{ProductListingAuctionParts, auction_from_parts},
     product_listing_repository::{
         images_from_json, parse_listing_availability, parse_listing_lifecycle, price_from_parts,
-        product_listing_price_from_parts, sale_observation_from_parts,
+        product_listing_price_from_parts, sale_observation_from_parts, takedown_from_parts,
     },
     query_error::admin_read_error,
 };
@@ -82,6 +82,10 @@ struct DetailsRow {
     lot_reported_closed_at: Option<OffsetDateTime>,
     sale_observed_at: Option<OffsetDateTime>,
     sale_observation_fx_rate_id: Option<Uuid>,
+    takedown_reason: Option<String>,
+    takedown_content_notice_id: Option<Uuid>,
+    taken_down_at: Option<OffsetDateTime>,
+    taken_down_by: Option<Uuid>,
 }
 
 #[async_trait::async_trait]
@@ -109,7 +113,7 @@ impl SqlxAdminProductListingReader {
         source: Option<ListingSourceId>,
     ) -> Result<Option<AdminProductListingDetails>, AdminProductListingReadError> {
         let query = format!(
-            "SELECT {SUMMARY_COLUMNS}, p.url, p.product_images, p.lot_number, p.catalogue_position, p.lot_bidding_opens_at, p.lot_scheduled_closes_at, p.lot_reported_closed_at, p.sale_observed_at, p.sale_observation_fx_rate_id{FROM} WHERE p.product_listing_id = "
+            "SELECT {SUMMARY_COLUMNS}, p.url, p.product_images, p.lot_number, p.catalogue_position, p.lot_bidding_opens_at, p.lot_scheduled_closes_at, p.lot_reported_closed_at, p.sale_observed_at, p.sale_observation_fx_rate_id, p.takedown_reason, p.takedown_content_notice_id, p.taken_down_at, p.taken_down_by{FROM} WHERE p.product_listing_id = "
         );
         let mut builder = QueryBuilder::<Postgres>::new(query);
         builder.push_bind(id.as_uuid());
@@ -304,8 +308,19 @@ fn map_details(row: DetailsRow) -> Result<AdminProductListingDetails, BoxError> 
         lot_reported_closed_at: row.lot_reported_closed_at,
     })
     .map_err(box_error)?;
+    let takedown = takedown_from_parts(
+        row.takedown_reason.as_deref(),
+        row.takedown_content_notice_id,
+        row.taken_down_at,
+        row.taken_down_by,
+    )
+    .map_err(box_error)?;
+    let summary = map_summary(row.summary)?;
+    if takedown.is_some() && summary.lifecycle != ListingLifecycle::Withdrawn {
+        return Err(static_error("taken-down listing is not withdrawn"));
+    }
     Ok(AdminProductListingDetails {
-        summary: map_summary(row.summary)?,
+        summary,
         url: Url::parse(&row.url).map_err(box_error)?,
         images: images_from_json(row.product_images).map_err(box_error)?,
         auction,
@@ -314,6 +329,7 @@ fn map_details(row: DetailsRow) -> Result<AdminProductListingDetails, BoxError> 
             row.sale_observation_fx_rate_id,
         )
         .map_err(box_error)?,
+        takedown,
     })
 }
 fn invalid(source: BoxError) -> AdminProductListingReadError {

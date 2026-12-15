@@ -96,6 +96,9 @@ pub enum UpsertProductListingError {
     },
     #[error("product listing is withdrawn")]
     ListingWithdrawn,
+    /// The listing is taken down; the upsert would restore it, so it changes nothing.
+    #[error("product listing is taken down")]
+    ListingTakenDown,
     #[error("product listing is invalid")]
     InvalidProductListing {
         #[source]
@@ -561,6 +564,7 @@ impl From<ChangeProductListingError> for UpsertProductListingError {
     fn from(error: ChangeProductListingError) -> Self {
         match error {
             ChangeProductListingError::ListingWithdrawn => Self::ListingWithdrawn,
+            ChangeProductListingError::ListingTakenDown => Self::ListingTakenDown,
             error => Self::InvalidProductListing {
                 source: box_error(error),
             },
@@ -771,6 +775,14 @@ mod tests {
             _: ProductListingStorageVersion,
         ) -> Result<(), ProductListingRepositoryError> {
             panic!("upsert never repeats a withdrawal")
+        }
+
+        async fn record_takedown(
+            &mut self,
+            _: &ProductListing,
+            _: ProductListingStorageVersion,
+        ) -> Result<VersionedProductListing, ProductListingRepositoryError> {
+            panic!("upsert never takes a listing down")
         }
     }
 

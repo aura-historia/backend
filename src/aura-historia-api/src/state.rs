@@ -84,7 +84,8 @@ use product_listing_service::use_cases::{
 };
 use product_listing_service::use_cases::{
     commands::admin_product_listings::{
-        RestoreAdminProductListingUseCase, UpdateAdminProductListingUseCase,
+        LiftAdminProductListingTakedownUseCase, RestoreAdminProductListingUseCase,
+        TakeDownAdminProductListingUseCase, UpdateAdminProductListingUseCase,
         WithdrawAdminProductListingUseCase,
     },
     queries::admin_product_listings::{
@@ -1426,23 +1427,35 @@ pub struct AdminProductListingsState {
     pub(crate) update: Arc<dyn UpdateAdminProductListingUseCase>,
     pub(crate) withdraw: Arc<dyn WithdrawAdminProductListingUseCase>,
     pub(crate) restore: Arc<dyn RestoreAdminProductListingUseCase>,
+    pub(crate) take_down: Arc<dyn TakeDownAdminProductListingUseCase>,
+    pub(crate) lift_takedown: Arc<dyn LiftAdminProductListingTakedownUseCase>,
     pub(crate) authenticator: Arc<dyn TokenAuthenticator>,
 }
 impl AdminProductListingsState {
-    pub fn new(
+    /// `mutations` serves every administrator write: update, withdraw, restore, take down and
+    /// lift a takedown.
+    pub fn new<M>(
         get: Arc<dyn GetAdminProductListingUseCase>,
         search: Arc<dyn SearchAdminProductListingsUseCase>,
-        update: Arc<dyn UpdateAdminProductListingUseCase>,
-        withdraw: Arc<dyn WithdrawAdminProductListingUseCase>,
-        restore: Arc<dyn RestoreAdminProductListingUseCase>,
+        mutations: Arc<M>,
         authenticator: Arc<dyn TokenAuthenticator>,
-    ) -> Self {
+    ) -> Self
+    where
+        M: UpdateAdminProductListingUseCase
+            + WithdrawAdminProductListingUseCase
+            + RestoreAdminProductListingUseCase
+            + TakeDownAdminProductListingUseCase
+            + LiftAdminProductListingTakedownUseCase
+            + 'static,
+    {
         Self {
             get,
             search,
-            update,
-            withdraw,
-            restore,
+            update: mutations.clone(),
+            withdraw: mutations.clone(),
+            restore: mutations.clone(),
+            take_down: mutations.clone(),
+            lift_takedown: mutations,
             authenticator,
         }
     }

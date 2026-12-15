@@ -115,6 +115,9 @@ mod tests {
     use crate::network::policy::{DomainFailureKind, NetworkErrorKind};
     use crate::review::model::SourceLabel;
     use crate::scraper::plausibility::{CrossPageCheck, IdentityAgreementCheck, PlausibilityCheck};
+    use crate::spider::candidate_service::{
+        NO_PRODUCT_URL_ERROR_KINDS, UNPRODUCTIVE_TRUNCATION_ERROR_KIND,
+    };
     use crate::spider::discovery::website_spider::{CrawlCooldownProfile, CrawlFailureKind};
 
     fn code(check: impl serde::Serialize) -> String {
@@ -294,7 +297,8 @@ mod tests {
     }
 
     /// Every persisted crawl and scrape failure kind has a label, a cause and the next step the
-    /// crawler's cooldown profile implies; a kind the table lacks would show as raw text.
+    /// crawler's cooldown profile implies, and every kind a crawl that finds no product URL leaves
+    /// has a label and a cause; a kind the table lacks would show as raw text.
     #[test]
     fn should_explain_every_crawl_and_scrape_failure_kind_as_the_crawler_retries_it() {
         for kind in CrawlFailureKind::ALL {
@@ -316,6 +320,16 @@ mod tests {
         for kind in DomainFailureKind::ALL {
             let entry = failure_entry(kind.as_str());
             assert!(entry.contains("profile: 'circuit'"), "{entry}");
+        }
+        for kind in NO_PRODUCT_URL_ERROR_KINDS
+            .into_iter()
+            .chain([UNPRODUCTIVE_TRUNCATION_ERROR_KIND])
+        {
+            let entry = failure_entry(kind);
+            assert!(
+                entry.contains("label: '") && entry.contains("cause: "),
+                "{entry}"
+            );
         }
     }
 
