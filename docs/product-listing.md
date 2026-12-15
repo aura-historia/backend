@@ -123,15 +123,17 @@ proper name with a language-specific letter would decide it. The
 [reviewed fixtures](normalization-replay.md#reviewed-fixtures) pin repaired, unchanged and
 mixed-language examples.
 
-Stored titles and events, and in-flight ingestion jobs, outbox snapshots and notification
-snapshots, written by an earlier
-constructor remain readable when they satisfy the structural rules, including the bounded
+Stored titles and events, and in-flight ingestion jobs and outbox snapshots, written by an
+earlier constructor remain readable when they satisfy the structural rules, including the bounded
 trailing whitespace of the old constructor and shortened ellipses from prior rehydration.
 Readers present the current canonical value without rewriting immutable history; a later
 aggregate write stores it. A stored title change whose texts the current constructor presents
 as equal, such as `𝐕𝐚𝐬𝐞` to `Vase`, stays readable and is shown with equal values; one whose
-stored texts are equal is invalid. Leading whitespace, case/punctuation changes and overlength
-titles still fail validation. This compatibility does not regenerate public IDs or slugs.
+stored texts are equal is invalid. A title with no text left, such as one made only of
+pictographs, is absent on either side of a change; a stored empty title is invalid. Notification
+snapshots, which hold titles written by an earlier constructor, are presented the same way.
+Leading whitespace, case/punctuation changes and overlength titles still fail validation. This
+compatibility does not regenerate public IDs or slugs.
 
 After construction, text comparisons trim and collapse Unicode whitespace runs while retaining
 word boundaries, language and presence. Equivalent text preserves stored formatting and is a
