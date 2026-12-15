@@ -2726,6 +2726,37 @@ async fn product_urls(reader: &ListingSourceOverviewReader, id: ListingSourceId)
         .map_or(0, |source| source.product_urls)
 }
 
+async fn url_totals_rebuilt_at(pool: &PgPool) -> Option<OffsetDateTime> {
+    sqlx::query_scalar("SELECT rebuilt_at FROM listing_source_url_totals_rebuild")
+        .fetch_optional(pool)
+        .await
+        .unwrap()
+}
+
+/// Waits until the background rebuild a read started has stored URL totals rebuilt after
+/// `previous`.
+async fn url_totals_rebuilt_after(pool: &PgPool, previous: Option<OffsetDateTime>) {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while url_totals_rebuilt_at(pool).await <= previous {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the stored URL totals are rebuilt");
+}
+
+/// A reader of stored URL totals that stay fresh for the whole test, with the first copy built.
+async fn primed_stored_reader(pool: &PgPool) -> ListingSourceOverviewReader {
+    let stored = ListingSourceOverviewReader::new(pool.clone())
+        .with_stored_url_totals(std::time::Duration::from_secs(3600));
+    stored
+        .list_listing_sources(&ListingSourceQuery::default())
+        .await
+        .unwrap();
+    url_totals_rebuilt_after(pool, None).await;
+    stored
+}
+
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_read_the_same_overview_from_stored_url_totals_as_from_live_ones() {
     let pool = get_postgres_client().await;
@@ -2735,8 +2766,7 @@ async fn should_read_the_same_overview_from_stored_url_totals_as_from_live_ones(
     insert_urls_of_every_condition(&pool, crawled).await;
     insert_urls_of_every_condition(&pool, disabled).await;
     let live = ListingSourceOverviewReader::new(pool.clone());
-    let stored = ListingSourceOverviewReader::new(pool.clone())
-        .with_stored_url_totals(std::time::Duration::ZERO);
+    let stored = primed_stored_reader(&pool).await;
     let query = ListingSourceQuery::default();
 
     let stored_list = stored.list_listing_sources(&query).await.unwrap();
@@ -2757,9 +2787,8 @@ async fn should_keep_stored_url_totals_until_they_are_older_than_their_maximum_a
     let pool = get_postgres_client().await;
     let listing_source_id = source(&pool, "Crawled", "crawled.example.com", true).await;
     insert_product_url(&pool, listing_source_id, "/a", ("HttpError", None, 1, None)).await;
-    let stored = ListingSourceOverviewReader::new(pool.clone())
-        .with_stored_url_totals(std::time::Duration::from_secs(3600));
-    assert_eq!(product_urls(&stored, listing_source_id).await, 1);
+    let stored = primed_stored_reader(&pool).await;
+    let first = url_totals_rebuilt_at(&pool).await;
 
     insert_product_url(&pool, listing_source_id, "/b", ("HttpError", None, 1, None)).await;
 
@@ -2770,8 +2799,43 @@ async fn should_keep_stored_url_totals_until_they_are_older_than_their_maximum_a
         .unwrap()
         .unwrap();
     assert_eq!(own_page.product_urls, 2);
-    let rebuilt = ListingSourceOverviewReader::new(pool.clone())
+    let stale = ListingSourceOverviewReader::new(pool.clone())
         .with_stored_url_totals(std::time::Duration::ZERO);
-    assert_eq!(product_urls(&rebuilt, listing_source_id).await, 2);
+    product_urls(&stale, listing_source_id).await;
+    url_totals_rebuilt_after(&pool, first).await;
     assert_eq!(product_urls(&stored, listing_source_id).await, 2);
+}
+
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_answer_from_stale_url_totals_while_a_slow_rebuild_runs_and_commit_it_later() {
+    let pool = get_postgres_client().await;
+    let listing_source_id = source(&pool, "Crawled", "crawled.example.com", true).await;
+    insert_product_url(&pool, listing_source_id, "/a", ("HttpError", None, 1, None)).await;
+    let fresh = primed_stored_reader(&pool).await;
+    let first = url_totals_rebuilt_at(&pool).await;
+    insert_product_url(&pool, listing_source_id, "/b", ("HttpError", None, 1, None)).await;
+    // Holding the rebuild's row keeps any rebuild from recording that it is done, and so from
+    // committing, until the stall ends: a rebuild as slow as the test needs.
+    let mut stall = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM listing_source_url_totals_rebuild FOR UPDATE")
+        .execute(&mut *stall)
+        .await
+        .unwrap();
+    let stale = ListingSourceOverviewReader::new(pool.clone())
+        .with_stored_url_totals(std::time::Duration::ZERO);
+
+    let (listed, metrics) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        (
+            product_urls(&stale, listing_source_id).await,
+            stale.source_metrics().await.unwrap(),
+        )
+    })
+    .await
+    .expect("the list and the first page do not wait for the slow rebuild");
+
+    assert_eq!((listed, metrics.coverage.product_urls), (1, 1));
+    assert_eq!(url_totals_rebuilt_at(&pool).await, first);
+    stall.rollback().await.unwrap();
+    url_totals_rebuilt_after(&pool, first).await;
+    assert_eq!(product_urls(&fresh, listing_source_id).await, 2);
 }
