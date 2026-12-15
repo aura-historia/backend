@@ -237,14 +237,16 @@ fn page_freshness(row: &PgRow) -> Result<PageFreshness, sqlx::Error> {
 
 /// The one row of [`ListingSourceOverviewReader::source_metrics`], aggregated over the ranked
 /// overview rows of all ListingSources with `url_totals`; binds `$1` to `$3` of
-/// [`OverviewScope::ctes`]. It names `ranked` once, so Postgres plans the URL pass for the columns
-/// read here only. A live source is one without a blocker; a source reached the Extractable phase
-/// when it is blocked there or later, or is live. The crawl freshness counts the crawl-enabled
-/// sources that reached it, whose pages the spider receives.
+/// [`OverviewScope::ctes`]. `ranked` is materialized: inlined, Postgres copied each of its
+/// columns into every aggregate that reads it, with the subqueries behind them, and spent seconds
+/// on a few thousand sources evaluating them again and again (#3378). A live source is one
+/// without a blocker; a source reached the Extractable phase when it is blocked there or later,
+/// or is live. The crawl freshness counts the crawl-enabled sources that reached it, whose pages
+/// the spider receives.
 fn source_metrics_sql(url_totals: UrlTotals) -> String {
     format!(
         "{ctes}
-         ), ranked AS ({ranked})
+         ), ranked AS MATERIALIZED ({ranked})
          SELECT COUNT(*) FILTER (WHERE needs_attention) AS needs_attention,
                 COUNT(*) FILTER (WHERE crawl_enabled AND crawl_failed) AS crawl_failing,
                 COUNT(*) FILTER (WHERE crawl_enabled AND needs_operator) AS crawl_needs_operator,
@@ -437,6 +439,14 @@ fn age_distribution(row: &PgRow, alias: &str) -> Result<Option<AgeDistribution>,
 mod tests {
     use super::*;
     use crate::spider::candidate_service::SPIDER_RECRAWL_INTERVAL;
+
+    #[test]
+    fn should_evaluate_each_ranked_row_once_for_every_aggregate() {
+        let sql = source_metrics_sql(UrlTotals::Aggregated);
+
+        assert!(sql.contains("), ranked AS MATERIALIZED ("), "{sql}");
+        assert_eq!(sql.matches("FROM ranked").count(), 1);
+    }
 
     #[test]
     fn should_count_complete_crawls_over_the_spiders_full_recrawl_interval() {
