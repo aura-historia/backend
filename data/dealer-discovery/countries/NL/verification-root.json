@@ -1,26 +1,26 @@
 {
-  "run": "2026-12-07-NL-full-r4",
-  "verifiedAt": "2026-12-07T22:12:01.531561Z",
-  "scope": "FULL",
+  "run": "2026-12-15-nl-r1",
+  "verifiedAt": "2026-12-15T13:42:52.530359Z",
+  "scope": "INCREMENTAL",
   "environment": "https://api.aura-historia.com",
   "fullVerifiedAt": "2026-12-07T22:12:01.531561Z",
-  "dealersCheckedThisRun": 445,
-  "dealersReused": 0,
+  "dealersCheckedThisRun": 6,
+  "dealersReused": 445,
   "counts": {
-    "parties": 434,
-    "listingSources": 445,
-    "locations": 452,
-    "logos": 299,
-    "identifiedPlatforms": 363,
-    "deliveryProfiles": 315,
-    "emptyIngestionMethods": 382,
+    "parties": 440,
+    "listingSources": 451,
+    "locations": 458,
+    "logos": 304,
+    "identifiedPlatforms": 369,
+    "deliveryProfiles": 318,
+    "emptyIngestionMethods": 388,
     "ingestionConfigured": 63,
-    "excluded": 934,
-    "deferred": 173
+    "excluded": 942,
+    "deferred": 178
   },
   "environmentCounts": {
-    "parties": 6669,
-    "listingSources": 6738
+    "parties": 6802,
+    "listingSources": 6867
   },
   "paidDataSpendUsd": 1.12,
   "checks": [
@@ -4643,6 +4643,19 @@
       "observationDigest": "97b9457f642716afdcb83da98ca0993366a94ac49d63bb5e8c7a8e2d68593fb8"
     },
     {
+      "domain": "argento.gallery",
+      "listingSourceId": "ls_01m9wz07t2ebz9gy7awjfcxqyy",
+      "partyId": "pty_01m9wz07ste30ack54h80vpz51",
+      "locations": 1,
+      "logo": true,
+      "platform": "WEBFLOW",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T13:42:52.268507Z",
+      "observationDigest": "b72ecb9f2a31705111615fae7ef9fca15d06697113b3e5af8d70f784f3d81e0b"
+    },
+    {
       "domain": "urbanmodern.nl",
       "listingSourceId": "ls_01m963kny6er890nkft0rvyh4s",
       "partyId": "pty_01m963kny4ez5ayz4h3tvgxkza",
@@ -5941,6 +5954,71 @@
       "verified": true,
       "verifiedAt": "2026-12-07T22:12:01.525608Z",
       "observationDigest": "89afe56f199c1fcd2c27a8147292480162c788012db2504f8c250004f9113abd"
+    },
+    {
+      "domain": "antiekboerderijstory.nl",
+      "listingSourceId": "ls_01m9wz08ysejnayrravt6ta6ax",
+      "partyId": "pty_01m9wz08yjemdsyrkatrgyjk3v",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T13:42:52.310828Z",
+      "observationDigest": "04a6eeb50f9fcb283392cdbab19a95ca544e506399de44c5d2a7ed2a39fd61fe"
+    },
+    {
+      "domain": "galleryelskamp.com",
+      "listingSourceId": "ls_01m9wz09vbee1bw3pyvvknpb7f",
+      "partyId": "pty_01m9wz09vaeaxrtd0zq65xa9ad",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T13:42:52.315230Z",
+      "observationDigest": "cd0dbaa82339314fc9d086ddcb1eea8798e323ba872fea517432122d57519441"
+    },
+    {
+      "domain": "het-franse-huis.nl",
+      "listingSourceId": "ls_01m9wz0b9be59sw76dwh7n11q6",
+      "partyId": "pty_01m9wz0b98e5qvmxv1ynxw3jtz",
+      "locations": 1,
+      "logo": true,
+      "platform": "JOUWWEB",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T13:42:52.508241Z",
+      "observationDigest": "71d44282f261ea623f2c223d0470cf7e74c4f0b825312cfedd234d1e55a95712"
+    },
+    {
+      "domain": "rengersart.nl",
+      "listingSourceId": "ls_01m9wz0cr8e6stsd0ed2hdxr2n",
+      "partyId": "pty_01m9wz0cr5eeps3hhqhm2dt06h",
+      "locations": 1,
+      "logo": false,
+      "platform": "JOUWWEB",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T13:42:52.502981Z",
+      "observationDigest": "061d84b4544d3c89d80c1388c70626047da2e4e54ae8219a57b99da06c0bbbd3"
+    },
+    {
+      "domain": "hoogsteder.com",
+      "listingSourceId": "ls_01m9wz0e6vejva1ag944b36va1",
+      "partyId": "pty_01m9wz0e6se7x8kx4r9bbw5c9v",
+      "locations": 1,
+      "logo": true,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T13:42:52.524093Z",
+      "observationDigest": "f678720cd483c917dbd2bbc025f271f5402857462ff50d1eb740c67ad60423e7"
     }
   ]
 }

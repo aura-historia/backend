@@ -1,6 +1,6 @@
 ---
 name: discover-antique-dealers
-description: Research independent antique dealers and onboard verified parties, listing sources, locations and advertised shipping through the Aura Historia API. Continue the repository discovery ledger when asked to find more dealers. Excludes auction businesses, marketplaces and contemporary-art businesses.
+description: Research independent antique dealers and onboard verified parties, listing sources, locations and advertised shipping through the Aura Historia API. Continue the repository discovery ledger when asked to find more dealers. Never onboards marketplaces or any multi-seller platform, nor a seller whose only URL is a page on one. Also excludes auction businesses and contemporary-art businesses.
 ---
 
 # Discover antique dealers
@@ -24,12 +24,37 @@ Never save them in this skill, the ledger, shell history or reports. This workfl
 does not authorize contacting dealers, subscriptions, partnerships, seller accounts,
 buying data subscriptions or changing backend runtime code.
 
+## Marketplaces and multi-seller platforms are never eligible
+
+**Do not onboard a marketplace, and do not onboard a seller through a page on one**
+(decided 2026-12-15). A multi-seller platform is any site where several independent
+sellers list their stock under one host: antiques and design marketplaces, dealer
+directories with an online catalogue, book marketplaces, classifieds, auction platforms,
+and antiques centres whose site has a page per dealer. Known cases: zvab.com, abebooks,
+loveantiques.com, anticstore.com, thehoarde.com, antiques-atlas.com, sellingantiques.co.uk,
+evintiques.shop, trocadero.com, pamono.*, anticoantico.com, proantic, marktplaats.nl,
+willhaben.at, etsy.com, ebay, 1stDibs and hemswell-antiques.com (antiques centre).
+
+- A seller's storefront, profile, "shop" or directory page on such a host is **not** an own
+  shop, even when it carries the seller's name and logo. The seller counts only through its
+  own domain. With no own domain, record it `EXCLUDED` with reason code `MARKETPLACE_HOSTED`
+  and create nothing through the API (no Party, no listing source, no location).
+- Why this is a hard rule: the crawler follows links across the whole host, so one seller
+  page on a marketplace made it ingest the entire marketplace as listings of that one dealer.
+  On 2026-12-15 that was 336,530 listings, almost all from other sellers, shown with the wrong
+  dealer, place and visit link; they had to be deleted.
+- Check before every `ADDED`: open an item page of the candidate URL. The seller named there
+  must be the dealer, and the host must not list other sellers (look for "become a seller",
+  "join as a dealer", a seller or dealer directory, commission or membership terms, a
+  different seller name on each item). If in doubt, defer; never add.
+- Judge by the URL host, not by technology. A dealer on its **own domain** that runs on
+  marketplace-vendor shop software stays eligible.
+
 ## Qualification and evidence
 
 - Include independent businesses selling genuine antiques, vintage, art or design
-  from their own stock. Exclude marketplaces and sellers whose only URL is a gallery
-  page on a shared marketplace host such as anticoantico.com or proantic (decided
-  2026-12-15; such a seller counts only through its own shop domain), and businesses
+  from their own stock. Marketplaces and sellers who are only a page on a shared marketplace
+  host are excluded (see the section above), as are businesses
   that mainly are auctions (decided 2026-11-26): auction houses and auctioneer-led operations, auction platforms,
   auction brokerage, sellers whose stock is offered mainly in auction format, and a shop
   that is only the retail corner of an auction house. A dealer who sells its own stock at

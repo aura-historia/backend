@@ -1,26 +1,26 @@
 {
-  "run": "2026-12-07-ES-full-r4",
-  "verifiedAt": "2026-12-07T22:11:42.697807Z",
+  "run": "2026-12-15-es-r2",
+  "verifiedAt": "2026-12-15T09:57:06.793143Z",
   "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-12-07T22:11:42.697807Z",
-  "dealersCheckedThisRun": 207,
+  "fullVerifiedAt": "2026-12-15T09:57:06.793143Z",
+  "dealersCheckedThisRun": 211,
   "dealersReused": 0,
   "counts": {
-    "parties": 206,
-    "listingSources": 207,
-    "locations": 241,
-    "logos": 163,
-    "identifiedPlatforms": 165,
-    "deliveryProfiles": 126,
-    "emptyIngestionMethods": 199,
-    "ingestionConfigured": 8,
-    "excluded": 1027,
-    "deferred": 150
+    "parties": 210,
+    "listingSources": 211,
+    "locations": 245,
+    "logos": 167,
+    "identifiedPlatforms": 168,
+    "deliveryProfiles": 128,
+    "emptyIngestionMethods": 4,
+    "ingestionConfigured": 207,
+    "excluded": 1029,
+    "deferred": 161
   },
   "environmentCounts": {
-    "parties": 6669,
-    "listingSources": 6738
+    "parties": 6793,
+    "listingSources": 6858
   },
   "paidDataSpendUsd": 1.12,
   "checks": [
@@ -39,9 +39,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:25.668854Z",
+      "verifiedAt": "2026-12-15T09:56:45.854183Z",
       "observationDigest": "52465ec439734dedc080f6c5efd11769e46c065f9c6ec2f9fd821d9bce48ea5a"
     },
     {
@@ -52,9 +54,11 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:25.770902Z",
+      "verifiedAt": "2026-12-15T09:56:45.951732Z",
       "observationDigest": "287d9744dbc7ba2fe8351dae5ec4e4120ddd5f0dcda37e7e6ba60151d4a7414a"
     },
     {
@@ -69,7 +73,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:25.733655Z",
+      "verifiedAt": "2026-12-15T09:56:45.895455Z",
       "observationDigest": "582819d6b7f311b04d0597eca862a0dfa92f371193581b9722f09d3e3f9ba817"
     },
     {
@@ -80,9 +84,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:25.906837Z",
+      "verifiedAt": "2026-12-15T09:56:46.189839Z",
       "observationDigest": "7400a775ee2346e219abe5785bce6d61d76eaac45cef201f637323be39eb9612"
     },
     {
@@ -97,7 +103,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:25.970945Z",
+      "verifiedAt": "2026-12-15T09:56:46.229511Z",
       "observationDigest": "28fa683c7494da321b71c7c0347301a8b32ef6587d61967e1f2dddc69b3bada4"
     },
     {
@@ -108,9 +114,11 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.007172Z",
+      "verifiedAt": "2026-12-15T09:56:46.303960Z",
       "observationDigest": "9dc369f935813ea9960861579f33a7561ead969a7bf370dc299108e005fa5b58"
     },
     {
@@ -121,9 +129,11 @@
       "logo": false,
       "platform": "SITE123",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.145847Z",
+      "verifiedAt": "2026-12-15T09:56:46.534960Z",
       "observationDigest": "7fb579a8a5ff1b4247a7bac293e33bec76fad2aa939ae9aa102bb4d6d16e8f0e"
     },
     {
@@ -134,9 +144,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.254638Z",
+      "verifiedAt": "2026-12-15T09:56:46.610797Z",
       "observationDigest": "afb5617ab346031477455406f9ef7295a320029ad7a9c6339ad69aa7410a1480"
     },
     {
@@ -147,9 +159,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.249591Z",
+      "verifiedAt": "2026-12-15T09:56:46.635284Z",
       "observationDigest": "37e846a4ddf23d8aeca9fd33dc90b4a282f301a95f98c6c3c5c1f5aade1fa4b6"
     },
     {
@@ -160,9 +174,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.418760Z",
+      "verifiedAt": "2026-12-15T09:56:46.881923Z",
       "observationDigest": "511814acf3e1bddb0ebb492c172b364b43043997570cd2c17248a4abf2f4b31c"
     },
     {
@@ -173,9 +189,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.494654Z",
+      "verifiedAt": "2026-12-15T09:56:46.938776Z",
       "observationDigest": "0556dd2b09cfdab79588f7801f394b98597cbf38e458a1c8cf46410fe1492e38"
     },
     {
@@ -186,9 +204,11 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.505238Z",
+      "verifiedAt": "2026-12-15T09:56:46.957416Z",
       "observationDigest": "ec4c3737092eb53a5bb3078422aa2adcf582f73b488a57bc2e33997047bd2bcb"
     },
     {
@@ -199,9 +219,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.667263Z",
+      "verifiedAt": "2026-12-15T09:56:47.121459Z",
       "observationDigest": "5ed02fb85d4147d774accfe94e0d457f541721d0cb1387418adc15dc05e42f80"
     },
     {
@@ -212,9 +234,11 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.705791Z",
+      "verifiedAt": "2026-12-15T09:56:47.128942Z",
       "observationDigest": "c1b4e60242c92116563f0f0bba28b7a86acfbb2f54290630a338589b37df989a"
     },
     {
@@ -225,9 +249,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.748773Z",
+      "verifiedAt": "2026-12-15T09:56:47.179694Z",
       "observationDigest": "33424bbb08d697358f352a75eeacf0941dc25b85e1a63607fb72402b7d018fb0"
     },
     {
@@ -238,9 +264,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.865860Z",
+      "verifiedAt": "2026-12-15T09:56:47.327186Z",
       "observationDigest": "e95ae68d833b03f06d803ff76c5ed3bcc78919985420b0a33fbb631425274518"
     },
     {
@@ -251,9 +279,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.907550Z",
+      "verifiedAt": "2026-12-15T09:56:47.336748Z",
       "observationDigest": "4f200be9407a936c2de3378b7b5a572c8708a0d7eed517fe15e3b259d3e9e715"
     },
     {
@@ -264,9 +294,11 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:26.979244Z",
+      "verifiedAt": "2026-12-15T09:56:47.458124Z",
       "observationDigest": "907c5ca9b51b4c3b7261b6502f74242cd953ede33509e8cd1f58c5aee3cae90d"
     },
     {
@@ -277,9 +309,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.160285Z",
+      "verifiedAt": "2026-12-15T09:56:47.696372Z",
       "observationDigest": "9ee17e1299c6319c94afe5ffc3fc821346b736f639422978aebe82287af1c5a4"
     },
     {
@@ -290,9 +324,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.153044Z",
+      "verifiedAt": "2026-12-15T09:56:47.676424Z",
       "observationDigest": "9d98460886943da11a306a305d11d7d00f5a0c267fb1448fffa67c979e399cc1"
     },
     {
@@ -303,9 +339,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.182487Z",
+      "verifiedAt": "2026-12-15T09:56:47.729354Z",
       "observationDigest": "b95c427dd712727600bf65a214d1e1efb2a0653062eadd499831bbfa9e06982f"
     },
     {
@@ -316,9 +354,11 @@
       "logo": false,
       "platform": "IONOS_MYWEBSITE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.382155Z",
+      "verifiedAt": "2026-12-15T09:56:47.964112Z",
       "observationDigest": "9421d08087dd33d7902b9e0539cd08575c40471eff5e995873558124589b612b"
     },
     {
@@ -333,7 +373,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.408203Z",
+      "verifiedAt": "2026-12-15T09:56:47.973543Z",
       "observationDigest": "afdd964f89b6e82295a6e0e6b3e47ad9db714f833666948c2b1c1fb92e4100be"
     },
     {
@@ -344,9 +384,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.464765Z",
+      "verifiedAt": "2026-12-15T09:56:48.007896Z",
       "observationDigest": "a138623f54f182bcecbf0a66fd0f9a150e0923d0a7ab7b0d8fbbce387872b3df"
     },
     {
@@ -357,9 +399,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.736134Z",
+      "verifiedAt": "2026-12-15T09:56:48.276661Z",
       "observationDigest": "45e57679aad211d942c8997dc0810577fcf86cf6a1a2e4942b4688213d592c3f"
     },
     {
@@ -370,9 +414,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.706738Z",
+      "verifiedAt": "2026-12-15T09:56:48.251309Z",
       "observationDigest": "da88e18a76fcab9f5607c9b095c73c55c3accebe533951910e4974d0449da1e1"
     },
     {
@@ -383,9 +429,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.718778Z",
+      "verifiedAt": "2026-12-15T09:56:48.245888Z",
       "observationDigest": "7e034075d0babb849cf641f348b88c0bf16c7ca2733985476efb0b57dd0f5235"
     },
     {
@@ -396,9 +444,11 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.927470Z",
+      "verifiedAt": "2026-12-15T09:56:48.472857Z",
       "observationDigest": "d0a751f90479759b13ab41be122e6cbfab4adf291eea3604962bf2af0af7a9c2"
     },
     {
@@ -409,9 +459,11 @@
       "logo": false,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.933070Z",
+      "verifiedAt": "2026-12-15T09:56:48.525524Z",
       "observationDigest": "0d6b889801ca9b4cdaa2201d01e68aa1ed02627b4a19fa063790c3f49bdc9834"
     },
     {
@@ -422,9 +474,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:27.972376Z",
+      "verifiedAt": "2026-12-15T09:56:48.557845Z",
       "observationDigest": "b14c945632e3673940c47da2a15690fb9ebafd0a808351de53474547aca90fe9"
     },
     {
@@ -435,9 +489,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.190482Z",
+      "verifiedAt": "2026-12-15T09:56:48.787940Z",
       "observationDigest": "662bb0d95f8005da8dfc2d0ef10ac4ce15cce2baea0ed30f96a02c0dad0b7fd6"
     },
     {
@@ -448,9 +504,11 @@
       "logo": false,
       "platform": "ECWID",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.186259Z",
+      "verifiedAt": "2026-12-15T09:56:48.836780Z",
       "observationDigest": "b583dad15575ddb32ca8697c12af4db55f3673b6e4e25e753feb212b86ba0152"
     },
     {
@@ -461,9 +519,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.182967Z",
+      "verifiedAt": "2026-12-15T09:56:48.819620Z",
       "observationDigest": "df387742630fb2b9d1971680cbc83280b478a9ed0a639f6c3edbf1914703e11a"
     },
     {
@@ -478,7 +538,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.406351Z",
+      "verifiedAt": "2026-12-15T09:56:49.068543Z",
       "observationDigest": "653c3f502ba688dcc6c7fa6e74ea34e7f8ab5e1995d283760c918e42e75d67c4"
     },
     {
@@ -489,9 +549,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.402225Z",
+      "verifiedAt": "2026-12-15T09:56:49.104381Z",
       "observationDigest": "917d158bd09e704db4bd06f4cc5fc00c479427ddf511115bd90331d3baa071ba"
     },
     {
@@ -502,9 +564,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.415933Z",
+      "verifiedAt": "2026-12-15T09:56:49.129661Z",
       "observationDigest": "67313cdfa3904fb86a15cf37a643809dcfb7e0829891614d8f52f6250324f275"
     },
     {
@@ -515,9 +579,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.657638Z",
+      "verifiedAt": "2026-12-15T09:56:49.408741Z",
       "observationDigest": "41c19129cbefabd2f7975d4ce2650630e3b05c493c12c0f5afbf6f48aaf9af7e"
     },
     {
@@ -528,9 +594,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.738351Z",
+      "verifiedAt": "2026-12-15T09:56:49.529414Z",
       "observationDigest": "d2d780d05ac572f37ef81b5ef8946475d61ff647a836a0caf5f672a9ddc4020a"
     },
     {
@@ -541,9 +609,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.708575Z",
+      "verifiedAt": "2026-12-15T09:56:49.507617Z",
       "observationDigest": "1873479ca9578c6f86122508b20a4327bb6514b12ca2c59ea40bdc10e67cefe6"
     },
     {
@@ -554,9 +624,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.911606Z",
+      "verifiedAt": "2026-12-15T09:56:49.691081Z",
       "observationDigest": "aaec032cb5babffda0b48259ebc0c908ad0ea26b171388f169731e2c5d3deaab"
     },
     {
@@ -567,9 +639,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:28.961994Z",
+      "verifiedAt": "2026-12-15T09:56:49.768341Z",
       "observationDigest": "40e8eda734306682a5557d882710de6363d0d69e535d2d00c497e09572a9cf92"
     },
     {
@@ -580,9 +654,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.014293Z",
+      "verifiedAt": "2026-12-15T09:56:49.820147Z",
       "observationDigest": "0488fa30e4f34f6ec2b13a87940fd2218b6e81487988dfb94674a36540a08a25"
     },
     {
@@ -593,9 +669,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.144869Z",
+      "verifiedAt": "2026-12-15T09:56:49.968224Z",
       "observationDigest": "15f6f17eec72a2f0c81d7eadab76692b0c1437b4c78e920a4ee37d365b14d764"
     },
     {
@@ -606,9 +684,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.198183Z",
+      "verifiedAt": "2026-12-15T09:56:50.049149Z",
       "observationDigest": "882216c97411a86b3af14b975f2e6349dc9210274c54c7d6bd90f871369907c6"
     },
     {
@@ -619,9 +699,11 @@
       "logo": true,
       "platform": "DUDA",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.276176Z",
+      "verifiedAt": "2026-12-15T09:56:50.136749Z",
       "observationDigest": "979387bbd7327b2a0946aa042fd13ef35cbf674e6463099d488dcde6c09b9aaa"
     },
     {
@@ -632,9 +714,11 @@
       "logo": true,
       "platform": "ATNOVA_SHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.399409Z",
+      "verifiedAt": "2026-12-15T09:56:50.242951Z",
       "observationDigest": "da6a91d7b6e01186742815927b3a6c0d6ffba689731c84b0c0d63748998df4f9"
     },
     {
@@ -645,9 +729,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.458198Z",
+      "verifiedAt": "2026-12-15T09:56:50.318341Z",
       "observationDigest": "9ee240a0888c63e7b46df43a919f6eb01360b663dbebc096805a241cf735d57e"
     },
     {
@@ -658,9 +744,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.522074Z",
+      "verifiedAt": "2026-12-15T09:56:50.431268Z",
       "observationDigest": "f382abc1cc4ace0ffc5180a0f3b2959fa72b3eb70ab07b0b7d6f820564e77197"
     },
     {
@@ -671,9 +759,11 @@
       "logo": false,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.647491Z",
+      "verifiedAt": "2026-12-15T09:56:50.545934Z",
       "observationDigest": "84def577a2e3aee0b2f7a485007c7d4769531159e03215a8eee1872fd7698e4c"
     },
     {
@@ -684,9 +774,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.695472Z",
+      "verifiedAt": "2026-12-15T09:56:50.630654Z",
       "observationDigest": "9b875d8309697dca8b306a86505bc6c6cd7c226b26b810d76e17bf5fc8465b42"
     },
     {
@@ -697,9 +789,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.722750Z",
+      "verifiedAt": "2026-12-15T09:56:50.692697Z",
       "observationDigest": "cb5710b722be9911b9cc669e94b6b0c9d778fdbb7f2e84e4760fbbc9bb58e092"
     },
     {
@@ -710,9 +804,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.876391Z",
+      "verifiedAt": "2026-12-15T09:56:50.857866Z",
       "observationDigest": "f18229f2464ae298d3f5920edbea8127889b12a1e63c4b526f481f4c90fa8b4a"
     },
     {
@@ -723,9 +819,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.925608Z",
+      "verifiedAt": "2026-12-15T09:56:50.968743Z",
       "observationDigest": "94e3a661931c2a6ad9316f6ed3ed2f644839570c925c76599711049d92e573fc"
     },
     {
@@ -736,9 +834,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:29.946693Z",
+      "verifiedAt": "2026-12-15T09:56:51.002007Z",
       "observationDigest": "fe983884785032131ba6157ec91e3ae840666038776a5429841032fddec87a21"
     },
     {
@@ -749,9 +849,11 @@
       "logo": true,
       "platform": "DRUPAL",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.120379Z",
+      "verifiedAt": "2026-12-15T09:56:51.188979Z",
       "observationDigest": "d3bbc1cc1339c192755e38d136b5b0b448c5aeb74923c16bc4415591177fc6be"
     },
     {
@@ -762,9 +864,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.141207Z",
+      "verifiedAt": "2026-12-15T09:56:51.245923Z",
       "observationDigest": "da377242a46bd273870a898b32022660cb99ad32e595885851a74f46d0ae2baf"
     },
     {
@@ -775,9 +879,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.178059Z",
+      "verifiedAt": "2026-12-15T09:56:51.340713Z",
       "observationDigest": "8b073c1606f09254d57696c4e8193a4dedce4a208670876381f33e8ad959fd52"
     },
     {
@@ -788,10 +894,12 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.393971Z",
-      "observationDigest": "3269a02ab4daa39afc828d283324ea04d70204ac01118ffff62ab9e5dbb57bed"
+      "verifiedAt": "2026-12-15T09:56:51.555169Z",
+      "observationDigest": "c37dd56b9aab6826eaffd0702f234b14e3150af8c75e2a076fa6ab3f68be8411"
     },
     {
       "domain": "patinir.es",
@@ -801,9 +909,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.380985Z",
+      "verifiedAt": "2026-12-15T09:56:51.565798Z",
       "observationDigest": "bc2c7c67fe66293370b3ae541ed454f7e89f5d3fbf2a09469d9089ed135a8a20"
     },
     {
@@ -814,9 +924,11 @@
       "logo": true,
       "platform": "WIX",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.393494Z",
+      "verifiedAt": "2026-12-15T09:56:51.600073Z",
       "observationDigest": "ca8ac7ff082aae549b73afbb32da40d3214425683e526cf09509ff59536a1369"
     },
     {
@@ -827,9 +939,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.634571Z",
+      "verifiedAt": "2026-12-15T09:56:51.845729Z",
       "observationDigest": "7bc140088a96485c43cca9cd30c79e6f38542124f574ead98459cb8307e27b8c"
     },
     {
@@ -840,9 +954,11 @@
       "logo": true,
       "platform": "MAGENTO",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.653392Z",
+      "verifiedAt": "2026-12-15T09:56:51.850508Z",
       "observationDigest": "6637ebb44df54d774e68bebe48269626a944d86f35f713bcb38eef9c02dbb044"
     },
     {
@@ -853,9 +969,11 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.646787Z",
+      "verifiedAt": "2026-12-15T09:56:51.886613Z",
       "observationDigest": "2467cbbe939f2bf0c5a93834376e86fcf616bc985a6b361e57e56a95744be9a7"
     },
     {
@@ -866,9 +984,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.827101Z",
+      "verifiedAt": "2026-12-15T09:56:52.114133Z",
       "observationDigest": "ea45957b9966fa040fa48a4871bf993503f22b7d226da7d3926ccead732c4a13"
     },
     {
@@ -879,9 +999,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.870595Z",
+      "verifiedAt": "2026-12-15T09:56:52.163738Z",
       "observationDigest": "754f29a2fd277de64143a9e970870c84ecf81d215ca65456a17008c669f571fb"
     },
     {
@@ -892,9 +1014,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:30.888247Z",
+      "verifiedAt": "2026-12-15T09:56:52.200884Z",
       "observationDigest": "5bc540ca5660602ac9ef1373a34a7c2b5afcaa303958d2107de327c52bff6fbb"
     },
     {
@@ -905,9 +1029,11 @@
       "logo": true,
       "platform": "EPAGES",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.115013Z",
+      "verifiedAt": "2026-12-15T09:56:52.469580Z",
       "observationDigest": "b40b22fa6a3a263d355b23744889716aa8b74030ee4ebfc9337bd45346343953"
     },
     {
@@ -918,9 +1044,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.122788Z",
+      "verifiedAt": "2026-12-15T09:56:52.461958Z",
       "observationDigest": "3fc09fc1422812bea17efdaa1e413e0d0f0fe91d3a5505f4ec1b0c136e0df818"
     },
     {
@@ -931,9 +1059,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.176553Z",
+      "verifiedAt": "2026-12-15T09:56:52.567853Z",
       "observationDigest": "ede7a56c67c4c710531a13175c021cf23a6f7b3414209420af0e128485e5c711"
     },
     {
@@ -944,9 +1074,11 @@
       "logo": true,
       "platform": "WIX",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.349232Z",
+      "verifiedAt": "2026-12-15T09:56:52.762993Z",
       "observationDigest": "0ceb02e8a4c286a0b76b170e2ce4761d66428b632bbfc715b8c1be7cbb6d9b62"
     },
     {
@@ -957,9 +1089,11 @@
       "logo": true,
       "platform": "ECWID",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.399247Z",
+      "verifiedAt": "2026-12-15T09:56:52.811600Z",
       "observationDigest": "dcc3460fbf1ab67752d3017da4b92f1d7c2be969ec0415e63d5e0e5f800cb474"
     },
     {
@@ -970,9 +1104,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.415695Z",
+      "verifiedAt": "2026-12-15T09:56:52.858528Z",
       "observationDigest": "5ac71f0639da66119bd4d7a5aa17afce3ee22ce31bff0e6c21d1e56b6813666b"
     },
     {
@@ -987,7 +1123,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.582671Z",
+      "verifiedAt": "2026-12-15T09:56:53.043868Z",
       "observationDigest": "46c8e4a92493547408cc25c87636d637a1dcb9ea0a3d10256b84aba3e01a42e0"
     },
     {
@@ -1002,7 +1138,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.645157Z",
+      "verifiedAt": "2026-12-15T09:56:53.100139Z",
       "observationDigest": "39d515799f4f52b2a931bfc6106185738ff7c9db9c209c0203cd7570a06ba963"
     },
     {
@@ -1013,9 +1149,11 @@
       "logo": true,
       "platform": "HOSTINGER_WEBSITE_BUILDER",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.609081Z",
+      "verifiedAt": "2026-12-15T09:56:53.113834Z",
       "observationDigest": "db56979a715ae39f68cf315e6016e372871a046092db20f695b29cbe70779199"
     },
     {
@@ -1026,9 +1164,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.841933Z",
+      "verifiedAt": "2026-12-15T09:56:53.374894Z",
       "observationDigest": "a607988b09a2f561b317a006f365ecea3d1046b9527e9c141c8b23ff7210d68e"
     },
     {
@@ -1039,9 +1179,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.853280Z",
+      "verifiedAt": "2026-12-15T09:56:53.406260Z",
       "observationDigest": "d1701cb6716eff3d97f0bdcdfb8be96f15ff25a69ceb1b15e2df145dd9811f80"
     },
     {
@@ -1052,9 +1194,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:31.850149Z",
+      "verifiedAt": "2026-12-15T09:56:53.372982Z",
       "observationDigest": "fef9d86d2107fa62d30260f3a2cb10f87d1cf1c861b17e49423b00e5b0bdd0db"
     },
     {
@@ -1065,9 +1209,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.106973Z",
+      "verifiedAt": "2026-12-15T09:56:53.684198Z",
       "observationDigest": "c4913a81cbf47afd13fff4b3929ad7cef5ebc6fb35b8b67351befa3c92dca2ee"
     },
     {
@@ -1078,9 +1224,11 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.109587Z",
+      "verifiedAt": "2026-12-15T09:56:53.690791Z",
       "observationDigest": "f7690e66c9cb803ff70ecbd8d0c6c7b4664df22e70e1ef3150bf73686daf921e"
     },
     {
@@ -1091,9 +1239,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.149565Z",
+      "verifiedAt": "2026-12-15T09:56:53.767286Z",
       "observationDigest": "4d603099f5296a95ddd098a87aed68520969bdd5269d593ac56cd9648ac5e652"
     },
     {
@@ -1104,9 +1254,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.366032Z",
+      "verifiedAt": "2026-12-15T09:56:53.981098Z",
       "observationDigest": "ca8ea00a571a0d0966caf9b344c56bc05beba83d39e9a78767f63630709fca8a"
     },
     {
@@ -1117,9 +1269,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.373574Z",
+      "verifiedAt": "2026-12-15T09:56:53.976659Z",
       "observationDigest": "719832df2ecb4cbe66bc4e9671a065e0b0a16e0538902aa7e2cee38020ebedea"
     },
     {
@@ -1130,9 +1284,11 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.419334Z",
+      "verifiedAt": "2026-12-15T09:56:54.058868Z",
       "observationDigest": "88911622fed771bdf3ab0b919b7365f70ba4dceef56c9a800cf9e7a71854ebc5"
     },
     {
@@ -1143,9 +1299,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.583550Z",
+      "verifiedAt": "2026-12-15T09:56:54.226091Z",
       "observationDigest": "e08210152c2229a4b646fada46efb500a646bfd3eaef923d70c5913dcfd18daa"
     },
     {
@@ -1156,9 +1314,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.626515Z",
+      "verifiedAt": "2026-12-15T09:56:54.268641Z",
       "observationDigest": "548e7383c5368f8bc1cce2b000d8bba0e76fa293a8e6e0ffaae86f334a3a6c1a"
     },
     {
@@ -1169,9 +1329,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.625834Z",
+      "verifiedAt": "2026-12-15T09:56:54.301146Z",
       "observationDigest": "b785360002f11c45b2bb3a57663e0115a732021e19ce47e4118215bcd80eace1"
     },
     {
@@ -1182,9 +1344,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.849022Z",
+      "verifiedAt": "2026-12-15T09:56:54.513957Z",
       "observationDigest": "0d07fcdee9cbee20987a0ca59dab83d183547b19800203a67d4765921267b8ff"
     },
     {
@@ -1195,9 +1359,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.867468Z",
+      "verifiedAt": "2026-12-15T09:56:54.517010Z",
       "observationDigest": "0274a58133bfeb0db235463d578c2a559643d33d0eae95a112de29081df3e32f"
     },
     {
@@ -1208,9 +1374,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:32.861724Z",
+      "verifiedAt": "2026-12-15T09:56:54.532523Z",
       "observationDigest": "b9bf65e73549b4df17a9a161ac978d53875af014eebf3d77f22132ce2e56ea9f"
     },
     {
@@ -1221,9 +1389,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.161936Z",
+      "verifiedAt": "2026-12-15T09:56:54.828395Z",
       "observationDigest": "377308fa2fce99c30ea7e2603144a9a8be9a9425aeb89947d470e5fda71c34bd"
     },
     {
@@ -1234,9 +1404,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.163238Z",
+      "verifiedAt": "2026-12-15T09:56:54.834701Z",
       "observationDigest": "04fd5653a6eb73d8fae2f1bfa30dfe4f7a9a9c24a0262aeee5061016488e6c00"
     },
     {
@@ -1247,9 +1419,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.162754Z",
+      "verifiedAt": "2026-12-15T09:56:54.842428Z",
       "observationDigest": "c7113f01b9dff9dd0b6bf2ad1ff9a0f53e68da12d2d4e73ff06286cf980950bf"
     },
     {
@@ -1260,9 +1434,11 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.445373Z",
+      "verifiedAt": "2026-12-15T09:56:55.180887Z",
       "observationDigest": "9e9d07ef2de550fb70ccbc230d52dca9878fd2dbdb74a7401bfd40719819bdca"
     },
     {
@@ -1273,9 +1449,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.444554Z",
+      "verifiedAt": "2026-12-15T09:56:55.176333Z",
       "observationDigest": "eb7e96e185abf9a1db987361cd63e5676d904f2811023df37810fd753c28951c"
     },
     {
@@ -1286,9 +1464,11 @@
       "logo": false,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.440618Z",
+      "verifiedAt": "2026-12-15T09:56:55.178965Z",
       "observationDigest": "88136882fc63330904941954b985d98e16e987fb52c4347686bd791d7295d0aa"
     },
     {
@@ -1299,9 +1479,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.693273Z",
+      "verifiedAt": "2026-12-15T09:56:55.546535Z",
       "observationDigest": "fc162ad050fd37200937122c2b0be51a4e0e7373ea5cbef666fd8797c9b2c371"
     },
     {
@@ -1312,9 +1494,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.666849Z",
+      "verifiedAt": "2026-12-15T09:56:55.485180Z",
       "observationDigest": "7c0627c25bbcb16c4f0b53c5c342804954613369a8a4a1d54cafda7d65b22f6c"
     },
     {
@@ -1325,9 +1509,11 @@
       "logo": true,
       "platform": "ARTLOGIC",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.663660Z",
+      "verifiedAt": "2026-12-15T09:56:55.453171Z",
       "observationDigest": "e659add28b9d5da823b4c0889623eae4cdb06224949862a44c27905c89a595a3"
     },
     {
@@ -1338,9 +1524,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.894511Z",
+      "verifiedAt": "2026-12-15T09:56:55.714507Z",
       "observationDigest": "58130fd20ee64486f5b53438dfc73a95c837aa2e1d766208ebe94387cbdc86dd"
     },
     {
@@ -1351,9 +1539,11 @@
       "logo": true,
       "platform": "ARTLOGIC",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.899024Z",
+      "verifiedAt": "2026-12-15T09:56:55.748344Z",
       "observationDigest": "8c33368600ad86467c6b056e7863069657b20c3dc0edab8ff15e1ca95f7ecccb"
     },
     {
@@ -1364,9 +1554,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:33.928716Z",
+      "verifiedAt": "2026-12-15T09:56:55.805973Z",
       "observationDigest": "c8b47430c39096005bfe0ba76ffa17f8c04669836ae132ca297e6193f55a07f5"
     },
     {
@@ -1377,9 +1569,11 @@
       "logo": false,
       "platform": "WIX",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.116731Z",
+      "verifiedAt": "2026-12-15T09:56:55.985635Z",
       "observationDigest": "b51d8c218b60122f39cf5e61df9a8b89c339cd91681cd750241a65dcbadceb30"
     },
     {
@@ -1390,9 +1584,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.164076Z",
+      "verifiedAt": "2026-12-15T09:56:56.060959Z",
       "observationDigest": "299b160376b31b81c9635e8f0f57999d3e505ef3ec4ad0f2764b82115e031dab"
     },
     {
@@ -1403,9 +1599,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.149048Z",
+      "verifiedAt": "2026-12-15T09:56:56.080540Z",
       "observationDigest": "806fed7cb8598671c635f3275d5e73bfa6a38aaf6185917a928dcd4a6a1bf14c"
     },
     {
@@ -1416,9 +1614,11 @@
       "logo": true,
       "platform": "ANGULAR",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.365871Z",
+      "verifiedAt": "2026-12-15T09:56:56.306615Z",
       "observationDigest": "8eba40bcd890e67eae2e2fcffdee84d5db52c5496bda412482960222b87150ba"
     },
     {
@@ -1429,9 +1629,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.358584Z",
+      "verifiedAt": "2026-12-15T09:56:56.345658Z",
       "observationDigest": "7aa996762b78e66e41253334390cb4a3f24f9177dd7239903fde069e69da1a31"
     },
     {
@@ -1442,9 +1644,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.427848Z",
+      "verifiedAt": "2026-12-15T09:56:56.423990Z",
       "observationDigest": "3b1f4d14e44e4eafa18e689f0cb847688d5246cb6cdf529ef9ff9b8a48ad1d8d"
     },
     {
@@ -1455,9 +1659,11 @@
       "logo": false,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.592819Z",
+      "verifiedAt": "2026-12-15T09:56:56.634489Z",
       "observationDigest": "c1604ed19183e7c4c50532d64b4f5ca7622817cff2c8e9777f41806c4ef00817"
     },
     {
@@ -1468,9 +1674,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.568346Z",
+      "verifiedAt": "2026-12-15T09:56:56.639409Z",
       "observationDigest": "20261d286455ac7faf126e25db446403c1946b6f9f8768ab9c90a5856b90558b"
     },
     {
@@ -1481,9 +1689,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.662043Z",
+      "verifiedAt": "2026-12-15T09:56:56.763265Z",
       "observationDigest": "c66a458fb49f7174e8de3faf7f52946799df20992f244b813bbc4acd817e885a"
     },
     {
@@ -1494,9 +1704,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.807318Z",
+      "verifiedAt": "2026-12-15T09:56:56.984321Z",
       "observationDigest": "18f23be9918476321deef7150ef84fa1a7989568334d1e7bc64313ac660655bc"
     },
     {
@@ -1507,9 +1719,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.887492Z",
+      "verifiedAt": "2026-12-15T09:56:57.033547Z",
       "observationDigest": "c82ccaf94d508f07c232243578618afc02f3db2ce15cfe94ee53ee6bf0e4a812"
     },
     {
@@ -1520,9 +1734,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:34.944460Z",
+      "verifiedAt": "2026-12-15T09:56:57.147646Z",
       "observationDigest": "d81481e19a3e30c459b11cf328ca20c77a939d7a683e53f0f9cb0bfe1304f5a5"
     },
     {
@@ -1533,9 +1749,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.056580Z",
+      "verifiedAt": "2026-12-15T09:56:57.319938Z",
       "observationDigest": "10d232b1328f5050312771db4cc3b5e8682e39fd145dd65c998c6c7786a55c5e"
     },
     {
@@ -1546,9 +1764,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.129673Z",
+      "verifiedAt": "2026-12-15T09:56:57.371150Z",
       "observationDigest": "a3998c9cd6b59a9afdceb40bca206ae6c5d5540ae02346344783b00542849e3e"
     },
     {
@@ -1559,9 +1779,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.211719Z",
+      "verifiedAt": "2026-12-15T09:56:57.540772Z",
       "observationDigest": "71a2dcdc4677241981a9a3c3f983e7814db1b910f9d589ec07c86762ce9a9cb1"
     },
     {
@@ -1572,9 +1794,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.284540Z",
+      "verifiedAt": "2026-12-15T09:56:57.653234Z",
       "observationDigest": "4d560355620dc2614aabfb907d6a8c8ed2a44a038a6a3f76a932edfd0ad30a55"
     },
     {
@@ -1585,9 +1809,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.360223Z",
+      "verifiedAt": "2026-12-15T09:56:57.705303Z",
       "observationDigest": "7e4141e687399287b2fc0c76cec08c9d67c609a42d90a742b823640f984c8463"
     },
     {
@@ -1598,9 +1824,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.428819Z",
+      "verifiedAt": "2026-12-15T09:56:57.822278Z",
       "observationDigest": "fa8020b84bb7b3c5234a0b3a0cc57e44e084337c59d54ab6ae9a1ff298561b87"
     },
     {
@@ -1611,9 +1839,11 @@
       "logo": false,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.564117Z",
+      "verifiedAt": "2026-12-15T09:56:58.005612Z",
       "observationDigest": "72e626879cbced820b7a6b4d86ea669fcb1faeab35fcfdc3332fca703a4a7dae"
     },
     {
@@ -1624,9 +1854,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.580243Z",
+      "verifiedAt": "2026-12-15T09:56:58.009031Z",
       "observationDigest": "9bda4be8c43bbf64d49bf1a7834ece360b108305f4518e8d7f58e4a17312c572"
     },
     {
@@ -1637,9 +1869,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.621651Z",
+      "verifiedAt": "2026-12-15T09:56:58.065206Z",
       "observationDigest": "d5bb0ec79e60e5a3553cd4bc543c5f16077e47367f50c2dd46319858c1413f32"
     },
     {
@@ -1654,7 +1888,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.794356Z",
+      "verifiedAt": "2026-12-15T09:56:58.310968Z",
       "observationDigest": "385b9947c6ca5ec8a89fe5653bd3ea3b2ba1f5fe8f2964290ff9c44e08e1d2ac"
     },
     {
@@ -1665,9 +1899,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.813175Z",
+      "verifiedAt": "2026-12-15T09:56:58.325444Z",
       "observationDigest": "b13397b0981d28670b6b7543a2104d3237dd40994da394cbf1f7ba5064463655"
     },
     {
@@ -1678,9 +1914,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:35.848736Z",
+      "verifiedAt": "2026-12-15T09:56:58.393584Z",
       "observationDigest": "2030129e879b4fda8d494cc13aa25023f6eff55994673ffb35aac84cd6f00bd3"
     },
     {
@@ -1691,9 +1929,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.004683Z",
+      "verifiedAt": "2026-12-15T09:56:58.564143Z",
       "observationDigest": "fc9c1d8bef89b2ce12195eebc5e8daf04a7a3d30e0b36b6f08739a009cae2f6c"
     },
     {
@@ -1704,9 +1944,11 @@
       "logo": false,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.024101Z",
+      "verifiedAt": "2026-12-15T09:56:58.579535Z",
       "observationDigest": "7c4de3cf6da6f93dc612759d8177f39700ca7a1c8a79c5eb513c1933d47d5a98"
     },
     {
@@ -1717,9 +1959,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.051174Z",
+      "verifiedAt": "2026-12-15T09:56:58.658196Z",
       "observationDigest": "4e2785f8c7fa24fbe89d92386e8f6dcf6fca1636eb7dbd4be67c8df846ae3935"
     },
     {
@@ -1730,9 +1974,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.217545Z",
+      "verifiedAt": "2026-12-15T09:56:58.816774Z",
       "observationDigest": "a921855606880acdf18bedcb5a102950eb3d046836d5c941eef5cf9809d24ce4"
     },
     {
@@ -1743,9 +1989,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.261466Z",
+      "verifiedAt": "2026-12-15T09:56:58.864208Z",
       "observationDigest": "0b9f9193eb0cd1669ed2c349ef2ae465638366a1b55370f1f6da64c96418e567"
     },
     {
@@ -1756,9 +2004,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.257022Z",
+      "verifiedAt": "2026-12-15T09:56:58.894820Z",
       "observationDigest": "487a9d3409351458ed00f4a2b850a25861c6cd9f0551f778467cf9028a782d10"
     },
     {
@@ -1769,9 +2019,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.491298Z",
+      "verifiedAt": "2026-12-15T09:56:59.155532Z",
       "observationDigest": "ed64dc61590b85a07ae8284ffbc79d67acce8a6177ed3a5c41d00551d7645328"
     },
     {
@@ -1782,9 +2034,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.488059Z",
+      "verifiedAt": "2026-12-15T09:56:59.177961Z",
       "observationDigest": "452b36c4e7282ce027f0427ba1af87edc3d5fbacd826eb5b9eeec3b3c286915d"
     },
     {
@@ -1795,9 +2049,11 @@
       "logo": false,
       "platform": "OSCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.495073Z",
+      "verifiedAt": "2026-12-15T09:56:59.195349Z",
       "observationDigest": "521d351454aa299841873c1ab63a6aa4cc662ca49f689be694c3a51d5be82b1a"
     },
     {
@@ -1808,9 +2064,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.679996Z",
+      "verifiedAt": "2026-12-15T09:56:59.406948Z",
       "observationDigest": "3847a621cb93421f2847efb5c2d3099bb911af539e3404692cf6b1b979174441"
     },
     {
@@ -1821,9 +2079,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.732985Z",
+      "verifiedAt": "2026-12-15T09:56:59.496833Z",
       "observationDigest": "a4e7cf8c04b3ba3bcb1baa8797fd2a476e4760cd287548e551d86fec2ce98121"
     },
     {
@@ -1834,9 +2094,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.755546Z",
+      "verifiedAt": "2026-12-15T09:56:59.515138Z",
       "observationDigest": "610afe1475e5fa894a4eb0b42350abd1021dbf104c0a48af8a36ce4baa268d85"
     },
     {
@@ -1847,9 +2109,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.943889Z",
+      "verifiedAt": "2026-12-15T09:56:59.712694Z",
       "observationDigest": "fa6c25fe0375eec0d168f13b1360d612d80332d94bc220cb2a71184e733a02cc"
     },
     {
@@ -1860,9 +2124,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.992079Z",
+      "verifiedAt": "2026-12-15T09:56:59.799126Z",
       "observationDigest": "9b2d9c45b898bba9e33f1c3dba25bfca8770c601175e6ddf412f62653c9448d9"
     },
     {
@@ -1873,9 +2139,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:36.999778Z",
+      "verifiedAt": "2026-12-15T09:56:59.809074Z",
       "observationDigest": "72751700ad04eef9709cc05530d07ccd556f2f918168c64685335edc1254edb8"
     },
     {
@@ -1886,9 +2154,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.202816Z",
+      "verifiedAt": "2026-12-15T09:57:00.037488Z",
       "observationDigest": "d4792d38c91b8962c77b484a80ac723ecf236811546f36b46307299c48128d7b"
     },
     {
@@ -1899,9 +2169,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.256511Z",
+      "verifiedAt": "2026-12-15T09:57:00.128993Z",
       "observationDigest": "8c23e8f943ae5053c182cc83e984fcfb98ba9b52be63b70d2c5ac8241254c57b"
     },
     {
@@ -1912,9 +2184,11 @@
       "logo": true,
       "platform": "SIWEB",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.268211Z",
+      "verifiedAt": "2026-12-15T09:57:00.138763Z",
       "observationDigest": "2d9c228a6fe6b697f423aaa9f032f87bab678d73da9a66a47747eafa97a49a9c"
     },
     {
@@ -1925,9 +2199,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.455067Z",
+      "verifiedAt": "2026-12-15T09:57:00.312534Z",
       "observationDigest": "cb5cec1a2b2c8a1bc739ca247bfe90bf4441066b15a7cfe439d38bcb46a040be"
     },
     {
@@ -1938,9 +2214,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.505179Z",
+      "verifiedAt": "2026-12-15T09:57:00.393495Z",
       "observationDigest": "79b58cff823fd3a0de92da67ea17e2a28f59a0deecc7a70c27aa1e5da1b3df0f"
     },
     {
@@ -1951,9 +2229,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.557204Z",
+      "verifiedAt": "2026-12-15T09:57:00.428531Z",
       "observationDigest": "a8ce97364a75d6f088650233f6a0a1942a1eff865d9e8e76c14042ba788a9939"
     },
     {
@@ -1964,9 +2244,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.736588Z",
+      "verifiedAt": "2026-12-15T09:57:00.601677Z",
       "observationDigest": "06c23202357b47e9013d007b4ea13b16f1690b3cc8c8e10d97ecbf32c54a5bb3"
     },
     {
@@ -1977,9 +2259,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.748703Z",
+      "verifiedAt": "2026-12-15T09:57:00.657736Z",
       "observationDigest": "b91fc36aa56b377458f003bbe92be5c3a47371fcbeef01e9e2ca552a38c9a64c"
     },
     {
@@ -1990,9 +2274,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:37.836766Z",
+      "verifiedAt": "2026-12-15T09:57:00.733927Z",
       "observationDigest": "f4cf63b937e08d93bfc89b3e5e99266d9015a56e87c5ec3c8c2a2650e3aa754b"
     },
     {
@@ -2003,9 +2289,11 @@
       "logo": false,
       "platform": "WIX",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.031263Z",
+      "verifiedAt": "2026-12-15T09:57:00.929474Z",
       "observationDigest": "6db4dd05fe86c3fcf35e4e3d29f8366e795e4d9e696663e5f0868161a4d4626b"
     },
     {
@@ -2020,7 +2308,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.006865Z",
+      "verifiedAt": "2026-12-15T09:57:00.946094Z",
       "observationDigest": "d2a88f96efb63f83c70c2ad46c49e45d3e5f01799562214e39b5ab4ddfbd27db"
     },
     {
@@ -2031,9 +2319,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.137762Z",
+      "verifiedAt": "2026-12-15T09:57:01.078961Z",
       "observationDigest": "89e995786b337756d980a25736532a63523cf1e5e4930da5fc4be95ca4715840"
     },
     {
@@ -2044,9 +2334,11 @@
       "logo": true,
       "platform": "JOOMLA",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.264624Z",
+      "verifiedAt": "2026-12-15T09:57:01.271144Z",
       "observationDigest": "41ac17f88f2f90c1971553519de5589483f04c16c7f7131533ff62b62645de7a"
     },
     {
@@ -2057,9 +2349,11 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.252144Z",
+      "verifiedAt": "2026-12-15T09:57:01.231635Z",
       "observationDigest": "b99d84aa659b7a387d15b22949d26b32de8310dcc77046507cb0b10592aea703"
     },
     {
@@ -2070,9 +2364,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.407957Z",
+      "verifiedAt": "2026-12-15T09:57:01.397596Z",
       "observationDigest": "15618ffc9d40c84687a9972bb48c76c0d76382e579ea065aa3154142e61efe3d"
     },
     {
@@ -2083,9 +2379,11 @@
       "logo": false,
       "platform": "WEBNODE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.512826Z",
+      "verifiedAt": "2026-12-15T09:57:01.560988Z",
       "observationDigest": "c2687314863d6af8994562f6efeda86a166aaa4d507be0193e2f92665bfb0e98"
     },
     {
@@ -2096,9 +2394,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.531734Z",
+      "verifiedAt": "2026-12-15T09:57:01.593439Z",
       "observationDigest": "afb9291a2196fb3a0c99fa21d0e2f425f1a968918db6f14db466f1b770d8d5b1"
     },
     {
@@ -2109,9 +2409,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.705830Z",
+      "verifiedAt": "2026-12-15T09:57:01.740846Z",
       "observationDigest": "76cc380ce959b104c06e0ce990f604c2a2b0cb78543b30fd286c33ca13c789f2"
     },
     {
@@ -2122,9 +2424,11 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.838134Z",
+      "verifiedAt": "2026-12-15T09:57:01.889099Z",
       "observationDigest": "6f6916ae6a05762ec60942cc8992ecf13d835d2f9eaed264e0b8a0b4cbbbd614"
     },
     {
@@ -2135,9 +2439,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.852760Z",
+      "verifiedAt": "2026-12-15T09:57:01.919464Z",
       "observationDigest": "cc2d9b52b7b3ea9110dc75c7ffe27160db51922719da88ffbf5f01e960030e07"
     },
     {
@@ -2148,9 +2454,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:38.975800Z",
+      "verifiedAt": "2026-12-15T09:57:02.061552Z",
       "observationDigest": "7cb2eb64f7d17aae234b0932928dc13930bfc8580668118e0f749488b94f835c"
     },
     {
@@ -2161,9 +2469,11 @@
       "logo": true,
       "platform": "ANGULAR",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.058435Z",
+      "verifiedAt": "2026-12-15T09:57:02.167431Z",
       "observationDigest": "7d5ee226795ec17b87ff60ececbb721870a849a2e6a000991241600c44d013db"
     },
     {
@@ -2174,9 +2484,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.077415Z",
+      "verifiedAt": "2026-12-15T09:57:02.197776Z",
       "observationDigest": "78ffb21ace9f16bd02e133c06cdfd329258a5d216f0217bfd344e3ddbd0f41e6"
     },
     {
@@ -2187,9 +2499,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.208433Z",
+      "verifiedAt": "2026-12-15T09:57:02.389434Z",
       "observationDigest": "b94d24e412f7f214e5ff4935e7238c990567d1df5c74790f83bacf6e539e423b"
     },
     {
@@ -2200,9 +2514,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.276816Z",
+      "verifiedAt": "2026-12-15T09:57:02.442466Z",
       "observationDigest": "210534f6ab5a3e4aef2074c92da5bf49660b5a58ea0a434b607a3ec7475033e6"
     },
     {
@@ -2213,9 +2529,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.300057Z",
+      "verifiedAt": "2026-12-15T09:57:02.463241Z",
       "observationDigest": "bae3e405fe89a861a17d6bbb6ad369086246877803e0ec438ac640033d607e7b"
     },
     {
@@ -2226,9 +2544,11 @@
       "logo": true,
       "platform": "IONOS_MYWEBSITE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.480869Z",
+      "verifiedAt": "2026-12-15T09:57:02.691997Z",
       "observationDigest": "4eee071fb73299766f7a8e2ed565c07e7a4bb4a3e37d8a4d0bedfd0aa4b6a784"
     },
     {
@@ -2239,9 +2559,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.517873Z",
+      "verifiedAt": "2026-12-15T09:57:02.706530Z",
       "observationDigest": "9c40caa464bb783d2ab448dbcd80b3156c4ed6d13fcac04de9d4937a0e2b4805"
     },
     {
@@ -2252,9 +2574,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.599462Z",
+      "verifiedAt": "2026-12-15T09:57:02.827718Z",
       "observationDigest": "4fa96086835c29294ad70f89b475cddae41c9d6448adee03fc5960535b77ce72"
     },
     {
@@ -2265,9 +2589,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.743930Z",
+      "verifiedAt": "2026-12-15T09:57:03.001468Z",
       "observationDigest": "2b529c7fcd1a970862282576126e00798c89b46c5f25a53aebc052a66da3c215"
     },
     {
@@ -2278,9 +2604,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.736032Z",
+      "verifiedAt": "2026-12-15T09:57:02.962748Z",
       "observationDigest": "7b2ac4cc92bf5d3b61cd22b11612fca28561ad44407cfe35b3357fadc2a03e5e"
     },
     {
@@ -2291,9 +2619,11 @@
       "logo": true,
       "platform": "JOOMLA",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.859224Z",
+      "verifiedAt": "2026-12-15T09:57:03.134800Z",
       "observationDigest": "101312e68ff61ead919f090ec217b8b202c556a11aa3fffc8254c38fceb324d7"
     },
     {
@@ -2304,9 +2634,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.979911Z",
+      "verifiedAt": "2026-12-15T09:57:03.212589Z",
       "observationDigest": "881d68974591784df0b74567de3e9243dd54d7526bc3aafc8a1fbf3ecebe86cd"
     },
     {
@@ -2317,9 +2649,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:39.976767Z",
+      "verifiedAt": "2026-12-15T09:57:03.241910Z",
       "observationDigest": "79b1c7b8a9ce5911931746346daa9b34639cc8ba91f050d955e0ea31f72e5e6a"
     },
     {
@@ -2330,9 +2664,11 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:40.166303Z",
+      "verifiedAt": "2026-12-15T09:57:03.434702Z",
       "observationDigest": "a06778f1432dbb7a3424cf78ab0fec95a880260ff6a26560ca557f228f68227e"
     },
     {
@@ -2343,9 +2679,11 @@
       "logo": true,
       "platform": "MAGENTO",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:40.231885Z",
+      "verifiedAt": "2026-12-15T09:57:03.476402Z",
       "observationDigest": "ca30c81fd610bed88c8867497c1225b335f9ac548b7afbcc35fcd2c1caec2da9"
     },
     {
@@ -2356,9 +2694,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:40.278248Z",
+      "verifiedAt": "2026-12-15T09:57:03.538800Z",
       "observationDigest": "9546aa60a2cc80cf1d438c2b71252fc07e481b60182bd2675305680c8f1b600c"
     },
     {
@@ -2369,9 +2709,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:40.417678Z",
+      "verifiedAt": "2026-12-15T09:57:03.673938Z",
       "observationDigest": "6c15dc83c11093e5bc3ad09dc4feff332dde0a61e0af42b993a6e2478276849c"
     },
     {
@@ -2382,9 +2724,11 @@
       "logo": false,
       "platform": "WEBNODE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:40.479446Z",
+      "verifiedAt": "2026-12-15T09:57:03.763731Z",
       "observationDigest": "5330e50c8ff920911855c881d16b2bc67dd63b6fe82a8fc39e1f35407bc6013a"
     },
     {
@@ -2395,9 +2739,11 @@
       "logo": true,
       "platform": "WORDPRESS",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:40.481697Z",
+      "verifiedAt": "2026-12-15T09:57:03.805759Z",
       "observationDigest": "297923ea778692763dd0480263fe13ae48d49f8e89ef0d71af014695d5e8cfeb"
     },
     {
@@ -2408,9 +2754,11 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:40.661167Z",
+      "verifiedAt": "2026-12-15T09:57:03.996360Z",
       "observationDigest": "951c7332e499d91d2d2b1b54c61a084e4563a2c2f71b4fc2062757abd3a70e1b"
     },
     {
@@ -2421,9 +2769,11 @@
       "logo": false,
       "platform": "IONOS_MYWEBSITE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:40.726907Z",
+      "verifiedAt": "2026-12-15T09:57:04.082884Z",
       "observationDigest": "75eec35727bb339c7c84365667861dca57eb10366a1f72757500dd183bebfec9"
     },
     {
@@ -2434,9 +2784,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:40.691111Z",
+      "verifiedAt": "2026-12-15T09:57:04.078389Z",
       "observationDigest": "bf718e31527db30ba3459bc8e25034d2df9bb461aba2565b260b1be13ed4d07c"
     },
     {
@@ -2447,9 +2799,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:40.922644Z",
+      "verifiedAt": "2026-12-15T09:57:04.279772Z",
       "observationDigest": "c3d31b9f308e673bb08c075021e378de3cca488b33196b659739ebf74674bf41"
     },
     {
@@ -2460,9 +2814,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:40.963752Z",
+      "verifiedAt": "2026-12-15T09:57:04.347721Z",
       "observationDigest": "f2d8dc8b1e6bda697133d4127a2f14af8c8b3a21532bdd1ca493ff4bfa4fbb9a"
     },
     {
@@ -2473,9 +2829,11 @@
       "logo": false,
       "platform": "GOOGLE_SITES",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:40.957816Z",
+      "verifiedAt": "2026-12-15T09:57:04.311287Z",
       "observationDigest": "fa18877bba11ff8ac60de38ec1041dd9df73a2336c171bdf16adf643698ff3d5"
     },
     {
@@ -2486,9 +2844,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:41.221878Z",
+      "verifiedAt": "2026-12-15T09:57:04.640735Z",
       "observationDigest": "82bfbb5915f5ee6d1278fd546a3fc56b73f9007e4474bdea174d03d76797be16"
     },
     {
@@ -2499,9 +2859,11 @@
       "logo": false,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:41.242373Z",
+      "verifiedAt": "2026-12-15T09:57:04.610824Z",
       "observationDigest": "bf4dfa7b81518a3fa844f27b1893d49b2ead2ae7106b227f34f1ce419085a6c3"
     },
     {
@@ -2512,9 +2874,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:41.217545Z",
+      "verifiedAt": "2026-12-15T09:57:04.607330Z",
       "observationDigest": "e405893f55aa039b0486784ab87f7efae49d8bc586c23842dce4f9926587d49a"
     },
     {
@@ -2525,9 +2889,11 @@
       "logo": false,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:41.467223Z",
+      "verifiedAt": "2026-12-15T09:57:04.928440Z",
       "observationDigest": "6c67f21fcf47d57ad14deb71361a75991b5c598a71c8ef860b1affc9ebf11668"
     },
     {
@@ -2538,9 +2904,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:41.487031Z",
+      "verifiedAt": "2026-12-15T09:57:04.931414Z",
       "observationDigest": "211c6f9d4530744ebb8c2bb73da307908320ae4d77ef837356e1193f8e9229a9"
     },
     {
@@ -2551,9 +2919,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:41.495236Z",
+      "verifiedAt": "2026-12-15T09:57:04.982439Z",
       "observationDigest": "cbb015d7d25a102e8dda7f6892d7413ce6ee6f1cfe49f4ae2eae9664cf5c62df"
     },
     {
@@ -2564,9 +2934,11 @@
       "logo": false,
       "platform": "WIX",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:41.715292Z",
+      "verifiedAt": "2026-12-15T09:57:05.272868Z",
       "observationDigest": "75b5cc7b6319caa6f274b6aa94f6344631810e507806eee89a152fadb4cb0196"
     },
     {
@@ -2577,9 +2949,11 @@
       "logo": true,
       "platform": "PRESTASHOP",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:41.761619Z",
+      "verifiedAt": "2026-12-15T09:57:05.319779Z",
       "observationDigest": "470501d04aee7931e5b521c7c46522507af12f0eb171d1c5204f84de7c59edf5"
     },
     {
@@ -2590,9 +2964,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:41.703029Z",
+      "verifiedAt": "2026-12-15T09:57:05.260208Z",
       "observationDigest": "49938320862f1a1065427e54242678babe21ae1c08037bb0ca20b4900940fd08"
     },
     {
@@ -2603,10 +2979,12 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:41.952230Z",
-      "observationDigest": "35368de3e5a07004283ddee66555e615e95f1aeac5a3ba74e2936a4845f6851d"
+      "verifiedAt": "2026-12-15T09:57:05.563245Z",
+      "observationDigest": "55708bf50bdeafa74a2d8b2c206193b2854120ac32bee4186749925bf6613a6f"
     },
     {
       "domain": "original-militaria.com",
@@ -2616,9 +2994,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:41.922667Z",
+      "verifiedAt": "2026-12-15T09:57:05.536498Z",
       "observationDigest": "e7c615cffd7fe063f51d5567ade9c5c5a8b311a6386257bf804ed9ee9ad309c8"
     },
     {
@@ -2629,9 +3009,11 @@
       "logo": true,
       "platform": "SHOPIFY",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:41.979787Z",
+      "verifiedAt": "2026-12-15T09:57:05.576982Z",
       "observationDigest": "7078ace6cfedd35068f38ee690cd56b644e59bb5334ab3db6bc0b97346f34108"
     },
     {
@@ -2642,9 +3024,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:42.223013Z",
+      "verifiedAt": "2026-12-15T09:57:05.888217Z",
       "observationDigest": "db06a5cdc780aafc5cba4e786ebf4fdb386086ef1e794bfaa83e2dc1739bfde2"
     },
     {
@@ -2655,9 +3039,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:42.206611Z",
+      "verifiedAt": "2026-12-15T09:57:05.870948Z",
       "observationDigest": "5dbde5b1ef71febc822f35207f0bdbb5208f6c54f7625138aeee8bfecc1a45ad"
     },
     {
@@ -2668,9 +3054,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:42.234580Z",
+      "verifiedAt": "2026-12-15T09:57:05.894166Z",
       "observationDigest": "b441a5780006c4bfa6d55c1c5890165ad8fcdda1d2e23e40e1d88c371500257e"
     },
     {
@@ -2681,9 +3069,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:42.436717Z",
+      "verifiedAt": "2026-12-15T09:57:06.138926Z",
       "observationDigest": "98f099dc223cec70c2a0fb7ede14adbf50fe7198856303a7f3589bbcc57004c4"
     },
     {
@@ -2694,9 +3084,11 @@
       "logo": false,
       "platform": null,
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:42.449687Z",
+      "verifiedAt": "2026-12-15T09:57:06.148333Z",
       "observationDigest": "70701d0657b825b47b4605cface2c58e532dcaf9c9eedb1b05ed094bdec3d02d"
     },
     {
@@ -2707,9 +3099,11 @@
       "logo": true,
       "platform": "WOOCOMMERCE",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:42.460636Z",
+      "verifiedAt": "2026-12-15T09:57:06.152440Z",
       "observationDigest": "2e67b87b94e4903f8e99db457dff881dba464e903a7113a7795808527995ce02"
     },
     {
@@ -2720,9 +3114,11 @@
       "logo": true,
       "platform": null,
       "deliveryProfile": true,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:42.683059Z",
+      "verifiedAt": "2026-12-15T09:57:06.458713Z",
       "observationDigest": "7e00c1e1b83067da499e97aba54fc714d4fb995e7d171e70b95cf3769f0e69c9"
     },
     {
@@ -2733,10 +3129,64 @@
       "logo": false,
       "platform": "BLOGGER",
       "deliveryProfile": false,
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
+      "verified": true,
+      "verifiedAt": "2026-12-15T09:57:06.428498Z",
+      "observationDigest": "fc476ef1a0fb0ef5cbf17fc0b6849e93f2920df47e18f8ddf8e47aa7c632340b"
+    },
+    {
+      "domain": "medusaantiques.com",
+      "listingSourceId": "ls_01m9whvnwwewx9ck0zsry5x8ps",
+      "partyId": "pty_01m9whvnwtetjrsxneecq74qbk",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-07T22:11:42.641385Z",
-      "observationDigest": "fc476ef1a0fb0ef5cbf17fc0b6849e93f2920df47e18f8ddf8e47aa7c632340b"
+      "verifiedAt": "2026-12-15T09:57:06.438928Z",
+      "observationDigest": "ba59f942632f628e5e878ba20313f0a9d621a11aabdac0fcb8c0006dd7623004"
+    },
+    {
+      "domain": "isabellabo.com",
+      "listingSourceId": "ls_01m9whvpskeeasemyn9t06tpwx",
+      "partyId": "pty_01m9whvpshesh8rn3hebmvg9cj",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T09:57:06.731259Z",
+      "observationDigest": "8dc34445802e1cfa6050834ecf143ad1e939ec66649e9e206b094b06eff7f47e"
+    },
+    {
+      "domain": "numismaticazaldi2010.com",
+      "listingSourceId": "ls_01m9whvqy2e3yrkcsr65dgt5jx",
+      "partyId": "pty_01m9whvqxzep5s0hrn9p6xkmq0",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T09:57:06.695596Z",
+      "observationDigest": "b1c2091739c8cb05bcfcd841d5ef02c515f45b2464bb18f470c8e2c7acf32371"
+    },
+    {
+      "domain": "antiguedadesmontecristo.com",
+      "listingSourceId": "ls_01m9whvrs6et5vjx9rq7mx8vqs",
+      "partyId": "pty_01m9whvrs5evybgmz38g2qwkmd",
+      "locations": 1,
+      "logo": true,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-15T09:57:06.781603Z",
+      "observationDigest": "b7176545b3bd7b8cba3859172fb1ab399ce79ca3ed5561b9bf0c09ca1e60926c"
     }
   ]
 }
