@@ -31,9 +31,14 @@ const TOTALS_COLUMNS: &str = "listing_source_id, product_urls, held_removal_urls
 /// whose reads find them old together run one rebuild instead of each running their own.
 const REBUILD_LOCK: i64 = 0x3378_0001;
 
-/// How long one statement of a rebuild may run before Postgres cancels it, so a rebuild that
-/// hangs ends, rolls back and lets a later read start another. No request deadline bounds it.
+/// How long one statement of a rebuild may run before Postgres cancels it and the rebuild rolls
+/// back. No request deadline bounds a rebuild.
 const REBUILD_STATEMENT_TIMEOUT: &str = "10min";
+
+/// How long a whole rebuild may take before its task gives it up, above its statement timeout for
+/// each of its long statements, so a rebuild stuck where no statement runs, such as on a
+/// connection that stopped answering, ends too and lets a later read start another.
+const REBUILD_TIMEOUT: Duration = Duration::from_secs(25 * 60);
 
 /// How long the read that starts a rebuild waits for it before it answers from the copy there
 /// is, so a small catalogue's rebuild still shows at once.
@@ -99,19 +104,16 @@ impl StoredUrlTotals {
         }
     }
 
-    /// The totals a read joins now: the stored copy, however old, or the totals aggregated live
-    /// before the first rebuild has left a copy to read. A read that finds the copy missing or
-    /// older than its maximum age starts a rebuild and waits at most [`REBUILD_ANSWER_WAIT`] for
-    /// it: a rebuild is a pass over every product URL that can outlast the console's request
-    /// deadline, which would cancel and roll it back (#3409).
+    /// The totals a read joins now: the stored copy, however old, or, while no rebuild has left a
+    /// copy, the totals aggregated live. A read that finds the copy older than its maximum age
+    /// starts a rebuild and waits at most [`REBUILD_ANSWER_WAIT`] for it: a rebuild is a pass over
+    /// every product URL that can outlast the console's request deadline, which would cancel and
+    /// roll it back (#3409). A read that finds no copy waits for the rebuild it starts or that
+    /// runs, as long as its request lasts, rather than run a second such pass live beside it.
+    /// Either wait leaves the rebuild running when the request ends.
     async fn readable(&self) -> Result<UrlTotals, sqlx::Error> {
         let mut copy = stored_copy(&self.pool, self.max_age).await?;
-        if copy != StoredCopy::Fresh
-            && let Some(mut ended) = self.start_rebuild()
-            && tokio::time::timeout(REBUILD_ANSWER_WAIT, ended.changed())
-                .await
-                .is_ok()
-        {
+        if copy != StoredCopy::Fresh && self.wait_for_rebuild(copy).await {
             copy = stored_copy(&self.pool, self.max_age).await?;
         }
         Ok(match copy {
@@ -120,22 +122,71 @@ impl StoredUrlTotals {
         })
     }
 
+    /// Starts a rebuild of a `copy` that is not fresh and waits for one as [`Self::readable`]
+    /// says, answering whether the rebuild ended within the wait.
+    async fn wait_for_rebuild(&self, copy: StoredCopy) -> bool {
+        let started = self.start_rebuild();
+        match (copy, started) {
+            (StoredCopy::Missing, started) => match started.or_else(|| self.running_rebuild()) {
+                Some(mut ended) => ended.changed().await.is_err(),
+                None => false,
+            },
+            (_, Some(mut ended)) => tokio::time::timeout(REBUILD_ANSWER_WAIT, ended.changed())
+                .await
+                .is_ok(),
+            (_, None) => false,
+        }
+    }
+
     /// Rebuilds the copy on a task of its own, unless [`Rebuilds::claim`] refuses, answering what
     /// closes when that task ends.
     fn start_rebuild(&self) -> Option<watch::Receiver<()>> {
         let ended = lock(&self.rebuilds).claim(Instant::now())?;
         let receiver = ended.subscribe();
+        let running = RunningRebuild {
+            rebuilds: Arc::clone(&self.rebuilds),
+            max_age: self.max_age,
+            _ended: ended,
+        };
         let pool = self.pool.clone();
         let max_age = self.max_age;
-        let rebuilds = Arc::clone(&self.rebuilds);
         tokio::spawn(async move {
-            let _ended = ended;
+            let _running = running;
             let started = Instant::now();
-            let outcome = rebuild_unless_rebuilt_within(&pool, max_age).await;
+            let outcome = tokio::time::timeout(
+                REBUILD_TIMEOUT,
+                rebuild_unless_rebuilt_within(&pool, max_age),
+            )
+            .await
+            .map_or(Err(RebuildFailure::TimedOut), |rebuilt| {
+                rebuilt.map_err(RebuildFailure::from)
+            });
             log_rebuild(&outcome, started.elapsed());
-            lock(&rebuilds).ended(Instant::now(), max_age);
         });
         Some(receiver)
+    }
+
+    /// What closes when the rebuild this console runs ends, none while it runs none.
+    fn running_rebuild(&self) -> Option<watch::Receiver<()>> {
+        lock(&self.rebuilds)
+            .running
+            .clone()
+            .filter(|ended| ended.has_changed().is_ok())
+    }
+}
+
+/// The rebuild a console's task runs. Dropped when that task ends, however it ends, including a
+/// panic or a stopped runtime, it records the end before it closes what reads wait on, so the
+/// next rebuild is spaced after every one and a read that saw it end cannot start another early.
+struct RunningRebuild {
+    rebuilds: Arc<Mutex<Rebuilds>>,
+    max_age: Duration,
+    _ended: watch::Sender<()>,
+}
+
+impl Drop for RunningRebuild {
+    fn drop(&mut self) {
+        lock(&self.rebuilds).ended(Instant::now(), self.max_age);
     }
 }
 
@@ -230,6 +281,15 @@ impl RebuildOutcome {
     }
 }
 
+/// Why a rebuild left the stored totals as they were.
+#[derive(Debug, thiserror::Error)]
+enum RebuildFailure {
+    #[error("rebuilding the stored URL totals failed")]
+    Database(#[from] sqlx::Error),
+    #[error("rebuilding the stored URL totals took longer than {REBUILD_TIMEOUT:?}")]
+    TimedOut,
+}
+
 /// Rebuilds the stored totals unless another console rebuilds them or they were rebuilt within
 /// `max_age`.
 async fn rebuild_unless_rebuilt_within(
@@ -253,7 +313,7 @@ async fn rebuild_unless_rebuilt_within(
 }
 
 /// Logs a rebuild that took `duration`; a skipped rebuild only at DEBUG.
-fn log_rebuild(outcome: &Result<RebuildOutcome, sqlx::Error>, duration: Duration) {
+fn log_rebuild(outcome: &Result<RebuildOutcome, RebuildFailure>, duration: Duration) {
     let duration_ms = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
     match outcome {
         Ok(rebuilt @ RebuildOutcome::Rebuilt { sources }) => info!(
@@ -275,7 +335,7 @@ fn log_rebuild(outcome: &Result<RebuildOutcome, sqlx::Error>, duration: Duration
             duration_ms,
             error = %error,
             cause = ?std::error::Error::source(error),
-            "Cannot rebuild the stored URL totals; reads answer from the copy there is and the next read that finds it old starts another rebuild"
+            "Cannot rebuild the stored URL totals; reads answer from the copy there is, and a read starts another rebuild once the maximum age has passed since this one ended"
         ),
     }
 }
@@ -424,13 +484,20 @@ mod tests {
         }
 
         #[test]
-        fn should_start_the_next_rebuild_after_one_whose_task_ended_unrecorded() {
-            let mut rebuilds = Rebuilds::default();
+        fn should_space_the_next_rebuild_after_a_task_that_ended_without_finishing() {
+            let rebuilds = Arc::new(Mutex::new(Rebuilds::default()));
+            let ended = lock(&rebuilds).claim(Instant::now()).unwrap();
+            let running = RunningRebuild {
+                rebuilds: Arc::clone(&rebuilds),
+                max_age: URL_TOTALS_MAX_AGE,
+                _ended: ended,
+            };
+
+            drop(running);
+
             let now = Instant::now();
-
-            drop(rebuilds.claim(now));
-
-            assert!(rebuilds.claim(now).is_some());
+            assert!(lock(&rebuilds).claim(now).is_none());
+            assert!(lock(&rebuilds).claim(now + URL_TOTALS_MAX_AGE).is_some());
         }
     }
 
@@ -500,6 +567,31 @@ mod tests {
             assert_eq!(outcome.unwrap(), RebuildOutcome::RebuildingElsewhere);
             assert_eq!(rebuilt_at(&pool).await, first);
             holder.rollback().await.unwrap();
+        }
+
+        #[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]
+        async fn should_bound_the_statements_of_the_rebuild_alone() {
+            let pool = test_api::get_postgres_client().await;
+            let mut connection = pool.acquire().await.unwrap();
+            let before: String = sqlx::query_scalar("SHOW statement_timeout")
+                .fetch_one(&mut *connection)
+                .await
+                .unwrap();
+            let mut transaction = sqlx::Connection::begin(&mut *connection).await.unwrap();
+
+            rebuild(&mut transaction).await.unwrap();
+            let during: String = sqlx::query_scalar("SHOW statement_timeout")
+                .fetch_one(&mut *transaction)
+                .await
+                .unwrap();
+            transaction.commit().await.unwrap();
+            let after: String = sqlx::query_scalar("SHOW statement_timeout")
+                .fetch_one(&mut *connection)
+                .await
+                .unwrap();
+
+            assert_eq!(during, REBUILD_STATEMENT_TIMEOUT);
+            assert_eq!(after, before);
         }
 
         #[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]

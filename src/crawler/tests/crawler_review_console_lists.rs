@@ -2823,6 +2823,14 @@ async fn should_answer_from_stale_url_totals_while_a_slow_rebuild_runs_and_commi
         .unwrap();
     let stale = ListingSourceOverviewReader::new(pool.clone())
         .with_stored_url_totals(std::time::Duration::ZERO);
+    // The read that starts the rebuild is dropped while it waits, as the console's request
+    // deadline drops a request; the rebuild must outlive it.
+    let dropped = tokio::time::timeout(
+        std::time::Duration::from_millis(100),
+        stale.list_listing_sources(&ListingSourceQuery::default()),
+    )
+    .await;
+    assert!(dropped.is_err(), "the read is dropped while it waits");
 
     let (listed, metrics) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         (
