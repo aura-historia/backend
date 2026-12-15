@@ -4,6 +4,10 @@
 //! Resident memory alone cannot tell live data from memory the allocator holds free in its
 //! arenas; the two need opposite fixes (#3317). The report puts the kernel's view of the process
 //! beside malloc's own, so production can tell them apart without a profiler.
+//!
+//! After each sample the crawler returns the free pages inside malloc's arenas to the system
+//! (#3406): glibc gives back only the top of a heap, so free space between live chunks otherwise
+//! stays resident for good.
 
 use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
@@ -24,10 +28,10 @@ async fn report_periodically() {
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         ticker.tick().await;
-        // Sampling the heap takes as long as the arenas have free chunks, so it keeps no worker
-        // thread from the runtime's tasks.
-        match tokio::task::spawn_blocking(MemoryUsage::sample).await {
-            Ok(usage) => usage.report(),
+        // Sampling and trimming the heap take as long as the arenas have free chunks, so they
+        // keep no worker thread from the runtime's tasks.
+        match tokio::task::spawn_blocking(|| (MemoryUsage::sample(), HeapTrim::run())).await {
+            Ok((usage, trim)) => usage.report(trim),
             Err(error) => warn!(error = %error, "Crawler memory usage could not be sampled"),
         }
     }
@@ -59,9 +63,10 @@ impl MemoryUsage {
         }
     }
 
-    /// Logs the sample in MiB at INFO. It is a log event and no metric, because every metric is
-    /// billed (`crate::metrics`).
-    fn report(&self) {
+    /// Logs the sample in MiB at INFO, with the trim that followed it; the trim's effect shows in
+    /// the next sample. It is a log event and no metric, because every metric is billed
+    /// (`crate::metrics`).
+    fn report(&self, trim: Option<HeapTrim>) {
         let process = self.process;
         let heap = self.heap;
         info!(
@@ -76,6 +81,8 @@ impl MemoryUsage {
             heap_free_mib = heap.map(|h| bytes_to_mib(h.free_bytes)),
             heap_arena_mib = heap.map(|h| bytes_to_mib(h.arena_bytes)),
             heap_sample_ms = self.heap_sample_ms,
+            heap_trim_released = trim.map(|t| t.released),
+            heap_trim_ms = trim.map(|t| t.duration_ms),
             "Crawler memory usage"
         );
     }
@@ -152,6 +159,35 @@ impl HeapUsage {
     }
 }
 
+/// One return of the arenas' free pages to the system (`malloc_trim(3)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HeapTrim {
+    /// Whether any memory went back to the system.
+    released: bool,
+    /// How long the trim took: like the heap sample it locks each arena in turn while it walks
+    /// that arena, so allocation in the arena waits that long.
+    duration_ms: u64,
+}
+
+impl HeapTrim {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    fn run() -> Option<Self> {
+        let started = Instant::now();
+        // SAFETY: `malloc_trim` only changes malloc's own state under its locks. A padding of zero
+        // keeps nothing spare at the top of the main heap.
+        let released = unsafe { libc::malloc_trim(0) } == 1;
+        Some(Self {
+            released,
+            duration_ms: millis_since(started),
+        })
+    }
+
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    fn run() -> Option<Self> {
+        None
+    }
+}
+
 fn millis_since(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
@@ -220,9 +256,13 @@ mod tests {
             }),
             heap_sample_ms: Some(87),
         };
+        let trim = HeapTrim {
+            released: true,
+            duration_ms: 41,
+        };
         let (events, _guard) = LoggedEvents::capture();
 
-        usage.report();
+        usage.report(Some(trim));
 
         let [event] = events.all().try_into().expect("one memory report");
         assert_eq!(event.level, Level::INFO);
@@ -239,6 +279,8 @@ mod tests {
             ("heap_free_mib", "4000"),
             ("heap_arena_mib", "6000"),
             ("heap_sample_ms", "87"),
+            ("heap_trim_released", "true"),
+            ("heap_trim_ms", "41"),
         ];
         for (name, value) in fields {
             assert_eq!(event.field(name), Some(value), "{name}");
@@ -254,12 +296,14 @@ mod tests {
         };
         let (events, _guard) = LoggedEvents::capture();
 
-        usage.report();
+        usage.report(None);
 
         let [event] = events.all().try_into().expect("one memory report");
         assert_eq!(event.field("rss_anon_mib"), None);
         assert_eq!(event.field("heap_live_mib"), None);
         assert_eq!(event.field("heap_sample_ms"), None);
+        assert_eq!(event.field("heap_trim_released"), None);
+        assert_eq!(event.field("heap_trim_ms"), None);
     }
 
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -275,5 +319,23 @@ mod tests {
         assert!(heap.live_bytes() >= held.len() as u64);
         assert!(usage.heap_sample_ms.is_some(), "the heap sample is timed");
         drop(std::hint::black_box(held));
+    }
+
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    fn should_return_free_pages_between_live_chunks_to_the_system_on_linux_with_glibc() {
+        // Chunks below the mmap threshold come from an arena; freeing every other one leaves free
+        // pages between live chunks that only a trim returns.
+        let mut chunks: Vec<Vec<u8>> = (0..512).map(|_| vec![1_u8; 64 * 1024]).collect();
+        let mut index = 0;
+        chunks.retain(|_| {
+            index += 1;
+            index % 2 == 0
+        });
+
+        let trim = HeapTrim::run().expect("glibc trims its arenas");
+
+        assert!(trim.released, "the freed pages went back to the system");
+        drop(std::hint::black_box(chunks));
     }
 }
