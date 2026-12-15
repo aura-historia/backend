@@ -1,4 +1,5 @@
 use domain_primitives::string_newtype;
+use std::borrow::Cow;
 use unicode_normalization::UnicodeNormalization;
 
 mod shouting;
@@ -76,8 +77,10 @@ impl From<&str> for Title {
         // after typography and first-letter capitalization: `ＶＡＳＥ` and `aPPV` read as shouting
         // only then, and text beyond the cut must not keep a title that was cut to capitals as
         // it is. Deciding earlier makes normalization non-idempotent.
-        let repaired = shouting::normalize(&visible);
-        Title(truncate(recompose(&repaired)))
+        match shouting::normalize(&visible) {
+            Cow::Borrowed(_) => Title(visible),
+            Cow::Owned(repaired) => Title(truncate(recompose(&repaired))),
+        }
     }
 }
 
@@ -356,6 +359,7 @@ mod tests {
         ] {
             let title = Title::from(raw.as_str());
             assert_eq!(Title::from(title.as_ref()), title, "{raw:?}");
+            assert!(Title::has_canonical_structure(title.as_ref()), "{raw:?}");
         }
     }
 
@@ -372,6 +376,7 @@ mod tests {
             "LOUIS XV KOMMODE 🌿",
             "ＶＡＳＥ ΕΛΛΑΣ İSTANBUL ΐ",
             "ß GROßE ǅ",
+            "KPM BERLIN TELLER, 120 CM ΑΡΧΑΙΑ",
         ] {
             let title = Title::from(raw);
             assert_eq!(Title::from(title.as_ref()), title, "{raw:?}");

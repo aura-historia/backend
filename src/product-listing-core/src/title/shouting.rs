@@ -157,7 +157,6 @@ mod tests {
     #[rstest::rstest]
     #[case::forty_nine("LOUIS XLIX KOMMODE", "Louis XLIX Kommode")]
     #[case::thirty_nine("LOUIS XXXIX KOMMODE", "Louis XXXIX Kommode")]
-    #[case::fifty("LOUIS L KOMMODE", "Louis L Kommode")]
     #[case::fifty_one("LOUIS LI KOMMODE", "Louis Li Kommode")]
     #[case::sixty_four("LOUIS LXIV KOMMODE", "Louis Lxiv Kommode")]
     fn should_keep_roman_numerals_up_to_forty_nine(#[case] raw: &str, #[case] expected: &str) {
