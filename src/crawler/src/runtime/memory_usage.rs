@@ -5,7 +5,7 @@
 //! arenas; the two need opposite fixes (#3317). The report puts the kernel's view of the process
 //! beside malloc's own, so production can tell them apart without a profiler.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
@@ -24,8 +24,8 @@ async fn report_periodically() {
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         ticker.tick().await;
-        // `mallinfo2` walks every arena's free lists under that arena's lock, so it stays off
-        // the runtime's worker threads.
+        // Sampling the heap takes as long as the arenas have free chunks, so it keeps no worker
+        // thread from the runtime's tasks.
         match tokio::task::spawn_blocking(MemoryUsage::sample).await {
             Ok(usage) => usage.report(),
             Err(error) => warn!(error = %error, "Crawler memory usage could not be sampled"),
@@ -38,16 +38,25 @@ async fn report_periodically() {
 struct MemoryUsage {
     process: Option<ProcessMemory>,
     heap: Option<HeapUsage>,
+    /// How long the heap sample took: `mallinfo2` locks each arena in turn while it walks that
+    /// arena's free chunks, so allocation in the arena waits that long.
+    heap_sample_ms: Option<u64>,
 }
 
 impl MemoryUsage {
     fn sample() -> Self {
+        let process = std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .as_deref()
+            .and_then(ProcessMemory::parse);
+        let started = Instant::now();
+        let heap = HeapUsage::sample();
+        let heap_sample_ms =
+            heap.map(|_| u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
         Self {
-            process: std::fs::read_to_string("/proc/self/status")
-                .ok()
-                .as_deref()
-                .and_then(ProcessMemory::parse),
-            heap: HeapUsage::sample(),
+            process,
+            heap,
+            heap_sample_ms,
         }
     }
 
@@ -67,7 +76,7 @@ impl MemoryUsage {
             heap_mmapped_chunks = heap.map(|h| h.mmapped_chunks),
             heap_free_mib = heap.map(|h| bytes_to_mib(h.free_bytes)),
             heap_arena_mib = heap.map(|h| bytes_to_mib(h.arena_bytes)),
-            heap_top_releasable_mib = heap.map(|h| bytes_to_mib(h.top_releasable_bytes)),
+            heap_sample_ms = self.heap_sample_ms,
             "Crawler memory usage"
         );
     }
@@ -105,7 +114,8 @@ impl ProcessMemory {
 struct HeapUsage {
     /// Bytes the arenas obtained from the system, in use or free (`arena`).
     arena_bytes: u64,
-    /// Bytes of arena chunks the program holds (`uordblks`).
+    /// Bytes of arena chunks the program holds, with their headers and the chunks threads cache
+    /// for reuse (`uordblks`).
     in_use_bytes: u64,
     /// Bytes of free arena chunks malloc keeps for reuse (`fordblks`).
     free_bytes: u64,
@@ -114,8 +124,6 @@ struct HeapUsage {
     mmapped_bytes: u64,
     /// Allocations mapped on their own (`hblks`).
     mmapped_chunks: u64,
-    /// Free bytes at the top of the main arena that `malloc_trim` could return (`keepcost`).
-    top_releasable_bytes: u64,
 }
 
 impl HeapUsage {
@@ -129,14 +137,13 @@ impl HeapUsage {
         // SAFETY: `mallinfo2` takes no arguments, only reads malloc's state under its locks and
         // returns the struct by value.
         let info = unsafe { libc::mallinfo2() };
-        let bytes = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
+        let to_u64 = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
         Some(Self {
-            arena_bytes: bytes(info.arena),
-            in_use_bytes: bytes(info.uordblks),
-            free_bytes: bytes(info.fordblks),
-            mmapped_bytes: bytes(info.hblkhd),
-            mmapped_chunks: bytes(info.hblks),
-            top_releasable_bytes: bytes(info.keepcost),
+            arena_bytes: to_u64(info.arena),
+            in_use_bytes: to_u64(info.uordblks),
+            free_bytes: to_u64(info.fordblks),
+            mmapped_bytes: to_u64(info.hblkhd),
+            mmapped_chunks: to_u64(info.hblks),
         })
     }
 
@@ -207,8 +214,8 @@ mod tests {
                 free_bytes: 4_000 * BYTES_PER_MIB,
                 mmapped_bytes: 3_000 * BYTES_PER_MIB + 5,
                 mmapped_chunks: 12_000,
-                top_releasable_bytes: BYTES_PER_MIB,
             }),
+            heap_sample_ms: Some(87),
         };
         let (events, _guard) = LoggedEvents::capture();
 
@@ -228,7 +235,7 @@ mod tests {
             ("heap_mmapped_chunks", "12000"),
             ("heap_free_mib", "4000"),
             ("heap_arena_mib", "6000"),
-            ("heap_top_releasable_mib", "1"),
+            ("heap_sample_ms", "87"),
         ];
         for (name, value) in fields {
             assert_eq!(event.field(name), Some(value), "{name}");
@@ -240,6 +247,7 @@ mod tests {
         let usage = MemoryUsage {
             process: None,
             heap: None,
+            heap_sample_ms: None,
         };
         let (events, _guard) = LoggedEvents::capture();
 
@@ -248,12 +256,13 @@ mod tests {
         let [event] = events.all().try_into().expect("one memory report");
         assert_eq!(event.field("rss_anon_mib"), None);
         assert_eq!(event.field("heap_live_mib"), None);
+        assert_eq!(event.field("heap_sample_ms"), None);
     }
 
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
     fn should_sample_this_process_and_its_heap_on_linux_with_glibc() {
-        let held = vec![1_u8; 4 * BYTES_PER_MIB as usize];
+        let held = std::hint::black_box(vec![1_u8; 4 * BYTES_PER_MIB as usize]);
 
         let usage = MemoryUsage::sample();
 
@@ -261,6 +270,7 @@ mod tests {
         assert!(process.rss_kib > 0 && process.threads > 0);
         let heap = usage.heap.expect("glibc's heap account");
         assert!(heap.live_bytes() >= held.len() as u64);
-        drop(held);
+        assert!(usage.heap_sample_ms.is_some(), "the heap sample is timed");
+        drop(std::hint::black_box(held));
     }
 }
