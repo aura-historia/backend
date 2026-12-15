@@ -54,6 +54,7 @@ use tracing::info;
 
 mod config;
 mod db_pools;
+mod memory_usage;
 mod shutdown;
 
 pub use config::{
@@ -383,6 +384,7 @@ impl CrawlerRuntime {
             shutdown_grace_period,
         } = self;
         let pool_usage = tokio::spawn(pools.report_usage());
+        let memory_usage = memory_usage::start_reporting();
         let cron_stop = cron_job.stop_handle();
         let exit = shutdown::supervise(
             async move {
@@ -398,6 +400,9 @@ impl CrawlerRuntime {
         )
         .await;
         pool_usage.abort();
+        if let Some(memory_usage) = memory_usage {
+            memory_usage.abort();
+        }
         if let shutdown::RuntimeExit::Forced(signal) = exit {
             std::process::exit(signal.forced_exit_code());
         }
