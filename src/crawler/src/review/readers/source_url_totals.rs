@@ -28,31 +28,45 @@ const TOTALS_COLUMNS: &str = "listing_source_id, product_urls, held_removal_urls
 /// find them old together run one rebuild instead of each running their own.
 const REBUILD_LOCK: i64 = 0x3378_0001;
 
-/// Where an overview read takes the URL totals from.
+/// The relation an overview read joins as the URL totals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum UrlTotals {
     /// Aggregated from the URLs within the read itself.
     Aggregated,
-    /// Read from the stored copy, which the read first rebuilds when it is older than `max_age`.
-    Stored { max_age: Duration },
+    /// Read from the stored copy.
+    Stored,
 }
 
 impl UrlTotals {
-    /// Makes these totals readable: rebuilds the stored copy when it is older than its maximum
-    /// age; aggregated totals need nothing.
-    pub(super) async fn prepare(self, pool: &PgPool) -> Result<(), sqlx::Error> {
-        match self {
-            Self::Aggregated => Ok(()),
-            Self::Stored { max_age } => rebuild_if_older_than(pool, max_age).await,
-        }
-    }
-
     /// The relation a read joins as the totals, `held_removal_kind` being the placeholder the
     /// statement binds the error kind of a held removal to.
     pub(super) fn relation(self, held_removal_kind: &str) -> String {
         match self {
             Self::Aggregated => aggregated(held_removal_kind),
-            Self::Stored { .. } => STORED_TOTALS.to_owned(),
+            Self::Stored => STORED_TOTALS.to_owned(),
+        }
+    }
+}
+
+/// Where a reader takes the URL totals of all ListingSources from.
+#[derive(Debug, Clone)]
+pub(super) enum UrlTotalsSource {
+    /// Aggregated live by each read.
+    Aggregated,
+    /// The stored copy, which a read first rebuilds when it is older than `max_age`.
+    Stored { pool: PgPool, max_age: Duration },
+}
+
+impl UrlTotalsSource {
+    /// The totals a read joins now, made readable: the stored copy is first rebuilt when it is
+    /// older than its maximum age; aggregated totals need nothing.
+    pub(super) async fn readable(&self) -> Result<UrlTotals, sqlx::Error> {
+        match self {
+            Self::Aggregated => Ok(UrlTotals::Aggregated),
+            Self::Stored { pool, max_age } => {
+                rebuild_if_older_than(pool, *max_age).await?;
+                Ok(UrlTotals::Stored)
+            }
         }
     }
 }

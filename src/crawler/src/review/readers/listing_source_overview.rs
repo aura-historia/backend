@@ -4,7 +4,7 @@
 //! [aggregated](super::source_metrics) from the same rows.
 
 use super::source_blockers::{blocker_columns, evidence_columns, phase_column};
-use super::source_url_totals::UrlTotals;
+use super::source_url_totals::{UrlTotals, UrlTotalsSource};
 use crate::review::model::{
     AppliedQualification, AppliedSourceLabel, CrawlStateOverview, ListPage, ListWindow,
     ListingSourceOverview, Qualification, ReviewActor, SearchTerm, SortDirection, SourceActivity,
@@ -262,7 +262,7 @@ impl OverviewScope {
 pub struct ListingSourceOverviewReader {
     pool: PgPool,
     work_locks: Arc<LocalLockManager>,
-    url_totals: UrlTotals,
+    url_totals: UrlTotalsSource,
 }
 
 impl ListingSourceOverviewReader {
@@ -271,7 +271,7 @@ impl ListingSourceOverviewReader {
         Self {
             pool,
             work_locks: Arc::new(LocalLockManager::new()),
-            url_totals: UrlTotals::Aggregated,
+            url_totals: UrlTotalsSource::Aggregated,
         }
     }
 
@@ -280,15 +280,17 @@ impl ListingSourceOverviewReader {
     /// ListingSource's own page still counts its URLs live.
     pub fn with_stored_url_totals(self, max_age: Duration) -> Self {
         Self {
-            url_totals: UrlTotals::Stored { max_age },
+            url_totals: UrlTotalsSource::Stored {
+                pool: self.pool.clone(),
+                max_age,
+            },
             ..self
         }
     }
 
     /// Where the URL totals of all ListingSources come from, made readable.
     pub(super) async fn url_totals(&self) -> Result<UrlTotals, sqlx::Error> {
-        self.url_totals.prepare(&self.pool).await?;
-        Ok(self.url_totals)
+        self.url_totals.readable().await
     }
 
     /// This reader reporting the crawler's running work from `work_locks`, the lock manager the
@@ -894,9 +896,7 @@ mod tests {
 
     #[test]
     fn should_count_one_source_live_whatever_totals_all_sources_take() {
-        let stored = UrlTotals::Stored {
-            max_age: Duration::from_secs(60),
-        };
+        let stored = UrlTotals::Stored;
 
         let one = OverviewScope::OneSource(ListingSourceId::new()).ctes(stored);
         let all = OverviewScope::AllSources.ctes(stored);
