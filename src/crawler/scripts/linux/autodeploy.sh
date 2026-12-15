@@ -24,14 +24,14 @@ DEPLOY="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/deploy.sh"
 # release tag it cannot read, or a tag cannot be paired with the publication time that follows it in
 # each release object: an unreadable list must not pass for one without a newer release.
 newest_release() {
-  local list pairs dated crawler
+  local list pairs tag_keys readable_tags dated crawler
   list="$(cat)"
   [[ "$list" == "["*"]" ]] || { echo "autodeploy: the releases answer is not a whole list" >&2; return 1; }
   pairs="$(grep -oE '"tag_name": *"[^"]*"|"published_at": *("[^"]*"|null)' <<< "$list" || true)"
-  if (( $(grep -o '"tag_name"' <<< "$list" | wc -l) != $(grep -c '^"tag_name"' <<< "$pairs" || true) )); then
-    echo "autodeploy: a release tag in the list is unreadable" >&2
-    return 1
-  fi
+  tag_keys="$(grep -oE '"tag_name"[[:space:]]*:' <<< "$list" | wc -l)"
+  readable_tags="$(grep -c '^"tag_name"' <<< "$pairs" || true)"
+  [[ -n "$tag_keys" && "$tag_keys" == "$readable_tags" ]] \
+    || { echo "autodeploy: a release tag in the list is unreadable" >&2; return 1; }
   [[ -n "$pairs" ]] || return 0
   dated="$(awk -F'"' '
     $2 == "tag_name" { if (tag != "") exit 1; tag = $4; next }

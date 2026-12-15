@@ -312,6 +312,13 @@ for list in "${unreadable_lists[@]}"; do
   bin_is "$sha_e" && ! grep -q "systemctl" "$FAKE_LOG" || fail "autodeploy acted on an unreadable releases list: ${list}"
 done
 
+# A pretty-printed list is read like a compact one, and a release text that says "tag_name" is not a
+# tag: the newest release, which runs, is found and nothing happens.
+printf '[\n  {\n    "tag_name": "crawler-%s",\n    "name": "tag_name",\n    "published_at": "2026-04-01T00:00:00Z"\n  },\n  {\n    "tag_name": "crawler-%s",\n    "published_at": "2026-03-01T00:00:00Z"\n  }\n]\n' "$sha_e" "$sha_g" > "$FAKE_API_JSON"
+: > "$FAKE_LOG"
+autodeploy || fail "autodeploy failed on a pretty-printed releases list"
+[[ ! -s "$FAKE_LOG" && ! -s "$tmp/log/autodeploy.out" ]] || fail "autodeploy did not find the running release in a pretty-printed list"
+
 # An empty list, or one without crawler releases, is readable: the run succeeds and deploys nothing.
 for list in '[]' '[{"tag_name":"backend-1","published_at":"2026-03-01T00:00:00Z"}]'; do
   printf '%s\n' "$list" > "$FAKE_API_JSON"
