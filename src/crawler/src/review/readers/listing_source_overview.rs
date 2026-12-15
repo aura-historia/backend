@@ -4,6 +4,7 @@
 //! [aggregated](super::source_metrics) from the same rows.
 
 use super::source_blockers::{blocker_columns, evidence_columns, phase_column};
+use super::source_url_totals;
 use crate::review::model::{
     AppliedQualification, AppliedSourceLabel, CrawlStateOverview, ListPage, ListWindow,
     ListingSourceOverview, Qualification, ReviewActor, SearchTerm, SortDirection, SourceActivity,
@@ -70,15 +71,8 @@ pub struct IdentityConflictedSource {
     pub since: Option<OffsetDateTime>,
 }
 
-/// The ListingSources with everything the overview shows, computed in SQL for every ListingSource
-/// the query may list, up to the filter of an [`OverviewScope`], which ends the `overview` CTE.
-/// Binds `$1`, the one ListingSource to read or null for all, `$2`, the crawl outcome that waits
-/// for an operator, and `$3`, the error kind of a held removal. A URL's identity conflict run is
-/// read only while `SourceListingIdConflict` is its last error kind.
-/// `failing_page_urls` counts the product URLs whose last scrape failed, except those a held
-/// removal, an identity conflict or a pending review keeps, which are counted on their own, and
-/// `tried_page_urls` those scraped or failing, so a page whose first scrape failed is in both.
-pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
+/// The start of the overview CTEs ([`OverviewScope::ctes`]) up to the join to the URL totals.
+const OVERVIEW_CTES_HEAD: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
     -- The first product-schema review of a ListingSource without a product schema: the
     -- ListingSource scrapes none of its URLs while it is pending. Not materialized, so the
     -- read of one ListingSource reads only its reviews.
@@ -195,41 +189,10 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
         WHERE status = 'PENDING_REVIEW'
         GROUP BY listing_source_id
     ) r ON r.listing_source_id = s.listing_source_id
-    LEFT JOIN (
-        -- The only pass over every URL: the overview reads each other count of URLs from an
-        -- index or from these totals. A time bound is a scalar subquery, which is evaluated
-        -- once per read; written inline, `NOW() - INTERVAL` is evaluated for every URL.
-        SELECT listing_source_id,
-               COUNT(*) AS product_urls,
-               COUNT(*) FILTER (WHERE last_error_kind = $3) AS held_removal_urls,
-               MAX(last_scraped) FILTER (WHERE last_error_kind IS DISTINCT FROM $3)
-                   AS last_successful_scrape,
-               MIN(last_scraped) FILTER (WHERE last_error_kind = $3) AS held_since,
-               COUNT(*) FILTER (WHERE last_error_kind = 'SourceListingIdConflict')
-                   AS identity_conflict_urls,
-               MIN(identity_conflict_since) FILTER (
-                   WHERE last_error_kind = 'SourceListingIdConflict') AS identity_conflict_since,
-               COUNT(*) FILTER (WHERE last_error_kind NOT IN (
-                   $3, 'SourceListingIdConflict', 'PendingSchemaReview')) AS failing_page_urls,
-               COUNT(*) FILTER (WHERE last_scraped IS NOT NULL OR last_error_kind NOT IN (
-                   $3, 'SourceListingIdConflict', 'PendingSchemaReview')) AS tried_page_urls,
-               COUNT(*) FILTER (WHERE page_identity_changed_at > (SELECT NOW() - INTERVAL '7 days'))
-                   AS page_identity_changed_urls,
-               COUNT(*) FILTER (WHERE last_scraped > (SELECT NOW() - INTERVAL '1 hour'))
-                   AS scraped_1h,
-               COUNT(*) FILTER (WHERE created > (SELECT NOW() - INTERVAL '24 hours'))
-                   AS found_24h,
-               COUNT(*) FILTER (WHERE last_scraped IS NULL) AS never_scraped,
-               COUNT(*) FILTER (WHERE last_scraped <= (SELECT NOW() - INTERVAL '1 day'))
-                   AS not_scraped_for_a_day,
-               COUNT(*) FILTER (WHERE last_scraped <= (SELECT NOW() - INTERVAL '3 days'))
-                   AS overdue_pages
-        FROM listing_source_urls
-        WHERE url_class = 'product'
-          AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
-        GROUP BY listing_source_id
-    ) u ON u.listing_source_id = s.listing_source_id
-    LEFT JOIN (
+";
+
+/// The rest of the overview CTEs, after the join of [`OVERVIEW_CTES_HEAD`] to the URL totals `u`.
+const OVERVIEW_CTES_TAIL: &str = "    LEFT JOIN (
         SELECT listing_source_id, COUNT(*) AS urls, MIN(created) AS since
         FROM url_waits
         GROUP BY listing_source_id
@@ -252,7 +215,7 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
        AND dm.state = 'CANDIDATE' AND dm.from_host = s.crawl_host
 ";
 
-/// Which ListingSources the [overview rows](OVERVIEW_CTES) cover.
+/// Which ListingSources the [overview rows](OverviewScope::ctes) cover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum OverviewScope {
     AllSources,
@@ -268,7 +231,10 @@ impl OverviewScope {
         }
     }
 
-    /// [`OVERVIEW_CTES`] restricted to this scope, with the `overview` CTE left open. One
+    /// The ListingSources of this scope with everything the overview shows, computed in SQL, as
+    /// CTEs that leave the `overview` CTE open. Binds `$1`, the one ListingSource to read or null
+    /// for all, `$2`, the crawl outcome that waits for an operator, and `$3`, the error kind of a
+    /// held removal, and joins each ListingSource's [URL totals](source_url_totals) as `u`. One
     /// ListingSource is a plain equality, which Postgres carries into every per-source aggregate,
     /// so its read takes only that source's URLs and reviews. Written as `$1 IS NULL OR …`, as
     /// both scopes once shared it, the filter could not reach the aggregates under the generic
@@ -279,7 +245,13 @@ impl OverviewScope {
             Self::AllSources => "$1::uuid IS NULL",
             Self::OneSource(_) => "s.listing_source_id = $1",
         };
-        format!("{OVERVIEW_CTES}    WHERE {filter}\n")
+        format!(
+            "{OVERVIEW_CTES_HEAD}    LEFT JOIN {url_totals} u
+        ON u.listing_source_id = s.listing_source_id
+{OVERVIEW_CTES_TAIL}    WHERE {filter}
+",
+            url_totals = source_url_totals::aggregated("$3"),
+        )
     }
 }
 
@@ -564,7 +536,7 @@ pub(super) fn ranked_select() -> &'static str {
 }
 
 /// The ListingSources of `scope` filtered, ranked by `sort` in `direction`, and one window of
-/// them. Binds `$1` to `$3` of [`OVERVIEW_CTES`], `$4` and `$5`, the ListingSources the spider
+/// them. Binds `$1` to `$3` of [`OverviewScope::ctes`], `$4` and `$5`, the ListingSources the spider
 /// and the scraper of this process work right now, `$6`, the `ILIKE` pattern of the name or host
 /// or null, `$7`, the activity filter or null, `$8`, the status filter or null, `$9`, the rows to
 /// skip, `$10`, the most rows to answer, `$11`, the label filter or null, `$12`, the phase filter
@@ -842,7 +814,9 @@ mod tests {
             CrawlCompletion::PageBudgetReached,
         ] {
             assert!(
-                OVERVIEW_CTES.contains(&format!("'{completion}'")),
+                OverviewScope::AllSources
+                    .ctes()
+                    .contains(&format!("'{completion}'")),
                 "{completion} is named as a truncated outcome"
             );
         }
@@ -851,18 +825,10 @@ mod tests {
     #[test]
     fn should_select_failed_crawls_by_the_persisted_failed_outcome() {
         assert!(
-            OVERVIEW_CTES.contains(&format!("IS NOT DISTINCT FROM '{FAILED_CRAWL_OUTCOME}'")),
+            OverviewScope::AllSources
+                .ctes()
+                .contains(&format!("IS NOT DISTINCT FROM '{FAILED_CRAWL_OUTCOME}'")),
             "the overview SQL names the failed outcome as a literal"
-        );
-    }
-
-    #[test]
-    fn should_count_pages_overdue_after_the_stale_days() {
-        assert!(
-            OVERVIEW_CTES.contains(&format!(
-                "(SELECT NOW() - INTERVAL '{STALE_AFTER_DAYS} days'))\n                   AS overdue_pages"
-            )),
-            "the overdue condition names STALE_AFTER_DAYS as a literal"
         );
     }
 

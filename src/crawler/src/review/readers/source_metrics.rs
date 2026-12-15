@@ -234,9 +234,8 @@ fn page_freshness(row: &PgRow) -> Result<PageFreshness, sqlx::Error> {
 }
 
 /// The one row of [`ListingSourceOverviewReader::source_metrics`], aggregated over the ranked
-/// overview rows of all ListingSources; binds `$1` to `$3` of
-/// [`OVERVIEW_CTES`](super::listing_source_overview::OVERVIEW_CTES). It names `ranked` once, so
-/// Postgres plans the URL pass for the columns read here only. A live source is one without a
+/// overview rows of all ListingSources; binds `$1` to `$3` of [`OverviewScope::ctes`]. It names
+/// `ranked` once, so Postgres plans the URL pass for the columns read here only. A live source is one without a
 /// blocker; a source reached the Extractable phase when it is blocked there or later, or is live.
 /// The crawl freshness counts the crawl-enabled sources that reached it, whose pages the spider
 /// receives.
