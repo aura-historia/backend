@@ -12,7 +12,7 @@ set -euo pipefail
 
 ROOT="${CRAWLER_ROOT:-/opt/crawler}"
 REPOSITORY="${CRAWLER_RELEASE_REPOSITORY:-aura-historia/backend}"
-API_URL="${CRAWLER_RELEASES_API_URL:-https://api.github.com/repos/${REPOSITORY}/releases?per_page=30}"
+API_URL="${CRAWLER_RELEASES_API_URL:-https://api.github.com/repos/${REPOSITORY}/releases?per_page=100}"
 COMPARE_URL="${CRAWLER_COMPARE_API_URL:-https://api.github.com/repos/${REPOSITORY}/compare}"
 SEEN_FILE="${ROOT}/autodeploy.handled"
 DEPLOY="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/deploy.sh"
@@ -20,16 +20,25 @@ DEPLOY="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/deploy.sh"
 # Prints the commit of the crawler-<sha> release published last in the releases list on stdin, or
 # nothing when it holds none. The API does not list releases in date order (#3403), so the position
 # in the list says nothing. A draft (no publication time) is not a release yet and is skipped.
-# Returns 1, printing nothing, when a tag cannot be paired with its publication time, which follows
-# it in each release object: an unreadable list must not pass for one without a newer release.
+# Returns 1, printing nothing but the reason on stderr, when the answer is not a list or a tag
+# cannot be paired with a readable publication time, which follows it in each release object: an
+# unreadable list must not pass for one without a newer release.
 newest_release() {
-  local dated
-  dated="$({ grep -o '"tag_name": *"[^"]*"\|"published_at": *\("[^"]*"\|null\)' || true; } | awk -F'"' '
+  local list dated crawler
+  list="$(cat)"
+  [[ "$list" == "["* ]] || { echo "autodeploy: the releases answer is not a list" >&2; return 1; }
+  dated="$({ grep -o '"tag_name": *"[^"]*"\|"published_at": *\("[^"]*"\|null\)' <<< "$list" || true; } | awk -F'"' '
     $2 == "tag_name" { if (tag != "") exit 1; tag = $4; next }
     { if (tag == "") exit 1; if ($4 != "") print $4, tag; tag = "" }
-    END { if (tag != "") exit 1 }')" || return 1
-  { grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z crawler-[a-f0-9]{40}$' <<< "$dated" || true; } \
-    | sort -r | head -n1 | grep -o '[a-f0-9]\{40\}$' || true
+    END { if (tag != "") exit 1 }')" \
+    || { echo "autodeploy: a release tag in the list has no publication time after it" >&2; return 1; }
+  crawler="$(grep -E ' crawler-[a-f0-9]{40}$' <<< "$dated" || true)"
+  [[ -n "$crawler" ]] || return 0
+  if grep -Evq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z ' <<< "$crawler"; then
+    echo "autodeploy: a crawler release in the list has an unreadable publication time" >&2
+    return 1
+  fi
+  sort -r <<< "$crawler" | head -n1 | grep -o '[a-f0-9]\{40\}$' || true
 }
 
 # A failed request fails the unit (it shows in systemctl --failed) and is retried at the next run.
