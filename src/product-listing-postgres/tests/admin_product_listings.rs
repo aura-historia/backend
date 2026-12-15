@@ -604,6 +604,14 @@ impl<R: ProductListingRepository> ProductListingRepository for RacingRepository<
     ) -> Result<(), ProductListingRepositoryError> {
         self.inner.keep_withdrawn(product, version).await
     }
+
+    async fn record_takedown(
+        &mut self,
+        product: &ProductListing,
+        expected_version: ProductListingStorageVersion,
+    ) -> Result<VersionedProductListing, ProductListingRepositoryError> {
+        self.inner.record_takedown(product, expected_version).await
+    }
 }
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn racing_admin_sessions_preserve_typed_cas_conflict() {
@@ -1278,6 +1286,30 @@ async fn withdrawn_source_refuses_partner_writes_and_restores_inside_the_write_t
         ListingLifecycle::Active,
         detail(&pool, active).await.summary.lifecycle
     );
+    // An administrator may take a listing of a withdrawn source down, but lifting the takedown
+    // restores it, so it waits for the source's reinstatement and the takedown stands.
+    let taken_down = TakeDownAdminProductListingUseCase::execute(
+        &admin,
+        &admin_context,
+        lifecycle(withdrawn, withdrawn_version),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        LiftAdminProductListingTakedownUseCase::execute(
+            &admin,
+            &admin_context,
+            lifecycle(withdrawn, taken_down.expected_version),
+        )
+        .await,
+        Err(AdminProductListingError::ListingSourceWithdrawn)
+    ));
+    let still_taken_down = detail(&pool, withdrawn).await;
+    assert_eq!(
+        ListingLifecycle::Withdrawn,
+        still_taken_down.summary.lifecycle
+    );
+    assert!(still_taken_down.takedown.is_some());
     // An administrator may still withdraw a listing of a withdrawn source.
     assert!(
         WithdrawAdminProductListingUseCase::execute(
@@ -1288,4 +1320,213 @@ async fn withdrawn_source_refuses_partner_writes_and_restores_inside_the_write_t
         .await
         .is_ok()
     );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn takedown_keeps_a_listing_withdrawn_against_restore_and_ingestion_until_lifted() {
+    use product_listing_core::listing_takedown::ListingTakedownReason;
+    use product_listing_service::use_cases::{
+        UpsertProductListingCommand, UpsertProductListingError, UpsertProductListingHandler,
+        UpsertProductListingUseCase,
+    };
+    let pool = get_postgres_client().await;
+    let id = seed(&pool, None, "taken-down").await;
+    let admin = handler(&pool);
+    let deciding_admin = context();
+    let Principal::User(deciding_admin_id) = deciding_admin.principal else {
+        unreachable!("the test context is a user")
+    };
+    let before = detail(&pool, id).await;
+
+    let taken_down = TakeDownAdminProductListingUseCase::execute(
+        &admin,
+        &deciding_admin,
+        lifecycle(id, before.summary.version),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(ChangeOutcome::Changed, taken_down.outcome);
+    let marked = detail(&pool, id).await;
+    assert_eq!(ListingLifecycle::Withdrawn, marked.summary.lifecycle);
+    assert_eq!(taken_down.expected_version, marked.summary.version);
+    let takedown = marked.takedown.unwrap();
+    assert_eq!(ListingTakedownReason::Admin, takedown.reason);
+    assert_eq!(deciding_admin_id, takedown.taken_down_by);
+    assert_eq!(2, events(&pool, id).await);
+    // Another takedown at the current version keeps the first; a stale one conflicts.
+    let again = TakeDownAdminProductListingUseCase::execute(
+        &admin,
+        &context(),
+        lifecycle(id, taken_down.expected_version),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ChangeOutcome::Unchanged, again.outcome);
+    assert_eq!(Some(takedown), detail(&pool, id).await.takedown);
+    assert!(matches!(
+        TakeDownAdminProductListingUseCase::execute(
+            &admin,
+            &context(),
+            lifecycle(id, before.summary.version),
+        )
+        .await,
+        Err(AdminProductListingError::ConcurrencyConflict)
+    ));
+
+    assert!(matches!(
+        RestoreAdminProductListingUseCase::execute(
+            &admin,
+            &context(),
+            lifecycle(id, taken_down.expected_version),
+        )
+        .await,
+        Err(AdminProductListingError::ListingTakenDown)
+    ));
+    let mut system = context();
+    system.principal = Principal::System;
+    let upsert = UpsertProductListingHandler::new(
+        SqlxUnitOfWork::new(pool.clone()),
+        SqlxProductListingRepositoryFactory,
+        SqlxProductListingEventAppenderFactory,
+        product_listing_postgres::SqlxPartnerProductListingAuthorizerFactory,
+        SqlxAuctionReferenceValidatorFactory,
+    );
+    let ingest = || UpsertProductListingCommand {
+        listing_source_id: before.summary.source.listing_source_id,
+        source_listing_id: before.summary.source_listing_id.clone(),
+        title: PatchField::Set(Localized::new(Language::En, Title::from("Ingested title"))),
+        description: PatchField::Unchanged,
+        price: PatchField::Unchanged,
+        price_estimate_min: PatchField::Unchanged,
+        price_estimate_max: PatchField::Unchanged,
+        availability: PatchField::Set(ListingAvailability::InStock),
+        url: None,
+        images: PatchField::Unchanged,
+        auction: PatchField::Unchanged,
+    };
+    assert!(matches!(
+        upsert.execute(&system, ingest()).await,
+        Err(UpsertProductListingError::ListingTakenDown)
+    ));
+    assert_eq!(marked, detail(&pool, id).await);
+    assert_eq!(2, events(&pool, id).await);
+
+    let lifted = LiftAdminProductListingTakedownUseCase::execute(
+        &admin,
+        &context(),
+        lifecycle(id, taken_down.expected_version),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(ChangeOutcome::Changed, lifted.outcome);
+    let restored = detail(&pool, id).await;
+    assert_eq!(ListingLifecycle::Active, restored.summary.lifecycle);
+    assert_eq!(None, restored.takedown);
+    assert_eq!(3, events(&pool, id).await);
+    // The next ingestion refreshes the facts again.
+    upsert.execute(&system, ingest()).await.unwrap();
+    assert_eq!(
+        Some(ListingAvailability::InStock),
+        detail(&pool, id).await.summary.availability
+    );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn content_notice_takedown_of_a_withdrawn_listing_records_only_its_mark() {
+    use listing_source_core::ContentNoticeReference;
+    use product_listing_core::listing_takedown::{ListingTakedown, ListingTakedownReason};
+    use product_listing_service::use_cases::commands::product_listing_takedown::take_down_product_listing;
+    let pool = get_postgres_client().await;
+    let id = seed(&pool, None, "noticed").await;
+    let withdrawn = WithdrawAdminProductListingUseCase::execute(
+        &handler(&pool),
+        &context(),
+        lifecycle(id, detail(&pool, id).await.summary.version),
+    )
+    .await
+    .unwrap();
+    let takedown = ListingTakedown {
+        reason: ListingTakedownReason::ContentNotice(ContentNoticeReference::from_uuid(
+            uuid::Uuid::now_v7(),
+        )),
+        taken_down_at: OffsetDateTime::now_utc().replace_nanosecond(0).unwrap(),
+        taken_down_by: UserId::new(),
+    };
+    let take_down = |version| {
+        let pool = pool.clone();
+        async move {
+            let mut tx = SqlxUnitOfWork::new(pool).begin().await.unwrap();
+            let result = take_down_product_listing(
+                &mut tx,
+                &SqlxProductListingRepositoryFactory::new(),
+                &SqlxProductListingEventAppenderFactory::new(),
+                id,
+                version,
+                takedown,
+            )
+            .await;
+            tx.commit().await.unwrap();
+            result
+        }
+    };
+
+    let result = take_down(withdrawn.expected_version).await.unwrap();
+
+    assert_eq!(ChangeOutcome::Changed, result.outcome);
+    let marked = detail(&pool, id).await;
+    assert!(marked.summary.version > withdrawn.expected_version);
+    assert_eq!(result.expected_version, marked.summary.version);
+    assert_eq!(Some(takedown), marked.takedown);
+    assert_eq!(2, events(&pool, id).await);
+    assert!(matches!(
+        take_down(withdrawn.expected_version).await,
+        Err(AdminProductListingError::ConcurrencyConflict)
+    ));
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn takedown_check_refuses_a_takedown_without_a_complete_decision() {
+    let pool = get_postgres_client().await;
+    let active = seed(&pool, None, "active-takedown").await;
+    let withdrawn = seed(&pool, None, "incomplete-takedown").await;
+    WithdrawAdminProductListingUseCase::execute(
+        &handler(&pool),
+        &context(),
+        lifecycle(withdrawn, detail(&pool, withdrawn).await.summary.version),
+    )
+    .await
+    .unwrap();
+    let notice = uuid::Uuid::now_v7();
+    let admin = uuid::Uuid::now_v7();
+
+    for (listing, reason, content_notice_id, admin) in [
+        (withdrawn, None, None, Some(admin)),
+        (withdrawn, None, Some(notice), Some(admin)),
+        (withdrawn, Some("ADMIN"), Some(notice), Some(admin)),
+        (withdrawn, Some("CONTENT_NOTICE"), None, Some(admin)),
+        (withdrawn, Some("ADMIN"), None, None),
+        (active, Some("ADMIN"), None, Some(admin)),
+    ] {
+        let error = sqlx::query(
+            "UPDATE product_listings SET takedown_reason = $2, takedown_content_notice_id = $3, \
+             taken_down_at = now(), taken_down_by = $4 WHERE product_listing_id = $1",
+        )
+        .bind(listing.into_uuid())
+        .bind(reason)
+        .bind(content_notice_id)
+        .bind(admin)
+        .execute(&pool)
+        .await
+        .expect_err("an incomplete takedown violates the check");
+
+        assert_eq!(
+            Some("product_listings_takedown_check"),
+            error
+                .as_database_error()
+                .and_then(|error| error.constraint()),
+            "{reason:?} {content_notice_id:?} {admin:?}"
+        );
+    }
 }

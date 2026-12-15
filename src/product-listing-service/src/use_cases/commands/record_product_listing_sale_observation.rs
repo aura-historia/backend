@@ -411,6 +411,14 @@ mod tests {
         ) -> Result<(), ProductListingRepositoryError> {
             panic!("a sale observation never withdraws")
         }
+
+        async fn record_takedown(
+            &mut self,
+            _: &ProductListing,
+            _: ProductListingStorageVersion,
+        ) -> Result<VersionedProductListing, ProductListingRepositoryError> {
+            panic!("a sale observation never takes a listing down")
+        }
     }
 
     impl ProductListingEventAppenderFactory<TxFake> for EventsFake {
@@ -542,6 +550,7 @@ mod tests {
             lifecycle: ListingLifecycle::Active,
             url: Url::parse("https://shop.example/listing")?,
             images: IndexSet::new(),
+            takedown: None,
             auction: None,
         })?)
     }

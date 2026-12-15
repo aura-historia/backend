@@ -286,6 +286,10 @@ async fn process_ingestion_job(
         Ok(ProductListingIngestionCompletion::SkippedWithdrawnSource) => {
             JobDisposition::Complete("skipped_withdrawn_source")
         }
+        // A taken-down listing stays withdrawn whatever its provider keeps sending.
+        Ok(ProductListingIngestionCompletion::SkippedTakenDownListing) => {
+            JobDisposition::Complete("skipped_taken_down_listing")
+        }
         Err(error) => match error.failure_class() {
             ProductListingIngestionFailureClass::BusinessRejection => {
                 JobDisposition::Rejected(error.diagnostic_code())
@@ -334,6 +338,7 @@ mod tests {
     enum Mode {
         Applied,
         Complete,
+        SkippedTakenDownListing,
         Failure,
         CommitUnknown,
         CommitConnectionLost,
@@ -390,6 +395,9 @@ mod tests {
                     ),
                 )),
                 Mode::Complete => Ok(ProductListingIngestionCompletion::AlreadyCompleted),
+                Mode::SkippedTakenDownListing => {
+                    Ok(ProductListingIngestionCompletion::SkippedTakenDownListing)
+                }
                 Mode::Failure => Err(ProductListingIngestionError::BeginTransactionFailed(
                     application::error::static_error("test transaction failure"),
                 )),
@@ -832,6 +840,19 @@ mod tests {
         assert_eq!(
             disposition,
             JobDisposition::Unprocessable("FINGERPRINT_CONFLICT")
+        );
+        assert!(correlation.is_some());
+    }
+
+    #[tokio::test]
+    async fn should_complete_a_taken_down_listings_command_without_rejecting_it() {
+        let use_case = FakeUseCase::new([Mode::SkippedTakenDownListing]);
+
+        let (correlation, disposition) = process_ingestion_job(&valid_body(), &use_case).await;
+
+        assert_eq!(
+            JobDisposition::Complete("skipped_taken_down_listing"),
+            disposition
         );
         assert!(correlation.is_some());
     }

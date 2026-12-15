@@ -337,6 +337,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn should_report_an_upsert_of_a_taken_down_listing_as_failed_with_its_error_code()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut upsert = MockUpsertUseCase::new();
+        upsert.expect_execute().times(2).returning(|_, command| {
+            if command.source_listing_id.as_ref() == "taken-down" {
+                Err(UpsertProductListingError::ListingTakenDown)
+            } else {
+                Ok(created())
+            }
+        });
+        let app = app(upsert);
+        let listing_source_id = ListingSourceId::new();
+
+        let response = request(
+            &app,
+            &format!("/v1/listing-sources/{listing_source_id}/product-listings"),
+            r#"[{"sourceListingId":"created"},{"sourceListingId":"taken-down"}]"#,
+            true,
+        )
+        .await?;
+
+        assert_eq!(StatusCode::OK, response.status());
+        assert_eq!(
+            json!([{
+                "listingSourceId": listing_source_id.to_string(),
+                "sourceListingId": "taken-down",
+                "error": "PRODUCT_LISTING_TAKEN_DOWN"
+            }]),
+            body_json(response).await?
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn should_map_all_invalid_upserts_to_bad_request()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut upsert = MockUpsertUseCase::new();

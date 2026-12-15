@@ -116,6 +116,8 @@ pub enum ProductListingRepositoryError {
     InvalidListingAvailabilityPersisted,
     #[error("persisted listing lifecycle is invalid")]
     InvalidListingLifecyclePersisted,
+    #[error("persisted listing takedown is invalid")]
+    InvalidListingTakedownPersisted,
     #[error("persisted product URL is invalid")]
     InvalidProductListingUrlPersisted,
     #[error("persisted product images value is invalid")]
@@ -175,6 +177,16 @@ pub trait ProductListingRepository: Send {
         product: &ProductListing,
         expected_version: ProductListingStorageVersion,
     ) -> Result<(), ProductListingRepositoryError>;
+
+    /// Records the takedown of a listing that was already withdrawn at `expected_version`, which
+    /// changes nothing else and so has no change event: writes its takedown mark and advances its
+    /// version, and, like [`Self::keep_withdrawn`], keeps it withdrawn when its listing source is
+    /// reinstated. A newer version is a `ConcurrencyConflict`.
+    async fn record_takedown(
+        &mut self,
+        product: &ProductListing,
+        expected_version: ProductListingStorageVersion,
+    ) -> Result<VersionedProductListing, ProductListingRepositoryError>;
 }
 
 pub trait ProductListingRepositoryFactory<Tx>: Send + Sync {

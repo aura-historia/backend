@@ -20,6 +20,7 @@ serde = { workspace = true }
 serde_fields = { workspace = true }
 slug = { workspace = true }
 listing-source-core = { workspace = true }
+user-core = { workspace = true }
 strum_macros = { workspace = true }
 time = { workspace = true, features = ["local-offset", "macros", "formatting"] }
 thiserror = { workspace = true }

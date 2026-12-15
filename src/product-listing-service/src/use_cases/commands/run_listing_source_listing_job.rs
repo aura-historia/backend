@@ -446,9 +446,12 @@ where
             .in_transaction(tx)
             .find_by_id(record.product_listing_id)
             .await?
+            // A takedown advances the version and drops the record; the explicit check keeps a
+            // taken-down listing withdrawn should a record survive it all the same.
             .filter(|loaded| {
                 loaded.value.listing_source_id() == source
                     && loaded.value.lifecycle() == ListingLifecycle::Withdrawn
+                    && loaded.value.takedown().is_none()
                     && loaded.version == record.withdrawn_version
             })
         else {

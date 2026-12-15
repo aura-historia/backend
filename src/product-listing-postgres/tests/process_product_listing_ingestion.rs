@@ -217,6 +217,14 @@ impl<R: ProductListingRepository> ProductListingRepository for RacingRepository<
     ) -> Result<(), ProductListingRepositoryError> {
         self.inner.keep_withdrawn(product, expected_version).await
     }
+
+    async fn record_takedown(
+        &mut self,
+        product: &ProductListing,
+        expected_version: ProductListingStorageVersion,
+    ) -> Result<VersionedProductListing, ProductListingRepositoryError> {
+        self.inner.record_takedown(product, expected_version).await
+    }
 }
 
 #[derive(Clone, Default)]
@@ -1289,6 +1297,80 @@ async fn upsert_update_withdraw_and_restore_preserve_one_listing_and_command_rec
         ("ACTIVE".into(), "https://example.test/restored".into(), 4)
     );
     assert_eq!(counts(&pool).await, (1, 4, 5));
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn queued_upsert_of_a_taken_down_listing_completes_as_a_skip_without_effect_or_receipt() {
+    use application::transaction::{Transaction, UnitOfWork};
+    use product_listing_core::listing_takedown::{ListingTakedown, ListingTakedownReason};
+    use product_listing_service::use_cases::commands::product_listing_takedown::take_down_product_listing;
+    let pool = get_postgres_client().await;
+    let source = seed_source(&pool).await;
+    let processor = handler(&pool);
+    let create = prepared(
+        source,
+        Principal::System,
+        "create-before-takedown",
+        vec![upsert(source, "one", "https://example.test/first")],
+    )
+    .await
+    .remove(0);
+    let ProductListingIngestionCompletion::Applied(ProductListingIngestionEffect::Upserted(
+        UpsertProductListingResult::Created(created),
+    )) = processor.execute(create).await.unwrap()
+    else {
+        panic!("upsert must create missing listing");
+    };
+    let created_version: i64 =
+        sqlx::query_scalar("SELECT version FROM product_listings WHERE product_listing_id = $1")
+            .bind(created.product_listing_id.into_uuid())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let mut tx = SqlxUnitOfWork::new(pool.clone()).begin().await.unwrap();
+    take_down_product_listing(
+        &mut tx,
+        &SqlxProductListingRepositoryFactory::new(),
+        &SqlxProductListingEventAppenderFactory::new(),
+        created.product_listing_id,
+        ProductListingStorageVersion::try_from(created_version).unwrap(),
+        ListingTakedown {
+            reason: ListingTakedownReason::Admin,
+            taken_down_at: OffsetDateTime::now_utc(),
+            taken_down_by: UserId::new(),
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let listing = |pool: sqlx::PgPool| async move {
+        sqlx::query_as::<_, (String, String, i64)>(
+            "SELECT lifecycle, url, version FROM product_listings WHERE product_listing_id = $1",
+        )
+        .bind(created.product_listing_id.into_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let taken_down = listing(pool.clone()).await;
+    let before = counts(&pool).await;
+
+    let resent = prepared(
+        source,
+        Principal::System,
+        "upsert-after-takedown",
+        vec![upsert(source, "one", "https://example.test/resent")],
+    )
+    .await
+    .remove(0);
+
+    assert_eq!(
+        ProductListingIngestionCompletion::SkippedTakenDownListing,
+        processor.execute(resent).await.unwrap()
+    );
+    assert_eq!("WITHDRAWN", taken_down.0);
+    assert_eq!(taken_down, listing(pool.clone()).await);
+    assert_eq!(before, counts(&pool).await);
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]

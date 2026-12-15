@@ -3,7 +3,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Number, Value};
 
 mod schema_org_type;
 
@@ -240,12 +240,31 @@ pub(in crate::scraper::css_selector) fn product_value(
         .find_map(|product| product.get(property.key()).and_then(scalar))
 }
 
-/// A string or number as written; blank strings and every other JSON type are no value.
+/// A string as written or a number as its value; blank strings and every other JSON type are no
+/// value.
 fn scalar(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.trim().to_owned()).filter(|text| !text.is_empty()),
-        Value::Number(number) => Some(number.to_string()),
+        Value::Number(number) => Some(number_value(number)),
         _ => None,
+    }
+}
+
+/// A JSON number written from the value it parses to, as serde_json writes it by default
+/// (`1250.000` and `1.25e3` give `1250.0`), never from its text: serde_json keeps the text when
+/// its `arbitrary_precision` feature is on, which a workspace build turns on for every crate
+/// because other crates enable it, and the crawler must read a page the same in every build.
+fn number_value(number: &Number) -> String {
+    if let Some(whole) = number.as_u64() {
+        whole.to_string()
+    } else if let Some(whole) = number.as_i64() {
+        whole.to_string()
+    } else {
+        number
+            .as_f64()
+            .and_then(Number::from_f64)
+            .unwrap_or_else(|| number.clone())
+            .to_string()
     }
 }
 
@@ -364,6 +383,23 @@ mod tests {
         assert_eq!(
             offer_value(&json, JsonLdOfferProperty::Price).as_deref(),
             expected,
+            "{price}"
+        );
+    }
+
+    #[rstest]
+    #[case::trailing_zeros("1250.000", "1250.0")]
+    #[case::exponent("1.25e3", "1250.0")]
+    #[case::two_decimals("12.50", "12.5")]
+    #[case::whole("1250", "1250")]
+    fn should_write_a_json_number_from_its_value_whatever_its_notation(
+        #[case] price: &str,
+        #[case] expected: &str,
+    ) {
+        let json = format!(r#"{{"@type":"Product","offers":{{"price":{price}}}}}"#);
+        assert_eq!(
+            offer_value(&json, JsonLdOfferProperty::Price).as_deref(),
+            Some(expected),
             "{price}"
         );
     }

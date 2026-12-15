@@ -194,8 +194,6 @@ async fn fixture() -> (axum::Router, ProductListingId, sqlx::PgPool) {
     let state = AdminProductListingsState::new(
         Arc::new(GetAdminProductListingHandler::new(reader.clone(), check())),
         Arc::new(SearchAdminProductListingsHandler::new(reader, check())),
-        mutations.clone(),
-        mutations.clone(),
         mutations,
         Arc::new(Auth {
             admin: ids[0],
@@ -266,6 +264,8 @@ async fn all_admin_endpoints_enforce_persisted_role_and_delegated_capability_wit
             ("PATCH", "", false, StatusCode::OK),
             ("POST", "/restore", false, StatusCode::OK),
             ("DELETE", "", false, StatusCode::NO_CONTENT),
+            ("POST", "/takedown", false, StatusCode::OK),
+            ("POST", "/takedown/lift", false, StatusCode::OK),
             ("GET", "directory", true, StatusCode::OK),
         ] {
             let expected_version = version(&pool, id).await;
@@ -442,4 +442,71 @@ async fn composed_admin_router_validates_fields_versions_lifecycle_and_privilege
         assert_eq!(StatusCode::NOT_FOUND, status);
     }
     assert_eq!(4, version(&pool, id).await);
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn takedown_shows_on_the_admin_detail_and_refuses_restore_until_lifted() {
+    let (app, id, pool) = fixture().await;
+    let path = format!("/v1/admin/product-listings/{id}");
+    let admin: uuid::Uuid = sqlx::query_scalar("SELECT user_id FROM users WHERE role = 'ADMIN'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let (status, taken_down) = request(
+        &app,
+        "POST",
+        &format!("{path}/takedown"),
+        Some("admin"),
+        json!({"expectedVersion":1}),
+    )
+    .await;
+
+    assert_eq!(StatusCode::OK, status);
+    assert_eq!("CHANGED", taken_down["outcome"]);
+    assert_eq!(2, taken_down["expectedVersion"]);
+    let (_, detail) = request(&app, "GET", &path, Some("admin"), Value::Null).await;
+    assert_eq!("WITHDRAWN", detail["lifecycle"]);
+    assert_eq!("ADMIN", detail["takedown"]["reason"]);
+    assert_eq!(Value::Null, detail["takedown"]["contentNoticeId"]);
+    assert_eq!(
+        UserId::try_from(admin).unwrap().to_string(),
+        detail["takedown"]["takenDownBy"]
+    );
+    assert!(detail["takedown"]["takenDownAt"].is_string());
+    let (status, error) = request(
+        &app,
+        "POST",
+        &format!("{path}/restore"),
+        Some("admin"),
+        json!({"expectedVersion":2}),
+    )
+    .await;
+    assert_eq!(StatusCode::CONFLICT, status);
+    assert_eq!("PRODUCT_LISTING_TAKEN_DOWN", error["error"]);
+    let (status, error) = request(
+        &app,
+        "POST",
+        &format!("{path}/takedown/lift"),
+        Some("admin"),
+        json!({"expectedVersion":1}),
+    )
+    .await;
+    assert_eq!(StatusCode::CONFLICT, status);
+    assert_eq!("PRODUCT_LISTING_CONCURRENCY_CONFLICT", error["error"]);
+
+    let (status, lifted) = request(
+        &app,
+        "POST",
+        &format!("{path}/takedown/lift"),
+        Some("admin"),
+        json!({"expectedVersion":2}),
+    )
+    .await;
+
+    assert_eq!(StatusCode::OK, status);
+    assert_eq!("CHANGED", lifted["outcome"]);
+    let (_, detail) = request(&app, "GET", &path, Some("admin"), Value::Null).await;
+    assert_eq!("ACTIVE", detail["lifecycle"]);
+    assert_eq!(Value::Null, detail["takedown"]);
 }

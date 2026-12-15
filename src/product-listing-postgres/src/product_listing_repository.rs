@@ -12,6 +12,7 @@ use domain_primitives::event_id::EventId;
 use domain_primitives::versioned::Versioned;
 
 use indexmap::IndexSet;
+use listing_source_core::ContentNoticeReference;
 use localization::Language;
 use localization::Localized;
 use money::Currency;
@@ -19,6 +20,7 @@ use money::{MonetaryAmount, Price};
 use product_listing_core::description::Description;
 use product_listing_core::listing_availability::ListingAvailability;
 use product_listing_core::listing_lifecycle::ListingLifecycle;
+use product_listing_core::listing_takedown::{ListingTakedown, ListingTakedownReason};
 use product_listing_core::product_listing::{
     ListingSaleObservation, ProductListing, ProductListingPricing, RehydratedProductListingState,
 };
@@ -72,6 +74,10 @@ struct ProductListingRow {
     sale_observed_at: Option<OffsetDateTime>,
     availability: Option<String>,
     lifecycle: String,
+    takedown_reason: Option<String>,
+    takedown_content_notice_id: Option<uuid::Uuid>,
+    taken_down_at: Option<OffsetDateTime>,
+    taken_down_by: Option<uuid::Uuid>,
     url: String,
     product_images: serde_json::Value,
     delivery_configuration: Option<serde_json::Value>,
@@ -149,7 +155,8 @@ impl SqlxProductListingRepository<'_> {
                 title_text, title_language, description_text, description_language,
                 price_kind, price_amount, price_max_amount, price_currency, price_estimate_min_amount,
                 price_estimate_min_currency, price_estimate_max_amount,
-                price_estimate_max_currency, sale_observation_fx_rate_id, sale_observed_at, availability, lifecycle, url,
+                price_estimate_max_currency, sale_observation_fx_rate_id, sale_observed_at, availability, lifecycle,
+                takedown_reason, takedown_content_notice_id, taken_down_at, taken_down_by, url,
                 product_images, delivery_configuration, embedding,
                 auction_id, lot_number, catalogue_position, lot_bidding_opens_at,
                 lot_scheduled_closes_at, lot_reported_closed_at,
@@ -197,7 +204,8 @@ impl ProductListingRepository for SqlxProductListingRepository<'_> {
                 title_text, title_language, description_text, description_language,
                 price_kind, price_amount, price_max_amount, price_currency, price_estimate_min_amount,
                 price_estimate_min_currency, price_estimate_max_amount,
-                price_estimate_max_currency, sale_observation_fx_rate_id, sale_observed_at, availability, lifecycle, url,
+                price_estimate_max_currency, sale_observation_fx_rate_id, sale_observed_at, availability, lifecycle,
+                takedown_reason, takedown_content_notice_id, taken_down_at, taken_down_by, url,
                 product_images, delivery_configuration, embedding,
                 auction_id, lot_number, catalogue_position, lot_bidding_opens_at,
                 lot_scheduled_closes_at, lot_reported_closed_at,
@@ -336,6 +344,7 @@ impl ProductListingRepository for SqlxProductListingRepository<'_> {
         let product_images = images_to_json(product.images())
             .map_err(|_| ProductListingRepositoryError::ProductListingUpdateFailed)?;
         let auction = auction_write_parts(product.auction());
+        let takedown = TakedownParts::of(product);
         let expected_version = i64::try_from(expected_version.into_inner())
             .map_err(|_| ProductListingRepositoryError::ProductListingUpdateFailed)?;
         // The replaced revision is read before the update overwrites it.
@@ -384,6 +393,10 @@ impl ProductListingRepository for SqlxProductListingRepository<'_> {
                 lot_scheduled_closes_at = $24,
                 lot_reported_closed_at = $25,
                 delivery_configuration = $28,
+                takedown_reason = $31,
+                takedown_content_notice_id = $32,
+                taken_down_at = $33,
+                taken_down_by = $34,
                 version = version + 1,
                 projection_version = projection_version + 1,
                 updated = aura_advance_updated(updated)
@@ -441,6 +454,10 @@ impl ProductListingRepository for SqlxProductListingRepository<'_> {
         )
         .bind(effects.content_source.advances())
         .bind(price_max_amount)
+        .bind(takedown.reason)
+        .bind(takedown.content_notice_id)
+        .bind(takedown.taken_down_at)
+        .bind(takedown.taken_down_by)
         .fetch_optional(&mut *self.connection)
         .await
         .map_err(ProductListingUpdateSqlxError)?
@@ -502,6 +519,93 @@ impl ProductListingRepository for SqlxProductListingRepository<'_> {
         .ok_or(ProductListingRepositoryError::ConcurrencyConflict)?;
         Ok(())
     }
+
+    async fn record_takedown(
+        &mut self,
+        product: &ProductListing,
+        expected_version: ProductListingStorageVersion,
+    ) -> Result<VersionedProductListing, ProductListingRepositoryError> {
+        self.keep_withdrawn(product, expected_version).await?;
+        let expected_version = i64::try_from(expected_version.into_inner())
+            .map_err(|_| ProductListingRepositoryError::ProductListingUpdateFailed)?;
+        let takedown = TakedownParts::of(product);
+        // Nothing projected changes, so neither the projection version nor the current event
+        // moves.
+        let version = sqlx::query_scalar::<_, i64>(
+            r#"
+            UPDATE product_listings
+            SET
+                takedown_reason = $1,
+                takedown_content_notice_id = $2,
+                taken_down_at = $3,
+                taken_down_by = $4,
+                version = version + 1,
+                updated = aura_advance_updated(updated)
+            WHERE product_listing_id = $5 AND version = $6
+            RETURNING version
+            "#,
+        )
+        .bind(takedown.reason)
+        .bind(takedown.content_notice_id)
+        .bind(takedown.taken_down_at)
+        .bind(takedown.taken_down_by)
+        .bind(product.id().as_uuid())
+        .bind(expected_version)
+        .fetch_optional(&mut *self.connection)
+        .await
+        .map_err(ProductListingUpdateSqlxError)?
+        .ok_or(ProductListingRepositoryError::ConcurrencyConflict)?;
+        let version = ProductListingStorageVersion::try_from(version)
+            .map_err(|_| ProductListingRepositoryError::InvalidAggregateStatePersisted)?;
+        Ok(Versioned::new(product.clone(), version))
+    }
+}
+
+/// The takedown columns of a listing, all `NULL` when it is not taken down.
+struct TakedownParts {
+    reason: Option<&'static str>,
+    content_notice_id: Option<uuid::Uuid>,
+    taken_down_at: Option<OffsetDateTime>,
+    taken_down_by: Option<uuid::Uuid>,
+}
+
+impl TakedownParts {
+    fn of(product: &ProductListing) -> Self {
+        let takedown = product.takedown();
+        Self {
+            reason: takedown.map(|takedown| takedown.reason.code()),
+            content_notice_id: takedown
+                .and_then(|takedown| takedown.reason.content_notice())
+                .map(ContentNoticeReference::into_uuid),
+            taken_down_at: takedown.map(|takedown| takedown.taken_down_at),
+            taken_down_by: takedown.map(|takedown| takedown.taken_down_by.into_uuid()),
+        }
+    }
+}
+
+/// Rebuilds a takedown from its columns: all absent, or a consistent reason with its time and
+/// administrator.
+pub(crate) fn takedown_from_parts(
+    reason: Option<&str>,
+    content_notice_id: Option<uuid::Uuid>,
+    taken_down_at: Option<OffsetDateTime>,
+    taken_down_by: Option<uuid::Uuid>,
+) -> Result<Option<ListingTakedown>, ProductListingRepositoryError> {
+    let invalid = || ProductListingRepositoryError::InvalidListingTakedownPersisted;
+    match (reason, taken_down_at, taken_down_by) {
+        (None, None, None) if content_notice_id.is_none() => Ok(None),
+        (Some(reason), Some(taken_down_at), Some(taken_down_by)) => Ok(Some(ListingTakedown {
+            reason: ListingTakedownReason::from_parts(
+                reason,
+                content_notice_id.map(ContentNoticeReference::from_uuid),
+            )
+            .map_err(|_| invalid())?,
+            taken_down_at,
+            taken_down_by: try_from_uuid(taken_down_by, "takedown administrator")
+                .map_err(|_| invalid())?,
+        })),
+        _ => Err(invalid()),
+    }
 }
 
 impl TryFrom<ProductListingRow> for VersionedProductListing {
@@ -562,6 +666,12 @@ impl TryFrom<ProductListingRow> for VersionedProductListing {
             )?,
             availability: parse_listing_availability(row.availability.as_deref())?,
             lifecycle: parse_listing_lifecycle(&row.lifecycle)?,
+            takedown: takedown_from_parts(
+                row.takedown_reason.as_deref(),
+                row.takedown_content_notice_id,
+                row.taken_down_at,
+                row.taken_down_by,
+            )?,
             url: Url::parse(&row.url)
                 .map_err(|_| ProductListingRepositoryError::InvalidProductListingUrlPersisted)?,
             images: images_from_json(row.product_images)?,
@@ -1125,6 +1235,38 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn should_rebuild_a_takedown_only_from_consistent_columns() {
+        let notice = uuid::Uuid::now_v7();
+        let admin = uuid::Uuid::now_v7();
+        let at = Some(OffsetDateTime::UNIX_EPOCH);
+
+        assert!(matches!(
+            takedown_from_parts(None, None, None, None),
+            Ok(None)
+        ));
+        assert!(matches!(
+            takedown_from_parts(Some("CONTENT_NOTICE"), Some(notice), at, Some(admin)),
+            Ok(Some(ListingTakedown {
+                reason: ListingTakedownReason::ContentNotice(reference),
+                ..
+            })) if reference.into_uuid() == notice
+        ));
+        for (reason, notice, at, admin) in [
+            (None, Some(notice), None, None),
+            (Some("ADMIN"), None, None, Some(admin)),
+            (Some("ADMIN"), Some(notice), at, Some(admin)),
+            (Some("CONTENT_NOTICE"), None, at, Some(admin)),
+            (Some("UNKNOWN"), None, at, Some(admin)),
+            (Some("ADMIN"), None, at, Some(uuid::Uuid::nil())),
+        ] {
+            assert!(matches!(
+                takedown_from_parts(reason, notice, at, admin),
+                Err(ProductListingRepositoryError::InvalidListingTakedownPersisted)
+            ));
+        }
+    }
+
     fn parse_availability(value: Option<&str>) -> Option<ListingAvailability> {
         match parse_listing_availability(value) {
             Ok(availability) => availability,
@@ -1171,6 +1313,10 @@ mod tests {
             sale_observed_at: None,
             availability: Some("AVAILABLE".to_owned()),
             lifecycle: "ACTIVE".to_owned(),
+            takedown_reason: None,
+            takedown_content_notice_id: None,
+            taken_down_at: None,
+            taken_down_by: None,
             url: "https://example.com/unit-product".to_owned(),
             product_images: json!([{ "url": "https://example.com/unit-product.jpg" }]),
             embedding: None,
