@@ -51,17 +51,25 @@ fn is_lowercase_letter(c: char) -> bool {
     c.is_lowercase() && !matches!(c, 'ß' | 'ª' | 'º')
 }
 
+/// Keeps the word's first character, which is already a capital or has no case, and lowercases
+/// the rest. Keeping it avoids the expansion of `ß` and `ẞ` into `SS`.
 fn capitalize_word(word: &str) -> String {
     if is_roman_numeral(word) {
         return word.to_owned();
     }
-    // Lowercase the whole word first: Greek final sigma depends on the letters before it.
+    let mut chars = word.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    // Lowercase the whole word, not its tail: Greek final sigma depends on the letters before it.
     let lower = word.to_lowercase();
-    let mut chars = lower.chars();
-    match chars.next() {
-        None => String::new(),
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-    }
+    let tail: String = lower.chars().skip(first.to_lowercase().count()).collect();
+    // `İ` lowercases to `i` and a combining dot, which only repeats the dot of the `i`.
+    let tail = tail.replace("i\u{307}", "i");
+    let mut capitalized = String::with_capacity(word.len());
+    capitalized.push(first);
+    capitalized.push_str(&tail);
+    capitalized
 }
 
 /// Matches the Roman numerals up to 39 that titles use for rulers, centuries and series.
@@ -91,6 +99,7 @@ mod tests {
     #[case::sharp_s("GROßE STÜHLE", "Große Stühle")]
     #[case::final_sigma("ΕΛΛΑΣ ΑΣ", "Ελλας Ας")]
     #[case::ordinal_indicator("LOTE Nº 5 ANTIGUO", "Lote Nº 5 Antiguo")]
+    #[case::dotted_capital_i("İZMİR TEPPICH", "İzmir Teppich")]
     fn should_capitalize_each_word_when_title_is_shouted(
         #[case] raw: &str,
         #[case] expected: &str,
@@ -138,6 +147,8 @@ mod tests {
             "L'ANGE ET DON'T",
             "ΕΛΛΑΣ ΑΣ",
             "İSTANBUL TEPPICH",
+            "XXXVIII ẞ",
+            "XXXVIII ᾼ",
         ] {
             let once = normalize(raw).into_owned();
             assert_eq!(normalize(&once), once, "{raw:?}");

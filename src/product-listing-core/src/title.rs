@@ -70,15 +70,19 @@ fn is_question_mark(c: char) -> bool {
 impl From<&str> for Title {
     fn from(s: &str) -> Self {
         let text = typography::normalize(s);
-        let capitalized = capitalize(strip_sentence_periods(&text));
-        // Styled capitals such as `ＶＡＳＥ` read as shouting only once typography made them plain,
-        // and capitalizing the first letter can leave a title without lowercase letters, as for
-        // `aPPV`. Repairing after both keeps normalization idempotent.
-        let repaired = shouting::normalize(&capitalized);
         // Capitalization can decompose a letter, as for `ΐ`; recompose before truncating.
-        let recomposed: String = repaired.nfc().collect();
-        Title(truncate(recomposed))
+        let visible = truncate(recompose(&capitalize(strip_sentence_periods(&text))));
+        // Whether a title is shouted is decided on the text that remains after truncation, and
+        // after typography and first-letter capitalization: `ＶＡＳＥ` and `aPPV` read as shouting
+        // only then, and text beyond the cut must not keep a title that was cut to capitals as
+        // it is. Deciding earlier makes normalization non-idempotent.
+        let repaired = shouting::normalize(&visible);
+        Title(truncate(recompose(&repaired)))
     }
+}
+
+fn recompose(text: &str) -> String {
+    text.nfc().collect()
 }
 
 impl From<String> for Title {
@@ -341,6 +345,18 @@ mod tests {
             Title::from("ANTIKER EICHENSTUHL").as_ref(),
             "Antiker Eichenstuhl"
         );
+    }
+
+    #[test]
+    fn should_normalize_idempotently_when_text_beyond_the_cut_has_lowercase_letters() {
+        for raw in [
+            format!("{}x", "ANTIK ".repeat(30)),
+            format!("{}, 120 cm", "ANTIK ".repeat(30)),
+            format!("{} mit Rahmen", "ANTIK ".repeat(21)),
+        ] {
+            let title = Title::from(raw.as_str());
+            assert_eq!(Title::from(title.as_ref()), title, "{raw:?}");
+        }
     }
 
     #[test]
