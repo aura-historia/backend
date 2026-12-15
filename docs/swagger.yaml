@@ -25155,6 +25155,7 @@ components:
       type: object
       additionalProperties: false
       required: [type]
+      description: The listing title changed. `previous` and `current` are presented in current normalized form, so they can be equal when the stored texts differed only by decorative typography that normalization removes, such as styled letters or emoji.
       properties:
         type: { type: string, enum: [TITLE_CHANGED] }
         previous:

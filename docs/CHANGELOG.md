@@ -2,6 +2,11 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-15 — Stored title typography in history and notifications
+
+- **Fixed:** `GET /v1/product-listings/{productListingId}/history` (`getProductListingHistory`) no longer fails for a listing whose history holds a title change that differed only by decorative typography, such as `𝐕𝐚𝐬𝐞` to `Vase`. Normalization presents both texts the same since #2201, and the whole history request failed. The entry is returned as `TITLE_CHANGED` with equal `previous` and `current`.
+- **Fixed:** notifications created before #2201 return their listing titles in normalized form, like every other response: styled letters and digits are ordinary text and emoji and ornamental symbols are removed. This covers `GET /v1/me/notifications` (`listNotifications`) and the MCP tool of the same name. No field or shape changed.
+
 ## 2026-12-14 — Durable product listing takedown (#3365)
 
 - **Additive:** `POST /v1/admin/product-listings/{productListingId}/takedown` (`takeDownAdminProductListing`) and `POST /v1/admin/product-listings/{productListingId}/takedown/lift` (`liftAdminProductListingTakedown`) take `{ "expectedVersion": n }` and answer `200` with `productListingId`, the resulting `expectedVersion` and `outcome` (`CHANGED` or `UNCHANGED`), like restore. They need the `ADMIN` role and `product-listings:write`, refuse service and system principals with `403`, return `409 PRODUCT_LISTING_CONCURRENCY_CONFLICT` for a stale version, and always send `Cache-Control: private, no-store`. Taking down withdraws the listing and keeps it withdrawn until the takedown is lifted; taking down a taken-down listing keeps the first takedown. Lifting restores it like an explicit restore, with unknown availability, and returns `409 LISTING_SOURCE_WITHDRAWN` while its ListingSource is withdrawn ([takedown](product-listing.md#takedown)).
