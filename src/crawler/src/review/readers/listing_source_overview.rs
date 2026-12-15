@@ -71,9 +71,10 @@ pub struct IdentityConflictedSource {
 }
 
 /// The ListingSources with everything the overview shows, computed in SQL for every ListingSource
-/// the query may list. Binds `$1`, the one ListingSource to read or null for all, `$2`, the crawl
-/// outcome that waits for an operator, and `$3`, the error kind of a held removal. A URL's
-/// identity conflict run is read only while `SourceListingIdConflict` is its last error kind.
+/// the query may list, up to the filter of an [`OverviewScope`], which ends the `overview` CTE.
+/// Binds `$1`, the one ListingSource to read or null for all, `$2`, the crawl outcome that waits
+/// for an operator, and `$3`, the error kind of a held removal. A URL's identity conflict run is
+/// read only while `SourceListingIdConflict` is its last error kind.
 /// `failing_page_urls` counts the product URLs whose last scrape failed, except those a held
 /// removal, an identity conflict or a pending review keeps, which are counted on their own, and
 /// `tried_page_urls` those scraped or failing, so a page whose first scrape failed is in both.
@@ -249,8 +250,29 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
     LEFT JOIN listing_source_domain_moves dm
         ON dm.listing_source_id = s.listing_source_id
        AND dm.state = 'CANDIDATE' AND dm.from_host = s.crawl_host
-    WHERE $1::uuid IS NULL OR s.listing_source_id = $1
 ";
+
+/// Which ListingSources the [overview rows](OVERVIEW_CTES) cover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OverviewScope {
+    AllSources,
+    OneSource(ListingSourceId),
+}
+
+impl OverviewScope {
+    /// `$1` of [`Self::ctes`]: the one ListingSource, or null for all.
+    pub(super) fn listing_source_id(self) -> Option<uuid::Uuid> {
+        match self {
+            Self::AllSources => None,
+            Self::OneSource(listing_source_id) => Some(*listing_source_id.as_uuid()),
+        }
+    }
+
+    /// [`OVERVIEW_CTES`] restricted to this scope, with the `overview` CTE left open.
+    pub(super) fn ctes(self) -> String {
+        format!("{OVERVIEW_CTES}    WHERE $1::uuid IS NULL OR s.listing_source_id = $1\n")
+    }
+}
 
 /// Reads the ListingSource overview of the console.
 #[derive(Clone)]
@@ -295,7 +317,9 @@ impl ListingSourceOverviewReader {
         &self,
         query: &ListingSourceQuery,
     ) -> Result<ListPage<ListingSourceOverview>, sqlx::Error> {
-        let (rows, total) = self.read_overviews(query, None).await?;
+        let (rows, total) = self
+            .read_overviews(query, OverviewScope::AllSources)
+            .await?;
         Ok(ListPage::new(rows, total, query.window))
     }
 
@@ -306,7 +330,10 @@ impl ListingSourceOverviewReader {
         listing_source_id: ListingSourceId,
     ) -> Result<Option<ListingSourceOverview>, sqlx::Error> {
         let (mut rows, _) = self
-            .read_overviews(&ListingSourceQuery::default(), Some(listing_source_id))
+            .read_overviews(
+                &ListingSourceQuery::default(),
+                OverviewScope::OneSource(listing_source_id),
+            )
             .await?;
         let Some(mut overview) = rows.pop() else {
             return Ok(None);
@@ -364,12 +391,11 @@ impl ListingSourceOverviewReader {
         Ok(conflicts)
     }
 
-    /// The overviews `query` asks for and how many ListingSources match it in all. `only`
-    /// restricts the read to that ListingSource.
+    /// The overviews `query` asks for within `scope` and how many ListingSources match it in all.
     async fn read_overviews(
         &self,
         query: &ListingSourceQuery,
-        only: Option<ListingSourceId>,
+        scope: OverviewScope,
     ) -> Result<(Vec<ListingSourceOverview>, i64), sqlx::Error> {
         let running = self.work_locks.running_work();
         let running_ids = |scope| {
@@ -381,10 +407,11 @@ impl ListingSourceOverviewReader {
         };
         let now = OffsetDateTime::now_utc();
         let rows = sqlx::query(sqlx::AssertSqlSafe(overview_page_sql(
+            scope,
             query.sort,
             query.direction,
         )))
-        .bind(only.map(|id| *id.as_uuid()))
+        .bind(scope.listing_source_id())
         .bind(NEEDS_OPERATOR_CRAWL_OUTCOME)
         .bind(MASS_REMOVAL_HELD_ERROR_KIND)
         .bind(running_ids(WorkLockScope::Spider))
@@ -527,19 +554,19 @@ pub(super) fn ranked_select() -> &'static str {
     &RANKED_SELECT
 }
 
-/// The ListingSources of `OVERVIEW_CTES` filtered, ranked by `sort` in `direction`, and one window
-/// of them. Binds `$1` to `$3` of [`OVERVIEW_CTES`], `$4` and `$5`, the ListingSources the spider
+/// The ListingSources of `scope` filtered, ranked by `sort` in `direction`, and one window of
+/// them. Binds `$1` to `$3` of [`OVERVIEW_CTES`], `$4` and `$5`, the ListingSources the spider
 /// and the scraper of this process work right now, `$6`, the `ILIKE` pattern of the name or host
 /// or null, `$7`, the activity filter or null, `$8`, the status filter or null, `$9`, the rows to
 /// skip, `$10`, the most rows to answer, `$11`, the label filter or null, `$12`, the phase filter
 /// or null, `$13`, the blocker filter or null, and `$14`, the primary blocker filter or null.
 /// Every row carries the total; an empty window is one row with the total and no ListingSource.
 ///
-/// The SQL is assembled from static fragments only, chosen by `sort` and `direction`, never from
-/// request text.
-fn overview_page_sql(sort: SourceSort, direction: SortDirection) -> String {
+/// The SQL is assembled from static fragments only, chosen by `scope`, `sort` and `direction`,
+/// never from request text.
+fn overview_page_sql(scope: OverviewScope, sort: SourceSort, direction: SortDirection) -> String {
     format!(
-        "{OVERVIEW_CTES}
+        "{ctes}
          ), ranked AS ({ranked}),
          matching AS (
              SELECT * FROM ranked
@@ -590,6 +617,7 @@ fn overview_page_sql(sort: SourceSort, direction: SortDirection) -> String {
          FROM (SELECT COUNT(*) AS total FROM matching) t
          LEFT JOIN (SELECT * FROM ordered WHERE position > $9 AND position <= $9 + $10) p ON TRUE
          ORDER BY p.position",
+        ctes = scope.ctes(),
         ranked = ranked_select(),
         order = order_by(sort, direction),
     )
