@@ -24473,7 +24473,8 @@ components:
           allOf:
             - $ref: "#/components/schemas/LocalizedTextData"
           description: Text as the source published it, normalized. Styled letters and digits are presented as
-            ordinary text, emoji and ornamental symbols are removed and truncation ellipses remain stable; texts
+            ordinary text, emoji and ornamental symbols are removed, a title written entirely in capitals is
+            capitalized word by word and truncation ellipses remain stable; texts
             stored before a normalization change, including legacy trailing whitespace, are presented in current
             normalized form. Omitted when the listing has no original text and on responses that do not carry it
             (search and similar-listing summaries and notification payloads).
@@ -25107,7 +25108,7 @@ components:
         sourceListingId:
           type: string
         title:
-          description: Normalized discovery title. Titles stored before a normalization change, including legacy trailing whitespace and decorative typography, are presented in current normalized form without rewriting the stored event; a title without remaining text is omitted.
+          description: Normalized discovery title. Titles stored before a normalization change, including legacy trailing whitespace, decorative typography and capitals, are presented in current normalized form without rewriting the stored event; a title without remaining text is omitted.
           allOf:
             - $ref: "#/components/schemas/LocalizedTextData"
         pricing:
@@ -27772,7 +27773,7 @@ components:
           allOf:
             - $ref: "#/components/schemas/LocalizedTextData"
           nullable: true
-          description: "Optional localized title. Omit or send `null` when no title is available. The title is normalized; styled letters and digits become ordinary text and emoji and ornamental symbols are removed. A title without remaining text, such as a blank or emoji-only title, is rejected with `BAD_BODY_VALUE`: synchronous batches fail with `400`, asynchronous batches report that item as a failure."
+          description: "Optional localized title. Omit or send `null` when no title is available. The title is normalized; styled letters and digits become ordinary text, emoji and ornamental symbols are removed and a title written entirely in capitals is capitalized word by word. A title without remaining text, such as a blank or emoji-only title, is rejected with `BAD_BODY_VALUE`: synchronous batches fail with `400`, asynchronous batches report that item as a failure."
         description:
           allOf:
             - $ref: "#/components/schemas/LocalizedTextData"
@@ -27987,7 +27988,7 @@ components:
           allOf:
             - $ref: "#/components/schemas/LocalizedTextData"
           nullable: true
-          description: "Localized title patch. Omit to preserve; null clears; a value sets text and source language. The title is normalized; styled letters and digits become ordinary text and emoji and ornamental symbols are removed. A title without remaining text, such as a blank or emoji-only title, is rejected with `BAD_BODY_VALUE`: synchronous batches fail with `400`, asynchronous batches report that item as a failure."
+          description: "Localized title patch. Omit to preserve; null clears; a value sets text and source language. The title is normalized; styled letters and digits become ordinary text, emoji and ornamental symbols are removed and a title written entirely in capitals is capitalized word by word. A title without remaining text, such as a blank or emoji-only title, is rejected with `BAD_BODY_VALUE`: synchronous batches fail with `400`, asynchronous batches report that item as a failure."
         description:
           allOf:
             - $ref: "#/components/schemas/LocalizedTextData"

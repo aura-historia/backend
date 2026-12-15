@@ -3052,7 +3052,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed and truncation ellipses remain\nstable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
+              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed, a title written entirely in\ncapitals is capitalized word by word and truncation ellipses remain stable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
             }
           },
           "required": [
@@ -5465,7 +5465,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed and truncation ellipses remain\nstable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
+              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed, a title written entirely in\ncapitals is capitalized word by word and truncation ellipses remain stable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
             }
           },
           "required": [
@@ -7984,7 +7984,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed and truncation ellipses remain\nstable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
+              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed, a title written entirely in\ncapitals is capitalized word by word and truncation ellipses remain stable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
             }
           },
           "required": [
@@ -11669,7 +11669,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed and truncation ellipses remain\nstable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
+              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed, a title written entirely in\ncapitals is capitalized word by word and truncation ellipses remain stable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
             }
           },
           "required": [
@@ -15269,7 +15269,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed and truncation ellipses remain\nstable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
+              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed, a title written entirely in\ncapitals is capitalized word by word and truncation ellipses remain stable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
             }
           },
           "required": [
@@ -17009,7 +17009,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed and truncation ellipses remain\nstable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
+              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed, a title written entirely in\ncapitals is capitalized word by word and truncation ellipses remain stable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
             }
           },
           "required": [
@@ -18384,7 +18384,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed and truncation ellipses remain\nstable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
+              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed, a title written entirely in\ncapitals is capitalized word by word and truncation ellipses remain stable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
             }
           },
           "required": [
@@ -20999,7 +20999,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed and truncation ellipses remain\nstable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
+              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed, a title written entirely in\ncapitals is capitalized word by word and truncation ellipses remain stable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
             }
           },
           "required": [
@@ -23934,7 +23934,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed and truncation ellipses remain\nstable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
+              "description": "Text as the source published it, normalized: styled letters and digits are presented as\nordinary text, emoji and ornamental symbols are removed, a title written entirely in\ncapitals is capitalized word by word and truncation ellipses remain stable. Omitted where the response does not carry the original, such as search and\nsimilar-listing summaries and notification payloads."
             }
           },
           "required": [

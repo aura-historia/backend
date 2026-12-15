@@ -56,8 +56,8 @@ use url::Url;
 #[serde(rename_all = "camelCase")]
 pub struct ListingTextData {
     /// Text as the source published it, normalized: styled letters and digits are presented as
-    /// ordinary text, emoji and ornamental symbols are removed and truncation ellipses remain
-    /// stable. Omitted where the response does not carry the original, such as search and
+    /// ordinary text, emoji and ornamental symbols are removed, a title written entirely in
+    /// capitals is capitalized word by word and truncation ellipses remain stable. Omitted where the response does not carry the original, such as search and
     /// similar-listing summaries and notification payloads.
     #[serde(skip_serializing_if = "Option::is_none")]
     original: Option<LocalizedTextData>,
