@@ -340,7 +340,9 @@ impl TryFrom<ProductListingNotificationSnapshotV1> for ProductListingNotificatio
                                 title.language,
                             ));
                         }
-                        Ok((language, title.title))
+                        // Serde does not run the constructor, so a snapshot written before a
+                        // title normalization change holds the earlier form.
+                        Ok((language, Title::from(title.title.as_ref())))
                     })
                     .collect::<Result<HashMap<_, _>, NotificationMappingError>>()
             })
@@ -801,6 +803,7 @@ pub(crate) fn mapping_error(error: NotificationMappingError) -> BoxError {
 mod tests {
     use super::*;
     use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId};
+    use localization::Language;
     use money::{Currency, MonetaryAmount};
     use notification_core::notification::{
         PartnershipApplicationDecision, PartnershipApplicationNotificationSnapshot,
@@ -828,6 +831,46 @@ mod tests {
             parse_kind("watchlist_price_changed"),
             Err(NotificationMappingError::UnknownKind(value)) if value == "watchlist_price_changed"
         ));
+    }
+
+    #[test]
+    fn should_present_titles_stored_before_typography_normalization_canonically()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let snapshot = ProductListingNotificationSnapshot {
+            listing_source_id: ListingSourceId::new(),
+            source_listing_id: SourceListingId::try_from("source-listing-42")
+                .unwrap_or_else(|error| panic!("valid source listing ID: {error}")),
+            listing_source_slug_id: ListingSourceSlugId::raw("northwind-source")?,
+            product_listing_title_slug_id: ProductListingSlugId::raw("rare-vase-000000")?,
+            listing_source_name: ListingSourceName::try_from("Northwind Source")
+                .unwrap_or_else(|error| panic!("invalid test listing source name: {error}")),
+            title: None,
+            image: None,
+            content_policy: None,
+            url: Url::parse("https://source.example/listings/42")?,
+            view_link: ViewLink::non_affiliate(Url::parse(
+                "https://aura.example/listings/rare-vase",
+            )?),
+        };
+        let mut persisted =
+            serde_json::to_value(ProductListingNotificationSnapshotV1::from(&snapshot))?;
+        persisted["title"] = serde_json::json!([
+            {"language": "de", "title": "𝐕𝐚𝐬𝐞 🌿"},
+            {"language": "en", "title": "Blue vase"},
+        ]);
+
+        let mapped = ProductListingNotificationSnapshot::try_from(serde_json::from_value::<
+            ProductListingNotificationSnapshotV1,
+        >(persisted)?)?;
+
+        assert_eq!(
+            Some(HashMap::from([
+                (Language::De, Title::from("Vase")),
+                (Language::En, Title::from("Blue vase")),
+            ])),
+            mapped.title
+        );
+        Ok(())
     }
 
     #[test]
