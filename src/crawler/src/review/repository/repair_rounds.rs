@@ -13,11 +13,12 @@ use crate::review::model::{ReviewActor, ReviewEventAction, STATUS_PENDING_REVIEW
 use std::collections::HashMap;
 
 /// The part of a review's event trail that follows the latest act of a human on it, or all of it
-/// when no human acted, and that lies within the round window: a `WHERE` condition on the event
-/// `e` of the review aliased `r`. A human acts on a review with an event of its own, and on every
-/// review of its ListingSource by labelling the source or clearing its label, which hands the source's reviews back to the agents' regular rounds, so no
-/// final round or park outlives it. Binds `$3`, the human actor, and `$4`, the window in days or
-/// null for none ([`AgentDecisionPolicy::repair_round_window_days`]).
+/// when no human acted, and that lies within the round window: a `WHERE` condition on the event `e`
+/// of the review aliased `r`. A human acts on a review with an event of its own, and on every
+/// review of its ListingSource by labelling the source or clearing its label, which hands the
+/// source's reviews back to the agents' regular rounds, so no final round or park outlives it.
+/// Binds `$3`, the human actor, and `$4`, the window in days or null for none
+/// ([`AgentDecisionPolicy::repair_round_window_days`]).
 macro_rules! after_last_human_event {
     () => {
         "e.created > GREATEST( \

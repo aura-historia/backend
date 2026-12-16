@@ -462,8 +462,9 @@ async fn should_wait_for_no_human_outside_agent_mode() {
 
 /// "Waiting for a human" counts and lists only the reviews of crawled ListingSources, so the tile
 /// and the list it links to agree and a review nobody can act on is not counted (#3006). The
-/// reviews of sources the agents parked by a label that expires form the Parked group instead, with the label and the time of the next retry; a disabled source
-/// the agents did not park is in neither.
+/// reviews of sources the agents parked by a label that expires form the Parked group instead, with
+/// the label and the time of the next retry; a disabled source the agents did not park is in
+/// neither.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_count_only_crawled_reviews_as_waiting_for_a_human_and_group_the_parked_ones() {
     let pool = get_postgres_client().await;

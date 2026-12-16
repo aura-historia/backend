@@ -1,4 +1,4 @@
-//! Synchronizes the crawler-local ListingSources, their crawl eligibility and their crawl roots
+//! Synchronizes the crawler-local ListingSources, whether they are crawled and their crawl roots
 //! from business truth (`docs/crawler/README.md#listingsource-scope`).
 
 use crate::crawl_root::{CrawlRoot, CrawlRootRejection};

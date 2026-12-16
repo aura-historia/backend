@@ -2,8 +2,8 @@
 //! (`docs/crawler/README.md#listingsource-scope`). A human labels any source; in `agent` mode the
 //! author agent labels the source of the pending review it works. Labelling switches crawling off;
 //! the scope sync keeps it off while the label stands. Only a human clears a label, and the agents
-//! their own expired parks. Every label set or cleared appends one entry to the source's history in the same transaction, so a relabel
-//! never loses the label and note it replaces.
+//! their own expired parks. Every label set or cleared appends one entry to the source's history in
+//! the same transaction, so a relabel never loses the label and note it replaces.
 
 use super::repair_rounds::{human_required, rounds_under_lock};
 use super::review_log::{ReviewLogEntry, log_committed_source};

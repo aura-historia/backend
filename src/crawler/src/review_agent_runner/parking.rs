@@ -162,8 +162,8 @@ pub fn prune(state_dir: &Path, before: OffsetDateTime) -> Result<(), ParkingLedg
 }
 
 /// Asks the console to clear the agent park labels that expired, so the next scope refresh crawls
-/// their sources again, and records and logs each. The console clears at most a fixed number per call; the rest follow on
-/// the next run.
+/// their sources again, and records and logs each. The console clears at most a fixed number per
+/// call; the rest follow on the next run.
 pub async fn retry_expired_parks(
     console: &ConsoleClient,
     state_dir: &Path,
@@ -384,6 +384,35 @@ mod tests {
 
         assert_eq!(final_rounds_since(&records, at(0)), 2);
         assert_eq!(final_rounds_since(&records, at(1)), 0);
+    }
+
+    #[test]
+    fn should_read_an_older_ledger_and_skip_its_qualification_records() {
+        let dir = std::env::temp_dir().join(format!("parking-ledger-{}", ListingSourceId::new()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|error| panic!("{error}"));
+        let retried = ParkingRecord {
+            event: ParkingEvent::Retried {
+                label: "AGENTS_UNRESOLVED".to_owned(),
+            },
+            ..final_round(FinalRoundOutcome::Open, None, false)
+        };
+        let mut older_retried =
+            serde_json::to_value(&retried).unwrap_or_else(|error| panic!("{error}"));
+        older_retried["requalifies"] = serde_json::Value::Bool(true);
+        let mut final_qualification = older_retried.clone();
+        final_qualification["event"] = serde_json::Value::from("FINAL_QUALIFICATION");
+        final_qualification["decided"] = serde_json::Value::from("QUALIFIED");
+        std::fs::write(
+            dir.join(PARKING_LEDGER_FILE),
+            format!("{final_qualification}\n{older_retried}\n"),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+
+        let records = records_since(&dir, at(0));
+
+        assert_eq!(records, vec![retried]);
+        assert_eq!(final_rounds_since(&records, at(0)), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -764,7 +764,8 @@ async fn should_carry_nothing_over_for_a_move_only_suspected() {
 }
 
 /// A crawl root an operator moves to another host than the one the detected move leads to is an
-/// ordinary root move: nothing is carried over and the candidate stays for the host the pages redirect to.
+/// ordinary root move: nothing is carried over and the candidate stays for the host the pages
+/// redirect to.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_carry_nothing_over_to_a_host_no_detected_move_leads_to() {
     let pool = get_postgres_client().await;

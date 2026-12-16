@@ -15,7 +15,11 @@ SET source_label = NULL, source_label_note = NULL, source_labelled_at = NULL,
     next_crawl_at = NULL, updated = NOW()
 WHERE source_label IN ('NOT_AN_ESHOP', 'NOT_AN_ANTIQUE_SHOP');
 
--- The history is append-only; this one removal of the two labels' entries bypasses that.
+-- The history is append-only; this one removal of the two labels' entries bypasses that. A
+-- human's entry among them, like a human's qualification decision dropped below, no longer marks
+-- where the agents' repair rounds and parks count from, so for the round window after this runs
+-- the agents' earlier rounds on such a source's reviews count again. That one-off is accepted:
+-- keeping the entries would keep the labels.
 ALTER TABLE listing_source_label_events DISABLE TRIGGER listing_source_label_events_append_only;
 DELETE FROM listing_source_label_events
 WHERE source_label IN ('NOT_AN_ESHOP', 'NOT_AN_ANTIQUE_SHOP');

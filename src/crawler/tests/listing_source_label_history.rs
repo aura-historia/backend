@@ -239,7 +239,7 @@ async fn should_seed_the_history_with_every_existing_label_and_change_no_source(
 
     for migration in from
         .into_iter()
-        .filter(|migration| migration.version < ELIGIBILITY_RETIREMENT_MIGRATION)
+        .filter(|migration| migration.version != ELIGIBILITY_RETIREMENT_MIGRATION)
     {
         connection
             .execute(migration.sql.clone())
@@ -254,8 +254,8 @@ async fn should_seed_the_history_with_every_existing_label_and_change_no_source(
             .map(|after| keep_columns_of(after, &sources_before[0]))
             .collect::<Vec<_>>(),
         sources_before,
-        "a later migration before the eligibility retirement may add columns, but no existing \
-         value changes"
+        "a later migration other than the eligibility retirement may add columns, but no \
+         existing value changes"
     );
     let seeded: Vec<(
         uuid::Uuid,

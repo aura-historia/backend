@@ -30,9 +30,10 @@ pub enum SourceLabel {
     JavascriptRendered,
     /// The products are behind a login.
     LoginRequired,
-    /// The review agents could not finish the source's review, even in their final round: the author and the reviewer still disagreed, or the obstacle fits no other
-    /// label. The note names both sides' last positions. Unlike `OTHER`, a human's catch-all, the
-    /// agents retry it on their own once it expires.
+    /// The review agents could not finish the source's review, even in their final round: the
+    /// author and the reviewer still disagreed, or the obstacle fits no other label. The note names
+    /// both sides' last positions. Unlike `OTHER`, a human's catch-all, the agents retry it on
+    /// their own once it expires.
     AgentsUnresolved,
     /// Any other cause; the note names it.
     Other,
