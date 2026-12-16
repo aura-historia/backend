@@ -72,6 +72,11 @@ impl ProductListingEventPayload {
     }
 
     /// Rebuilds an immutable changed payload from validated adapter values.
+    ///
+    /// A title transition may carry equal values: the stored texts differed only by what title
+    /// normalization has since rewritten, such as `𝐕𝐚𝐬𝐞` and `Vase`, and
+    /// immutable history stays readable. The adapter rejects a transition whose stored texts
+    /// are equal, since only it sees them.
     #[doc(hidden)]
     pub fn rehydrate_changed(
         state: RehydratedProductListingChanged,
@@ -83,11 +88,6 @@ impl ProductListingEventPayload {
                 .any(|v| v.payload.as_ref().is_empty())
         }) {
             return Err(RehydrateProductListingEventError::EmptyTitle);
-        }
-        if state.title.as_ref().is_some_and(|(previous, current)| {
-            crate::product_listing::equivalent_localized_text(previous.as_ref(), current.as_ref())
-        }) {
-            return Err(RehydrateProductListingEventError::EqualValues { field: "title" });
         }
         if state
             .description
@@ -109,7 +109,9 @@ impl ProductListingEventPayload {
             return Err(RehydrateProductListingEventError::DeliverySourceMismatch);
         }
         let changed = ProductListingChanged {
-            title: value_change(state.title, "title")?.map(Box::new),
+            title: state
+                .title
+                .map(|(previous, current)| Box::new(ValueChange::new(previous, current))),
             description: value_change(state.description, "description")?.map(Box::new),
             delivery: value_change(state.delivery, "delivery")?.map(Box::new),
             price: value_change(state.price, "price")?,
@@ -419,6 +421,8 @@ impl ProductListingChanged {
     pub fn delivery(&self) -> Option<&ValueChange<Option<ListingDelivery>>> {
         self.delivery.as_deref()
     }
+    /// The title change. A rehydrated change may carry equal values: the stored texts differed
+    /// only by what title normalization has since rewritten.
     pub fn title(&self) -> Option<&ValueChange<Option<Localized<Language, Title>>>> {
         self.title.as_deref()
     }
@@ -795,6 +799,38 @@ mod tests {
                 lifecycle: None,
                 sale_observation: None,
             })
+        );
+    }
+
+    #[test]
+    fn should_rehydrate_title_change_whose_stored_texts_present_as_equal() {
+        let title = || Some(Localized::new(Language::De, Title::from("Antiker Stuhl")));
+
+        let payload =
+            ProductListingEventPayload::rehydrate_changed(RehydratedProductListingChanged {
+                title: Some((title(), title())),
+                description: None,
+                delivery: None,
+                price: None,
+                price_estimate_min: None,
+                price_estimate_max: None,
+                availability: None,
+                url: None,
+                images: None,
+                auction: None,
+                lifecycle: None,
+                sale_observation: None,
+            })
+            .expect("title change that presents as equal");
+
+        let ProductListingEventPayload::Changed(changed) = payload else {
+            panic!("expected a changed payload");
+        };
+        assert_eq!(
+            Some((&title(), &title())),
+            changed
+                .title()
+                .map(|change| (change.previous(), change.current()))
         );
     }
 

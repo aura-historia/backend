@@ -2,6 +2,11 @@
 
 Only document REST API contract and user-visible behavior changes here. No internal changes.
 
+## 2026-12-15 — Stored title typography in history and notifications (#3407)
+
+- **Fixed:** `GET /v1/product-listings/{productListingId}/history` (`getProductListingHistory`, also an MCP tool) no longer fails for a listing whose history holds a title change that differed only by decorative typography, such as `𝐕𝐚𝐬𝐞` to `Vase`, or whose title had no text but pictographs on one side, such as `🌿` to `Vase`. Normalization presents the texts the way it does for every other response since #2201, and the whole history request failed. The first entry is returned as `TITLE_CHANGED` with equal `previous` and `current`, the second with `previous` absent.
+- **Fixed:** notifications created before #2201 return their listing titles in normalized form, like every other response: styled letters and digits are ordinary text and emoji and ornamental symbols are removed, and a title with no text left is absent, so the title in another language is shown instead. This covers `GET /v1/me/notifications` (`listNotifications`, also an MCP tool) and the titles in notification emails. No field or shape changed.
+
 ## 2026-12-15 — Taken-down listings are hidden (#3399)
 
 - **Changed:** while a product listing is taken down, `GET /v1/product-listings/{productListingId}/history` (`getProductListingHistory`) and `GET /v1/product-listings/{productListingId}/similar` (`getSimilarProductListings`) return `404 PRODUCT_LISTING_NOT_FOUND`, like its public detail, instead of its history or similar listings.

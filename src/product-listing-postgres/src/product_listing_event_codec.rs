@@ -574,15 +574,18 @@ impl ChangedDto {
             title: self
                 .title
                 .map(|change| {
+                    reject_equal_stored_texts(change.previous.as_ref(), change.current.as_ref())?;
                     Ok::<_, ProductListingEventCodecError>((
                         change
                             .previous
-                            .map(LocalizedTextDto::into_title)
-                            .transpose()?,
+                            .map(LocalizedTextDto::into_changed_title)
+                            .transpose()?
+                            .flatten(),
                         change
                             .current
-                            .map(LocalizedTextDto::into_title)
-                            .transpose()?,
+                            .map(LocalizedTextDto::into_changed_title)
+                            .transpose()?
+                            .flatten(),
                     ))
                 })
                 .transpose()?,
@@ -839,6 +842,34 @@ impl From<&Localized<Language, Description>> for LocalizedTextDto {
     }
 }
 
+/// Rejects a stored title change without a change. The stored texts are compared, not the
+/// presented titles: a source that stopped using styled letters or emoji in its titles has a
+/// stored change that presents as equal, which is a valid event.
+fn reject_equal_stored_texts(
+    previous: Option<&LocalizedTextDto>,
+    current: Option<&LocalizedTextDto>,
+) -> Result<(), ProductListingEventCodecError> {
+    let equal = match (previous, current) {
+        (None, None) => true,
+        (Some(previous), Some(current)) => {
+            previous.language == current.language
+                && previous
+                    .text
+                    .split_whitespace()
+                    .eq(current.text.split_whitespace())
+        }
+        _ => false,
+    };
+    if equal {
+        return Err(ProductListingEventCodecError::InvalidDomainEvent {
+            source: product_listing_core::product_listing_event::RehydrateProductListingEventError::EqualValues {
+                field: "title",
+            },
+        });
+    }
+    Ok(())
+}
+
 impl LocalizedTextDto {
     fn into_title(self) -> Result<Localized<Language, Title>, ProductListingEventCodecError> {
         let language = parse_language(&self.language, "title.language")?;
@@ -848,6 +879,21 @@ impl LocalizedTextDto {
             }
         })?;
         Ok(Localized::new(language, title))
+    }
+
+    /// Decode one side of a stored title change. A title stored before typography
+    /// normalization with no text left, such as one made only of pictographs, is absent; a
+    /// stored empty title remains invalid.
+    fn into_changed_title(
+        self,
+    ) -> Result<Option<Localized<Language, Title>>, ProductListingEventCodecError> {
+        let language = parse_language(&self.language, "title.language")?;
+        let title = crate::title::decode_nonempty_title(&self.text).map_err(|()| {
+            ProductListingEventCodecError::NonCanonicalField {
+                field: "title.text",
+            }
+        })?;
+        Ok(title.map(|title| Localized::new(language, title)))
     }
 
     fn into_description(
@@ -1704,6 +1750,114 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    fn title_change_wire(previous: &str, current: &str) -> Value {
+        json!({"title": {
+            "previous": {"language": "de", "text": previous},
+            "current": {"language": "de", "text": current},
+        }})
+    }
+
+    #[test]
+    fn should_decode_title_changes_whose_stored_texts_present_as_equal() {
+        for (previous, current) in [("𝐕𝐚𝐬𝐞", "Vase"), ("Ｖａｓｅ", "Vase"), ("Vase 🌿", "Vase")]
+        {
+            let wire = title_change_wire(previous, current);
+            let decoded = decode("PRODUCT_LISTING_CHANGED", 1, &wire)
+                .unwrap_or_else(|error| panic!("{previous:?} -> {current:?}: {error}"));
+            let ProductListingEventPayload::Changed(changed) = decoded else {
+                panic!("expected a changed payload");
+            };
+            let title = changed.title().expect("title change");
+            assert_eq!(title.previous(), title.current(), "{previous:?}");
+        }
+    }
+
+    #[test]
+    fn should_reject_title_changes_whose_stored_texts_are_equal() {
+        for (previous, current) in [
+            ("Antiker Stuhl", "Antiker Stuhl"),
+            ("Antiker Stuhl", "Antiker  Stuhl"),
+        ] {
+            let wire = title_change_wire(previous, current);
+            assert!(
+                matches!(
+                    decode("PRODUCT_LISTING_CHANGED", 1, &wire),
+                    Err(ProductListingEventCodecError::InvalidDomainEvent {
+                        source: product_listing_core::product_listing_event::RehydrateProductListingEventError::EqualValues {
+                            field: "title"
+                        }
+                    })
+                ),
+                "{previous:?} -> {current:?}"
+            );
+        }
+        let mut absent = title_change_wire("Antiker Stuhl", "Antiker Stuhl");
+        absent["title"]["previous"] = Value::Null;
+        absent["title"]["current"] = Value::Null;
+        assert!(matches!(
+            decode("PRODUCT_LISTING_CHANGED", 1, &absent),
+            Err(ProductListingEventCodecError::InvalidDomainEvent { .. })
+        ));
+    }
+
+    #[test]
+    fn should_decode_title_change_sides_that_present_without_text_as_absent() {
+        let presented = |wire: &Value| {
+            let decoded = decode("PRODUCT_LISTING_CHANGED", 1, wire)
+                .unwrap_or_else(|error| panic!("{wire}: {error}"));
+            let ProductListingEventPayload::Changed(changed) = decoded else {
+                panic!("expected a changed payload");
+            };
+            let title = changed.title().expect("title change");
+            let text = |side: &Option<Localized<Language, Title>>| {
+                side.as_ref().map(|title| title.payload.as_ref().to_owned())
+            };
+            (text(title.previous()), text(title.current()))
+        };
+
+        assert_eq!(
+            (None, Some("Vase".to_owned())),
+            presented(&title_change_wire("🌿", "Vase"))
+        );
+        assert_eq!(
+            (Some("Vase".to_owned()), None),
+            presented(&title_change_wire("Vase", "✨✨"))
+        );
+        assert_eq!((None, None), presented(&title_change_wire("🌿", "✨")));
+        let mut added = title_change_wire("🌿", "🌿");
+        added["title"]["previous"] = Value::Null;
+        assert_eq!((None, None), presented(&added));
+        let mut cleared = title_change_wire("🌿", "🌿");
+        cleared["title"]["current"] = Value::Null;
+        assert_eq!((None, None), presented(&cleared));
+    }
+
+    #[test]
+    fn should_decode_cleared_and_relanguaged_title_changes() {
+        let mut cleared = title_change_wire("𝐕𝐚𝐬𝐞", "Vase");
+        cleared["title"]["current"] = Value::Null;
+        assert!(decode("PRODUCT_LISTING_CHANGED", 1, &cleared).is_ok());
+
+        let mut relanguaged = title_change_wire("Vase", "Vase");
+        relanguaged["title"]["current"]["language"] = json!("en");
+        assert!(decode("PRODUCT_LISTING_CHANGED", 1, &relanguaged).is_ok());
+    }
+
+    #[test]
+    fn should_reject_stored_empty_title_text_in_changed_events() {
+        for (previous, current) in [("", "Vase"), ("Vase", "")] {
+            assert!(
+                decode(
+                    "PRODUCT_LISTING_CHANGED",
+                    1,
+                    &title_change_wire(previous, current)
+                )
+                .is_err(),
+                "{previous:?} -> {current:?}"
+            );
+        }
     }
 
     #[test]
