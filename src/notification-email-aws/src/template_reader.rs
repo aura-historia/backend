@@ -146,7 +146,7 @@ mod tests {
 
         assert!(matches!(
             templates.render(
-                EmailTemplateType::SearchFilterMatch,
+                EmailTemplateType::WatchlistUpdatePrice,
                 EmailLanguage::En,
                 &json!({})
             ),
@@ -172,9 +172,6 @@ mod tests {
             "product_listing_url": "https://aura-historia.com/en/products/bronze-vase-a1b2c3",
             "home_url": "https://aura-historia.com/en",
             "watchlist_url": "https://aura-historia.com/en/me/watchlist",
-            "search_filter_url": "https://aura-historia.com/en/me/search-filter/a1b2c3d4",
-            "search_filter_id": "a1b2c3d4",
-            "search_filter_name": "Art Nouveau",
             "old_availability": "Available",
             "new_availability": "In stock",
             "old_price": "100,00 €",
@@ -420,9 +417,6 @@ mod tests {
             "product_listing_url": "https://aura-historia.com/en/products/bronze-vase-a1b2c3",
             "home_url": "https://aura-historia.com/en",
             "watchlist_url": "https://aura-historia.com/en/me/watchlist",
-            "search_filter_url": "https://aura-historia.com/en/me/search-filter/a1b2c3d4",
-            "search_filter_id": "a1b2c3d4",
-            "search_filter_name": "Art Nouveau",
             "old_availability": "Available",
             "new_availability": "In stock",
             "old_price": "100,00 €",
@@ -436,17 +430,7 @@ mod tests {
         required_markers: &'static [&'static str],
     }
 
-    fn product_listing_template_contracts() -> [ProductListingTemplateContract; 15] {
-        const SEARCH_FILTER_MARKERS: &[&str] = &[
-            "Ada",
-            "Aster Antiques",
-            "Bronze Vase",
-            "https://images.example.test/bronze-vase.jpg",
-            "https://aura-historia.com/en/products/bronze-vase-a1b2c3",
-            "https://aura-historia.com/en\"",
-            "https://aura-historia.com/en/me/search-filter/a1b2c3d4",
-            "Art Nouveau",
-        ];
+    fn product_listing_template_contracts() -> [ProductListingTemplateContract; 10] {
         const AVAILABILITY_MARKERS: &[&str] = &[
             "Ada",
             "Aster Antiques",
@@ -471,31 +455,6 @@ mod tests {
         ];
 
         [
-            ProductListingTemplateContract {
-                path: "mjml/search-filter/match/de.mjml",
-                template: include_str!("../../../mjml/search-filter/match/de.mjml"),
-                required_markers: SEARCH_FILTER_MARKERS,
-            },
-            ProductListingTemplateContract {
-                path: "mjml/search-filter/match/en.mjml",
-                template: include_str!("../../../mjml/search-filter/match/en.mjml"),
-                required_markers: SEARCH_FILTER_MARKERS,
-            },
-            ProductListingTemplateContract {
-                path: "mjml/search-filter/match/es.mjml",
-                template: include_str!("../../../mjml/search-filter/match/es.mjml"),
-                required_markers: SEARCH_FILTER_MARKERS,
-            },
-            ProductListingTemplateContract {
-                path: "mjml/search-filter/match/fr.mjml",
-                template: include_str!("../../../mjml/search-filter/match/fr.mjml"),
-                required_markers: SEARCH_FILTER_MARKERS,
-            },
-            ProductListingTemplateContract {
-                path: "mjml/search-filter/match/it.mjml",
-                template: include_str!("../../../mjml/search-filter/match/it.mjml"),
-                required_markers: SEARCH_FILTER_MARKERS,
-            },
             ProductListingTemplateContract {
                 path: "mjml/watchlist/product-update/availability/de.mjml",
                 template: include_str!(

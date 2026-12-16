@@ -77,7 +77,6 @@ impl EmailLanguage {
 pub(crate) enum EmailTemplateType {
     WatchlistUpdatePrice,
     WatchlistUpdateAvailability,
-    SearchFilterMatch,
     SavedSearchDigest,
     PartnershipApplicationApproval,
     PartnershipApplicationRejection,
@@ -88,10 +87,9 @@ pub(crate) enum EmailTemplateType {
 }
 
 impl EmailTemplateType {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::WatchlistUpdatePrice,
         Self::WatchlistUpdateAvailability,
-        Self::SearchFilterMatch,
         Self::SavedSearchDigest,
         Self::PartnershipApplicationApproval,
         Self::PartnershipApplicationRejection,
@@ -102,29 +100,35 @@ impl EmailTemplateType {
     ];
 }
 
-pub(crate) const fn template_type(content: &NotificationContent) -> EmailTemplateType {
+pub(crate) const fn template_type(content: &NotificationContent) -> Option<EmailTemplateType> {
     match content {
         NotificationContent::Watchlist {
             change: NotificationWatchlistChange::PriceChange { .. },
             ..
-        } => EmailTemplateType::WatchlistUpdatePrice,
-        NotificationContent::Watchlist { .. } => EmailTemplateType::WatchlistUpdateAvailability,
-        NotificationContent::SearchFilter { .. } => EmailTemplateType::SearchFilterMatch,
+        } => Some(EmailTemplateType::WatchlistUpdatePrice),
+        NotificationContent::Watchlist { .. } => {
+            Some(EmailTemplateType::WatchlistUpdateAvailability)
+        }
+        // A match of a matching run is emailed only inside a digest, which a database fence
+        // enforces, so no template renders a search-filter match on its own.
+        NotificationContent::SearchFilter { .. } => None,
         NotificationContent::PartnershipApplication {
             decision: PartnershipApplicationDecision::Approved,
             ..
-        } => EmailTemplateType::PartnershipApplicationApproval,
+        } => Some(EmailTemplateType::PartnershipApplicationApproval),
         NotificationContent::PartnershipApplication { .. } => {
-            EmailTemplateType::PartnershipApplicationRejection
+            Some(EmailTemplateType::PartnershipApplicationRejection)
         }
     }
 }
 
 /// The template a delivery to a user account renders: the digest template for a saved-search
-/// digest, otherwise the one its notification content selects.
-pub(crate) fn user_template_type(source: &UserNotificationDeliverySource) -> EmailTemplateType {
+/// digest, otherwise the one its notification content selects, if it has one.
+pub(crate) fn user_template_type(
+    source: &UserNotificationDeliverySource,
+) -> Option<EmailTemplateType> {
     if source.saved_search_digest.is_some() {
-        EmailTemplateType::SavedSearchDigest
+        Some(EmailTemplateType::SavedSearchDigest)
     } else {
         template_type(&source.content)
     }
@@ -135,7 +139,6 @@ pub(crate) const fn template_directory(template_type: EmailTemplateType) -> &'st
     match template_type {
         EmailTemplateType::WatchlistUpdatePrice => "watchlist/product-update/price",
         EmailTemplateType::WatchlistUpdateAvailability => "watchlist/product-update/availability",
-        EmailTemplateType::SearchFilterMatch => "search-filter/match",
         EmailTemplateType::SavedSearchDigest => "search-filter/digest",
         EmailTemplateType::PartnershipApplicationApproval => "partnership-application/approval",
         EmailTemplateType::PartnershipApplicationRejection => "partnership-application/rejection",
@@ -159,7 +162,6 @@ pub(crate) const fn ses_template_tag_value(template_type: EmailTemplateType) -> 
     match template_type {
         EmailTemplateType::WatchlistUpdatePrice => "WATCHLIST_UPDATE_PRICE",
         EmailTemplateType::WatchlistUpdateAvailability => "WATCHLIST_UPDATE_AVAILABILITY",
-        EmailTemplateType::SearchFilterMatch => "SEARCH_FILTER_MATCH",
         EmailTemplateType::SavedSearchDigest => "SAVED_SEARCH_DIGEST",
         EmailTemplateType::PartnershipApplicationApproval => "PARTNERSHIP_APPLICATION_APPROVAL",
         EmailTemplateType::PartnershipApplicationRejection => "PARTNERSHIP_APPLICATION_REJECTION",
@@ -179,7 +181,6 @@ pub(crate) const fn sender_name(template_type: EmailTemplateType) -> &'static st
         | EmailTemplateType::WatchlistUpdateAvailability => {
             "Watchlist Notification | Aura Historia"
         }
-        EmailTemplateType::SearchFilterMatch => "Search Filter Notification | Aura Historia",
         EmailTemplateType::SavedSearchDigest => "Saved Search Digest | Aura Historia",
         EmailTemplateType::PartnershipApplicationApproval
         | EmailTemplateType::PartnershipApplicationRejection => {
@@ -205,7 +206,6 @@ pub(crate) const fn subject(
             EmailTemplateType::WatchlistUpdateAvailability => {
                 "Die Verfügbarkeit eines Artikels auf deiner Merkliste hat sich geändert"
             }
-            EmailTemplateType::SearchFilterMatch => "Neuer Treffer für deinen Suchfilter",
             EmailTemplateType::PartnershipApplicationApproval => "Partnerschaftsantrag genehmigt",
             EmailTemplateType::PartnershipApplicationRejection => {
                 "Update zu deinem Partnerschaftsantrag"
@@ -227,9 +227,6 @@ pub(crate) const fn subject(
             }
             EmailTemplateType::WatchlistUpdateAvailability => {
                 "La disponibilité d’un article de votre liste de souhaits a changé"
-            }
-            EmailTemplateType::SearchFilterMatch => {
-                "Nouveau résultat pour votre filtre de recherche"
             }
             EmailTemplateType::PartnershipApplicationApproval => "Demande de partenariat approuvée",
             EmailTemplateType::PartnershipApplicationRejection => {
@@ -253,7 +250,6 @@ pub(crate) const fn subject(
             EmailTemplateType::WatchlistUpdateAvailability => {
                 "La disponibilidad de un artículo de tu lista de deseos ha cambiado"
             }
-            EmailTemplateType::SearchFilterMatch => "Nuevo resultado para tu filtro de búsqueda",
             EmailTemplateType::PartnershipApplicationApproval => "Solicitud de asociación aprobada",
             EmailTemplateType::PartnershipApplicationRejection => {
                 "Actualización de tu solicitud de asociación"
@@ -274,7 +270,6 @@ pub(crate) const fn subject(
             EmailTemplateType::WatchlistUpdateAvailability => {
                 "La disponibilità di un articolo nella tua lista dei desideri è cambiata"
             }
-            EmailTemplateType::SearchFilterMatch => "Nuovo risultato per il tuo filtro di ricerca",
             EmailTemplateType::PartnershipApplicationApproval => {
                 "Richiesta di partnership approvata"
             }
@@ -295,7 +290,6 @@ pub(crate) const fn subject(
             EmailTemplateType::WatchlistUpdateAvailability => {
                 "Your watchlist item's availability changed"
             }
-            EmailTemplateType::SearchFilterMatch => "New search filter match",
             EmailTemplateType::PartnershipApplicationApproval => "Partnership application approved",
             EmailTemplateType::PartnershipApplicationRejection => "Partnership application update",
             EmailTemplateType::ContentNoticeReceipt => "We have received your notice",
@@ -322,7 +316,6 @@ const fn utm_campaign(template_type: EmailTemplateType) -> &'static str {
     match template_type {
         EmailTemplateType::WatchlistUpdatePrice => "watchlist-update-price",
         EmailTemplateType::WatchlistUpdateAvailability => "watchlist-update-availability",
-        EmailTemplateType::SearchFilterMatch => "search-filter-match",
         EmailTemplateType::SavedSearchDigest => "saved-search-digest",
         EmailTemplateType::PartnershipApplicationApproval => "partnership-application-approval",
         EmailTemplateType::PartnershipApplicationRejection => "partnership-application-rejection",
@@ -404,17 +397,24 @@ impl<'a> FrontendLinks<'a> {
     }
 }
 
-/// The template variables of a delivery to a user account. Its web app links carry the UTM
-/// parameters of the same email kind that [`user_template_type`] selects for rendering.
+/// The template variables of a delivery to a user account, `None` when no template renders its
+/// content ([`user_template_type`]). Its web app links carry the UTM parameters of the same
+/// email kind that [`user_template_type`] selects for rendering.
 pub(crate) fn template_data(
     source: &UserNotificationDeliverySource,
     email_language: EmailLanguage,
     first_name: Option<&str>,
     frontend_origin: &str,
-) -> Value {
-    let links = FrontendLinks::new(frontend_origin, email_language, user_template_type(source));
+) -> Option<Value> {
+    let links = FrontendLinks::new(frontend_origin, email_language, user_template_type(source)?);
     if let Some(digest) = &source.saved_search_digest {
-        return digest_template_data(source, digest, email_language, first_name, links);
+        return Some(digest_template_data(
+            source,
+            digest,
+            email_language,
+            first_name,
+            links,
+        ));
     }
     let localized = source
         .content
@@ -425,7 +425,7 @@ pub(crate) fn template_data(
             .partner_listing_source_ids
             .contains(&listing_source_id)
     };
-    match localized {
+    Some(match localized {
         LocalizedNotificationContent::Watchlist {
             snapshot, change, ..
         } => {
@@ -462,27 +462,7 @@ pub(crate) fn template_data(
             data["watchlist_url"] = json!(links.watchlist());
             add_recipient_data(data, first_name, links)
         }
-        LocalizedNotificationContent::SearchFilter {
-            snapshot,
-            user_search_filter_id,
-            user_search_filter_name,
-            ..
-        } => {
-            let mut data = product_template_data(
-                links,
-                snapshot.listing_source_name.to_string(),
-                is_partner(snapshot.listing_source_id),
-                &snapshot.product_listing_title_slug_id,
-                snapshot.title.map(|title| title.payload.to_string()),
-                presented_image_url(source, snapshot.image, snapshot.content_policy),
-            );
-            let search_filter_id = user_search_filter_id.to_string();
-            data["search_filter_url"] = json!(links.search_filter(&search_filter_id));
-            data["search_filter_id"] = json!(search_filter_id);
-            data["search_filter_name"] = json!(user_search_filter_name.to_string());
-            data["notification_type"] = json!("search_filter_match");
-            add_recipient_data(data, first_name, links)
-        }
+        LocalizedNotificationContent::SearchFilter { .. } => return None,
         LocalizedNotificationContent::PartnershipApplication {
             snapshot, decision, ..
         } => add_recipient_data(
@@ -499,7 +479,7 @@ pub(crate) fn template_data(
             first_name,
             links,
         ),
-    }
+    })
 }
 
 /// The listing image an email may show: none when the listing's content policy hides its images
@@ -778,6 +758,16 @@ mod tests {
 
     const STAGE_ORIGIN: &str = "https://stage.aura-historia.com";
 
+    fn rendered_data(
+        source: &UserNotificationDeliverySource,
+        email_language: EmailLanguage,
+        first_name: Option<&str>,
+        frontend_origin: &str,
+    ) -> Value {
+        template_data(source, email_language, first_name, frontend_origin)
+            .expect("a template renders this content")
+    }
+
     /// `url` with the UTM query the contract gives `campaign`, written out in full.
     fn tagged(url: &str, campaign: &str) -> String {
         format!("{url}?utm_source=transactional&utm_medium=email&utm_campaign={campaign}")
@@ -829,7 +819,7 @@ mod tests {
                 members,
             },
         );
-        let data = template_data(
+        let data = rendered_data(
             &source,
             EmailLanguage::En,
             Some("<img src=x>"),
@@ -851,14 +841,14 @@ mod tests {
             .reverse();
         assert_eq!(
             data,
-            template_data(
+            rendered_data(
                 &source,
                 EmailLanguage::En,
                 Some("<img src=x>"),
                 STAGE_ORIGIN
             )
         );
-        let german = template_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
+        let german = rendered_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
         assert_eq!("Deutscher Titel", german["listings"][0]["title"]);
         let sensitive = source.saved_search_digest.as_mut().unwrap();
         for member in &mut sensitive.members {
@@ -869,7 +859,7 @@ mod tests {
             }
         }
         assert!(
-            template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN)["listings"]
+            rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN)["listings"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -988,14 +978,6 @@ mod tests {
         "La disponibilità di un articolo nella tua lista dei desideri è cambiata"
     )]
     #[case(
-        EmailTemplateType::SearchFilterMatch,
-        "Neuer Treffer für deinen Suchfilter",
-        "New search filter match",
-        "Nouveau résultat pour votre filtre de recherche",
-        "Nuevo resultado para tu filtro de búsqueda",
-        "Nuovo risultato per il tuo filtro di ricerca"
-    )]
-    #[case(
         EmailTemplateType::PartnershipApplicationApproval,
         "Partnerschaftsantrag genehmigt",
         "Partnership application approved",
@@ -1066,10 +1048,6 @@ mod tests {
     #[case(
         EmailTemplateType::WatchlistUpdateAvailability,
         "Watchlist Notification | Aura Historia"
-    )]
-    #[case(
-        EmailTemplateType::SearchFilterMatch,
-        "Search Filter Notification | Aura Historia"
     )]
     #[case(
         EmailTemplateType::SavedSearchDigest,
@@ -1160,7 +1138,7 @@ mod tests {
         #[case] expected_image_url: Option<&str>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let source = source(consent, content_policy)?;
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert_eq!(expected_image_url, data["image_url"].as_str());
         Ok(())
@@ -1182,7 +1160,7 @@ mod tests {
         };
         snapshot.image = Some(Url::parse(image)?);
 
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert_eq!(Some(expected_image_url), data["image_url"].as_str());
         Ok(())
@@ -1192,7 +1170,7 @@ mod tests {
     fn should_link_only_to_aura_historia_and_include_first_name_in_template_data()
     -> Result<(), Box<dyn std::error::Error>> {
         let source = source(false, None)?;
-        let data = template_data(&source, EmailLanguage::En, Some("Ada"), STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, Some("Ada"), STAGE_ORIGIN);
 
         assert_eq!(
             Some(
@@ -1237,7 +1215,7 @@ mod tests {
         let mut source = source(false, None)?;
         source.presentation_preferences.language = Language::Zh;
         let email_language = EmailLanguage::resolve(source.presentation_preferences.language);
-        let data = template_data(&source, email_language, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, email_language, None, STAGE_ORIGIN);
 
         assert_eq!(Some("Available"), data["old_availability"].as_str());
         assert_eq!(Some("In stock"), data["new_availability"].as_str());
@@ -1258,7 +1236,7 @@ mod tests {
             new_availability: Some(ListingAvailability::InStock),
         };
 
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert!(data["old_availability"].is_null());
         assert_eq!(Some("In stock"), data["new_availability"].as_str());
@@ -1291,7 +1269,7 @@ mod tests {
         ]));
 
         let email_language = EmailLanguage::resolve(source.presentation_preferences.language);
-        let data = template_data(&source, email_language, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, email_language, None, STAGE_ORIGIN);
 
         assert_eq!(Some("English title"), data["title"].as_str());
         Ok(())
@@ -1316,7 +1294,7 @@ mod tests {
             new_price: Some(Price::new(MonetaryAmount::from(900_u64), currency).into()),
         };
 
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert_eq!(Some(expected_old_price), data["old_price"].as_str());
         assert_eq!(Some(expected_new_price), data["new_price"].as_str());
@@ -1344,7 +1322,7 @@ mod tests {
             new_price: Some(ProductListingPrice::OnRequest),
         };
 
-        let data = template_data(&source, language, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, language, None, STAGE_ORIGIN);
 
         assert!(data["old_price"].is_null());
         assert_eq!(Some(expected), data["new_price"].as_str());
@@ -1372,7 +1350,7 @@ mod tests {
             ),
         };
 
-        let data = template_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
 
         assert_eq!(Some("1200,00 €"), data["old_price"].as_str());
         assert_eq!(Some("1000,00 € – 1500,00 €"), data["new_price"].as_str());
@@ -1393,7 +1371,7 @@ mod tests {
             new_price: Some(Price::new(MonetaryAmount::from(0_u64), Currency::Eur).into()),
         };
 
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert!(data["old_price"].is_null());
         assert_eq!(Some("0,00 €"), data["new_price"].as_str());
@@ -1415,7 +1393,7 @@ mod tests {
             source.partner_listing_source_ids = HashSet::from([listing_source_id]);
         }
 
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert_eq!(Some(partner), data["listing_source_partner"].as_bool());
         Ok(())
@@ -1450,7 +1428,7 @@ mod tests {
             },
         );
 
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         let mut flags = data["listings"]
             .as_array()
@@ -1535,7 +1513,6 @@ mod tests {
         EmailTemplateType::WatchlistUpdateAvailability,
         "watchlist-update-availability"
     )]
-    #[case(EmailTemplateType::SearchFilterMatch, "search-filter-match")]
     #[case(EmailTemplateType::SavedSearchDigest, "saved-search-digest")]
     #[case(
         EmailTemplateType::PartnershipApplicationApproval,
@@ -1612,7 +1589,7 @@ mod tests {
             decision: PartnershipApplicationDecision::Approved,
         };
 
-        let data = template_data(&source, language, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, language, None, STAGE_ORIGIN);
 
         assert_eq!(
             Some(tagged(expected, "partnership-application-approval").as_str()),
@@ -1622,42 +1599,25 @@ mod tests {
     }
 
     #[test]
-    fn should_link_search_filter_matches_to_the_localized_search_filter()
+    fn should_render_no_template_for_a_search_filter_match_outside_a_digest()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut source = source(false, None)?;
         let NotificationContent::Watchlist { snapshot, .. } = source.content.clone() else {
             panic!("fixture")
         };
-        let filter_id = search_filter_core::user_search_filter_id::UserSearchFilterId::new();
         source.content = NotificationContent::SearchFilter {
             origin_event_id: EventId::new(),
             product_listing_id: ProductListingId::new(),
-            user_search_filter_id: filter_id,
+            user_search_filter_id:
+                search_filter_core::user_search_filter_id::UserSearchFilterId::new(),
             snapshot,
             user_search_filter_name: "Art Nouveau".into(),
         };
 
-        let data = template_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
-
+        assert_eq!(None, user_template_type(&source));
         assert_eq!(
-            Some(
-                tagged(
-                    &format!("https://stage.aura-historia.com/de/me/search-filter/{filter_id}"),
-                    "search-filter-match"
-                )
-                .as_str()
-            ),
-            data["search_filter_url"].as_str()
-        );
-        assert_eq!(
-            Some(
-                tagged(
-                    "https://stage.aura-historia.com/de/products/antique-vase-a1b2c3",
-                    "search-filter-match"
-                )
-                .as_str()
-            ),
-            data["product_listing_url"].as_str()
+            None,
+            template_data(&source, EmailLanguage::De, None, STAGE_ORIGIN)
         );
         Ok(())
     }

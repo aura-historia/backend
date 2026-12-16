@@ -266,9 +266,18 @@ impl SesNotificationChannelSender {
         source: &UserNotificationDeliverySource,
         first_name: Option<&str>,
     ) -> Result<RenderedEmail, NotificationChannelSendError> {
-        let template_type = user_template_type(source);
         let email_language = EmailLanguage::resolve(source.presentation_preferences.language);
-        let data = template_data(source, email_language, first_name, &self.frontend_origin);
+        let (Some(template_type), Some(data)) = (
+            user_template_type(source),
+            template_data(source, email_language, first_name, &self.frontend_origin),
+        ) else {
+            return Err(NotificationChannelSendError::Permanent {
+                code: "EMAIL_CONTENT_UNSUPPORTED",
+                source: box_error(std::io::Error::other(
+                    "no email template renders this notification",
+                )),
+            });
+        };
         self.render(template_type, email_language, &data)
     }
 

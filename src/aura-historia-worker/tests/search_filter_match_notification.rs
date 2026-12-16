@@ -625,7 +625,7 @@ async fn terminal_filter(
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn missing_match_is_retried_then_committed_match_creates_one_notification_and_intent() {
+async fn missing_match_is_retried_then_committed_match_creates_one_notification_without_email() {
     let result: TestResult = async {
         let pool = get_postgres_client().await;
         let user = seed_user(&pool).await?;
@@ -659,7 +659,7 @@ async fn missing_match_is_retried_then_committed_match_creates_one_notification_
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn overlapping_invocations_insert_only_one_match_notification_and_delivery_intent() {
+async fn overlapping_invocations_insert_only_one_match_notification() {
     let result: TestResult = async {
         let pool = get_postgres_client().await;
         let user = seed_user(&pool).await?;
@@ -849,7 +849,8 @@ async fn assert_notification(
             .get("user_search_filter_name")
             .and_then(Value::as_str)
     );
-    assert_eq!(1, rows[0].2);
+    // A match without a run is notified in-app only: individual email no longer exists.
+    assert_eq!(0, rows[0].2);
     Ok(())
 }
 
