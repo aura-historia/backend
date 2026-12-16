@@ -940,53 +940,78 @@ impl EventView {
     }
 }
 
+/// A window of a page projection as one answer carries it.
+struct ProjectionWindow {
+    /// The window, with a marker line where it starts after the beginning or stops before the end.
+    text: String,
+    offset: usize,
+    /// The whole projection's length in characters.
+    chars: usize,
+    truncated: bool,
+    /// What the window leaves out, if anything.
+    truncation: Option<String>,
+}
+
+/// The window of `projection` from `offset` on of at most [`MAX_PROJECTION_CHARS`] characters and
+/// [`MAX_PROJECTION_JSON_BYTES`] as a JSON string. `read_on` names the call that reads on from the
+/// character it is given, for the marker line at the window's end.
+fn projection_window(
+    projection: &str,
+    offset: usize,
+    read_on: impl FnOnce(usize) -> String,
+) -> ProjectionWindow {
+    let chars = projection.chars().count();
+    let offset = offset.min(chars);
+    let mut json_bytes_left = MAX_PROJECTION_JSON_BYTES;
+    let mut text: String = projection
+        .chars()
+        .skip(offset)
+        .take(MAX_PROJECTION_CHARS)
+        .take_while(|character| {
+            let bytes = json_string_bytes(*character);
+            let fits = bytes <= json_bytes_left;
+            if fits {
+                json_bytes_left -= bytes;
+            }
+            fits
+        })
+        .collect();
+    let end = offset + text.chars().count();
+    let truncated = offset > 0 || end < chars;
+    if offset > 0 {
+        text.insert_str(
+            0,
+            &format!("# [continued: the projection from character {offset}]\n"),
+        );
+    }
+    if end < chars {
+        text.push_str(&format!(
+            "\n# [truncated: {} more characters; {} to read on]\n",
+            chars - end,
+            read_on(end)
+        ));
+    }
+    ProjectionWindow {
+        text,
+        offset,
+        chars,
+        truncated,
+        truncation: truncated
+            .then(|| format!("projection: characters {offset} to {end} of {chars}")),
+    }
+}
+
 impl PageProjectionView {
-    /// The projection's window from `offset` on of at most [`MAX_PROJECTION_CHARS`] characters
-    /// and [`MAX_PROJECTION_JSON_BYTES`] as a JSON string, with a marker line where it starts after
-    /// the beginning or stops before the end.
+    /// The projection's [window](projection_window) from `offset` on.
     pub(super) fn of(projection: wire::PageProjection, offset: usize) -> Self {
-        let projection_chars = projection.projection.chars().count();
-        let offset = offset.min(projection_chars);
-        let mut json_bytes_left = MAX_PROJECTION_JSON_BYTES;
-        let mut text: String = projection
-            .projection
-            .chars()
-            .skip(offset)
-            .take(MAX_PROJECTION_CHARS)
-            .take_while(|character| {
-                let bytes = json_string_bytes(*character);
-                let fits = bytes <= json_bytes_left;
-                if fits {
-                    json_bytes_left -= bytes;
-                }
-                fits
-            })
-            .collect();
-        let end = offset + text.chars().count();
-        let projection_truncated = offset > 0 || end < projection_chars;
-        let mut truncations = Vec::new();
-        if projection_truncated {
-            truncations.push(format!(
-                "projection: characters {offset} to {end} of {projection_chars}"
-            ));
-        }
-        if offset > 0 {
-            text.insert_str(
-                0,
-                &format!("# [continued: the projection from character {offset}]\n"),
-            );
-        }
-        if end < projection_chars {
-            let view = match projection.view {
-                PageView::Outline => "",
-                PageView::Markdown => " and view MARKDOWN",
-                PageView::Fields => " and view FIELDS",
-            };
-            text.push_str(&format!(
-                "\n# [truncated: {} more characters; call inspect_page with offset {end}{view} to read on]\n",
-                projection_chars - end
-            ));
-        }
+        let view = match projection.view {
+            PageView::Outline => "",
+            PageView::Markdown => " and view MARKDOWN",
+            PageView::Fields => " and view FIELDS",
+        };
+        let window = projection_window(&projection.projection, offset, |end| {
+            format!("call inspect_page with offset {end}{view}")
+        });
         Self {
             review_id: projection.review_id.to_string(),
             review_page_id: projection.review_page_id.map(|page_id| page_id.to_string()),
@@ -1002,11 +1027,11 @@ impl PageProjectionView {
                 sku: projection.json_ld_product_ids.sku.as_deref().map(value),
             },
             view: projection.view,
-            projection: text,
-            projection_offset: offset,
-            projection_chars,
-            projection_truncated,
-            truncations,
+            projection: window.text,
+            projection_offset: window.offset,
+            projection_chars: window.chars,
+            projection_truncated: window.truncated,
+            truncations: window.truncation.into_iter().collect(),
         }
     }
 }
