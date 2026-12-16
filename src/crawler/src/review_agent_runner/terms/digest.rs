@@ -1,7 +1,6 @@
 //! The digest's terms section: what the terms pass decided, from what the console stored after
 //! each process (the agent's report only where the console could not be read).
 
-use super::MAX_TERMS_FAILURES;
 use super::ledger::{RecheckRecord, RobotsRecord, TermsEntry, TermsRecord};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -45,8 +44,9 @@ pub fn digest_section(entries: &[TermsEntry]) -> String {
     let backfill = processes.iter().filter(|record| record.backfill).count();
     let _ = writeln!(
         out,
-        "{} checks ({} of the backfill), {} decided, ${cost:.2}.\n",
-        processes.len(),
+        "{} checks ({} refused by robots.txt; {} of the backfill), {} decided, ${cost:.2}.\n",
+        processes.len() + robots.len(),
+        robots.len(),
         backfill,
         decided.len()
     );
@@ -97,7 +97,7 @@ pub fn digest_section(entries: &[TermsEntry]) -> String {
             .map(|record| {
                 if record.handed_over() {
                     format!(
-                        "{}: decided UNDECIDED after {MAX_TERMS_FAILURES} processes without a decision; the last: {}",
+                        "{}: decided UNDECIDED by the runner after its terms checks kept ending without a decision; the last: {}",
                         name(record),
                         record.failure_text()
                     )
@@ -243,7 +243,7 @@ mod tests {
         let section = digest_section(&entries);
 
         for expected in [
-            "4 checks (4 of the backfill), 3 decided".to_owned(),
+            "5 checks (1 refused by robots.txt; 4 of the backfill), 3 decided".to_owned(),
             "- ALLOWED: 1".to_owned(),
             "- DISALLOWED: 1".to_owned(),
             "- ROBOTS_DISALLOWED: 1".to_owned(),
@@ -256,9 +256,8 @@ mod tests {
                 "- {} ({}): read /agb",
                 undecided.listing_source_name, undecided.listing_source_id
             ),
-            format!(
-                "decided UNDECIDED after {MAX_TERMS_FAILURES} processes without a decision; the last: stopped after its timeout"
-            ),
+            "decided UNDECIDED by the runner after its terms checks kept ending without a decision; the last: stopped after its timeout"
+                .to_owned(),
             "- Robots Shop (".to_owned(),
             "- CHANGED: 1".to_owned(),
             "changed, decided again before the next crawl: Changed Shop".to_owned(),

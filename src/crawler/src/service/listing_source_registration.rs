@@ -79,7 +79,8 @@ pub trait ListingSourceRegistrationRepository: Send + Sync {
     /// source it does not hold, and moves each source whose stored crawl root differs to the
     /// snapshot's: the move clears the crawl state and frontier of the old root and keeps the
     /// source's URLs, URL pattern and scrape state; a move to another site clears its terms
-    /// decision too. A move onto the host a detected
+    /// decision and backfill pass too ([`apply_scope_hosts_to_terms`]). A move onto the host a
+    /// detected
     /// domain move leads to carries the source's stored URLs over to that host. All of it commits
     /// together or not at all.
     async fn apply_snapshot(
@@ -293,8 +294,9 @@ fn admitting_verdicts() -> String {
 /// is cleared and the clear recorded as the crawler's in its terms history: another site's terms
 /// were not read, so the source waits for a decision of them. Two decisions survive the move: a
 /// partner's consent, given by the business rather than its site, and `DISALLOWED`, whose
-/// `TERMS_DISALLOWED` label stands until a human clears it. An undecided backfill source on another
-/// host loses its backfill pass, so the new site is not crawled before its terms are decided. A
+/// `TERMS_DISALLOWED` label stands until a human clears it. An undecided backfill source the scope
+/// gives another host than it has, or a host after a refresh that left it none, loses its backfill
+/// pass, so no site is crawled before its terms are decided: the backfill knows no other host. A
 /// decision made while its source had no crawl host takes the scope's. A source the scope gives no
 /// crawl host keeps everything; the same host under another crawl root path or `www.` spelling
 /// keeps its decision too.
@@ -336,8 +338,8 @@ async fn apply_scope_hosts_to_terms(
          FROM UNNEST($1::uuid[], $2::text[]) AS scope(listing_source_id, crawl_host) \
          WHERE s.listing_source_id = scope.listing_source_id \
            AND s.terms_verdict IS NULL AND s.terms_backfill \
-           AND s.crawl_host IS NOT NULL AND scope.crawl_host IS NOT NULL \
-           AND s.crawl_host <> scope.crawl_host",
+           AND scope.crawl_host IS NOT NULL \
+           AND s.crawl_host IS DISTINCT FROM scope.crawl_host",
     )
     .bind(ids)
     .bind(crawl_hosts)

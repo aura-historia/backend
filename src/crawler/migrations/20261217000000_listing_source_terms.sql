@@ -52,8 +52,9 @@ ALTER TABLE listing_sources
     -- terms decision.
     ADD COLUMN terms_backfill BOOLEAN NOT NULL DEFAULT FALSE,
     -- The crawl host the decision was made for: a scope refresh that gives the source another
-    -- host clears the decision, since another site's terms were not read. NULL for a decision
-    -- made while the source had no crawl host, which a human made.
+    -- host clears the decision, since another site's terms were not read, except a partner's
+    -- consent and a DISALLOWED decision, which stand until a human acts. NULL for a decision made
+    -- while the source had no crawl host, until a refresh gives it one.
     ADD COLUMN terms_crawl_host TEXT,
     ADD CONSTRAINT listing_sources_terms_shape_check CHECK (
         (terms_verdict IS NULL AND terms_note IS NULL AND terms_clause IS NULL

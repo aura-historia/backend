@@ -592,7 +592,9 @@ fn count(
         .map_or(0, |streak| streak.in_a_row)
         + 1;
     if in_a_row >= limit {
-        streaks.remove(&listing_source_id);
+        // The hand-over is a decision: both runs end with it.
+        state.terms_failures.remove(&listing_source_id);
+        state.terms_unreachable.remove(&listing_source_id);
         return Some(in_a_row);
     }
     streaks.insert(
@@ -610,11 +612,12 @@ fn count(
 /// in the queue as before.
 async fn hand_over(console: &ConsoleClient, record: &TermsRecord, in_a_row: u32) -> bool {
     let last = record.failure_text();
-    let note: String =
-        format!("{in_a_row} terms checks in a row ended without a decision; the last: {last}")
-            .chars()
-            .take(500)
-            .collect();
+    let note: String = format!(
+        "{in_a_row} terms checks since the last decision ended without one; the last: {last}"
+    )
+    .chars()
+    .take(500)
+    .collect();
     let path = format!("/api/source-terms/{}", record.listing_source_id);
     let body = serde_json::json!({ "verdict": "UNDECIDED", "note": note });
     match console.post(&path, &body).await {
@@ -772,7 +775,8 @@ pub(super) mod tests {
 
     /// A shop that does not answer the robots.txt check is waited for without a failure, and
     /// handed over only after [`MAX_TERMS_UNREACHABLE_WAITS`] checks; a failure counts towards
-    /// [`MAX_TERMS_FAILURES`], neither run ends the other, and only a decision ends both.
+    /// [`MAX_TERMS_FAILURES`], neither run ends the other, and only a decision, the runner's
+    /// hand-over included, ends both.
     #[test]
     fn should_wait_for_a_shop_that_does_not_answer_before_handing_its_source_over() {
         let now = OffsetDateTime::now_utc();
@@ -814,7 +818,11 @@ pub(super) mod tests {
             count(&mut state, source, Attempt::Failed, cooldown, now),
             Some(MAX_TERMS_FAILURES)
         );
-        assert!(state.terms_failures.is_empty(), "{state:?}");
+        assert_eq!(
+            state,
+            RunnerState::default(),
+            "the hand-over is a decision: it ends the waits too"
+        );
 
         count(&mut state, source, Attempt::Failed, cooldown, now);
         count(&mut state, source, Attempt::ShopUnreachable, cooldown, now);

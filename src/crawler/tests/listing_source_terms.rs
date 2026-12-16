@@ -918,17 +918,38 @@ async fn should_decide_the_terms_again_when_the_crawl_root_moves_to_another_site
     );
 
     let backfill = ListingSourceId::new();
+    let rootless = ListingSourceId::new();
     let partner = ListingSourceId::new();
     let refusing = ListingSourceId::new();
-    let before = || {
+    let unhosted = ListingSourceId::new();
+    // The scope of each refresh: `rootless` and `unhosted` with the roots given, the other three
+    // on their first sites or, once `moved`, on new ones.
+    let scope = |rootless_root: Option<&str>, unhosted_root: Option<&str>, moved: bool| {
+        let site = |name: &str| {
+            if moved {
+                format!("https://{name}-new.example/")
+            } else {
+                format!("https://{name}.example/")
+            }
+        };
         vec![
-            registered(backfill, "https://backfill.example/"),
-            registered(partner, "https://partner.example/"),
-            registered(refusing, "https://refusing.example/"),
+            registered(backfill, &site("backfill")),
+            RegisteredListingSource {
+                presentation_url: rootless_root.map(str::to_owned),
+                ..registered(rootless, "https://rootless.example/")
+            },
+            registered(partner, &site("partner")),
+            registered(refusing, &site("refusing")),
+            RegisteredListingSource {
+                presentation_url: unhosted_root.map(str::to_owned),
+                ..registered(unhosted, "https://unhosted.example/")
+            },
         ]
     };
-    sync(&pool, TermsGate::Off, before()).await;
+    let rootless_first = Some("https://rootless.example/");
+    sync(&pool, TermsGate::Off, scope(rootless_first, None, false)).await;
     make_backfill(&pool, backfill).await;
+    make_backfill(&pool, rootless).await;
     reviews
         .decide_terms(
             &partner,
@@ -947,27 +968,51 @@ async fn should_decide_the_terms_again_when_the_crawl_root_moves_to_another_site
         )
         .await
         .unwrap();
-    sync(&pool, TermsGate::Required, before()).await;
-    assert!(
-        crawl_enabled(&pool, backfill).await,
-        "crawled while it waits"
-    );
+    reviews
+        .decide_terms(
+            &unhosted,
+            ReviewActor::Human,
+            &without_pages(TermsVerdict::NoTerms, "the shop publishes no terms"),
+            None,
+        )
+        .await
+        .unwrap();
+    sync(
+        &pool,
+        TermsGate::Required,
+        scope(rootless_first, None, false),
+    )
+    .await;
+    for source in [backfill, rootless] {
+        assert!(crawl_enabled(&pool, source).await, "crawled while it waits");
+    }
     assert!(crawl_enabled(&pool, partner).await);
+    // A refresh that leaves `rootless` without a root, and gives `unhosted` its first host, which
+    // its decision takes.
+    sync(
+        &pool,
+        TermsGate::Required,
+        scope(None, Some("https://unhosted.example/"), false),
+    )
+    .await;
+    assert!(crawl_enabled(&pool, unhosted).await);
 
     sync(
         &pool,
         TermsGate::Required,
-        vec![
-            registered(backfill, "https://elsewhere.example/"),
-            registered(partner, "https://partner-new.example/"),
-            registered(refusing, "https://refusing-new.example/"),
-        ],
+        scope(
+            Some("https://rootless-new.example/"),
+            Some("https://unhosted-new.example/"),
+            true,
+        ),
     )
     .await;
-    assert!(
-        !crawl_enabled(&pool, backfill).await,
-        "another site is not crawled before its terms are decided"
-    );
+    for source in [backfill, rootless] {
+        assert!(
+            !crawl_enabled(&pool, source).await,
+            "another site is not crawled before its terms are decided"
+        );
+    }
     assert!(
         crawl_enabled(&pool, partner).await,
         "the consent is the business's"
@@ -979,10 +1024,18 @@ async fn should_decide_the_terms_again_when_the_crawl_root_moves_to_another_site
         Some("TERMS_DISALLOWED")
     );
     assert_eq!(
-        queued(&pool).await,
-        vec![(backfill, false)],
-        "the moved backfill source waits as a new one"
+        history(&pool, unhosted).await,
+        vec![
+            entry("DECIDED", Some("NO_TERMS"), "HUMAN"),
+            entry("CLEARED", None, "SYSTEM"),
+        ],
+        "a decision made without a host is cleared once its host changes"
     );
+    let mut waiting = queued(&pool).await;
+    waiting.sort();
+    let mut expected = vec![(backfill, false), (rootless, false), (unhosted, false)];
+    expected.sort();
+    assert_eq!(waiting, expected, "the moved sources wait as new ones");
 }
 
 /// No entry of the terms history can be changed or deleted; the store refuses a decision whose
