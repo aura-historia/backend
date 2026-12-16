@@ -4,6 +4,15 @@ Owner: Spain (ES) continuous discovery goal, started 2026-11-01. Research and AP
 
 [Ledger](dealers.jsonl) records evidence and API mutation journals. The [index](index.tsv) shows current decisions, the [frontier](frontier.jsonl) holds queued leads and component follow-ups, [searches](searches.jsonl) records sample yields, and [verification](verification.json) records live readbacks. Follow the [discovery skill](../../../../.agents/skills/discover-antique-dealers/SKILL.md).
 
+## 2026-12-16 specialist follow-up
+
+Spain has **224 verified listing sources across 223 Parties**, with **264 locations**, **178 inspected logos**, **179 identified platforms** and **137 delivery profiles**. The ledger records **1,079 exclusions** and **210 deferrals**. The public map counts **207 monitored dealers**. The round used **USD 0** in paid data, with **USD 1.12** recorded cumulatively.
+
+The round reviewed 58 leads across historical recordings, rare books, Old Masters, silver, ceramics, nautical pieces and mid-century lighting and furniture. It found two new and nine known eligible sources, with 28 ineligible and 19 unresolved leads. The live ceiling rose from **243 to 244**, with a working range of **230–265**. Onboarded coverage is **91.8%** of the estimate. Outstanding evidence concerns stock dates, current first-party purchase availability and operator identity. [Search sample](searches.jsonl) · [Frontier](frontier.jsonl)
+
+- **carlosmb – 78 rpm Records & Cylinders** publishes individual prices and order forms for historic records and phonograph cylinders. The verified Madrid address is for correspondence. The delivery profile records domestic postal delivery. The current direct-sale tariff and international destinations are unverified. [Catalogue](https://carlosmb.com/s_privado.php?titulo=Venta%20Directa) · [Delivery terms](https://carlosmb.com/s_legales.htm)
+- **TexTon Vintage** publishes a Figueres showroom by appointment and a separate Portbou fiscal address. Its delivery profile records mainland Spain and the stated handling and delivery windows. The ledger retains the special-size and custom-furniture exceptions and the volume-based packaging charges. Collection and specific destinations outside mainland Spain remain unverified. [Showroom](https://textonvintage.com/es/tienda) · [Delivery terms](https://textonvintage.com/es/content/1-envio-y-devoluciones)
+
 ## 2026-12-16 continuation
 
 Spain has **222 verified listing sources across 221 Parties**, with **261 locations**, **177 inspected logos**, **178 identified platforms** and **135 delivery profiles**. The ledger records **1,060 exclusions** and **198 deferrals**. The public map counts **207 monitored dealers**. The continuation used **USD 0** in paid data, with **USD 1.12** recorded cumulatively.

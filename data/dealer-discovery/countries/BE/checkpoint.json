@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
-  "run": "2026-12-16-be-final",
-  "observedAt": "2026-12-16T06:56:16.985501Z",
+  "run": "2026-12-16-be-08",
+  "observedAt": "2026-12-16T14:38:57.352011Z",
   "counts": {
-    "parties": 195,
-    "listingSources": 196,
-    "locations": 226,
-    "logos": 108,
-    "identifiedPlatforms": 131,
-    "deliveryProfiles": 97,
-    "emptyIngestionMethods": 196,
+    "parties": 203,
+    "listingSources": 204,
+    "locations": 234,
+    "logos": 113,
+    "identifiedPlatforms": 137,
+    "deliveryProfiles": 102,
+    "emptyIngestionMethods": 204,
     "ingestionConfigured": 0,
-    "excluded": 606,
-    "deferred": 180
+    "excluded": 617,
+    "deferred": 192
   },
-  "verification": "PASSED_FULL",
+  "verification": "PASSED_INCREMENTAL",
   "paidDataSpendUsd": 1.12,
   "paidDataSpendThisRunUsd": 0,
   "blockers": [],
@@ -24,21 +24,28 @@
     205,
     230
   ],
-  "verifiedEligibleOwnSiteOperators": 195,
+  "verifiedEligibleOwnSiteOperators": 203,
   "addedOperators": 4,
-  "newExclusions": 3,
+  "newExclusions": 4,
   "newDeferrals": 7,
-  "reconfirmedDeferrals": 1,
-  "newDeliveryProfiles": 4,
-  "newLocations": 5,
+  "reconfirmedDeferrals": 0,
+  "newDeliveryProfiles": 2,
+  "newLocations": 4,
   "newPremisesPrecisionPoints": 4,
-  "locationEnrichmentGaps": [
+  "newCorrespondenceOnlyLocations": 0,
+  "shippingEnrichmentGaps": [
     {
-      "domain": "jukebox-cools.be",
-      "reason": "POSTAL_CONFLICT",
-      "submittedPostalCode": "3971",
-      "candidatePostalCode": "3970"
+      "domain": "arduinen-hoekje.be",
+      "reason": "PUBLISHED_TERMS_UNVERIFIED"
+    },
+    {
+      "domain": "palmyreantiquites.com",
+      "reason": "PUBLISHED_TERMS_UNVERIFIED"
+    },
+    {
+      "domain": "galleryk7.com",
+      "reason": "DESTINATIONS_UNSPECIFIED"
     }
   ],
-  "description": "Two continuation rounds added four own-site dealers, bringing verified eligible own-site coverage to 195 of an estimated 215. All 12 ledgers audited and all current live sources verified. Seghers & Pang's separately removed marketplace source is reflected in the totals. Four of the five new locations have verified premises-precision points."
+  "description": "Regional architectural, decorative arts and rare-book searches added four own-site dealers, bringing verified eligible own-site coverage to 203 of an estimated 215. All 12 ledgers audited. The incremental checkpoint verified four new sources, two shipping or collection profiles and four addresses pinned at premises precision."
 }

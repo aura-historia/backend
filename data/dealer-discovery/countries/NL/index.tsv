@@ -215,6 +215,7 @@ asianafricanart.com	ADDED	WOOCOMMERCE	ls_01m6g94kk1ejp8493qanby1t1m	pty_01m6g94k
 asianandtribalart.com	EXCLUDED				2026-12-06T16:07:27.168371Z	MARKETPLACE_ONLY_STOCK		https://www.asianandtribalart.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 asianartandculture.nl	EXCLUDED				2026-11-03T02:38:07Z	NO_CURRENT_ANTIQUES_STOCK		https://asianartandculture.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 atelierheleen.nl	EXCLUDED				2026-12-07T15:21:30.560553Z	CONTEMPORARY_ART		https://atelierheleen.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+ateliernosh.nl	EXCLUDED				2026-12-16T14:37:17.439761Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.ateliernosh.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 ateliervintagedesign.nl	DEFERRED				2026-12-15T19:55:51.030863Z	QUALIFYING_STOCK_UNVERIFIED		https://ateliervintagedesign.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 atkris.com	ADDED	WEBFLOW	ls_01m964tncteyxtkcsfq12610vz	pty_01m964tncqezrtpa1w58r0168x	2026-12-06T17:01:08.146414Z			https://www.atkris.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 atlasenkaart.nl	ADDED		ls_01m6fjjce7eq6rdjhmr7cbgvaa	pty_01m6fjjcdteqtt581ghwyzxpj6	2026-11-03T02:07:21.253033Z		www.atlasenkaart.nl	https://atlasenkaart.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -247,6 +248,7 @@ beeskneesantiques.com	ADDED	WIX	ls_01m964tk2vey9vmr0xh9216seb	pty_01m964tk2qeq59
 beleefhetverleden.nl	EXCLUDED				2026-12-06T16:36:33.392012Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.beleefhetverleden.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 benko.nl	ADDED		ls_01m6dbd6j5ea69b7k7qzhe2vhs	pty_01m6dbd6hqezrvgj7122qhtra7	2026-11-02T05:23:42.781263Z			https://benko.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 bentleyssite.nl	EXCLUDED				2026-12-07T15:23:44.050381Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.bentleyssite.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+benzinepompen.nl	DEFERRED				2026-12-16T14:34:38.539106Z	CURRENT_OWN_STOCK_UNCONFIRMED		https://benzinepompen.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 bergerendevries.com	EXCLUDED	WIX			2026-12-07T10:56:43.694124Z	NO_INSPECTABLE_STOCK	bergerendevries.nl	https://www.bergerendevries.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 bergsedumphal.nl	EXCLUDED				2026-12-07T15:21:30.584715Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.bergsedumphal.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 berryswinkelsantiek.nl	EXCLUDED				2026-12-06T17:03:55.884000Z	NO_INSPECTABLE_STOCK		https://berryswinkelsantiek.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -264,6 +266,7 @@ biegel-collect.nl	EXCLUDED				2026-12-07T17:17:03.795211Z	OUTSIDE_SPECIALIST_ANT
 bijdepalderhoeve.nl	EXCLUDED	WORDPRESS			2026-12-07T11:08:52.152259Z	NO_INSPECTABLE_STOCK		https://bijdepalderhoeve.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 bijlente.nl	ADDED	MIJNWEBWINKEL	ls_01m6chfnayeaz82mmdfm48707h	pty_01m6chfnajea9r90p1aqwdyne2	2026-11-01T21:50:40.230624Z			https://bijlente.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 bijlvanurk.com	ADDED	WORDPRESS	ls_01m6cqzf58e55swem8zydknp7j	pty_01m6cqzf4seewbskpqk3t2qjy0	2026-11-28T12:27:06.110250Z			https://bijlvanurk.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+bijmitzi.nl	DEFERRED				2026-12-16T14:37:17.439761Z	PRE_1970_MAJORITY_UNCONFIRMED		https://www.bijmitzi.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 bijwilhelmina.nl	ADDED	JOUWWEB	ls_01m6d32feze4w9bvvev2fyf5r1	pty_01m6d32feqe3wvxqkycxhevcr1	2026-11-02T02:58:02.451291Z			https://www.bijwilhelmina.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 bijzonderecollecties.uva.nl	EXCLUDED				2026-12-07T17:31:51.355692Z	NOT_A_DEALER_INSTITUTION		https://bijzonderecollecties.uva.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 binenbaum.com	EXCLUDED				2026-12-06T16:35:23.875141Z	NEW_GOODS_MIX		https://binenbaum.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -438,6 +441,7 @@ defransehoeve.nl	EXCLUDED				2026-12-06T17:03:56.020745Z	NEW_GOODS_MIX		https://
 defranselelie.com	ADDED	WEBXPRESS	ls_01m6ebcq6mez8vaj6q34vtt7wk	pty_01m6ebcq68ehy93hje232zgq51	2026-11-02T14:42:41.316145Z			https://www.defranselelie.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 degaarde.com	DEFERRED				2026-12-06T17:03:56.033151Z	SITE_TEMPORARILY_CLOSED		https://degaarde.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 degalanterie.nl	EXCLUDED				2026-12-06T16:06:51.812325Z	NEW_GOODS_MIX	retro-deurbeslag.nl	https://www.degalanterie.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+degekroondehaan.nl	DEFERRED				2026-12-16T14:34:38.539106Z	PRE_1970_MAJORITY_UNCONFIRMED		https://www.degekroondehaan.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 degeleetalage.nl	ADDED	WORDPRESS	ls_01m6ce0xfpesrs7nmp850qwmte	pty_01m6ce0xf8emtapzp0vf8cp1qy	2026-11-01T20:50:11.500361Z			https://degeleetalage.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 degems.nl	EXCLUDED				2026-12-06T17:03:56.044680Z	NO_INSPECTABLE_STOCK		https://degems.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 deglantier.com	ADDED		ls_01m6d8e8ppeyhtzf7ea6p9ect5	pty_01m6d8e8p0e4bazrrkfptx6yf6	2026-11-02T04:31:52.003850Z			https://www.deglantier.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -736,6 +740,7 @@ hetoudehuis.nl	EXCLUDED				2026-12-07T17:41:01.945368Z	OUTSIDE_SPECIALIST_ANTIQU
 hetpakhuis-oudemolen.nl	DEFERRED				2026-12-15T13:44:36.945457+00:00	QUALIFYING_STOCK_UNVERIFIED		https://www.hetpakhuis-oudemolen.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 hetraaymakersantiek.nl	DEFERRED				2026-12-06T21:32:07.224240Z	SECOND_STOREFRONT_OF_EXISTING_OPERATOR		https://www.hetraaymakersantiek.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 hetschurendscharniertje.nl	DEFERRED				2026-12-15T19:55:51.030863Z	QUALIFYING_STOCK_UNVERIFIED		https://www.hetschurendscharniertje.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+hettweededeel.nl	DEFERRED				2026-12-16T14:34:38.539106Z	CURRENT_OWN_STOCK_UNCONFIRMED		https://hettweededeel.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 hetutrechtsarchief.nl	EXCLUDED				2026-12-07T17:30:01.491817Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://hetutrechtsarchief.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 hetvestingmagazijn.nl	DEFERRED				2026-12-15T13:44:36.945457+00:00	CURRENT_OWN_STOCK_NOT_VERIFIED		https://www.hetvestingmagazijn.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 hetwaardeel.nl	EXCLUDED				2026-12-06T17:03:56.190073Z	MARKETPLACE_ONLY_STOCK		https://hetwaardeel.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -834,6 +839,8 @@ josroestantiek.nl	EXCLUDED				2026-12-06T16:06:41.117931Z	CONTEMPORARY_ART		http
 juenju.nl	EXCLUDED	WOOCOMMERCE			2026-12-07T11:06:41.953293Z	NEW_GOODS_MIX		https://juenju.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 jufbrocante.nl	DEFERRED				2026-12-07T17:13:24.556675Z	PRIMARY_SITE_UNAVAILABLE		https://www.jufbrocante.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 juffermans.nl	EXCLUDED	WORDPRESS			2026-12-07T10:56:43.640855Z	CONTEMPORARY_ART	keesvandongen.com	https://juffermans.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+jukeboxdoc.eu	DEFERRED				2026-12-16T14:34:38.539106Z	CURRENT_OWN_STOCK_UNCONFIRMED		https://jukeboxdoc.eu/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+jukeboxgallery.com	EXCLUDED				2026-12-16T14:34:38.539106Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.jukeboxgallery.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 jukeboxshop.nl	EXCLUDED				2026-12-07T15:23:05.224972Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.jukeboxshop.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 jukiamsterdam.com	EXCLUDED	SHOPIFY			2026-12-07T10:56:43.712872Z	NEW_GOODS_MIX		https://jukiamsterdam.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 jurckaantiek.com	EXCLUDED				2026-12-06T16:06:41.148986Z	NO_INSPECTABLE_STOCK		https://jurckaantiek.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -855,6 +862,7 @@ kameleon-design.nl	DEFERRED				2026-12-06T17:09:47.785469Z	PRIMARY_SITE_UNAVAILA
 kameleonboek.nl	ADDED	WOOCOMMERCE	ls_01m96mc32defsaxgd81dqd81mf	pty_01m96mc32cetra2w6011rybn3d	2026-12-06T21:32:47.469169Z			https://www.kameleonboek.nl/?page_id=206	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 karinsbrocanteshop.nl	EXCLUDED				2026-12-07T17:45:37.071251Z	UNTRUSTWORTHY_SITE		https://karinsbrocanteshop.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 kasteelduivenvoorde.nl	EXCLUDED				2026-12-07T17:35:41.555334Z	NOT_A_DEALER_INSTITUTION		https://kasteelduivenvoorde.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+kastjemenou.nl	EXCLUDED				2026-12-16T14:37:17.439761Z	MARKETPLACE_HOSTED		https://www.kastjemenou.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 keerkring.com	ADDED		ls_01m98gqvage3qsty6yamgj6w8x	pty_01m98gqvace2e8rapare041pvk	2026-12-07T15:07:46.700277Z			https://keerkring.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 keestalen.com	EXCLUDED				2026-12-06T16:06:41.197205Z	NO_INSPECTABLE_STOCK		https://keestalen.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 keestaleninboedels.nl	EXCLUDED				2026-12-07T15:23:44.070549Z	NO_INSPECTABLE_STOCK		https://keestaleninboedels.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -1023,6 +1031,7 @@ meubelstoffen.com	EXCLUDED				2026-12-07T17:35:41.628838Z	OUTSIDE_SPECIALIST_ANT
 meutt.nl	ADDED	MIJNWEBWINKEL	ls_01m6czy98ze388jb21r0qg89hq	pty_01m6czy98detqap00v2rh7xf99	2026-11-02T02:03:19.672494Z			https://www.meutt.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 meuzelaar.com	ADDED		ls_01m6dkvb1kedfvqx1gk85vvn23	pty_01m6dkvb19ex18raaaqnyf5gma	2026-11-02T07:51:14.457513Z			https://www.meuzelaar.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 mhs-militaria.com	ADDED	ECWID	ls_01m6fx2gpgerytxq9d9dbey7ag	pty_01m6fx2gp0ett8g0yan333pqqd	2026-11-28T12:27:06.110250Z			https://mhs-militaria.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+michelleszierikzee.nl	DEFERRED				2026-12-16T14:34:38.539106Z	PRE_1970_MAJORITY_UNCONFIRMED		https://www.michelleszierikzee.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 mickyfields.nl	EXCLUDED				2026-12-07T19:03:03.654717Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.mickyfields.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 miekezilverberg.com	ADDED	WOOCOMMERCE	ls_01m6g6m6rdeas8b0m3hr5th40d	pty_01m6g6m6qwezg8t3k2v0jt2k93	2026-11-03T07:57:52.245370Z			https://miekezilverberg.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 miekjesbrocante.nl	DEFERRED				2026-12-15T13:44:36.945457+00:00	CURRENT_OWN_STOCK_NOT_VERIFIED		https://miekjesbrocante.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -1135,6 +1144,7 @@ optima-antiquariaat.nl	EXCLUDED				2026-12-07T15:14:22.033521Z	OUTSIDE_SPECIALIS
 oretro.nl	DEFERRED				2026-12-07T17:00:06.894205Z	PRIMARY_SITE_UNAVAILABLE		https://www.oretro.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 orgelcenterroosendaal.nl	EXCLUDED				2026-12-06T16:39:29.744545Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.orgelcenterroosendaal.nl/product-categorie/klokken-pendulen/antiek-friese-staartklokken/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 originalbotanicalprints.com	ADDED	CUSTOM_COMMERCE	ls_01m6f6sagre0krjm3vgjvnr8aa	pty_01m6f6f714e22rhztbw5rp46k3	2026-11-02T22:41:25.509621Z			https://originalbotanicalprints.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+originaljukeboxcompany.nl	ADDED		ls_01m9zme4yteh7t0jsqcw364kjx	pty_01m9zme4yse28r40r9bsfhe4cy	2026-12-16T14:34:55.232523Z			https://www.originaljukeboxcompany.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 orteliusmaps.com	ADDED		ls_01m98s83hpe88ada8q6zvmewbq	pty_01m98s83hjem6v2mcw3xweb49n	2026-12-07T17:36:27.940062Z			https://orteliusmaps.com/stocklists/stocklists.html	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 otia.nl	EXCLUDED				2026-12-06T16:13:54.785147Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://otia.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 ottfinearts.nl	EXCLUDED				2026-12-07T17:45:37.002138Z	NO_INSPECTABLE_STOCK		https://ottfinearts.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -1307,6 +1317,7 @@ santenkraamwoerden.nl	ADDED	MIJNWEBWINKEL	ls_01m6dr3070epqtnx3t1npjf18h	pty_01m6
 santik.nl	EXCLUDED				2026-12-07T15:11:27.001944Z	NEW_GOODS_MIX		https://santik.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 santiline.nl	ADDED	WOOCOMMERCE	ls_01m9wz7xq7erbvmcpgqtzcs3k6	pty_01m9wz7xq2e4b9eeymz48pe6gw	2026-12-15T13:46:02.621535Z			https://santiline.nl/winkel/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 sassafrass-store.com	EXCLUDED				2026-12-07T15:23:16.764762Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.sassafrass-store.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+scheepersantiek.nl	DEFERRED				2026-12-16T14:34:38.539106Z	CURRENT_OWN_STOCK_UNCONFIRMED		https://scheepersantiek.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 scheepsklokkenwinkel.nl	EXCLUDED				2026-12-06T17:08:45.879680Z	NEW_GOODS_MIX		https://scheepsklokkenwinkel.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 schierenberg.nl	ADDED		ls_01m6ch20xfertt7v7brgsk5j0h	pty_01m6ch20wyeywvwab5vyj59g3q	2026-11-01T21:43:13.517453Z			https://schierenberg.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 schievinkantiek.nl	ADDED		ls_01m6ccgtqre59s9z8mbmwxaebm	pty_01m6ccgtq4ez0s3j7vpfey4ghs	2026-11-01T20:23:55.972965Z			https://schievinkantiek.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -1341,6 +1352,7 @@ shop.vintageelectronics.nl	EXCLUDED	OPENCART			2026-12-06T21:45:51.490178Z	NEW_G
 sieraden-an.nl	EXCLUDED				2026-12-07T16:59:05.303660Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.sieraden-an.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 sigmabookshop.com	ADDED		ls_01m98gqwaze7vanms91pyscax7	pty_01m98gqwaxeb5vh9xaxhf2rryf	2026-12-07T15:07:47.889635Z			https://sigmabookshop.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 simonis-buunk.nl	EXCLUDED				2026-11-01T23:38:02.874081Z		simonisbuunk.nl;simonis-buunk.com;simonis-buunk.de;fischersauction.com	https://www.simonis-buunk.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+sinterklaasmijnhobby.nl	EXCLUDED				2026-12-16T14:37:17.439761Z	COLLECTION_ONLY		https://www.sinterklaasmijnhobby.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 sintjan-online.nl	EXCLUDED				2026-12-06T16:40:03.231902Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.sintjan-online.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 sixtyfruits.nl	EXCLUDED	WOOCOMMERCE			2026-12-06T21:54:40.718681Z	NEW_GOODS_MIX		https://sixtyfruits.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 sjaakcuriosashop.nl	EXCLUDED				2026-12-06T17:01:04.635778Z	NO_INSPECTABLE_STOCK		https://www.sjaakcuriosashop.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -1393,6 +1405,7 @@ studioaver.com	EXCLUDED				2026-11-02T03:26:50.498405Z	NON_DEALER_DOMAIN		https:
 studiobonteboel.nl	ADDED	ECWID	ls_01m9658q23e3gr0vjg481ywpvj	pty_01m9658q20ebyvdwyr1cc3wj3a	2026-12-06T17:08:47.896804Z	CURRENT_QUALIFYING_STOCK_UNVERIFIED		https://studiobonteboel.nl/winkel/winkel	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 studiodepelikanen.com	EXCLUDED	WIX			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.studiodepelikanen.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 studiogalli.nl	EXCLUDED	JOUWWEB			2026-12-07T20:18:11.338222Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.studiogalli.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+studioninedesign.nl	ADDED		ls_01m9zme2k2e8tvzf0wkrzmj456	pty_01m9zme2jqerkrxt233ttpm0ng	2026-12-16T14:34:52.796316Z			https://www.studioninedesign.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 stuivertjeantiek.nl	EXCLUDED				2026-12-07T19:02:15.390433Z	NO_INSPECTABLE_STOCK		http://stuivertjeantiek.nl	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 stylishinterior.nl	DEFERRED				2026-12-15T13:44:36.945457+00:00	QUALIFYING_STOCK_UNVERIFIED		https://www.stylishinterior.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 surprisingglass.nl	EXCLUDED				2026-12-07T17:02:11.109133Z	NO_INSPECTABLE_STOCK		https://www.surprisingglass.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -1471,6 +1484,7 @@ ubbensart.com	ADDED	WORDPRESS	ls_01m964cfc5enns8g27sb0skved	pty_01m964cfc4envr6y
 ucollectstamps.com	EXCLUDED				2026-12-07T15:26:43.694852Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://ucollectstamps.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 umbriaantiques.com	EXCLUDED				2026-12-06T21:49:12.825673Z	NO_INSPECTABLE_STOCK		https://www.umbriaantiques.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 uniekeschatten.nl	DEFERRED				2026-12-06T15:53:14.295937Z	PRIMARY_DNS_UNAVAILABLE		https://uniekeschatten.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+uniqua.nl	EXCLUDED				2026-12-16T14:34:38.539106Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://uniqua.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 urbanmodern.nl	ADDED	WOOCOMMERCE	ls_01m963kny6er890nkft0rvyh4s	pty_01m963kny4ez5ayz4h3tvgxkza	2026-12-06T16:39:50.131387Z			https://www.urbanmodern.nl/gallery/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 urbindsign.nl	EXCLUDED				2026-12-07T15:20:21.560184Z	NO_INSPECTABLE_STOCK		https://urbindsign.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 utopiadesign.nl	DEFERRED				2026-12-06T21:49:12.869181Z	PRIMARY_SITE_UNAVAILABLE		https://utopiadesign.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -1510,6 +1524,7 @@ vd-audio.com	EXCLUDED				2026-12-06T21:49:12.939549Z	NO_INSPECTABLE_STOCK		https
 vdabouwmaterialen.nl	EXCLUDED				2026-12-06T16:31:37.612306Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://vdabouwmaterialen.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vdven.com	EXCLUDED				2026-12-07T17:41:01.935632Z	DOMAIN_FOR_SALE_NO_MERCHANT		https://vdven.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 venemaantiques.nl	EXCLUDED				2026-12-07T20:18:10.827528Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.venemaantiques.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+verasvintage.nl	DEFERRED				2026-12-16T14:37:17.439761Z	CURRENT_OWN_STOCK_UNCONFIRMED		https://verasvintage.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 verburgtvintage.nl	EXCLUDED				2026-12-06T17:06:31.887873Z	MARKETPLACE_ONLY_STOCK		https://verburgtvintage.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 verguldekat.nl	ADDED	WOOCOMMERCE	ls_01m6ga6fegeegrt12p71779f3w	pty_01m6ga6fdxe40vx9j8w6f0ae1z	2026-11-03T09:00:17.248408Z			https://verguldekat.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 verhaarantiquair.nl	ADDED	WORDPRESS	ls_01m963krt4eaq80rqhvxd3xhwb	pty_01m963krt1emyacetem5awg2kz	2026-12-06T16:39:52.890221Z			https://www.verhaarantiquair.nl/portfolio/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -1531,6 +1546,7 @@ vindingrijkbreda.nl	EXCLUDED				2026-12-07T17:13:52.131448Z	OUTSIDE_SPECIALIST_A
 vintage-audioscope.nl	ADDED	JOUWWEB	ls_01m6ffmm0cevjvwmym28svhhfe	pty_01m6ffmm06eg2b43aav2h19cgx	2026-11-03T01:16:08.304455Z		www.vintage-audioscope.nl	https://www.vintage-audioscope.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintage-collector.nl	DEFERRED				2026-12-07T15:14:12.090803Z	PRIMARY_SITE_UNAVAILABLE		https://www.vintage-collector.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintage-lamps-amsterdam.com	ADDED	WOOCOMMERCE	ls_01m6ez3270eb8r4a2gymg3knb0	pty_01m6ez326de25rxmrdqkhvtpnm	2026-11-28T12:27:06.110250Z			https://vintage-lamps-amsterdam.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+vintage-living-shop.nl	EXCLUDED				2026-12-16T14:34:38.539106Z	DUPLICATE_CATALOGUE_OF_ADDED_SOURCE		https://vintage-living-shop.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintage-new.nl	EXCLUDED				2026-12-07T19:04:17.823877Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		http://vintage-new.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintage-pareltjes.com	EXCLUDED	SHOPIFY			2026-12-07T11:04:06.989196Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://vintage-pareltjes.com/nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintage-studio.nl	ADDED	WOOCOMMERCE	ls_01m6fq4xz3ec88mqqc9qtt23w8	pty_01m6fq4xybe4ha059r95y3d98k	2026-11-03T03:27:23.789197Z			https://vintage-studio.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -1538,6 +1554,7 @@ vintage.com	EXCLUDED				2026-12-07T17:13:52.143872Z	NO_INSPECTABLE_STOCK		https:
 vintage123.nl	EXCLUDED				2026-12-06T17:06:31.939888Z	MARKETPLACE_ONLY_STOCK		https://www.vintage123.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintage24.nl	DEFERRED				2026-12-15T19:55:51.030863Z	CURRENT_OWN_STOCK_NOT_VERIFIED		https://www.vintage24.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintage2youstore.nl	EXCLUDED				2026-11-01T21:58:09.605256Z			https://www.vintage2youstore.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+vintage4.nl	DEFERRED				2026-12-16T14:34:38.539106Z	PRE_1970_MAJORITY_UNCONFIRMED		https://www.vintage4.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintageandmore.nl	EXCLUDED				2026-12-07T19:02:15.455513Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://vintageandmore.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintagebazar.nl	DEFERRED				2026-12-06T16:08:32.641290Z	PRIMARY_DNS_UNAVAILABLE		https://vintagebazar.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintagebylexie.com	ADDED	SHOPIFY	ls_01m6fn8ns2eqz8by4mg80mezqy	pty_01m6fn8nrhexdr2n1q48r945t2	2026-11-03T02:54:28.914867Z			https://vintagebylexie.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -1565,16 +1582,20 @@ vintagepareltjes.com	DEFERRED				2026-12-06T16:51:56.376603Z	PRIMARY_SITE_UNAVAI
 vintageperzen.nl	EXCLUDED	WOOCOMMERCE			2026-12-07T10:53:15.124316Z	NEW_GOODS_MIX	handgeknoopteperzischetapijten.nl;goedkopeperzischetapijten.nl	https://www.vintageperzen.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintagepoint.nl	EXCLUDED	JOUWWEB			2026-12-07T20:18:11.191687Z	NEW_GOODS_MIX		https://www.vintagepoint.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintageposters.com	EXCLUDED				2026-12-07T15:20:21.592813Z	NO_INSPECTABLE_STOCK		https://vintageposters.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+vintagerotterdam.nl	DEFERRED				2026-12-16T14:37:17.439761Z	CURRENT_OWN_STOCK_UNCONFIRMED		https://vintagerotterdam.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintageshed.nl	EXCLUDED				2026-12-15T19:55:51.030863Z	MARKETPLACE_HOSTED		https://www.vintageshed.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintagetimes.nl	DEFERRED				2026-12-07T22:10:35.828510Z	NO_CURRENT_AVAILABLE_STOCK		https://vintagetimes.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintagetroep.nl	EXCLUDED	JOUWWEB			2026-12-07T20:18:11.203331Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.vintagetroep.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+vintagevedette.nl	EXCLUDED				2026-12-16T14:34:38.539106Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://vintagevedette.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintagevenue.nl	ADDED	WOOCOMMERCE	ls_01m6ep5yt6eftt85dcxzb4wpdq	pty_01m6ep5ysgeapt43vmgkw7b9r5	2026-11-02T17:51:14.342877Z		www.vintagevenue.nl	https://www.vintagevenue.nl/en/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintagevirus.nl	DEFERRED				2026-12-06T16:08:32.653170Z	PRIMARY_DNS_UNAVAILABLE		https://vintagevirus.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintagevoorthuis.nl	EXCLUDED				2026-12-06T21:32:07.921756Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://vintagevoorthuis.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintagewatchesdirect.com	ADDED		ls_01m6dtjzqqet5s4sq3pamk0899	pty_01m6dtjzq9e8drkmhkxd2zg3q7	2026-11-28T12:27:06.110250Z			https://vintagewatchesdirect.com/index.html	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintageway.nl	ADDED	SHOPTRADER	ls_01m6dh0q7ke5d8r9q8vsm5tk7s	pty_01m6dh0q70es1baphe4nq6kj2k	2026-11-02T07:01:45.573133Z			https://www.vintageway.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintagonist.com	ADDED	WOOCOMMERCE	ls_01m6ctaxqkezqt7nfgkfsgcdjn	pty_01m6ctaxq3ebvschge4egfnz2v	2026-11-02T00:25:22.655626Z		vintagonist.nl	https://vintagonist.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+vintamersfoort.nl	DEFERRED				2026-12-16T14:37:17.439761Z	CURRENT_OWN_STOCK_UNCONFIRMED		https://vintamersfoort.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vintedge-design.nl	EXCLUDED				2026-12-06T21:32:07.956557Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.vintedge-design.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+vintorado.nl	DEFERRED				2026-12-16T14:37:17.439761Z	PRE_1970_MAJORITY_UNCONFIRMED		https://vintorado.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vivre.nl	EXCLUDED				2026-12-06T21:37:42.926389Z	NO_INSPECTABLE_STOCK		https://vivre.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vlindersinlijsten.nl	EXCLUDED	JOUWWEB			2026-12-06T21:49:12.958963Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE	derosewinkel.nl	https://www.vlindersinlijsten.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 vlistbrocante.com	EXCLUDED				2026-12-06T21:32:07.439456Z	NO_INSPECTABLE_STOCK		https://vlistbrocante.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
@@ -1624,6 +1645,7 @@ wisselingh.com	EXCLUDED				2026-12-06T16:31:37.602868Z	CONTEMPORARY_ART		https:/
 wo2militaria.com	EXCLUDED				2026-12-07T16:59:05.330684Z	NO_RECENT_STOCK_ACTIVITY		https://wo2militaria.com/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 wondertoys.nl	EXCLUDED				2026-12-07T19:02:15.510208Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://wondertoys.nl/en/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 woodandstones.nl	EXCLUDED				2026-12-06T16:31:37.623075Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.woodandstones.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
+woodstockdesign.nl	ADDED	WOOCOMMERCE	ls_01m9zme3p3esbrbzf7qqvng17k	pty_01m9zme3p1eaebzspsb5d9nagj	2026-12-16T14:34:54.091326Z			https://woodstockdesign.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 woonwinkel-van-toen.nl	ADDED	MIJNWEBWINKEL	ls_01m6dsqrpdewctrw8ghsmr5w8g	pty_01m6dsqrnxewmr15yxme9hvbyz	2026-11-02T09:34:08.979456Z			https://www.woonwinkel-van-toen.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 worldwar2militairy.nl	EXCLUDED				2026-12-07T17:02:55.384540Z	NEW_GOODS_MIX		https://www.worldwar2militairy.nl/	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN
 worldwarcollectibles.com	ADDED	CONCEPT500	ls_01m98hwhf6egcth1fzdnfhf2da	pty_01m98hwhf1evya8134akfe1ncg	2026-12-07T15:27:49.380710Z			https://worldwarcollectibles.com/shop	data/dealer-discovery/countries/NL/dealers.jsonl	DEALER_DOMAIN

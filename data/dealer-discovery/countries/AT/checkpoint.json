@@ -1,24 +1,24 @@
 {
-  "run": "2026-12-16-at-04",
-  "checkpointedAt": "2026-12-16T07:01:21.337251Z",
+  "run": "2026-12-16-at-07",
+  "checkpointedAt": "2026-12-16T15:03:56.187349Z",
   "discoveryStatus": "NEAR_SATURATION",
   "country": "AT",
   "counts": {
-    "parties": 149,
-    "listingSources": 149,
-    "locations": 179,
-    "logos": 117,
-    "identifiedPlatforms": 121,
-    "deliveryProfiles": 89,
-    "emptyIngestionMethods": 8,
+    "parties": 154,
+    "listingSources": 155,
+    "locations": 185,
+    "logos": 119,
+    "identifiedPlatforms": 123,
+    "deliveryProfiles": 95,
+    "emptyIngestionMethods": 14,
     "ingestionConfigured": 141,
-    "excluded": 511,
-    "deferred": 201
+    "excluded": 520,
+    "deferred": 203
   },
   "verificationStatus": "PASSED",
-  "lastPassedRun": "2026-12-16-at-04",
-  "lastPassedAt": "2026-12-16T07:01:18.664799Z",
-  "lastPassedFullVerifiedAt": "2026-12-16T07:01:18.664799Z",
+  "lastPassedRun": "2026-12-16-at-07",
+  "lastPassedAt": "2026-12-16T15:03:33.219374Z",
+  "lastPassedFullVerifiedAt": "2026-12-16T15:03:33.219374Z",
   "ledgerComponents": [
     "data/dealer-discovery/countries/AT/dealers.jsonl",
     "data/dealer-discovery/countries/AT/hosted/bettina-greslehner/dealers.jsonl",
@@ -34,17 +34,19 @@
   "marketEstimate": {
     "dealers": 200,
     "estimatedAt": "2026-12-15T20:23:04.443274Z",
-    "countryLocatedSources": 180,
+    "countryLocatedSources": 186,
     "publicMonitoredSources": 172,
-    "locatedCoveragePercent": 90.0
+    "locatedCoveragePercent": 93.0
   },
   "runChanges": {
-    "newDealers": 3,
-    "newLocations": 4,
-    "newPremisesPoints": 2,
-    "newShippingProfiles": 2,
-    "excluded": 10,
-    "deferred": 4,
-    "foreignLeads": 1
+    "newDealers": 1,
+    "newSources": 1,
+    "newLocations": 2,
+    "newPremisesPoints": 0,
+    "newShippingProfiles": 1,
+    "excluded": 4,
+    "deferred": 5,
+    "foreignLeads": 0,
+    "existingLiveSourcesRechecked": 3
   }
 }

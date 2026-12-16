@@ -1,26 +1,26 @@
 {
-  "run": "2026-12-15-nl-r4",
-  "verifiedAt": "2026-12-16T06:55:05.243764Z",
+  "run": "2026-12-15-nl-r6",
+  "verifiedAt": "2026-12-16T14:37:25.579666Z",
   "scope": "INCREMENTAL",
   "environment": "https://api.aura-historia.com",
   "fullVerifiedAt": "2026-12-15T19:59:29.419282Z",
-  "dealersCheckedThisRun": 4,
-  "dealersReused": 461,
+  "dealersCheckedThisRun": 0,
+  "dealersReused": 468,
   "counts": {
-    "parties": 454,
-    "listingSources": 465,
-    "locations": 477,
+    "parties": 457,
+    "listingSources": 468,
+    "locations": 481,
     "logos": 309,
-    "identifiedPlatforms": 382,
-    "deliveryProfiles": 330,
-    "emptyIngestionMethods": 402,
+    "identifiedPlatforms": 383,
+    "deliveryProfiles": 333,
+    "emptyIngestionMethods": 405,
     "ingestionConfigured": 63,
-    "excluded": 971,
-    "deferred": 214
+    "excluded": 978,
+    "deferred": 226
   },
   "environmentCounts": {
-    "parties": 6824,
-    "listingSources": 6888
+    "parties": 6842,
+    "listingSources": 6907
   },
   "paidDataSpendUsd": 1.12,
   "checks": [
@@ -6202,6 +6202,45 @@
       "verified": true,
       "verifiedAt": "2026-12-16T06:55:05.237131Z",
       "observationDigest": "0ecd426dc21a496c44e99ee0de83a2db0efb24fefff7fbf46d5a5e29c44cb1f7"
+    },
+    {
+      "domain": "studioninedesign.nl",
+      "listingSourceId": "ls_01m9zme2k2e8tvzf0wkrzmj456",
+      "partyId": "pty_01m9zme2jqerkrxt233ttpm0ng",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T14:35:09.956624Z",
+      "observationDigest": "f908f25b40809633c196ff4827498965796b2a06b56a12c7ca10c598c180da9b"
+    },
+    {
+      "domain": "woodstockdesign.nl",
+      "listingSourceId": "ls_01m9zme3p3esbrbzf7qqvng17k",
+      "partyId": "pty_01m9zme3p1eaebzspsb5d9nagj",
+      "locations": 2,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T14:35:10.010471Z",
+      "observationDigest": "d69a3708454d9be79390d9ddad2d1c3f2583f43d5b70898590c6f903b45da5c6"
+    },
+    {
+      "domain": "originaljukeboxcompany.nl",
+      "listingSourceId": "ls_01m9zme4yteh7t0jsqcw364kjx",
+      "partyId": "pty_01m9zme4yse28r40r9bsfhe4cy",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T14:35:09.970622Z",
+      "observationDigest": "4415099b4bd53dd74935b4693c480c639b273f87f124ee4715f59a287df28f82"
     }
   ],
   "ledgerComponents": [
@@ -6209,50 +6248,50 @@
       "ledger": "data/dealer-discovery/countries/NL/dealers.jsonl",
       "verification": "data/dealer-discovery/countries/NL/verification-root.json",
       "scope": "INCREMENTAL",
-      "verifiedAt": "2026-12-16T06:55:05.243764Z",
+      "verifiedAt": "2026-12-16T14:37:25.579666Z",
       "fullVerifiedAt": "2026-12-15T19:59:29.419282Z"
     },
     {
       "ledger": "data/dealer-discovery/countries/NL/hosted/bries-en-bloei/dealers.jsonl",
       "scope": "REMOVAL_READBACK",
-      "verifiedAt": "2026-12-16T06:55:22.288245Z",
+      "verifiedAt": "2026-12-16T14:37:39.383892Z",
       "excluded": 1,
       "removedSourceId": "ls_01m6ehk5kdens99f5ryhwwfbsb"
     },
     {
       "ledger": "data/dealer-discovery/countries/NL/hosted/depot-j-j/dealers.jsonl",
       "scope": "REMOVAL_READBACK",
-      "verifiedAt": "2026-12-16T06:55:22.318503Z",
+      "verifiedAt": "2026-12-16T14:37:39.416338Z",
       "excluded": 1,
       "removedSourceId": "ls_01m6e9j7vpewprwwrdtxe8fwmh"
     },
     {
       "ledger": "data/dealer-discovery/countries/NL/hosted/kunstkabinet/dealers.jsonl",
       "scope": "REMOVAL_READBACK",
-      "verifiedAt": "2026-12-16T06:55:22.351217Z",
+      "verifiedAt": "2026-12-16T14:37:39.445954Z",
       "excluded": 1,
       "removedSourceId": "ls_01m6ejvg67eyqtxdzwws2n1d24"
     },
     {
       "ledger": "data/dealer-discovery/countries/NL/hosted/verzamelkramer/dealers.jsonl",
       "scope": "REMOVAL_READBACK",
-      "verifiedAt": "2026-12-16T06:55:22.388329Z",
+      "verifiedAt": "2026-12-16T14:37:39.476344Z",
       "excluded": 1,
       "removedSourceId": "ls_01m6f5pr0te2v854neqjje13qt"
     }
   ],
   "coverageCheckpoint": {
-    "locatedDealerSources": 464,
-    "locatedManagedSources": 464,
+    "locatedDealerSources": 467,
+    "locatedManagedSources": 467,
     "locatedOtherSources": 0,
     "managedWithoutDutchDefault": [
       "clercqmilitaria.nl"
     ]
   },
   "currentRunAdditions": {
-    "newSources": 20,
-    "verifiedMapPoints": 12,
-    "shippingProfiles": 15,
+    "newSources": 23,
+    "verifiedMapPoints": 15,
+    "shippingProfiles": 18,
     "positions": {
       "dutchcoinlegacy.nl": false,
       "argento.gallery": false,
@@ -6273,20 +6312,18 @@
       "oxidaad.nl": true,
       "jools-interieur.nl": false,
       "posthistorie.nl": false,
-      "tim-tom.nl": true
+      "tim-tom.nl": true,
+      "studioninedesign.nl": true,
+      "woodstockdesign.nl": true,
+      "originaljukeboxcompany.nl": true
     },
     "paidExternalDataSpendUsd": 0
   },
   "latestRoundAdditions": {
-    "newSources": 4,
-    "verifiedMapPoints": 1,
-    "shippingProfiles": 4,
-    "positions": {
-      "dutchcoinlegacy.nl": false,
-      "jools-interieur.nl": false,
-      "posthistorie.nl": false,
-      "tim-tom.nl": true
-    },
+    "newSources": 0,
+    "verifiedMapPoints": 0,
+    "shippingProfiles": 0,
+    "positions": {},
     "paidExternalDataSpendUsd": 0
   }
 }
