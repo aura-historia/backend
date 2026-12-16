@@ -1,26 +1,26 @@
 {
-  "run": "2026-12-15-at-close",
-  "verifiedAt": "2026-12-15T17:36:26.937961Z",
+  "run": "2026-12-16-at-04",
+  "verifiedAt": "2026-12-16T07:01:13.639435Z",
   "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-12-15T17:36:26.937961Z",
-  "dealersCheckedThisRun": 1,
+  "fullVerifiedAt": "2026-12-16T07:01:13.639435Z",
+  "dealersCheckedThisRun": 0,
   "dealersReused": 0,
   "counts": {
-    "parties": 1,
-    "listingSources": 1,
-    "locations": 1,
+    "parties": 0,
+    "listingSources": 0,
+    "locations": 0,
     "logos": 0,
-    "identifiedPlatforms": 1,
-    "deliveryProfiles": 1,
-    "emptyIngestionMethods": 1,
+    "identifiedPlatforms": 0,
+    "deliveryProfiles": 0,
+    "emptyIngestionMethods": 0,
     "ingestionConfigured": 0,
-    "excluded": 0,
+    "excluded": 1,
     "deferred": 0
   },
   "environmentCounts": {
-    "parties": 6823,
-    "listingSources": 6888
+    "parties": 6827,
+    "listingSources": 6891
   },
   "paidDataSpendUsd": 0.0,
   "checks": [
@@ -30,19 +30,5 @@
     "Profile terms and active defaults match reviewed observations",
     "Inventory inheritance has explicit evidence or the single-location dealer policy"
   ],
-  "dealers": [
-    {
-      "domain": "willhaben.at",
-      "listingSourceId": "ls_01m6ghxxr5epnvnt6cvvfmsemg",
-      "partyId": "pty_01m6ghxxqne6fvmfdtj1tr146g",
-      "locations": 1,
-      "logo": false,
-      "platform": "WILLHABEN",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-12-15T17:36:26.934806Z",
-      "observationDigest": "9ef1ae7fb1038b6b641ba3a50f9848fed47853860d22f38c0473122e2b21828a"
-    }
-  ]
+  "dealers": []
 }

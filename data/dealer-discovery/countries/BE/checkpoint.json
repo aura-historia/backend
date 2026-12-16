@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
-  "run": "2026-12-15-be-final",
-  "observedAt": "2026-12-15T17:46:12.274733Z",
+  "run": "2026-12-16-be-final",
+  "observedAt": "2026-12-16T06:56:16.985501Z",
   "counts": {
-    "parties": 192,
-    "listingSources": 193,
-    "locations": 223,
-    "logos": 104,
-    "identifiedPlatforms": 128,
-    "deliveryProfiles": 93,
-    "emptyIngestionMethods": 193,
+    "parties": 195,
+    "listingSources": 196,
+    "locations": 226,
+    "logos": 108,
+    "identifiedPlatforms": 131,
+    "deliveryProfiles": 97,
+    "emptyIngestionMethods": 196,
     "ingestionConfigured": 0,
-    "excluded": 602,
-    "deferred": 173
+    "excluded": 606,
+    "deferred": 180
   },
-  "verification": "PASSED_FULL_AND_FINAL_INCREMENTAL",
+  "verification": "PASSED_FULL",
   "paidDataSpendUsd": 1.12,
   "paidDataSpendThisRunUsd": 0,
   "blockers": [],
@@ -24,13 +24,21 @@
     205,
     230
   ],
-  "verifiedEligibleOwnSiteOperators": 191,
-  "addedOperators": 10,
-  "newExclusions": 9,
-  "reconfirmedExclusions": 1,
-  "newDeferrals": 15,
-  "newDeliveryProfiles": 8,
-  "newLocations": 12,
-  "newPremisesPrecisionPoints": 12,
-  "description": "Four rounds added ten own-site operators, bringing verified eligible own-site coverage to 191 of an estimated 215. The last targeted screen added zero across 36 apparent merchant roots. All 12 ledgers audited and all 193 live sources verified across the main and two active nested ledgers. All new locations have verified premises-precision points."
+  "verifiedEligibleOwnSiteOperators": 195,
+  "addedOperators": 4,
+  "newExclusions": 3,
+  "newDeferrals": 7,
+  "reconfirmedDeferrals": 1,
+  "newDeliveryProfiles": 4,
+  "newLocations": 5,
+  "newPremisesPrecisionPoints": 4,
+  "locationEnrichmentGaps": [
+    {
+      "domain": "jukebox-cools.be",
+      "reason": "POSTAL_CONFLICT",
+      "submittedPostalCode": "3971",
+      "candidatePostalCode": "3970"
+    }
+  ],
+  "description": "Two continuation rounds added four own-site dealers, bringing verified eligible own-site coverage to 195 of an estimated 215. All 12 ledgers audited and all current live sources verified. Seghers & Pang's separately removed marketplace source is reflected in the totals. Four of the five new locations have verified premises-precision points."
 }

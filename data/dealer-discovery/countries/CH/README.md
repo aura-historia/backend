@@ -10,23 +10,26 @@ Only first-party facts assessed strictly above 95% confidence are imported. Auct
 
 Research targets must have direct art and antiques relevance, demonstrated by their own specific art, antique or original vintage-design stock. General secondhand goods, recent fashion, restoration services and directory categories alone do not qualify a dealer.
 
-## Coverage
+## Latest run · 2026-12-15 to 2026-12-16
 
-All 26 cantons remain open. Regional research entries and older dealer/profile leads are tracked in `frontier.jsonl`. VSAK, VSAR, VSBN and regional directories supply leads; sampled dealers and completed batches do not establish exhaustive coverage. Dated individual follow-ups do not block independent discovery.
+The live catalogue has **271 dealer sources** against an estimated 300 eligible dealers, or about **90%**. The public coverage map counts **259 monitored dealers**. The working estimate range is 280–320.
 
-Hosted catalogues have separate ledgers and readbacks under `hosted/`, with ownership limited to the exact merchant catalogue. `country-verification.json` aggregates the root and hosted checks; `verification.json` remains the root-ledger readback. The country index includes all CH-managed sources.
+| Round | Added | Excluded | Deferred | Dealer estimate |
+| --- | ---: | ---: | ---: | ---: |
+| 1 · Regional and historical philately | 8 | 31 | 37 | 300, up from 290 |
+| 2 · Underrepresented cantons and specialist follow-up | 2 | 17 | 18 | 300 |
+| 3 · Historic photography, furniture and collectibles | 2 | 17 | 17 | 300 |
+| 4 · Targeted follow-up of promising catalogues | 0 | 2 | 5 | 300 |
 
-## Current checkpoint
+Round 1 yielded 8 additions from 76 decisions, including carryover reviews. The [Swiss stamp dealers' association](https://sbhv.ch/page6.aspx?IDpage=8&Sprache=de) and related first-party catalogues surfaced three historical stamp shops and justified raising the estimate. Rounds 2 and 3 yielded 2 additions each from 37 and 36 decisions. Round 4 focused on the strongest remaining leads, with no additions from seven decisions. This targeted discovery supplements the earlier nationwide recapture.
 
-ch-2026-11-04-215, 2026-11-04T17:06:54.677611Z. Country totals: 272 ADDED, 325 DEFERRED, 66 EXCLUDED. Paid-data spend USD 0. Country remains open.
+The 12 additions have 15 verified locations, 11 geocoded addresses at premises precision and nine active shipping defaults. Four correspondence-only locations have no selected point. Three sources have no verified direct shipping terms. The canton for Schulé’s Sassel location was confirmed as Vaud and the original premises point was reselected. [Schulé contact](https://20th.ch/contact/) · [Canton of Vaud](https://www.vd.ch/dicirh/dgaic/fusions-de-communes/fusions-de-communes-en-chiffres-2024)
 
-Added MÉROUÉE Sandra Wirth Nikitine, specific current early19thcentury articulated silver spice-fish pair CHF1095/cart and actual physical stock photo inspected. Current native full business footer confirms RutiCH and named business owner, correspondence street without house number only; no premises/stock/pickup invented. Actual branded photographic wordmark inspected and CM4all Shop independently identified by concrete native widget/runtime; weak WordPress hint rejected. Partial CH plus unspecified foreign delivery on prior enquiry, fees/times depend mutual agreement, unknown prices preserved. Empty ingestion and every created resource/default read back. Two exclusions: GMFK current reproduction publisher store with originals retained/priced by individual artists, no allocated own original unit; OldFashion current bare/www domain-sale parking without former-business closure or current operator country claim. Legacy unavailable clock/postcard/furniture domains queued with home unverified. FULL215 resource integrity PASSED all272 sources, zero failures,202empty ingestion and70externally configured preserved. Explicit audits/index/strict country verification repeated, still limited by ingestion drift. USD0, no global blocker, all cantons open.
+Lightmotif Vintage sells historical photographs and publishes Swiss and international postal terms. The record distinguishes the Vésenaz registered office from any pickup or dispatch site. Antik-Schreinerei Fischer’s Hinwil showroom and warehouse display the furniture advertised in its own catalogue. Both new sources passed API readback with empty ingestion. [Lightmotif terms](https://lightmotif-vintage.com/pages/delivery) · [Fischer stock](https://antik-schreinerei.com/unrestaurierte-moebel/)
 
-Strict root and hosted verification failed: 70 sources now have externally configured ingestion. All sources were created with empty ingestion; this workflow preserves external changes. See `country-verification.json` for current observations and actual last successful verification. New resource/default creation readbacks passed. This limits country-wide verification, not independent research. Latest full resource integrity readback: `resource-verification.json` (its own dates/counts apply).
+The [root verification](verification.json) covers 244 sources and the [country readback](country-verification.json) covers 245 including the Degussa record. Separate marketplace cleanup removed Castellino Fine Arts on Anticstore and Vintage Signature on Pamono. This discovery run spent USD 0 on paid research tools.
 
-## Continuation
-
-Continue queued leads and dated follow-ups in `frontier.jsonl`; check all country ownership before mutation. Run explicit country-ledger audits, indexes and verification after each batch. Preserve external ingestion changes and report strict failures honestly; never enable ingestion during onboarding. Raw evidence and temporary orchestration remain under `/tmp/aura-dealer-discovery/CH/`.
+The main remaining leads concern operator identity at Schweizer Münzen, access to Kartenplanet, age mix at Bruni Brocante and Amsel Platten, and current availability at Posters We Love. L’Autographe’s own current catalogue and the commercial register confirm a Mendrisio address. Its managed source still points to the older Geneva catalogue, so the address and storefront migration remain coupled for review. See [the frontier](frontier.jsonl).
 
 ## 2026-11-25 DACH parallel run (CH)
 

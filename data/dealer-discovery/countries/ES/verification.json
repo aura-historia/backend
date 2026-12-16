@@ -1,26 +1,26 @@
 {
-  "run": "2026-12-15-es-r4",
-  "verifiedAt": "2026-12-15T17:40:01.662661Z",
+  "run": "2026-12-16-es-r8",
+  "verifiedAt": "2026-12-16T07:05:53.751751Z",
   "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-12-15T17:40:01.662661Z",
-  "dealersCheckedThisRun": 217,
+  "fullVerifiedAt": "2026-12-16T07:05:53.751751Z",
+  "dealersCheckedThisRun": 222,
   "dealersReused": 0,
   "counts": {
-    "parties": 216,
-    "listingSources": 217,
-    "locations": 254,
-    "logos": 172,
-    "identifiedPlatforms": 173,
-    "deliveryProfiles": 132,
-    "emptyIngestionMethods": 10,
+    "parties": 221,
+    "listingSources": 222,
+    "locations": 261,
+    "logos": 177,
+    "identifiedPlatforms": 178,
+    "deliveryProfiles": 135,
+    "emptyIngestionMethods": 15,
     "ingestionConfigured": 207,
-    "excluded": 1032,
-    "deferred": 169
+    "excluded": 1060,
+    "deferred": 198
   },
   "environmentCounts": {
-    "parties": 6827,
-    "listingSources": 6892
+    "parties": 6830,
+    "listingSources": 6894
   },
   "paidDataSpendUsd": 1.12,
   "checks": [
@@ -43,7 +43,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:38.147594Z",
+      "verifiedAt": "2026-12-16T07:05:32.971277Z",
       "observationDigest": "52465ec439734dedc080f6c5efd11769e46c065f9c6ec2f9fd821d9bce48ea5a"
     },
     {
@@ -58,7 +58,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:38.274971Z",
+      "verifiedAt": "2026-12-16T07:05:33.070915Z",
       "observationDigest": "287d9744dbc7ba2fe8351dae5ec4e4120ddd5f0dcda37e7e6ba60151d4a7414a"
     },
     {
@@ -73,7 +73,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:38.242787Z",
+      "verifiedAt": "2026-12-16T07:05:33.044479Z",
       "observationDigest": "582819d6b7f311b04d0597eca862a0dfa92f371193581b9722f09d3e3f9ba817"
     },
     {
@@ -88,7 +88,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:38.527105Z",
+      "verifiedAt": "2026-12-16T07:05:33.269295Z",
       "observationDigest": "7400a775ee2346e219abe5785bce6d61d76eaac45cef201f637323be39eb9612"
     },
     {
@@ -103,7 +103,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:38.604279Z",
+      "verifiedAt": "2026-12-16T07:05:33.338078Z",
       "observationDigest": "28fa683c7494da321b71c7c0347301a8b32ef6587d61967e1f2dddc69b3bada4"
     },
     {
@@ -118,7 +118,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:38.632852Z",
+      "verifiedAt": "2026-12-16T07:05:33.364703Z",
       "observationDigest": "9dc369f935813ea9960861579f33a7561ead969a7bf370dc299108e005fa5b58"
     },
     {
@@ -133,7 +133,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:38.885538Z",
+      "verifiedAt": "2026-12-16T07:05:33.538548Z",
       "observationDigest": "7fb579a8a5ff1b4247a7bac293e33bec76fad2aa939ae9aa102bb4d6d16e8f0e"
     },
     {
@@ -148,7 +148,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:38.976117Z",
+      "verifiedAt": "2026-12-16T07:05:33.651724Z",
       "observationDigest": "afb5617ab346031477455406f9ef7295a320029ad7a9c6339ad69aa7410a1480"
     },
     {
@@ -163,7 +163,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:38.952551Z",
+      "verifiedAt": "2026-12-16T07:05:33.645931Z",
       "observationDigest": "37e846a4ddf23d8aeca9fd33dc90b4a282f301a95f98c6c3c5c1f5aade1fa4b6"
     },
     {
@@ -178,7 +178,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:39.197283Z",
+      "verifiedAt": "2026-12-16T07:05:33.858473Z",
       "observationDigest": "511814acf3e1bddb0ebb492c172b364b43043997570cd2c17248a4abf2f4b31c"
     },
     {
@@ -193,7 +193,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:39.258174Z",
+      "verifiedAt": "2026-12-16T07:05:33.958947Z",
       "observationDigest": "0556dd2b09cfdab79588f7801f394b98597cbf38e458a1c8cf46410fe1492e38"
     },
     {
@@ -208,7 +208,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:39.264580Z",
+      "verifiedAt": "2026-12-16T07:05:33.962318Z",
       "observationDigest": "ec4c3737092eb53a5bb3078422aa2adcf582f73b488a57bc2e33997047bd2bcb"
     },
     {
@@ -223,7 +223,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:39.528319Z",
+      "verifiedAt": "2026-12-16T07:05:34.167906Z",
       "observationDigest": "5ed02fb85d4147d774accfe94e0d457f541721d0cb1387418adc15dc05e42f80"
     },
     {
@@ -238,7 +238,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:39.529120Z",
+      "verifiedAt": "2026-12-16T07:05:34.222682Z",
       "observationDigest": "c1b4e60242c92116563f0f0bba28b7a86acfbb2f54290630a338589b37df989a"
     },
     {
@@ -253,7 +253,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:39.618412Z",
+      "verifiedAt": "2026-12-16T07:05:34.268792Z",
       "observationDigest": "33424bbb08d697358f352a75eeacf0941dc25b85e1a63607fb72402b7d018fb0"
     },
     {
@@ -268,7 +268,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:39.781916Z",
+      "verifiedAt": "2026-12-16T07:05:34.397921Z",
       "observationDigest": "e95ae68d833b03f06d803ff76c5ed3bcc78919985420b0a33fbb631425274518"
     },
     {
@@ -283,7 +283,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:39.778777Z",
+      "verifiedAt": "2026-12-16T07:05:34.454650Z",
       "observationDigest": "4f200be9407a936c2de3378b7b5a572c8708a0d7eed517fe15e3b259d3e9e715"
     },
     {
@@ -298,7 +298,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:39.894261Z",
+      "verifiedAt": "2026-12-16T07:05:34.549372Z",
       "observationDigest": "907c5ca9b51b4c3b7261b6502f74242cd953ede33509e8cd1f58c5aee3cae90d"
     },
     {
@@ -313,7 +313,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:40.122726Z",
+      "verifiedAt": "2026-12-16T07:05:34.697248Z",
       "observationDigest": "9ee17e1299c6319c94afe5ffc3fc821346b736f639422978aebe82287af1c5a4"
     },
     {
@@ -328,7 +328,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:40.088572Z",
+      "verifiedAt": "2026-12-16T07:05:34.722722Z",
       "observationDigest": "9d98460886943da11a306a305d11d7d00f5a0c267fb1448fffa67c979e399cc1"
     },
     {
@@ -343,7 +343,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:40.132921Z",
+      "verifiedAt": "2026-12-16T07:05:34.768362Z",
       "observationDigest": "b95c427dd712727600bf65a214d1e1efb2a0653062eadd499831bbfa9e06982f"
     },
     {
@@ -358,7 +358,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:40.308654Z",
+      "verifiedAt": "2026-12-16T07:05:34.936146Z",
       "observationDigest": "9421d08087dd33d7902b9e0539cd08575c40471eff5e995873558124589b612b"
     },
     {
@@ -373,7 +373,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:40.363844Z",
+      "verifiedAt": "2026-12-16T07:05:34.970161Z",
       "observationDigest": "afdd964f89b6e82295a6e0e6b3e47ad9db714f833666948c2b1c1fb92e4100be"
     },
     {
@@ -388,7 +388,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:40.360318Z",
+      "verifiedAt": "2026-12-16T07:05:35.003689Z",
       "observationDigest": "a138623f54f182bcecbf0a66fd0f9a150e0923d0a7ab7b0d8fbbce387872b3df"
     },
     {
@@ -403,7 +403,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:40.629083Z",
+      "verifiedAt": "2026-12-16T07:05:35.262940Z",
       "observationDigest": "45e57679aad211d942c8997dc0810577fcf86cf6a1a2e4942b4688213d592c3f"
     },
     {
@@ -418,7 +418,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:40.629663Z",
+      "verifiedAt": "2026-12-16T07:05:35.253460Z",
       "observationDigest": "da88e18a76fcab9f5607c9b095c73c55c3accebe533951910e4974d0449da1e1"
     },
     {
@@ -433,7 +433,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:40.579931Z",
+      "verifiedAt": "2026-12-16T07:05:35.247309Z",
       "observationDigest": "7e034075d0babb849cf641f348b88c0bf16c7ca2733985476efb0b57dd0f5235"
     },
     {
@@ -448,7 +448,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:40.808549Z",
+      "verifiedAt": "2026-12-16T07:05:35.492344Z",
       "observationDigest": "d0a751f90479759b13ab41be122e6cbfab4adf291eea3604962bf2af0af7a9c2"
     },
     {
@@ -463,7 +463,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:40.852619Z",
+      "verifiedAt": "2026-12-16T07:05:35.494656Z",
       "observationDigest": "0d6b889801ca9b4cdaa2201d01e68aa1ed02627b4a19fa063790c3f49bdc9834"
     },
     {
@@ -478,7 +478,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:40.889702Z",
+      "verifiedAt": "2026-12-16T07:05:35.552194Z",
       "observationDigest": "b14c945632e3673940c47da2a15690fb9ebafd0a808351de53474547aca90fe9"
     },
     {
@@ -493,7 +493,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:41.112087Z",
+      "verifiedAt": "2026-12-16T07:05:35.802780Z",
       "observationDigest": "662bb0d95f8005da8dfc2d0ef10ac4ce15cce2baea0ed30f96a02c0dad0b7fd6"
     },
     {
@@ -508,7 +508,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:41.151294Z",
+      "verifiedAt": "2026-12-16T07:05:35.798100Z",
       "observationDigest": "b583dad15575ddb32ca8697c12af4db55f3673b6e4e25e753feb212b86ba0152"
     },
     {
@@ -523,7 +523,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:41.151979Z",
+      "verifiedAt": "2026-12-16T07:05:35.801230Z",
       "observationDigest": "df387742630fb2b9d1971680cbc83280b478a9ed0a639f6c3edbf1914703e11a"
     },
     {
@@ -538,7 +538,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:41.365785Z",
+      "verifiedAt": "2026-12-16T07:05:36.028308Z",
       "observationDigest": "653c3f502ba688dcc6c7fa6e74ea34e7f8ab5e1995d283760c918e42e75d67c4"
     },
     {
@@ -553,7 +553,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:41.459692Z",
+      "verifiedAt": "2026-12-16T07:05:36.042170Z",
       "observationDigest": "917d158bd09e704db4bd06f4cc5fc00c479427ddf511115bd90331d3baa071ba"
     },
     {
@@ -568,7 +568,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:41.408285Z",
+      "verifiedAt": "2026-12-16T07:05:36.045983Z",
       "observationDigest": "67313cdfa3904fb86a15cf37a643809dcfb7e0829891614d8f52f6250324f275"
     },
     {
@@ -583,7 +583,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:41.660119Z",
+      "verifiedAt": "2026-12-16T07:05:36.289584Z",
       "observationDigest": "41c19129cbefabd2f7975d4ce2650630e3b05c493c12c0f5afbf6f48aaf9af7e"
     },
     {
@@ -598,7 +598,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:41.771803Z",
+      "verifiedAt": "2026-12-16T07:05:36.390722Z",
       "observationDigest": "d2d780d05ac572f37ef81b5ef8946475d61ff647a836a0caf5f672a9ddc4020a"
     },
     {
@@ -613,7 +613,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:41.775774Z",
+      "verifiedAt": "2026-12-16T07:05:36.570308Z",
       "observationDigest": "1873479ca9578c6f86122508b20a4327bb6514b12ca2c59ea40bdc10e67cefe6"
     },
     {
@@ -628,7 +628,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:41.949488Z",
+      "verifiedAt": "2026-12-16T07:05:36.573623Z",
       "observationDigest": "aaec032cb5babffda0b48259ebc0c908ad0ea26b171388f169731e2c5d3deaab"
     },
     {
@@ -643,7 +643,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:42.073847Z",
+      "verifiedAt": "2026-12-16T07:05:36.670540Z",
       "observationDigest": "40e8eda734306682a5557d882710de6363d0d69e535d2d00c497e09572a9cf92"
     },
     {
@@ -658,7 +658,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:42.112000Z",
+      "verifiedAt": "2026-12-16T07:05:36.908329Z",
       "observationDigest": "0488fa30e4f34f6ec2b13a87940fd2218b6e81487988dfb94674a36540a08a25"
     },
     {
@@ -673,7 +673,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:42.248761Z",
+      "verifiedAt": "2026-12-16T07:05:36.874945Z",
       "observationDigest": "15f6f17eec72a2f0c81d7eadab76692b0c1437b4c78e920a4ee37d365b14d764"
     },
     {
@@ -688,7 +688,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:42.417969Z",
+      "verifiedAt": "2026-12-16T07:05:36.974791Z",
       "observationDigest": "882216c97411a86b3af14b975f2e6349dc9210274c54c7d6bd90f871369907c6"
     },
     {
@@ -703,7 +703,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:42.507186Z",
+      "verifiedAt": "2026-12-16T07:05:37.182072Z",
       "observationDigest": "979387bbd7327b2a0946aa042fd13ef35cbf674e6463099d488dcde6c09b9aaa"
     },
     {
@@ -718,7 +718,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:42.626570Z",
+      "verifiedAt": "2026-12-16T07:05:37.179520Z",
       "observationDigest": "da6a91d7b6e01186742815927b3a6c0d6ffba689731c84b0c0d63748998df4f9"
     },
     {
@@ -733,7 +733,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:42.806388Z",
+      "verifiedAt": "2026-12-16T07:05:37.247576Z",
       "observationDigest": "9ee240a0888c63e7b46df43a919f6eb01360b663dbebc096805a241cf735d57e"
     },
     {
@@ -748,7 +748,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:42.862966Z",
+      "verifiedAt": "2026-12-16T07:05:37.475734Z",
       "observationDigest": "f382abc1cc4ace0ffc5180a0f3b2959fa72b3eb70ab07b0b7d6f820564e77197"
     },
     {
@@ -763,7 +763,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:42.956954Z",
+      "verifiedAt": "2026-12-16T07:05:37.486280Z",
       "observationDigest": "84def577a2e3aee0b2f7a485007c7d4769531159e03215a8eee1872fd7698e4c"
     },
     {
@@ -778,7 +778,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:43.128640Z",
+      "verifiedAt": "2026-12-16T07:05:37.529931Z",
       "observationDigest": "9b875d8309697dca8b306a86505bc6c6cd7c226b26b810d76e17bf5fc8465b42"
     },
     {
@@ -793,7 +793,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:43.125891Z",
+      "verifiedAt": "2026-12-16T07:05:37.700198Z",
       "observationDigest": "cb5710b722be9911b9cc669e94b6b0c9d778fdbb7f2e84e4760fbbc9bb58e092"
     },
     {
@@ -808,7 +808,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:43.285143Z",
+      "verifiedAt": "2026-12-16T07:05:37.749778Z",
       "observationDigest": "f18229f2464ae298d3f5920edbea8127889b12a1e63c4b526f481f4c90fa8b4a"
     },
     {
@@ -823,7 +823,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:43.425107Z",
+      "verifiedAt": "2026-12-16T07:05:37.824759Z",
       "observationDigest": "94e3a661931c2a6ad9316f6ed3ed2f644839570c925c76599711049d92e573fc"
     },
     {
@@ -838,7 +838,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:43.415119Z",
+      "verifiedAt": "2026-12-16T07:05:38.006798Z",
       "observationDigest": "fe983884785032131ba6157ec91e3ae840666038776a5429841032fddec87a21"
     },
     {
@@ -853,7 +853,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:43.555427Z",
+      "verifiedAt": "2026-12-16T07:05:38.056129Z",
       "observationDigest": "d3bbc1cc1339c192755e38d136b5b0b448c5aeb74923c16bc4415591177fc6be"
     },
     {
@@ -868,7 +868,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:43.631583Z",
+      "verifiedAt": "2026-12-16T07:05:38.069163Z",
       "observationDigest": "da377242a46bd273870a898b32022660cb99ad32e595885851a74f46d0ae2baf"
     },
     {
@@ -883,7 +883,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:43.692958Z",
+      "verifiedAt": "2026-12-16T07:05:38.284694Z",
       "observationDigest": "8b073c1606f09254d57696c4e8193a4dedce4a208670876381f33e8ad959fd52"
     },
     {
@@ -898,7 +898,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:43.859441Z",
+      "verifiedAt": "2026-12-16T07:05:38.392109Z",
       "observationDigest": "c37dd56b9aab6826eaffd0702f234b14e3150af8c75e2a076fa6ab3f68be8411"
     },
     {
@@ -913,7 +913,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:43.901874Z",
+      "verifiedAt": "2026-12-16T07:05:38.368853Z",
       "observationDigest": "bc2c7c67fe66293370b3ae541ed454f7e89f5d3fbf2a09469d9089ed135a8a20"
     },
     {
@@ -928,7 +928,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:43.926076Z",
+      "verifiedAt": "2026-12-16T07:05:38.567108Z",
       "observationDigest": "ca8ac7ff082aae549b73afbb32da40d3214425683e526cf09509ff59536a1369"
     },
     {
@@ -943,7 +943,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:44.146140Z",
+      "verifiedAt": "2026-12-16T07:05:38.694537Z",
       "observationDigest": "7bc140088a96485c43cca9cd30c79e6f38542124f574ead98459cb8307e27b8c"
     },
     {
@@ -958,7 +958,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:44.199451Z",
+      "verifiedAt": "2026-12-16T07:05:38.722848Z",
       "observationDigest": "6637ebb44df54d774e68bebe48269626a944d86f35f713bcb38eef9c02dbb044"
     },
     {
@@ -973,7 +973,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:44.196150Z",
+      "verifiedAt": "2026-12-16T07:05:38.882543Z",
       "observationDigest": "2467cbbe939f2bf0c5a93834376e86fcf616bc985a6b361e57e56a95744be9a7"
     },
     {
@@ -988,7 +988,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:44.354896Z",
+      "verifiedAt": "2026-12-16T07:05:38.943730Z",
       "observationDigest": "ea45957b9966fa040fa48a4871bf993503f22b7d226da7d3926ccead732c4a13"
     },
     {
@@ -1003,7 +1003,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:44.469649Z",
+      "verifiedAt": "2026-12-16T07:05:39.009369Z",
       "observationDigest": "754f29a2fd277de64143a9e970870c84ecf81d215ca65456a17008c669f571fb"
     },
     {
@@ -1018,7 +1018,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:44.472908Z",
+      "verifiedAt": "2026-12-16T07:05:39.184921Z",
       "observationDigest": "5bc540ca5660602ac9ef1373a34a7c2b5afcaa303958d2107de327c52bff6fbb"
     },
     {
@@ -1033,7 +1033,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:44.656455Z",
+      "verifiedAt": "2026-12-16T07:05:39.292438Z",
       "observationDigest": "b40b22fa6a3a263d355b23744889716aa8b74030ee4ebfc9337bd45346343953"
     },
     {
@@ -1048,7 +1048,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:44.728073Z",
+      "verifiedAt": "2026-12-16T07:05:39.334803Z",
       "observationDigest": "3fc09fc1422812bea17efdaa1e413e0d0f0fe91d3a5505f4ec1b0c136e0df818"
     },
     {
@@ -1063,7 +1063,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:44.782722Z",
+      "verifiedAt": "2026-12-16T07:05:39.535252Z",
       "observationDigest": "ede7a56c67c4c710531a13175c021cf23a6f7b3414209420af0e128485e5c711"
     },
     {
@@ -1078,7 +1078,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:44.934581Z",
+      "verifiedAt": "2026-12-16T07:05:39.560201Z",
       "observationDigest": "0ceb02e8a4c286a0b76b170e2ce4761d66428b632bbfc715b8c1be7cbb6d9b62"
     },
     {
@@ -1093,7 +1093,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:45.027814Z",
+      "verifiedAt": "2026-12-16T07:05:39.622505Z",
       "observationDigest": "dcc3460fbf1ab67752d3017da4b92f1d7c2be969ec0415e63d5e0e5f800cb474"
     },
     {
@@ -1108,7 +1108,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:45.053743Z",
+      "verifiedAt": "2026-12-16T07:05:39.756513Z",
       "observationDigest": "5ac71f0639da66119bd4d7a5aa17afce3ee22ce31bff0e6c21d1e56b6813666b"
     },
     {
@@ -1123,7 +1123,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:45.207159Z",
+      "verifiedAt": "2026-12-16T07:05:39.783739Z",
       "observationDigest": "46c8e4a92493547408cc25c87636d637a1dcb9ea0a3d10256b84aba3e01a42e0"
     },
     {
@@ -1138,7 +1138,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:45.308706Z",
+      "verifiedAt": "2026-12-16T07:05:39.841627Z",
       "observationDigest": "39d515799f4f52b2a931bfc6106185738ff7c9db9c209c0203cd7570a06ba963"
     },
     {
@@ -1153,7 +1153,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:45.287965Z",
+      "verifiedAt": "2026-12-16T07:05:39.949048Z",
       "observationDigest": "db56979a715ae39f68cf315e6016e372871a046092db20f695b29cbe70779199"
     },
     {
@@ -1168,7 +1168,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:45.487108Z",
+      "verifiedAt": "2026-12-16T07:05:40.016108Z",
       "observationDigest": "a607988b09a2f561b317a006f365ecea3d1046b9527e9c141c8b23ff7210d68e"
     },
     {
@@ -1183,7 +1183,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:45.594718Z",
+      "verifiedAt": "2026-12-16T07:05:40.102191Z",
       "observationDigest": "d1701cb6716eff3d97f0bdcdfb8be96f15ff25a69ceb1b15e2df145dd9811f80"
     },
     {
@@ -1198,7 +1198,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:45.553514Z",
+      "verifiedAt": "2026-12-16T07:05:40.191839Z",
       "observationDigest": "fef9d86d2107fa62d30260f3a2cb10f87d1cf1c861b17e49423b00e5b0bdd0db"
     },
     {
@@ -1213,7 +1213,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:45.748514Z",
+      "verifiedAt": "2026-12-16T07:05:40.313863Z",
       "observationDigest": "c4913a81cbf47afd13fff4b3929ad7cef5ebc6fb35b8b67351befa3c92dca2ee"
     },
     {
@@ -1228,7 +1228,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:45.831650Z",
+      "verifiedAt": "2026-12-16T07:05:40.400695Z",
       "observationDigest": "f7690e66c9cb803ff70ecbd8d0c6c7b4664df22e70e1ef3150bf73686daf921e"
     },
     {
@@ -1243,7 +1243,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:45.908535Z",
+      "verifiedAt": "2026-12-16T07:05:40.519337Z",
       "observationDigest": "4d603099f5296a95ddd098a87aed68520969bdd5269d593ac56cd9648ac5e652"
     },
     {
@@ -1258,7 +1258,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:46.007720Z",
+      "verifiedAt": "2026-12-16T07:05:40.632709Z",
       "observationDigest": "ca8ea00a571a0d0966caf9b344c56bc05beba83d39e9a78767f63630709fca8a"
     },
     {
@@ -1273,7 +1273,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:46.083803Z",
+      "verifiedAt": "2026-12-16T07:05:40.704056Z",
       "observationDigest": "719832df2ecb4cbe66bc4e9671a065e0b0a16e0538902aa7e2cee38020ebedea"
     },
     {
@@ -1288,7 +1288,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:46.168552Z",
+      "verifiedAt": "2026-12-16T07:05:40.859935Z",
       "observationDigest": "88911622fed771bdf3ab0b919b7365f70ba4dceef56c9a800cf9e7a71854ebc5"
     },
     {
@@ -1303,7 +1303,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:46.244103Z",
+      "verifiedAt": "2026-12-16T07:05:40.917599Z",
       "observationDigest": "e08210152c2229a4b646fada46efb500a646bfd3eaef923d70c5913dcfd18daa"
     },
     {
@@ -1318,7 +1318,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:46.369870Z",
+      "verifiedAt": "2026-12-16T07:05:41.009114Z",
       "observationDigest": "548e7383c5368f8bc1cce2b000d8bba0e76fa293a8e6e0ffaae86f334a3a6c1a"
     },
     {
@@ -1333,7 +1333,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:46.407992Z",
+      "verifiedAt": "2026-12-16T07:05:41.106141Z",
       "observationDigest": "b785360002f11c45b2bb3a57663e0115a732021e19ce47e4118215bcd80eace1"
     },
     {
@@ -1348,7 +1348,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:46.517923Z",
+      "verifiedAt": "2026-12-16T07:05:41.183447Z",
       "observationDigest": "0d07fcdee9cbee20987a0ca59dab83d183547b19800203a67d4765921267b8ff"
     },
     {
@@ -1363,7 +1363,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:46.598936Z",
+      "verifiedAt": "2026-12-16T07:05:41.234379Z",
       "observationDigest": "0274a58133bfeb0db235463d578c2a559643d33d0eae95a112de29081df3e32f"
     },
     {
@@ -1378,7 +1378,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:46.629250Z",
+      "verifiedAt": "2026-12-16T07:05:41.330360Z",
       "observationDigest": "b9bf65e73549b4df17a9a161ac978d53875af014eebf3d77f22132ce2e56ea9f"
     },
     {
@@ -1393,7 +1393,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:46.811728Z",
+      "verifiedAt": "2026-12-16T07:05:41.468750Z",
       "observationDigest": "377308fa2fce99c30ea7e2603144a9a8be9a9425aeb89947d470e5fda71c34bd"
     },
     {
@@ -1408,7 +1408,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:46.877314Z",
+      "verifiedAt": "2026-12-16T07:05:41.512342Z",
       "observationDigest": "04fd5653a6eb73d8fae2f1bfa30dfe4f7a9a9c24a0262aeee5061016488e6c00"
     },
     {
@@ -1423,7 +1423,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:46.887410Z",
+      "verifiedAt": "2026-12-16T07:05:41.613808Z",
       "observationDigest": "c7113f01b9dff9dd0b6bf2ad1ff9a0f53e68da12d2d4e73ff06286cf980950bf"
     },
     {
@@ -1438,7 +1438,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:47.083924Z",
+      "verifiedAt": "2026-12-16T07:05:41.757716Z",
       "observationDigest": "9e9d07ef2de550fb70ccbc230d52dca9878fd2dbdb74a7401bfd40719819bdca"
     },
     {
@@ -1453,7 +1453,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:47.161648Z",
+      "verifiedAt": "2026-12-16T07:05:41.815616Z",
       "observationDigest": "eb7e96e185abf9a1db987361cd63e5676d904f2811023df37810fd753c28951c"
     },
     {
@@ -1468,7 +1468,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:47.168895Z",
+      "verifiedAt": "2026-12-16T07:05:41.918452Z",
       "observationDigest": "88136882fc63330904941954b985d98e16e987fb52c4347686bd791d7295d0aa"
     },
     {
@@ -1483,7 +1483,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:47.384290Z",
+      "verifiedAt": "2026-12-16T07:05:42.080968Z",
       "observationDigest": "fc162ad050fd37200937122c2b0be51a4e0e7373ea5cbef666fd8797c9b2c371"
     },
     {
@@ -1498,7 +1498,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:47.383547Z",
+      "verifiedAt": "2026-12-16T07:05:42.100801Z",
       "observationDigest": "7c0627c25bbcb16c4f0b53c5c342804954613369a8a4a1d54cafda7d65b22f6c"
     },
     {
@@ -1513,7 +1513,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:47.396683Z",
+      "verifiedAt": "2026-12-16T07:05:42.179267Z",
       "observationDigest": "e659add28b9d5da823b4c0889623eae4cdb06224949862a44c27905c89a595a3"
     },
     {
@@ -1528,7 +1528,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:47.624726Z",
+      "verifiedAt": "2026-12-16T07:05:42.350149Z",
       "observationDigest": "58130fd20ee64486f5b53438dfc73a95c837aa2e1d766208ebe94387cbdc86dd"
     },
     {
@@ -1543,7 +1543,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:47.624082Z",
+      "verifiedAt": "2026-12-16T07:05:42.366524Z",
       "observationDigest": "8c33368600ad86467c6b056e7863069657b20c3dc0edab8ff15e1ca95f7ecccb"
     },
     {
@@ -1558,7 +1558,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:47.638665Z",
+      "verifiedAt": "2026-12-16T07:05:42.428673Z",
       "observationDigest": "c8b47430c39096005bfe0ba76ffa17f8c04669836ae132ca297e6193f55a07f5"
     },
     {
@@ -1573,7 +1573,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:47.850550Z",
+      "verifiedAt": "2026-12-16T07:05:42.569977Z",
       "observationDigest": "b51d8c218b60122f39cf5e61df9a8b89c339cd91681cd750241a65dcbadceb30"
     },
     {
@@ -1588,7 +1588,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:47.890196Z",
+      "verifiedAt": "2026-12-16T07:05:42.647214Z",
       "observationDigest": "299b160376b31b81c9635e8f0f57999d3e505ef3ec4ad0f2764b82115e031dab"
     },
     {
@@ -1603,7 +1603,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:47.890753Z",
+      "verifiedAt": "2026-12-16T07:05:42.675322Z",
       "observationDigest": "806fed7cb8598671c635f3275d5e73bfa6a38aaf6185917a928dcd4a6a1bf14c"
     },
     {
@@ -1618,7 +1618,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:48.130526Z",
+      "verifiedAt": "2026-12-16T07:05:42.857635Z",
       "observationDigest": "8eba40bcd890e67eae2e2fcffdee84d5db52c5496bda412482960222b87150ba"
     },
     {
@@ -1633,7 +1633,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:48.124483Z",
+      "verifiedAt": "2026-12-16T07:05:42.887762Z",
       "observationDigest": "7aa996762b78e66e41253334390cb4a3f24f9177dd7239903fde069e69da1a31"
     },
     {
@@ -1648,7 +1648,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:48.162062Z",
+      "verifiedAt": "2026-12-16T07:05:42.971725Z",
       "observationDigest": "3b1f4d14e44e4eafa18e689f0cb847688d5246cb6cdf529ef9ff9b8a48ad1d8d"
     },
     {
@@ -1663,7 +1663,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:48.389888Z",
+      "verifiedAt": "2026-12-16T07:05:43.154710Z",
       "observationDigest": "c1604ed19183e7c4c50532d64b4f5ca7622817cff2c8e9777f41806c4ef00817"
     },
     {
@@ -1678,7 +1678,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:48.351069Z",
+      "verifiedAt": "2026-12-16T07:05:43.139828Z",
       "observationDigest": "20261d286455ac7faf126e25db446403c1946b6f9f8768ab9c90a5856b90558b"
     },
     {
@@ -1693,7 +1693,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:48.427059Z",
+      "verifiedAt": "2026-12-16T07:05:43.274420Z",
       "observationDigest": "c66a458fb49f7174e8de3faf7f52946799df20992f244b813bbc4acd817e885a"
     },
     {
@@ -1708,7 +1708,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:48.622634Z",
+      "verifiedAt": "2026-12-16T07:05:43.454848Z",
       "observationDigest": "18f23be9918476321deef7150ef84fa1a7989568334d1e7bc64313ac660655bc"
     },
     {
@@ -1723,7 +1723,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:48.722444Z",
+      "verifiedAt": "2026-12-16T07:05:43.524354Z",
       "observationDigest": "c82ccaf94d508f07c232243578618afc02f3db2ce15cfe94ee53ee6bf0e4a812"
     },
     {
@@ -1738,7 +1738,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:48.780055Z",
+      "verifiedAt": "2026-12-16T07:05:43.630547Z",
       "observationDigest": "d81481e19a3e30c459b11cf328ca20c77a939d7a683e53f0f9cb0bfe1304f5a5"
     },
     {
@@ -1753,7 +1753,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:48.949382Z",
+      "verifiedAt": "2026-12-16T07:05:43.760318Z",
       "observationDigest": "10d232b1328f5050312771db4cc3b5e8682e39fd145dd65c998c6c7786a55c5e"
     },
     {
@@ -1768,7 +1768,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:49.023622Z",
+      "verifiedAt": "2026-12-16T07:05:43.837547Z",
       "observationDigest": "a3998c9cd6b59a9afdceb40bca206ae6c5d5540ae02346344783b00542849e3e"
     },
     {
@@ -1783,7 +1783,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:49.118194Z",
+      "verifiedAt": "2026-12-16T07:05:43.971479Z",
       "observationDigest": "71a2dcdc4677241981a9a3c3f983e7814db1b910f9d589ec07c86762ce9a9cb1"
     },
     {
@@ -1798,7 +1798,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:49.305244Z",
+      "verifiedAt": "2026-12-16T07:05:44.047943Z",
       "observationDigest": "4d560355620dc2614aabfb907d6a8c8ed2a44a038a6a3f76a932edfd0ad30a55"
     },
     {
@@ -1813,7 +1813,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:49.359789Z",
+      "verifiedAt": "2026-12-16T07:05:44.114756Z",
       "observationDigest": "7e4141e687399287b2fc0c76cec08c9d67c609a42d90a742b823640f984c8463"
     },
     {
@@ -1828,7 +1828,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:49.417738Z",
+      "verifiedAt": "2026-12-16T07:05:44.236297Z",
       "observationDigest": "fa8020b84bb7b3c5234a0b3a0cc57e44e084337c59d54ab6ae9a1ff298561b87"
     },
     {
@@ -1843,7 +1843,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:49.608248Z",
+      "verifiedAt": "2026-12-16T07:05:44.408952Z",
       "observationDigest": "72e626879cbced820b7a6b4d86ea669fcb1faeab35fcfdc3332fca703a4a7dae"
     },
     {
@@ -1858,7 +1858,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:49.625203Z",
+      "verifiedAt": "2026-12-16T07:05:44.435253Z",
       "observationDigest": "9bda4be8c43bbf64d49bf1a7834ece360b108305f4518e8d7f58e4a17312c572"
     },
     {
@@ -1873,7 +1873,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:49.644553Z",
+      "verifiedAt": "2026-12-16T07:05:44.470768Z",
       "observationDigest": "d5bb0ec79e60e5a3553cd4bc543c5f16077e47367f50c2dd46319858c1413f32"
     },
     {
@@ -1888,7 +1888,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:49.881862Z",
+      "verifiedAt": "2026-12-16T07:05:44.720637Z",
       "observationDigest": "385b9947c6ca5ec8a89fe5653bd3ea3b2ba1f5fe8f2964290ff9c44e08e1d2ac"
     },
     {
@@ -1903,7 +1903,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:49.910879Z",
+      "verifiedAt": "2026-12-16T07:05:44.753621Z",
       "observationDigest": "b13397b0981d28670b6b7543a2104d3237dd40994da394cbf1f7ba5064463655"
     },
     {
@@ -1918,7 +1918,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:49.909834Z",
+      "verifiedAt": "2026-12-16T07:05:44.786452Z",
       "observationDigest": "2030129e879b4fda8d494cc13aa25023f6eff55994673ffb35aac84cd6f00bd3"
     },
     {
@@ -1933,7 +1933,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:50.103911Z",
+      "verifiedAt": "2026-12-16T07:05:44.989325Z",
       "observationDigest": "fc9c1d8bef89b2ce12195eebc5e8daf04a7a3d30e0b36b6f08739a009cae2f6c"
     },
     {
@@ -1948,7 +1948,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:50.141218Z",
+      "verifiedAt": "2026-12-16T07:05:45.015731Z",
       "observationDigest": "7c4de3cf6da6f93dc612759d8177f39700ca7a1c8a79c5eb513c1933d47d5a98"
     },
     {
@@ -1963,7 +1963,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:50.149611Z",
+      "verifiedAt": "2026-12-16T07:05:45.038918Z",
       "observationDigest": "4e2785f8c7fa24fbe89d92386e8f6dcf6fca1636eb7dbd4be67c8df846ae3935"
     },
     {
@@ -1978,7 +1978,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:50.357450Z",
+      "verifiedAt": "2026-12-16T07:05:45.230441Z",
       "observationDigest": "a921855606880acdf18bedcb5a102950eb3d046836d5c941eef5cf9809d24ce4"
     },
     {
@@ -1993,7 +1993,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:50.417311Z",
+      "verifiedAt": "2026-12-16T07:05:45.310565Z",
       "observationDigest": "0b9f9193eb0cd1669ed2c349ef2ae465638366a1b55370f1f6da64c96418e567"
     },
     {
@@ -2008,7 +2008,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:50.410549Z",
+      "verifiedAt": "2026-12-16T07:05:45.292561Z",
       "observationDigest": "487a9d3409351458ed00f4a2b850a25861c6cd9f0551f778467cf9028a782d10"
     },
     {
@@ -2023,7 +2023,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:50.652315Z",
+      "verifiedAt": "2026-12-16T07:05:45.574935Z",
       "observationDigest": "ed64dc61590b85a07ae8284ffbc79d67acce8a6177ed3a5c41d00551d7645328"
     },
     {
@@ -2038,7 +2038,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:50.670519Z",
+      "verifiedAt": "2026-12-16T07:05:45.594142Z",
       "observationDigest": "452b36c4e7282ce027f0427ba1af87edc3d5fbacd826eb5b9eeec3b3c286915d"
     },
     {
@@ -2053,7 +2053,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:50.669961Z",
+      "verifiedAt": "2026-12-16T07:05:45.624033Z",
       "observationDigest": "521d351454aa299841873c1ab63a6aa4cc662ca49f689be694c3a51d5be82b1a"
     },
     {
@@ -2068,7 +2068,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:50.873273Z",
+      "verifiedAt": "2026-12-16T07:05:45.807230Z",
       "observationDigest": "3847a621cb93421f2847efb5c2d3099bb911af539e3404692cf6b1b979174441"
     },
     {
@@ -2083,7 +2083,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:50.942711Z",
+      "verifiedAt": "2026-12-16T07:05:45.865812Z",
       "observationDigest": "a4e7cf8c04b3ba3bcb1baa8797fd2a476e4760cd287548e551d86fec2ce98121"
     },
     {
@@ -2098,7 +2098,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:50.944130Z",
+      "verifiedAt": "2026-12-16T07:05:45.900525Z",
       "observationDigest": "610afe1475e5fa894a4eb0b42350abd1021dbf104c0a48af8a36ce4baa268d85"
     },
     {
@@ -2113,7 +2113,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:51.154304Z",
+      "verifiedAt": "2026-12-16T07:05:46.107307Z",
       "observationDigest": "fa6c25fe0375eec0d168f13b1360d612d80332d94bc220cb2a71184e733a02cc"
     },
     {
@@ -2128,7 +2128,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:51.228305Z",
+      "verifiedAt": "2026-12-16T07:05:46.161876Z",
       "observationDigest": "9b2d9c45b898bba9e33f1c3dba25bfca8770c601175e6ddf412f62653c9448d9"
     },
     {
@@ -2143,7 +2143,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:51.229585Z",
+      "verifiedAt": "2026-12-16T07:05:46.191329Z",
       "observationDigest": "72751700ad04eef9709cc05530d07ccd556f2f918168c64685335edc1254edb8"
     },
     {
@@ -2158,7 +2158,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:51.480128Z",
+      "verifiedAt": "2026-12-16T07:05:46.391323Z",
       "observationDigest": "d4792d38c91b8962c77b484a80ac723ecf236811546f36b46307299c48128d7b"
     },
     {
@@ -2173,7 +2173,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:51.531513Z",
+      "verifiedAt": "2026-12-16T07:05:46.439600Z",
       "observationDigest": "8c23e8f943ae5053c182cc83e984fcfb98ba9b52be63b70d2c5ac8241254c57b"
     },
     {
@@ -2188,7 +2188,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:51.544526Z",
+      "verifiedAt": "2026-12-16T07:05:46.468601Z",
       "observationDigest": "2d9c228a6fe6b697f423aaa9f032f87bab678d73da9a66a47747eafa97a49a9c"
     },
     {
@@ -2203,7 +2203,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:51.714239Z",
+      "verifiedAt": "2026-12-16T07:05:46.658181Z",
       "observationDigest": "cb5cec1a2b2c8a1bc739ca247bfe90bf4441066b15a7cfe439d38bcb46a040be"
     },
     {
@@ -2218,7 +2218,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:51.766607Z",
+      "verifiedAt": "2026-12-16T07:05:46.708988Z",
       "observationDigest": "79b58cff823fd3a0de92da67ea17e2a28f59a0deecc7a70c27aa1e5da1b3df0f"
     },
     {
@@ -2233,7 +2233,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:51.838456Z",
+      "verifiedAt": "2026-12-16T07:05:46.770111Z",
       "observationDigest": "a8ce97364a75d6f088650233f6a0a1942a1eff865d9e8e76c14042ba788a9939"
     },
     {
@@ -2248,7 +2248,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:52.013297Z",
+      "verifiedAt": "2026-12-16T07:05:46.901310Z",
       "observationDigest": "06c23202357b47e9013d007b4ea13b16f1690b3cc8c8e10d97ecbf32c54a5bb3"
     },
     {
@@ -2263,7 +2263,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:52.057233Z",
+      "verifiedAt": "2026-12-16T07:05:46.903260Z",
       "observationDigest": "b91fc36aa56b377458f003bbe92be5c3a47371fcbeef01e9e2ca552a38c9a64c"
     },
     {
@@ -2278,7 +2278,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:52.177424Z",
+      "verifiedAt": "2026-12-16T07:05:47.020835Z",
       "observationDigest": "f4cf63b937e08d93bfc89b3e5e99266d9015a56e87c5ec3c8c2a2650e3aa754b"
     },
     {
@@ -2293,7 +2293,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:52.327590Z",
+      "verifiedAt": "2026-12-16T07:05:47.178791Z",
       "observationDigest": "6db4dd05fe86c3fcf35e4e3d29f8366e795e4d9e696663e5f0868161a4d4626b"
     },
     {
@@ -2308,7 +2308,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:52.319884Z",
+      "verifiedAt": "2026-12-16T07:05:47.133261Z",
       "observationDigest": "d2a88f96efb63f83c70c2ad46c49e45d3e5f01799562214e39b5ab4ddfbd27db"
     },
     {
@@ -2323,7 +2323,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:52.558753Z",
+      "verifiedAt": "2026-12-16T07:05:47.314785Z",
       "observationDigest": "89e995786b337756d980a25736532a63523cf1e5e4930da5fc4be95ca4715840"
     },
     {
@@ -2338,7 +2338,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:52.671874Z",
+      "verifiedAt": "2026-12-16T07:05:47.455052Z",
       "observationDigest": "41ac17f88f2f90c1971553519de5589483f04c16c7f7131533ff62b62645de7a"
     },
     {
@@ -2353,7 +2353,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:52.622269Z",
+      "verifiedAt": "2026-12-16T07:05:47.457873Z",
       "observationDigest": "b99d84aa659b7a387d15b22949d26b32de8310dcc77046507cb0b10592aea703"
     },
     {
@@ -2368,7 +2368,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:52.922662Z",
+      "verifiedAt": "2026-12-16T07:05:47.608452Z",
       "observationDigest": "15618ffc9d40c84687a9972bb48c76c0d76382e579ea065aa3154142e61efe3d"
     },
     {
@@ -2383,7 +2383,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:52.964205Z",
+      "verifiedAt": "2026-12-16T07:05:47.749713Z",
       "observationDigest": "c2687314863d6af8994562f6efeda86a166aaa4d507be0193e2f92665bfb0e98"
     },
     {
@@ -2398,7 +2398,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:53.021735Z",
+      "verifiedAt": "2026-12-16T07:05:47.756071Z",
       "observationDigest": "afb9291a2196fb3a0c99fa21d0e2f425f1a968918db6f14db466f1b770d8d5b1"
     },
     {
@@ -2413,7 +2413,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:53.230095Z",
+      "verifiedAt": "2026-12-16T07:05:47.908893Z",
       "observationDigest": "76cc380ce959b104c06e0ce990f604c2a2b0cb78543b30fd286c33ca13c789f2"
     },
     {
@@ -2428,7 +2428,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:53.278589Z",
+      "verifiedAt": "2026-12-16T07:05:48.043524Z",
       "observationDigest": "6f6916ae6a05762ec60942cc8992ecf13d835d2f9eaed264e0b8a0b4cbbbd614"
     },
     {
@@ -2443,7 +2443,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:53.325393Z",
+      "verifiedAt": "2026-12-16T07:05:48.038671Z",
       "observationDigest": "cc2d9b52b7b3ea9110dc75c7ffe27160db51922719da88ffbf5f01e960030e07"
     },
     {
@@ -2458,7 +2458,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:53.518193Z",
+      "verifiedAt": "2026-12-16T07:05:48.202011Z",
       "observationDigest": "7cb2eb64f7d17aae234b0932928dc13930bfc8580668118e0f749488b94f835c"
     },
     {
@@ -2473,7 +2473,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:53.517347Z",
+      "verifiedAt": "2026-12-16T07:05:48.278678Z",
       "observationDigest": "7d5ee226795ec17b87ff60ececbb721870a849a2e6a000991241600c44d013db"
     },
     {
@@ -2488,7 +2488,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:53.566763Z",
+      "verifiedAt": "2026-12-16T07:05:48.292796Z",
       "observationDigest": "78ffb21ace9f16bd02e133c06cdfd329258a5d216f0217bfd344e3ddbd0f41e6"
     },
     {
@@ -2503,7 +2503,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:53.769195Z",
+      "verifiedAt": "2026-12-16T07:05:48.468868Z",
       "observationDigest": "b94d24e412f7f214e5ff4935e7238c990567d1df5c74790f83bacf6e539e423b"
     },
     {
@@ -2518,7 +2518,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:53.739542Z",
+      "verifiedAt": "2026-12-16T07:05:48.508604Z",
       "observationDigest": "210534f6ab5a3e4aef2074c92da5bf49660b5a58ea0a434b607a3ec7475033e6"
     },
     {
@@ -2533,7 +2533,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:53.788097Z",
+      "verifiedAt": "2026-12-16T07:05:48.525707Z",
       "observationDigest": "bae3e405fe89a861a17d6bbb6ad369086246877803e0ec438ac640033d607e7b"
     },
     {
@@ -2548,7 +2548,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:54.009665Z",
+      "verifiedAt": "2026-12-16T07:05:48.738517Z",
       "observationDigest": "4eee071fb73299766f7a8e2ed565c07e7a4bb4a3e37d8a4d0bedfd0aa4b6a784"
     },
     {
@@ -2563,7 +2563,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:53.997384Z",
+      "verifiedAt": "2026-12-16T07:05:48.742095Z",
       "observationDigest": "9c40caa464bb783d2ab448dbcd80b3156c4ed6d13fcac04de9d4937a0e2b4805"
     },
     {
@@ -2578,7 +2578,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:54.108724Z",
+      "verifiedAt": "2026-12-16T07:05:48.850117Z",
       "observationDigest": "4fa96086835c29294ad70f89b475cddae41c9d6448adee03fc5960535b77ce72"
     },
     {
@@ -2593,7 +2593,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:54.303329Z",
+      "verifiedAt": "2026-12-16T07:05:49.016662Z",
       "observationDigest": "2b529c7fcd1a970862282576126e00798c89b46c5f25a53aebc052a66da3c215"
     },
     {
@@ -2608,7 +2608,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:54.244459Z",
+      "verifiedAt": "2026-12-16T07:05:48.983758Z",
       "observationDigest": "7b2ac4cc92bf5d3b61cd22b11612fca28561ad44407cfe35b3357fadc2a03e5e"
     },
     {
@@ -2623,7 +2623,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:54.424121Z",
+      "verifiedAt": "2026-12-16T07:05:49.104499Z",
       "observationDigest": "101312e68ff61ead919f090ec217b8b202c556a11aa3fffc8254c38fceb324d7"
     },
     {
@@ -2638,7 +2638,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:54.524341Z",
+      "verifiedAt": "2026-12-16T07:05:49.200313Z",
       "observationDigest": "881d68974591784df0b74567de3e9243dd54d7526bc3aafc8a1fbf3ecebe86cd"
     },
     {
@@ -2653,7 +2653,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:54.564607Z",
+      "verifiedAt": "2026-12-16T07:05:49.233642Z",
       "observationDigest": "79b1c7b8a9ce5911931746346daa9b34639cc8ba91f050d955e0ea31f72e5e6a"
     },
     {
@@ -2668,7 +2668,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:54.685858Z",
+      "verifiedAt": "2026-12-16T07:05:49.372542Z",
       "observationDigest": "a06778f1432dbb7a3424cf78ab0fec95a880260ff6a26560ca557f228f68227e"
     },
     {
@@ -2683,7 +2683,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:54.741529Z",
+      "verifiedAt": "2026-12-16T07:05:49.431004Z",
       "observationDigest": "ca30c81fd610bed88c8867497c1225b335f9ac548b7afbcc35fcd2c1caec2da9"
     },
     {
@@ -2698,7 +2698,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:54.826467Z",
+      "verifiedAt": "2026-12-16T07:05:49.498345Z",
       "observationDigest": "9546aa60a2cc80cf1d438c2b71252fc07e481b60182bd2675305680c8f1b600c"
     },
     {
@@ -2713,7 +2713,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:54.917086Z",
+      "verifiedAt": "2026-12-16T07:05:49.604584Z",
       "observationDigest": "6c15dc83c11093e5bc3ad09dc4feff332dde0a61e0af42b993a6e2478276849c"
     },
     {
@@ -2728,7 +2728,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:55.028643Z",
+      "verifiedAt": "2026-12-16T07:05:49.711646Z",
       "observationDigest": "5330e50c8ff920911855c881d16b2bc67dd63b6fe82a8fc39e1f35407bc6013a"
     },
     {
@@ -2743,7 +2743,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:55.049103Z",
+      "verifiedAt": "2026-12-16T07:05:49.750075Z",
       "observationDigest": "297923ea778692763dd0480263fe13ae48d49f8e89ef0d71af014695d5e8cfeb"
     },
     {
@@ -2758,7 +2758,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:55.176048Z",
+      "verifiedAt": "2026-12-16T07:05:49.890537Z",
       "observationDigest": "951c7332e499d91d2d2b1b54c61a084e4563a2c2f71b4fc2062757abd3a70e1b"
     },
     {
@@ -2773,7 +2773,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:55.298464Z",
+      "verifiedAt": "2026-12-16T07:05:49.989195Z",
       "observationDigest": "75eec35727bb339c7c84365667861dca57eb10366a1f72757500dd183bebfec9"
     },
     {
@@ -2788,7 +2788,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:55.288409Z",
+      "verifiedAt": "2026-12-16T07:05:49.980423Z",
       "observationDigest": "bf718e31527db30ba3459bc8e25034d2df9bb461aba2565b260b1be13ed4d07c"
     },
     {
@@ -2803,7 +2803,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:55.515329Z",
+      "verifiedAt": "2026-12-16T07:05:50.185237Z",
       "observationDigest": "c3d31b9f308e673bb08c075021e378de3cca488b33196b659739ebf74674bf41"
     },
     {
@@ -2818,7 +2818,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:55.649339Z",
+      "verifiedAt": "2026-12-16T07:05:50.295376Z",
       "observationDigest": "f2d8dc8b1e6bda697133d4127a2f14af8c8b3a21532bdd1ca493ff4bfa4fbb9a"
     },
     {
@@ -2833,7 +2833,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:55.619198Z",
+      "verifiedAt": "2026-12-16T07:05:50.244747Z",
       "observationDigest": "fa18877bba11ff8ac60de38ec1041dd9df73a2336c171bdf16adf643698ff3d5"
     },
     {
@@ -2848,7 +2848,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:55.821040Z",
+      "verifiedAt": "2026-12-16T07:05:50.504820Z",
       "observationDigest": "82bfbb5915f5ee6d1278fd546a3fc56b73f9007e4474bdea174d03d76797be16"
     },
     {
@@ -2863,7 +2863,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:55.905346Z",
+      "verifiedAt": "2026-12-16T07:05:50.592237Z",
       "observationDigest": "bf4dfa7b81518a3fa844f27b1893d49b2ead2ae7106b227f34f1ce419085a6c3"
     },
     {
@@ -2878,7 +2878,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:55.889176Z",
+      "verifiedAt": "2026-12-16T07:05:50.571835Z",
       "observationDigest": "e405893f55aa039b0486784ab87f7efae49d8bc586c23842dce4f9926587d49a"
     },
     {
@@ -2893,7 +2893,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:56.151132Z",
+      "verifiedAt": "2026-12-16T07:05:50.814455Z",
       "observationDigest": "6c67f21fcf47d57ad14deb71361a75991b5c598a71c8ef860b1affc9ebf11668"
     },
     {
@@ -2908,7 +2908,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:56.362196Z",
+      "verifiedAt": "2026-12-16T07:05:50.865540Z",
       "observationDigest": "211c6f9d4530744ebb8c2bb73da307908320ae4d77ef837356e1193f8e9229a9"
     },
     {
@@ -2923,7 +2923,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:56.364160Z",
+      "verifiedAt": "2026-12-16T07:05:50.887057Z",
       "observationDigest": "cbb015d7d25a102e8dda7f6892d7413ce6ee6f1cfe49f4ae2eae9664cf5c62df"
     },
     {
@@ -2938,7 +2938,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:56.550504Z",
+      "verifiedAt": "2026-12-16T07:05:51.127952Z",
       "observationDigest": "75b5cc7b6319caa6f274b6aa94f6344631810e507806eee89a152fadb4cb0196"
     },
     {
@@ -2953,7 +2953,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:56.809399Z",
+      "verifiedAt": "2026-12-16T07:05:51.212494Z",
       "observationDigest": "470501d04aee7931e5b521c7c46522507af12f0eb171d1c5204f84de7c59edf5"
     },
     {
@@ -2968,7 +2968,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:56.730831Z",
+      "verifiedAt": "2026-12-16T07:05:51.168440Z",
       "observationDigest": "49938320862f1a1065427e54242678babe21ae1c08037bb0ca20b4900940fd08"
     },
     {
@@ -2983,7 +2983,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:56.885610Z",
+      "verifiedAt": "2026-12-16T07:05:51.422230Z",
       "observationDigest": "55708bf50bdeafa74a2d8b2c206193b2854120ac32bee4186749925bf6613a6f"
     },
     {
@@ -2998,7 +2998,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:56.993862Z",
+      "verifiedAt": "2026-12-16T07:05:51.406387Z",
       "observationDigest": "e7c615cffd7fe063f51d5567ade9c5c5a8b311a6386257bf804ed9ee9ad309c8"
     },
     {
@@ -3013,7 +3013,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:57.077883Z",
+      "verifiedAt": "2026-12-16T07:05:51.476782Z",
       "observationDigest": "7078ace6cfedd35068f38ee690cd56b644e59bb5334ab3db6bc0b97346f34108"
     },
     {
@@ -3028,7 +3028,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:57.208733Z",
+      "verifiedAt": "2026-12-16T07:05:51.778765Z",
       "observationDigest": "db06a5cdc780aafc5cba4e786ebf4fdb386086ef1e794bfaa83e2dc1739bfde2"
     },
     {
@@ -3043,7 +3043,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:57.315843Z",
+      "verifiedAt": "2026-12-16T07:05:51.750706Z",
       "observationDigest": "5dbde5b1ef71febc822f35207f0bdbb5208f6c54f7625138aeee8bfecc1a45ad"
     },
     {
@@ -3058,7 +3058,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:57.422466Z",
+      "verifiedAt": "2026-12-16T07:05:51.799067Z",
       "observationDigest": "b441a5780006c4bfa6d55c1c5890165ad8fcdda1d2e23e40e1d88c371500257e"
     },
     {
@@ -3073,7 +3073,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:57.496120Z",
+      "verifiedAt": "2026-12-16T07:05:51.977258Z",
       "observationDigest": "98f099dc223cec70c2a0fb7ede14adbf50fe7198856303a7f3589bbcc57004c4"
     },
     {
@@ -3088,7 +3088,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:57.602125Z",
+      "verifiedAt": "2026-12-16T07:05:52.001883Z",
       "observationDigest": "70701d0657b825b47b4605cface2c58e532dcaf9c9eedb1b05ed094bdec3d02d"
     },
     {
@@ -3103,7 +3103,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:57.743091Z",
+      "verifiedAt": "2026-12-16T07:05:52.019286Z",
       "observationDigest": "2e67b87b94e4903f8e99db457dff881dba464e903a7113a7795808527995ce02"
     },
     {
@@ -3118,7 +3118,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:40:01.658248Z",
+      "verifiedAt": "2026-12-16T07:05:52.262673Z",
       "observationDigest": "7e00c1e1b83067da499e97aba54fc714d4fb995e7d171e70b95cf3769f0e69c9"
     },
     {
@@ -3133,7 +3133,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:57.906170Z",
+      "verifiedAt": "2026-12-16T07:05:52.245766Z",
       "observationDigest": "fc476ef1a0fb0ef5cbf17fc0b6849e93f2920df47e18f8ddf8e47aa7c632340b"
     },
     {
@@ -3146,7 +3146,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:57.995412Z",
+      "verifiedAt": "2026-12-16T07:05:52.265177Z",
       "observationDigest": "ba59f942632f628e5e878ba20313f0a9d621a11aabdac0fcb8c0006dd7623004"
     },
     {
@@ -3159,7 +3159,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:58.247428Z",
+      "verifiedAt": "2026-12-16T07:05:52.569202Z",
       "observationDigest": "8dc34445802e1cfa6050834ecf143ad1e939ec66649e9e206b094b06eff7f47e"
     },
     {
@@ -3172,7 +3172,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:58.282568Z",
+      "verifiedAt": "2026-12-16T07:05:52.541296Z",
       "observationDigest": "b1c2091739c8cb05bcfcd841d5ef02c515f45b2464bb18f470c8e2c7acf32371"
     },
     {
@@ -3185,7 +3185,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:58.543277Z",
+      "verifiedAt": "2026-12-16T07:05:52.583329Z",
       "observationDigest": "b7176545b3bd7b8cba3859172fb1ab399ce79ca3ed5561b9bf0c09ca1e60926c"
     },
     {
@@ -3198,7 +3198,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:58.575936Z",
+      "verifiedAt": "2026-12-16T07:05:52.823872Z",
       "observationDigest": "16ce0c64b35bb28bdce4d0a3d6d6780f4aa9061237f65304ac125ddffe357f25"
     },
     {
@@ -3211,7 +3211,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:58.871141Z",
+      "verifiedAt": "2026-12-16T07:05:52.855855Z",
       "observationDigest": "3d17a1e5a1dc919b4673a61a1857b0487639baa82f9078b9e6a7baea0cdadbfa"
     },
     {
@@ -3224,7 +3224,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:58.958204Z",
+      "verifiedAt": "2026-12-16T07:05:52.910558Z",
       "observationDigest": "ce46b865ac7b231fc1d426795e78c6dd14bfa85e53dff84264d94febe71b238f"
     },
     {
@@ -3237,7 +3237,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:59.165484Z",
+      "verifiedAt": "2026-12-16T07:05:53.113840Z",
       "observationDigest": "7c8fbce72c2bdb8ca3d5132f9d2ddb5b27f331bfb4088d41b17b231c669a757a"
     },
     {
@@ -3250,7 +3250,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:59.244808Z",
+      "verifiedAt": "2026-12-16T07:05:53.143433Z",
       "observationDigest": "b539acaf97f63b11f1d3d31c091a2e5cdfd7bb8a8d380489fa2c6335a635e7c4"
     },
     {
@@ -3263,8 +3263,73 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-15T17:39:59.457757Z",
+      "verifiedAt": "2026-12-16T07:05:53.200444Z",
       "observationDigest": "238ae82fd3cf5d89479550ef825bb22f16e532d155c40600672dfc1d55d2fe3e"
+    },
+    {
+      "domain": "angeles-espinar.com",
+      "listingSourceId": "ls_01m9ysv0peevy9va4xhzgaw5ka",
+      "partyId": "pty_01m9ysv0nte0qr95cwhpfr3p5x",
+      "locations": 1,
+      "logo": true,
+      "platform": "WIX",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T07:05:53.405532Z",
+      "observationDigest": "ab316bd889c029ae865a144ed3b23a8ecb885507aebe94f81bbb44ca9e390fce"
+    },
+    {
+      "domain": "numistasacol.com",
+      "listingSourceId": "ls_01m9ysz8raewnseev1gwj8qrpt",
+      "partyId": "pty_01m9ysz8r7ej9tpj9ckv6ydhdp",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T07:05:53.435323Z",
+      "observationDigest": "9759f9bc5ae2b5e7b802443699e77c4bde514dc44f6da9e3debfd086f47d3f8b"
+    },
+    {
+      "domain": "n41vintage.com",
+      "listingSourceId": "ls_01m9ytbfske4qva14gh0r9220t",
+      "partyId": "pty_01m9ytbfsdebcbsfrb0zzs3bge",
+      "locations": 2,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T07:05:53.481629Z",
+      "observationDigest": "3718f120cc68cad9460eaaa25d579fabe7e1388e6fdeb6f85813f54e85ce24a0"
+    },
+    {
+      "domain": "montbaron.org",
+      "listingSourceId": "ls_01m9ytgbt7ed1b845tnvtrkg0b",
+      "partyId": "pty_01m9ytgbt5ev79yjefy9sbg5dr",
+      "locations": 2,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T07:05:53.734965Z",
+      "observationDigest": "f30a45f8b58b58cf4c4bfa08e1e5deb4d2c55f440d1c513a814757cae87c3be3"
+    },
+    {
+      "domain": "rewindmuebles.com",
+      "listingSourceId": "ls_01m9ytn6b4ezhaqfq4mxmxbemm",
+      "partyId": "pty_01m9ytn6b0ehtaccahtgwpt0j5",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T07:05:53.670891Z",
+      "observationDigest": "78dc8a2c1719e591ee736056753f40823c131957500b4a88bd0217c00d7ad86b"
     }
   ]
 }
