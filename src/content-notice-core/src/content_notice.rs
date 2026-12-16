@@ -1,5 +1,6 @@
 use crate::{
     additional_url::AdditionalUrls,
+    content_notice_decision::{ContentNoticeDecision, ContentNoticeDecisionOutcome},
     content_notice_id::ContentNoticeId,
     content_notice_state::ContentNoticeState,
     content_notice_target::{ContentNoticeTarget, TargetSnapshot},
@@ -23,7 +24,7 @@ pub struct ContentNotice {
     additional_urls: AdditionalUrls,
     submitter: Submitter,
     good_faith_statement_version: GoodFaithStatementVersion,
-    state: ContentNoticeState,
+    decision: Option<ContentNoticeDecision>,
 }
 
 /// The submitted content of a new notice. The good-faith statement is confirmed by naming
@@ -54,6 +55,7 @@ pub struct RehydratedContentNoticeState {
     pub submitter: Submitter,
     pub good_faith_statement_version: GoodFaithStatementVersion,
     pub state: ContentNoticeState,
+    pub decision: Option<ContentNoticeDecision>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -71,7 +73,14 @@ pub enum ContentNoticeInvariantError {
     SubmitterEmailRequired { submitter_role: SubmitterRole },
     #[error("target snapshot does not describe the kind of target the notice is about")]
     TargetSnapshotMismatch,
+    #[error("state {} does not match the notice's decision", state.as_str())]
+    DecisionStateMismatch { state: ContentNoticeState },
 }
+
+/// A decision is final: a decided notice is never decided again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("content notice is already decided")]
+pub struct ContentNoticeAlreadyDecided;
 
 impl ContentNotice {
     pub fn submit(input: NewContentNotice) -> Result<Self, ContentNoticeInvariantError> {
@@ -86,6 +95,7 @@ impl ContentNotice {
             submitter: input.submitter,
             good_faith_statement_version: input.good_faith_statement_version,
             state: ContentNoticeState::Submitted,
+            decision: None,
         })
     }
 
@@ -96,6 +106,9 @@ impl ContentNotice {
     ) -> Result<Self, ContentNoticeInvariantError> {
         if !state.target_snapshot.matches(state.target) {
             return Err(ContentNoticeInvariantError::TargetSnapshotMismatch);
+        }
+        if state_of(state.decision.as_ref()) != state.state {
+            return Err(ContentNoticeInvariantError::DecisionStateMismatch { state: state.state });
         }
         Self::check_submission(
             state.submitter_role,
@@ -113,8 +126,20 @@ impl ContentNotice {
             additional_urls: state.additional_urls,
             submitter: state.submitter,
             good_faith_statement_version: state.good_faith_statement_version,
-            state: state.state,
+            decision: state.decision,
         })
+    }
+
+    /// Records an administrator's decision. A decision is final, so a decided notice is refused.
+    pub fn decide(
+        &mut self,
+        decision: ContentNoticeDecision,
+    ) -> Result<(), ContentNoticeAlreadyDecided> {
+        if self.decision.is_some() {
+            return Err(ContentNoticeAlreadyDecided);
+        }
+        self.decision = Some(decision);
+        Ok(())
     }
 
     /// Checks the rules that tie the reason and the submitter's identification to the submitter
@@ -184,7 +209,21 @@ impl ContentNotice {
     }
 
     pub fn state(&self) -> ContentNoticeState {
-        self.state
+        state_of(self.decision.as_ref())
+    }
+
+    /// `None` while the notice is `SUBMITTED`.
+    pub fn decision(&self) -> Option<&ContentNoticeDecision> {
+        self.decision.as_ref()
+    }
+}
+
+/// The state a notice with `decision` is in.
+fn state_of(decision: Option<&ContentNoticeDecision>) -> ContentNoticeState {
+    match decision.map(|decision| &decision.outcome) {
+        None => ContentNoticeState::Submitted,
+        Some(ContentNoticeDecisionOutcome::Approved { .. }) => ContentNoticeState::Approved,
+        Some(ContentNoticeDecisionOutcome::Rejected { .. }) => ContentNoticeState::Rejected,
     }
 }
 
@@ -192,7 +231,9 @@ impl ContentNotice {
 mod tests {
     use super::*;
     use crate::{
+        content_notice_decision::ContentNoticeRemovalEffect,
         content_notice_target::{ListingSourceSnapshot, ProductListingSnapshot},
+        rejection_reason::RejectionReason,
         submitter::{SubmitterEmail, SubmitterName},
     };
     use listing_source_core::{ListingSourceId, ListingSourceName};
@@ -200,6 +241,7 @@ mod tests {
     use product_listing_core::product_listing_id::ProductListingId;
     use strum::IntoEnumIterator;
     use url::Url;
+    use user_core::user_id::UserId;
 
     fn listing_source_notice(
         submitter_role: SubmitterRole,
@@ -406,6 +448,7 @@ mod tests {
             submitter: input.submitter,
             good_faith_statement_version: input.good_faith_statement_version,
             state: ContentNoticeState::Submitted,
+            decision: None,
         });
 
         assert_eq!(
@@ -414,5 +457,119 @@ mod tests {
             }),
             result
         );
+    }
+
+    fn decision(outcome: ContentNoticeDecisionOutcome) -> ContentNoticeDecision {
+        ContentNoticeDecision {
+            outcome,
+            decided_at: time::OffsetDateTime::UNIX_EPOCH,
+            decided_by: UserId::new(),
+        }
+    }
+
+    fn approval() -> ContentNoticeDecision {
+        decision(ContentNoticeDecisionOutcome::Approved {
+            effect: ContentNoticeRemovalEffect::Removed,
+        })
+    }
+
+    fn rejection() -> ContentNoticeDecision {
+        decision(ContentNoticeDecisionOutcome::Rejected {
+            reason: RejectionReason::try_from("The image is licensed.").unwrap(),
+        })
+    }
+
+    fn submitted_notice() -> ContentNotice {
+        ContentNotice::submit(listing_source_notice(
+            SubmitterRole::Provider,
+            ReasonCategory::ProviderOptOut,
+            None,
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn should_move_to_the_state_of_its_decision() {
+        for (decision, state) in [
+            (approval(), ContentNoticeState::Approved),
+            (rejection(), ContentNoticeState::Rejected),
+        ] {
+            let mut notice = submitted_notice();
+
+            notice.decide(decision.clone()).unwrap();
+
+            assert_eq!(state, notice.state());
+            assert_eq!(Some(&decision), notice.decision());
+        }
+    }
+
+    #[test]
+    fn should_refuse_to_decide_a_decided_notice_again() {
+        for (first, second) in [
+            (approval(), rejection()),
+            (rejection(), approval()),
+            (approval(), approval()),
+        ] {
+            let mut notice = submitted_notice();
+            notice.decide(first.clone()).unwrap();
+
+            assert_eq!(Err(ContentNoticeAlreadyDecided), notice.decide(second));
+            assert_eq!(Some(&first), notice.decision());
+        }
+    }
+
+    fn rehydrated(
+        state: ContentNoticeState,
+        decision: Option<ContentNoticeDecision>,
+    ) -> Result<ContentNotice, ContentNoticeInvariantError> {
+        let input = listing_source_notice(
+            SubmitterRole::Provider,
+            ReasonCategory::ProviderOptOut,
+            None,
+        );
+        ContentNotice::rehydrate(RehydratedContentNoticeState {
+            id: input.id,
+            target: input.target,
+            target_snapshot: input.target_snapshot,
+            submitter_role: input.submitter_role,
+            reason_category: input.reason_category,
+            explanation: input.explanation,
+            additional_urls: input.additional_urls,
+            submitter: input.submitter,
+            good_faith_statement_version: input.good_faith_statement_version,
+            state,
+            decision,
+        })
+    }
+
+    #[test]
+    fn should_rehydrate_a_decided_notice_in_the_state_of_its_decision() {
+        assert_eq!(
+            ContentNoticeState::Approved,
+            rehydrated(ContentNoticeState::Approved, Some(approval()))
+                .unwrap()
+                .state()
+        );
+        assert_eq!(
+            ContentNoticeState::Rejected,
+            rehydrated(ContentNoticeState::Rejected, Some(rejection()))
+                .unwrap()
+                .state()
+        );
+    }
+
+    #[test]
+    fn should_fail_closed_when_the_stored_state_contradicts_the_decision() {
+        for (state, decision) in [
+            (ContentNoticeState::Submitted, Some(approval())),
+            (ContentNoticeState::Approved, None),
+            (ContentNoticeState::Approved, Some(rejection())),
+            (ContentNoticeState::Rejected, Some(approval())),
+        ] {
+            assert_eq!(
+                Err(ContentNoticeInvariantError::DecisionStateMismatch { state }),
+                rehydrated(state, decision)
+            );
+        }
     }
 }

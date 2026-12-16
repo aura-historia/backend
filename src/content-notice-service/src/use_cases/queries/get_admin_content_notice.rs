@@ -13,6 +13,7 @@ use application::{
 use content_notice_core::{
     additional_url::AdditionalUrls,
     content_notice::ContentNotice,
+    content_notice_decision::ContentNoticeDecision,
     content_notice_id::ContentNoticeId,
     content_notice_state::ContentNoticeState,
     content_notice_target::{ContentNoticeTarget, TargetSnapshot},
@@ -22,7 +23,10 @@ use content_notice_core::{
     submitter::Submitter,
     submitter_role::SubmitterRole,
 };
-use listing_source_core::{ListingIngestionMethod, ListingSourceName, ListingSourceSlugId};
+use listing_source_core::{
+    ListingIngestionMethod, ListingSourceLifecycle, ListingSourceName, ListingSourceSlugId,
+};
+pub use listing_source_service::ports::ListingSourceListingJobView;
 use product_listing_core::listing_lifecycle::ListingLifecycle;
 use time::OffsetDateTime;
 use user_service::ports::UserAdminReaderFactory;
@@ -42,7 +46,24 @@ pub struct AdminContentNoticeDetails {
     pub updated: OffsetDateTime,
     pub current_target: CurrentContentNoticeTarget,
     /// The delivery of the notice's receipt email; `None` only when no receipt was enqueued.
-    pub receipt: Option<ContentNoticeReceiptDelivery>,
+    pub receipt: Option<ContentNoticeEmailDelivery>,
+    /// The delivery of the email that told the notifier the decision; `None` while the notice is
+    /// undecided or when no decision email was enqueued.
+    pub decision_email: Option<ContentNoticeEmailDelivery>,
+    /// Where the removal of an approved notice stands now; `None` unless the notice is approved.
+    pub removal: Option<ContentNoticeRemovalStatus>,
+}
+
+/// The removal an approval applied, as it is now. An administrator can reinstate a withdrawn
+/// source or lift a takedown later, and an approval that found its target already removed or
+/// gone applied none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContentNoticeRemovalStatus {
+    /// Whether the target is withdrawn or taken down for this notice now.
+    pub in_force: bool,
+    /// The job that withdraws the listings of a source withdrawn for this notice; `None` for a
+    /// listing, and once the source is no longer withdrawn for this notice.
+    pub listing_job: Option<ListingSourceListingJobView>,
 }
 
 /// What a notice holds, as the admin detail shows it: everything that was submitted and the
@@ -60,6 +81,8 @@ pub struct AdminContentNoticeView {
     pub additional_urls: AdditionalUrls,
     pub submitter: Submitter,
     pub good_faith_statement_version: GoodFaithStatementVersion,
+    /// `None` while the notice is `SUBMITTED`.
+    pub decision: Option<ContentNoticeDecision>,
 }
 
 impl From<ContentNotice> for AdminContentNoticeView {
@@ -75,25 +98,26 @@ impl From<ContentNotice> for AdminContentNoticeView {
             additional_urls: notice.additional_urls().clone(),
             submitter: notice.submitter().clone(),
             good_faith_statement_version: notice.good_faith_statement_version(),
+            decision: notice.decision().cloned(),
         }
     }
 }
 
-/// Where the receipt email to the notifier stands, read from the notification delivery
-/// pipeline. A `Failed` receipt was not delivered and is not retried; admins answer the
-/// notifier from the contact mailbox.
+/// Where an email to the notifier stands, read from the notification delivery pipeline. A
+/// `Failed` email was not delivered and is not retried; admins answer the notifier from the
+/// contact mailbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ContentNoticeReceiptDelivery {
-    pub status: ContentNoticeReceiptStatus,
+pub struct ContentNoticeEmailDelivery {
+    pub status: ContentNoticeEmailStatus,
     /// Send attempts so far.
     pub attempts: u32,
     /// Present exactly when the status is `Delivered`.
     pub delivered_at: Option<OffsetDateTime>,
 }
 
-/// The delivery status of a receipt email, with the delivery pipeline's codes.
+/// The delivery status of an email to the notifier, with the delivery pipeline's codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ContentNoticeReceiptStatus {
+pub enum ContentNoticeEmailStatus {
     /// Waiting for its first or next attempt.
     Pending,
     /// An attempt is in progress or its outcome is uncertain. Like `Pending`, it persists while
@@ -104,7 +128,7 @@ pub enum ContentNoticeReceiptStatus {
     Failed,
 }
 
-impl ContentNoticeReceiptStatus {
+impl ContentNoticeEmailStatus {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Pending => "PENDING",
@@ -137,6 +161,7 @@ pub struct CurrentContentNoticeTarget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CurrentListingSource {
     pub name: ListingSourceName,
+    pub lifecycle: ListingSourceLifecycle,
     pub slug_id: ListingSourceSlugId,
     pub ingestion_methods: Vec<ListingIngestionMethod>,
     /// Whether the operator holds an active partnership now, under the same rule as the public
@@ -461,6 +486,8 @@ mod tests {
                 product_listing: None,
             },
             receipt: None,
+            decision_email: None,
+            removal: None,
         }
     }
 
@@ -610,17 +637,17 @@ mod tests {
     #[test]
     fn should_round_trip_every_receipt_status_code() {
         for status in [
-            ContentNoticeReceiptStatus::Pending,
-            ContentNoticeReceiptStatus::Processing,
-            ContentNoticeReceiptStatus::Delivered,
-            ContentNoticeReceiptStatus::Failed,
+            ContentNoticeEmailStatus::Pending,
+            ContentNoticeEmailStatus::Processing,
+            ContentNoticeEmailStatus::Delivered,
+            ContentNoticeEmailStatus::Failed,
         ] {
             assert_eq!(
                 Some(status),
-                ContentNoticeReceiptStatus::from_code(status.as_str())
+                ContentNoticeEmailStatus::from_code(status.as_str())
             );
         }
-        assert_eq!(None, ContentNoticeReceiptStatus::from_code("pending"));
-        assert_eq!(None, ContentNoticeReceiptStatus::from_code("SUPPRESSED"));
+        assert_eq!(None, ContentNoticeEmailStatus::from_code("pending"));
+        assert_eq!(None, ContentNoticeEmailStatus::from_code("SUPPRESSED"));
     }
 }

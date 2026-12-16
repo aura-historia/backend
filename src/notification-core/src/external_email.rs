@@ -6,9 +6,11 @@
 
 use content_notice_core::{
     content_notice::ContentNotice,
+    content_notice_decision::ContentNoticeDecisionOutcome,
     content_notice_id::ContentNoticeId,
     content_notice_target::{ContentNoticeTarget, ProductListingTitleSnapshot},
     reason_category::ReasonCategory,
+    rejection_reason::RejectionReason,
 };
 use domain_primitives::email_address::{AsciiAddressError, ascii_address, is_bare_address};
 use listing_source_core::ListingSourceName;
@@ -113,6 +115,11 @@ impl std::fmt::Debug for ExternalEmailRecipient {
 pub enum ExternalEmailContent {
     /// Confirms to a notifier that their content notice was received (DSA Art. 16(4)).
     ContentNoticeReceipt(ContentNoticeReceipt),
+    /// Tells a notifier that their content notice was approved and its target removed
+    /// (DSA Art. 16(5)).
+    ContentNoticeApproved(ContentNoticeDecisionEmail),
+    /// Tells a notifier that their content notice was rejected, and why (DSA Art. 16(5)).
+    ContentNoticeRejected(ContentNoticeRejectionEmail),
     /// Asks the owner of an address to confirm a newsletter subscription (double opt-in).
     NewsletterConfirmation(NewsletterConfirmation),
 }
@@ -121,8 +128,31 @@ impl ExternalEmailContent {
     pub const fn template(&self) -> ExternalEmailTemplate {
         match self {
             Self::ContentNoticeReceipt(_) => ExternalEmailTemplate::ContentNoticeReceipt,
+            Self::ContentNoticeApproved(_) => ExternalEmailTemplate::ContentNoticeApproved,
+            Self::ContentNoticeRejected(_) => ExternalEmailTemplate::ContentNoticeRejected,
             Self::NewsletterConfirmation(_) => ExternalEmailTemplate::NewsletterConfirmation,
         }
+    }
+
+    /// The email that tells the notifier the decision on `notice`, or `None` while it is
+    /// undecided.
+    pub fn content_notice_decision(notice: &ContentNotice) -> Option<Self> {
+        let decision = notice.decision()?;
+        let email = ContentNoticeDecisionEmail {
+            content_notice_id: notice.id(),
+            decided_at: decision.decided_at,
+            provider_name: notice.target_snapshot().listing_source.name.clone(),
+            target: ContentNoticeEmailTarget::for_notice(notice),
+        };
+        Some(match &decision.outcome {
+            ContentNoticeDecisionOutcome::Approved { .. } => Self::ContentNoticeApproved(email),
+            ContentNoticeDecisionOutcome::Rejected { reason } => {
+                Self::ContentNoticeRejected(ContentNoticeRejectionEmail {
+                    decision: email,
+                    rejection_reason: reason.clone(),
+                })
+            }
+        })
     }
 }
 
@@ -131,6 +161,8 @@ impl ExternalEmailContent {
 pub enum ExternalEmailTemplate {
     ContentNoticeReceipt,
     NewsletterConfirmation,
+    ContentNoticeApproved,
+    ContentNoticeRejected,
 }
 
 impl ExternalEmailTemplate {
@@ -138,6 +170,8 @@ impl ExternalEmailTemplate {
         match self {
             Self::ContentNoticeReceipt => "CONTENT_NOTICE_RECEIPT",
             Self::NewsletterConfirmation => "NEWSLETTER_CONFIRMATION",
+            Self::ContentNoticeApproved => "CONTENT_NOTICE_APPROVED",
+            Self::ContentNoticeRejected => "CONTENT_NOTICE_REJECTED",
         }
     }
 
@@ -188,13 +222,32 @@ pub struct ContentNoticeReceipt {
     pub received_at: OffsetDateTime,
     /// The listing source's name from the notice's target snapshot.
     pub provider_name: ListingSourceName,
-    pub target: ContentNoticeReceiptTarget,
+    pub target: ContentNoticeEmailTarget,
     pub reason_category: ReasonCategory,
 }
 
-/// What the notice is about, as the receipt names it.
+/// Variables of a decision email. Like the receipt they are data from Aura Historia's side only:
+/// nothing the notifier typed is echoed back.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ContentNoticeReceiptTarget {
+pub struct ContentNoticeDecisionEmail {
+    pub content_notice_id: ContentNoticeId,
+    pub decided_at: OffsetDateTime,
+    /// The listing source's name from the notice's target snapshot.
+    pub provider_name: ListingSourceName,
+    pub target: ContentNoticeEmailTarget,
+}
+
+/// Variables of a rejection email: the decision and the deciding administrator's reason, the
+/// only text in it that a person typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentNoticeRejectionEmail {
+    pub decision: ContentNoticeDecisionEmail,
+    pub rejection_reason: RejectionReason,
+}
+
+/// What a notice is about, as the emails to its notifier name it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContentNoticeEmailTarget {
     /// The whole provider, with all of its listings.
     ListingSource,
     /// One listing, with its title from the snapshot when it had one.
@@ -203,28 +256,31 @@ pub enum ContentNoticeReceiptTarget {
     },
 }
 
+impl ContentNoticeEmailTarget {
+    /// The notice's target kind, with the listing title from its target snapshot.
+    pub fn for_notice(notice: &ContentNotice) -> Self {
+        match notice.target() {
+            ContentNoticeTarget::ListingSource { .. } => Self::ListingSource,
+            ContentNoticeTarget::ProductListing { .. } => Self::ProductListing {
+                title: notice
+                    .target_snapshot()
+                    .product_listing
+                    .as_ref()
+                    .and_then(|listing| listing.title.clone()),
+            },
+        }
+    }
+}
+
 impl ContentNoticeReceipt {
     /// The receipt of a stored notice: its ID, the target snapshot's names and the category.
     /// The submitter's name, email, explanation and URLs are never taken.
     pub fn for_notice(notice: &ContentNotice, received_at: OffsetDateTime) -> Self {
-        let snapshot = notice.target_snapshot();
         Self {
             content_notice_id: notice.id(),
             received_at,
-            provider_name: snapshot.listing_source.name.clone(),
-            target: match notice.target() {
-                ContentNoticeTarget::ListingSource { .. } => {
-                    ContentNoticeReceiptTarget::ListingSource
-                }
-                ContentNoticeTarget::ProductListing { .. } => {
-                    ContentNoticeReceiptTarget::ProductListing {
-                        title: snapshot
-                            .product_listing
-                            .as_ref()
-                            .and_then(|listing| listing.title.clone()),
-                    }
-                }
-            },
+            provider_name: notice.target_snapshot().listing_source.name.clone(),
+            target: ContentNoticeEmailTarget::for_notice(notice),
             reason_category: notice.reason_category(),
         }
     }
@@ -378,6 +434,94 @@ mod tests {
         );
     }
 
+    #[test]
+    fn should_have_no_decision_email_for_an_undecided_notice()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(
+            None,
+            ExternalEmailContent::content_notice_decision(&notice(None)?)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn should_take_only_our_own_data_into_the_approval_email_of_a_listing_notice()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use content_notice_core::content_notice_decision::{
+            ContentNoticeDecision, ContentNoticeRemovalEffect,
+        };
+
+        let mut notice = notice(Some(Some("Jugendstil-Vase")))?;
+        let decided_at = OffsetDateTime::UNIX_EPOCH;
+        notice.decide(ContentNoticeDecision {
+            outcome: ContentNoticeDecisionOutcome::Approved {
+                effect: ContentNoticeRemovalEffect::Removed,
+            },
+            decided_at,
+            decided_by: user_core::user_id::UserId::new(),
+        })?;
+
+        let content = ExternalEmailContent::content_notice_decision(&notice);
+
+        assert_eq!(
+            Some(ExternalEmailContent::ContentNoticeApproved(
+                ContentNoticeDecisionEmail {
+                    content_notice_id: notice.id(),
+                    decided_at,
+                    provider_name: ListingSourceName::try_from("Antik Shop")?,
+                    target: ContentNoticeEmailTarget::ProductListing {
+                        title: Some(ProductListingTitleSnapshot::try_from("Jugendstil-Vase")?),
+                    },
+                }
+            )),
+            content
+        );
+        assert_eq!(
+            Some("CONTENT_NOTICE_APPROVED"),
+            content.map(|content| content.template().as_str())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn should_add_the_admin_reason_to_the_rejection_email_of_a_provider_notice()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use content_notice_core::content_notice_decision::ContentNoticeDecision;
+
+        let mut notice = notice(None)?;
+        let decided_at = OffsetDateTime::UNIX_EPOCH;
+        let reason = RejectionReason::try_from("The listing is lawful.\nIt stays.")?;
+        notice.decide(ContentNoticeDecision {
+            outcome: ContentNoticeDecisionOutcome::Rejected {
+                reason: reason.clone(),
+            },
+            decided_at,
+            decided_by: user_core::user_id::UserId::new(),
+        })?;
+
+        let content = ExternalEmailContent::content_notice_decision(&notice);
+
+        assert_eq!(
+            Some(ExternalEmailContent::ContentNoticeRejected(
+                ContentNoticeRejectionEmail {
+                    decision: ContentNoticeDecisionEmail {
+                        content_notice_id: notice.id(),
+                        decided_at,
+                        provider_name: ListingSourceName::try_from("Antik Shop")?,
+                        target: ContentNoticeEmailTarget::ListingSource,
+                    },
+                    rejection_reason: reason,
+                }
+            )),
+            content
+        );
+        assert_eq!(
+            Some("CONTENT_NOTICE_REJECTED"),
+            content.map(|content| content.template().as_str())
+        );
+        Ok(())
+    }
+
     /// A notice about a listing with `listing`'s title, or about the whole provider when
     /// `listing` is `None`.
     fn notice(listing: Option<Option<&str>>) -> Result<ContentNotice, Box<dyn std::error::Error>> {
@@ -453,7 +597,7 @@ mod tests {
                 content_notice_id: notice.id(),
                 received_at,
                 provider_name: ListingSourceName::try_from("Antik Shop")?,
-                target: ContentNoticeReceiptTarget::ProductListing {
+                target: ContentNoticeEmailTarget::ProductListing {
                     title: Some(ProductListingTitleSnapshot::try_from("Jugendstil-Vase")?),
                 },
                 reason_category: ReasonCategory::RightsInfringement,
@@ -474,7 +618,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let receipt = ContentNoticeReceipt::for_notice(&notice(None)?, OffsetDateTime::UNIX_EPOCH);
 
-        assert_eq!(ContentNoticeReceiptTarget::ListingSource, receipt.target);
+        assert_eq!(ContentNoticeEmailTarget::ListingSource, receipt.target);
         Ok(())
     }
 
@@ -485,7 +629,7 @@ mod tests {
             ContentNoticeReceipt::for_notice(&notice(Some(None))?, OffsetDateTime::UNIX_EPOCH);
 
         assert_eq!(
-            ContentNoticeReceiptTarget::ProductListing { title: None },
+            ContentNoticeEmailTarget::ProductListing { title: None },
             receipt.target
         );
         Ok(())

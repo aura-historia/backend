@@ -321,6 +321,8 @@ pub async fn compose(pool: &PgPool) -> Result<Arc<dyn JobHandler>, CompositionEr
 /// The API holds the same key: it stores the digest of the token this worker derives again for
 /// the confirmation link.
 const NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV: &str = "NEWSLETTER_CONFIRMATION_TOKEN_KEY";
+/// The mailbox that receives a hidden copy of every content-notice decision email.
+const CONTENT_NOTICE_DECISION_EMAIL_BCC_ENV: &str = "CONTENT_NOTICE_DECISION_EMAIL_BCC";
 
 /// Errors name the setting, never its value.
 fn email_config_from(
@@ -333,6 +335,7 @@ fn email_config_from(
         setting("NOTIFICATION_EMAIL_CONFIGURATION_SET")?,
         &setting("NOTIFICATION_EMAIL_FRONTEND_ORIGIN")?,
         NewsletterConfirmationTokenKey::new(setting(NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV)?)?,
+        &setting(CONTENT_NOTICE_DECISION_EMAIL_BCC_ENV)?,
     )?)
 }
 
@@ -553,6 +556,7 @@ mod tests {
             "STAGE" => "test",
             "NOTIFICATION_EMAIL_FRONTEND_ORIGIN" => "https://stage.aura-historia.com",
             NEWSLETTER_CONFIRMATION_TOKEN_KEY_ENV => "test-newsletter-confirmation-key-0123",
+            CONTENT_NOTICE_DECISION_EMAIL_BCC_ENV => "notices@example.test",
             _ => return Err(ConfigError::Missing { name: name.into() }),
         }
         .to_owned())
@@ -573,6 +577,24 @@ mod tests {
             "missing required configuration NOTIFICATION_EMAIL_CONFIGURATION_SET",
             error.to_string()
         );
+    }
+
+    #[test]
+    fn should_require_the_content_notice_decision_copy_address() {
+        let error = email_config_from(|name| {
+            if name == CONTENT_NOTICE_DECISION_EMAIL_BCC_ENV {
+                Err(ConfigError::Missing { name: name.into() })
+            } else {
+                test_env(name)
+            }
+        })
+        .err()
+        .expect("the copy address is required");
+        assert_eq!(
+            "missing required configuration CONTENT_NOTICE_DECISION_EMAIL_BCC",
+            error.to_string()
+        );
+        assert!(email_config_from(test_env).is_ok());
     }
 
     #[test]

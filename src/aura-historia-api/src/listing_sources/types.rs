@@ -1,7 +1,8 @@
 mod responses;
 
 pub(crate) use responses::{
-    ListingSourceData, ListingSourceReferenceData, ListingSourceSearchCollectionData,
+    ListingSourceData, ListingSourceListingJobData, ListingSourceReferenceData,
+    ListingSourceSearchCollectionData,
 };
 
 use crate::patch_value::{PatchValue, clearable};

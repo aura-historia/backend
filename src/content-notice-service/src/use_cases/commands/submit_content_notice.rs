@@ -436,6 +436,10 @@ impl From<ContentNoticeRepositoryError> for SubmitContentNoticeError {
                 Self::InvalidPersistedState { source }
             }
             ContentNoticeRepositoryError::Internal { source } => Self::Internal { source },
+            // A submission only inserts a new notice, which has no version to conflict with.
+            error @ ContentNoticeRepositoryError::ConcurrencyConflict => Self::Internal {
+                source: box_error(error),
+            },
         }
     }
 }
@@ -490,8 +494,7 @@ mod tests {
     use listing_source_core::ListingSourceName;
     use localization::Language;
     use notification_core::{
-        external_email::ContentNoticeReceiptTarget,
-        external_email_message_id::ExternalEmailMessageId,
+        external_email::ContentNoticeEmailTarget, external_email_message_id::ExternalEmailMessageId,
     };
     use notification_service::ports::external_email_outbox::{
         ExternalEmailEnqueueOutcome, ExternalEmailErasure,
@@ -665,6 +668,21 @@ mod tests {
             _id: ContentNoticeId,
         ) -> Result<Option<VersionedContentNotice>, ContentNoticeRepositoryError> {
             unreachable!("submission never reads a notice back")
+        }
+
+        async fn find_by_id_for_update(
+            &mut self,
+            _id: ContentNoticeId,
+        ) -> Result<Option<VersionedContentNotice>, ContentNoticeRepositoryError> {
+            unreachable!("submission never reads a notice back")
+        }
+
+        async fn record_decision(
+            &mut self,
+            _notice: &ContentNotice,
+            _expected: ContentNoticeStorageVersion,
+        ) -> Result<VersionedContentNotice, ContentNoticeRepositoryError> {
+            unreachable!("submission never decides a notice")
         }
     }
 
@@ -1441,7 +1459,7 @@ mod tests {
                     content_notice_id: notice.id(),
                     received_at: NOW,
                     provider_name: ListingSourceName::try_from("Antik Shop").unwrap(),
-                    target: ContentNoticeReceiptTarget::ProductListing {
+                    target: ContentNoticeEmailTarget::ProductListing {
                         title: Some(
                             ProductListingTitleSnapshot::try_from("Jugendstil-Vase").unwrap()
                         ),

@@ -1,4 +1,5 @@
 mod admin_types;
+mod decide;
 mod get_admin;
 mod list_admin;
 mod submit;
@@ -24,6 +25,10 @@ pub(crate) fn router(state: ContentNoticesState) -> Router {
         .route(
             "/v1/admin/content-notices/{content_notice_id}",
             get(get_admin::get_admin),
+        )
+        .route(
+            "/v1/admin/content-notices/{content_notice_id}/decision",
+            post(decide::decide),
         )
         .with_state(state)
 }
@@ -154,6 +159,7 @@ mod tests {
         let router = router(ContentNoticesState::new(
             Arc::new(Unused),
             Arc::new(FakeListAdmin(outcome)),
+            Arc::new(Unused),
             Arc::new(Unused),
             Arc::new(FakeAuthenticator(authenticated)),
         ));

@@ -57,9 +57,11 @@ async fn submit_notice(
 /// The bounded category of a failure that is not the caller's fault, for the terminal log.
 fn terminal_failure(error: &SubmitContentNoticeError) -> Option<&'static str> {
     match error {
-        // A snapshot that does not fit its target is the server's fault (500), not the caller's.
+        // A snapshot that does not fit its target, or a new notice that is not undecided, is the
+        // server's fault (500), not the caller's.
         SubmitContentNoticeError::InvalidNotice(
-            ContentNoticeInvariantError::TargetSnapshotMismatch,
+            ContentNoticeInvariantError::TargetSnapshotMismatch
+            | ContentNoticeInvariantError::DecisionStateMismatch { .. },
         ) => Some("internal"),
         SubmitContentNoticeError::InvalidNotice(_)
         | SubmitContentNoticeError::TargetNotFound
@@ -168,6 +170,7 @@ mod tests {
     fn app(use_case: &RecordingUseCase, user_id: UserId) -> axum::Router {
         router(ContentNoticesState::new(
             Arc::new(use_case.clone()),
+            Arc::new(Unused),
             Arc::new(Unused),
             Arc::new(Unused),
             Arc::new(SessionAuthenticator(user_id)),

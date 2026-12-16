@@ -32,6 +32,9 @@ impl std::fmt::Debug for ContentNoticeSubmissionFingerprint {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ContentNoticeRepositoryError {
+    /// The stored notice no longer has the version a write expected.
+    #[error("concurrent content notice update")]
+    ConcurrencyConflict,
     #[error("temporary content notice persistence failure")]
     TemporarilyUnavailable {
         #[source]
@@ -64,6 +67,22 @@ pub trait ContentNoticeRepository: Send {
         &mut self,
         id: ContentNoticeId,
     ) -> Result<Option<VersionedContentNotice>, ContentNoticeRepositoryError>;
+
+    /// Reads the notice and locks it until the caller's transaction ends, so concurrent decisions
+    /// on one notice are serialized.
+    async fn find_by_id_for_update(
+        &mut self,
+        id: ContentNoticeId,
+    ) -> Result<Option<VersionedContentNotice>, ContentNoticeRepositoryError>;
+
+    /// Stores the decision of `notice`, last updated at its decision time, if the stored notice
+    /// still has version `expected`; otherwise
+    /// [`ContentNoticeRepositoryError::ConcurrencyConflict`].
+    async fn record_decision(
+        &mut self,
+        notice: &ContentNotice,
+        expected: ContentNoticeStorageVersion,
+    ) -> Result<VersionedContentNotice, ContentNoticeRepositoryError>;
 }
 
 pub trait ContentNoticeRepositoryFactory<Tx>: Send + Sync {

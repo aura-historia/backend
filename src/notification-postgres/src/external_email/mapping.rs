@@ -3,11 +3,13 @@ use content_notice_core::{
     content_notice_id::ContentNoticeId,
     content_notice_target::{ContentNoticeTargetType, ProductListingTitleSnapshot},
     reason_category::ReasonCategory,
+    rejection_reason::RejectionReason,
 };
 use domain_primitives::object_id::ObjectIdError;
 use listing_source_core::{ListingSourceName, ListingSourceNameError};
 use notification_core::external_email::{
-    ContentNoticeReceipt, ContentNoticeReceiptTarget, ExternalEmailContent, ExternalEmailTemplate,
+    ContentNoticeDecisionEmail, ContentNoticeEmailTarget, ContentNoticeReceipt,
+    ContentNoticeRejectionEmail, ExternalEmailContent, ExternalEmailTemplate,
     NewsletterConfirmation,
 };
 use serde::{Deserialize, Serialize};
@@ -28,18 +30,20 @@ pub(crate) enum ExternalEmailMappingError {
     PayloadSerialization(#[source] serde_json::Error),
     #[error("external email payload is invalid")]
     InvalidPayload(#[source] serde_json::Error),
-    #[error("content notice receipt payload contains an invalid content notice ID")]
+    #[error("content notice email payload contains an invalid content notice ID")]
     InvalidContentNoticeId(#[source] ObjectIdError),
-    #[error("content notice receipt payload contains an invalid provider name")]
+    #[error("content notice email payload contains an invalid provider name")]
     InvalidProviderName(#[source] ListingSourceNameError),
-    #[error("content notice receipt payload contains an invalid listing title")]
+    #[error("content notice email payload contains an invalid listing title")]
     InvalidListingTitle(#[source] BoundedTextError),
     #[error("content notice receipt payload contains an unknown reason category")]
     UnknownReasonCategory,
-    #[error("content notice receipt payload contains an unknown target type")]
+    #[error("content notice email payload contains an unknown target type")]
     UnknownTargetType,
-    #[error("content notice receipt payload names a listing title for a listing source")]
+    #[error("content notice email payload names a listing title for a listing source")]
     ListingTitleForListingSource,
+    #[error("content notice rejection payload contains an invalid rejection reason")]
+    InvalidRejectionReason(#[source] BoundedTextError),
     #[error("newsletter confirmation payload contains an invalid confirmation ID")]
     InvalidNewsletterConfirmationId(#[source] ObjectIdError),
 }
@@ -57,6 +61,31 @@ struct ContentNoticeReceiptPayloadV1 {
     reason_category: String,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContentNoticeApprovedPayloadV1 {
+    content_notice_id: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    decided_at: OffsetDateTime,
+    provider_name: String,
+    target_type: String,
+    /// Only for a `PRODUCT_LISTING` target that had a title.
+    listing_title: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContentNoticeRejectedPayloadV1 {
+    content_notice_id: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    decided_at: OffsetDateTime,
+    provider_name: String,
+    target_type: String,
+    /// Only for a `PRODUCT_LISTING` target that had a title.
+    listing_title: Option<String>,
+    rejection_reason: String,
+}
+
 /// Holds no token: the sender derives it from the confirmation ID.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -69,22 +98,36 @@ pub(crate) fn encode_payload(
 ) -> Result<Value, ExternalEmailMappingError> {
     match content {
         ExternalEmailContent::ContentNoticeReceipt(receipt) => {
-            let (target_type, listing_title) = match &receipt.target {
-                ContentNoticeReceiptTarget::ListingSource => {
-                    (ContentNoticeTargetType::ListingSource, None)
-                }
-                ContentNoticeReceiptTarget::ProductListing { title } => (
-                    ContentNoticeTargetType::ProductListing,
-                    title.as_ref().map(|title| title.as_str().to_owned()),
-                ),
-            };
+            let (target_type, listing_title) = encode_target(&receipt.target);
             serde_json::to_value(ContentNoticeReceiptPayloadV1 {
                 content_notice_id: receipt.content_notice_id.into_uuid(),
                 received_at: receipt.received_at,
                 provider_name: receipt.provider_name.as_ref().to_owned(),
-                target_type: target_type.as_str().to_owned(),
+                target_type,
                 listing_title,
                 reason_category: receipt.reason_category.as_str().to_owned(),
+            })
+        }
+        ExternalEmailContent::ContentNoticeApproved(email) => {
+            let (target_type, listing_title) = encode_target(&email.target);
+            serde_json::to_value(ContentNoticeApprovedPayloadV1 {
+                content_notice_id: email.content_notice_id.into_uuid(),
+                decided_at: email.decided_at,
+                provider_name: email.provider_name.as_ref().to_owned(),
+                target_type,
+                listing_title,
+            })
+        }
+        ExternalEmailContent::ContentNoticeRejected(email) => {
+            let decision = &email.decision;
+            let (target_type, listing_title) = encode_target(&decision.target);
+            serde_json::to_value(ContentNoticeRejectedPayloadV1 {
+                content_notice_id: decision.content_notice_id.into_uuid(),
+                decided_at: decision.decided_at,
+                provider_name: decision.provider_name.as_ref().to_owned(),
+                target_type,
+                listing_title,
+                rejection_reason: email.rejection_reason.as_str().to_owned(),
             })
         }
         ExternalEmailContent::NewsletterConfirmation(confirmation) => {
@@ -114,6 +157,35 @@ pub(crate) fn decode_content(
                 .map_err(ExternalEmailMappingError::InvalidPayload)?;
             content_notice_receipt(payload).map(ExternalEmailContent::ContentNoticeReceipt)
         }
+        ExternalEmailTemplate::ContentNoticeApproved => {
+            let payload = serde_json::from_value::<ContentNoticeApprovedPayloadV1>(payload)
+                .map_err(ExternalEmailMappingError::InvalidPayload)?;
+            content_notice_decision(
+                payload.content_notice_id,
+                payload.decided_at,
+                payload.provider_name,
+                &payload.target_type,
+                payload.listing_title,
+            )
+            .map(ExternalEmailContent::ContentNoticeApproved)
+        }
+        ExternalEmailTemplate::ContentNoticeRejected => {
+            let payload = serde_json::from_value::<ContentNoticeRejectedPayloadV1>(payload)
+                .map_err(ExternalEmailMappingError::InvalidPayload)?;
+            Ok(ExternalEmailContent::ContentNoticeRejected(
+                ContentNoticeRejectionEmail {
+                    decision: content_notice_decision(
+                        payload.content_notice_id,
+                        payload.decided_at,
+                        payload.provider_name,
+                        &payload.target_type,
+                        payload.listing_title,
+                    )?,
+                    rejection_reason: RejectionReason::try_from(payload.rejection_reason)
+                        .map_err(ExternalEmailMappingError::InvalidRejectionReason)?,
+                },
+            ))
+        }
         ExternalEmailTemplate::NewsletterConfirmation => {
             let payload = serde_json::from_value::<NewsletterConfirmationPayloadV1>(payload)
                 .map_err(ExternalEmailMappingError::InvalidPayload)?;
@@ -137,23 +209,54 @@ fn content_notice_receipt(
         received_at: payload.received_at,
         provider_name: ListingSourceName::try_from(payload.provider_name)
             .map_err(ExternalEmailMappingError::InvalidProviderName)?,
-        target: receipt_target(&payload.target_type, payload.listing_title)?,
+        target: decode_target(&payload.target_type, payload.listing_title)?,
         reason_category: ReasonCategory::from_code(&payload.reason_category)
             .ok_or(ExternalEmailMappingError::UnknownReasonCategory)?,
     })
 }
 
-fn receipt_target(
+fn content_notice_decision(
+    content_notice_id: Uuid,
+    decided_at: OffsetDateTime,
+    provider_name: String,
     target_type: &str,
     listing_title: Option<String>,
-) -> Result<ContentNoticeReceiptTarget, ExternalEmailMappingError> {
+) -> Result<ContentNoticeDecisionEmail, ExternalEmailMappingError> {
+    Ok(ContentNoticeDecisionEmail {
+        content_notice_id: ContentNoticeId::try_from(content_notice_id)
+            .map_err(ExternalEmailMappingError::InvalidContentNoticeId)?,
+        decided_at,
+        provider_name: ListingSourceName::try_from(provider_name)
+            .map_err(ExternalEmailMappingError::InvalidProviderName)?,
+        target: decode_target(target_type, listing_title)?,
+    })
+}
+
+/// The target's type code and, for a listing with a title, that title.
+fn encode_target(target: &ContentNoticeEmailTarget) -> (String, Option<String>) {
+    match target {
+        ContentNoticeEmailTarget::ListingSource => (
+            ContentNoticeTargetType::ListingSource.as_str().to_owned(),
+            None,
+        ),
+        ContentNoticeEmailTarget::ProductListing { title } => (
+            ContentNoticeTargetType::ProductListing.as_str().to_owned(),
+            title.as_ref().map(|title| title.as_str().to_owned()),
+        ),
+    }
+}
+
+fn decode_target(
+    target_type: &str,
+    listing_title: Option<String>,
+) -> Result<ContentNoticeEmailTarget, ExternalEmailMappingError> {
     match ContentNoticeTargetType::from_code(target_type) {
         Some(ContentNoticeTargetType::ListingSource) => match listing_title {
-            None => Ok(ContentNoticeReceiptTarget::ListingSource),
+            None => Ok(ContentNoticeEmailTarget::ListingSource),
             Some(_) => Err(ExternalEmailMappingError::ListingTitleForListingSource),
         },
         Some(ContentNoticeTargetType::ProductListing) => {
-            Ok(ContentNoticeReceiptTarget::ProductListing {
+            Ok(ContentNoticeEmailTarget::ProductListing {
                 title: listing_title
                     .map(ProductListingTitleSnapshot::try_from)
                     .transpose()
@@ -169,7 +272,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn receipt(target: ContentNoticeReceiptTarget) -> ExternalEmailContent {
+    fn receipt(target: ContentNoticeEmailTarget) -> ExternalEmailContent {
         ExternalEmailContent::ContentNoticeReceipt(ContentNoticeReceipt {
             content_notice_id: ContentNoticeId::try_from(
                 Uuid::parse_str("01890a5d-ac96-774b-bf1d-d5586c639f75")
@@ -184,8 +287,8 @@ mod tests {
         })
     }
 
-    fn listing(title: Option<&str>) -> ContentNoticeReceiptTarget {
-        ContentNoticeReceiptTarget::ProductListing {
+    fn listing(title: Option<&str>) -> ContentNoticeEmailTarget {
+        ContentNoticeEmailTarget::ProductListing {
             title: title.map(|title| {
                 ProductListingTitleSnapshot::try_from(title)
                     .unwrap_or_else(|error| panic!("invalid test title: {error}"))
@@ -225,7 +328,7 @@ mod tests {
     -> Result<(), ExternalEmailMappingError> {
         let titled = receipt(listing(Some("Jugendstil-Vase")));
         let untitled = receipt(listing(None));
-        let source = receipt(ContentNoticeReceiptTarget::ListingSource);
+        let source = receipt(ContentNoticeEmailTarget::ListingSource);
 
         assert_eq!(receipt_payload(), encode_payload(&titled)?);
         let mut source_payload = receipt_payload();
@@ -283,6 +386,111 @@ mod tests {
                 Err(ExternalEmailMappingError::InvalidPayload(_))
             ));
         }
+    }
+
+    fn decision(target: ContentNoticeEmailTarget) -> ContentNoticeDecisionEmail {
+        ContentNoticeDecisionEmail {
+            content_notice_id: ContentNoticeId::try_from(
+                Uuid::parse_str("01890a5d-ac96-774b-bf1d-d5586c639f75")
+                    .unwrap_or_else(|error| panic!("invalid test uuid: {error}")),
+            )
+            .unwrap_or_else(|error| panic!("invalid test id: {error}")),
+            decided_at: time::macros::datetime!(2026-12-16 09:15:00 UTC),
+            provider_name: ListingSourceName::try_from("Antik Shop")
+                .unwrap_or_else(|error| panic!("invalid test name: {error}")),
+            target,
+        }
+    }
+
+    fn rejected(target: ContentNoticeEmailTarget) -> ExternalEmailContent {
+        ExternalEmailContent::ContentNoticeRejected(ContentNoticeRejectionEmail {
+            decision: decision(target),
+            rejection_reason: RejectionReason::try_from("The listing is lawful.\nIt stays.")
+                .unwrap_or_else(|error| panic!("invalid test reason: {error}")),
+        })
+    }
+
+    fn rejected_payload() -> Value {
+        json!({
+            "content_notice_id": "01890a5d-ac96-774b-bf1d-d5586c639f75",
+            "decided_at": "2026-12-16T09:15:00Z",
+            "provider_name": "Antik Shop",
+            "target_type": "PRODUCT_LISTING",
+            "listing_title": "Jugendstil-Vase",
+            "rejection_reason": "The listing is lawful.\nIt stays.",
+        })
+    }
+
+    #[test]
+    fn should_round_trip_content_notice_decision_payloads_of_every_target_kind()
+    -> Result<(), ExternalEmailMappingError> {
+        let titled = rejected(listing(Some("Jugendstil-Vase")));
+        assert_eq!(rejected_payload(), encode_payload(&titled)?);
+        let mut approved_payload = rejected_payload();
+        approved_payload
+            .as_object_mut()
+            .map(|payload| payload.remove("rejection_reason"));
+        assert_eq!(
+            approved_payload,
+            encode_payload(&ExternalEmailContent::ContentNoticeApproved(decision(
+                listing(Some("Jugendstil-Vase"))
+            )))?
+        );
+
+        for target in [
+            listing(Some("Jugendstil-Vase")),
+            listing(None),
+            ContentNoticeEmailTarget::ListingSource,
+        ] {
+            for content in [
+                ExternalEmailContent::ContentNoticeApproved(decision(target.clone())),
+                rejected(target.clone()),
+            ] {
+                let payload = encode_payload(&content)?;
+                assert_eq!(
+                    content,
+                    decode_content(content.template().as_str(), PAYLOAD_VERSION, payload)?
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn should_fail_closed_on_invalid_content_notice_decision_payloads() {
+        let rejected_with = |field: &str, value: Value| {
+            let mut payload = rejected_payload();
+            payload[field] = value;
+            decode_content("CONTENT_NOTICE_REJECTED", PAYLOAD_VERSION, payload)
+        };
+
+        for reason in [json!(" "), json!("Reason\u{7}")] {
+            assert!(matches!(
+                rejected_with("rejection_reason", reason),
+                Err(ExternalEmailMappingError::InvalidRejectionReason(_))
+            ));
+        }
+        assert!(matches!(
+            rejected_with("target_type", json!("LISTING_SOURCE")),
+            Err(ExternalEmailMappingError::ListingTitleForListingSource)
+        ));
+        assert!(matches!(
+            rejected_with("decided_at", json!("today")),
+            Err(ExternalEmailMappingError::InvalidPayload(_))
+        ));
+        // An approval carries no reason, and a rejection always does.
+        assert!(matches!(
+            decode_content(
+                "CONTENT_NOTICE_APPROVED",
+                PAYLOAD_VERSION,
+                rejected_payload()
+            ),
+            Err(ExternalEmailMappingError::InvalidPayload(_))
+        ));
+        assert!(matches!(
+            rejected_with("rejection_reason", json!(null)),
+            Err(ExternalEmailMappingError::InvalidPayload(_))
+        ));
     }
 
     #[test]

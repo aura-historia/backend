@@ -148,6 +148,8 @@ mod tests {
                 product_listing: None,
             },
             receipt: None,
+            decision_email: None,
+            removal: None,
         }
     }
 
@@ -187,6 +189,7 @@ mod tests {
             Arc::new(Unused),
             Arc::new(Unused),
             Arc::clone(&use_case) as Arc<dyn GetAdminContentNoticeUseCase>,
+            Arc::new(Unused),
             Arc::new(FakeAuthenticator(authenticated)),
         ));
         let request = Request::builder()

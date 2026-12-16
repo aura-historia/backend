@@ -1,13 +1,18 @@
-/// Lifecycle state of a content notice. Decision states are added with the decision workflow.
+/// Lifecycle state of a content notice: `SUBMITTED` until an administrator decides it, then
+/// `APPROVED` or `REJECTED` for good.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, strum_macros::EnumIter)]
 pub enum ContentNoticeState {
     Submitted,
+    Approved,
+    Rejected,
 }
 
 impl ContentNoticeState {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Submitted => "SUBMITTED",
+            Self::Approved => "APPROVED",
+            Self::Rejected => "REJECTED",
         }
     }
 
@@ -21,14 +26,19 @@ impl ContentNoticeState {
 #[cfg(test)]
 mod tests {
     use super::ContentNoticeState;
+    use strum::IntoEnumIterator;
 
     #[test]
     fn should_use_exact_state_codes() {
-        assert_eq!("SUBMITTED", ContentNoticeState::Submitted.as_str());
         assert_eq!(
-            Some(ContentNoticeState::Submitted),
-            ContentNoticeState::from_code("SUBMITTED")
+            vec!["SUBMITTED", "APPROVED", "REJECTED"],
+            ContentNoticeState::iter()
+                .map(ContentNoticeState::as_str)
+                .collect::<Vec<_>>()
         );
+        for state in ContentNoticeState::iter() {
+            assert_eq!(Some(state), ContentNoticeState::from_code(state.as_str()));
+        }
         assert_eq!(None, ContentNoticeState::from_code("submitted"));
         assert_eq!(None, ContentNoticeState::from_code("DECIDED"));
     }

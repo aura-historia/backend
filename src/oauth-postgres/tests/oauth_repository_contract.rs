@@ -766,6 +766,7 @@ fn credential_scopes() -> HashSet<Scope> {
         Scope::PartnershipsWrite,
         Scope::AdminOverviewRead,
         Scope::ContentNoticesRead,
+        Scope::ContentNoticesWrite,
         Scope::SearchFiltersRead,
         Scope::NotificationsRead,
         Scope::NotificationsWrite,
