@@ -247,6 +247,8 @@ fn notification_content(
             title: source.title,
             image: source.image.map(|image| image.url().clone()),
             content_policy: source.content_policy,
+            price: None,
+            availability: None,
             url: source.url,
             view_link: source.view_link,
         },

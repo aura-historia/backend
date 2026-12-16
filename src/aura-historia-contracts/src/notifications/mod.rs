@@ -343,6 +343,8 @@ mod tests {
             title: None,
             image: None,
             content_policy: None,
+            price: None,
+            availability: None,
             url: Url::parse("https://source.example/item").unwrap(),
             view_link: listing_source_core::ViewLink::non_affiliate(
                 Url::parse("https://source.example/item?view=1").unwrap(),

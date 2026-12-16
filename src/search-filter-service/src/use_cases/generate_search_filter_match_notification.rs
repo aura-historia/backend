@@ -394,6 +394,8 @@ async fn create_notification(
                     title: (!product.titles.is_empty()).then_some(product.titles),
                     image: product.image.map(|image| image.url().clone()),
                     content_policy,
+                    price: None,
+                    availability: None,
                     url: product.url,
                     view_link: product.view_link,
                 },

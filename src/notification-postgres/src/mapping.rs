@@ -186,6 +186,17 @@ struct ProductListingNotificationSnapshotV1 {
     title: Option<Vec<LocalizedTitleV1>>,
     image: Option<Url>,
     content_policy: Option<PersistedContentPolicyDecision>,
+    // Absent in snapshots written before the listing facts were captured, and omitted when the
+    // listing stated none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    price: Option<PersistedProductListingPrice>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_listing_availability",
+        deserialize_with = "deserialize_optional_listing_availability"
+    )]
+    availability: Option<ListingAvailability>,
     url: Url,
     view_url: Url,
 }
@@ -317,6 +328,8 @@ impl From<&ProductListingNotificationSnapshot> for ProductListingNotificationSna
             }),
             image: snapshot.image.clone(),
             content_policy: snapshot.content_policy.map(Into::into),
+            price: snapshot.price.map(price_data_from_price),
+            availability: snapshot.availability,
             url: snapshot.url.clone(),
             view_url: snapshot.view_link.url().clone(),
         }
@@ -361,6 +374,8 @@ impl TryFrom<ProductListingNotificationSnapshotV1> for ProductListingNotificatio
             title,
             image: snapshot.image,
             content_policy: snapshot.content_policy.map(TryInto::try_into).transpose()?,
+            price: snapshot.price.map(price_from_data).transpose()?,
+            availability: snapshot.availability,
             url: snapshot.url,
             view_link: ViewLink::from_stored_url(snapshot.view_url),
         })
@@ -852,6 +867,8 @@ mod tests {
             title: None,
             image: None,
             content_policy: None,
+            price: None,
+            availability: None,
             url: Url::parse("https://source.example/listings/42")?,
             view_link: ViewLink::non_affiliate(Url::parse(
                 "https://aura.example/listings/rare-vase",
@@ -892,6 +909,8 @@ mod tests {
             title: None,
             image: None,
             content_policy: None,
+            price: None,
+            availability: None,
             url: Url::parse("https://source.example/listings/42")?,
             view_link: ViewLink::non_affiliate(Url::parse(
                 "https://aura.example/listings/rare-vase",
@@ -929,6 +948,8 @@ mod tests {
             title: None,
             image: None,
             content_policy: None,
+            price: None,
+            availability: None,
             url: Url::parse("https://source.example/listings/42")?,
             view_link: ViewLink::non_affiliate(Url::parse(
                 "https://aura.example/listings/rare-vase",
@@ -986,6 +1007,8 @@ mod tests {
             title: None,
             image: None,
             content_policy: None,
+            price: None,
+            availability: None,
             url: Url::parse("https://source.example/listings/42")?,
             view_link: ViewLink::non_affiliate(Url::parse(
                 "https://aura.example/listings/rare-vase",
@@ -1014,6 +1037,161 @@ mod tests {
             ProductListingNotificationSnapshot::try_from(persisted)?
         );
 
+        Ok(())
+    }
+
+    fn snapshot_with_listing_facts(
+        price: Option<ProductListingPrice>,
+        availability: Option<ListingAvailability>,
+    ) -> Result<ProductListingNotificationSnapshot, Box<dyn std::error::Error>> {
+        Ok(ProductListingNotificationSnapshot {
+            listing_source_id: ListingSourceId::new(),
+            source_listing_id: SourceListingId::try_from("source-listing-42")
+                .unwrap_or_else(|error| panic!("valid source listing ID: {error}")),
+            listing_source_slug_id: ListingSourceSlugId::raw("northwind-source")?,
+            product_listing_title_slug_id: ProductListingSlugId::raw("rare-vase-000000")?,
+            listing_source_name: ListingSourceName::try_from("Northwind Source")
+                .unwrap_or_else(|error| panic!("invalid test listing source name: {error}")),
+            title: None,
+            image: None,
+            content_policy: None,
+            price,
+            availability,
+            url: Url::parse("https://source.example/listings/42")?,
+            view_link: ViewLink::non_affiliate(Url::parse(
+                "https://aura.example/listings/rare-vase",
+            )?),
+        })
+    }
+
+    #[test]
+    fn should_round_trip_the_listing_price_and_availability_of_a_snapshot()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let prices = [
+            ProductListingPrice::Monetary(Price::new(
+                MonetaryAmount::from(480_000_u64),
+                Currency::Eur,
+            )),
+            ProductListingPrice::Range(PriceRange::from_amounts(
+                Currency::Chf,
+                100_000_u64,
+                150_000_u64,
+            )?),
+            ProductListingPrice::OnRequest,
+        ];
+        for price in prices {
+            let snapshot = snapshot_with_listing_facts(
+                Some(price),
+                Some(ListingAvailability::LimitedAvailability),
+            )?;
+
+            let persisted =
+                serde_json::to_value(ProductListingNotificationSnapshotV1::from(&snapshot))?;
+            let restored = ProductListingNotificationSnapshot::try_from(serde_json::from_value::<
+                ProductListingNotificationSnapshotV1,
+            >(persisted)?)?;
+
+            assert_eq!(snapshot, restored);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn should_persist_listing_price_and_availability_in_canonical_form()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let snapshot = snapshot_with_listing_facts(
+            Some(ProductListingPrice::Monetary(Price::new(
+                MonetaryAmount::from(480_000_u64),
+                Currency::Eur,
+            ))),
+            Some(ListingAvailability::Reserved),
+        )?;
+
+        let persisted =
+            serde_json::to_value(ProductListingNotificationSnapshotV1::from(&snapshot))?;
+
+        assert_eq!(
+            serde_json::json!({"type": "MONETARY", "currency": "EUR", "amount": 480_000}),
+            persisted["price"]
+        );
+        assert_eq!(serde_json::json!("RESERVED"), persisted["availability"]);
+        Ok(())
+    }
+
+    #[test]
+    fn should_omit_unstated_listing_price_and_availability_from_the_persisted_snapshot()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let snapshot = snapshot_with_listing_facts(None, None)?;
+
+        let persisted =
+            serde_json::to_value(ProductListingNotificationSnapshotV1::from(&snapshot))?;
+
+        assert!(persisted.get("price").is_none());
+        assert!(persisted.get("availability").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn should_read_a_snapshot_stored_without_listing_price_and_availability()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let persisted =
+            serde_json::from_value::<ProductListingNotificationSnapshotV1>(serde_json::json!({
+                "listing_source_id": ListingSourceId::new().as_uuid().to_string(),
+                "source_listing_id": "source-listing-42",
+                "listing_source_slug_id": "northwind-source",
+                "product_listing_title_slug_id": "rare-vase-000000",
+                "listing_source_name": "Northwind Source",
+                "title": null,
+                "image": null,
+                "content_policy": null,
+                "url": "https://source.example/listings/42",
+                "view_url": "https://aura.example/listings/rare-vase",
+            }))?;
+
+        let snapshot = ProductListingNotificationSnapshot::try_from(persisted)?;
+
+        assert_eq!(None, snapshot.price);
+        assert_eq!(None, snapshot.availability);
+        Ok(())
+    }
+
+    #[test]
+    fn should_reject_invalid_persisted_listing_price_and_availability()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let persisted = serde_json::to_value(ProductListingNotificationSnapshotV1::from(
+            &snapshot_with_listing_facts(None, None)?,
+        ))?;
+        for (field, value) in [
+            ("availability", serde_json::json!("UNKNOWN")),
+            ("availability", serde_json::json!("available")),
+            ("price", serde_json::json!({"type": "FREE"})),
+            (
+                "price",
+                serde_json::json!({"type": "MONETARY", "currency": "XXX", "amount": 1}),
+            ),
+            (
+                "price",
+                serde_json::json!({"type": "MONETARY", "currency": "EUR", "amount": 1, "extra": true}),
+            ),
+        ] {
+            let mut invalid = persisted.clone();
+            invalid[field] = value.clone();
+
+            assert!(
+                serde_json::from_value::<ProductListingNotificationSnapshotV1>(invalid).is_err(),
+                "{field} {value} must not decode"
+            );
+        }
+
+        let mut descending = persisted;
+        descending["price"] =
+            serde_json::json!({"type": "RANGE", "currency": "EUR", "min": 200, "max": 100});
+        assert!(matches!(
+            ProductListingNotificationSnapshot::try_from(serde_json::from_value::<
+                ProductListingNotificationSnapshotV1,
+            >(descending)?),
+            Err(NotificationMappingError::InvalidPayloadValue)
+        ));
         Ok(())
     }
 

@@ -221,6 +221,11 @@ pub struct ProductListingNotificationSnapshot {
     pub title: Option<HashMap<localization::Language, Title>>,
     pub image: Option<Url>,
     pub content_policy: Option<ContentPolicyDecision>,
+    /// The price the listing had when the notification was created, if it stated one. Watchlist
+    /// notifications carry their price in the change instead and leave this empty.
+    pub price: Option<ProductListingPrice>,
+    /// The availability the listing had when the notification was created, if it stated one.
+    pub availability: Option<ListingAvailability>,
     pub url: Url,
     pub view_link: ViewLink,
 }
@@ -241,6 +246,8 @@ impl ProductListingNotificationSnapshot {
                 .and_then(|titles| localization::Language::resolve(preferred_languages, titles)),
             image: self.image,
             content_policy: self.content_policy,
+            price: self.price,
+            availability: self.availability,
             url: self.url,
             view_link: self.view_link,
         }
@@ -323,6 +330,11 @@ pub struct LocalizedProductListingNotificationSnapshot {
     pub title: Option<Localized<localization::Language, Title>>,
     pub image: Option<Url>,
     pub content_policy: Option<ContentPolicyDecision>,
+    /// The price the listing had when the notification was created, if it stated one. Watchlist
+    /// notifications carry their price in the change instead and leave this empty.
+    pub price: Option<ProductListingPrice>,
+    /// The availability the listing had when the notification was created, if it stated one.
+    pub availability: Option<ListingAvailability>,
     pub url: Url,
     pub view_link: ViewLink,
 }

@@ -1703,6 +1703,8 @@ mod tests {
                     title: None,
                     image: Some(Url::parse("https://shop.example/image.jpg")?),
                     content_policy,
+                    price: None,
+                    availability: None,
                     url: Url::parse("https://shop.example/product")?,
                     view_link: listing_source_core::ViewLink::non_affiliate(Url::parse("https://aura-historia.example/product")?),
                 },
