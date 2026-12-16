@@ -115,46 +115,42 @@ impl Currency {
         self.display_properties().0
     }
 
-    pub fn decimal_separator(self) -> &'static str {
+    pub fn is_leading_sign(self) -> bool {
         self.display_properties().1
     }
 
-    pub fn is_leading_sign(self) -> bool {
-        self.display_properties().2
-    }
-
-    fn display_properties(self) -> (&'static str, &'static str, bool) {
+    fn display_properties(self) -> (&'static str, bool) {
         match self {
-            Currency::Eur => ("€", ",", false),
-            Currency::Gbp => ("£", ".", true),
-            Currency::Usd => ("$", ".", true),
-            Currency::Aud => ("A$", ".", true),
-            Currency::Cad => ("C$", ".", true),
-            Currency::Nzd => ("NZ$", ".", true),
-            Currency::Cny => ("CN¥", ".", true),
-            Currency::Brl => ("R$", ",", true),
-            Currency::Pln => ("zł", ",", false),
-            Currency::Try => ("₺", ",", false),
-            Currency::Jpy => ("¥", ".", true),
-            Currency::Czk => ("Kč", ",", false),
-            Currency::Rub => ("₽", ",", false),
-            Currency::Aed => ("د.إ", ".", false),
-            Currency::Sar => ("﷼", ".", false),
-            Currency::Hkd => ("HK$", ".", true),
-            Currency::Sgd => ("S$", ".", true),
-            Currency::Chf => ("CHF", ".", true),
-            Currency::Zar => ("R", ".", true),
-            Currency::Sek => ("SEK", ",", false),
-            Currency::Dkk => ("DKK", ",", false),
-            Currency::Nok => ("NOK", ",", false),
-            Currency::Krw => ("₩", ".", true),
-            Currency::Inr => ("₹", ".", true),
-            Currency::Twd => ("NT$", ".", true),
-            Currency::Huf => ("Ft", ",", false),
-            Currency::Ron => ("lei", ",", false),
-            Currency::Mxn => ("MX$", ".", true),
-            Currency::Thb => ("฿", ".", true),
-            Currency::Ars => ("ARS", ",", false),
+            Currency::Eur => ("€", false),
+            Currency::Gbp => ("£", true),
+            Currency::Usd => ("$", true),
+            Currency::Aud => ("A$", true),
+            Currency::Cad => ("C$", true),
+            Currency::Nzd => ("NZ$", true),
+            Currency::Cny => ("CN¥", true),
+            Currency::Brl => ("R$", true),
+            Currency::Pln => ("zł", false),
+            Currency::Try => ("₺", false),
+            Currency::Jpy => ("¥", true),
+            Currency::Czk => ("Kč", false),
+            Currency::Rub => ("₽", false),
+            Currency::Aed => ("د.إ", false),
+            Currency::Sar => ("﷼", false),
+            Currency::Hkd => ("HK$", true),
+            Currency::Sgd => ("S$", true),
+            Currency::Chf => ("CHF", true),
+            Currency::Zar => ("R", true),
+            Currency::Sek => ("SEK", false),
+            Currency::Dkk => ("DKK", false),
+            Currency::Nok => ("NOK", false),
+            Currency::Krw => ("₩", true),
+            Currency::Inr => ("₹", true),
+            Currency::Twd => ("NT$", true),
+            Currency::Huf => ("Ft", false),
+            Currency::Ron => ("lei", false),
+            Currency::Mxn => ("MX$", true),
+            Currency::Thb => ("฿", true),
+            Currency::Ars => ("ARS", false),
         }
     }
 
@@ -216,6 +212,7 @@ impl HasMinorUnitExponent for Currency {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::NumberFormat;
     use strum::IntoEnumIterator;
 
     #[test]
@@ -226,43 +223,47 @@ mod tests {
         assert_eq!(None, Currency::from_code("eur"));
     }
     #[test]
-    fn should_format_supported_currencies_with_iso_minor_units() {
+    fn should_format_supported_currencies_with_their_symbol_and_iso_minor_units() {
         for (currency, exponent, expected) in [
-            (Currency::Eur, 2, "123,45 €"),
+            (Currency::Eur, 2, "123.45 €"),
             (Currency::Gbp, 2, "£123.45"),
             (Currency::Usd, 2, "$123.45"),
             (Currency::Aud, 2, "A$123.45"),
             (Currency::Cad, 2, "C$123.45"),
             (Currency::Nzd, 2, "NZ$123.45"),
             (Currency::Cny, 2, "CN¥123.45"),
-            (Currency::Brl, 2, "R$123,45"),
-            (Currency::Pln, 2, "123,45 zł"),
-            (Currency::Try, 2, "123,45 ₺"),
-            (Currency::Jpy, 0, "¥12345"),
-            (Currency::Czk, 2, "123,45 Kč"),
-            (Currency::Rub, 2, "123,45 ₽"),
+            (Currency::Brl, 2, "R$123.45"),
+            (Currency::Pln, 2, "123.45 zł"),
+            (Currency::Try, 2, "123.45 ₺"),
+            (Currency::Jpy, 0, "¥12,345"),
+            (Currency::Czk, 2, "123.45 Kč"),
+            (Currency::Rub, 2, "123.45 ₽"),
             (Currency::Aed, 2, "123.45 د.إ"),
             (Currency::Sar, 2, "123.45 ﷼"),
             (Currency::Hkd, 2, "HK$123.45"),
             (Currency::Sgd, 2, "S$123.45"),
             (Currency::Chf, 2, "CHF123.45"),
             (Currency::Zar, 2, "R123.45"),
-            (Currency::Sek, 2, "123,45 SEK"),
-            (Currency::Dkk, 2, "123,45 DKK"),
-            (Currency::Nok, 2, "123,45 NOK"),
-            (Currency::Krw, 0, "₩12345"),
+            (Currency::Sek, 2, "123.45 SEK"),
+            (Currency::Dkk, 2, "123.45 DKK"),
+            (Currency::Nok, 2, "123.45 NOK"),
+            (Currency::Krw, 0, "₩12,345"),
             (Currency::Inr, 2, "₹123.45"),
             (Currency::Twd, 2, "NT$123.45"),
-            (Currency::Huf, 2, "123,45 Ft"),
-            (Currency::Ron, 2, "123,45 lei"),
+            (Currency::Huf, 2, "123.45 Ft"),
+            (Currency::Ron, 2, "123.45 lei"),
             (Currency::Mxn, 2, "MX$123.45"),
             (Currency::Thb, 2, "฿123.45"),
-            (Currency::Ars, 2, "123,45 ARS"),
+            (Currency::Ars, 2, "123.45 ARS"),
         ] {
             assert_eq!(MinorUnitExponent(exponent), currency.minor_unit_exponent());
             assert_eq!(
                 expected,
-                Price::new(12345_u64.into(), currency).format_human_readable()
+                Price::new(12345_u64.into(), currency).format(NumberFormat {
+                    group_separator: ",",
+                    decimal_separator: ".",
+                    minimum_grouping_digits: 1,
+                })
             );
         }
     }

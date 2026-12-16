@@ -1,4 +1,5 @@
 use localization::Language;
+use money::NumberFormat;
 
 use notification_core::{
     notification::{
@@ -59,6 +60,23 @@ impl EmailLanguage {
             Self::Fr => Language::Fr,
             Self::Es => Language::Es,
             Self::It => Language::It,
+        }
+    }
+
+    /// How this language writes the digits of an amount. The French group separator is a
+    /// no-break space so that an amount never wraps inside its digits.
+    const fn number_format(self) -> NumberFormat {
+        let (group_separator, decimal_separator, minimum_grouping_digits) = match self {
+            Self::De | Self::It => (".", ",", 1),
+            Self::En => (",", ".", 1),
+            Self::Fr => ("\u{a0}", ",", 1),
+            // Spanish leaves four-digit numbers whole: 1234,50 but 12.345,50.
+            Self::Es => (".", ",", 2),
+        };
+        NumberFormat {
+            group_separator,
+            decimal_separator,
+            minimum_grouping_digits,
         }
     }
 
@@ -622,11 +640,11 @@ fn product_template_data(
 
 fn price_text(price: Option<ProductListingPrice>, language: EmailLanguage) -> Option<String> {
     price.map(|price| match price {
-        ProductListingPrice::Monetary(price) => price.format_human_readable(),
+        ProductListingPrice::Monetary(price) => price.format(language.number_format()),
         ProductListingPrice::Range(range) => format!(
             "{} – {}",
-            range.min().format_human_readable(),
-            range.max().format_human_readable()
+            range.min().format(language.number_format()),
+            range.max().format(language.number_format())
         ),
         ProductListingPrice::OnRequest => match language {
             EmailLanguage::De => "Preis auf Anfrage",
@@ -1276,7 +1294,7 @@ mod tests {
     }
 
     #[rstest]
-    #[case(Currency::Eur, "10,00 €", "9,00 €")]
+    #[case(Currency::Eur, "10.00 €", "9.00 €")]
     #[case(Currency::Usd, "$10.00", "$9.00")]
     fn should_format_watchlist_prices_in_their_source_currency(
         #[case] currency: Currency,
@@ -1299,6 +1317,38 @@ mod tests {
         assert_eq!(Some(expected_old_price), data["old_price"].as_str());
         assert_eq!(Some(expected_new_price), data["new_price"].as_str());
         Ok(())
+    }
+
+    #[rstest]
+    #[case(EmailLanguage::De, Currency::Eur, 123_456_789, "1.234.567,89 €")]
+    #[case(EmailLanguage::En, Currency::Eur, 123_456_789, "1,234,567.89 €")]
+    #[case(
+        EmailLanguage::Fr,
+        Currency::Eur,
+        123_456_789,
+        "1\u{a0}234\u{a0}567,89 €"
+    )]
+    #[case(EmailLanguage::Es, Currency::Eur, 123_456_789, "1.234.567,89 €")]
+    #[case(EmailLanguage::It, Currency::Eur, 123_456_789, "1.234.567,89 €")]
+    #[case(EmailLanguage::En, Currency::Usd, 480_000, "$4,800.00")]
+    #[case(EmailLanguage::De, Currency::Usd, 480_000, "$4.800,00")]
+    #[case(EmailLanguage::De, Currency::Eur, 99_999, "999,99 €")]
+    #[case(EmailLanguage::Es, Currency::Eur, 123_450, "1234,50 €")]
+    #[case(EmailLanguage::Es, Currency::Eur, 1_234_500, "12.345,00 €")]
+    #[case(EmailLanguage::It, Currency::Eur, 123_450, "1.234,50 €")]
+    #[case(EmailLanguage::En, Currency::Jpy, 1_500_000, "¥1,500,000")]
+    fn should_write_prices_with_the_digit_conventions_of_the_email_language(
+        #[case] language: EmailLanguage,
+        #[case] currency: Currency,
+        #[case] amount: u64,
+        #[case] expected: &str,
+    ) {
+        let price = Price::new(MonetaryAmount::from(amount), currency);
+
+        assert_eq!(
+            Some(expected.to_owned()),
+            price_text(Some(price.into()), language)
+        );
     }
 
     #[rstest]
@@ -1352,8 +1402,8 @@ mod tests {
 
         let data = rendered_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
 
-        assert_eq!(Some("1200,00 €"), data["old_price"].as_str());
-        assert_eq!(Some("1000,00 € – 1500,00 €"), data["new_price"].as_str());
+        assert_eq!(Some("1.200,00 €"), data["old_price"].as_str());
+        assert_eq!(Some("1.000,00 € – 1.500,00 €"), data["new_price"].as_str());
         Ok(())
     }
 
@@ -1374,7 +1424,7 @@ mod tests {
         let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert!(data["old_price"].is_null());
-        assert_eq!(Some("0,00 €"), data["new_price"].as_str());
+        assert_eq!(Some("0.00 €"), data["new_price"].as_str());
         Ok(())
     }
 
